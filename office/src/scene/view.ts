@@ -5,6 +5,10 @@ import { bodyDimensions, type MoldyShape } from "../characters/moldy/shape";
 import { ModelKit } from "./model";
 import { createRoom, desks } from "./room";
 
+import { officeFloor } from "./office-floor";
+import { OfficeTraffic } from "./traffic";
+import { trafficOverlay } from "./traffic-overlay";
+
 export const staff = desks.map((_, index) =>
   index === 0 ? "studio-guide" : "studio-" + (index + 1),
 );
@@ -76,6 +80,23 @@ export function mountOffice(
     renderer.dispose();
     renderer.forceContextLoss();
     throw error;
+  }
+  let traffic: OfficeTraffic | undefined;
+  let overlay: ReturnType<typeof trafficOverlay> | undefined;
+  let moving = false;
+  function simulation() {
+    if (!traffic) {
+      traffic = new OfficeTraffic(
+        officeFloor(room),
+        staff.map((id, i) => ({
+          id,
+          radius: bodyDimensions(studioShapes[i]).radius,
+        })),
+      );
+      overlay = trafficOverlay(traffic);
+      scene.add(overlay.mesh);
+    }
+    return traffic;
   }
   const sky = new T.HemisphereLight(0xfff3d7, 0xb3a088, 2);
   const sun = new T.DirectionalLight(0xffe2ae, 3.2);
@@ -185,6 +206,14 @@ export function mountOffice(
     const dt = last ? Math.min(0.05, (ms - last) / 1000) : 0;
     last = ms;
     elapsed += dt;
+    if (moving && traffic) {
+      traffic.tick(dt);
+      traffic.members.forEach((m, i) => {
+        cast[i].root.position.copy(m.position);
+        cast[i].root.rotation.y = m.heading;
+      });
+    }
+    overlay?.draw();
     cast.forEach((c, i) =>
       c.update(reduced.matches ? 0.5 : elapsed + i * 0.71, camera),
     );
@@ -215,6 +244,28 @@ export function mountOffice(
     controls.update();
   }
   return {
+    gather(at: "meeting" | "approval" | "desks") {
+      simulation().gather(at);
+      moving = true;
+    },
+    release() {
+      return simulation().release();
+    },
+    debug(enabled: boolean) {
+      simulation();
+      overlay!.mesh.visible = enabled;
+    },
+    trafficState() {
+      return (
+        traffic?.members.map((m) => ({
+          id: m.id,
+          occupied: m.occupied?.id,
+          target: m.target.id,
+          phase: m.phase,
+          yielding: m.yielding,
+        })) ?? []
+      );
+    },
     get renderedFrames() {
       return renderer.info.render.frame;
     },
@@ -302,6 +353,7 @@ export function mountOffice(
       cast.forEach((c) => c.dispose());
       room.dispose();
       kit.dispose();
+      overlay?.dispose();
       sun.shadow.dispose();
       scene.clear();
       renderer.dispose();

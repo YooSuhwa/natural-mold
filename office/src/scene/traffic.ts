@@ -1,0 +1,236 @@
+import { Vector3 } from "three";
+import {
+  clearPath,
+  distance,
+  findRoute,
+  sharePassage,
+  type FloorPoint,
+} from "./navigation";
+import type { officeFloor, Place } from "./office-floor";
+
+type Floor = ReturnType<typeof officeFloor>;
+type Phase = "using" | "leaving" | "walking" | "entering";
+type Member = {
+  id: string;
+  radius: number;
+  position: Vector3;
+  heading: number;
+  occupied: Place | null;
+  target: Place;
+  journey: Place | null;
+  phase: Phase;
+  path: FloorPoint[];
+  retry: number;
+  yielding: boolean;
+};
+
+export class OfficeTraffic {
+  readonly members: Member[];
+  private queue: Member[] = [];
+  private line: "meeting" | "approval" | "desks" = "desks";
+  private rotation = 0;
+
+  constructor(
+    readonly floor: Floor,
+    cast: readonly { id: string; radius: number }[],
+  ) {
+    this.members = cast.map(({ id, radius }, i) => {
+      const desk = floor.desks[i];
+      return {
+        id,
+        radius,
+        position: desk.use.clone(),
+        heading: 0,
+        occupied: desk,
+        target: desk,
+        journey: null,
+        phase: "using",
+        path: [],
+        retry: 0,
+        yielding: false,
+      };
+    });
+  }
+
+  private request(m: Member, place: Place) {
+    if (m.target.id === place.id) return;
+    m.target = place;
+    m.retry = 0;
+  }
+
+  gather(at: "meeting" | "approval" | "desks") {
+    this.queue = at === "desks" ? [] : [...this.members];
+    this.line = at;
+    const seats =
+      at === "meeting"
+        ? [...this.floor.meeting, ...this.floor.meetingWait]
+        : this.floor.approval;
+    this.members.forEach((m, i) =>
+      this.request(m, at === "desks" ? this.floor.desks[i] : seats[i]),
+    );
+  }
+
+  /** Release a specific meeting seat; standing colleagues keep their original FIFO order. */
+  release() {
+    const member = this.queue[0];
+    if (
+      !member ||
+      member.occupied !== member.target ||
+      member.phase !== "using"
+    )
+      return false;
+    const vacated = member.target;
+    this.queue.shift();
+    this.request(member, this.floor.desks[this.members.indexOf(member)]);
+    if (this.line === "meeting") {
+      const waiting = this.queue.filter((m) =>
+        this.floor.meetingWait.includes(m.target),
+      );
+      waiting.forEach((m, i) =>
+        this.request(m, i === 0 ? vacated : this.floor.meetingWait[i - 1]),
+      );
+    } else {
+      this.queue.forEach((m, i) => this.request(m, this.floor.approval[i]));
+    }
+    return true;
+  }
+
+  /** Advance with bounded substeps, including after the tab was backgrounded. */
+  tick(seconds: number) {
+    let remaining = Math.min(seconds, 0.2);
+    while (remaining > 1e-8) {
+      const dt = Math.min(remaining, 0.04);
+      for (let i = 0; i < this.members.length; i++)
+        this.advance(
+          this.members[(i + this.rotation) % this.members.length],
+          dt,
+        );
+      this.rotation = (this.rotation + 1) % this.members.length;
+      remaining -= dt;
+    }
+  }
+
+  private remaining(m: Member) {
+    if (!m.journey) return [m.position];
+    const points: FloorPoint[] = [m.position];
+    if (m.phase === "leaving" && m.occupied) points.push(m.occupied.approach);
+    points.push(...m.path, m.journey.use);
+    return points;
+  }
+
+  private depart(m: Member) {
+    const others = this.members.filter((p) => p !== m);
+    const people = others.map((p) => ({
+      x: p.position.x,
+      z: p.position.z,
+      radius: p.radius,
+    }));
+    const dock = m.occupied;
+    const origin = dock?.approach ?? m.position;
+    const validDock = (a: FloorPoint, b: FloorPoint, place: Place | null) =>
+      clearPath(
+        a,
+        b,
+        m.radius,
+        this.floor.boxes.filter((box) => box !== place?.chair),
+        people,
+      );
+    if (
+      !validDock(m.position, origin, dock) ||
+      !validDock(m.target.approach, m.target.use, m.target)
+    )
+      return false;
+    const path = findRoute(
+      origin,
+      m.target.approach,
+      m.radius,
+      this.floor.boxes,
+      this.floor.limits,
+      people,
+    );
+    if (!path) return false;
+    const planned = [m.position, origin, ...path, m.target.use];
+    for (const other of others) {
+      if (!other.journey) continue;
+      const route = this.remaining(other);
+      for (let i = 1; i < planned.length; i++)
+        for (let j = 1; j < route.length; j++)
+          if (
+            sharePassage(
+              planned[i - 1],
+              planned[i],
+              route[j - 1],
+              route[j],
+              m.radius + other.radius,
+            )
+          )
+            return false;
+    }
+    m.journey = m.target;
+    m.path = path;
+    m.phase = dock ? "leaving" : "walking";
+    return true;
+  }
+
+  private advance(m: Member, dt: number) {
+    if (!m.journey) {
+      if (m.occupied === m.target) {
+        m.yielding = false;
+        return;
+      }
+      m.retry -= dt;
+      if (m.retry > 0) return;
+      if (!this.depart(m)) {
+        m.yielding = true;
+        m.retry = 0.32;
+        return;
+      }
+    }
+    const dock = m.occupied;
+    let destination: FloorPoint;
+    if (m.phase === "leaving" && dock) destination = dock.approach;
+    else if (m.phase === "entering" && dock) destination = dock.use;
+    else destination = m.path[0];
+    const length = distance(destination, m.position),
+      delta = Math.min(length, dt * 2.65);
+    const fraction = length ? delta / length : 1;
+    const next = {
+      x: m.position.x + (destination.x - m.position.x) * fraction,
+      z: m.position.z + (destination.z - m.position.z) * fraction,
+    };
+    m.yielding = false;
+    if (delta > 1e-5)
+      m.heading = Math.atan2(next.x - m.position.x, next.z - m.position.z);
+    m.position.x = next.x;
+    m.position.z = next.z;
+    if (dock && (m.phase === "leaving" || m.phase === "entering")) {
+      const leg = distance(dock.use, dock.approach);
+      m.position.y = leg
+        ? dock.use.y * Math.max(0, 1 - distance(m.position, dock.use) / leg)
+        : dock.use.y;
+    }
+    if (length - delta > 1e-5) return;
+    if (m.phase === "leaving") {
+      m.occupied = null;
+      m.phase = "walking";
+      m.position.y = 0;
+    } else if (m.phase === "entering") {
+      m.phase = "using";
+      m.journey = null;
+      m.retry = 0;
+      m.position.copy(dock!.use);
+      if (dock!.chair)
+        m.heading =
+          dock!.id.startsWith("meeting-") &&
+          dock!.use.z > this.floor.meeting[0].use.z
+            ? Math.PI
+            : 0;
+    } else {
+      m.path.shift();
+      if (!m.path.length) {
+        m.occupied = m.journey;
+        m.phase = "entering";
+      }
+    }
+  }
+}

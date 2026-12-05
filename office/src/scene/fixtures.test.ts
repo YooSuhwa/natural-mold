@@ -9,7 +9,7 @@ describe("local furniture positions", () => {
     const seat = deskFixture(desk).point("seat");
     expect(seat.x).toBe(-7.5);
     expect(seat.y).toBeCloseTo(0.08 + 0.57 + 0.22 / 2);
-    expect(seat.z).toBeCloseTo(-2.7 - 1.05);
+    expect(seat.z).toBeCloseTo(-2.7 - 1.47);
   });
   it("turns the dispenser approach and its nozzle into the room with the cabinet", () => {
     const group = new Group();

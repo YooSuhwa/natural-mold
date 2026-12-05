@@ -41,3 +41,17 @@ Vite 개발 서버에서도 같은 경로를 쓴다. 기본 업스트림은 몰�
 ## 원본
 
 메시 몸체와 얼굴 UV는 프로젝트 소유자의 `3d-moldy/src/moldy.js`, 손과 젤리 재질은 `3d-moldy/src/jelly-hand.js`에서 옮겼다. 판 방식은 `mates-peruser/docs/preview/moldy.js`의 WebGL 렌더러를 사용한다. 가구는 `3d-moldy/src/office.js`와 [오피스 기획서](../docs/exec-plans/active/moldy-office-3d.html)를 기준으로 재배치했다. 전서구는 접수대 기준 그림을 보고 이 작업에서 모델링했다.
+
+## 이동 검수
+
+시연 룸 하단의 ‘이동 검수’에서 직원 여섯 명을 회의석이나 결재 줄로 보낸다. ‘이동 경로와 자리 표시’를 켜면 몸통 반경과 장애물, 접근점, 직원별 현재 자리와 목적지가 보인다. ‘첫 자리 비우기’로 다음 직원이 전진하는지 확인한다. 두 체형의 실제 가구 배치와 줄 전체를 반복 검수하려면 Vite 개발 서버를 실행한 뒤 저장소 루트에서 아래 명령을 사용한다.
+
+```sh
+node scripts/rooms_verify/office_movement.mjs http://localhost:4371/office/ output/e2e-captures/office-movement
+```
+
+실제 룸 명단에서 요청자에게는 비공개 답변 창, 관리자에게는 공개 스레드가 열리는지 확인하는 검수는 두 API 복제본, 워커, 임시 PostgreSQL, Next.js와 오피스 게이트웨이를 함께 실행한다.
+
+```sh
+backend/.venv/bin/python scripts/rooms_verify/timeline_gate.py --revision HEAD --scenario office_roster --output output/e2e-captures/office-roster
+```

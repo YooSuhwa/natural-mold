@@ -143,3 +143,24 @@ section p {
 .room-roster li {
   margin-top: 0.35rem;
 }
+.traffic-panel {
+  flex-basis: 100%;
+  font-size: 0.85rem;
+}
+.traffic-panel summary {
+  cursor: pointer;
+  width: fit-content;
+  font-weight: 600;
+}
+.traffic-panel fieldset {
+  margin-top: 0.5rem;
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.traffic-panel ul {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.25rem;
+}

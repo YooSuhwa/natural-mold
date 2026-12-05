@@ -31,7 +31,7 @@ export function receptionDesk(
   plant(k, k.group(reception, -1.27, 1.28, 0));
   return fixture(reception, [[0, 0, 3.7, 1.67]], {
     closeup: [0.98, 1.28, 0.26],
-    visitor: [2.47, 0.02, 0.33],
+    visitor: [2.75, 0.02, 0.33],
     envelope: [0.93, 1.33, 0.52],
   });
 }
@@ -62,20 +62,20 @@ export function meetingTable(k: ModelKit, meeting: Group) {
   table(k, meeting, 4.6, 1.9);
   const chairs: [number, number, number, number][] = [];
   for (const x of [-1.25, 1.25])
-    for (const z of [-1.45, 1.45]) {
+    for (const z of [-1.85, 1.85]) {
       chairs.push([x, z, 1.02, 0.9]);
       const seat = k.group(meeting, x, 0, z);
       seat.rotation.y = z > 0 ? Math.PI : 0;
       chair(k, seat, "#a0a56c");
     }
   return fixture(meeting, [[0, 0, 4.6, 1.9], ...chairs], {
-    questionSeat: [1.25, 0.68, 1.45],
-    approach: [2.7, 0, 1.45],
+    questionSeat: [1.25, 0.68, 1.85],
+    approach: [2.72, 0, 1.85],
   });
 }
 
 export function whiteboard(k: ModelKit, board: Group) {
-  for (const x of [-1.45, 1.45]) k.box(board, oak, 0.13, 2.3, 0.17, x, 1.15, 0);
+  for (const x of [-1.85, 1.85]) k.box(board, oak, 0.13, 2.3, 0.17, x, 1.15, 0);
   k.box(board, oak, 3.6, 1.6, 0.18, 0, 2.15, 0);
   k.box(board, "#e6eee1", 3.45, 1.45, 0.1, 0, 2.15, 0.12);
   boardNotes(k, board);

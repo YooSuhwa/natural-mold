@@ -1,0 +1,77 @@
+import { Vector3 } from "three";
+import type { createRoom } from "./room";
+import { bounds, type FloorBox, type FloorPoint } from "./navigation";
+
+export interface Place {
+  id: string;
+  approach: FloorPoint;
+  use: Vector3;
+  chair?: FloorBox;
+}
+
+export function officeFloor(room: ReturnType<typeof createRoom>) {
+  const boxes = [
+    ...room.obstacles,
+    room.reception,
+    room.approvals,
+    room.whiteboard,
+    room.water,
+    room.coffee,
+    room.aquarium,
+    room.lounge,
+    room.glasshouse,
+  ].flatMap((item) => item.footprint().map(bounds));
+  const limits = { left: -17.625, right: 14, back: -9, front: 9 };
+  // Prevent walking off the landing or greenhouse into the gap beside the building.
+  for (const [back, front] of [
+    [-9, -1.2],
+    [1.2, 3.25],
+    [7.75, 9],
+  ])
+    boxes.push({ left: limits.left, right: -14, back, front });
+  const desks = room.workstations.map((desk, i) => {
+    const [table, chair] = desk.footprint().map(bounds);
+    boxes.push(table, chair);
+    return {
+      id: "desk-" + i,
+      chair,
+      use: desk.point("seat"),
+      approach: desk.point("approach"),
+    };
+  });
+  const [table, ...chairs] = room.meeting.footprint().map(bounds);
+  boxes.push(table, ...chairs);
+  const meeting: Place[] = chairs.map((chair, i) => {
+    const use = new Vector3(
+      (chair.left + chair.right) / 2,
+      0.68,
+      (chair.back + chair.front) / 2,
+    );
+    const approach = use.clone();
+    approach.x += i < 2 ? -1.47 : 1.47;
+    return { id: "meeting-" + i, chair, use, approach };
+  });
+  function standing(id: string, use: Vector3): Place {
+    return { id, use, approach: use };
+  }
+  const meetingWait = [-5.35, -3.35].map((x, i) =>
+    standing(
+      "meeting-wait-" + i,
+      room.meeting.group.localToWorld(new Vector3(x, 0, -3.85)),
+    ),
+  );
+  const approval = Array.from({ length: 6 }, (_, i) => {
+    const p = room.approvals.point("approach");
+    p.x -= 1.7 * i;
+    return standing("approval-" + i, p);
+  });
+  return {
+    boxes,
+    limits,
+    desks,
+    meeting,
+    meetingWait,
+    approval,
+    water: standing("water", room.water.point("approach")),
+  };
+}

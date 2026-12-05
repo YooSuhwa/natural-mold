@@ -37,5 +37,20 @@
   "unavailable": "요청 불가",
   "noWork": "진행 중인 업무가 없습니다.",
   "unlinkedWork": "담당자가 표시되지 않는 업무",
-  "roomMembers": "룸 참여자"
+  "roomMembers": "룸 참여자",
+  "movement": "이동 검수",
+  "gather_meeting": "회의석으로",
+  "gather_approval": "결재 줄로",
+  "gather_desks": "자기 책상으로",
+  "release": "첫 자리 비우기",
+  "debug": "이동 경로와 자리 표시",
+  "using": "사용 중",
+  "leaving": "자리에서 나오는 중",
+  "walking": "이동 중",
+  "entering": "자리에 들어가는 중",
+  "yielding": "양보 중",
+  "place_desk": "책상 {n}",
+  "place_meeting": "회의석 {n}",
+  "place_meeting_wait": "회의 대기 {n}",
+  "place_approval": "결재 줄 {n}"
 }

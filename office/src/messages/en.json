@@ -37,5 +37,20 @@
   "unavailable": "Unavailable",
   "noWork": "No active work.",
   "unlinkedWork": "Work with no visible assignee",
-  "roomMembers": "Room members"
+  "roomMembers": "Room members",
+  "movement": "Movement checks",
+  "gather_meeting": "Gather at meeting seats",
+  "gather_approval": "Queue for approval",
+  "gather_desks": "Return to desks",
+  "release": "Release the first place",
+  "debug": "Show paths and places",
+  "using": "In place",
+  "leaving": "Leaving",
+  "walking": "Walking",
+  "entering": "Entering",
+  "yielding": "Yielding",
+  "place_desk": "Desk {n}",
+  "place_meeting": "Meeting seat {n}",
+  "place_meeting_wait": "Meeting wait {n}",
+  "place_approval": "Approval line {n}"
 }

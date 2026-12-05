@@ -61,7 +61,7 @@ export function workstation(k: ModelKit, g: Group) {
   k.box(g, "#688884", 0.92, 0.54, 0.025, -0.61, 1.62, 0.12);
   k.box(g, cream, 0.65, 0.04, 0.23, 0.05, 1.23, -0.28);
   k.cylinder(g, "#f2e4be", 0.13, 0.11, 0.23, 0.93, 1.33, 0.06);
-  chair(k, k.group(g, 0, 0, -1.05));
+  chair(k, k.group(g, 0, 0, -1.47));
 }
 
 export function dispenser(k: ModelKit, g: Group) {

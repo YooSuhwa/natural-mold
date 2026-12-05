@@ -10,6 +10,25 @@ export default function Studio() {
   const [night, setNight] = useState(false);
   const [selected, select] = useState("");
   const [failed, setFailed] = useState(false);
+  const [debug, setDebug] = useState(false);
+  const [places, setPlaces] = useState<
+    ReturnType<ReturnType<typeof mountOffice>["trafficState"]>
+  >([]);
+  useEffect(() => {
+    if (!debug) return;
+    const timer = window.setInterval(
+      () => setPlaces(office.current?.trafficState() ?? []),
+      250,
+    );
+    return () => window.clearInterval(timer);
+  }, [debug]);
+  function placeName(id?: string) {
+    if (!id) return "—";
+    const split = id.lastIndexOf("-");
+    return t("place_" + id.slice(0, split).replace("-", "_"), {
+      n: Number(id.slice(split + 1)) + 1,
+    });
+  }
   function focus(id: string) {
     select(id);
     office.current?.focus(id);
@@ -107,6 +126,44 @@ export default function Studio() {
             {t("person", { n: i + 1 })}
           </button>
         ))}
+        <details className="traffic-panel">
+          <summary>{t("movement")}</summary>
+          <fieldset disabled={!ready}>
+            {(["meeting", "approval", "desks"] as const).map((at) => (
+              <button key={at} onClick={() => office.current?.gather(at)}>
+                {t("gather_" + at)}
+              </button>
+            ))}
+            <button onClick={() => office.current?.release()}>
+              {t("release")}
+            </button>
+            <button
+              aria-pressed={debug}
+              onClick={() => {
+                office.current?.debug(!debug);
+                setDebug(!debug);
+              }}
+            >
+              {t("debug")}
+            </button>
+            {debug && (
+              <ul>
+                {places.map((p, i) => (
+                  <li
+                    key={p.id}
+                    data-place={p.occupied}
+                    data-phase={p.phase}
+                    data-target={p.target}
+                  >
+                    {t("person", { n: i + 1 })} · {placeName(p.occupied)} →{" "}
+                    {placeName(p.target)} ·{" "}
+                    {t(p.yielding ? "yielding" : p.phase)}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </fieldset>
+        </details>
       </aside>
     </main>
   );
