@@ -51,8 +51,9 @@ export async function followOriginal(page, roomId, handoff, output, role) {
   assert.equal(source.version, handoff.version)
   await page.waitForURL(url => url.pathname === '/projects/' + roomId &&
     url.searchParams.get('msg') === handoff.resultId && url.searchParams.get('thread') === source.threadId, wait)
-  const original = message(page, handoff.resultId).filter({ hasText: source.body })
-  const selected = original.filter({ visible: true }).last()
+  const thread = page.getByRole('complementary', { name: '스레드', exact: true })
+  const replies = thread.getByRole('region', { name: '스레드 답글', exact: true })
+  const selected = message(replies, handoff.resultId).filter({ hasText: source.body })
   await expect(selected).toBeVisible(wait)
   await expect(selected).toBeInViewport(wait)
   await expect(selected).toHaveAttribute('data-moldy-message-version', String(handoff.version), wait)
@@ -60,10 +61,9 @@ export async function followOriginal(page, roomId, handoff, output, role) {
   await expect(selected).toHaveAttribute('data-moldy-author-kind', 'agent', wait)
   // The request and the later successor have distinct IDs in the same work thread.
   assert.notEqual(source.id, handoff.successorResultId)
-  const thread = page.locator('[role="dialog"]').filter({ has: selected }).last()
-  const scope = (await thread.count()) ? thread : page
-  const request = message(scope, handoff.messageId).filter({ hasText: 'E2E_ROOM_HANDOFF_SAMPLE 3' }).first()
-  await expect(request).toBeAttached(wait)
+  const request = message(thread, handoff.messageId).filter({ hasText: 'E2E_ROOM_HANDOFF_SAMPLE 3' })
+  await expect(request).toBeVisible(wait)
+  await expect(selected).toHaveAttribute('aria-current', 'location', wait)
   await page.screenshot({ path: path.join(output, role + '-original.png') })
   return { resultId: item.id, version: source.version, threadId: source.threadId,
     messageId: handoff.messageId, assignmentId: item.assignmentId, body: source.body }
@@ -79,11 +79,15 @@ async function participant({ browser, fixture, base, output }, role) {
   const reads = []
   try {
     const writes = []
+    const readReceipts = []
     page.on('pageerror', error => errors.push(error.message))
     page.on('request', request => {
       const url = new URL(request.url())
-      if (url.pathname.startsWith('/api/rooms/' + roomId) &&
-        !['GET', 'HEAD', 'OPTIONS'].includes(request.method())) writes.push([request.method(), url.pathname])
+      if (!url.pathname.startsWith('/api/rooms/' + roomId) ||
+        ['GET', 'HEAD', 'OPTIONS'].includes(request.method())) return
+      if (url.pathname.endsWith('/read') && new URL(page.url()).pathname === '/projects/' + roomId) {
+        readReceipts.push(request.method())
+      } else writes.push([request.method(), url.pathname])
     })
     page.on('response', async reply => {
       const pathname = new URL(reply.url()).pathname
@@ -117,7 +121,7 @@ async function participant({ browser, fixture, base, output }, role) {
     const source = await followOriginal(page, roomId, handoff, output, role)
     assert.deepEqual(errors, [])
     assert.deepEqual(writes, [])
-    return { envelopeVisible: role === 'requester', pointer, source, roomWrites: writes, browserErrors: errors }
+    return { envelopeVisible: role === 'requester', pointer, source, roomWrites: writes, twoDimensionalReadReceipts: readReceipts.length, browserErrors: errors }
   } catch (error) {
     await writeFile(path.join(output, role + '-failure.json'), JSON.stringify({
       url: page.url(), errors, reads, rejected, body: (await page.locator('body').innerText()).slice(0, 4000),
