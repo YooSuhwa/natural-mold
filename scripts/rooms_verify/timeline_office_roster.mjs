@@ -26,10 +26,10 @@ try {
         const url = new URL(req.url())
         if (url.protocol.startsWith('http') && url.origin !== state.app_url && url.pathname.startsWith('/api/'))
           evidence.unexpectedOrigins.push(url.pathname)
-        if (/^\/office\/assets\/(view|studio|actor|measurement)-/.test(url.pathname))
+        if (/^\/office\/assets\/(real-room-canvas|appearance-preview|view|studio|actor|measurement)-/.test(url.pathname))
           evidence.webglLoads.push(url.pathname)
       })
-      const path = '/office/rooms/' + state.room_id
+      const path = '/office/rooms/' + state.room_id + '?view=list'
       await page.goto(path)
       const work = page.getByRole('link', { name: state.label, exact: true })
       await expect(work).toBeVisible({ timeout: 30000 })
