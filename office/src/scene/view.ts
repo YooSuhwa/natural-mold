@@ -1082,6 +1082,7 @@ export function mountOffice(
         i < 0 ||
         !roomState?.synchronized ||
         reduced.matches ||
+        collaboration?.owns(i) ||
         employees.get(id)?.work !== "idle" ||
         endings.get(id)?.key === assignmentId
       )
