@@ -138,12 +138,12 @@ class RoomTimelineTransport:
             return await work_items(db, actor, scope, group, offset, limit, proposal_id)
 
     async def active_assignments(
-        self, actor: OrgContext, expires: int, room_id: UUID
+        self, actor: OrgContext, expires: int, room_id: UUID, *, include_decisions: bool = False
     ) -> RoomActiveAssignments:
         from app.services.room_active_assignments import active_assignments
 
         async with self._work_reader(actor, expires, room_id) as (db, scope):
-            return await active_assignments(db, actor, scope)
+            return await active_assignments(db, actor, scope, include_decisions=include_decisions)
 
     async def agent_history(
         self,

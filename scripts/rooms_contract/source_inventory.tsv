@@ -2286,7 +2286,7 @@ services/room_timeline_answers.py	pending_wait_controls	ApprovalRequest.source =
 services/room_timeline_assignments.py	_recipient	(event.tenant_id, event.org_id, event.room_id) == (actor.tenant_id, actor.org_id, scope.room_id) and (scope.assignment_id is None or scope.assignment_id == event.assignment_id) and (event.audience == 'room' and event.recipient_user_id is None or (event.audience == 'requester' and event.recipient_user_id == actor.user_id))	room-audience
 services/room_timeline_assignments.py	_recipient	scope.require_actor(actor)	room-audience
 services/room_timeline_assignments.py	_wait_item	resolver(db, event.origin_id, actor=actor, stage='history', authz=scope.authz)	room-audience
-services/room_timeline_assignments.py	project_current_wait	approval.source == 'room'	room-audience
+services/room_timeline_assignments.py	current_wait_candidates	approval.source == 'room'	room-audience
 services/room_timeline_audience.py	RoomTimelineAudience.batch	(p, 'can_view', obj) not in rights	switch
 services/room_timeline_audience.py	RoomTimelineAudience.batch	checks = {(p, permission, obj) for p in principals.values() for permission in ('can_view', 'can_post')}	switch
 services/room_timeline_audience.py	RoomTimelineAudience.batch	policy_identity = (policy.version, room_policy_semantic_digest(policy))	switch

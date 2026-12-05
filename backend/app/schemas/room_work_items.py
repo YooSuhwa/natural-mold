@@ -91,6 +91,7 @@ class RoomActiveAssignment(BaseModel):
     assignee: RoomTimelineAuthor
     wait_reason: str | None = None
     detail_allowed: bool
+    can_decide: Literal[True] | None = None
     thread_id: UUID | None = None
     message_label: str | None = None
 

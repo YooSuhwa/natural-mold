@@ -111,10 +111,16 @@ async def assignment_snapshot(
 @router.get("/assignments", response_model=RoomActiveAssignments, response_model_exclude_none=True)
 @authz_policy(_READ)
 async def room_active_assignments(
-    room_id: UUID, opened: Read, response: Response, active: Literal["true"] = "true"
+    room_id: UUID,
+    opened: Read,
+    response: Response,
+    active: Literal["true"] = "true",
+    include_decisions: bool = False,
 ) -> RoomActiveAssignments:
     response.headers["Cache-Control"] = "private, no-store"
-    return await opened.reader.active_assignments(opened.actor, opened.expires, room_id)
+    return await opened.reader.active_assignments(
+        opened.actor, opened.expires, room_id, include_decisions=include_decisions
+    )
 
 
 @router.get("/agents/{agent_id}/assignments", response_model=RoomAgentWorkPage)

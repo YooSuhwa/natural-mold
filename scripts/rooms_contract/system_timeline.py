@@ -17,6 +17,7 @@ HANDOFFS = frozenset(
         "answer_source",
         "read_room_answer_slot",
         "pending_wait_controls",
+        "current_wait_candidates",
         "project_current_wait",
         "project_supplement_review",
         "room_detail_hints",
@@ -272,9 +273,17 @@ ENTRIES = {
         "require_room_work_audience RoomWaitAudience room_context_for_approval "
         "room_context_for_question timeline_work_source pending_wait_controls",
     ),
+    "services.room_timeline_assignments.current_wait_candidates": (
+        "approval",
+        "ApprovalRequest RoomQuestionWait RoomEvent",
+    ),
     "services.room_timeline_assignments.project_current_wait": (
         "approval",
-        "require_actor ApprovalRequest RoomQuestionWait _wait_item",
+        "require_actor current_wait_candidates _wait_item",
+    ),
+    "services.room_active_assignments.active_assignments": (
+        "approval",
+        "require_actor project_assignment current_wait_candidates project_item",
     ),
     "services.room_timeline_projection.project_timeline_page": (
         "journal",
@@ -439,10 +448,19 @@ FORWARDED = {
         "(scope.room_id, event.request_id, event.assignment_id, scope.period_id)",
         "pending_wait_controls(db, actor, scope, target)",
     ),
-    "services.room_timeline_assignments.project_current_wait": (
-        "event.seq <= through",
+    "services.room_timeline_assignments.current_wait_candidates": (
         "event.recipient_user_id == actor.user_id",
+    ),
+    "services.room_timeline_assignments.project_current_wait": (
+        "RoomEvent.seq <= through",
+        "RoomEvent.assignment_id == scope.assignment_id",
         "_wait_item(db, actor, scope, candidates[0])",
+    ),
+    "services.room_active_assignments.active_assignments": (
+        "include_decisions and scope.writable",
+        "rows[assignment_id].attempt_no != event.attempt_no",
+        "project_item(db, actor, scope, event)",
+        "item is not None and item.can_decide",
     ),
     "services.room_timeline_projection.project_timeline_page": (
         "project_current_wait(db, actor, scope, through=through)",

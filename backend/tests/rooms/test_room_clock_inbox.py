@@ -19,6 +19,7 @@ from app.models.organization import Tenant
 from app.models.room_journal import RoomEvent
 from app.models.tool import AgentToolLink, Tool
 from app.schemas.conversation_gate import SETTINGS_KEY, WEB_PUBLISHED_KEY, ConversationGateConfig
+from app.services.room_active_assignments import active_assignments
 from app.services.room_assignment_status_journal import project_room_statuses
 from app.services.room_timeline_assignments import project_current_wait, project_item
 from app.services.room_timeline_projection import project_room_event
@@ -122,6 +123,14 @@ async def test_requester_clock_label_tracks_the_actual_pending_approval(
     peer_summary = await timeline_scope(db, peer, room_id=rows.room.id, authz=authz)
     coarse = await project_item(db, rows.actor, summary, event)
     assert coarse and coarse.can_decide and coarse.answer is None and coarse.approval is None
+    [plain] = (await active_assignments(db, rows.actor, summary)).items
+    [owner_work] = (await active_assignments(db, rows.actor, summary, include_decisions=True)).items
+    [peer_work] = (await active_assignments(db, peer, peer_summary, include_decisions=True)).items
+    assert owner_work.assignment_id == rows.assignment.id and owner_work.can_decide is True
+    assert "can_decide" not in plain.model_dump(exclude_none=True)
+    assert "can_decide" not in peer_work.model_dump(exclude_none=True)
+    for private in (str(approval.id), thread, str(rows.run.id), slot.id):
+        assert private not in owner_work.model_dump_json()
     assert await project_room_event(db, peer, peer_summary, event) == []
     assert await project_current_wait(db, rows.actor, summary, through=event.seq) is None
     assert await project_current_wait(db, rows.actor, detail, through=event.seq - 1) is None
@@ -148,6 +157,10 @@ async def test_requester_clock_label_tracks_the_actual_pending_approval(
         await expect("<redacted>")
         hidden = await project_item(db, rows.actor, summary, event)
         assert hidden and hidden.can_decide is None and hidden.approval is None
+        [unverified] = (
+            await active_assignments(db, rows.actor, summary, include_decisions=True)
+        ).items
+        assert unverified.detail_allowed and unverified.can_decide is None
         assert await project_current_wait(db, rows.actor, detail, through=event.seq) is None
     tenant = await db.get_one(Tenant, rows.actor.tenant_id)
     prior = dict(tenant.settings or {})

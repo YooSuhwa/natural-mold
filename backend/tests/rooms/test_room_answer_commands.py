@@ -23,6 +23,7 @@ from app.models.conversation_run import ConversationRun
 from app.models.room_journal import RoomCommandReceipt, RoomEvent
 from app.models.room_work_wait import RoomQuestionWait
 from app.services.conversation_run_state import transition_run
+from app.services.room_active_assignments import active_assignments
 from app.services.room_assignment_status_journal import project_room_statuses
 from app.services.room_timeline_assignments import project_current_wait, project_item
 from app.services.room_timeline_scope import timeline_scope
@@ -209,6 +210,14 @@ async def test_public_answer_records_only_the_requesters_exact_question_once(
     scene: DirectWork, client: AsyncClient, test_app: FastAPI, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     question = await _pause(client, scene, monkeypatch)
+    async with TestSession() as db:
+        scope = await timeline_scope(db, scene.actor, room_id=scene.room.id, authz=scene.authz)
+        [active] = (await active_assignments(db, scene.actor, scope, include_decisions=True)).items
+        assert (active.assignment_id, active.wait_reason, active.can_decide) == (
+            question.assignment_id,
+            "question",
+            True,
+        )
     key = str(uuid4())
     text = "Friday afternoon"
     payload = question.fields(text)

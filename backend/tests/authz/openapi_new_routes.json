@@ -20806,6 +20806,16 @@
               "title": "Active",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "include_decisions",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Decisions",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -59593,6 +59603,18 @@
         "attempt_no": {
           "title": "Attempt No",
           "type": "integer"
+        },
+        "can_decide": {
+          "anyOf": [
+            {
+              "const": true,
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Can Decide"
         },
         "detail_allowed": {
           "title": "Detail Allowed",

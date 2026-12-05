@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Literal, cast
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
@@ -319,13 +319,9 @@ async def _wait_item(
     )
 
 
-async def project_current_wait(
-    db: AsyncSession, actor: OrgContext, scope: RoomTimelineScope, *, through: int
-) -> RoomTimelineItem | None:
-    """Keep the sole current decision reachable even when its journal entry paged out."""
-    scope.require_actor(actor)
-    if scope.assignment_id is None or scope.archived:
-        return None
+def current_wait_candidates(
+    actor: OrgContext, scope: RoomTimelineScope
+) -> Select[tuple[RoomEvent]]:
     event, approval, wait = RoomEvent, ApprovalRequest, RoomQuestionWait
     now = datetime.now(UTC)
     live_approval = select(approval.id).where(
@@ -353,33 +349,39 @@ async def project_current_wait(
         wait.status == "pending",
         wait.expires_at > now,
     )
+    return select(event).where(
+        event.room_id == scope.room_id,
+        event.tenant_id == actor.tenant_id,
+        event.org_id == actor.org_id,
+        event.audience == "requester",
+        event.recipient_user_id == actor.user_id,
+        event.status == "pending",
+        event.object_version == 1,
+        event.ordinal == 1,
+        event.frame == 0,
+        or_(
+            and_(event.kind == "wait.status", event.origin_kind == "wait", live_wait.exists()),
+            and_(
+                event.kind == "approval.status",
+                event.origin_kind == "approval",
+                event.wait_reason == "approval",
+                live_approval.exists(),
+            ),
+        ),
+    )
+
+
+async def project_current_wait(
+    db: AsyncSession, actor: OrgContext, scope: RoomTimelineScope, *, through: int
+) -> RoomTimelineItem | None:
+    """Keep the sole current decision reachable even when its journal entry paged out."""
+    scope.require_actor(actor)
+    if scope.assignment_id is None or scope.archived:
+        return None
     candidates = (
         await db.scalars(
-            select(event)
-            .where(
-                event.room_id == scope.room_id,
-                event.tenant_id == actor.tenant_id,
-                event.org_id == actor.org_id,
-                event.assignment_id == scope.assignment_id,
-                event.audience == "requester",
-                event.recipient_user_id == actor.user_id,
-                event.status == "pending",
-                event.object_version == 1,
-                event.ordinal == 1,
-                event.frame == 0,
-                event.seq <= through,
-                or_(
-                    and_(
-                        event.kind == "wait.status", event.origin_kind == "wait", live_wait.exists()
-                    ),
-                    and_(
-                        event.kind == "approval.status",
-                        event.origin_kind == "approval",
-                        event.wait_reason == "approval",
-                        live_approval.exists(),
-                    ),
-                ),
-            )
+            current_wait_candidates(actor, scope)
+            .where(RoomEvent.assignment_id == scope.assignment_id, RoomEvent.seq <= through)
             .limit(2)
         )
     ).all()

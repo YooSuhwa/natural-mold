@@ -1,5 +1,6 @@
 """All currently active work visible to one room reader, independent of timeline pagination."""
 
+from collections import Counter
 from uuid import UUID
 
 from sqlalchemy import or_, select
@@ -9,13 +10,21 @@ from app.authz.org_context import OrgContext
 from app.models.room_journal import RoomEvent
 from app.models.room_work import RoomAssignment
 from app.schemas.room_work_items import RoomActiveAssignment, RoomActiveAssignments
-from app.services.room_timeline_assignments import project_assignment
+from app.services.room_timeline_assignments import (
+    current_wait_candidates,
+    project_assignment,
+    project_item,
+)
 from app.services.room_timeline_messages import room_work_message_label
 from app.services.room_timeline_scope import RoomTimelineScope
 
 
 async def active_assignments(
-    db: AsyncSession, actor: OrgContext, scope: RoomTimelineScope
+    db: AsyncSession,
+    actor: OrgContext,
+    scope: RoomTimelineScope,
+    *,
+    include_decisions: bool = False,
 ) -> RoomActiveAssignments:
     scope.require_actor(actor)
     a, e = RoomAssignment, RoomEvent
@@ -75,4 +84,32 @@ async def active_assignments(
             thread_id=label[0] if label else None,
             message_label=label[1] if label else None,
         )
+    if include_decisions and scope.writable:
+        waiting = [
+            row.assignment_id
+            for row in rows.values()
+            if row.status == "waiting" and row.detail_allowed
+        ]
+        if waiting:
+            candidates = (
+                await db.scalars(
+                    current_wait_candidates(actor, scope).where(
+                        RoomEvent.assignment_id.in_(waiting), RoomEvent.is_current.is_(True)
+                    )
+                )
+            ).all()
+            counts = Counter(event.assignment_id for event in candidates)
+            for event in candidates:
+                assignment_id = event.assignment_id
+                if (
+                    assignment_id is None
+                    or counts[assignment_id] != 1
+                    or rows[assignment_id].attempt_no != event.attempt_no
+                ):
+                    continue
+                # A pending journal event alone does not establish decision authority.
+                # The issuer checks the live interrupt and its recipient before projecting it.
+                item = await project_item(db, actor, scope, event)
+                if item is not None and item.can_decide:
+                    rows[assignment_id].can_decide = True
     return RoomActiveAssignments(items=list(rows.values()))
