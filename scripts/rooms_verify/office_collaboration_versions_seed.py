@@ -28,9 +28,7 @@ async def _command(
     return receipt, payload
 
 
-async def _post(
-    client: httpx.AsyncClient, room: WorkFixture, example: int, **fields: Any
-) -> dict:
+async def _post(client: httpx.AsyncClient, room: WorkFixture, example: int, **fields: Any) -> dict:
     receipt, _ = await _command(
         client,
         room,
@@ -97,9 +95,7 @@ async def _publish_file(
     }
 
 
-async def _handoff(
-    client: httpx.AsyncClient, room: WorkFixture, source_file: dict
-) -> dict:
+async def _handoff(client: httpx.AsyncClient, room: WorkFixture, source_file: dict) -> dict:
     post = await _post(client, room, 3, fileVersionIds=[source_file["publicVersionId"]])
     sender = UUID(post["assignmentIds"][0])
     answer = await _published_answer(client, room, sender)
@@ -147,9 +143,7 @@ async def seed(room: WorkFixture, stack: TimelineStack, folder: Path) -> dict:
         room.client("outsider") as outsider,
         file_worker(stack.worker),
     ):
-        post = await _post(
-            requester, room, 1, fileVersionIds=[], resultFileFormat="markdown"
-        )
+        post = await _post(requester, room, 1, fileVersionIds=[], resultFileFormat="markdown")
         first = await _publish_file(requester, room, UUID(post["assignmentIds"][0]), 1)
         handoff = await _handoff(requester, room, first)
         edited, _ = await _command(
@@ -169,9 +163,7 @@ async def seed(room: WorkFixture, stack: TimelineStack, folder: Path) -> dict:
             messageId=post["messageId"],
             expectedVersion=2,
         )
-        second = await _publish_file(
-            requester, room, await successor_for(room, retry), 2
-        )
+        second = await _publish_file(requester, room, await successor_for(room, retry), 2)
         assert first["candidateFileId"] == second["candidateFileId"]
         assert first["sha256"] != second["sha256"]
         # Approving a private candidate creates a new public file. The editor's normal
@@ -212,15 +204,11 @@ async def seed(room: WorkFixture, stack: TimelineStack, folder: Path) -> dict:
                 (second["publicVersionId"], second["sha256"]),
                 (replacement["id"], second["sha256"]),
             ):
-                reply = await checked(
-                    reader, "GET", f"{base(room)}/{version_id}/download", 200
-                )
+                reply = await checked(reader, "GET", f"{base(room)}/{version_id}/download", 200)
                 assert hashlib.sha256(reply.content).hexdigest() == digest
         for result in (first, second):
             private_id = result["candidateVersionId"]
-            await checked(
-                manager, "GET", f"{base(room)}/candidates/{private_id}/preview", 404
-            )
+            await checked(manager, "GET", f"{base(room)}/candidates/{private_id}/preview", 404)
             await checked(
                 outsider,
                 "GET",

@@ -66,9 +66,7 @@ async def verify(fx: WorkFixture, data: dict[str, Any]) -> dict[str, Any]:
         assert receipt.result
         assert receipt.result["taskId"] == handoff["taskId"]
 
-        sender = await one(
-            RoomAssignment, RoomAssignment.id == command.expected_assignment_id
-        )
+        sender = await one(RoomAssignment, RoomAssignment.id == command.expected_assignment_id)
         source = await one(
             RoomAssignmentResult,
             RoomAssignmentResult.assignment_id == sender.id,
@@ -111,9 +109,7 @@ async def verify(fx: WorkFixture, data: dict[str, Any]) -> dict[str, Any]:
             assert str(candidate.assignment_id) == observed["assignmentId"]
             assert candidate.requester_id == fx.requester_id
             assert candidate.version == version.version
-            publication = await one(
-                RoomFilePublication, RoomFilePublication.id == version.id
-            )
+            publication = await one(RoomFilePublication, RoomFilePublication.id == version.id)
             if version.version == 1:
                 owner, operation = fx.requester_id, "room_publish_file"
                 assert publication.source_candidate_id == candidate.id
@@ -134,9 +130,7 @@ async def verify(fx: WorkFixture, data: dict[str, Any]) -> dict[str, Any]:
                 "version": version.version,
             }
             digest = sha256(observed["resultBody"].encode()).hexdigest()
-            assert (
-                publication.sha256 == candidate.sha256 == observed["sha256"] == digest
-            )
+            assert publication.sha256 == candidate.sha256 == observed["sha256"] == digest
             times.append(saved.created_at)
             digests.append(digest)
 
