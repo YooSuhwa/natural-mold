@@ -7,6 +7,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from timeline_office_gateway import office_browser
+from timeline_office_live_directory import directory_fixtures
 from timeline_office_live_roles import journey_fixture, switch_fixture
 from timeline_office_live_seats import seat_fixture, staff_fixture
 from timeline_stack import TimelineStack
@@ -33,6 +34,7 @@ async def _service_outage(stack: TimelineStack, control: Path) -> None:
 
 async def verify(fx: WorkFixture, stack: TimelineStack, output: Path) -> dict:
     api = fx.api_base
+    home, lifecycle = await directory_fixtures(api)
     journey = await journey_fixture(fx)
     revocation = await journey_fixture(
         await build_fixture(api, "timeline", office=True), with_observer=False
@@ -53,6 +55,8 @@ async def verify(fx: WorkFixture, stack: TimelineStack, output: Path) -> dict:
             "authorityControl": str(control),
         }
         fixtures = {
+            "home": home,
+            "lifecycle": lifecycle,
             "journey": journey,
             "revocation": revocation,
             "sessions": sessions,
