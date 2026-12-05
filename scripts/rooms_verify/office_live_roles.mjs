@@ -71,8 +71,13 @@ async function selectedWork(page, fixture, agent) {
     name: `${fixture.agent_names[agent]} 업무`,
     exact: true,
   });
-  if (!(await panel.isVisible())) await staff.click();
-  await expect(panel).toBeVisible(timing);
+  // A new permission check can clear the selected panel while replacing the roster.
+  // Use the employee's visible control again after its authorized row returns.
+  await expect.poll(async () => {
+    if (await panel.isVisible()) return true;
+    if (await staff.isVisible()) await staff.click();
+    return panel.isVisible();
+  }, timing).toBe(true);
   return panel;
 }
 
@@ -140,8 +145,16 @@ async function clickRoomCommand(page, wire, room, operation, button) {
 }
 
 async function sendFromRoom(page, wire, fixture, text, recipient) {
+  const welcome = page.getByRole("dialog", { name: "Moldy에 오신 것을 환영합니다", exact: true });
+  let welcomeDismissals = 0;
+  await page.addLocatorHandler(welcome, async () => {
+    await welcome.getByRole("button", { name: "나중에", exact: true }).click();
+    welcomeDismissals++;
+  });
+  await page.bringToFront();
   await page.goto("/projects/" + fixture.room_id, { waitUntil: "domcontentloaded" });
   const form = roomForm(page);
+  await expect(form).toBeVisible(timing);
   await form.getByRole("textbox", { name: "룸에 보낼 메시지" }).fill(text);
   await form.getByRole("button", { name: "참여자 멘션" }).click();
   await page.locator(`[role="option"][data-moldy-participant-id="${recipient}"]`).click();
@@ -150,7 +163,7 @@ async function sendFromRoom(page, wire, fixture, text, recipient) {
     page, wire, fixture.room_id, "room_post", form.getByRole("button", { name: "보내기", exact: true }),
   );
   assert.equal(receipt.assignmentIds.length, 1);
-  return receipt;
+  return { ...receipt, welcomeDismissals };
 }
 
 async function checkRepresentative(viewers, fixture) {
@@ -194,7 +207,12 @@ async function checkRepresentative(viewers, fixture) {
         .toEqual([employee, "waiting", viewer.role === "requester", employee, "running", expected, expected]);
       byRole[viewer.role] = expected;
     }));
-    return { waitingId: fixture.assignment, runningId, byRole };
+    return {
+      waitingId: fixture.assignment,
+      runningId,
+      welcomeDismissals: post.welcomeDismissals,
+      byRole,
+    };
   } finally {
     try {
       if (release) await release();
@@ -224,7 +242,7 @@ async function waitForLive(page) {
   }, timing);
 }
 
-export async function runOfficeLiveRoles(browser, fixture, output) {
+export async function runOfficeLiveRoles(browser, fixture, output, { representativeOnly = false } = {}) {
   assert.equal(new Set([...roles, "outsider"].map((role) => fixture.accounts[role]?.id).filter(Boolean)).size, 4,
     "Need a distinct authorized observer plus an outsider");
   const viewers = [];
@@ -250,6 +268,16 @@ export async function runOfficeLiveRoles(browser, fixture, output) {
     }
     await Promise.all(viewers.map((viewer) =>
       Promise.all([waitForLive(viewer.page), enterOffice(viewer.page, fixture.room_id)])));
+    if (representativeOnly) {
+      phase = "recipient-specific-representative";
+      for (const { page } of viewers) {
+        const employee = page.locator(`[data-office-roster-id="${fixture.scripted_recipient_agent_id}"]`);
+        await expect(employee.locator("[data-office-work]")).toHaveAttribute("data-office-work", "waiting", timing);
+      }
+      const result = await checkRepresentative(viewers, fixture);
+      await writeFile(path.join(output, "office-live-representative.json"), JSON.stringify(result, null, 2));
+      return result;
+    }
     phase = "recipient-specific-baseline";
     for (const viewer of viewers) await confirmBaseline(viewer, fixture);
     await record("baseline", { assignment: fixture.assignment, roles, deliveries: 0 });
@@ -269,7 +297,12 @@ export async function runOfficeLiveRoles(browser, fixture, output) {
       fixture.free_recipient_agent_id);
     const [assignment] = post.assignmentIds;
     await expect(roomRow(writer, post.messageId)).toBeVisible(timing);
-    await record("posted", { message: post.messageId, assignment, receipt: post.receiptId });
+    await record("posted", {
+      message: post.messageId,
+      assignment,
+      receipt: post.receiptId,
+      welcomeDismissals: post.welcomeDismissals,
+    });
 
     for (const viewer of [requester, manager]) {
       await expect.poll(() => viewer.page.evaluate(() => window.officeRoleDeliveries), timing)
@@ -347,11 +380,17 @@ export async function runOfficeLiveRoles(browser, fixture, output) {
         deliveries: canvas.dataset.officeCourierDeliveries, phase: canvas.dataset.officeCourierPhase,
       }))).catch(() => []),
       rosterCount: await page.locator("[data-office-roster-id]").count().catch(() => 0),
+      rosterIds: await page.locator("[data-office-roster-id]").evaluateAll(
+        (rows) => rows.map((row) => row.dataset.officeRosterId),
+      ).catch(() => []),
       status: await page.getByRole("status").allTextContents().catch(() => []),
       panels: await page.locator("[data-office-panel-title]").allTextContents().catch(() => []),
       errors,
     })));
-    await writeFile(path.join(output, "office-live-roles-failure.json"), JSON.stringify({ phase, states }, null, 2));
+    const reason = error instanceof Error
+      ? error.message.split("\n").slice(0, 8).join(" ").slice(0, 900)
+      : "Unknown failure";
+    await writeFile(path.join(output, "office-live-roles-failure.json"), JSON.stringify({ phase, reason, states }, null, 2));
     throw new Error("Office live roles failed at " + phase, { cause: error });
   } finally {
     await Promise.all(viewers.map(({ context }) => context.close()));
