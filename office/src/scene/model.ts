@@ -34,13 +34,15 @@ export class ModelKit {
         "#815631",
         "#ad845b",
         "#90613e",
+        "#ad7041",
       ].includes(color);
       if (timber) this.grain ??= timberGrain();
       this.paint.set(
         color,
         (paint = new T.MeshStandardMaterial({
           color,
-          roughness: timber ? 0.58 : 0.78,
+          roughness: color === "#b89453" ? 0.37 : timber ? 0.59 : 0.83,
+          metalness: color === "#b89453" ? 0.52 : 0,
           map: timber ? this.grain : null,
         })),
       );
@@ -98,6 +100,38 @@ export class ModelKit {
     );
     mesh.scale.set(w, h, d);
     return mesh;
+  }
+
+  leaf(parent: T.Object3D, color: string, x: number, y: number) {
+    return this.mesh(
+      parent,
+      "folded-leaf",
+      () => {
+        // A closed blade with a raised midrib, tapered tip and curled outer margins.
+        const leaf = new T.SphereGeometry(1, 16, 10);
+        const vertices = leaf.getAttribute("position");
+        for (let i = 0; i < vertices.count; i++) {
+          const u = vertices.getX(i),
+            v = vertices.getY(i),
+            w = vertices.getZ(i);
+          const tip = (u + 1) / 2;
+          vertices.setXYZ(
+            i,
+            u * 0.36,
+            v * 0.024 +
+              (1 - u * u) * (0.09 - Math.abs(w) * 0.067) -
+              tip ** 3 * 0.085,
+            w * (0.16 - tip * 0.055),
+          );
+        }
+        leaf.computeVertexNormals();
+        return leaf;
+      },
+      color,
+      x,
+      y,
+      0,
+    );
   }
 
   cylinder(

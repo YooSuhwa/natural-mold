@@ -1,4 +1,5 @@
 import type { Group, MeshStandardMaterial } from "three";
+import { foliage } from "./office-props";
 import { ModelKit } from "./model";
 
 export const oak = "#b97842";
@@ -29,30 +30,17 @@ export function table(
 }
 
 export function chair(k: ModelKit, g: Group, color = "#3c7a74") {
-  k.box(g, oak, 0.72, 0.53, 0.64, 0, 0.27, 0);
+  for (const x of [-0.35, 0.35]) {
+    for (const z of [-0.29, 0.29]) {
+      k.cylinder(g, oak, 0.061, 0.043, 0.56, x, 0.29, z).rotation.z = -x * 0.21;
+    }
+    k.box(g, oak, 0.079, 0.55, 0.09, x, 0.8, -0.35);
+  }
   k.box(g, color, 1.02, 0.22, 0.9, 0, 0.57, 0, 0.1);
-  k.box(g, color, 1, 0.8, 0.17, 0, 0.92, -0.4, 0.08);
+  k.box(g, color, 1, 0.6, 0.175, 0, 1.04, -0.36, 0.086).rotation.x = -0.09;
 }
 
-export function plant(k: ModelKit, g: Group) {
-  k.cylinder(g, "#d89665", 0.29, 0.2, 0.42, 0, 0.21, 0);
-  for (let i = 0; i < 5; i++) {
-    const a = i * 2.4;
-    const leaf = k.oval(
-      g,
-      i % 2 ? "#6d984a" : "#97b55b",
-      0.14,
-      0.32,
-      0.13,
-      Math.sin(a) * 0.15,
-      0.58 + i * 0.035,
-      Math.cos(a) * 0.15,
-    );
-    leaf.rotation.y = a;
-    leaf.rotation.z = -0.6 * Math.sin(a);
-    leaf.rotation.x = 0.6 * Math.cos(a);
-  }
-}
+export const plant = foliage;
 
 export function workstation(k: ModelKit, g: Group) {
   table(k, g, 2.5, 1.18);
@@ -60,6 +48,8 @@ export function workstation(k: ModelKit, g: Group) {
   k.box(g, ink, 0.13, 0.3, 0.12, -0.61, 1.39, 0.16);
   k.box(g, "#364343", 1.02, 0.66, 0.13, -0.61, 1.62, 0.2);
   k.box(g, "#688884", 0.92, 0.54, 0.025, -0.61, 1.62, 0.12);
+  k.box(g, "#5d6363", 0.88, 0.47, 0.043, -0.61, 1.62, 0.285, 0.021);
+  k.box(g, "#94988a", 0.21, 0.052, 0.017, -0.61, 1.63, 0.312, 0.006);
   k.box(g, cream, 0.65, 0.04, 0.23, 0.05, 1.23, -0.28);
   k.cylinder(g, "#f2e4be", 0.13, 0.11, 0.23, 0.93, 1.33, 0.06);
   chair(k, k.group(g, 0, 0, -1.47));
@@ -83,6 +73,7 @@ export function dispenser(k: ModelKit, g: Group, glass: MeshStandardMaterial) {
 export function shelves(k: ModelKit, g: Group) {
   k.box(g, oak, 3.2, 2.35, 0.17, 0, 1.2, -0.29);
   for (const x of [-1.55, 1.55]) k.box(g, honey, 0.12, 2.4, 0.74, x, 1.2, 0);
+  k.box(g, honey, 3.34, 0.15, 0.88, 0, 2.4, 0);
   const covers = ["#477b74", "#dfb35e", "#aa6248", "#698898"];
   for (let row = 0; row < 3; row++) {
     const y = 0.14 + row * 0.77;

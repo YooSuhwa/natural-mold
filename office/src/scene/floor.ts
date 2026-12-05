@@ -6,13 +6,13 @@ export function woodFloor() {
   canvas.width = 2048;
   canvas.height = 1024;
   const ctx = canvas.getContext("2d")!;
-  const wood = ["#bf865c", "#ca9162", "#c18b60", "#d29e72", "#c9956d"];
+  const wood = ["#a25e34", "#ae6536", "#ad6134", "#b36c40", "#ab623a"];
   let seed = 17;
   const random = () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
   };
-  ctx.fillStyle = "#966b4c";
+  ctx.fillStyle = "#764326";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   for (let row = 0; row < 32; row++) {
     let x = -(row % 3) * 119;
@@ -21,15 +21,17 @@ export function woodFloor() {
       const top = row * 32;
       ctx.save();
       ctx.beginPath();
-      ctx.rect(x, top, width - 1, 31);
+      ctx.rect(x, top, width - 2, 30.6);
       ctx.clip();
       ctx.fillStyle = wood[Math.floor(random() * wood.length)];
       ctx.fillRect(x, top, width, 32);
+      ctx.fillStyle = "rgba(255,201,136,.32)";
+      ctx.fillRect(x, top + 0.4, width, 1.4);
       const knot = x + random() * width;
       for (let i = 0; i < 13; i++) {
         const y = top + i * 2.7;
         ctx.strokeStyle =
-          i % 3 === 0 ? "rgba(107,61,29,.12)" : "rgba(255,220,161,.16)";
+          i % 3 === 0 ? "rgba(83,37,18,.11)" : "rgba(241,183,115,.10)";
         ctx.beginPath();
         ctx.moveTo(x, y);
         for (let dx = 0; dx <= width; dx += 8) {
@@ -38,7 +40,7 @@ export function woodFloor() {
             x + dx,
             y +
               Math.sin(dx / 70 + i * 0.2) * 0.9 +
-              Math.exp(-d * d) * Math.sin(i * 0.43) * 4,
+              Math.exp(-d * d) * Math.sin(i * 0.43) * 5,
           );
         }
         ctx.stroke();

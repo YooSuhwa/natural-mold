@@ -123,8 +123,8 @@ export function mountOffice(
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.normalBias = 0.02;
   sun.shadow.bias = -0.00018;
-  sun.shadow.radius = 3.6;
-  sun.shadow.blurSamples = 8;
+  sun.shadow.radius = 8;
+  sun.shadow.blurSamples = 12;
   scene.add(sun, sky);
   const camera = new T.PerspectiveCamera(31, 1, 0.1, 130);
   const controls = new OrbitControls(camera, canvas);

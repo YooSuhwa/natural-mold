@@ -38,6 +38,48 @@ export function timberGrain() {
   });
 }
 
+/** A botanical plate and an actual calendar grid for the two wall frames. */
+function wallPrint(calendar: boolean) {
+  return drawnTexture(192, 240, (c) => {
+    c.fillStyle = "#efe3c7";
+    c.fillRect(0, 0, 192, 240);
+    if (calendar) {
+      c.fillStyle = "#ad6747";
+      c.fillRect(0, 0, 192, 57);
+      c.fillStyle = "#ead7b5";
+      c.fillRect(19, 21, 81, 6);
+      for (let i = 0; i < 35; i++) {
+        c.fillStyle = i % 7 === 0 ? "#bd705a" : "#a8a08b";
+        c.fillRect(16 + (i % 7) * 24, 78 + Math.floor(i / 7) * 28, 14, 13);
+      }
+    } else {
+      c.strokeStyle = "#587054";
+      c.lineWidth = 3;
+      c.beginPath();
+      c.moveTo(75, 202);
+      c.quadraticCurveTo(100, 133, 124, 45);
+      c.stroke();
+      for (let i = 0; i < 8; i++) {
+        const side = i % 2 ? 1 : -1;
+        c.fillStyle = ["#507355", "#84915d", "#62917c"][i % 3];
+        c.beginPath();
+        c.ellipse(
+          83 + i * 5 + side * 15,
+          167 - i * 16,
+          23,
+          8,
+          side === 1 ? -0.58 : 0.62,
+          0,
+          Math.PI * 2,
+        );
+        c.fill();
+      }
+      c.fillStyle = "#a79c80";
+      c.fillRect(47, 213, 96, 3);
+    }
+  });
+}
+
 /** Flat woven surfaces and contact shadows never change the walkable floor. */
 export function interiorSurfaces() {
   const weave = drawnTexture(512, 256, (c) => {
@@ -91,6 +133,7 @@ export function interiorSurfaces() {
     transparent: true,
     depthWrite: false,
   });
+  const prints = [wallPrint(false), wallPrint(true)];
   const paints: T.Material[] = [shadow, light];
   const sunPools: T.Mesh[] = [];
   function place(
@@ -110,6 +153,25 @@ export function interiorSurfaces() {
     return mesh;
   }
   return {
+    framedPrint(
+      k: ModelKit,
+      wall: T.Group,
+      x: number,
+      y: number,
+      calendar: boolean,
+    ) {
+      const frame = k.group(wall, x, y, 0.19);
+      k.box(frame, "#815631", 1.14, 1.41, 0.105, 0, 0, 0);
+      const ink = new T.MeshStandardMaterial({
+        map: prints[calendar ? 1 : 0],
+        roughness: 0.93,
+      });
+      paints.push(ink);
+      const print = new T.Mesh(plane, ink);
+      print.scale.set(1, 1.25, 1);
+      print.position.z = 0.064;
+      frame.add(print);
+    },
     windowLight(
       group: T.Group,
       x: number,
@@ -156,6 +218,7 @@ export function interiorSurfaces() {
       place(group, shadow, x, y, z, w, d).renderOrder = 1;
     },
     dispose() {
+      prints.forEach((t) => t.dispose());
       paints.forEach((p) => p.dispose());
       weave.dispose();
       contact.dispose();

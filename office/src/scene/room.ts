@@ -12,6 +12,14 @@ import * as T from "three";
 import { deskFixture, dispenserFixture, fixture } from "./fixtures";
 import { roomFinishes } from "./finishes";
 import { interiorSurfaces, wallClock } from "./interior";
+import {
+  archive,
+  books,
+  deskLamp,
+  drawers,
+  jukebox,
+  letterTray,
+} from "./office-props";
 import { woodFloor } from "./floor";
 import {
   pingPong,
@@ -99,6 +107,55 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     return group;
   });
   wallClock(k, walls[0]);
+  surfaces.framedPrint(k, walls[0], 0.25, 2.37, true);
+  surfaces.framedPrint(k, walls[0], 9.48, 2.32, false);
+  const windowShelf = k.group(root, -13.46, 0, -4.7);
+  windowShelf.rotation.y = Math.PI / 2;
+  drawers(k, windowShelf, 2.12, 0.78, 0.94, 2);
+  const herbs = k.group(windowShelf, -0.52, 1.02, 0);
+  herbs.scale.setScalar(0.75);
+  plant(k, herbs, true);
+  books(k, k.group(windowShelf, 0.04, 1.02, 0), 6);
+  obstacles.push(fixture(windowShelf, [[0, 0, 2.22, 0.87]], {}));
+
+  // Scalloped cable follows the two solid walls and hides with their cutaway.
+  for (const [wall, start, end] of [
+    [walls[0], -13.6, 13.6],
+    [walls[3], 1.1, 8.8],
+  ] as const) {
+    const steps = Math.round((end - start) / 0.7);
+    const point = (i: number) =>
+      3.44 - Math.sin((Math.PI * (i % 8)) / 8) * 0.23;
+    for (let i = 0; i < steps; i++) {
+      const dx = (end - start) / steps,
+        dy = point(i + 1) - point(i);
+      const x = start + i * dx;
+      k.box(
+        wall,
+        "#715b43",
+        Math.hypot(dx, dy),
+        0.032,
+        0.035,
+        x + dx / 2,
+        point(i) + dy / 2,
+        0.22,
+        0,
+      ).rotation.z = Math.atan2(dy, dx);
+      if (i % 2 === 1) {
+        k.cylinder(
+          wall,
+          "#634c36",
+          0.037,
+          0.04,
+          0.09,
+          x,
+          point(i) - 0.045,
+          0.22,
+        );
+        k.oval(wall, "#ffda89", 0.053, 0.074, 0.053, x, point(i) - 0.13, 0.22);
+      }
+    }
+  }
   surfaces.windowLight(root, -7.0, -6.7, 5.3, 2.6, 0.08);
   surfaces.windowLight(root, 4.85, -6.7, 5.2, 2.65, 0.08);
   surfaces.windowLight(root, -10.95, -4.62, 4, 2.7, 1.52);
@@ -121,14 +178,13 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
   surfaces.rug(root, "#a4a662", 7, 5.35, 7, 4.6);
   surfaces.rug(root, "#ae614b", -2.7, 4.98, 5.2, 1.22, 0.045);
   surfaces.rug(root, "#b76f55", -12.65, 0, 2.15, 1.57, 0.048);
-  const workstations = desks.map(({ x, z }) => {
+  const workstations = desks.map(({ x, z }, station) => {
     const group = k.group(root, x, 0.08, z);
     surfaces.contact(root, x, z - 0.2, 3.56, 2.35);
     surfaces.contact(root, x, z - 1.47, 1.78, 1.67);
     workstation(k, group);
-    const station = desks.findIndex((d) => d.x === x && d.z === z);
     const leaves = k.group(group, 0.78, 1.22, -0.33);
-    leaves.scale.setScalar(0.44);
+    leaves.scale.setScalar(0.34);
     plant(k, leaves);
     k.box(
       group,
@@ -143,9 +199,15 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     k.box(group, "#f8e5bf", 0.35, 0.035, 0.29, 0.34, 1.29, 0.17).rotation.y =
       0.12;
     k.box(group, "#a16d49", 2.17, 0.28, 0.09, 0, 0.94, 0.47);
-    k.box(group, "#b97842", 0.67, 0.37, 0.78, 0.77, 0.83, 0.04);
-    k.box(group, "#cc9b65", 0.54, 0.14, 0.05, 0.77, 0.88, 0.45);
-    k.box(group, "#846641", 0.18, 0.035, 0.05, 0.77, 0.89, 0.49);
+    drawers(k, k.group(group, 0.77, 0.09, 0), 0.73, 0.82, 0.91, 3);
+    k.box(group, oak, 2.24, 0.37, 0.09, 0, 0.78, 0.39);
+    const tools = k.group(group, -1, 1.215, -0.19);
+    if (station % 3 === 0) deskLamp(k, tools);
+    else if (station % 3 === 1) books(k, tools, 4);
+    else {
+      tools.scale.setScalar(0.7);
+      letterTray(k, tools);
+    }
     return deskFixture(group);
   });
   const reception = receptionDesk(k, k.group(root, -10.5, 0, 6.8), finishes);
@@ -158,9 +220,31 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
   ]) {
     const pot = k.group(shelvesGroup, x, 2.42, 0);
     pot.scale.setScalar(size);
-    plant(k, pot);
+    plant(k, pot, true);
   }
   obstacles.push(fixture(shelvesGroup, [[0, 0, 3.22, 0.74]], {}));
+  const archiveGroup = k.group(root, -5.15, 0, -8.3);
+  archive(k, archiveGroup);
+  obstacles.push(fixture(archiveGroup, [[0, 0, 2.13, 1.05]], {}));
+  surfaces.contact(root, -5.15, -8.3, 2.85, 1.8);
+  const records = k.group(root, 12.22, 0, 5.45);
+  records.rotation.y = -0.57;
+  jukebox(k, records);
+  obstacles.push(fixture(records, [[0, 0.03, 1.29, 0.93]], {}));
+  surfaces.contact(root, 12.22, 5.45, 1.98, 1.6);
+  for (const [x, z, scale] of [
+    [-12.1, -6.75, 1.48],
+    [-8.03, -8.12, 1.38],
+    [10.39, -6.85, 1.33],
+    [3.87, 6.98, 1.62],
+    [12.28, 7.34, 1.52],
+  ]) {
+    const planter = k.group(root, x, 0, z);
+    planter.scale.setScalar(scale);
+    plant(k, planter, false, x < 0 || x === 12.28);
+    obstacles.push(fixture(planter, [[0, 0, 0.75, 0.75]], {}));
+    surfaces.contact(root, x, z, scale * 1.1, scale);
+  }
   const meeting = meetingTable(k, k.group(root, 6.3, 0, -4));
   const board = whiteboard(k, k.group(root, 6.7, 0, -7));
   const equipmentWallGroup = k.group(root, -11.1, 0, -8.15);
@@ -178,9 +262,10 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
   const cabinet = coffeeBar(k, k.group(root, 11, 0, -8));
   const aquarium = fishTank(k, k.group(root, 13.13, 0, -1.65), finishes);
   const lounge = breakRoom(k, k.group(root, 7, 0, 5));
-  const plantGroup = k.group(root, -12.5, 0, 4.7);
+  const plantGroup = k.group(root, -13.2, 0, 3.8);
+  plantGroup.scale.setScalar(1.58);
   plant(k, plantGroup);
-  obstacles.push(fixture(plantGroup, [[0, 0, 0.6, 0.6]], {}));
+  obstacles.push(fixture(plantGroup, [[0, 0, 0.75, 0.75]], {}));
   for (const [x, z, w, d] of [
     [-10.5, 6.8, 4.65, 2.53],
     [-2.7, 6.8, 5, 2.65],
