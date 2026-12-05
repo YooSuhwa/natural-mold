@@ -66,6 +66,13 @@ export function createRoomCollaborationScene(
     traffic,
     actorAt,
     (slot, row): boolean => available(slot, row) && !handoff.owns(slot) && !hasIdleActivity(slot),
+    (row, cue) => {
+      const slots = [cue.senderId, cue.recipientId].map((id) =>
+        traffic.members.findIndex((member) => member.active && member.id === id),
+      );
+      if (slots.every((slot) => slot >= 0 && available(slot, row) && !handoff.owns(slot)))
+        slots.forEach(releaseLeisure);
+    },
   );
   const handoff = createLiveHandoff(
     room,
@@ -75,7 +82,7 @@ export function createRoomCollaborationScene(
     stations,
   );
   return {
-    sync(data: OfficeRoomCollaboration | undefined, synchronized: boolean) {
+    sync(data: OfficeRoomCollaboration | undefined, synchronized: boolean, replacingRoster: boolean) {
       ready = Boolean(synchronized && data);
       const approvals =
         ready && data?.approvals.complete ? data.approvals.items : [];
@@ -88,17 +95,7 @@ export function createRoomCollaborationScene(
       const cues = history.consume(data, ready);
       stations.sync(data);
       line.update(approvals, waiter);
-      for (const cue of cues) {
-        if (cue.kind === "handoff") continue;
-        const row = data?.board.find((entry) => entry.id === cue.id);
-        if (!row) continue;
-        const slots = [cue.senderId, cue.recipientId].map((id) =>
-          traffic.members.findIndex((member) => member.active && member.id === id),
-        );
-        if (slots.every((slot) => slot >= 0 && available(slot, row) && !handoff.owns(slot)))
-          slots.forEach(releaseLeisure);
-      }
-      meeting.sync(data?.board ?? [], cues, ready);
+      meeting.sync(data?.board ?? [], cues, ready, replacingRoster);
       handoff.sync(data && { ...data, cues }, ready);
     },
     tick(dt: number) {

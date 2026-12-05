@@ -162,6 +162,7 @@ function RoomOffice({
     return {
       employees,
       rosterPending,
+      replacingRoster: !accessSuspended && !departed && state.replacingRoster,
       synchronized: verified && workKnown,
       collaboration: roomObject.projection,
       activeAssignmentIds: active
@@ -173,7 +174,7 @@ function RoomOffice({
         )
         .map((row) => row.assignment_id),
     };
-  }, [staff, verified, workKnown, rosterPending, roomObject.projection]);
+  }, [staff, verified, workKnown, rosterPending, roomObject.projection, accessSuspended, departed, state.replacingRoster]);
 
   useLayoutEffect(() => {
     // The reader clears its projection on pagehide. Keep this entry's selection

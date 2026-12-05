@@ -22,6 +22,7 @@ type Participant = {
 };
 type Exchange = {
   row: OfficeBoardExchange;
+  cue: Cue;
   kind: Cue["kind"];
   phase: Phase;
   asker: Participant;
@@ -53,15 +54,17 @@ export function createPeerMeeting(
   traffic: OfficeTraffic,
   actorAt: (slot: number) => Employee | null,
   canJoin: (slot: number, row: OfficeBoardExchange) => boolean,
+  prepare?: (row: OfficeBoardExchange, cue: Cue) => void,
 ) {
   const board = createPeerBoard(kit, room.whiteboard);
   const seen = new Set<string>();
+  const begun = new Set<string>();
   const pen = room.whiteboard.point("marker");
   const left = new Vector3(),
     right = new Vector3();
   let current: Exchange | null = null;
   let returning: { exchange: Exchange; reply: Cue | null } | null = null;
-  let pending: { row: OfficeBoardExchange; cue: Cue; seconds: number } | null = null;
+  let pending: { row: OfficeBoardExchange | null; cue: Cue; seconds: number } | null = null;
   let started = 0;
 
   function owns(slot: number) {
@@ -70,7 +73,7 @@ export function createPeerMeeting(
 
   function reservesTime(slot: number) {
     const id = traffic.members[slot]?.id;
-    const pair = pending?.cue ?? returning?.reply;
+    const pair = (pending?.row ? pending.cue : null) ?? returning?.reply;
     return owns(slot) || (!!pair && (pair.senderId === id || pair.recipientId === id));
   }
 
@@ -161,6 +164,7 @@ export function createPeerMeeting(
     returning = null;
     current = {
       row,
+      cue,
       kind: cue.kind,
       phase: "walking",
       seconds: 0,
@@ -170,7 +174,11 @@ export function createPeerMeeting(
     };
     traffic.send(asker.slot, asker.place);
     traffic.send(presenter.slot, presenter.place);
-    started++;
+    const key = cue.id + "/" + cue.kind;
+    if (!begun.has(key)) {
+      begun.add(key);
+      started++;
+    }
     return true;
   }
 
@@ -178,17 +186,23 @@ export function createPeerMeeting(
     rows: readonly OfficeBoardExchange[],
     cues: readonly OfficeCollaborationCue[],
     ready: boolean,
+    replacingRoster = false,
   ) {
     board.sync(rows);
+    const canWait = ready || replacingRoster;
     if (pending) {
       const { cue } = pending;
       const row = rows.find((item) => item.id === cue.id);
-      if (
+      if (canWait && !row && cue.kind === "replied") pending.row = null;
+      else if (
         !ready || !canAct(row) || row.state !== cue.kind ||
         row.senderId !== cue.senderId || row.recipientId !== cue.recipientId
       )
         pending = null;
-      else pending.row = row;
+      else {
+        if (!pending.row) prepare?.(row, cue);
+        pending.row = row;
+      }
     }
     if (returning) {
       const { exchange } = returning;
@@ -198,9 +212,11 @@ export function createPeerMeeting(
         !canAct(row) ||
         row.senderId !== exchange.asker.id ||
         row.recipientId !== exchange.presenter.id
-      )
+      ) {
+        if (canWait && !row && returning.reply)
+          pending = { row: null, cue: returning.reply, seconds: 0 };
         returning = null;
-      else exchange.row = row;
+      } else exchange.row = row;
     }
     if (current) {
       const row = rows.find((r) => r.id === current!.row.id);
@@ -211,9 +227,13 @@ export function createPeerMeeting(
         row.recipientId !== current.presenter.id ||
         !allowed(current.asker, row) ||
         !allowed(current.presenter, row)
-      )
+      ) {
+        // The active list may drop a completed assignment before the next
+        // authorized historical projection. Pause an unplayed reply meanwhile.
+        if (canWait && !row && current.phase === "walking" && current.cue.kind === "replied")
+          pending = { row: null, cue: current.cue, seconds: 0 };
         close();
-      else current.row = row;
+      } else current.row = row;
     }
     for (const cue of cues) {
       if (cue.kind === "handoff") continue;
@@ -230,6 +250,7 @@ export function createPeerMeeting(
         (cue.kind === "replied" && row.state !== "replied")
       )
         continue;
+      prepare?.(row, cue);
       if (
         !current &&
         returning?.exchange.row.id === row.id &&
@@ -321,7 +342,7 @@ export function createPeerMeeting(
     // Keep the gesture briefly without reserving a place or displacing other work.
     if (pending && !current && !returning) {
       pending.seconds += dt;
-      if (pending.seconds > joinWindow || begin(pending.row, pending.cue))
+      if (pending.seconds > joinWindow || (pending.row && begin(pending.row, pending.cue)))
         pending = null;
     }
     // A reply can arrive while the two colleagues are walking back from asking.
@@ -397,6 +418,7 @@ export function createPeerMeeting(
       pending = null;
       board.dispose();
       seen.clear();
+      begun.clear();
     },
   };
 }

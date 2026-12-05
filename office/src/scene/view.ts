@@ -48,6 +48,7 @@ export interface RoomSceneState {
   employees: readonly RoomSceneEmployee[];
   /** True while this room is rechecking which employees the viewer may see. */
   rosterPending?: boolean;
+  replacingRoster?: boolean;
   synchronized: boolean;
   activeAssignmentIds: readonly string[];
   collaboration?: OfficeRoomCollaboration;
@@ -742,6 +743,7 @@ export function mountOffice(
       collaboration.sync(
         roomState.collaboration,
         roomState.synchronized && !reduced.matches,
+        roomState.replacingRoster === true && !reduced.matches,
       );
     }
     publishMeeting();

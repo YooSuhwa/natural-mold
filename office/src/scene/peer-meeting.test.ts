@@ -193,6 +193,31 @@ it("drops a waiting gesture after the current exchange is withdrawn", () => {
   expect(send).not.toHaveBeenCalled();
 });
 
+it.each(["handover", "snapshot", "denied"] as const)(
+  "rechecks an unplayed reply across a %s without occupying the board during the gap",
+  (gap) => {
+    const { meeting, excluded, step, until, send } = rehearsal();
+    excluded.add(1);
+    meeting.sync([answered], [reply], true);
+    expect(meeting.reservesTime(1)).toBe(true);
+    meeting.sync([], [], gap === "handover", gap === "snapshot");
+    excluded.delete(1);
+    for (let i = 0; i < 60; i++) step();
+    expect(meeting.reservesTime(1)).toBe(false);
+    expect(meeting.state().active).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+
+    meeting.sync([{ ...answered, status: "completed" }], [], true);
+    if (gap === "denied") {
+      step();
+      expect(meeting.state().active).toBeNull();
+    } else {
+      until(() => meeting.state().active?.phase === "writing");
+      expect(meeting.state().started).toBe(1);
+    }
+  },
+);
+
 it.each(["canceled", "late", "revoke", "scope lost", "staff changed"] as const)(
   "reclaims only the original pair when %s removes an in-flight question",
   (reason) => {
