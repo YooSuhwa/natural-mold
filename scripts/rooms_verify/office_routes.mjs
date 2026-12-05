@@ -145,6 +145,7 @@ async function run(name, initial, check) {
       /^\/api\/rooms\/([^/]+)(?:\/(.+))?$/.exec(pathname) ?? [];
     const detail = state.rooms.find((r) => r.id === roomId);
     if (detail) {
+      if (!suffix && state.detailUnavailable) return send({}, 503);
       if (!suffix) return send(detail);
       if (suffix === "office-roster")
         return send({
@@ -442,6 +443,41 @@ try {
       await expect(roomLink(page, active)).toBeVisible();
     },
   );
+  await run(
+    "An open directory drops rooms that are archived or no longer visible",
+    { rooms: [active, room(3, "소품 회의")] },
+    async ({ page, state, noScene }) => {
+      await page.clock.install();
+      await page.goto(directory);
+      await expect(roomLink(page, active)).toBeVisible();
+      const remaining = state.rooms[1];
+      state.rooms = [remaining];
+      await page.clock.fastForward(15001);
+      await expect(roomLink(page, active)).toHaveCount(0);
+      await expect(roomLink(page, remaining)).toBeVisible();
+      assert.equal(path(page), directory);
+      await noScene();
+    },
+  );
+  for (const target of ["scopeUnavailable", "detailUnavailable"]) {
+    await run(
+      `A temporary ${target} removes previously verified room information`,
+      { rooms: [active] },
+      async ({ page, state }) => {
+        await page.goto(detailUrl(active) + "?view=list");
+        const heading = page.getByRole("heading", { name: active.name });
+        await expect(heading).toBeVisible();
+        state[target] = true;
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        const retry = page.getByRole("button", { name: "다시 연결" });
+        await expect(retry).toBeVisible();
+        await expect(heading).toHaveCount(0);
+        state[target] = false;
+        await retry.click();
+        await expect(heading).toBeVisible();
+      },
+    );
+  }
   await run(
     "Organization changed in another tab",
     { rooms: [active, room(4, "운영 회의")] },

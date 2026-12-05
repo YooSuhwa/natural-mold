@@ -5,7 +5,6 @@ import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { apiFetch, ApiError } from "@moldy/room-client/api-client";
 import { useTranslations } from "use-intl";
 import {
-  OfficeAccessCover,
   OfficeNotice,
   officeLogin,
   type ProductScope,
@@ -88,6 +87,7 @@ export function OfficeHome({ scope }: { scope: ProductScope }) {
   const rooms = useQuery({
     queryKey: ["office", scope.user, scope.org, "home"],
     queryFn: ({ signal }) => readRooms(signal, 2),
+    refetchInterval: 15000,
   });
   if (rooms.isPending) return <OfficeNotice message="loading" />;
   if (rooms.isError)
@@ -127,6 +127,7 @@ export function OfficeDirectory({
   const rooms = useQuery({
     queryKey: ["office", scope.user, scope.org, "directory", q, page],
     queryFn: ({ signal }) => readRooms(signal, pageSize, search),
+    refetchInterval: 15000,
   });
   const change = (q: string, page: number) =>
     void navigate({ to: "/rooms", search: directorySearch({ q, page }) });
@@ -236,14 +237,15 @@ export function OfficeRoom({
   if (failure && (!detail.data || [401, 403, 404, 410].includes(status)))
     return failure;
   if (!detail.data) return <OfficeNotice message="loading" />;
+  const suspended = !!scope.retryAccess || (detail.isError && status !== 429);
   return (
-    <OfficeAccessCover notice={failure}>
-      <RoomRoster
-        key={scope.user + "/" + scope.org + "/" + roomId}
-        roomId={roomId}
-        identityKey={scope.user + "/" + scope.org}
-        archived={Boolean(detail.data.archived_at)}
-      />
-    </OfficeAccessCover>
+    <RoomRoster
+      key={scope.user + "/" + scope.org + "/" + roomId}
+      roomId={roomId}
+      identityKey={scope.user + "/" + scope.org}
+      archived={Boolean(detail.data.archived_at)}
+      accessSuspended={suspended}
+      onAccessRetry={scope.retryAccess ?? (() => void detail.refetch())}
+    />
   );
 }

@@ -115,7 +115,7 @@ const roomRoute = createRoute({
   component: () => {
     const { roomId } = roomRoute.useParams();
     return (
-      <OfficeAccessBoundary>
+      <OfficeAccessBoundary room>
         {(scope) => <OfficeRoom scope={scope} roomId={roomId} />}
       </OfficeAccessBoundary>
     );

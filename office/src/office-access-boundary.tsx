@@ -13,6 +13,7 @@ import { readOfficeIdentity, type OfficeIdentity } from "./office-identity";
 
 export interface ProductScope extends OfficeIdentity {
   canCreate: boolean;
+  retryAccess?: () => void;
 }
 
 export function officeLogin() {
@@ -83,8 +84,10 @@ async function readAccess(signal: AbortSignal) {
 
 export function OfficeAccessBoundary({
   children,
+  room = false,
 }: {
   children: (scope: ProductScope) => ReactNode;
+  room?: boolean;
 }) {
   const client = useQueryClient();
   const [covered, setCovered] = useState(document.hidden);
@@ -108,6 +111,7 @@ export function OfficeAccessBoundary({
     } else if (identity) previous.current = identity;
   }, [switched, identity, client]);
   const revision = useRef(0);
+  const waitForAdmission = useRef(false);
   const hide = useCallback(() => {
     ++revision.current;
     setCovered(true);
@@ -119,6 +123,9 @@ export function OfficeAccessBoundary({
     const current = revision.current;
     const checked = await refetch();
     if (current !== revision.current || document.hidden) return;
+    waitForAdmission.current =
+      checked.error instanceof ApiError && checked.error.status === 429;
+    if (waitForAdmission.current) return;
     const scope = checked.data;
     if (!checked.isError && scope?.canRead) {
       if (previous.current && previous.current !== scope.user + "/" + scope.org)
@@ -130,6 +137,12 @@ export function OfficeAccessBoundary({
     }
     if (current === revision.current && !document.hidden) setCovered(false);
   }, [client, hide, refetch]);
+  useEffect(() => {
+    if (access.isSuccess && waitForAdmission.current && !document.hidden) {
+      waitForAdmission.current = false;
+      void recheck();
+    }
+  }, [access.isSuccess, recheck]);
   useEffect(() => {
     document.addEventListener("visibilitychange", recheck);
     window.addEventListener("focus", recheck);
@@ -158,11 +171,19 @@ export function OfficeAccessBoundary({
   );
   if (failure && !access.data?.canRead) return failure;
   if (!access.data?.canRead) return <OfficeNotice message="unavailable" />;
+  const suspendRoom = room && access.isError && status !== 429;
+  const retainRoom = room && access.isError && status === 429 && !covered;
   return (
     <OfficeAccessCover
-      notice={failure || (covered && <OfficeNotice message="loading" />)}
+      notice={
+        !suspendRoom &&
+        !retainRoom &&
+        (failure || (covered && <OfficeNotice message="loading" />))
+      }
     >
-      {children(access.data)}
+      {children(
+        suspendRoom ? { ...access.data, retryAccess: recheck } : access.data,
+      )}
     </OfficeAccessCover>
   );
 }
