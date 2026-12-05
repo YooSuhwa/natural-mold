@@ -12,5 +12,11 @@
   "reduced": "The roster is shown because reduced motion is enabled.",
   "localTime": "Local time",
   "environment": "Office environment",
-  "readOnly": "Read only"
+  "readOnly": "Read only",
+  "requestAtReception": "Assign work",
+  "addExisting": "Invite an agent",
+  "greenhouseBuilder": "Create an agent in the greenhouse",
+  "welcomeNew": "{name} has joined",
+  "decorateNow": "Dress now",
+  "decorateLater": "Later"
 }

@@ -55,6 +55,7 @@ export class OfficeRoomReader {
   private reload?: () => Promise<void>;
   private revoke?: () => void;
   private sharedWork?: LiveRoomCollaboration;
+  private timeline?: RoomTimelineStore;
 
   constructor(readonly roomId: string) {}
 
@@ -69,6 +70,21 @@ export class OfficeRoomReader {
     await this.reload?.();
   };
   deny = () => this.revoke?.();
+
+  requestAssignments = (messageId: string) => {
+    const { status, staff } = this.state;
+    const snapshot = this.timeline?.getSnapshot();
+    if (status !== "ready" || !staff || snapshot?.status !== "ready" ||
+      !snapshot.messages.some((row) => row.id === messageId && row.author.isSelf &&
+        (row.state === "posted" || row.state === "edited"))) return [];
+    const people = new Set(staff.employees.map((employee) => employee.agentId));
+    const assignments = snapshot.assignments.filter((row) => row.messageId === messageId);
+    const latest = new Map<string, number>();
+    for (const row of assignments) latest.set(row.taskId, Math.max(latest.get(row.taskId) ?? 0, row.attemptNo));
+    return assignments.filter((row) => latest.get(row.taskId) === row.attemptNo &&
+      row.assignee.kind === "agent" && row.assignee.id && people.has(row.assignee.id))
+      .map(({ id, status, assignee }) => ({ id, status, assignee }));
+  };
   loadMoreApprovals = async () => {
     await this.sharedWork?.loadMore();
   };
@@ -105,6 +121,7 @@ export class OfficeRoomReader {
   open(): () => void {
     this.close?.();
     const timeline = new RoomTimelineStore(this.roomId);
+    this.timeline = timeline;
     const tracker = new OfficeDispatchTracker();
     const collaboration = new LiveRoomCollaboration(
       this.roomId,
@@ -251,9 +268,10 @@ export class OfficeRoomReader {
         if (signal.aborted) return;
 
         // Private collaboration fields belong to the scope-checked board and shelf projection.
+        const latest = timeline.getSnapshot();
         const assignments = reconcileWork(
           active.map(({ collaboration: _collaboration, ...work }) => work),
-          timeline.getSnapshot(),
+          latest,
         );
         const members = new Set(
           roster.employees.map((employee) => employee.agentId),
@@ -261,9 +279,18 @@ export class OfficeRoomReader {
         const currentAssignments = new Map(
           assignments.map((row) => [row.assignment_id, row]),
         );
+        const visiblePosts = new Set(latest.messages.filter((row) =>
+          (row.state === "posted" || row.state === "edited") && row.body).map(({ id }) => id));
+        const attempts = new Map<string, number>();
+        for (const row of latest.assignments)
+          attempts.set(row.taskId, Math.max(attempts.get(row.taskId) ?? 0, row.attemptNo));
+        const completed = latest.assignments.filter((row) => row.status === "completed" &&
+          row.assignee.kind === "agent" && row.assignee.id && members.has(row.assignee.id) &&
+          visiblePosts.has(row.messageId) && row.attemptNo === attempts.get(row.taskId));
+        const settled = new Map(completed.map((row) => [row.id, row.assignee.id]));
         const deliveries = this.state.deliveries.filter(({ key, agentId }) => {
           const row = currentAssignments.get(key);
-          return (
+          return settled.get(key) === agentId || (
             members.has(agentId) &&
             row?.assignee.kind === "agent" &&
             row.assignee.id === agentId
@@ -272,6 +299,7 @@ export class OfficeRoomReader {
         for (const { assignmentId: key, agentId } of tracker.take(
           assignments,
           members,
+          completed,
         ))
           deliveries.push({ key, agentId });
         const endings = tracker

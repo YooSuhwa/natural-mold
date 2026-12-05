@@ -13,7 +13,7 @@ import {
 const RoomRoster = lazy(() => import("./room-roster"));
 const pageSize = 20;
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
-type Room = { id: string; name?: string | null; archived_at: string | null };
+type Room = { id: string; name?: string | null; archived_at: string | null; textCommandsAvailable?: boolean };
 export interface DirectorySearch {
   q?: string;
   page?: number;
@@ -244,6 +244,7 @@ export function OfficeRoom({
       roomId={roomId}
       identityKey={scope.user + "/" + scope.org}
       archived={Boolean(detail.data.archived_at)}
+      textCommandsAvailable={!detail.isError && detail.data.textCommandsAvailable === true}
       accessSuspended={suspended}
       onAccessRetry={scope.retryAccess ?? (() => void detail.refetch())}
     />

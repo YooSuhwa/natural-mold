@@ -20,6 +20,9 @@ import type { RealRoomCameraControls } from "./real-room-canvas";
 import type { RoomSceneEmployee, RoomSceneState } from "./scene/view";
 import type { Weather } from "./scene/window-rain";
 import { dayparts, type Daypart } from "./scene/daypart";
+import { WorkDecision, WorkRequest, type DecisionTarget, type RequestTarget } from "./office-work-actions";
+import type { ActiveAssignment } from "@moldy/room-client/room-active";
+import StaffEntry, { type StaffArrival } from "./office-staff-entry";
 import "./real-room.css";
 
 const RealRoomCanvas = lazy(() => import("./real-room-canvas"));
@@ -34,6 +37,7 @@ interface RoomProps {
   identityKey: string;
   archived?: boolean;
   accessSuspended?: boolean;
+  textCommandsAvailable?: boolean;
   onAccessRetry?: () => void;
 }
 function viewLink(list: boolean) {
@@ -43,11 +47,17 @@ function viewLink(list: boolean) {
   return url.pathname + url.search + url.hash;
 }
 
+function createdEmployee() {
+  const answer = new URLSearchParams(location.search).get("createdAgent");
+  return answer && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(answer) ? answer.toLowerCase() : null;
+}
+
 function RoomOffice({
   roomId,
   identityKey,
   archived,
   accessSuspended = false,
+  textCommandsAvailable = false,
   onAccessRetry,
 }: RoomProps) {
   const t = useTranslations();
@@ -70,6 +80,17 @@ function RoomOffice({
       : null;
   });
   const [editing, edit] = useState<string | null>(null);
+  const [requesting, requestWork] = useState<RequestTarget | null>(null);
+  const [deciding, decideWork] = useState<DecisionTarget | null>(null);
+  const [entry, setEntry] = useState<{ created: string | null } | null>(() => {
+    const created = createdEmployee();
+    return created ? { created } : null;
+  });
+  const [joining, setJoining] = useState<StaffArrival | null>(null);
+  const [arrivals, setArrivals] = useState<readonly StaffArrival[]>([]);
+  const [welcome, setWelcome] = useState<string | null>(null);
+  const [greenhouse, setGreenhouse] = useState(false);
+  const actionOpener = useRef<HTMLElement | null>(null);
   const [seats, setSeats] = useState<readonly (string | null)[] | null>(null);
   const [available, setAvailable] = useState<boolean | null>(null);
   const [daypart, setDaypart] = useState<Daypart | null>(null);
@@ -111,6 +132,15 @@ function RoomOffice({
     ? staff.roomName || t("studioRoster.unnamedRoom")
     : t("title");
   const permissions = staff?.permissions ?? [];
+  const canRequest = verified && !readOnly && textCommandsAvailable && permissions.includes("can_post") && permissions.includes("can_request");
+  const canAdd = verified && !readOnly && permissions.includes("can_manage_agents");
+  const builder = "/agents/new?" + new URLSearchParams({ officeRoom: roomId });
+  const members = new Set(staff?.employees.map((employee) => employee.agentId));
+  const welcomed = staff?.employees.find((employee) => employee.agentId === welcome);
+  const requestTarget = canRequest && requesting && (requesting === "automatic" ||
+    staff?.employees.some((employee) => employee.agentId === requesting.id && employee.author.canRequest)) ? requesting : null;
+  const decisionAllowed = verified && !readOnly && deciding && staff?.assignments.some((row) =>
+    row.assignment_id === deciding.assignmentId && row.detail_allowed && row.status === "waiting" && row.can_decide);
   const manages = [
     "can_edit_room",
     "can_manage_agents",
@@ -161,6 +191,8 @@ function RoomOffice({
     const visible = new Set(employees.map((member) => member.id));
     return {
       employees,
+      arrivals: joining && verified && visible.has(joining.id) && !arrivals.some(({ id }) => id === joining.id)
+        ? [...arrivals, joining] : arrivals,
       rosterPending,
       replacingRoster: !accessSuspended && !departed && state.replacingRoster,
       synchronized: verified && workKnown,
@@ -173,8 +205,9 @@ function RoomOffice({
             visible.has(row.assignee.id),
         )
         .map((row) => row.assignment_id),
+      deliveryIds: deliveries.filter(({ agentId }) => visible.has(agentId)).map(({ key }) => key),
     };
-  }, [staff, verified, workKnown, rosterPending, roomObject.projection, accessSuspended, departed, state.replacingRoster]);
+  }, [staff, verified, workKnown, rosterPending, roomObject.projection, accessSuspended, departed, state.replacingRoster, arrivals, joining, deliveries]);
 
   useLayoutEffect(() => {
     // The reader clears its projection on pagehide. Keep this entry's selection
@@ -190,6 +223,12 @@ function RoomOffice({
         setSeats(null);
         setAvailable(null);
         edit(null);
+        requestWork(null);
+        decideWork(null);
+        setEntry(null);
+        setJoining(null);
+        setWelcome(null);
+        setArrivals([]);
       });
     };
     const show = (event: PageTransitionEvent) => {
@@ -208,6 +247,34 @@ function RoomOffice({
       setDeparted(false);
     }
   }, [staff, denied, status]);
+  useLayoutEffect(() => {
+    if (requesting && !requestTarget) requestWork(null);
+    if (deciding && !decisionAllowed) decideWork(null);
+    if (!editing && !requesting && actionOpener.current) {
+      if (actionOpener.current.isConnected && !actionOpener.current.closest("[hidden]"))
+        actionOpener.current.focus({ preventScroll: true });
+      actionOpener.current = null;
+    }
+  }, [editing, requesting, requestTarget, deciding, decisionAllowed]);
+  useEffect(() => {
+    if (!joining) return;
+    const timer = window.setInterval(() => void reader.refresh(), 1500);
+    return () => window.clearInterval(timer);
+  }, [joining, reader]);
+  useLayoutEffect(() => {
+    if (denied || (verified && !canAdd)) {
+      setEntry(null);
+      setJoining(null);
+      setWelcome(null);
+      setGreenhouse(false);
+      return;
+    }
+    if (!joining || !canAdd || !staff?.employees.some((employee) => employee.agentId === joining.id)) return;
+    setJoining(null);
+    setEntry(null);
+    setWelcome(joining.id);
+    setArrivals((seen) => seen.some(({ id }) => id === joining.id) ? seen : [...seen, joining]);
+  }, [canAdd, denied, joining, staff, verified]);
   useLayoutEffect(() => {
     if (staff) setOpened(true);
     if (departed && !resuming.current) return;
@@ -272,6 +339,12 @@ function RoomOffice({
 
   function choose(id: string, button?: HTMLElement) {
     if (!staff?.employees.some((employee) => employee.agentId === id)) return;
+    if (id !== selected) {
+      actionOpener.current = null;
+      edit(null);
+      requestWork(null);
+    }
+    setGreenhouse(false);
     roomObject.clear();
     opener.current =
       button ??
@@ -299,6 +372,46 @@ function RoomOffice({
     });
   }
 
+  function captureAction() {
+    actionOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
+
+  function openReception(focus: boolean) {
+    if (!canRequest || entry || welcome) return;
+    captureAction();
+    edit(null);
+    setGreenhouse(false);
+    if (focus) camera.current?.focusLocation("reception");
+    requestWork("automatic");
+  }
+
+  function openInvitation() {
+    if (!canAdd || joining) return;
+    closeEntry();
+    edit(null);
+    requestWork(null);
+    setWelcome(null);
+    setGreenhouse(false);
+    setEntry({ created: null });
+  }
+
+  function closeEntry() {
+    const url = new URL(location.href);
+    if (url.searchParams.has("createdAgent")) {
+      url.searchParams.delete("createdAgent");
+      history.replaceState(history.state, "", url);
+    }
+    setEntry(null);
+    setJoining(null);
+  }
+
+  function openDecision(row: ActiveAssignment) {
+    const kind = row.wait_reason;
+    if (!verified || readOnly || !row.detail_allowed || !row.can_decide ||
+      (kind !== "question" && kind !== "approval" && kind !== "connection")) return;
+    decideWork({ kind, assignmentId: row.assignment_id, name: row.assignee.displayName ?? "" });
+  }
+
   if (departed) return <main className="real-office" aria-busy="true" />;
   return (
     <main ref={root} className="real-office" data-office-room-status={status}>
@@ -313,6 +426,10 @@ function RoomOffice({
           <h1>{denied ? t("title") : name}</h1>
         </div>
         <div className="real-office-links">
+          {canAdd && <>
+            <button type="button" onClick={openInvitation}>{rt("addExisting")}</button>
+            <a href={builder} data-office-greenhouse-builder>{rt("greenhouseBuilder")}</a>
+          </>}
           <a href="/office/rooms">{rt("change")}</a>
           {verified && staff && (
             <a href={`/projects/${roomId}`}>
@@ -350,6 +467,12 @@ function RoomOffice({
                 label={t("scene")}
                 onSelect={choose}
                 onSelectObject={roomObject.choose}
+                onSelectWorkplace={(place) => {
+                  if (place === "reception") openReception(true);
+                  if (place === "greenhouse" && canAdd && !entry && !welcome && !edited && !requestTarget) {
+                    setGreenhouse(true);
+                  }
+                }}
                 onSeats={setSeats}
                 onAvailable={setAvailable}
               />
@@ -399,6 +522,7 @@ function RoomOffice({
                       </button>
                     ),
                   )}
+                  {canRequest && <button type="button" data-office-reception-request onClick={() => openReception(true)}>{rt("requestAtReception")}</button>}
                   {(
                     [
                       ["left", "↶", -0.32, 1],
@@ -487,6 +611,7 @@ function RoomOffice({
               {rt("workPending")}
             </p>
           )}
+          {canRequest && (!showScene || !available) && <button type="button" data-office-reception-request onClick={() => openReception(false)}>{rt("requestAtReception")}</button>}
           {staff && (
             <RealRoomPeople
               roomId={roomId}
@@ -497,11 +622,17 @@ function RoomOffice({
               seats={showScene && available ? seats : null}
               workKnown={workKnown}
               verified={verified}
+              panelHidden={!!edited || !!requestTarget || (!!entry && canAdd) || !!welcomed || greenhouse}
+              canRequest={canRequest}
               onSelect={choose}
               onClose={closePanel}
               onEdit={(id) => {
-                if (!readOnly && verified) edit(id);
+                if (!readOnly && verified) { captureAction(); edit(id); }
               }}
+              onRequest={({ agentId, name }) => {
+                if (canRequest) { captureAction(); requestWork({ id: agentId, name }); }
+              }}
+              onDecide={!readOnly ? openDecision : undefined}
             />
           )}
           {staff && roomObject.projection && (
@@ -514,6 +645,12 @@ function RoomOffice({
               onClose={roomObject.close}
               onOpen={roomObject.open}
               onLoadMore={() => reader.loadMoreApprovals()}
+              onDecideApproval={!readOnly && verified ? (id) => {
+                const approval = roomObject.projection?.approvals.items.find((row) => row.id === id && row.canOpen);
+                const assignment = staff.assignments.find((row) => row.assignment_id === approval?.assignmentId);
+                if (approval && assignment?.detail_allowed && assignment.can_decide)
+                  decideWork({ kind: "approval", assignmentId: assignment.assignment_id, waitId: id, name: assignment.assignee.displayName ?? "" });
+              } : undefined}
               opening={roomObject.opening}
               openError={roomObject.openError}
             />
@@ -529,6 +666,7 @@ function RoomOffice({
             initial={edited.record}
             verified={verified}
             showPreview={useScene}
+            sidePanel
             onDenied={() => {
               edit(null);
               reader.deny();
@@ -541,6 +679,43 @@ function RoomOffice({
           />
         </Suspense>
       )}
+      {requestTarget && <WorkRequest key={requestTarget === "automatic" ? requestTarget : requestTarget.id}
+        roomId={roomId} target={requestTarget} verified={canRequest} assignments={reader.requestAssignments}
+        onClose={() => requestWork(null)} />}
+      {deciding && decisionAllowed && <WorkDecision key={deciding.assignmentId + "/" + deciding.kind + "/" + (deciding.waitId ?? "")}
+        roomId={roomId} target={deciding} onClose={() => decideWork(null)} onChanged={() => void reader.refresh()} />}
+      {greenhouse && canAdd && !requestTarget && !edited && !entry && !welcome &&
+        <section className="office-side-panel office-paper" data-office-panel="greenhouse" aria-label={t("visits.greenhouse")}
+          onKeyDown={(event) => { if (event.key === "Escape") setGreenhouse(false); }}>
+          <header className="office-paper-heading">
+            <h2>{t("visits.greenhouse")}</h2>
+            <button type="button" aria-label={t("realRoomPeople.close")} onClick={() => setGreenhouse(false)}>×</button>
+          </header>
+          <div className="office-paper-body">
+            <a href={builder}>{rt("greenhouseBuilder")}</a>
+            <button autoFocus type="button" onClick={openInvitation}>{rt("addExisting")}</button>
+          </div>
+        </section>}
+      {entry && canAdd && <StaffEntry roomId={roomId} created={entry.created} members={members} waiting={!!joining}
+        close={closeEntry} onInvited={(arrival) => {
+          if (!arrival) { closeEntry(); void reader.refresh(); return; }
+          setJoining(arrival);
+          const url = new URL(location.href);
+          url.searchParams.delete("createdAgent");
+          history.replaceState(history.state, "", url);
+          void reader.refresh();
+        }} />}
+      {welcomed && verified && <section className="office-side-panel office-paper" data-office-panel="new-employee" aria-label={rt("welcomeNew", { name: welcomed.name })}>
+        <header className="office-paper-heading"><h2>{rt("welcomeNew", { name: welcomed.name })}</h2></header>
+        <div className="office-paper-actions">
+          <button type="button" onClick={() => setWelcome(null)}>{rt("decorateLater")}</button>
+          {welcomed.record.can_edit && !readOnly && <button type="button" className="office-primary" onClick={() => {
+            choose(welcomed.agentId);
+            edit(welcomed.agentId);
+            setWelcome(null);
+          }}>{rt("decorateNow")}</button>}
+        </div>
+      </section>}
     </main>
   );
 }

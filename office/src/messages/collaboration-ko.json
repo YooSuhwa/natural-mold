@@ -57,5 +57,6 @@
   "openMaterial": "자료 {number} · 버전 {version} 열기",
   "close": "패널 닫기",
   "loading": "열람 권한을 확인하고 있습니다.",
-  "unavailable": "이 항목을 열 수 없습니다."
+  "unavailable": "이 항목을 열 수 없습니다.",
+  "decideApproval": "오피스에서 결재하기"
 }

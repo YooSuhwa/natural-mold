@@ -6,6 +6,7 @@ import type {
 } from "@moldy/room-client/office-room";
 import type { ActiveAssignment } from "@moldy/room-client/room-active";
 import type { RoomRosterEntry } from "@moldy/room-client/room-types";
+import EmployeeRecord from "./employee-record";
 import { representativeWork } from "./room-work";
 import "./real-room-people.css";
 
@@ -18,9 +19,13 @@ interface PeopleProps {
   seats: readonly (string | null)[] | null;
   workKnown: boolean;
   verified: boolean;
+  panelHidden: boolean;
+  canRequest: boolean;
   onSelect: (id: string, opener: HTMLButtonElement) => void;
   onClose: () => void;
   onEdit: (id: string) => void;
+  onRequest: (employee: OfficeEmployee) => void;
+  onDecide?: (row: ActiveAssignment) => void;
 }
 
 function Avatar({ author }: { author: RoomRosterEntry }) {
@@ -54,11 +59,13 @@ function WorkList({
   rows,
   workKnown,
   verified,
+  onDecide,
 }: {
   roomId: string;
   rows: readonly ActiveAssignment[];
   workKnown: boolean;
   verified: boolean;
+  onDecide?: (row: ActiveAssignment) => void;
 }) {
   const t = useTranslations();
   const p = useTranslations("realRoomPeople");
@@ -100,6 +107,9 @@ function WorkList({
               </a>
             ) : (
               row.message_label && <span>{row.message_label}</span>
+            )}
+            {verified && wait && row.can_decide && onDecide && (
+              <button type="button" onClick={() => onDecide(row)}>{p("respond")}</button>
             )}
           </li>
         );
@@ -151,15 +161,20 @@ export default function RealRoomPeople({
   seats,
   workKnown,
   verified,
+  panelHidden,
+  canRequest,
   onSelect,
   onEdit,
   onClose,
+  onRequest,
+  onDecide,
 }: PeopleProps) {
   const t = useTranslations();
   const p = useTranslations("realRoomPeople");
   const listHeading = useId();
   const panelHeading = useId();
   const panelId = useId();
+  const [tabs, setTabs] = useState<Record<string, "now" | "log">>({});
   const rowsByAgent = new Map(
     staff.employees.map((agent) => [agent.agentId, [] as ActiveAssignment[]]),
   );
@@ -173,12 +188,18 @@ export default function RealRoomPeople({
     (agent) => agent.agentId === selectedId,
   );
   const members = staff.authors.filter((author) => author.kind === "user");
-  const workProps = { roomId, workKnown, verified };
+  const workProps = { roomId, workKnown, verified, onDecide };
+  const tab = selected ? tabs[selected.agentId] ?? "now" : "now";
+  const setTab = (next: "now" | "log") => {
+    if (selected) setTabs((previous) => ({ ...previous, [selected.agentId]: next }));
+  };
   return (
     <div className="real-room-people">
       {selected && (
         <section
-          className="real-person-panel"
+          className="office-side-panel office-paper office-staff-card"
+          data-office-panel="person"
+          hidden={panelHidden}
           id={panelId}
           aria-labelledby={panelHeading}
           onKeyDown={(event) => {
@@ -192,26 +213,46 @@ export default function RealRoomPeople({
             }
           }}
         >
-          <div className="real-person-panel-heading">
+          <div className="real-person-panel-heading office-paper-heading">
             <Avatar author={selected.author} />
-            <h2 id={panelHeading} data-office-panel-title tabIndex={-1}>
-              {p("panel", { name: selected.name })}
-            </h2>
+            <div className="office-staff-identity">
+              <h2 id={panelHeading} data-office-panel-title tabIndex={-1}>{selected.name}</h2>
+              <EmployeeMeta employee={selected} seats={seats} work={representativeWork(rowsByAgent.get(selected.agentId)!, selected.agentId, workKnown)} />
+            </div>
             <button type="button" onClick={onClose}>
               {p("close")}
             </button>
           </div>
-          <EmployeeMeta employee={selected} seats={seats} />
-          <WorkList {...workProps} rows={rowsByAgent.get(selected.agentId)!} />
-          <div className="real-person-actions">
+          <div className="office-staff-tabs" role="tablist" aria-label={p("employeeTabs")}>
+            {(["now", "log"] as const).map((item) => (
+              <button type="button" role="tab" key={item} id={panelId + "-" + item}
+                aria-selected={item === tab} aria-controls={panelId + "-contents"} tabIndex={item === tab ? 0 : -1}
+                onClick={() => setTab(item)} onKeyDown={(event) => {
+                  if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+                  event.preventDefault();
+                  const next = item === "now" ? "log" : "now";
+                  setTab(next);
+                  document.getElementById(panelId + "-" + next)?.focus();
+                }}>{p(item)}</button>
+            ))}
+          </div>
+          <div className="office-paper-body" id={panelId + "-contents"} role="tabpanel" aria-labelledby={panelId + "-" + tab}>
+            {tab === "now" && <WorkList {...workProps} rows={rowsByAgent.get(selected.agentId)!} />}
+            <EmployeeRecord key={selected.agentId + "/" + tab} roomId={roomId} employee={selected}
+              active={rowsByAgent.get(selected.agentId)!} verified={verified} tab={tab} visible={!panelHidden} />
+          </div>
+          <div className="real-person-actions office-paper-actions">
             {selected.record.can_edit && !staff.readOnly && (
-              <button
+              <button data-office-person-edit
                 type="button"
                 disabled={!verified}
                 onClick={() => onEdit(selected.agentId)}
               >
                 {t("studioRoster.wardrobe")}
               </button>
+            )}
+            {verified && canRequest && selected.author.canRequest && (
+              <button type="button" className="office-primary" data-office-person-request onClick={() => onRequest(selected)}>{p("directRequest")}</button>
             )}
             {verified && (
               <a

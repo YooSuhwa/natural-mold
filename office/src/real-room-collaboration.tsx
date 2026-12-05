@@ -26,6 +26,7 @@ interface CollaborationProps {
   onClose: () => void;
   onOpen: (item: OfficeRoomObject, material?: Material) => void;
   onLoadMore: () => void;
+  onDecideApproval?: (id: string) => void;
   onBoardFocus?: () => void;
   opening: boolean;
   openError: boolean;
@@ -56,6 +57,7 @@ export default function RealRoomCollaboration({
   onClose,
   onOpen,
   onLoadMore,
+  onDecideApproval,
   onBoardFocus,
   opening,
   openError,
@@ -280,6 +282,11 @@ export default function RealRoomCollaboration({
           {current.note && <div id={panelId + "-note"}>{current.note}</div>}
           {current.canOpen && (
             <div className="office-collaboration-actions">
+              {current.item.kind === "approval" && onDecideApproval && (
+                <button type="button" disabled={!verified} onClick={() => onDecideApproval(current.item.id)}>
+                  {t("decideApproval")}
+                </button>
+              )}
               <button
                 type="button"
                 data-office-collaboration-open

@@ -1,0 +1,143 @@
+.office-paper {
+  --office-paper-ground: #faf1db;
+  --office-paper-ink: #51382a;
+  --office-paper-rule: #b59b76;
+  --office-panel-width: clamp(20rem, 28vw, 26rem);
+  color: var(--office-paper-ink);
+  background: var(--office-paper-ground);
+  border: 2px solid var(--office-paper-ink);
+  border-radius: 12px;
+  box-shadow: 4px 5px 0 #51382a3d;
+  overflow: hidden;
+}
+.office-paper p {
+  position: static;
+  text-align: start;
+}
+.office-side-panel {
+  position: fixed;
+  z-index: 23;
+  inset: clamp(4rem, 10dvh, 6rem) 1.25rem auto auto;
+  width: min(var(--office-panel-width), calc(100vw - 2rem));
+  max-height: min(79dvh, calc(100dvh - 7rem));
+  display: flex;
+  flex-direction: column;
+}
+.office-side-panel form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.real-office .office-paper > .office-paper-heading {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.85rem 1rem;
+  border-bottom: 1px dashed var(--office-paper-rule);
+  color: inherit;
+  background: #f7ebce;
+}
+.office-paper-heading h2 { margin: 0; font-size: 1.1rem; overflow-wrap: anywhere; }
+.office-paper-heading p { margin: 0.2rem 0 0; font-size: 0.83rem; }
+.office-paper-heading > button { min-width: 2.15rem; min-height: 2.15rem; flex: none; }
+.office-paper-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 1rem;
+  display: grid;
+  gap: 0.6rem;
+}
+.office-paper-body :is(p, label) { margin: 0; overflow-wrap: anywhere; }
+.office-paper-body label { display: grid; gap: 0.4rem; }
+.office-paper-body textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.55rem;
+  font: inherit;
+  border: 1px solid var(--office-paper-rule);
+  border-radius: 8px;
+  background: #fffaf0;
+}
+.office-paper-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+  padding: 0.7rem 1rem;
+  border-top: 1px solid var(--office-paper-rule);
+}
+.office-paper-actions .office-primary { background: #285746; border-color: #285746; color: white; }
+.office-paper button:disabled { opacity: 0.55; cursor: default; }
+.office-decision {
+  position: fixed;
+  margin: auto;
+  inset: 0;
+  padding: 0;
+  width: min(30rem, calc(100% - 2rem));
+  max-height: min(80dvh, calc(100dvh - 2rem));
+}
+.office-decision[open] { display: flex; flex-direction: column; }
+.real-office .office-decision > .office-paper-heading { background: #dbe8f5; }
+.real-office .office-decision[data-office-decision="approval"] > .office-paper-heading { background: #f6dab9; }
+.office-decision::backdrop { background: rgb(45 35 24 / 47%); }
+.office-action-receipt { display: grid; gap: 0.4rem; }
+
+@media (max-width: 760px) {
+  .office-side-panel {
+    inset: auto 0.65rem max(0.65rem, env(safe-area-inset-bottom)) 0.65rem;
+    width: auto;
+    max-height: 68dvh;
+  }
+  .office-paper-actions button { min-height: 2.6rem; }
+}
+.office-staff-card[hidden] { display: none; }
+.real-office .office-staff-card > .office-paper-heading { align-items: center; justify-content: initial; }
+.office-staff-card .office-paper-heading h2 { margin: 0 0 0.35rem; }
+.office-staff-card .office-staff-identity { flex: 1; min-width: 0; }
+.office-staff-card .real-person-avatar { width: 2.75rem; height: 2.75rem; border: 2px solid var(--office-paper-ink); }
+.office-staff-tabs {
+  display: flex;
+  gap: 0.35rem;
+  margin: 0.6rem 0.8rem 0;
+}
+.office-staff-tabs [role="tab"] {
+  flex: 1;
+  border-radius: 7px 7px 0 0;
+  border: 1px solid var(--office-paper-rule);
+  background: #efe0bd;
+  min-height: 2.55rem;
+}
+.office-staff-tabs [aria-selected="true"] {
+  background: #fffaf0;
+  border-color: var(--office-paper-ink);
+  font-weight: 700;
+}
+.office-staff-card [role="tabpanel"] {
+  margin: 0 0.8rem 0.75rem;
+  border: 1px solid var(--office-paper-ink);
+  border-radius: 0 0 7px 7px;
+  background: #fffaf0;
+}
+.office-staff-card .office-paper-actions { justify-content: flex-start; }
+.office-staff-card .office-paper-actions .office-primary { background: #285746; color: white; }
+.office-employee-record { display: grid; gap: 0.5rem; }
+.office-employee-record h3 { font-size: 0.95rem; margin: 0; }
+.office-employee-record select {
+  width: 100%;
+  padding: 0.4rem;
+  border-radius: 6px;
+  border: 1px solid var(--office-paper-rule);
+  background: #fffdf6;
+  font: inherit;
+}
+.office-record-list, .office-plan-list { display: grid; gap: 0.35rem; margin: 0; padding: 0; list-style: none; }
+.office-record-list li { padding-block: 0.3rem; border-bottom: 1px solid #e7d8b8; }
+.office-record-list time { display: block; font-size: 0.78rem; color: #705b47; }
+.office-plan-list li { display: flex; align-items: baseline; gap: 0.4rem; }
+.office-plan-list li[data-status="completed"] { color: #285746; }
+.office-staff-choices { display: grid; gap: 0.45rem; list-style: none; margin: 0; padding: 0; }
+.office-staff-choices li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.office-staff-choices button { flex: none; }

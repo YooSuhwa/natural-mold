@@ -5,13 +5,14 @@ interface Notice {
   key: string;
   target: Vector3;
 }
-type Phase = "idle" | "pickup" | "pointing" | "returning";
+type Phase = "idle" | "pickup" | "pointing" | "flying" | "drop" | "returning";
 
 const take = 0.65;
 const point = 1.3;
-const lower = 1.95;
-const put = 2.6;
-const end = 3.2;
+const takeoff = 1.55;
+const landing = 3.8;
+const returnAt = 4.05;
+const end = 6;
 const ease = MathUtils.smoothstep;
 
 /** The authorized reader supplies cues. This controller only moves the physical letter. */
@@ -27,16 +28,25 @@ export function courierDelivery(bird: ReturnType<typeof pigeon>, mail: Group) {
   const pickupAt = new Vector3();
   const pickupRotation = new Quaternion();
   const aimRotation = new Quaternion();
+  const flightRotation = new Quaternion();
+  const landRotation = new Quaternion();
+  const returnRotation = new Quaternion();
+  const flat = paperRotation.clone();
   const flatInBeak = new Quaternion();
   const uprightInBeak = new Quaternion().setFromEuler(
     new Euler(0.1, 0.56, -0.18),
   );
   const scratch = new Vector3();
+  const landingAt = new Vector3();
+  const contactPoint = new Vector3();
+  const desk = new Vector3();
   const angles = new Euler(0, 0, 0, "YXZ");
+  const deposited = new Map<string, Group>();
   let pending: Notice[] = [];
   let active: string | null = null;
   let seconds = 0;
   let started = 0;
+  let drops = 0;
   let phase: Phase = "idle";
 
   function putBack() {
@@ -67,10 +77,17 @@ export function courierDelivery(bird: ReturnType<typeof pigeon>, mail: Group) {
     const billAt = perch.worldToLocal(bird.beak.getWorldPosition(scratch));
     pickupAt.copy(rest).add(deskCorner).sub(billAt);
     bird.rig.quaternion.copy(restRotation);
-    const desk = perch.worldToLocal(scratch.copy(notice.target));
+    perch.worldToLocal(desk.copy(notice.target));
     // The extended right wing points along the bird's local +X axis.
     const facing = Math.atan2(desk.x - rest.x, desk.z - rest.z) - Math.PI / 2;
     aimRotation.setFromEuler(angles.set(-0.09, facing, -0.065));
+    flightRotation.setFromEuler(angles.set(0.22, facing + Math.PI / 2, 0));
+    landRotation.setFromEuler(angles.set(0.96, facing + Math.PI / 2, 0));
+    returnRotation.setFromEuler(angles.set(-0.12, facing - Math.PI / 2, 0));
+    contactPoint.copy(corner).applyQuaternion(flat).add(desk);
+    bird.rig.quaternion.copy(landRotation);
+    landingAt.copy(rest).add(contactPoint).sub(perch.worldToLocal(bird.beak.getWorldPosition(scratch)));
+    bird.rig.quaternion.copy(restRotation);
   }
   function dip(progress: number) {
     bird.rig.position.lerpVectors(rest, pickupAt, progress);
@@ -94,9 +111,28 @@ export function courierDelivery(bird: ReturnType<typeof pigeon>, mail: Group) {
     mail.quaternion.slerpQuaternions(flatInBeak, uprightInBeak, progress);
     mail.position.copy(corner).applyQuaternion(mail.quaternion).negate();
   }
+  function fly(start: Vector3, target: Vector3, progress: number) {
+    const wave = Math.sin(progress * Math.PI);
+    bird.rig.position.lerpVectors(start, target, progress);
+    bird.rig.position.y += wave * 3.25;
+    bird.spread(Math.min(1, wave * (1.13 + Math.sin(seconds * 25) * 0.2)));
+  }
+
+  function drop() {
+    if (!active || deposited.has(active)) return;
+    const delivered = mail.clone();
+    delivered.name = "delivered-work-envelope";
+    delivered.userData.officeAssignmentId = active;
+    delivered.position.copy(desk);
+    delivered.quaternion.copy(flat);
+    perch.add(delivered);
+    deposited.set(active, delivered);
+    drops++;
+    putBack();
+  }
   return {
     dispatch(key: string, target: Vector3) {
-      if (key === active || pending.some((item) => item.key === key)) return;
+      if (key === active || deposited.has(key) || pending.some((item) => item.key === key)) return;
       const notice = { key, target: target.clone() };
       if (active) pending.push(notice);
       else begin(notice);
@@ -107,6 +143,11 @@ export function courierDelivery(bird: ReturnType<typeof pigeon>, mail: Group) {
       bird.sampleLetter.visible = false;
       pending = pending.filter((item) => authorized.has(item.key));
       if (active && !authorized.has(active)) restPose();
+      for (const [key, envelope] of deposited) {
+        if (authorized.has(key)) continue;
+        envelope.removeFromParent();
+        deposited.delete(key);
+      }
     },
     tick(elapsed: number, dt = 0) {
       if (!active && pending.length && dt > 0) begin(pending.shift()!);
@@ -119,20 +160,37 @@ export function courierDelivery(bird: ReturnType<typeof pigeon>, mail: Group) {
         return;
       }
       if (previous < take) collect();
-      if (seconds < put) {
-        phase = seconds < lower ? "pointing" : "returning";
-        const progress =
-          ease(seconds, take, point) * (1 - ease(seconds, lower, put));
-        present(progress);
+      if (seconds < takeoff) {
+        phase = "pointing";
+        present(ease(seconds, take, point));
         return;
       }
-      phase = "returning";
-      if (previous < put) {
-        present(0);
-        putBack();
+      if (seconds < landing) {
+        phase = "flying";
+        const progress = ease(seconds, takeoff, landing);
+        fly(rest, landingAt, progress);
+        bird.rig.quaternion.slerpQuaternions(aimRotation, flightRotation, Math.min(1, progress * 5));
+        bird.rig.quaternion.slerp(landRotation, ease(progress, 0.78, 1));
+        mail.quaternion.copy(uprightInBeak);
+        mail.position.copy(corner).applyQuaternion(mail.quaternion).negate();
+        return;
       }
-      if (seconds < end) dip(1 - ease(seconds, put, end));
-      else restPose();
+      if (previous < landing) {
+        bird.rig.position.copy(landingAt);
+        bird.rig.quaternion.copy(landRotation);
+        bird.spread(0);
+        drop();
+      }
+      if (seconds < returnAt) {
+        phase = "drop";
+      } else if (seconds < end) {
+        phase = "returning";
+        const progress = ease(seconds, returnAt, end);
+        fly(landingAt, rest, progress);
+        bird.rig.quaternion.slerpQuaternions(returnRotation, restRotation, Math.max(0, progress * 2 - 1));
+      } else {
+        restPose();
+      }
     },
     courierState() {
       return {
@@ -140,6 +198,7 @@ export function courierDelivery(bird: ReturnType<typeof pigeon>, mail: Group) {
         pending: pending.map((item) => item.key),
         phase,
         started,
+        drops,
         mailAtBeak: mail.parent === bird.beak,
       };
     },

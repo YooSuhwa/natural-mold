@@ -57,5 +57,6 @@
   "openMaterial": "Open material {number}, version {version}",
   "close": "Close panel",
   "loading": "Checking access…",
-  "unavailable": "This item could not be opened."
+  "unavailable": "This item could not be opened.",
+  "decideApproval": "Decide in the office"
 }

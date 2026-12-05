@@ -95,8 +95,16 @@ export class OfficeDispatchTracker {
   take(
     assignments: readonly ActiveAssignment[],
     memberIds: ReadonlySet<string>,
+    completed: readonly RoomTimelineAssignment[] = [],
   ): OfficeDispatch[] {
     const dispatches: OfficeDispatch[] = [];
+    const deliver = (id: string, message: string, attempt: number, assignee: ActiveAssignment["assignee"]) => {
+      const observed = this.posts.get(message);
+      if (!observed || attempt !== 1 || observed.has(id)) return;
+      observed.add(id);
+      if (assignee.kind === "agent" && assignee.id && memberIds.has(assignee.id))
+        dispatches.push({ assignmentId: id, agentId: assignee.id });
+    };
     this.active.clear();
     for (const row of assignments) {
       const pending = this.endings.get(row.task_id);
@@ -107,14 +115,9 @@ export class OfficeDispatchTracker {
         version: row.version,
         attempt: row.attempt_no,
       });
-      const observed = this.posts.get(row.message_id);
-      if (!observed || row.attempt_no !== 1 || observed.has(row.assignment_id))
-        continue;
-      observed.add(row.assignment_id);
-      const agentId = row.assignee.id;
-      if (row.assignee.kind === "agent" && agentId && memberIds.has(agentId))
-        dispatches.push({ assignmentId: row.assignment_id, agentId });
+      deliver(row.assignment_id, row.message_id, row.attempt_no, row.assignee);
     }
+    for (const row of completed) deliver(row.id, row.messageId, row.attemptNo, row.assignee);
     return dispatches;
   }
 

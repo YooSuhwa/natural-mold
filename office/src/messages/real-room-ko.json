@@ -12,5 +12,11 @@
   "reduced": "모션 줄이기 설정에 따라 직원 명단을 표시합니다.",
   "localTime": "현재 시각",
   "environment": "사무실 환경",
-  "readOnly": "읽기 전용"
+  "readOnly": "읽기 전용",
+  "requestAtReception": "업무 맡기기",
+  "addExisting": "기존 에이전트 초대",
+  "greenhouseBuilder": "온실에서 에이전트 만들기",
+  "welcomeNew": "{name} 입장",
+  "decorateNow": "지금 꾸미기",
+  "decorateLater": "나중에"
 }

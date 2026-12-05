@@ -9,5 +9,73 @@
     "approval": "승인 대기",
     "question": "질문에 대한 답변 대기",
     "connection": "연결 대기"
-  }
+  },
+  "requestWork": "업무 맡기기",
+  "automatic": "담당자는 룸이 정해요",
+  "requestBody": "맡길 일",
+  "received": "요청을 접수했어요.",
+  "cancel": "취소",
+  "sending": "보내는 중…",
+  "send": "보내기",
+  "commandError": "처리 결과를 확인하지 못했어요. 다시 시도해 주세요.",
+  "employeeTabs": "사원 카드 보기",
+  "now": "지금",
+  "log": "일지",
+  "directRequest": "이 몰디에게 맡기기",
+  "respond": "응답하기",
+  "loading": "불러오는 중…",
+  "decisionUnavailable": "현재 이 요청에 응답할 수 없어요.",
+  "answer": "답변",
+  "approve": "승인",
+  "reject": "거부",
+  "decision": {
+    "question": "질문에 답하기",
+    "approval": "도구 사용 결재",
+    "connection": "연결 확인"
+  },
+  "tools": {
+    "current_datetime": "현재 시각 확인",
+    "naver_search_news": "뉴스 검색",
+    "ask_room_agent": "동료에게 질문",
+    "write_todos": "개인 계획 기록",
+    "ask_user": "사용자에게 질문"
+  },
+  "connection": {
+    "retry": "다시 연결",
+    "skip": "건너뛰기",
+    "cancel": "취소"
+  },
+  "workStatus": {
+    "queued": "담당자 배정",
+    "running": "실행 중",
+    "waiting": "응답 대기",
+    "completed": "완료",
+    "failed": "실패",
+    "canceled": "취소",
+    "rejected": "거부"
+  },
+  "noPlan": "기록된 계획이 없어요.",
+  "noLog": "기록된 업무가 없어요.",
+  "noTrace": "열람할 수 있는 트레이스가 없어요.",
+  "historyUnavailable": "업무 기록을 불러오지 못했어요.",
+  "plan": "개인 계획",
+  "timeline": "실행 일지",
+  "trace": "트레이스",
+  "attempt": "배정 {number}회차",
+  "chooseAssignment": "업무 고르기",
+  "chooseRun": "실행 고르기",
+  "more": "더 보기",
+  "planStatus": {
+    "pending": "할 일",
+    "in_progress": "진행 중",
+    "completed": "완료"
+  },
+  "addCreated": "만든 에이전트 룸에 추가",
+  "inviteExisting": "기존 에이전트 초대",
+  "searchEmployee": "에이전트 이름 검색",
+  "waitingMember": "룸 명단에 반영되는 중이에요.",
+  "addToRoom": "룸에 추가",
+  "noCandidates": "추가할 수 있는 에이전트가 없어요.",
+  "inviteFailed": "직원을 추가하지 못했어요. 다시 시도해 주세요.",
+  "onlyCreate": "만든 에이전트만 보기"
 }

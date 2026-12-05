@@ -1,6 +1,7 @@
 import { useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
 import {
   mountRealRoomScene,
+  type OfficeWorkplace,
   type RoomCameraPose,
   type RoomSceneState,
 } from "./scene/view";
@@ -39,6 +40,7 @@ export interface RealRoomCanvasProps {
   onSeats(seats: readonly (string | null)[]): void;
   onSelect(id: string): void;
   onSelectObject(selection: OfficeRoomObject): void;
+  onSelectWorkplace(target: OfficeWorkplace): void;
 }
 
 interface CameraMemory {
@@ -161,6 +163,11 @@ export default function RealRoomCanvas(props: RealRoomCanvasProps) {
             pickRoomObject(room.collaboration, selection)
           )
             state.onSelectObject(selection);
+        },
+        (target) => {
+          const state = latest.current;
+          if (state.membershipVerified && scope.current === state.scope)
+            state.onSelectWorkplace(target);
         },
       );
     } catch {
@@ -314,7 +321,7 @@ export default function RealRoomCanvas(props: RealRoomCanvasProps) {
   useLayoutEffect(() => {
     const current = scene.current;
     if (!current) return;
-    const active = new Set(props.sceneState.activeAssignmentIds);
+    const active = new Set(props.sceneState.deliveryIds ?? props.sceneState.activeAssignmentIds);
     const employees = new Set(props.sceneState.employees.map(({ id }) => id));
     const verified = !!props.scope && props.sceneState.synchronized;
     for (const { key, agentId } of props.deliveries) {

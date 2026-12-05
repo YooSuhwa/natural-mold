@@ -31,6 +31,7 @@ interface EditorProps {
   initial: AppearanceRecord;
   verified?: boolean;
   showPreview?: boolean;
+  sidePanel?: boolean;
   onSaved: (record: AppearanceRecord) => void;
   onDenied: () => void;
   onClose: () => void;
@@ -60,6 +61,7 @@ function EditSession({
   initial,
   verified = true,
   showPreview = true,
+  sidePanel = false,
   onClose,
   onSaved,
   onDenied,
@@ -115,7 +117,8 @@ function EditSession({
     session.current = controller;
     const node = dialog.current!;
     const opener = document.activeElement;
-    node.showModal();
+    if (sidePanel) node.show();
+    else node.showModal();
     const check = () => void refresh();
     check();
     window.addEventListener("focus", check);
@@ -132,7 +135,7 @@ function EditSession({
       if (opener instanceof HTMLElement && opener.isConnected)
         opener.focus({ preventScroll: true });
     };
-  }, []);
+  }, [sidePanel]);
 
   useEffect(() => {
     if (!initial.can_edit) revoke();
@@ -235,8 +238,15 @@ function EditSession({
   return (
     <dialog
       ref={dialog}
-      className="appearance-dialog"
+      className={sidePanel ? "appearance-dialog appearance-side office-side-panel office-paper" : "appearance-dialog"}
+      data-office-panel={sidePanel ? "wardrobe" : undefined}
       aria-labelledby={title}
+      onKeyDown={(event) => {
+        if (sidePanel && event.key === "Escape" && !event.defaultPrevented) {
+          event.preventDefault();
+          if (!pending) onClose();
+        }
+      }}
       onCancel={(event) => {
         event.preventDefault();
         if (!pending) onClose();

@@ -207,6 +207,6 @@ export function greenhouse(
       [1.65, endCenter - 0.03, 0.18, endBay + 0.06],
       [benchX, 0, benchWidth, benchLength],
     ],
-    { entrance: [1.8, 0.16, 0], approach: [0.85, 0.16, 0] },
+    { entrance: [1.8, 0.16, 0], approach: [0.85, 0.16, 0], sprout: [-1.05, 1.15, 0] },
   );
 }

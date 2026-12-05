@@ -9,5 +9,73 @@
     "approval": "Awaiting approval",
     "question": "Awaiting an answer",
     "connection": "Awaiting a connection"
-  }
+  },
+  "requestWork": "Assign work",
+  "automatic": "The room will choose the assignee",
+  "requestBody": "What needs doing?",
+  "received": "Request received.",
+  "cancel": "Cancel",
+  "sending": "Sending…",
+  "send": "Send",
+  "commandError": "The outcome could not be confirmed. Try again.",
+  "employeeTabs": "Employee card views",
+  "now": "Now",
+  "log": "Activity",
+  "directRequest": "Assign to this Moldy",
+  "respond": "Respond",
+  "loading": "Loading…",
+  "decisionUnavailable": "This request is no longer available.",
+  "answer": "Answer",
+  "approve": "Approve",
+  "reject": "Reject",
+  "decision": {
+    "question": "Answer a question",
+    "approval": "Approve tool use",
+    "connection": "Check connection"
+  },
+  "tools": {
+    "current_datetime": "Check the time",
+    "naver_search_news": "Search news",
+    "ask_room_agent": "Ask a colleague",
+    "write_todos": "Record a personal plan",
+    "ask_user": "Ask the user"
+  },
+  "connection": {
+    "retry": "Reconnect",
+    "skip": "Skip",
+    "cancel": "Cancel"
+  },
+  "workStatus": {
+    "queued": "Assigned",
+    "running": "Running",
+    "waiting": "Waiting",
+    "completed": "Completed",
+    "failed": "Failed",
+    "canceled": "Canceled",
+    "rejected": "Rejected"
+  },
+  "noPlan": "No plan was recorded.",
+  "noLog": "No work has been recorded.",
+  "noTrace": "No trace is available.",
+  "historyUnavailable": "Could not load work history.",
+  "plan": "Personal plan",
+  "timeline": "Activity log",
+  "trace": "Trace",
+  "attempt": "Assignment attempt {number}",
+  "chooseAssignment": "Choose work",
+  "chooseRun": "Choose run",
+  "more": "Show more",
+  "planStatus": {
+    "pending": "To do",
+    "in_progress": "In progress",
+    "completed": "Completed"
+  },
+  "addCreated": "Add the new agent to the room",
+  "inviteExisting": "Invite an existing agent",
+  "searchEmployee": "Search by agent name",
+  "waitingMember": "Waiting for the room roster to update.",
+  "addToRoom": "Add to room",
+  "noCandidates": "No agents can be added.",
+  "inviteFailed": "The agent could not be added. Try again.",
+  "onlyCreate": "View the created agent"
 }

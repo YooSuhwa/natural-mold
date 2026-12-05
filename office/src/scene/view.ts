@@ -46,11 +46,13 @@ export interface RoomSceneEmployee {
 }
 export interface RoomSceneState {
   employees: readonly RoomSceneEmployee[];
+  arrivals?: readonly { id: string; kind: "greenhouse" | "entrance" }[];
   /** True while this room is rechecking which employees the viewer may see. */
   rosterPending?: boolean;
   replacingRoster?: boolean;
   synchronized: boolean;
   activeAssignmentIds: readonly string[];
+  deliveryIds?: readonly string[];
   collaboration?: OfficeRoomCollaboration;
 }
 export interface RoomCameraPose {
@@ -81,6 +83,7 @@ export function mountRealRoomScene(
   onSelect: (id: string) => void,
   dispatcherLabel: string,
   onSelectObject?: (target: OfficeRoomObject) => void,
+  onSelectWorkplace?: (target: OfficeWorkplace) => void,
 ) {
   return mountOffice(
     canvas,
@@ -91,8 +94,11 @@ export function mountRealRoomScene(
     null,
     initial,
     onSelectObject,
+    onSelectWorkplace,
   );
 }
+
+export type OfficeWorkplace = "reception" | "greenhouse";
 
 export const staff = desks.map((_, index) =>
   index === 0 ? "studio-guide" : "studio-" + (index + 1),
@@ -118,6 +124,7 @@ export function mountOffice(
   pose?: string | null,
   initialRoom?: RoomSceneState,
   onSelectObject?: (target: OfficeRoomObject) => void,
+  onSelectWorkplace?: (target: OfficeWorkplace) => void,
 ) {
   const renderer = new T.WebGLRenderer({
     canvas,
@@ -580,6 +587,16 @@ export function mountOffice(
         onSelect(obj.userData.employeeId);
         break;
       }
+      if (roomState?.synchronized && onSelectWorkplace) {
+        if (obj === room.reception.group) {
+          onSelectWorkplace("reception");
+          break;
+        }
+        if (obj === room.glasshouse.group) {
+          onSelectWorkplace("greenhouse");
+          break;
+        }
+      }
       obj = obj.parent;
     }
   }
@@ -619,6 +636,9 @@ export function mountOffice(
   }
   let nextDaypartCheck = 60;
   const delivered = new Set<string>();
+  const seenArrivals = new Set<string>();
+  const growing = new Map<string, number>();
+  const pot = room.glasshouse.point("sprout");
   function publishMeeting() {
     if (!seats) return;
     const state = collaboration?.meetingState();
@@ -640,9 +660,13 @@ export function mountOffice(
     let changed = false;
     for (let i = 0; i < desired.length; i++) {
       const id = desired[i] ?? "";
-      if (id === seatIds[i]) continue;
+      const arrival = roomState.synchronized && !reduced.matches && !seenArrivals.has(id)
+        ? roomState.arrivals?.find((item) => item.id === id)
+        : undefined;
+      if (id === seatIds[i] && !arrival) continue;
       changed = true;
       stopEnding(seatIds[i]);
+      growing.delete(seatIds[i]);
       manager.retire(i);
       editingSlots.delete(i);
       drawLeisure();
@@ -660,7 +684,14 @@ export function mountOffice(
       }
       const look = person.appearance;
       const dimensions = bodyDimensions(look.shape);
-      sim.setOccupant(i, { id, radius: dimensions.radius });
+      if (arrival) seenArrivals.add(id);
+      sim.setOccupant(i, { id, radius: dimensions.radius }, arrival ? sim.floor.visits[arrival.kind] : undefined);
+      if (arrival?.kind === "greenhouse") growing.set(id, elapsed);
+      else if (arrival) sim.send(i, sim.floor.desks[i]);
+      if (arrival) {
+        canvas.dataset.officeArrivalId = id;
+        canvas.dataset.officeArrivalKind = arrival.kind;
+      }
       const actor = createEmployee(kit, room.root, id, look);
       actor.root.position.copy(sim.members[i].position);
       actor.root.scale.set(
@@ -706,6 +737,7 @@ export function mountOffice(
         roomState.synchronized &&
         departure?.slot !== i &&
         !endings.has(person.id)
+          && !growing.has(person.id)
           ? sceneWork(person.work)
           : "unknown";
       if (water!.work[i] !== state) manager.updateWork(i, state);
@@ -774,6 +806,8 @@ export function mountOffice(
       canvas.dataset.officeCourierAssignment = delivery.active ?? "";
     if (canvas.dataset.officeCourierPhase !== delivery.phase)
       canvas.dataset.officeCourierPhase = delivery.phase;
+    if (canvas.dataset.officeCourierDrops !== String(delivery.drops))
+      canvas.dataset.officeCourierDrops = String(delivery.drops);
   }
   function motionChanged() {
     if (!roomState) return;
@@ -790,7 +824,7 @@ export function mountOffice(
     roomState = next;
     employees = new Map(next.employees.map((row) => [row.id, row]));
     const visibleKeys = new Set(
-      next.synchronized ? next.activeAssignmentIds : [],
+      next.synchronized ? next.deliveryIds ?? next.activeAssignmentIds : [],
     );
     for (const key of delivered)
       if (!visibleKeys.has(key)) delivered.delete(key);
@@ -847,6 +881,19 @@ export function mountOffice(
       traffic.members.forEach((m, i) => {
         cast[i].root.position.copy(m.position);
         cast[i].root.rotation.y = m.heading;
+        const since = growing.get(seatIds[i]);
+        if (since !== undefined) {
+          const progress = Math.min((elapsed - since) / 1.3, 1);
+          const scale = 0.08 + 0.92 * Math.sin(progress * Math.PI / 2);
+          const shape = bodyDimensions(fittedShapes[i]);
+          cast[i].root.position.lerpVectors(pot, m.position, Math.max(0, progress * 2 - 1));
+          cast[i].root.scale.set(shape.widthScale * scale, shape.heightScale * scale, shape.widthScale * scale);
+          if (progress >= 1) {
+            growing.delete(seatIds[i]);
+            traffic?.send(i, traffic.floor.desks[i]);
+            syncSeats();
+          }
+        }
       });
     }
     if (pendingFits.size && elapsed >= nextFitCheck) {
@@ -1065,7 +1112,7 @@ export function mountOffice(
     deliver(assignmentId: string, agentId: string) {
       if (
         !roomState?.synchronized ||
-        !roomState.activeAssignmentIds.includes(assignmentId) ||
+        !(roomState.deliveryIds ?? roomState.activeAssignmentIds).includes(assignmentId) ||
         reduced.matches ||
         delivered.has(assignmentId)
       )
@@ -1075,7 +1122,7 @@ export function mountOffice(
       delivered.add(assignmentId);
       room.reception.dispatch(
         assignmentId,
-        room.workstations[slot].point("inbox"),
+        room.workstations[slot].point("delivery"),
       );
     },
     finish(
@@ -1352,6 +1399,7 @@ export function mountOffice(
         delete canvas.dataset.officeCourierDeliveries;
         delete canvas.dataset.officeCourierAssignment;
         delete canvas.dataset.officeCourierPhase;
+        delete canvas.dataset.officeCourierDrops;
         delete canvas.dataset.officePeerMeetings;
         delete canvas.dataset.officePeerMeetingId;
         delete canvas.dataset.officePeerMeetingPhase;

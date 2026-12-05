@@ -61,17 +61,16 @@ export class OfficeTraffic {
   }
 
   /** Reuse a fixed desk index without inheriting its previous employee's trip. */
-  setOccupant(index: number, occupant: { id: string; radius: number } | null) {
+  setOccupant(index: number, occupant: { id: string; radius: number } | null, start: Place = this.floor.desks[index]) {
     const member = this.members[index];
-    const desk = this.floor.desks[index];
     this.queue = this.queue.filter((waiting) => waiting !== member);
     member.active = occupant !== null;
     member.id = occupant?.id ?? "";
     member.radius = occupant?.radius ?? 0;
-    member.position.copy(desk.use);
+    member.position.copy(start.use);
     member.heading = 0;
-    member.occupied = occupant ? desk : null;
-    member.target = desk;
+    member.occupied = occupant ? start : null;
+    member.target = start;
     member.journey = null;
     member.phase = "using";
     member.path = [];
