@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apiFetch } from "@moldy/room-client/api-client";
 import { defaultAppearance } from "@moldy/room-client/appearance";
+import { readRoomStaff } from "@moldy/room-client/room-active";
 import {
   parseOfficeRoster,
   readOfficeActiveAssignments,
@@ -172,7 +173,24 @@ describe("independent office reads", () => {
     expect(work.status).toBe("rejected");
     expect(vi.mocked(apiFetch).mock.calls).toEqual([
       [`${base}/office-roster`, { signal, cache: "no-store" }],
-      [`${base}/assignments?active=true`, { signal, cache: "no-store" }],
+      [
+        `${base}/assignments?active=true&include_decisions=true`,
+        { signal, cache: "no-store" },
+      ],
+    ]);
+  });
+
+  it("keeps the original active assignments request for the shared room reader", async () => {
+    const signal = new AbortController().signal;
+    vi.mocked(apiFetch)
+      .mockResolvedValueOnce({ participants: [] })
+      .mockResolvedValueOnce({ agents: [] })
+      .mockResolvedValueOnce({ items: [] });
+    await readRoomStaff(room, signal);
+    expect(vi.mocked(apiFetch).mock.calls.map(([path]) => path)).toEqual([
+      `${base}/authors`,
+      `${base}/participants`,
+      `${base}/assignments?active=true`,
     ]);
   });
 
@@ -195,14 +213,29 @@ describe("independent office reads", () => {
       },
     };
     vi.mocked(apiFetch)
-      .mockResolvedValueOnce({ items: [row] })
+      .mockResolvedValueOnce({
+        items: [
+          row,
+          {
+            ...row,
+            assignment_id: crypto.randomUUID(),
+            detail_allowed: true,
+            can_decide: true,
+          },
+        ],
+      })
       .mockResolvedValueOnce({ items: [row, row] })
       .mockResolvedValueOnce({ items: [{ ...row, status: "unrecognized" }] });
     const signal = new AbortController().signal;
-    const [assignment] = await readOfficeActiveAssignments(room, signal);
+    const [assignment, approval] = await readOfficeActiveAssignments(
+      room,
+      signal,
+    );
     expect(assignment.assignee.avatarRef).toBeUndefined();
     expect(assignment.thread_id).toBeUndefined();
     expect(assignment.detail_allowed).toBe(false);
+    expect(assignment.can_decide).toBeUndefined();
+    expect(approval.can_decide).toBe(true);
     await expect(readOfficeActiveAssignments(room, signal)).rejects.toThrow();
     await expect(readOfficeActiveAssignments(room, signal)).rejects.toThrow();
   });

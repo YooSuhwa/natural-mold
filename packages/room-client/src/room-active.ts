@@ -12,6 +12,7 @@ const activeAssignment = z.strictObject({
   status: z.enum(['queued', 'running', 'waiting']),
   assignee: roomTimelineAuthor,
   detail_allowed: z.boolean(),
+  can_decide: z.boolean().optional(),
   wait_reason: z.string().optional(),
   thread_id: id.optional(),
   message_label: z.string().optional(),
@@ -30,9 +31,11 @@ export type RoomAgentMember = z.infer<typeof roomAgentMember>
 export async function readRoomActiveAssignments(
   roomId: string,
   signal: AbortSignal,
+  options: { includeDecisions?: boolean } = {},
 ): Promise<ActiveAssignment[]> {
   const path = '/api/rooms/' + id.parse(roomId) + '/assignments?active=true'
-  const value = await apiFetch<unknown>(path, { signal, cache: 'no-store' })
+  const url = options.includeDecisions ? path + '&include_decisions=true' : path
+  const value = await apiFetch<unknown>(url, { signal, cache: 'no-store' })
   signal.throwIfAborted()
   return activePage.parse(value).items
 }

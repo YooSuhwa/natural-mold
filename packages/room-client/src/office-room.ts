@@ -127,7 +127,7 @@ export async function readOfficeActiveAssignments(
   roomId: string,
   signal: AbortSignal,
 ): Promise<ActiveAssignment[]> {
-  const rows = await readRoomActiveAssignments(roomId, signal)
+  const rows = await readRoomActiveAssignments(roomId, signal, { includeDecisions: true })
   const ids = new Set(rows.map((row) => row.assignment_id))
   if (ids.size !== rows.length) throw new Error('Duplicate active office assignment')
   return rows.map((row) => ({ ...row, assignee: withRoomAvatar(roomId, row.assignee) }))
