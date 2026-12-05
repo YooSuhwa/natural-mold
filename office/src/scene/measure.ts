@@ -16,6 +16,7 @@ export async function measureScene(
   function interrupt() {
     interrupted = true;
   }
+  canvas.addEventListener("webglcontextlost", interrupt);
   document.addEventListener("visibilitychange", interrupt);
   window.addEventListener("resize", interrupt);
   const frame = () =>
@@ -28,21 +29,25 @@ export async function measureScene(
       previous = await frame();
     }
     const begin = previous;
+    let end = begin;
+    let rendered = scene.renderedFrames;
     const intervals: number[] = [];
-    while (previous - begin < 4500) {
+    while (end - begin < 4500) {
       signal.throwIfAborted();
-      const now = await frame();
-      intervals.push(now - previous);
-      previous = now;
+      end = await frame();
+      if (interrupted) throw new Error("Scene measurement interrupted");
+      if (scene.renderedFrames === rendered) continue;
+      rendered = scene.renderedFrames;
+      intervals.push(end - previous);
+      previous = end;
     }
-    if (interrupted) throw new Error("Scene measurement interrupted");
+    const { memory, contextsIntact, staffCount } = scene.diagnostics();
+    if (!contextsIntact || !intervals.length || !memory.geometries)
+      throw new Error("Incomplete rendered scene");
     const gl = canvas.getContext("webgl2");
     if (!gl || gl.isContextLost()) throw new Error("WebGL context lost");
     const info = gl.getExtension("WEBGL_debug_renderer_info");
     intervals.sort((a, b) => a - b);
-    const { memory, frames, staffCount } = scene.diagnostics();
-    if (frames < 2 || memory.geometries === 0)
-      throw new Error("No rendered scene");
     return {
       mode,
       gpu: info
@@ -52,14 +57,15 @@ export async function measureScene(
       pixels: [canvas.width, canvas.height],
       staffCount,
       frameCount: intervals.length,
-      elapsedMs: Math.round(previous - begin),
-      fps: Number(((1000 * intervals.length) / (previous - begin)).toFixed(1)),
+      elapsedMs: Math.round(end - begin),
+      fps: Number(((1000 * intervals.length) / (end - begin)).toFixed(1)),
       p95Ms: Number(
         intervals[Math.ceil(intervals.length * 0.95) - 1].toFixed(1),
       ),
       memory,
     };
   } finally {
+    canvas.removeEventListener("webglcontextlost", interrupt);
     document.removeEventListener("visibilitychange", interrupt);
     window.removeEventListener("resize", interrupt);
     scene.dispose();

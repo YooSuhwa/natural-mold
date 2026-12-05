@@ -42,6 +42,7 @@ export default function Measurement() {
             : results.length === 2
               ? "measureDone"
               : "measureRunning",
+          { mode: results.length === 0 ? "mesh" : "portrait" },
         )}
       </p>
       <div

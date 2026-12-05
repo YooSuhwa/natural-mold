@@ -17,6 +17,6 @@
   "measureTitle": "오피스 렌더링 측정",
   "measureRunning": "장면 두 개를 측정하는 동안 화면을 열어 두세요.",
   "measureDone": "측정이 끝났습니다.",
-  "measureFailed": "측정이 중단됐습니다. 화면 방향을 고정하고 이 페이지를 다시 여세요.",
+  "measureFailed": "{mode, select, mesh {메시 방식} other {판 방식}} 측정이 중단됐습니다. 화면이 꺼지거나 크기가 바뀌었으면 페이지를 다시 열어 주세요.",
   "dispatcher": "디스패처"
 }

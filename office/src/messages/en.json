@@ -17,6 +17,6 @@
   "measureTitle": "Office rendering measurements",
   "measureRunning": "Keep this page open while both scenes are measured.",
   "measureDone": "Measurements complete.",
-  "measureFailed": "Measurement interrupted. Keep the screen orientation fixed and reload this page.",
+  "measureFailed": "The {mode, select, mesh {mesh} other {portrait}} measurement was interrupted. Reload if the screen was hidden or resized.",
   "dispatcher": "Dispatcher"
 }

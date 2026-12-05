@@ -51,6 +51,13 @@ export function createPortrait(parent: T.Group, id: string) {
   root.userData.employeeId = id;
   root.add(plane);
   parent.add(root);
+  // A restored WebGL context has lost the program and textures created by the portrait.
+  const gl = model.gl;
+  let lost = false;
+  function onContextLost() {
+    lost = true;
+  }
+  source.addEventListener("webglcontextlost", onContextLost);
   const direction = new T.Vector3();
   const inverseFacing = new T.Quaternion();
   const hits: T.Intersection[] = [];
@@ -70,6 +77,7 @@ export function createPortrait(parent: T.Group, id: string) {
   };
   return {
     root,
+    contextIntact: () => !lost && !gl.isContextLost(),
     update(elapsed: number, camera: T.Camera) {
       inverseFacing.copy(root.quaternion).invert();
       direction.copy(camera.position).sub(root.position);
@@ -87,6 +95,7 @@ export function createPortrait(parent: T.Group, id: string) {
       plane.quaternion.multiplyQuaternions(inverseFacing, camera.quaternion);
     },
     dispose() {
+      source.removeEventListener("webglcontextlost", onContextLost);
       model.destroy();
       texture.dispose();
       material.dispose();

@@ -204,8 +204,16 @@ export function mountOffice(
     controls.update();
   }
   return {
+    get renderedFrames() {
+      return renderer.info.render.frame;
+    },
     diagnostics() {
       return {
+        contextsIntact:
+          !renderer.getContext().isContextLost() &&
+          cast.every(
+            (member) => !("contextIntact" in member) || member.contextIntact(),
+          ),
         memory: { ...renderer.info.memory },
         frames: renderer.info.render.frame,
         camera: camera.position.toArray(),
