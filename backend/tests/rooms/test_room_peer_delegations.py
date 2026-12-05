@@ -467,6 +467,21 @@ async def test_child_receives_only_its_authenticated_question_in_a_new_automatic
                 )
                 (late,) = await peer_exchanges(db, scene.actor, scope, parent, request)
                 assert late.late and not late.replied and late.reply == "Checked answer 1."
+                from app.services.room_active_assignments import read_office_collaboration
+                from app.services.room_assignment_status_journal import project_room_statuses
+
+                await project_room_statuses(db, scene.actor, room.room_id)
+                overview = await timeline_scope(
+                    db, scene.actor, room_id=room.room_id, authz=scene.authz
+                )
+                [completed] = (
+                    await read_office_collaboration(db, scene.actor, overview, (parent.id,))
+                ).assignments
+                assert completed.id == parent.id and completed.status == "canceled"
+                [public_peer] = completed.peer_exchanges
+                assert public_peer.id == late.id and public_peer.late and not public_peer.replied
+                fields = public_peer.model_dump(mode="json", by_alias=True, exclude_none=True)
+                assert "question" not in fields and "reply" not in fields
                 assert (
                     await db.scalar(
                         select(func.count())
