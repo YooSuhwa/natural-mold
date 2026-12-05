@@ -62,3 +62,13 @@ backend/.venv/bin/python scripts/rooms_verify/timeline_gate.py --revision HEAD -
 node scripts/rooms_verify/office_water.mjs http://localhost:4371/office/ output/e2e-captures/office-water
 HEADED=1 node scripts/rooms_verify/office_water_browser.mjs http://127.0.0.1:4373/office/ output/e2e-captures/office-water
 ```
+
+## 시연 룸에서 몰디 꾸미기
+
+게이트웨이에서 로그인한 뒤 시연 룸의 **룸 선택**에서 기존 룸을 고르고 **시연 직원 연결**을 누른다. 직원 이름이나 캐릭터를 선택하면 에이전트 편집 권한이 있는 사용자에게 **몰디 꾸미기**가 나타난다. 저장한 외형은 그 에이전트가 있는 모든 룸에서 공유한다. **기본 외형으로**를 누른 뒤 **저장**하면 해당 직원의 ID 기본 외형으로 돌아간다.
+
+다음 검수는 별도 데이터베이스의 직원 두 명을 실제로 꾸민 뒤 다시 로그인한 브라우저에서 외형을 확인한다. 두 탭의 저장 충돌, 네트워크 중단 뒤 재조회, 에이전트·룸 권한 철회도 검사한다.
+
+```sh
+backend/.venv/bin/python scripts/rooms_verify/timeline_gate.py --revision HEAD --scenario office_appearance --output output/e2e-captures/office-appearance
+```
