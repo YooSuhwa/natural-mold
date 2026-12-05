@@ -67,6 +67,7 @@
   border: 1px solid #e2d3ba;
   border-radius: 11px;
 }
+.appearance-preview > [role="img"],
 .appearance-preview canvas {
   display: block;
   width: 100%;

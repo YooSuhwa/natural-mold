@@ -148,19 +148,24 @@ export default function AppearancePreview({
   errorLabel,
 }: PreviewProps) {
   const preview = useRef<ReturnType<typeof mountPreview> | null>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const host = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (!canvas.current) return;
+    if (!host.current) return;
+    // Disposing a renderer loses its WebGL context, including on an effect replay.
+    const canvas = document.createElement("canvas");
+    host.current.append(canvas);
     try {
-      const stage = mountPreview(canvas.current, agentId, setFailed);
+      const stage = mountPreview(canvas, agentId, setFailed);
       preview.current = stage;
       setFailed(false);
       return () => {
         preview.current = null;
         stage.dispose();
+        canvas.remove();
       };
     } catch {
+      canvas.remove();
       setFailed(true);
     }
   }, [agentId]);
@@ -173,9 +178,8 @@ export default function AppearancePreview({
       data-expression={expression}
       data-shape={appearance.shape}
     >
-      <canvas
-        key={agentId}
-        ref={canvas}
+      <div
+        ref={host}
         role="img"
         aria-label={label}
         aria-hidden={failed}
