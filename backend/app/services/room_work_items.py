@@ -30,7 +30,11 @@ from app.services.room_file_publications import publishable_file_ids
 from app.services.room_journal import journal_watermark
 from app.services.room_result_projection import publishable_result_ids
 from app.services.room_task_controls import RoomConfirm, authorize_task_control
-from app.services.room_timeline_assignments import current_wait_candidates, project_current_wait
+from app.services.room_timeline_assignments import (
+    current_approval_for_work,
+    current_wait_candidates,
+    project_current_wait,
+)
 from app.services.room_timeline_messages import room_work_message_label
 from app.services.room_timeline_scope import RoomTimelineScope, timeline_scope
 from app.services.room_timeline_work_scope import assignment_detail_authority, timeline_work_source
@@ -199,9 +203,6 @@ async def _task_items(
                 if exc.status not in (403, 404):
                     raise
 
-    if kind == "approval" and not detail:
-        return []
-
     def item(kind: WorkKind, target: UUID) -> RoomWorkItem:
         return RoomWorkItem(
             kind=kind,
@@ -216,6 +217,14 @@ async def _task_items(
             attempt_no=attempt.attempt_no if attempt else None,
             detail_allowed=detail,
         )
+
+    if kind == "approval":
+        if not detail or attempt is None or attempt.request_id != request.id:
+            return []
+        approval = await current_approval_for_work(
+            db, actor, scope, assignment_id=attempt.id, request_id=request.id, through=through
+        )
+        return [item("approval", approval)] if approval is not None else []
 
     if group == "unassigned":
         pending = item("unassigned", request.id)
@@ -337,8 +346,6 @@ async def _task_items(
             wait = await project_current_wait(db, actor, private, through=through)
             if wait and wait.wait_reason in ("question", "approval", "connection"):
                 choices.append(item(wait.wait_reason, wait.id))
-        if kind == "approval":
-            return choices
         if scope.writable and room_text_commands_available():
             async for result in publishable_result_ids(
                 db, actor, room_id=room, assignment_id=attempt.id, authz=scope.authz

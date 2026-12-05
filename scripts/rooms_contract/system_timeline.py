@@ -18,6 +18,7 @@ HANDOFFS = frozenset(
         "read_room_answer_slot",
         "pending_wait_controls",
         "current_wait_candidates",
+        "current_approval_for_work",
         "read_office_collaboration",
         "project_current_wait",
         "project_supplement_review",
@@ -66,7 +67,8 @@ ENTRIES = {
     ),
     "services.room_work_items._task_items": (
         "journal",
-        "assignment_detail_authority project_current_wait timeline_scope timeline_work_source",
+        "assignment_detail_authority current_approval_for_work project_current_wait "
+        "timeline_scope timeline_work_source",
     ),
     "services.room_timeline_stream_db.create_room_timeline_hub": (
         "journal",
@@ -290,6 +292,10 @@ ENTRIES = {
         "approval",
         "ApprovalRequest RoomQuestionWait RoomEvent",
     ),
+    "services.room_timeline_assignments.current_approval_for_work": (
+        "approval",
+        "require_actor current_wait_candidates RoomWaitAudience pending_wait_controls",
+    ),
     "services.room_timeline_assignments.project_current_wait": (
         "approval",
         "require_actor current_wait_candidates _wait_item",
@@ -463,6 +469,21 @@ FORWARDED = {
     ),
     "services.room_timeline_assignments.current_wait_candidates": (
         "event.recipient_user_id == actor.user_id",
+    ),
+    "services.room_timeline_assignments.current_approval_for_work": (
+        "scope.archived or scope.assignment_id not in (None, assignment_id)",
+        "RoomEvent.assignment_id == assignment_id",
+        "RoomEvent.seq <= through",
+        "len(candidates) != 1",
+        "event.kind != 'approval.status' or event.request_id != request_id",
+        "RoomWaitAudience(request_id, assignment_id, event.origin_id, 'approval')",
+        "pending_wait_controls(db, actor, scope, target)",
+        "event.origin_id if controls.can_decide else None",
+    ),
+    "services.room_work_items._task_items": (
+        "not detail or attempt is None or attempt.request_id != request.id",
+        "current_approval_for_work(db, actor, scope, assignment_id=attempt.id, "
+        "request_id=request.id, through=through)",
     ),
     "services.room_timeline_assignments.project_current_wait": (
         "RoomEvent.seq <= through",

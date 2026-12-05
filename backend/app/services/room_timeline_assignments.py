@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import Literal, cast
+from uuid import UUID
 
 from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -335,6 +336,7 @@ def current_wait_candidates(
         approval.kind == "tool",
         approval.source == "room",
         approval.status == "pending",
+        approval.decided_at.is_(None),
         approval.expires_at > now,
     )
     live_wait = select(wait.id).where(
@@ -389,6 +391,36 @@ async def project_current_wait(
         return None
     item = await _wait_item(db, actor, scope, candidates[0])
     return item if item is not None and item.can_decide else None
+
+
+async def current_approval_for_work(
+    db: AsyncSession,
+    actor: OrgContext,
+    scope: RoomTimelineScope,
+    *,
+    assignment_id: UUID,
+    request_id: UUID,
+    through: int,
+) -> UUID | None:
+    """Check the sole pending slot with its native issuer for an already authorized work row."""
+    scope.require_actor(actor)
+    if scope.archived or scope.assignment_id not in (None, assignment_id):
+        return None
+    candidates = (
+        await db.scalars(
+            current_wait_candidates(actor, scope)
+            .where(RoomEvent.assignment_id == assignment_id, RoomEvent.seq <= through)
+            .limit(2)
+        )
+    ).all()
+    if len(candidates) != 1:
+        return None
+    event = candidates[0]
+    if event.kind != "approval.status" or event.request_id != request_id:
+        return None
+    target = RoomWaitAudience(request_id, assignment_id, event.origin_id, "approval")
+    controls = await pending_wait_controls(db, actor, scope, target)
+    return event.origin_id if controls.can_decide else None
 
 
 async def project_result(
