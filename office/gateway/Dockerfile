@@ -14,7 +14,7 @@ COPY office/src ./office/src
 RUN pnpm --dir office build
 
 FROM nginx:stable-alpine
-ENV MOLDY_API_UPSTREAM=backend:8000 MOLDY_WEB_UPSTREAM=frontend:3000
+ENV MOLDY_LISTEN=8080 MOLDY_API_UPSTREAM=backend:8000 MOLDY_WEB_UPSTREAM=frontend:3000
 COPY office/gateway/default.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=builder /app/office/dist /usr/share/nginx/html/office
 EXPOSE 8080
