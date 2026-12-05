@@ -54,12 +54,13 @@ export function RoomThreadPanel({
   const [page, setPage] = useState<RoomPage | null>(null)
   const [pageGeneration, setPageGeneration] = useState<number | null>(null)
   const [origin, setOrigin] = useState<RoomTimelineMessage | undefined>()
-  const [failure, setFailure] = useState(false)
+  const [status, setStatus] = useState<'loading' | 'retrying' | 'ready' | 'error'>('loading')
+  const failure = status === 'error'
+  const loading = status === 'loading' || status === 'retrying'
   const [missing, setMissing] = useState(false)
   const [request, setRequest] = useState<{ direction: Direction; value: string } | null>(null)
   const [entry, setEntry] = useState<RoomAnchor>()
   const [targetId, setTargetId] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
   const threadMessages = new Set(
     live.messages.filter((m) => m.threadId === threadId).map((m) => m.id),
   )
@@ -94,37 +95,37 @@ export function RoomThreadPanel({
 
   useEffect(() => {
     const controller = new AbortController()
+    const onAdmissionWait = () => {
+      setPage(null)
+      setOrigin(undefined)
+      setMissing(false)
+      setStatus('retrying')
+    }
+    const read = (
+      position: Parameters<typeof readThreadPage>[2],
+      options?: Parameters<typeof readThreadPage>[4],
+    ) =>
+      readThreadPage(roomId, threadId, position, controller.signal, { ...options, onAdmissionWait })
     const reader = (id?: string, firstUnread?: boolean) =>
-      readThreadPage(
-        roomId,
-        threadId,
-        id ? { direction: 'around', value: id } : null,
-        controller.signal,
-        { firstUnread },
-      )
+      read(id ? { direction: 'around', value: id } : null, { firstUnread })
     const initial =
       !request && locationScope
         ? resolveRoomEntry(roomViewLocation(locationScope, threadId), anchor, reader)
         : null
     void (
       initial ??
-      readThreadPage(
-        roomId,
-        threadId,
-        request ?? (anchor ? { direction: 'around', value: anchor } : null),
-        controller.signal,
-      ).then((page) => ({ page, anchor: undefined }))
+      read(request ?? (anchor ? { direction: 'around', value: anchor } : null)).then((page) => ({
+        page,
+        anchor: undefined,
+      }))
     )
       .then(async (resolved) => {
         const { page: result, anchor: restore } = resolved
         const root =
           result.messages.find((m) => m.id === threadId) ??
           (
-            await readThreadPage(
-              roomId,
-              threadId,
+            await read(
               { direction: 'around', value: threadId },
-              controller.signal,
               { limit: 1, viewerCursor: result.cursor },
             )
           ).messages[0]
@@ -134,15 +135,13 @@ export function RoomThreadPanel({
         setPageGeneration(live.resetGeneration)
         setPage(result)
         setMissing('missing' in resolved && resolved.missing === true)
-        setFailure(false)
-        setLoading(false)
+        setStatus('ready')
       })
       .catch(() => {
         if (!controller.signal.aborted) {
-          setFailure(true)
           setOrigin(undefined)
           setPage(null)
-          setLoading(false)
+          setStatus('error')
         }
       })
     return () => controller.abort()
@@ -164,7 +163,7 @@ export function RoomThreadPanel({
   }, [page, request, entry, roomId, threadId])
   function go(direction: Direction, value: string | null | undefined) {
     if (!value) return
-    setLoading(true)
+    setStatus('loading')
     setRequest({ direction, value })
   }
   // Keep edits from the live room. A fixed historical page never moves on a new post.
@@ -267,6 +266,7 @@ export function RoomThreadPanel({
         className="min-h-0 flex-1 overflow-y-auto px-3 py-2"
       >
         {failure && <p role="status">{t('unavailable')}</p>}
+        {status === 'retrying' && <p role="status">{t('retrying')}</p>}
         {!failure && missing && <p role="status">{t('missingMessage')}</p>}
         {(page?.nextCursor || windowed.before) && (
           <Button
@@ -321,7 +321,7 @@ export function RoomThreadPanel({
           </Button>
         )}
       </div>
-      {!failure &&
+      {status === 'ready' &&
         reply &&
         (reply.state === 'posted' || reply.state === 'edited') &&
         composer(reply, work, () => setTargetId(null))}

@@ -9660,6 +9660,7 @@
     "next": "Next page"
   },
   "roomThread": {
+    "retrying": "The thread will reload shortly.",
     "missingMessage": "This message is unavailable. Your reading position has been restored.",
     "firstUnread": "Unread messages start here",
     "title": "Thread",

@@ -8,7 +8,12 @@ export function readThreadPage(
   threadId: string,
   position: Position | null,
   signal: AbortSignal,
-  options?: { firstUnread?: boolean; limit?: number; viewerCursor?: string },
+  options?: {
+    firstUnread?: boolean
+    limit?: number
+    viewerCursor?: string
+    onAdmissionWait?: () => void
+  },
 ) {
   return readRoomHistory({ roomId, threadId, assignmentId: null }, position, signal, options)
 }

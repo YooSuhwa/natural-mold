@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { beginOrgSwitch, finishOrgSwitch } from '@/lib/org-scope/org-scope-signal'
 import {
   loadOlderRoomMessages,
@@ -6,7 +6,7 @@ import {
   readRoomHistory,
   submitRoomCommand,
 } from '../room-client'
-import { readRoomPage } from '../room-observation'
+import { readRoomPage, RoomReadDenied } from '../room-observation'
 import { RoomTimelineStore } from '../room-store'
 
 const roomId = 'af17af43-5337-41c0-a578-e541b1eca95b'
@@ -873,4 +873,103 @@ it('reads the requested thread page and rejects a reply attributed to another th
   )
   await expect(readRoomHistory(thread, at, signal)).rejects.toThrow()
   await expect(readRoomHistory({ roomId, assignmentId: null }, at, signal)).rejects.toThrow()
+})
+
+describe('room history admission retries', () => {
+  const thread = { roomId, assignmentId: null, threadId: messageId }
+  const at = { direction: 'around' as const, value: another }
+  const reply = { ...message, id: another }
+  const payload = { ...snapshot, threadId: messageId, messages: [reply], afterCursor: 'forward' }
+  function unavailable(status: 429 | 503, seconds: number) {
+    return new Response(null, { status, headers: { 'Retry-After': String(seconds) } })
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('honors each Retry-After and reads the same anchored thread page on admission', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(unavailable(429, 1))
+      .mockResolvedValueOnce(unavailable(503, 2))
+      .mockResolvedValueOnce(Response.json(payload))
+    vi.stubGlobal('fetch', fetch)
+    const close = new AbortController()
+    const onAdmissionWait = vi.fn()
+    const page = readRoomHistory(thread, at, close.signal, { onAdmissionWait, limit: 17 })
+    await vi.advanceTimersByTimeAsync(999)
+    expect(onAdmissionWait).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersToNextTimerAsync()
+    expect(fetch).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1999)
+    expect(onAdmissionWait).toHaveBeenCalledTimes(2)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersToNextTimerAsync()
+    expect(await page).toMatchObject({ ...thread, messages: [reply], afterCursor: 'forward' })
+    expect(fetch).toHaveBeenCalledTimes(3)
+    const url = new URL(fetch.mock.calls[0][0])
+    expect(url.pathname).toBe(`${base}/history`)
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      around: another,
+      thread: messageId,
+      bidirectional: 'true',
+      limit: '17',
+    })
+    close.abort()
+    for (const [path, init] of fetch.mock.calls) {
+      expect(path).toBe(url.href)
+      expect(init).toMatchObject({ method: 'GET', credentials: 'include', cache: 'no-store' })
+      expect(init.signal.aborted).toBe(true)
+    }
+  })
+
+  it.each([403, 404])('ends the read immediately on a %s access decision', async (status) => {
+    const fetch = vi.fn().mockResolvedValueOnce(new Response(null, { status }))
+    vi.stubGlobal('fetch', fetch)
+    const onAdmissionWait = vi.fn()
+    await expect(
+      readRoomHistory(thread, at, new AbortController().signal, { onAdmissionWait }),
+    ).rejects.toBeInstanceOf(RoomReadDenied)
+    expect(onAdmissionWait).not.toHaveBeenCalled()
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['panel close', 'organization switch'])(
+    'cancels the waiting read on %s',
+    async (event) => {
+      const fetch = vi.fn().mockResolvedValueOnce(unavailable(503, 60))
+      vi.stubGlobal('fetch', fetch)
+      const close = new AbortController()
+      const onAdmissionWait = vi.fn()
+      const page = readRoomHistory(thread, at, close.signal, { onAdmissionWait })
+      await vi.advanceTimersByTimeAsync(1)
+      expect(onAdmissionWait).toHaveBeenCalledTimes(1)
+      try {
+        if (event === 'panel close') close.abort()
+        else beginOrgSwitch()
+        await expect(page).rejects.toMatchObject({ name: 'AbortError' })
+        expect(fetch.mock.calls[0][1].signal.aborted).toBe(true)
+        await vi.advanceTimersByTimeAsync(65_000)
+        expect(fetch).toHaveBeenCalledTimes(1)
+      } finally {
+        if (event === 'organization switch') finishOrgSwitch()
+      }
+    },
+  )
+
+  it.each([429, 503] as const)(
+    'keeps one-shot reads on %s when retry is omitted',
+    async (status) => {
+      const fetch = vi.fn().mockResolvedValueOnce(unavailable(status, 1))
+      vi.stubGlobal('fetch', fetch)
+      await expect(readRoomHistory(thread, at, new AbortController().signal)).rejects.toThrow()
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(fetch).toHaveBeenCalledTimes(1)
+    },
+  )
 })

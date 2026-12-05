@@ -149,6 +149,12 @@ function wait(delay: number, signal: AbortSignal): Promise<void> {
   })
 }
 
+function waitForReadRetry(attempt: number, retryAfter: number, signal: AbortSignal) {
+  const backoff = Math.min(10_000, 250 * 2 ** Math.min(attempt, 6))
+  const jitter = Math.random() * backoff * 0.25
+  return wait(Math.max(backoff, retryAfter) + jitter, signal)
+}
+
 interface ActiveReader {
   readonly lifetime: AbortController
   connection?: AbortController
@@ -215,9 +221,7 @@ export async function observeRoom(
       if (signal.aborted) return
       if (store.getSnapshot().cursor && store.getSnapshot().cursor !== cursor) attempts = 0
       store.setStatus('retrying')
-      const backoff = Math.min(10_000, 250 * 2 ** Math.min(attempts++, 6))
-      const jitter = Math.random() * backoff * 0.25
-      await wait(Math.max(backoff, retryAfter) + jitter, signal)
+      await waitForReadRetry(attempts++, retryAfter, signal)
     }
   } finally {
     signal.removeEventListener('abort', clear)
@@ -234,6 +238,7 @@ export async function readRoomHistory(
     readEvidence?: boolean
     limit?: number
     viewerCursor?: string
+    onAdmissionWait?: () => void
   },
 ) {
   if (scope.assignmentId)
@@ -248,10 +253,22 @@ export async function readRoomHistory(
   if (options?.readEvidence) query.set('read_evidence', 'true')
   if (options?.limit) query.set('limit', String(options.limit))
   if (options?.viewerCursor) query.set('viewer_cursor', options.viewerCursor)
-  const response = await checkedGet(`${path}/history?${query}`, signal, 'application/json')
-  const page = readRoomPage(scope, await response.json())
-  signal.throwIfAborted()
-  return page
+  const url = `${path}/history?${query}`
+  for (let attempt = 0; ; attempt++) {
+    signal.throwIfAborted()
+    try {
+      const response = await checkedGet(url, signal, 'application/json')
+      const page = readRoomPage(scope, await response.json())
+      signal.throwIfAborted()
+      return page
+    } catch (error) {
+      if (!(error instanceof AdmissionRetry) || !options?.onAdmissionWait || attempt >= 5)
+        throw error
+      signal.throwIfAborted()
+      options.onAdmissionWait()
+      await waitForReadRetry(attempt, error.delayMs, signal)
+    }
+  }
 }
 
 type ReadAction = { markAll: true } | { observed: { messageId: string; proof: string }[] }

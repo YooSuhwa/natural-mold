@@ -9660,6 +9660,7 @@
     "next": "다음 목록"
   },
   "roomThread": {
+    "retrying": "잠시 후 스레드를 다시 불러옵니다.",
     "missingMessage": "이 글을 열 수 없어 다른 읽기 위치로 이동했습니다.",
     "firstUnread": "여기부터 안 읽은 글",
     "title": "스레드",
