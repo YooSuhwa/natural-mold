@@ -95,6 +95,29 @@ function approvalDocket(kit: ModelKit, group: T.Group) {
   );
   ring.rotation.x = -Math.PI / 2;
   ring.castShadow = false;
+  // Allow a tap anywhere inside the brass outline, even on the exposed rug.
+  const face = kit.shape(
+    group,
+    "approval-queue-face",
+    () => new T.CircleGeometry(0.69, 48),
+    brass,
+    0,
+    0,
+    0,
+  );
+  face.material = kit.surface(
+    "approval-queue-face",
+    () =>
+      new T.MeshStandardMaterial({
+        color: "#e2bd7a",
+        transparent: true,
+        opacity: 0.14,
+        depthWrite: false,
+        roughness: 1,
+      }),
+  );
+  face.rotation.x = ring.rotation.x;
+  face.castShadow = face.receiveShadow = false;
   const slip = kit.group(group, 0.51, 0.028, 0.5);
   slip.rotation.x = -Math.PI / 2;
   slip.rotation.z = 0.17;

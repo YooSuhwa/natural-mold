@@ -107,7 +107,7 @@ function setup() {
 }
 
 describe("recipient-scoped physical review stations", () => {
-  it("picks the brass marker and its clipped paper above the rug", () => {
+  it("picks the center, interior, brass edge and clipped paper above the rug", () => {
     const { root, stations, kit, places } = setup();
     const rug = kit.box(root, "#efd9bd", 18, 0.08, 8, -3, 0, 4, 0);
     stations.sync(
@@ -115,7 +115,12 @@ describe("recipient-scoped physical review stations", () => {
     );
     root.updateMatrixWorld(true);
     const marker = root.getObjectByName("review-approval-target-0")!;
-    for (const local of [new Vector3(0.705, 0, 0), new Vector3(0.51, 0, 0.5)]) {
+    for (const local of [
+      new Vector3(),
+      new Vector3(-0.44, 0, 0.33),
+      new Vector3(0.705, 0, 0),
+      new Vector3(0.51, 0, 0.5),
+    ]) {
       const origin = marker.localToWorld(local);
       origin.y = places[0].use.y + 2;
       const ray = new Raycaster(origin, new Vector3(0, -1, 0));
@@ -124,6 +129,33 @@ describe("recipient-scoped physical review stations", () => {
       expect(first.point.y).toBeGreaterThan(places[0].use.y + 0.04);
       expect(marker.getObjectById(first.object.id)).toBe(first.object);
     }
+    stations.dispose();
+    kit.dispose();
+  });
+
+  it("picks an employee over the floor target and leaves only the rug when the docket is withdrawn", () => {
+    const { root, stations, kit, places } = setup();
+    const rug = kit.box(root, "#efd9bd", 18, 0.08, 8, -3, 0, 4, 0);
+    stations.sync(
+      state({ approvals: { items: [approval(0)], total: 1, complete: true } }),
+    );
+    const employee = kit.group(root);
+    employee.userData.employeeId = "waiting-employee";
+    root.worldToLocal(employee.position.copy(places[0].use));
+    const body = kit.oval(employee, "#c49e56", 0.36, 0.5, 0.36, 0, 0.5, 0);
+    root.updateMatrixWorld(true);
+    const center = places[0].use.clone();
+    center.y += 2;
+    const ray = new Raycaster(center, new Vector3(0, -1, 0));
+    const nearest = () => ray.intersectObjects(root.children, true)[0].object;
+    expect(nearest()).toBe(body);
+    employee.removeFromParent();
+    expect(nearest().parent?.userData.officeRoomObject).toEqual({
+      kind: "approval",
+      id: "target-0",
+    });
+    stations.sync(state());
+    expect(nearest()).toBe(rug);
     stations.dispose();
     kit.dispose();
   });
