@@ -111,11 +111,15 @@ export function pingPong(k: ModelKit, g: Group) {
   }
 
   const paddle = k.group(g, -1.08, 1.071, 0.39);
+  paddle.name = "pingpong-paddle-0";
   paddle.rotation.y = -0.49;
+  k.group(paddle, 0, 0.011, 0.242).name = "racket-grip";
+  k.group(paddle, 0, 0.044, 0).name = "racket-face";
   k.box(paddle, "#b47b4b", 0.077, 0.031, 0.25, 0, 0.005, 0.185, 0.014);
   k.oval(paddle, "#bd8750", 0.136, 0.022, 0.164, 0, 0.012, 0);
   k.oval(paddle, "#a94637", 0.132, 0.018, 0.159, 0, 0.026, 0);
-  k.oval(g, "#f6ecda", 0.047, 0.047, 0.047, -0.85, 1.101, 0.38);
+  k.oval(g, "#f6ecda", 0.047, 0.047, 0.047, -0.85, 1.101, 0.38).name =
+    "pingpong-ball";
 }
 
 function gameScreen() {
@@ -236,6 +240,7 @@ export function arcade(k: ModelKit, g: Group) {
     0,
     0.057,
   );
+  screen.name = "arcade-screen";
   screen.material = k.surface("arcade phosphor", () => {
     const picture = gameScreen();
     picture.magFilter = NearestFilter;
@@ -252,13 +257,17 @@ export function arcade(k: ModelKit, g: Group) {
   k.box(deck, "#70557b", 0.94, 0.12, 0.5, 0, 0, 0, 0.036);
   k.box(deck, rose, 0.92, 0.033, 0.035, 0, -0.012, 0.246, 0.009);
   k.cylinder(deck, dark, 0.097, 0.107, 0.031, -0.235, 0.074, 0.04);
-  k.cylinder(deck, "#b0aca6", 0.025, 0.028, 0.13, -0.235, 0.151, 0.04);
-  k.oval(deck, rose, 0.076, 0.076, 0.076, -0.235, 0.229, 0.04);
+  const stick = k.group(deck, -0.235, 0.084, 0.04);
+  stick.name = "arcade-stick";
+  k.cylinder(stick, "#b0aca6", 0.025, 0.028, 0.13, 0, 0.067, 0);
+  k.oval(stick, rose, 0.076, 0.076, 0.076, 0, 0.145, 0).name =
+    "arcade-stick-tip";
   for (const [x, z, color] of [
     [0.16, 0.085, "#e9b965"],
     [0.3, 0.01, "#d76b85"],
   ] as const) {
     k.cylinder(deck, dark, 0.067, 0.067, 0.035, x, 0.073, z);
-    k.cylinder(deck, color, 0.054, 0.057, 0.033, x, 0.098, z);
+    k.cylinder(deck, color, 0.054, 0.057, 0.033, x, 0.098, z).name =
+      x < 0.2 ? "arcade-button-0" : "arcade-button-1";
   }
 }
