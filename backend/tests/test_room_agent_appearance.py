@@ -14,9 +14,10 @@ from app.models.authz import ResourceGrant
 from tests.authz.d04_support import OTHER_USER_ID, allow
 from tests.authz.h01_support import acting_as, tuples
 from tests.conftest import AuthSession, make_agent, make_model
-from tests.rooms.direct_work_fixture import direct_work_authz, make_direct_work
+from tests.rooms.direct_work_fixture import direct_work_authz
 from tests.rooms.management_api_fixture import ROOMS, member
 from tests.rooms.member_period_fixture import seed_confirmed_membership
+from tests.rooms.office_fixture import enable_office, make_office_work
 from tests.sqlite_test_engine import concurrent_sqlite_sessions
 
 __all__ = ["concurrent_sqlite_sessions", "member"]
@@ -48,6 +49,7 @@ def appearance_path(room_id: UUID | str, agent_id: UUID) -> str:
 async def test_shared_outfit_survives_reopen_conflicts_and_a_versioned_reset(
     raw_client: AsyncClient, db: AsyncSession, member: AuthSession
 ) -> None:
+    await enable_office(db, TENANT)
     owner = UUID(member.body["user"]["id"])
     model = await make_model(db)
     first, second = [
@@ -138,7 +140,7 @@ async def test_shared_outfit_survives_reopen_conflicts_and_a_versioned_reset(
 async def test_room_viewer_can_read_an_outfit_but_loses_edit_access_on_revocation(
     client: AsyncClient, db: AsyncSession, test_app: FastAPI, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    work = await make_direct_work(db)
+    work = await make_office_work(db)
     room = work.room
     agent = work.agents[0]
     room_ref, agent_ref = f"room:{room.id}", f"agent:{agent.id}"
@@ -200,7 +202,7 @@ async def test_simultaneous_first_saves_only_accept_one_outfit(
     test_app: FastAPI,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    work = await make_direct_work(db)
+    work = await make_office_work(db)
     agent = work.agents[0]
     authz = direct_work_authz(
         work.room, work.agents, extra=allow(("can_edit", f"agent:{agent.id}"))
@@ -226,7 +228,7 @@ async def test_legacy_slot_preserves_the_other_choices_and_can_be_reset(
     test_app: FastAPI,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    work = await make_direct_work(db)
+    work = await make_office_work(db)
     agent = work.agents[0]
     saved = {key: value for key, value in OUTFIT.items() if key != "hand"}
     if old_hand is not None:
@@ -259,7 +261,7 @@ async def test_legacy_slot_preserves_the_other_choices_and_can_be_reset(
 async def test_invalid_appearance_and_preview_fields_leave_the_version_untouched(
     client: AsyncClient, db: AsyncSession, test_app: FastAPI, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    work = await make_direct_work(db)
+    work = await make_office_work(db)
     agent = work.agents[0]
     authz = direct_work_authz(
         work.room, work.agents, extra=allow(("can_edit", f"agent:{agent.id}"))

@@ -20244,6 +20244,16 @@
               ],
               "title": "After"
             }
+          },
+          {
+            "in": "query",
+            "name": "live_provenance",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Live Provenance",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -22304,6 +22314,49 @@
           }
         },
         "summary": "Room History",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/rooms/{room_id}/office-roster": {
+      "get": {
+        "operationId": "read_office_roster_api_rooms__room_id__office_roster_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfficeRoomRoster"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Office Roster",
         "tags": [
           "rooms"
         ]
@@ -55212,6 +55265,40 @@
       "title": "OAuth2AuthStartResponse",
       "type": "object"
     },
+    "OfficeAgentMember": {
+      "properties": {
+        "agent_id": {
+          "format": "uuid",
+          "title": "Agent Id",
+          "type": "string"
+        },
+        "availability": {
+          "enum": [
+            "available",
+            "unavailable"
+          ],
+          "title": "Availability",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "member",
+            "researcher",
+            "writer",
+            "reviewer"
+          ],
+          "title": "Role",
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent_id",
+        "role",
+        "availability"
+      ],
+      "title": "OfficeAgentMember",
+      "type": "object"
+    },
     "OfficeAppearance": {
       "additionalProperties": false,
       "properties": {
@@ -55305,6 +55392,63 @@
         "hand"
       ],
       "title": "OfficeAppearance",
+      "type": "object"
+    },
+    "OfficeRoomRoster": {
+      "properties": {
+        "agents": {
+          "items": {
+            "$ref": "#/components/schemas/OfficeAgentMember"
+          },
+          "title": "Agents",
+          "type": "array"
+        },
+        "appearances": {
+          "items": {
+            "$ref": "#/components/schemas/AgentOfficeAppearance"
+          },
+          "title": "Appearances",
+          "type": "array"
+        },
+        "participants": {
+          "items": {
+            "$ref": "#/components/schemas/RoomRosterEntry"
+          },
+          "title": "Participants",
+          "type": "array"
+        },
+        "permissions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Permissions",
+          "type": "array"
+        },
+        "read_only": {
+          "title": "Read Only",
+          "type": "boolean"
+        },
+        "room_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Room Name"
+        }
+      },
+      "required": [
+        "room_name",
+        "participants",
+        "agents",
+        "appearances",
+        "permissions",
+        "read_only"
+      ],
+      "title": "OfficeRoomRoster",
       "type": "object"
     },
     "OidcConnectionCreate": {

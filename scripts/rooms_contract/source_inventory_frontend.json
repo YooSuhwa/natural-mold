@@ -429,6 +429,16 @@
     "count": 3
   },
   {
+    "file": "packages/room-client/src/office-room.ts",
+    "expression": "isRoomAuthorAvatarRef(roomId, kind, id, avatarRef))",
+    "rooms": "Keep an office roster avatar reference only when it belongs to the participant and current room."
+  },
+  {
+    "file": "packages/room-client/src/room-observation.ts",
+    "expression": "checkScope(this.store, scope)",
+    "rooms": "Validate the subscriber's room before marking a room observation as live."
+  },
+  {
     "file": "packages/room-client/src/room-observation.ts",
     "expression": "for (const item of page.items) checkItem(store, item)",
     "rooms": "Validate assignment ownership and private answer scope for each snapshot item."

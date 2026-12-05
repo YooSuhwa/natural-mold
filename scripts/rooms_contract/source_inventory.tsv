@@ -558,6 +558,7 @@ authz/independent_job_history.py	readable_job_conversations	Principal('agent', p
 authz/memory_scope.py	private_memory_source_conversation_predicate	and_(private_scope_predicate(Conversation, context), Conversation.source != ROOM_SOURCE, _agent_parent(Conversation.agent_id, Conversation, context, shared))	no-personal
 authz/notifications.py	notify	source == INDEPENDENT_JOB_SOURCE	notification
 authz/notifications.py	notify	source == ROOM_SOURCE or row.source == ROOM_SOURCE or row.room_assignment_id is not None	notification
+authz/office_access.py	office_writable	rooms.reason == 'operator_stop' or decide(ROOM_OFFICE, stored).value is not True	switch
 authz/organization_execution_gateway.py	_acquire	archived_bypass=archived_bypass	room-proof
 authz/organization_execution_gateway.py	_acquire	isinstance(context, RoomExecutionContext)	room-proof
 authz/organization_execution_gateway.py	_acquire	isinstance(context, RoomExecutionContext)	room-proof
@@ -1336,7 +1337,7 @@ routers/room_timeline.py	assignment_observation	opened.reader.observe(opened.act
 routers/room_timeline.py	assignment_snapshot	opened.reader.snapshot(opened.actor, opened.expires, room_id, assignment_id, limit=limit)	switch
 routers/room_timeline.py	report_room_read	record_room_read(db, actor, room_id, report)	switch
 routers/room_timeline.py	room_history	opened.reader.snapshot(opened.actor, opened.expires, room_id, None, before=before, thread_id=thread, first_unread=first_unread, read_evidence=read_evidence, viewer_cursor=viewer_cursor, bidirectional=bidirectional or thread is not None or after is not None, around=around, after=after, limit=limit)	switch
-routers/room_timeline.py	room_observation	opened.reader.observe(opened.actor, opened.expires, room_id, None, after=after)	switch
+routers/room_timeline.py	room_observation	opened.reader.observe(opened.actor, opened.expires, room_id, None, after=after, live_provenance=live_provenance)	switch
 routers/room_timeline.py	room_snapshot	opened.reader.snapshot(opened.actor, opened.expires, room_id, None, limit=limit)	switch
 routers/room_timeline.py	room_work_items	opened.reader.work_items(opened.actor, opened.expires, room_id, group, offset, limit, proposal)	switch
 routers/shares.py	revoke_share	conv.source == INDEPENDENT_JOB_SOURCE	no-share
@@ -1734,7 +1735,7 @@ services/memory_writes.py	MemoryWrite	run_path: str = 'chat'	no-personal
 services/memory_writes.py	write_memory	isinstance(context, RoomExecutionContext) or not attached	no-personal
 services/memory_writes.py	write_memory	run_path=write.run_path	no-personal
 services/memory_writes.py	write_memory	run_path=write.run_path	no-personal
-services/office_appearance.py	_target	require_room_revocations_clear(db, actor, (f'room:{room_id}', obj))	room-actor
+services/office_appearance.py	editable_agents	require_room_revocations_clear(db, actor, (f'room:{room_id}', *objects))	room-actor
 services/platform/tenant_export_archive.py	_write	Conversation.source == 'room'	privacy
 services/platform/tenant_export_archive.py	_write	sources = safe_sources(sources, rooms, retain_room_records=True)	switch
 services/prepared_conversation_start.py	start_owned_run	inputs.cfg.room_execution is not None	room-proof
@@ -2386,6 +2387,7 @@ services/room_timeline_stream_db.py	journal_watermarks	where: tuple_(Room.org_id
 services/room_timeline_transport.py	RoomTimelineTransport._guard_private	tuple(map(encode_frame, frames)) != group.frames[:-1]	switch
 services/room_timeline_transport.py	RoomTimelineTransport._project_batch	project_room_event(db, actor, scope, event)	switch
 services/room_timeline_transport.py	RoomTimelineTransport._project_batch	self.audience.for_frame(key, sub.member)	switch
+services/room_timeline_transport.py	RoomTimelineTransport._stream	live_provenance and group.seq > opened_through	switch
 services/room_timeline_transport.py	RoomTimelineTransport._stream	self._guard_private(actor, scope, group)	switch
 services/room_timeline_transport.py	RoomTimelineTransport._stream	self.audience.for_frame(key, sub.member)	switch
 services/room_timeline_transport.py	RoomTimelineTransport.observe	RoomStreamKey(actor.tenant_id, actor.org_id, room_id)	switch

@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz import denials
 from app.authz.agent_access import agent_object
 from app.authz.execution_lock_cursor import ExecutionLockCursor
+from app.authz.office_access import office_writable
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_prefix import lock_execution_prefix
 from app.authz.principal import Principal
@@ -19,7 +20,6 @@ from app.authz.service import AuthzService
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.policy import read_room_publication_policy
 from app.exceptions import ConflictError
-from app.feature_settings import PROJECTS_ROOMS, effective_setting
 from app.models.agent import Agent
 from app.models.room import RoomAgent
 from app.schemas.office_appearance import (
@@ -28,6 +28,34 @@ from app.schemas.office_appearance import (
     SaveOfficeAppearance,
 )
 from app.services import room_authors, rooms
+
+
+async def editable_agents(
+    db: AsyncSession,
+    actor: OrgContext,
+    authz: AuthzService,
+    room_id: UUID,
+    owners: dict[UUID, UUID],
+    *,
+    writable: bool,
+) -> set[str]:
+    objects = [agent_object(agent_id) for agent_id in owners]
+    await require_room_revocations_clear(db, actor, (f"room:{room_id}", *objects))
+    if not writable or not objects:
+        return set()
+    return set(
+        await authz.filter_visible(
+            Principal.for_user(actor),
+            "can_edit",
+            objects,
+            legacy=[
+                agent_object(agent_id)
+                for agent_id, owner in owners.items()
+                if owner == actor.user_id
+            ],
+            consistency="HIGHER_CONSISTENCY",
+        )
+    )
 
 
 async def _target(
@@ -39,6 +67,7 @@ async def _target(
     *,
     for_write: bool,
 ) -> AgentOfficeAppearance:
+    await office_writable(db, actor)
     room = await authorize_room(db, actor, room_id, authz=authz)
     directory = await room_authors.load_room_authors(db, actor, room, authz)
     entry = directory.get("agent", agent_id)
@@ -71,19 +100,15 @@ async def _target(
     if current_policy.version != directory.policy_version:
         raise GateRejected(GateReason.STALE_POLICY)
 
-    obj = agent_object(agent_id)
-    await require_room_revocations_clear(db, actor, (f"room:{room_id}", obj))
-    writable = (
-        room.archived_at is None
-        and (await effective_setting(db, PROJECTS_ROOMS, actor)).value is True
-    )
-    can_edit = writable and bool(
-        await authz.filter_visible(
-            Principal.for_user(actor),
-            "can_edit",
-            [obj],
-            legacy=[obj] if row.user_id == actor.user_id else [],
-            consistency="HIGHER_CONSISTENCY",
+    rooms_enabled = await office_writable(db, actor)
+    can_edit = bool(
+        await editable_agents(
+            db,
+            actor,
+            authz,
+            room_id,
+            {agent_id: row.user_id},
+            writable=rooms_enabled and room.archived_at is None,
         )
     )
     if for_write and not can_edit:

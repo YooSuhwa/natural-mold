@@ -5,6 +5,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.room import RoomAgentRole
+from app.schemas.room_authors import RoomRosterEntry
+
 
 class OfficeAppearance(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -55,3 +58,18 @@ class AgentOfficeAppearance(BaseModel):
     version: int
     appearance: SavedOfficeAppearance | None
     can_edit: bool
+
+
+class OfficeAgentMember(BaseModel):
+    agent_id: UUID
+    role: RoomAgentRole
+    availability: Literal["available", "unavailable"]
+
+
+class OfficeRoomRoster(BaseModel):
+    room_name: str | None
+    participants: list[RoomRosterEntry]
+    agents: list[OfficeAgentMember]
+    appearances: list[AgentOfficeAppearance]
+    permissions: list[str]
+    read_only: bool

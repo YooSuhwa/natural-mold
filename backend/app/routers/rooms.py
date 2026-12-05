@@ -12,7 +12,11 @@ from app.authz.room_access import authorize_room
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
 from app.dependencies import get_db, get_org_context, verify_csrf
-from app.schemas.office_appearance import AgentOfficeAppearance, SaveOfficeAppearance
+from app.schemas.office_appearance import (
+    AgentOfficeAppearance,
+    OfficeRoomRoster,
+    SaveOfficeAppearance,
+)
 from app.schemas.room import (
     RoomAgentCandidates,
     RoomAgentInvite,
@@ -31,6 +35,7 @@ from app.schemas.room import (
 from app.schemas.room_authors import ParticipantKind, RoomAuthorRoster
 from app.services import (
     office_appearance,
+    office_roster,
     room_author_avatars,
     room_authors,
     rooms,
@@ -243,6 +248,15 @@ async def read_office_appearance(
 ) -> AgentOfficeAppearance:
     response.headers["Cache-Control"] = "private, no-store"
     return await office_appearance.read(db, context, authz, room_id, agent_id)
+
+
+@router.get("/{room_id}/office-roster")
+@authz_policy(_room("can_view"))
+async def read_office_roster(
+    room_id: UUID, response: Response, db: DB, context: Context, authz: Authz
+) -> OfficeRoomRoster:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await office_roster.read(db, context, authz, room_id)
 
 
 @router.put("/{room_id}/agents/{agent_id}/appearance")

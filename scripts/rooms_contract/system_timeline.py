@@ -130,9 +130,17 @@ ENTRIES = {
     ),
     "services.office_appearance._target": (
         "journal",
-        "authorize_room load_room_authors lock_execution_prefix room_execution_period "
-        "live_room_agent_predicate read_room_publication_policy require_room_revocations_clear "
-        "filter_visible",
+        "office_writable authorize_room load_room_authors lock_execution_prefix "
+        "room_execution_period live_room_agent_predicate read_room_publication_policy editable_agents",
+    ),
+    "services.office_appearance.editable_agents": (
+        "journal",
+        "require_room_revocations_clear filter_visible",
+    ),
+    "services.office_roster.read": (
+        "journal",
+        "office_writable authorize_room load_room_authors live_room_agent_predicate "
+        "owned_room_agent_predicate editable_agents room_permissions",
     ),
     "services.rooms_participants._period": (
         "journal",
