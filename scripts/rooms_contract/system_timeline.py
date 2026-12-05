@@ -128,6 +128,12 @@ ENTRIES = {
         "room_execution_period _roster_source authorize_room inspect_display_names "
         "recheck_display_policy",
     ),
+    "services.office_appearance._target": (
+        "journal",
+        "authorize_room load_room_authors lock_execution_prefix room_execution_period "
+        "live_room_agent_predicate read_room_publication_policy require_room_revocations_clear "
+        "filter_visible",
+    ),
     "services.rooms_participants._period": (
         "journal",
         "room_execution_period rooms_multiplayer",
