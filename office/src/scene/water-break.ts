@@ -33,9 +33,12 @@ export class WaterBreak {
   private fillingCan = false;
 
   /** Watering plants and filling a drinking cup use the same outlet. */
+  get outletFree() {
+    return !this.fillingCan && this.owner === null && this.waiting.length === 0;
+  }
+
   reserveForCan() {
-    if (this.fillingCan || this.owner !== null || this.waiting.length)
-      return false;
+    if (!this.outletFree) return false;
     this.fillingCan = true;
     return true;
   }

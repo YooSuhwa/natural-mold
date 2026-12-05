@@ -134,6 +134,16 @@ export class LeisureDirector {
   }
 
   request(key: LeisureKey, i: number, partner?: number) {
+    if (key === "water" && !this.water.outletFree) return false;
+    return this.admit(key, i, partner);
+  }
+
+  /** The movement rehearsal explicitly exercises a second employee waiting at the dispenser. */
+  requestWaterBreak(i: number) {
+    return this.admit("water", i);
+  }
+
+  private admit(key: LeisureKey, i: number, partner?: number) {
     if (!leisureKeys.includes(key) || !this.ready(i)) return false;
     const actors = [i];
     if (pairKeys.includes(key)) {
