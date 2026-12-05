@@ -8,6 +8,7 @@ import { ApiError } from '@/lib/api/errors'
 import { roomFilesApi } from '@/lib/api/room-files'
 import { useRoomFileVersions } from '@/lib/hooks/use-room-files'
 import type { RoomFileVersion } from '@/lib/types/room-file'
+import { RoomFileDownload } from './room-file-download'
 
 interface PreviewProps {
   roomId: string
@@ -40,11 +41,19 @@ function VerifiedPreview({
   const t = useTranslations('roomFiles')
   const [content, setContent] = useState<string | null>(null)
   const [readFailed, setReadFailed] = useState(false)
+  const [unavailable, setUnavailable] = useState(false)
   const [generation, setGeneration] = useState(0)
   const [publishing, setPublishing] = useState(false)
   const [publishFailed, setPublishFailed] = useState(false)
   const requestId = useRef<string | null>(null)
   const publishController = useRef<AbortController | null>(null)
+
+  function checkAccess(error: unknown) {
+    if (error instanceof ApiError && [401, 403, 404, 410].includes(error.status)) {
+      setContent(null)
+      setUnavailable(true)
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -52,8 +61,9 @@ function VerifiedPreview({
       (body) => {
         if (!controller.signal.aborted) setContent(body)
       },
-      () => {
+      (error: unknown) => {
         if (!controller.signal.aborted) {
+          checkAccess(error)
           setContent(null)
           setReadFailed(true)
         }
@@ -91,6 +101,8 @@ function VerifiedPreview({
       publishController.current = null
     }
   }
+
+  if (unavailable) return <MissingFilePreview onClose={onClose} loading={false} />
 
   return (
     <DialogShell
@@ -141,6 +153,11 @@ function VerifiedPreview({
           </p>
         )}
       </DialogShell.Body>
+      {!candidate && content !== null && (
+        <DialogShell.Footer>
+          <RoomFileDownload roomId={roomId} version={version} onError={checkAccess} />
+        </DialogShell.Footer>
+      )}
       {candidate && onPublished && (
         <DialogShell.Footer>
           <Button
@@ -163,16 +180,22 @@ export function RoomSharedFilePreview({
   resetGeneration = 0,
 }: {
   roomId: string
-  versionId: string
+  versionId: string | null
   onClose: () => void
   resetGeneration?: number
 }) {
-  const t = useTranslations('roomFiles')
-  const list = useRoomFileVersions(roomId, true, resetGeneration)
+  const list = useRoomFileVersions(roomId, Boolean(versionId), resetGeneration)
   const version = list.data?.items.find((item) => item.id === versionId)
   return version ? (
     <RoomFilePreview key={resetGeneration} roomId={roomId} version={version} onClose={onClose} />
   ) : (
+    <MissingFilePreview onClose={onClose} loading={Boolean(versionId) && list.isPending} />
+  )
+}
+
+function MissingFilePreview({ onClose, loading }: { onClose: () => void; loading: boolean }) {
+  const t = useTranslations('roomFiles')
+  return (
     <DialogShell
       open
       onOpenChange={(open) => {
@@ -183,7 +206,7 @@ export function RoomSharedFilePreview({
       <DialogShell.Header title={t('preview')} />
       <DialogShell.Body>
         <p role="status" className="text-sm text-muted-foreground">
-          {t(list.isPending ? 'loading' : 'unavailable')}
+          {t(loading ? 'loading' : 'unavailable')}
         </p>
       </DialogShell.Body>
     </DialogShell>

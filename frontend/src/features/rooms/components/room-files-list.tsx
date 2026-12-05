@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { roomFilesApi } from '@/lib/api/room-files'
 import type { RoomFileVersion } from '@/lib/types/room-file'
 import { formatDisplayBytes } from '@/lib/utils/display-format'
+import { RoomFileDownload } from './room-file-download'
 import { useRoomFileSelection } from './room-file-selection'
 import { RoomFileMetadata, RoomFileRename } from './room-files-metadata'
 import { RoomFilePreview } from './room-files-preview'
@@ -71,39 +72,26 @@ function FileRow({
     ? review?.assignmentId === assignmentId && review?.versionId === version.id
     : action === 'preview'
   const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState<'download' | 'withdraw' | null>(null)
+  const [failed, setFailed] = useState(false)
   const requestId = useRef<string | null>(null)
   const active = useRef<AbortController | null>(null)
   useEffect(() => () => active.current?.abort(), [])
 
-  async function run(kind: 'download' | 'withdraw') {
-    if (active.current || candidate || (kind === 'withdraw' && !canRevoke)) return
+  async function withdraw() {
+    if (active.current || busy || !canRevoke) return
     const controller = new AbortController()
     active.current = controller
-    setFailed(null)
+    setFailed(false)
     setBusy(true)
     try {
-      if (kind === 'withdraw') {
-        requestId.current ??= crypto.randomUUID()
-        await roomFilesApi.withdraw(roomId, version.id, requestId.current, controller.signal)
-        if (controller.signal.aborted) return
-        setAction(null)
-        onChanged()
-      } else {
-        const blob = await roomFilesApi.download(roomId, version, controller.signal)
-        if (controller.signal.aborted) return
-        const url = URL.createObjectURL(blob)
-        const link = document.createElement('a')
-        link.href = url
-        link.download = version.name
-        document.body.append(link)
-        link.click()
-        link.remove()
-        setTimeout(() => URL.revokeObjectURL(url), 0)
-      }
+      requestId.current ??= crypto.randomUUID()
+      await roomFilesApi.withdraw(roomId, version.id, requestId.current, controller.signal)
+      if (controller.signal.aborted) return
+      setAction(null)
+      onChanged()
     } catch {
       if (!controller.signal.aborted) {
-        setFailed(kind)
+        setFailed(true)
         onChanged()
       }
     } finally {
@@ -156,15 +144,13 @@ function FileRow({
             {t('preview')}
           </Button>
           {!candidate && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
+            <RoomFileDownload
+              roomId={roomId}
+              version={version}
               disabled={busy}
-              onClick={() => void run('download')}
-            >
-              {t('download')}
-            </Button>
+              onPendingChange={setBusy}
+              onError={onChanged}
+            />
           )}
           {canRevoke && !candidate && (
             <Button
@@ -179,11 +165,6 @@ function FileRow({
           )}
         </div>
       </div>
-      {failed === 'download' && (
-        <p role="alert" className="mt-2 text-sm text-destructive">
-          {t('downloadFailed')}
-        </p>
-      )}
       {selected && (
         <RoomFilePreview
           roomId={roomId}
@@ -204,11 +185,11 @@ function FileRow({
           description={t('nameVersion', { name: version.name, version: version.version })}
           confirmLabel={t('withdraw')}
           isPending={busy}
-          error={failed === 'withdraw' ? t('withdrawFailed') : null}
+          error={failed ? t('withdrawFailed') : null}
           onOpenChange={(open) => {
             if (!open) setAction(null)
           }}
-          onConfirm={() => void run('withdraw')}
+          onConfirm={withdraw}
         />
       )}
     </li>
