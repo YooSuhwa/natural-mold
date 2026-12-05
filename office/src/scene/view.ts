@@ -1,12 +1,22 @@
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { createEmployee } from "../characters/moldy/model";
+import { bodyDimensions, type MoldyShape } from "../characters/moldy/shape";
 import { ModelKit } from "./model";
 import { createRoom, desks } from "./room";
 
 export const staff = desks.map((_, index) =>
   index === 0 ? "studio-guide" : "studio-" + (index + 1),
 );
+
+const studioShapes: readonly MoldyShape[] = [
+  "normal",
+  "mini",
+  "normal",
+  "chubby",
+  "tall",
+  "normal",
+];
 
 export function mountOffice(
   canvas: HTMLCanvasElement,
@@ -43,7 +53,8 @@ export function mountOffice(
           ? portrait(room.root, id)
           : createEmployee(kit, room.root, id);
       member.root.position.copy(room.workstations[i].point("seat"));
-      member.root.scale.setScalar(i === 1 ? 1.04 : i === 3 ? 1.56 : 1.32);
+      const { widthScale, heightScale } = bodyDimensions(studioShapes[i]);
+      member.root.scale.set(widthScale, heightScale, widthScale);
       if (pose === "reception" && i === 0) {
         member.root.position.copy(room.reception.point("visitor"));
         member.root.rotation.y = -1.25;
