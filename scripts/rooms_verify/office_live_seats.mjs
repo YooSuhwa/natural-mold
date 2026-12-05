@@ -187,6 +187,19 @@ async function verifyOverflow(context, room, order, initialActive, fixture) {
     const assignment = active.get(id)
     assert.ok(assignment, 'Expected a test-created assignment for this employee')
     await sendCommand(context, room, 'room_cancel', { assignmentId: assignment })
+    let confirmed = false
+    await expect.poll(async () => {
+      const row = (await activeRows(context, room)).find(row => row.assignment_id === assignment)
+      if (!row) return true
+      // A worker that stopped without a confirmed result needs the request owner's decision.
+      if (!confirmed && row.wait_reason === 'result_unknown') {
+        await sendCommand(context, room, 'room_confirm', {
+          taskId: row.task_id, expectedAssignmentId: assignment, decision: 'failure',
+        })
+        confirmed = true
+      }
+      return false
+    }, { timeout: 120_000, intervals: [1_500, 3_000] }).toBe(true)
     active.delete(id)
   }
   const post = async (id) => {
@@ -219,13 +232,21 @@ async function verifyOverflow(context, room, order, initialActive, fixture) {
     const held = []
     for (const id of first.filter(id => id !== initialActive)) held.push(await post(id))
     const overflowTask = await post(outside[0])
-    await expect.poll(async () => sorted((await activeRows(context, room)).map(row => row.assignee.id)), timeout)
+    const pendingPeople = async () => sorted((await activeRows(context, room))
+      .filter(row => row.status === 'waiting' && row.wait_reason === 'question').map(row => row.assignee.id))
+    await expect.poll(pendingPeople, { timeout: 120_000, intervals: [1_500, 3_000] })
       .toEqual(sorted([...first, outside[0]]))
     await verifyEmployees(page, order, first)
     const listOnly = page.locator('[data-office-roster-id="' + outside[0] + '"]')
-    await listOnly.click()
     const panel = page.locator('.real-person-panel')
-    await expect(panel.getByRole('link', { name: /좌석 검수/u })).toHaveAttribute('href', new RegExp(overflowTask), timeout)
+    const taskLink = panel.locator('[data-office-assignment-id="' + overflowTask + '"] a')
+    await expect.poll(async () => {
+      // A required fresh snapshot clears the selected panel while permissions are rechecked.
+      // Reopen it from the authorized roster when the actual assignment is available again.
+      if (!(await panel.isVisible()) && await listOnly.isVisible()) await listOnly.click()
+      return await taskLink.count() === 1 ? await taskLink.getAttribute('href') : ''
+    }, timeout).toContain(overflowTask)
+    await expect(taskLink).toHaveText(/좌석 검수/u)
     await expect(panel.getByRole('button', { name: '몰디 꾸미기' })).toBeEnabled()
     if (fixture.output) await page.screenshot({ path: path.join(fixture.output, 'eight-staff-overflow.png') })
     console.log('Verified six busy desks and seventh employee assignment in roster panel')
