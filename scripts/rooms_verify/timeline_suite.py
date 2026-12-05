@@ -128,6 +128,7 @@ async def run(folder: Path, case: str, policy: str) -> None:
                         if case in (
                             "policy",
                             "browser",
+                            "office_live",
                             "peer_parallel_browser",
                             "peer_cancel",
                             "peer_late",

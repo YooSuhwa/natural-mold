@@ -36,6 +36,9 @@ async def verify(fx: WorkFixture, stack: TimelineStack, output: Path) -> dict:
     api = fx.api_base
     home, lifecycle = await directory_fixtures(api)
     journey = await journey_fixture(fx)
+    observations = stack.logs / "observations"
+    journey["representative_barrier"] = str(observations / "hold-browser-edit")
+    journey["representative_started"] = str(observations / "browser-edit-entered")
     revocation = await journey_fixture(
         await build_fixture(api, "timeline", office=True), with_observer=False
     )
