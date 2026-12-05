@@ -18,17 +18,24 @@ const activeAssignment = z.strictObject({
 })
 const activePage = z.object({ items: z.array(activeAssignment) })
 const roster = z.object({ participants: z.array(roomRosterEntry) })
-const members = z.object({
-  agents: z.array(
-    z.object({
-      agent_id: id,
-      role: z.enum(['member', 'researcher', 'writer', 'reviewer']),
-      availability: z.enum(['available', 'unavailable']),
-    }),
-  ),
+export const roomAgentMember = z.object({
+  agent_id: id,
+  role: z.enum(['member', 'researcher', 'writer', 'reviewer']),
+  availability: z.enum(['available', 'unavailable']),
 })
+const members = z.object({ agents: z.array(roomAgentMember) })
 export type ActiveAssignment = z.infer<typeof activeAssignment>
-export type RoomAgentMember = z.infer<typeof members>['agents'][number]
+export type RoomAgentMember = z.infer<typeof roomAgentMember>
+
+export async function readRoomActiveAssignments(
+  roomId: string,
+  signal: AbortSignal,
+): Promise<ActiveAssignment[]> {
+  const path = '/api/rooms/' + id.parse(roomId) + '/assignments?active=true'
+  const value = await apiFetch<unknown>(path, { signal, cache: 'no-store' })
+  signal.throwIfAborted()
+  return activePage.parse(value).items
+}
 
 export async function readRoomStaff(roomId: string, signal: AbortSignal) {
   const path = '/api/rooms/' + id.parse(roomId)
@@ -36,8 +43,8 @@ export async function readRoomStaff(roomId: string, signal: AbortSignal) {
   const [authors, participants, active] = await Promise.all([
     read('/authors').then((value) => roster.parse(value)),
     read('/participants').then((value) => members.parse(value)),
-    read('/assignments?active=true').then((value) => activePage.parse(value)),
+    readRoomActiveAssignments(roomId, signal),
   ])
   signal.throwIfAborted()
-  return { authors: authors.participants, agents: participants.agents, assignments: active.items }
+  return { authors: authors.participants, agents: participants.agents, assignments: active }
 }
