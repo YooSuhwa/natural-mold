@@ -79,7 +79,10 @@ export async function runOfficeNoWebGL(fixture, output) {
           await expect(panel.getByRole('textbox', { name: '답변', exact: true })).toBeVisible(timeout)
         } else {
           const thread = page.getByRole('complementary', { name: '스레드', exact: true })
-          await expect(thread.getByText(fixture.label, { exact: true }).first()).toBeVisible(timeout)
+          const message = thread.getByLabel('스레드 답글', { exact: true })
+            .locator('[data-room-message-body]').filter({ hasText: fixture.label })
+          await expect(message).toBeVisible(timeout)
+          await expect(message).toContainText(fixture.label)
           await expect(page.getByRole('dialog', { name: '배정 상세', exact: true })).toHaveCount(0)
         }
         assert.deepEqual(pageErrors, [])
@@ -92,4 +95,41 @@ export async function runOfficeNoWebGL(fixture, output) {
     await browser.close()
   }
   return evidence
+}
+
+export async function runOfficeBack(fixture) {
+  const browser = await chromium.launch({
+    channel: 'chromium',
+    ignoreDefaultArgs: ['--disable-back-forward-cache'],
+  })
+  try {
+    const context = await loginOfficeContext(browser, fixture, 'manager')
+    await context.addInitScript(() => {
+      window.addEventListener('pageshow', event => {
+        if (event.persisted) document.documentElement.dataset.restoredFromHistory = 'true'
+      })
+    })
+    const page = await context.newPage()
+    await enterOffice(page, fixture.room_id)
+    const id = fixture.agent_with_appearance
+    const officePath = '/office/rooms/' + fixture.room_id
+    const row = page.locator('[data-office-roster-id="' + id + '"]')
+    await row.click()
+    const panel = page.getByRole('region', { name: fixture.agent_names[id] + ' 업무', exact: true })
+    const original = panel.getByRole('link', { name: '룸에서 전체 보기', exact: true })
+    const href = new URL(await original.getAttribute('href'), fixture.app_url)
+    assert.equal(href.pathname, '/projects/' + fixture.room_id)
+    assert.equal(href.searchParams.get('panel'), 'agent:' + id)
+    await Promise.all([page.waitForURL(href.href), original.click()])
+    await Promise.all([
+      page.waitForURL(url => url.pathname === officePath, { waitUntil: 'commit' }),
+      page.evaluate(() => history.back()),
+    ])
+    await expect(page.locator('html')).toHaveAttribute('data-restored-from-history', 'true', timeout)
+    await expect(panel.locator('[data-office-panel-title]')).toBeFocused(timeout)
+    await expect(row).toHaveAttribute('aria-expanded', 'true')
+    return { cachedDocumentRestored: true, sameEmployeePanel: true, focusRestored: true }
+  } finally {
+    await browser.close()
+  }
 }
