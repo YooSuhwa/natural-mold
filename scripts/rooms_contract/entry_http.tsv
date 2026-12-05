@@ -132,7 +132,7 @@ GET	/api/rooms/{room_id}/ag-ui	path.room_id,query.after,query.live_provenance,re
 GET	/api/rooms/{room_id}/agents/{agent_id}/appearance	path.agent_id,path.room_id,related	current-agent-appearance
 PUT	/api/rooms/{room_id}/agents/{agent_id}/appearance	body.appearance,body.appearance.face,body.appearance.hand,body.appearance.head,body.appearance.neck,body.appearance.shape,body.appearance.tint,body.appearance.top,body.expected_version,path.agent_id,path.room_id,related	edit-agent-appearance
 GET	/api/rooms/{room_id}/agents/{agent_id}/assignments	path.agent_id,path.room_id,query.current,query.limit,query.offset,related,response.items[].thread_id	recipient-agent-history
-GET	/api/rooms/{room_id}/assignments	path.room_id,query.active,query.include_decisions,related,response.items[].thread_id	recipient-active-assignments
+GET	/api/rooms/{room_id}/assignments	path.room_id,query.active,query.include_collaboration,query.include_decisions,related,response.items[].thread_id	recipient-active-assignments
 GET	/api/rooms/{room_id}/assignments/{assignment_id}/ag-ui	path.assignment_id,path.room_id,query.after,related	observe-assignment
 GET	/api/rooms/{room_id}/assignments/{assignment_id}/snapshot	path.assignment_id,path.room_id,query.limit,related,response.items[].answer.answerToken,response.messages[].threadId	assignment-detail
 GET	/api/rooms/{room_id}/authors	path.room_id,related	current-room-roster
@@ -152,7 +152,7 @@ GET	/api/rooms/{room_id}/office-roster	path.room_id,related	current-office-roste
 POST	/api/rooms/{room_id}/read	body.markAll,body.observed,body.observed[].messageId,body.observed[].proof,body.threadId,body.window,path.room_id,related	recipient-read-position
 GET	/api/rooms/{room_id}/snapshot	path.room_id,query.limit,related,response.items[].answer.answerToken,response.messages[].threadId	room-timeline
 GET	/api/rooms/{room_id}/usage	related	requester-usage
-GET	/api/rooms/{room_id}/work-items	path.room_id,query.group,query.limit,query.offset,query.proposal,related,response.items[].routing_choices.existing_thread.thread_id,response.items[].thread_id	recipient-work-list
+GET	/api/rooms/{room_id}/work-items	path.room_id,query.group,query.kind,query.limit,query.offset,query.proposal,related,response.items[].routing_choices.existing_thread.thread_id,response.items[].thread_id	recipient-work-list
 GET	/api/shares/{share_token}	related	deny-related-row
 GET	/api/shares/{share_token}/artifacts	related	deny-related-row
 GET	/api/shares/{share_token}/artifacts/{artifact_id}	related	deny-related-row

@@ -13,6 +13,7 @@ from app.authz.room_work_audience import RoomPostAudience, require_room_work_aud
 from app.conversation_gate.room_text import room_text_commands_available
 from app.exceptions import AppError
 from app.models.room import Room
+from app.models.room_journal import RoomEvent
 from app.models.room_work import RoomAssignment, RoomRequest, RoomTask
 from app.models.room_work_command import RoomWorkCommand
 from app.schemas.room_work_items import (
@@ -29,7 +30,7 @@ from app.services.room_file_publications import publishable_file_ids
 from app.services.room_journal import journal_watermark
 from app.services.room_result_projection import publishable_result_ids
 from app.services.room_task_controls import RoomConfirm, authorize_task_control
-from app.services.room_timeline_assignments import project_current_wait
+from app.services.room_timeline_assignments import current_wait_candidates, project_current_wait
 from app.services.room_timeline_messages import room_work_message_label
 from app.services.room_timeline_scope import RoomTimelineScope, timeline_scope
 from app.services.room_timeline_work_scope import assignment_detail_authority, timeline_work_source
@@ -83,6 +84,8 @@ async def work_items(
     offset: int,
     limit: int,
     proposal_id: UUID | None = None,
+    *,
+    kind: Literal["approval"] | None = None,
 ) -> RoomWorkItemPage:
     scope.require_actor(actor)
     room_id = scope.room_id
@@ -109,6 +112,14 @@ async def work_items(
                 )
             )
         )
+    if kind == "approval":
+        if group != "decisions" or proposal_id is not None:
+            return RoomWorkItemPage(group=group, total=0, items=[])
+        pending = current_wait_candidates(actor, scope).with_only_columns(RoomEvent.assignment_id)
+        query = query.where(
+            a.status == "waiting",
+            a.id.in_(pending.where(RoomEvent.kind == "approval.status")),
+        )
     if group == "unassigned":
         query = query.where(
             a.id.is_(None),
@@ -132,12 +143,15 @@ async def work_items(
                 group,
                 WorkScope(task, request, attempt, scope.period_id, generation),
                 horizon,
+                kind=kind,
             )
         except AppError as exc:
             if exc.status not in (403, 404, 409, 422):
                 raise
             continue
         for item in items:
+            if kind is not None and item.kind != kind:
+                continue
             if proposal_id and (item.kind != "proposal" or item.target_id != proposal_id):
                 continue
             found.setdefault((item.kind, item.target_id), item)
@@ -153,6 +167,8 @@ async def _task_items(
     group: WorkGroup,
     work: WorkScope,
     through: int,
+    *,
+    kind: Literal["approval"] | None = None,
 ) -> list[RoomWorkItem]:
     task, request, attempt = work.task, work.request, work.current
     room = scope.room_id
@@ -182,6 +198,9 @@ async def _task_items(
             except AppError as exc:
                 if exc.status not in (403, 404):
                     raise
+
+    if kind == "approval" and not detail:
+        return []
 
     def item(kind: WorkKind, target: UUID) -> RoomWorkItem:
         return RoomWorkItem(
@@ -318,6 +337,8 @@ async def _task_items(
             wait = await project_current_wait(db, actor, private, through=through)
             if wait and wait.wait_reason in ("question", "approval", "connection"):
                 choices.append(item(wait.wait_reason, wait.id))
+        if kind == "approval":
+            return choices
         if scope.writable and room_text_commands_available():
             async for result in publishable_result_ids(
                 db, actor, room_id=room, assignment_id=attempt.id, authz=scope.authz

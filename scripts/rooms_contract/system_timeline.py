@@ -51,6 +51,10 @@ ENTRIES = {
         "journal",
         "timeline_scope",
     ),
+    "services.room_work_items.work_items": (
+        "approval",
+        "require_actor current_wait_candidates _task_items",
+    ),
     "services.room_work_items._task_items": (
         "journal",
         "assignment_detail_authority project_current_wait timeline_scope timeline_work_source",

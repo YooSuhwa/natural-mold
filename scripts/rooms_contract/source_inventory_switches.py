@@ -161,8 +161,9 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
         ),
     },
     ("routers/room_timeline.py", "room_work_items"): {
-        "opened.reader.work_items(opened.actor, opened.expires, room_id, group, offset, limit, proposal)": (
-            "Count and page only authorized work, including a notification targeting one proposal."
+        "opened.reader.work_items(opened.actor, opened.expires, room_id, group, offset, "
+        "limit, proposal, kind=kind)": (
+            "Count and page the viewer's authorized work using the requested proposal or approval filter."
         ),
     },
     ("routers/room_timeline.py", "room_history"): {

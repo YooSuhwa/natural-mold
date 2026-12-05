@@ -9,7 +9,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.org_context import OrgContext
 from app.models.room_journal import RoomEvent
 from app.models.room_work import RoomAssignment
-from app.schemas.room_work_items import RoomActiveAssignment, RoomActiveAssignments
+from app.schemas.room_work_items import (
+    RoomActiveAssignment,
+    RoomActiveAssignments,
+    RoomActiveCollaboration,
+)
 from app.services.room_timeline_assignments import (
     current_wait_candidates,
     project_assignment,
@@ -25,6 +29,7 @@ async def active_assignments(
     scope: RoomTimelineScope,
     *,
     include_decisions: bool = False,
+    include_collaboration: bool = False,
 ) -> RoomActiveAssignments:
     scope.require_actor(actor)
     a, e = RoomAssignment, RoomEvent
@@ -81,6 +86,9 @@ async def active_assignments(
             assignee=entry.assignee,
             wait_reason=entry.wait_reason,
             detail_allowed=entry.detail_allowed,
+            collaboration=RoomActiveCollaboration.from_assignment(entry)
+            if include_collaboration
+            else None,
             thread_id=label[0] if label else None,
             message_label=label[1] if label else None,
         )

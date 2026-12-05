@@ -322,6 +322,25 @@ async def test_child_receives_only_its_authenticated_question_in_a_new_automatic
         assert child.task_id != room.task_id and child.agent_id == scene.agents[1].id
         child_id = child.id
         await db.commit()
+    if outcome == "replied":
+        from app.services.room_active_assignments import active_assignments
+        from app.services.room_assignment_status_journal import project_room_statuses
+        from app.services.room_timeline_scope import timeline_scope
+
+        async with TestSession() as db:
+            await project_room_statuses(db, scene.actor, room.room_id)
+            scope = await timeline_scope(db, scene.actor, room_id=room.room_id, authz=scene.authz)
+            active = await active_assignments(db, scene.actor, scope, include_collaboration=True)
+            parent_card = next(
+                row for row in active.items if row.assignment_id == room.assignment_id
+            )
+            assert parent_card.collaboration is not None
+            [exchange] = parent_card.collaboration.peer_exchanges
+            assert exchange.recipient.id == scene.agents[1].id
+            assert exchange.detail_assignment_id == child_id and not exchange.replied
+            assert parent_card.collaboration.request_id == room.request_id
+            body = exchange.model_dump(by_alias=True, exclude_none=True)
+            assert "question" not in body and "reply" not in body
     async with TestSession() as db:
         replay = await start_parked_peer_child(db, scene.actor, receipt.id, authz=scene.authz)
         assert replay.id == child_id

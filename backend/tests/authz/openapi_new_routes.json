@@ -20816,6 +20816,16 @@
               "title": "Include Decisions",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "include_collaboration",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Collaboration",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -22686,6 +22696,23 @@
                 }
               ],
               "title": "Proposal"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "approval",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
             }
           }
         ],
@@ -59616,6 +59643,16 @@
           ],
           "title": "Can Decide"
         },
+        "collaboration": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/RoomActiveCollaboration"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "detail_allowed": {
           "title": "Detail Allowed",
           "type": "boolean"
@@ -59705,6 +59742,47 @@
         "items"
       ],
       "title": "RoomActiveAssignments",
+      "type": "object"
+    },
+    "RoomActiveCollaboration": {
+      "properties": {
+        "handoff": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/RoomHandoff"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "peerExchanges": {
+          "items": {
+            "$ref": "#/components/schemas/RoomPeerExchange"
+          },
+          "title": "Peerexchanges",
+          "type": "array"
+        },
+        "planStep": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/RoomPlanProgress"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "requestId": {
+          "format": "uuid",
+          "title": "Requestid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "requestId"
+      ],
+      "title": "RoomActiveCollaboration",
       "type": "object"
     },
     "RoomActivity": {

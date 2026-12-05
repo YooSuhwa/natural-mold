@@ -1,12 +1,17 @@
 """The office can recover active work outside the timeline window for each viewer."""
 
-from uuid import uuid4
+from datetime import UTC, datetime
+from uuid import uuid4, uuid5
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_agent_checks import bind_request_authz
 from app.config import settings
+from app.models.room_work_command import RoomWorkCommand
+from app.schemas.room_authors import RoomTimelineAuthor
+from app.schemas.room_timeline import RoomPeerExchange, RoomPlanProgress, RoomTimelineAssignment
+from app.schemas.room_work_items import RoomActiveCollaboration
 from app.services.room_active_assignments import active_assignments
 from app.services.room_assignment_status_journal import project_room_statuses
 from app.services.room_commands import submit_room_command
@@ -35,11 +40,51 @@ async def test_active_work_outlives_the_timeline_window_and_withdrawn_label(
     )
     await bind_request_authz(service)
     await project_room_statuses(db, rows.actor, rows.room.id)
+    rows.request.plan_state = "running"
+    rows.request.routing_verdict = {
+        "plan": {
+            "product": "synthesis",
+            "parallel": [{"agent_id": str(rows.agent.id), "purpose": "investigate"}],
+            "following": [{"agent_id": str(uuid4()), "purpose": "aggregate"}],
+        },
+    }
+    db.add(
+        RoomWorkCommand(
+            tenant_id=rows.actor.tenant_id,
+            org_id=rows.actor.org_id,
+            room_id=rows.room.id,
+            request_id=rows.request.id,
+            task_id=rows.task.id,
+            actor_user_id=rows.actor.user_id,
+            client_request_id=uuid5(rows.request.id, "plan-step:0"),
+            target_agent_id=rows.agent.id,
+            result_assignment_id=rows.assignment.id,
+            operation="reassign",
+            status="applied",
+            snapshot={"plan_step": 0},
+        )
+    )
     for version in range(2, 53):
         await admit_room_execution_text(db, rows, version=version)
     for actor in (reader, rows.actor):
         scope = await timeline_scope(db, actor, room_id=rows.room.id, authz=service)
         [item] = (await active_assignments(db, actor, scope)).items
+        assert "collaboration" not in item.model_dump(exclude_none=True)
+        [office] = (await active_assignments(db, actor, scope, include_collaboration=True)).items
+        if actor == rows.actor:
+            assert office.collaboration is not None
+            assert office.collaboration.model_dump(
+                mode="json", by_alias=True, exclude_none=True
+            ) == {
+                "requestId": str(rows.request.id),
+                "planStep": {
+                    "purpose": "investigate",
+                    "output": "contribution",
+                    "state": "running",
+                },
+            }
+        else:
+            assert office.collaboration is None
         assert (item.assignment_id, item.task_id, item.attempt_no, item.status) == (
             rows.assignment.id,
             rows.task.id,
@@ -73,3 +118,38 @@ async def test_active_work_outlives_the_timeline_window_and_withdrawn_label(
     rows.assignment.status = "completed"
     await db.flush()
     assert not (await active_assignments(db, actor, scope)).items
+
+
+def test_office_keeps_a_projected_public_peer_without_copying_either_message() -> None:
+    author = RoomTimelineAuthor(kind="agent", id=uuid4(), display_name="Researcher")
+    peer = RoomPeerExchange(
+        id=uuid4(),
+        recipient=author,
+        asked_at=datetime.now(UTC),
+        replied=True,
+        question="Requester-only question",
+        reply="Requester-only answer",
+    )
+    work = RoomTimelineAssignment(
+        id=uuid4(),
+        task_id=uuid4(),
+        message_id=uuid4(),
+        request_id=uuid4(),
+        attempt_no=1,
+        version=1,
+        status="running",
+        assignee=author,
+        peer_exchanges=[peer],
+        plan_step=RoomPlanProgress(purpose="aggregate", output="final", state="running"),
+        detail_allowed=False,
+    )
+    office = RoomActiveCollaboration.from_assignment(work)
+    assert office is not None
+    body = office.model_dump(mode="json", by_alias=True, exclude_none=True)
+    assert body["requestId"] == str(work.request_id)
+    assert "planStep" not in body
+    [visible] = body["peerExchanges"]
+    assert visible["id"] == str(peer.id) and visible["recipient"]["id"] == str(author.id)
+    assert "question" not in visible and "reply" not in visible
+    assert "Requester-only" not in str(body)
+    assert peer.question and peer.reply

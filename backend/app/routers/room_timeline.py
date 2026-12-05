@@ -116,10 +116,15 @@ async def room_active_assignments(
     response: Response,
     active: Literal["true"] = "true",
     include_decisions: bool = False,
+    include_collaboration: bool = False,
 ) -> RoomActiveAssignments:
     response.headers["Cache-Control"] = "private, no-store"
     return await opened.reader.active_assignments(
-        opened.actor, opened.expires, room_id, include_decisions=include_decisions
+        opened.actor,
+        opened.expires,
+        room_id,
+        include_decisions=include_decisions,
+        include_collaboration=include_collaboration,
     )
 
 
@@ -150,10 +155,11 @@ async def room_work_items(
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: PageSize = 50,
     proposal: UUID | None = None,
+    kind: Literal["approval"] | None = None,
 ) -> RoomWorkItemPage:
     response.headers["Cache-Control"] = "private, no-store"
     return await opened.reader.work_items(
-        opened.actor, opened.expires, room_id, group, offset, limit, proposal
+        opened.actor, opened.expires, room_id, group, offset, limit, proposal, kind=kind
     )
 
 

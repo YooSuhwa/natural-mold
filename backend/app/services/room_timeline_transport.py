@@ -7,6 +7,7 @@ import logging
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from typing import Literal
 from uuid import UUID, uuid4
 
 import anyio
@@ -131,19 +132,33 @@ class RoomTimelineTransport:
         offset: int,
         limit: int,
         proposal_id: UUID | None = None,
+        *,
+        kind: Literal["approval"] | None = None,
     ) -> RoomWorkItemPage:
         from app.services.room_work_items import work_items
 
         async with self._work_reader(actor, expires, room_id) as (db, scope):
-            return await work_items(db, actor, scope, group, offset, limit, proposal_id)
+            return await work_items(db, actor, scope, group, offset, limit, proposal_id, kind=kind)
 
     async def active_assignments(
-        self, actor: OrgContext, expires: int, room_id: UUID, *, include_decisions: bool = False
+        self,
+        actor: OrgContext,
+        expires: int,
+        room_id: UUID,
+        *,
+        include_decisions: bool = False,
+        include_collaboration: bool = False,
     ) -> RoomActiveAssignments:
         from app.services.room_active_assignments import active_assignments
 
         async with self._work_reader(actor, expires, room_id) as (db, scope):
-            return await active_assignments(db, actor, scope, include_decisions=include_decisions)
+            return await active_assignments(
+                db,
+                actor,
+                scope,
+                include_decisions=include_decisions,
+                include_collaboration=include_collaboration,
+            )
 
     async def agent_history(
         self,
