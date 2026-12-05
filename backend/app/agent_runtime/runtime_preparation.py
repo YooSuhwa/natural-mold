@@ -463,7 +463,9 @@ async def prepare_runtime_components_impl(
         if not cfg.room_text_only:
             langchain_tools.append(bindings.ask_user_tool)
         elif cfg.room_controls_enabled and room_question_runtime_enabled(cfg.conversation_gate):
-            langchain_tools.append(room_ask_user)
+            from app.conversation_gate.room_plan import room_write_todos
+
+            langchain_tools.extend((room_ask_user, room_write_todos))
             from app.agent_runtime.room_peer_tool import RoomPeerTool
 
             if peer := RoomPeerTool.for_config(cfg):

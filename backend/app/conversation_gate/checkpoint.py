@@ -46,6 +46,12 @@ from app.conversation_gate.room_connection_checkpoint import (
 from app.conversation_gate.room_news_fields import ROOM_NEWS_TOOL
 from app.conversation_gate.room_peer_checkpoint import checked_peer_channel, peer_channel
 from app.conversation_gate.room_peer_fields import ROOM_PEER_TOOL
+from app.conversation_gate.room_plan import (
+    ROOM_PLAN_TOOL,
+    checked_plan_channel,
+    plan_channel,
+    room_plan_bound,
+)
 from app.conversation_gate.room_question_checkpoint import (
     QUESTION_TASK_PATH,
     checked_question_channel,
@@ -154,6 +160,7 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         self._nodes: set[str] = {"__input__"}
         self._channels: set[str] = {ERROR, "__no_writes__"}
         self._room_peer = False
+        self._room_plan = False
         self._room_question = False
         self._clock_paths: frozenset[str] = frozenset()
         self._clock_dispatch_paths: frozenset[str] = frozenset()
@@ -170,6 +177,7 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         self._room_question = room_question_runtime_enabled(self.policy) and room_question_bound(
             graph
         )
+        self._room_plan = room_question_runtime_enabled(self.policy) and room_plan_bound(graph)
         from app.agent_runtime.room_peer_tool import graph_peer_tool
 
         self._room_peer = (
@@ -201,7 +209,13 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         )
         self._clock_paths = frozenset(f"~__pregel_pull, {node}" for node in approval_nodes)
         self._clock_dispatch_paths = _approval_dispatch_paths(graph, approval_nodes)
-        if self._room_question or self._room_peer or self._clock_paths or self._room_news:
+        if (
+            self._room_question
+            or self._room_peer
+            or self._room_plan
+            or self._clock_paths
+            or self._room_news
+        ):
             # LangGraph keeps interrupt/resume as task writes, outside graph.channels.
             self._channels.update({INTERRUPT, RESUME})
             # On resume the graph remembers which channel versions its interrupt observed.
@@ -290,6 +304,7 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
                         (name == "ask_user" and self._room_question)
                         or (name == "current_datetime" and bool(self._clock_paths))
                         or (name == ROOM_PEER_TOOL and self._room_peer)
+                        or (name == ROOM_PLAN_TOOL and self._room_plan)
                         or (name == ROOM_NEWS_TOOL and self._room_news is not None)
                     )
             direction = "egress" if isinstance(item, (AIMessage, ToolMessage)) else "ingress"
@@ -319,6 +334,9 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         elif self.policy.surface == "room_text" and peer_channel(key, value):
             _require(self._room_peer)
             safe = await checked_peer_channel(self.policy, key, value, task_id)
+        elif self.policy.surface == "room_text" and plan_channel(key, value):
+            _require(self._room_plan)
+            safe = await checked_plan_channel(self.policy, value)
         elif self.policy.surface == "room_text" and news_channel_kind(key, value):
             if self._room_news is None:
                 raise GateRejected(GateReason.UNSUPPORTED_FIELD)

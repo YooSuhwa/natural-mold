@@ -25,6 +25,7 @@ from app.dependencies import (
     verify_csrf,
 )
 from app.exceptions import AppError
+from app.schemas.office_work_record import OfficeWorkRecord
 from app.schemas.room_timeline import RoomHistoryPage, RoomReadReport, RoomTimelineSnapshot
 from app.schemas.room_work_items import (
     OfficeCollaborationAssignments,
@@ -110,6 +111,21 @@ async def assignment_snapshot(
     response.headers["Cache-Control"] = "private, no-store"
     return await opened.reader.snapshot(
         opened.actor, opened.expires, room_id, assignment_id, limit=limit
+    )
+
+
+@router.get("/assignments/{assignment_id}/office-record", response_model=OfficeWorkRecord)
+@authz_policy(_READ)
+async def office_work_record(
+    room_id: UUID,
+    assignment_id: UUID,
+    opened: Read,
+    response: Response,
+    attempt_no: Annotated[int, Query(ge=1)],
+) -> OfficeWorkRecord:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await opened.reader.office_record(
+        opened.actor, opened.expires, room_id, assignment_id, attempt_no
     )
 
 

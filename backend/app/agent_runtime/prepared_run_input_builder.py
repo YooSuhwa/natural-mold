@@ -289,6 +289,7 @@ def build_preparation_inputs(
     # Nobody answers in an independent job's hidden conversation: its child asks through
     # approvals shown on the parent conversation, never by waiting for typed input (C1).
     from app.agent_runtime.tools.room_question import room_ask_user
+    from app.conversation_gate.room_plan import room_write_todos
     from app.conversation_gate.room_question_fields import room_question_runtime_enabled
 
     interactive = not (trigger or cfg.independent_job or cfg.room_text_only)
@@ -383,7 +384,9 @@ def build_preparation_inputs(
         writable_roots={conversation_prefix: output} if writes else {},
         forbidden_root=sources.data_dir,
         artifacts_root=conversation_prefix if writes else None,
-        tools=root_tools.tools,
+        tools=(*root_tools.tools, room_write_todos)
+        if question_tool is room_ask_user
+        else root_tools.tools,
         preloaded_resources={peer_tool.name: [p[0] for p in cfg.room_peer_targets]}
         if peer_tool
         else {},

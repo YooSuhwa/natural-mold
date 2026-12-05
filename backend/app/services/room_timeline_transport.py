@@ -23,6 +23,7 @@ from app.authz.room_access import authorize_room, room_not_found, rooms_multipla
 from app.database import tenant_session
 from app.exceptions import AppError
 from app.models.room_journal import RoomEvent
+from app.schemas.office_work_record import OfficeWorkRecord
 from app.schemas.room_timeline import RoomHistoryPage
 from app.schemas.room_work_items import (
     OfficeCollaborationAssignments,
@@ -177,6 +178,15 @@ class RoomTimelineTransport:
             await authorize_room(db, actor, room_id, authz=scope.authz)
         _live_session(expires)
         return projection
+
+    async def office_record(
+        self, actor: OrgContext, expires: int, room_id: UUID, assignment_id: UUID, attempt_no: int
+    ) -> OfficeWorkRecord:
+        from app.services.office_work_record import read_office_work_record
+
+        async with self._work_reader(actor, expires, room_id) as (db, scope):
+            await office_writable(db, actor)
+            return await read_office_work_record(db, actor, scope, assignment_id, attempt_no)
 
     async def agent_history(
         self,
