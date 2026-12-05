@@ -213,16 +213,33 @@ export async function runOfficeLiveStaff(browser, fixture, output) {
     await mobile.screenshot({ path: join(output, 'office-live-staff-touch-editor.png') })
     await button(reopened, '취소').click()
 
-    for (const id of [saved, fresh]) {
-      await remove(admin, room, id, names[id])
-      admitted.delete(id)
-    }
     await desktop.bringToFront()
+    const heading = desktop.locator('[data-office-panel-title]')
+    // Removing another member invalidates the whole roster. Hide private details until
+    // the new roster confirms the selected employee, then restore their panel and focus.
+    await row(desktop, working).click()
+    await expect(heading).toHaveText(names[working] + ' 업무', timing)
+    await expect(heading).toBeFocused(timing)
+    await Promise.all([
+      heading.waitFor({ state: 'detached', ...timing }),
+      remove(admin, room, saved, names[saved]),
+    ])
+    admitted.delete(saved)
     await expect(row(desktop, working)).toBeVisible(timing)
-    for (const id of [saved, fresh]) {
-      await expect(row(desktop, id)).toHaveCount(0, timing)
-      await expect(actor(desktop, id)).toHaveCount(0, timing)
-    }
+    await expect(row(desktop, saved)).toHaveCount(0, timing)
+    await expect(heading).toHaveText(names[working] + ' 업무', timing)
+    await expect(heading).toBeFocused(timing)
+
+    // An employee actually removed from the fresh roster cannot regain a panel.
+    await row(desktop, fresh).click()
+    await expect(heading).toHaveText(names[fresh] + ' 업무', timing)
+    await expect(heading).toBeFocused(timing)
+    await remove(admin, room, fresh, names[fresh])
+    admitted.delete(fresh)
+    await expect(row(desktop, fresh)).toHaveCount(0, timing)
+    await expect(row(desktop, working)).toBeVisible(timing)
+    await expect(heading).toHaveCount(0, timing)
+    for (const id of [saved, fresh]) await expect(actor(desktop, id)).toHaveCount(0, timing)
     const persisted = await read(manager, api(room) + '/participants')
     assert.ok(persisted.agents.some((a) => a.agent_id === working))
     assert.ok(persisted.agents.every((a) => a.agent_id !== saved && a.agent_id !== fresh))
@@ -232,6 +249,7 @@ export async function runOfficeLiveStaff(browser, fixture, output) {
     return {
       invitedThroughParticipants: [saved, fresh], savedFirstAppearance: established.appearance,
       defaultFirstAppearance: defaultLook, removedOnlyFromPrimary: [saved, fresh],
+      selection: { restoredWithFocus: working, clearedAfterRemoval: fresh },
       working: { id: working, assignment: fixture.assignment, status, primarySeat: seat,
         siblingSeat, version: updated.version, shape, hand, twoContexts: true, touchWidth: 390 },
     }
