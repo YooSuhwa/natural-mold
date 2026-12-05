@@ -1,9 +1,12 @@
 import * as T from "three";
 import type { WaterBreak } from "./water-break";
 import type { createRoom } from "./room";
+import { mouthHeight, radiusAt } from "../characters/moldy/surface";
 
 interface Actor {
   root: T.Group;
+  mouthPoint?(out: T.Vector3): T.Vector3;
+  turnForSip?(radians: number | null): void;
   reach?(button: T.Vector3 | null, cup: T.Vector3 | null): void;
 }
 
@@ -13,31 +16,70 @@ export function waterProps(
   cast: readonly Actor[],
 ) {
   const cup = new T.Group();
+  const paper = "#fff0d6",
+    print = "#6c9d91";
   const profile = [
-    [0, 0],
-    [0.095, 0],
-    [0.125, 0.22],
-    [0.113, 0.22],
-    [0.085, 0.02],
-    [0, 0.02],
-  ];
-  const vessel = new T.Mesh(
-    new T.LatheGeometry(
-      profile.map(([x, y]) => new T.Vector2(x, y)),
-      24,
-    ),
-    new T.MeshStandardMaterial({ color: 0xffe9bd, side: T.DoubleSide }),
+    [0, 0, paper],
+    [0.09, 0, paper],
+    [0.095, 0.006, paper],
+    [0.115, 0.145, paper],
+    [0.115, 0.147, print],
+    [0.116, 0.156, print],
+    [0.116, 0.158, paper],
+    [0.117, 0.165, paper],
+    [0.117, 0.167, print],
+    [0.117, 0.171, print],
+    [0.118, 0.173, paper],
+    [0.123, 0.204, paper],
+    [0.129, 0.207, paper],
+    [0.131, 0.213, paper],
+    [0.128, 0.219, paper],
+    [0.122, 0.221, paper],
+    [0.116, 0.217, paper],
+    [0.113, 0.21, paper],
+    [0.085, 0.02, paper],
+    [0, 0.02, paper],
+  ] as const;
+  const cupGeometry = new T.LatheGeometry(
+    profile.map(([radius, height]) => new T.Vector2(radius, height)),
+    32,
   );
+  const palette = profile.map(([, , ink]) => new T.Color(ink));
+  const colors = new Float32Array(cupGeometry.attributes.position.count * 3);
+  for (let index = 0; index < colors.length / 3; index++) {
+    palette[index % palette.length].toArray(colors, index * 3);
+  }
+  cupGeometry.setAttribute("color", new T.BufferAttribute(colors, 3));
+  const vessel = new T.Mesh(
+    cupGeometry,
+    new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }),
+  );
+  // The opaque cup hides the volume. Its visible meniscus meets the sloping inner wall.
   const liquid = new T.Mesh(
-    new T.CylinderGeometry(0.103, 0.083, 0.16, 20),
-    new T.MeshStandardMaterial({ color: 0x72cbe1 }),
+    new T.LatheGeometry(
+      [new T.Vector2(1, 0.003), new T.Vector2(0.93, 0), new T.Vector2(0, 0)],
+      32,
+    ),
+    new T.MeshPhysicalMaterial({
+      color: 0x81c7db,
+      transparent: true,
+      opacity: 0.72,
+      roughness: 0.16,
+      clearcoat: 1,
+    }),
   );
   cup.name = "dispenser-cup";
   cup.add(vessel, liquid);
   cup.visible = false;
   const stream = new T.Mesh(
     new T.CylinderGeometry(0.021, 0.028, 1, 12),
-    new T.MeshStandardMaterial({ color: 0x80d9eb }),
+    new T.MeshPhysicalMaterial({
+      color: 0x91d4e7,
+      transparent: true,
+      opacity: 0.77,
+      roughness: 0.12,
+      clearcoat: 1,
+    }),
   );
   stream.name = "dispenser-stream";
   stream.visible = false;
@@ -46,11 +88,21 @@ export function waterProps(
     tray = room.water.point("tray"),
     button = room.water.point("button");
   const atTray = new T.Vector3(nozzle.x, tray.y, nozzle.z);
+  const localMouth = new T.Vector3(0, mouthHeight, radiusAt(mouthHeight));
+  const mouth = new T.Vector3(),
+    rimOffset = new T.Vector3();
+  const sipRotation = new T.Quaternion(),
+    tiltRotation = new T.Quaternion();
+  const tiltAxis = new T.Vector3(1, 0, 0);
+  const turnAxis = new T.Vector3(0, 1, 0);
+  const turnRotation = new T.Quaternion();
   let last: number | null = null;
   function draw(action: WaterBreak) {
     const index = action.owner;
-    if (last !== null && (last !== index || action.phase === "approaching"))
+    if (last !== null && (last !== index || action.phase === "approaching")) {
+      cast[last].turnForSip?.(null);
       cast[last].reach?.(null, null);
+    }
     cup.visible = index !== null && action.phase !== "approaching";
     stream.visible = cup.visible && action.phase === "filling";
     room.pressWater(stream.visible);
@@ -61,17 +113,32 @@ export function waterProps(
     cup.quaternion.identity();
     if (action.phase === "drinking") {
       const lift = T.MathUtils.smoothstep(action.elapsed, 0, 0.55);
-      const mouth = actor.root.localToWorld(new T.Vector3(0.1, 0.46, 0.57));
-      cup.position.lerp(mouth, lift);
-      cup.rotation.z = -0.44 * lift;
+      const tilt = -0.55 * T.MathUtils.smoothstep(action.elapsed, 0.32, 1);
+      const turn = actor.turnForSip
+        ? 2.35 *
+          T.MathUtils.smoothstep(action.elapsed, 0, 0.95) *
+          (1 - T.MathUtils.smoothstep(action.elapsed, 2.55, 3.2))
+        : 0;
+      actor.turnForSip?.(turn);
+      actor.root.getWorldQuaternion(sipRotation);
+      sipRotation.multiply(turnRotation.setFromAxisAngle(turnAxis, turn));
+      sipRotation.multiply(tiltRotation.setFromAxisAngle(tiltAxis, tilt));
+      cup.quaternion.slerp(sipRotation, lift);
+      if (actor.mouthPoint) actor.mouthPoint(mouth);
+      else actor.root.localToWorld(mouth.copy(localMouth));
+      // Pivot around the face-side rolled lip while the character tips the cup.
+      rimOffset.set(0, 0.219, -0.128).applyQuaternion(cup.quaternion);
+      cup.position.lerp(mouth.sub(rimOffset), lift);
     }
     const fill =
       action.phase === "filling"
         ? Math.min(1, action.elapsed / 2.4)
         : Math.max(0, 1 - action.elapsed / 3.2);
-    liquid.scale.y = Math.max(0.015, fill);
-    liquid.position.y = 0.02 + 0.08 * liquid.scale.y;
-    const top = liquid.position.y + 0.08 * liquid.scale.y + cup.position.y;
+    liquid.position.y = 0.02 + 0.16 * fill;
+    const innerRadius =
+      0.085 + ((0.113 - 0.085) * (liquid.position.y - 0.02)) / 0.19;
+    liquid.scale.set(innerRadius, 1, innerRadius);
+    const top = liquid.position.y + cup.position.y;
     stream.scale.y = nozzle.y - top;
     stream.position.set(nozzle.x, (nozzle.y + top) / 2, nozzle.z);
     const grip = cup.localToWorld(new T.Vector3(-0.09, 0.11, -0.035));
@@ -81,6 +148,7 @@ export function waterProps(
     draw,
     dispose() {
       room.pressWater(false);
+      if (last !== null) cast[last].turnForSip?.(0);
       for (const mesh of [vessel, liquid, stream]) {
         mesh.geometry.dispose();
         mesh.material.dispose();

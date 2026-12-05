@@ -1,6 +1,6 @@
 import * as T from "three";
 import { ModelKit } from "../../scene/model";
-import { bodyGeometry, paintFace } from "./surface";
+import { bodyGeometry, mouthHeight, paintFace, radiusAt } from "./surface";
 import { createJellyHand, createJellySkin } from "./jelly-hand";
 
 const palette = [
@@ -69,8 +69,17 @@ export function createEmployee(kit: ModelKit, parent: T.Group, id: string) {
       ).rotation.z = side * 0.24;
   }
   let blink = false;
+  let lastUpdate = 0;
+  let unwindSip = false;
   return {
     root,
+    turnForSip(radians: number | null) {
+      unwindSip = radians === null && body.rotation.y > 0;
+      if (radians !== null) body.rotation.y = radians;
+    },
+    mouthPoint(out: T.Vector3) {
+      return body.localToWorld(out.set(0, mouthHeight, radiusAt(mouthHeight)));
+    },
     reach(button: T.Vector3 | null, cup: T.Vector3 | null) {
       for (const [i, target] of [button, cup].entries()) {
         const tip = target
@@ -80,6 +89,13 @@ export function createEmployee(kit: ModelKit, parent: T.Group, id: string) {
       }
     },
     update(elapsed: number) {
+      if (unwindSip) {
+        const dt =
+          elapsed > lastUpdate ? Math.min(0.05, elapsed - lastUpdate) : 1 / 60;
+        body.rotation.y = Math.max(0, body.rotation.y - 5 * dt);
+        unwindSip = body.rotation.y > 0;
+      }
+      lastUpdate = elapsed;
       body.scale.y = 1 + Math.sin(elapsed * 2.1) * 0.014;
       const closed = elapsed % 4.1 < 0.12;
       if (closed !== blink) {

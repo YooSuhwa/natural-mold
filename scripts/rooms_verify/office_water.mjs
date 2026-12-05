@@ -1,4 +1,4 @@
-/** Check the actual mesh hand tips, cup, nozzle, owner and return paths in the Vite scene. */
+/** Check physical contact, dispenser ownership and desk return in the Vite scene. */
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -39,6 +39,36 @@ try {
         "characters/moldy/shape",
       ].map(load),
     );
+    const { radiusAt } = await import(
+      new URL("src/characters/moldy/surface.js", location.href).href
+    );
+    // The face texture paints the mouth on the front meridian at this height.
+    const mouthY = 0.485;
+    function bodyMesh(actor) {
+      let body;
+      actor.root.traverse((mesh) => {
+        if (mesh.geometry?.type === "LatheGeometry" && mesh.material?.map)
+          body = mesh;
+      });
+      return body;
+    }
+    function distanceFromMouthToRim(body, cup) {
+      const mouth = body.localToWorld(
+        body.position.clone().set(0, mouthY, radiusAt(mouthY)),
+      );
+      const vessel = cup.children.find((mesh) => mesh.material.vertexColors);
+      const vertices = vessel.geometry.attributes.position;
+      vessel.geometry.computeBoundingBox();
+      const lipHeight = vessel.geometry.boundingBox.max.y;
+      const point = mouth.clone();
+      let closest = Infinity;
+      for (let i = 0; i < vertices.count; i++) {
+        if (vertices.getY(i) < lipHeight - 0.008) continue;
+        point.fromBufferAttribute(vertices, i);
+        closest = Math.min(closest, mouth.distanceTo(vessel.localToWorld(point)));
+      }
+      return closest;
+    }
     const records = [];
     for (const shape of ["mini", "chubby"])
       for (const phase of ["approaching", "filling", "drinking"]) {
@@ -53,11 +83,17 @@ try {
         const cast = traffic.members.map((m) =>
           createEmployee(kit, room.root, m.id),
         );
+        const bodies = cast.map(bodyMesh);
         const action = new WaterBreak(traffic),
           props = waterProps(room, cast);
         let maxButtonError = 0,
           maxNozzleError = 0,
           maxGripError = 0,
+          maxMouthGap = 0,
+          sipSamples = 0,
+          previousYaw = 0,
+          interruptedSipTick = null,
+          settledAfter = null,
           samples = 0,
           secondPoured = false;
         try {
@@ -126,12 +162,35 @@ try {
               );
               if (action.owner === 1) secondPoured = true;
             }
+            if (action.phase === "drinking" && action.elapsed >= 1) {
+              sipSamples++;
+              maxMouthGap = Math.max(
+                maxMouthGap,
+                distanceFromMouthToRim(bodies[action.owner], cup),
+              );
+            }
+            if (interruptedSipTick !== null && settledAfter === null) {
+              const yaw = bodies[0].parent.rotation.y;
+              if (
+                yaw > previousYaw ||
+                previousYaw - yaw > 5 * 0.04 + 0.00001 ||
+                cast[0].root.rotation.y !== traffic.members[0].heading
+              )
+                throw Error("Sip interruption changed walking heading or snapped the body");
+              previousYaw = yaw;
+              if (yaw === 0) settledAfter = (tick - interruptedSipTick) * 0.04;
+            }
             if (
               !interrupted &&
               action.owner === 0 &&
               action.phase === phase &&
-              (phase === "approaching" ? tick > 20 : action.elapsed > 0.4)
+              (phase === "approaching" ? tick > 20 : action.elapsed > 1)
             ) {
+              if (phase === "drinking") {
+                interruptedSipTick = tick;
+                previousYaw = bodies[0].parent.rotation.y;
+                if (previousYaw < 1) throw Error("Employee did not turn to sip");
+              }
               action.updateWork(0, "busy");
               props.draw(action);
               interrupted = true;
@@ -160,6 +219,8 @@ try {
             !traffic.members.every((m, i) => m.occupied === floor.desks[i])
           )
             throw Error("Next employee or desk return failed");
+          if (phase === "drinking" && (settledAfter === null || settledAfter > 0.52))
+            throw Error("Employee did not finish turning back after interruption");
           records.push({
             shape,
             phase,
@@ -167,6 +228,9 @@ try {
             maxButtonError,
             maxNozzleError,
             maxGripError,
+            maxMouthGap,
+            sipSamples,
+            settledAfter,
             secondPoured,
           });
         } finally {
@@ -181,6 +245,8 @@ try {
   for (const r of reports)
     assert.ok(
       r.samples > 0 &&
+        r.sipSamples > 0 &&
+        r.maxMouthGap < 0.02 &&
         Math.max(r.maxButtonError, r.maxGripError, r.maxNozzleError) < 0.00001,
       JSON.stringify(r),
     );

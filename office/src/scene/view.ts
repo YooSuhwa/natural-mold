@@ -71,7 +71,13 @@ export function mountOffice(
       member.root.scale.set(widthScale, heightScale, widthScale);
       if (pose === "reception" && i === 0) {
         member.root.position.copy(room.reception.point("visitor"));
-        member.root.rotation.y = -1.25;
+        member.root.rotation.y = -0.29;
+        if ("reach" in member) {
+          const greeting = member.root.localToWorld(
+            new T.Vector3(-0.62, 0.7, 0.32),
+          );
+          member.reach(greeting, null);
+        }
       }
       if (pose === "meeting" && i === 0) {
         member.root.position.copy(room.whiteboard.point("presenter"));
@@ -106,6 +112,7 @@ export function mountOffice(
   let moving = false;
   function simulation() {
     if (!traffic) {
+      if (pose === "reception" && "reach" in cast[0]) cast[0].reach(null, null);
       traffic = new OfficeTraffic(
         officeFloor(room),
         staff.map((id, i) => ({
@@ -388,10 +395,11 @@ export function mountOffice(
   }
   function focusDispenser(side: boolean) {
     const offset = side
-      ? new T.Vector3(4.5, 1.45, 1.3)
+      ? new T.Vector3(-3, 2.4, 2.9)
       : new T.Vector3(1.8, 1.65, 4.5);
     offset.applyQuaternion(room.water.group.quaternion);
-    focus(room.water.group.localToWorld(new T.Vector3(0, 1.15, 0.12)), offset);
+    // Frame both the machine and the employee who turns away to sip.
+    focus(room.water.group.localToWorld(new T.Vector3(0, 0.93, 1.13)), offset);
   }
   function doorState(id: string) {
     const i = staff.indexOf(id);
@@ -556,7 +564,7 @@ export function mountOffice(
     },
     dispenser: focusDispenser,
     reception() {
-      focus(room.reception.point("closeup"), new T.Vector3(2.4, 1.95, 6.2));
+      focus(room.reception.point("closeup"), new T.Vector3(4.35, 2.75, 6.7));
     },
     restore() {
       if (!saved) {

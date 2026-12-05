@@ -107,15 +107,35 @@ export function dispenser(k: ModelKit, g: Group, glass: MeshStandardMaterial) {
     k.box(g, enamel, 0.11, 0.63, 0.58, x, 0.86, 0.12, 0.05);
   }
   k.box(g, "#78928f", 0.7, 0.58, 0.04, 0, 0.86, 0.265);
+  // Stamp the compressor cover and vents into each service side.
+  for (const side of [-1, 1]) {
+    k.box(g, "#d9cfbb", 0.012, 0.39, 0.49, side * 0.45, 0.354, 0, 0.006);
+    k.box(g, "#ede2ce", 0.014, 0.371, 0.466, side * 0.454, 0.354, 0, 0.006);
+    for (let row = 0; row < 4; row++) {
+      k.box(
+        g,
+        "#978f80",
+        0.011,
+        0.018,
+        0.278,
+        side * 0.461,
+        0.294 + 0.041 * row,
+        0,
+        0.005,
+      );
+    }
+  }
   k.box(g, enamel, 0.91, 0.32, 0.87, 0, 1.295, 0, 0.085);
   k.box(g, "#e1d8c5", 0.86, 0.035, 0.79, 0, 1.435, 0, 0.016);
   k.cylinder(g, "#708789", 0.243, 0.25, 0.05, 0, 1.467, 0);
   const releaseJug = carboy(g, glass);
 
   k.box(g, "#819591", 0.68, 0.076, 0.39, 0, 0.554, 0.48, 0.035);
-  k.box(g, "#acb8ac", 0.61, 0.019, 0.32, 0, 0.585, 0.5, 0.009);
-  for (const x of [-0.22, -0.11, 0, 0.11, 0.22])
-    k.box(g, "#637771", 0.025, 0.003, 0.209, x, 0.594, 0.505, 0.001);
+  const grate = k.box(g, "#b6c0b6", 0.61, 0.019, 0.32, 0, 0.585, 0.5, 0.009);
+  grate.material.metalness = 0.4;
+  grate.material.roughness = 0.32;
+  for (const x of [-0.232, -0.155, -0.077, 0, 0.077, 0.155, 0.232])
+    k.oval(g, "#526863", 0.013, 0.002, 0.102, x, 0.595, 0.505);
   k.box(g, "#a0aca2", 0.16, 0.1, 0.2, 0, 1.155, 0.45, 0.04);
   k.cylinder(g, "#728b8b", 0.064, 0.057, 0.085, 0, 1.098, 0.51);
   const nozzle = k.cylinder(g, "#a3b4ae", 0.06, 0.054, 0.018, 0, 1.05, 0.51);
@@ -124,13 +144,27 @@ export function dispenser(k: ModelKit, g: Group, glass: MeshStandardMaterial) {
   k.cylinder(g, "#465b58", 0.032, 0.032, 0.003, 0, 1.042, 0.51);
   k.oval(g, "#8a9d96", 0.098, 0.091, 0.033, 0.15, 1.3, 0.434);
   const button = k.oval(g, "#579fb3", 0.075, 0.067, 0.047, 0.15, 1.3, 0.462);
-  k.box(g, "#c17d58", 0.126, 0.07, 0.024, -0.12, 1.31, 0.438, 0.012);
+  k.box(g, "#859387", 0.184, 0.076, 0.021, -0.148, 1.31, 0.435, 0.009);
+  k.box(g, "#4f615b", 0.165, 0.057, 0.013, -0.148, 1.31, 0.447, 0.006);
+  k.oval(g, "#c38d5c", 0.017, 0.016, 0.007, -0.193, 1.31, 0.454);
+  const flowLight = k.oval(
+    g,
+    "#75b9a5",
+    0.017,
+    0.016,
+    0.007,
+    -0.145,
+    1.31,
+    0.454,
+  );
+  k.box(g, "#91a49a", 0.032, 0.01, 0.007, -0.098, 1.31, 0.452, 0.003);
   for (const y of [0.44, 0.52, 0.6]) {
     k.box(g, "#b2afa2", 0.43, 0.026, 0.016, 0, y, -0.413, 0.006);
   }
   return Object.assign(
     (pressed: boolean) => {
       button.position.z = pressed ? 0.438 : 0.462;
+      flowLight.material.emissive.setHex(pressed ? 0x418474 : 0x000000);
     },
     { dispose: releaseJug },
   );

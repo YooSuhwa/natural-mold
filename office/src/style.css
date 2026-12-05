@@ -109,6 +109,17 @@ section p {
   nav {
     gap: 0.2rem;
   }
+  .office-studio:has(.water-trial[open]) > section {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .office-studio:has(.water-trial[open]) > section > nav {
+    position: static;
+    transform: none;
+    width: 100%;
+    max-width: none;
+    border-radius: 0;
+  }
   aside {
     padding: 0.55rem;
   }

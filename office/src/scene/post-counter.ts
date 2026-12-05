@@ -19,19 +19,59 @@ export function receptionDesk(
     k.box(g, oak, 1.13, 0.99, 0.153, 1.175, 0.61, z, 0.065);
   }
   k.box(g, walnut, 0.067, 0.96, 1.37, 0.76, 0.61, 0);
-  for (const y of [0.2, 0.642]) {
+  for (const [y, seal] of [
+    [0.2, "#ae6346"],
+    [0.642, brass],
+  ] as const) {
     k.box(g, walnut, 1.02, 0.075, 1.35, 1.23, y, 0, 0.032);
-    const pile = k.group(g, 1.41, y + 0.085, 0.02);
-    k.box(pile, "#d7b68b", 0.57, 0.1, 0.97, 0, 0, 0, 0.026);
-    for (const lift of [0.017, 0.052]) {
-      k.box(pile, "#f8e3ba", 0.58, 0.029, 0.96, 0, lift, 0, 0.012);
+    const pile = k.group(g, 1.41, y + 0.04, 0.02);
+    for (const [i, shade] of [
+      "#d7b68b",
+      "#f0d9b1",
+      "#dec59d",
+      "#f8e3ba",
+    ].entries()) {
+      const sheet = k.box(
+        pile,
+        shade,
+        0.57,
+        0.027,
+        0.94,
+        0.014 * (i % 2),
+        0.014 + i * 0.027,
+        0,
+        0.012,
+      );
+      sheet.rotation.y = 0.018 * (i - 1);
     }
-    k.oval(pile, "#bf8550", 0.011, 0.053, 0.059, 0.297, 0.025, 0);
+    // The parcel flap hangs toward the open end of the cubby.
+    const parcel = k.group(pile, 0.026, 0.17, 0);
+    k.box(parcel, "#ddbd91", 0.54, 0.125, 0.87, 0, 0, 0, 0.027);
+    for (const sign of [-1, 1]) {
+      const fold = k.box(
+        parcel,
+        "#a37c52",
+        0.009,
+        0.012,
+        0.395,
+        0.271,
+        0.014,
+        sign * 0.195,
+        0.004,
+      );
+      fold.rotation.x = -sign * 0.18;
+    }
+    k.oval(parcel, seal, 0.017, 0.045, 0.055, 0.275, -0.014, 0);
   }
   k.box(g, walnut, 3.61, 0.083, 1.59, 0, 1.103, 0, 0.039);
   k.box(g, honey, 3.7, 0.173, 1.67, 0, 1.191, 0, 0.085);
-  finishes.placard.position.set(-0.32, 0.695, 0.758);
+  k.box(g, "#715338", 1.77, 0.446, 0.044, -0.32, 0.695, 0.75, 0.021);
+  finishes.placard.position.set(-0.32, 0.695, 0.773);
   g.add(finishes.placard);
+  for (const x of [-1.116, 0.476]) {
+    for (const y of [0.561, 0.829])
+      k.oval(g, brass, 0.018, 0.018, 0.009, x, y, 0.777);
+  }
   for (const x of [-1.42, -1.28, 0.83, 0.97, 1.11]) {
     k.box(g, "#ad7041", 0.026, 0.72, 0.025, x, 0.61, 0.741, 0.009);
   }
@@ -46,9 +86,10 @@ export function receptionDesk(
   const tick = pigeon(k, k.group(perch, 0, 0.348, 0));
 
   const bell = k.group(g, -0.81, 1.279, 0.405);
-  k.cylinder(bell, "#5e4639", 0.213, 0.25, 0.062, 0, 0.031, 0);
-  k.cylinder(bell, brass, 0.197, 0.21, 0.04, 0, 0.074, 0);
-  k.oval(bell, brass, 0.18, 0.155, 0.18, 0, 0.102, 0);
+  k.cylinder(bell, "#483d34", 0.231, 0.25, 0.058, 0, 0.029, 0);
+  k.cylinder(bell, brass, 0.211, 0.229, 0.029, 0, 0.071, 0);
+  k.cylinder(bell, "#6d573b", 0.186, 0.201, 0.016, 0, 0.093, 0);
+  k.oval(bell, brass, 0.186, 0.151, 0.186, 0, 0.109, 0);
   k.cylinder(bell, "#8c6b39", 0.026, 0.028, 0.06, 0, 0.266, 0);
   k.oval(bell, brass, 0.054, 0.031, 0.054, 0, 0.304, 0);
   const succulent = k.group(g, -1.415, 1.279, -0.205);
@@ -70,7 +111,7 @@ export function receptionDesk(
   mail.rotation.set(-Math.PI / 2, 0, -0.09);
   sealedEnvelope(k, mail);
   const counter = fixture(g, [[0, 0, 3.7, 1.67]], {
-    closeup: [0.79, 1.52, 0.18],
+    closeup: [1.06, 1.2, 0.18],
     visitor: [2.75, 0.02, 0.33],
     envelope: [0.93, 1.33, 0.52],
   });

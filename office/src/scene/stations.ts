@@ -2,6 +2,7 @@ import { loungeSeating, loungeTable } from "./upholstery";
 import {
   CanvasTexture,
   MeshStandardMaterial,
+  PlaneGeometry,
   SphereGeometry,
   SRGBColorSpace,
   type Group,
@@ -12,6 +13,7 @@ import { fixture } from "./fixtures";
 import { honey, oak, plant, table, chair } from "./furniture";
 import { books, deskLamp, drawers, letterTray } from "./office-props";
 import { boardNotes } from "./equipment";
+import { meetingTabletop } from "./meeting-furniture";
 
 type Finishes = ReturnType<typeof roomFinishes>;
 export { receptionDesk } from "./post-counter";
@@ -46,19 +48,11 @@ export function approvalDesk(k: ModelKit, approvals: Group) {
 }
 
 export function meetingTable(k: ModelKit, meeting: Group) {
-  const top = k.cylinder(meeting, honey, 1, 1, 0.19, 0, 1.12, 0);
-  top.scale.set(2.3, 1, 0.95);
+  meetingTabletop(k, meeting);
   for (const x of [-1.4, 1.4])
     for (const z of [-0.42, 0.42])
       k.cylinder(meeting, oak, 0.09, 0.065, 1.06, x, 0.53, z).rotation.z =
         -x * 0.07;
-  const laptop = k.group(meeting, 0.38, 1.22, -0.05);
-  laptop.rotation.y = -0.28;
-  k.box(laptop, "#677572", 0.85, 0.046, 0.58, 0, 0.024, 0);
-  const lid = k.group(laptop, 0, 0.05, -0.27);
-  lid.rotation.x = -0.16;
-  k.box(lid, "#435451", 0.85, 0.56, 0.055, 0, 0.28, 0);
-  k.box(lid, "#92aaa2", 0.76, 0.47, 0.015, 0, 0.28, 0.034);
 
   const chairs: [number, number, number, number][] = [];
   for (const x of [-1.25, 1.25])
@@ -215,8 +209,8 @@ export function fishTank(k: ModelKit, aquarium: Group, finishes: Finishes) {
   k.box(aquarium, "#815631", 1.12, 0.13, 2.04, 0, 0.065, 0);
   k.box(aquarium, oak, 1.2, 0.66, 2.16, 0, 0.455, 0);
   for (const z of [-0.54, 0.54]) {
-    k.box(aquarium, "#ad7041", 0.03, 0.53, 0.98, 0.6, 0.46, z);
-    k.box(aquarium, brass, 0.047, 0.033, 0.17, 0.618, 0.62, z);
+    k.box(aquarium, "#ad7041", 0.03, 0.53, 0.98, -0.6, 0.46, z);
+    k.box(aquarium, brass, 0.047, 0.033, 0.17, -0.618, 0.62, z);
   }
   k.box(aquarium, frame, 1.24, 0.105, 2.2, 0, 0.82, 0);
 
@@ -257,18 +251,17 @@ export function fishTank(k: ModelKit, aquarium: Group, finishes: Finishes) {
   for (const z of [-1.066, 1.066])
     k.box(aquarium, frame, 1.23, 0.049, 0.04, 0, 2.15, z, 0.012);
 
-  // The shaded back of the tank carries soft refraction, readable through the open end.
-  const backdrop = k.box(
+  // Paint the wall-facing pane on the inside so the cutaway view can see through it.
+  const backdrop = k.shape(
     aquarium,
+    "aquarium-back-pane",
+    () => new PlaneGeometry(2.08, 1.11),
     "#649e98",
-    0.018,
-    1.11,
-    2.08,
-    -0.56,
+    0.56,
     1.46,
     0,
-    0,
   );
+  backdrop.rotation.y = -Math.PI / 2;
   backdrop.material = k.surface("aquarium-backing", () => {
     const canvas = document.createElement("canvas");
     canvas.width = 320;
@@ -360,7 +353,7 @@ export function fishTank(k: ModelKit, aquarium: Group, finishes: Finishes) {
     [-0.44, 1.75, -1],
   ]) {
     const fish = k.group(aquarium, direction * 0.12, y, z);
-    fish.rotation.y = direction > 0 ? -1.0 : 2.32;
+    fish.rotation.y = direction > 0 ? 0.18 : Math.PI - 0.23;
     k.oval(
       fish,
       direction > 0 ? "#e9843d" : "#eab15b",
@@ -382,11 +375,11 @@ export function fishTank(k: ModelKit, aquarium: Group, finishes: Finishes) {
   }
   // A narrow bar light exposes the surface from above, including in evening views.
   for (const z of [-0.8, 0.8]) {
-    k.box(aquarium, frame, 0.056, 0.2, 0.068, -0.53, 2.22, z);
-    k.box(aquarium, frame, 0.39, 0.046, 0.068, -0.35, 2.3, z);
+    k.box(aquarium, frame, 0.056, 0.2, 0.068, 0.53, 2.22, z);
+    k.box(aquarium, frame, 0.19, 0.046, 0.068, 0.46, 2.3, z);
   }
-  k.box(aquarium, frame, 0.22, 0.09, 1.77, -0.13, 2.32, 0);
-  const strip = k.box(aquarium, "#d2f4e3", 0.15, 0.021, 1.62, -0.13, 2.272, 0);
+  k.box(aquarium, frame, 0.22, 0.09, 1.77, 0.38, 2.32, 0);
+  const strip = k.box(aquarium, "#d2f4e3", 0.15, 0.021, 1.62, 0.38, 2.272, 0);
   strip.material.emissive.set("#89c4b8");
   strip.material.emissiveIntensity = 0.56;
   return fixture(aquarium, [[0, 0, 1.24, 2.2]], {

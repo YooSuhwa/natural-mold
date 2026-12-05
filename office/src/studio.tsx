@@ -222,7 +222,7 @@ export default function Studio() {
           </fieldset>
         </details>
         <details
-          className="traffic-panel"
+          className="traffic-panel water-trial"
           onToggle={(e) => setWaterOpen(e.currentTarget.open)}
         >
           <summary>{t("waterTrial")}</summary>

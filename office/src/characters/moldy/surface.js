@@ -31,6 +31,7 @@ function interpAtY(arr, y) {
   return arr[arr.length - 1];
 }
 export const radiusAt = (y) => interpAtY(BODY.rs, y);
+export const mouthHeight = 0.485;
 export function bodyGeometry() { return new THREE.LatheGeometry(BODY.pts, 56, -Math.PI, Math.PI * 2); }
 
 const TEX_W = 1024, TEX_H = 512;
@@ -78,7 +79,7 @@ function drawFace(ctx, expr, { blink, t = 0, gazeX = 0, gazeY = 0 }) {
   const flat = (w = 0.035) => { ctx.beginPath(); ctx.moveTo(-w, 0); ctx.lineTo(w, 0); stroke(0.02); };
   const oMouth = (r = 0.028) => { ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); stroke(0.02); };
 
-  const EY = 0.6, EX = 0.17, MY = 0.485;
+  const EY = 0.6, EX = 0.17, MY = mouthHeight;
   // 볼터치
   const blushA = expr === 'happy' || expr === 'wink' ? .40 : .26;
   for (const s of [-1, 1]) at(s * 0.3, 0.52, () => {
