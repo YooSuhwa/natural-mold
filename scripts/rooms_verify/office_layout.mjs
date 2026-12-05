@@ -1,4 +1,5 @@
 /** Check the visible and walkable entrances on the Office Vite demo's actual scene. */
+import { officeStudioUrl } from "./office_studio_url.mjs";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -52,7 +53,7 @@ try {
         }`,
     });
   });
-  await page.goto(url);
+  await page.goto(officeStudioUrl(url));
   await page.waitForFunction(
     () =>
       window.officeLayoutCheck?.camera &&
@@ -66,7 +67,7 @@ try {
     if (!three)
       throw Error("Could not locate the Office renderer's Three.js module");
     const load = (path) =>
-      import(new URL("src/" + path + ".ts", location.href).href);
+      import(new URL("/office/src/" + path + ".ts", location.href).href);
     const [
       { Box3, Raycaster, Vector3 },
       { bodyDimensions },

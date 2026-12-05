@@ -126,7 +126,7 @@ try {
   const names = actors.map(
     (id) => people.find((person) => person.id === id).displayName,
   );
-  const entry = await page.goto("/office/?studioRoom=" + fixture.room_id, {
+  const entry = await page.goto("/office/studio?studioRoom=" + fixture.room_id, {
     waitUntil: "domcontentloaded",
   });
   for (const id of actors)
@@ -450,7 +450,7 @@ try {
     assert.equal(after.version, before[i].version);
     assert.deepEqual(after.appearance, before[i].appearance);
   }
-  const finalEntry = await context.request.get("/office/");
+  const finalEntry = await context.request.get("/office/studio");
   assert.equal(
     createHash("sha256")
       .update(await finalEntry.body())

@@ -46,7 +46,7 @@ assert.notEqual(saved[0].appearance.hand, saved[1].appearance.hand);
 
 async function inspectScene({ saved, key, actorSlot, interrupt }) {
   const load = (name) =>
-    import(new URL("src/" + name + ".ts", location.href).href);
+    import(new URL("/office/src/" + name + ".ts", location.href).href);
   const [
     { ModelKit },
     { createRoom },
@@ -75,7 +75,7 @@ async function inspectScene({ saved, key, actorSlot, interrupt }) {
     ].map(load),
   );
   const { radiusAt } = await import(
-    new URL("src/characters/moldy/surface.js", location.href).href
+    new URL("/office/src/characters/moldy/surface.js", location.href).href
   );
   const kit = new ModelKit(),
     room = createRoom(kit, "디스패처"),
@@ -672,7 +672,7 @@ mkdirSync(output, { recursive: true });
 try {
   const page = await browser.newPage({ locale: "ko-KR" });
   // Import the same Vite modules as the scene, without competing with a second WebGL render loop.
-  const route = new URL("geometry-acceptance", sceneUrl).href;
+  const route = new URL("/office/geometry-acceptance", sceneUrl).href;
   await page.route(route, (request) =>
     request.fulfill({
       contentType: "text/html",

@@ -200,7 +200,7 @@ await context.addInitScript(installProbe);
 const raw = await browser.newBrowserCDPSession();
 const sessions = new WeakMap();
 const savedPerPage = new WeakMap();
-const roomUrl = new URL("/office/?studioRoom=" + fixture.room_id, baseURL).href;
+const roomUrl = new URL("/office/studio?studioRoom=" + fixture.room_id, baseURL).href;
 async function metricsOverride(session) {
   await session.send("Emulation.setDeviceMetricsOverride", {
     ...viewport,

@@ -79,7 +79,7 @@ async function checkReaderView(page, roomId, name, appearancePath) {
       new URL(response.url()).pathname === appearancePath &&
       response.request().method() === "GET",
   );
-  await page.goto(`/office/?studioRoom=${roomId}`);
+  await page.goto(`/office/studio?studioRoom=${roomId}`);
   const employee = page.getByRole("button", { name, exact: true });
   await employee.click();
   assert.equal((await (await loaded).json()).can_edit, false);

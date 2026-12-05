@@ -109,7 +109,7 @@ async function chooseEmployee(page, fixture, agent) {
 }
 
 async function openEditor(page, fixture, agent, room = fixture.room_id) {
-  await page.goto("/office/?studioRoom=" + room, {
+  await page.goto("/office/studio?studioRoom=" + room, {
     waitUntil: "domcontentloaded",
   });
   return chooseEmployee(page, fixture, agent);
@@ -184,7 +184,7 @@ async function editTwo(context, fixture, output) {
   const room = fixture.room_id;
   const page = await context.newPage();
   try {
-    await page.goto("/office/", { waitUntil: "domcontentloaded" });
+    await page.goto("/office/studio", { waitUntil: "domcontentloaded" });
     await button(page, "룸 선택").click();
     await page
       .getByRole("combobox", { name: "시연 룸", exact: true })
@@ -396,7 +396,7 @@ async function freshTouchDevice(browser, fixture, output) {
   });
   try {
     const page = await context.newPage();
-    await page.goto("/office/?studioRoom=" + fixture.sibling_room_id, {
+    await page.goto("/office/studio?studioRoom=" + fixture.sibling_room_id, {
       waitUntil: "domcontentloaded",
     });
     for (const [i, agent] of fixture.agent_ids.slice(0, 2).entries()) {

@@ -1,3 +1,4 @@
+import { officeStudioUrl } from "./office_studio_url.mjs";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 const { chromium, expect } = createRequire(
@@ -22,7 +23,7 @@ fs.mkdirSync(dir, { recursive: true });
     const errors = [];
     page.on("pageerror", (e) => errors.push(String(e)));
     for (const phase of ["approaching", "filling", "drinking"]) {
-      await page.goto(url);
+      await page.goto(officeStudioUrl(url));
       const click = (text) =>
         page.getByRole("button", { name: text, exact: true }).click();
       await page.getByText("이동 검수", { exact: true }).click();

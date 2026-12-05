@@ -1,4 +1,5 @@
 /** Navigate the public studio UI. Run against a production preview or Vite dev server. */
+import { officeStudioUrl } from "./office_studio_url.mjs";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -40,7 +41,7 @@ async function exercise(person) {
   page.on("pageerror", (e) => errors.push(e.message));
   const results = [];
   try {
-    await page.goto(url);
+    await page.goto(officeStudioUrl(url));
     const button = (name) => page.getByRole("button", { name, exact: true });
     await button("몰디 " + (person.index + 1)).click();
     const status = page.locator("[data-door-employee]");

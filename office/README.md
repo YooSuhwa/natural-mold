@@ -1,6 +1,8 @@
 # 몰디 오피스
 
-시연 룸에는 여섯 직원과 접수대 전서구가 있다. 기존 룸의 직원을 연결하면 그 직원이 저장한 외형으로 여가를 시연할 수 있다. 저장소 루트에서 Node 22와 pnpm을 사용한다.
+제품 홈은 `/office/`에서 연다. 열람 가능한 활성 룸이 하나면 바로 들어가고, 둘 이상이면 목록에서 고른다. `/office/rooms`에서는 방이 하나여도 목록이 열린다.
+
+시연 화면 `/office/studio`에는 여섯 직원과 접수대 전서구가 있다. 기존 룸의 직원을 연결하면 그 직원이 저장한 외형으로 여가를 시연할 수 있다. 저장소 루트에서 Node 22와 pnpm을 사용한다.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -13,11 +15,11 @@ pnpm --dir office build
 
 | 경로 | 확인할 내용 |
 | --- | --- |
-| `/office/` | 메시 직원의 기본 조감, 이름 또는 캐릭터 선택, 드래그 회전, 확대와 이전 시점 복귀 |
-| `/office/?render=portrait` | 원본 SDF 캐릭터를 카메라 방향에 맞춰 평면에 표시한 같은 장면 |
-| `/office/?render=compare` | 같은 사무실의 여섯 책상에 메시와 판 방식을 번갈아 배치한 장면 |
-| `/office/?pose=reception` | ‘접수대’를 누르면 전서구와 방문 직원이 함께 보이는 구도 |
-| `/office/?pose=meeting` | ‘회의석’을 누르면 발표자와 질문석이 함께 보이는 구도 |
+| `/office/studio` | 메시 직원의 기본 조감, 이름 또는 캐릭터 선택, 드래그 회전, 확대와 이전 시점 복귀 |
+| `/office/studio?render=portrait` | 원본 SDF 캐릭터를 카메라 방향에 맞춰 평면에 표시한 같은 장면 |
+| `/office/studio?render=compare` | 같은 사무실의 여섯 책상에 메시와 판 방식을 번갈아 배치한 장면 |
+| `/office/studio?pose=reception` | ‘접수대’를 누르면 전서구와 방문 직원이 함께 보이는 구도 |
+| `/office/studio?pose=meeting` | ‘회의석’을 누르면 발표자와 질문석이 함께 보이는 구도 |
 | `/office/?measure` | 같은 화면 크기로 두 장면을 차례로 열어 GPU, 렌더링 해상도, 프레임 수, 평균 fps, p95 프레임 간격과 도형·텍스처 수를 표시 |
 
 측정은 각 장면을 약 1초간 예열한 후 4.5초간 진행한다. 측정 중 페이지를 가리거나 창 크기를 바꾸면 다시 측정해야 한다. 기기 모델과 측정 결과를 함께 기록한다. 휴대전화에서는 데스크톱에서 빌드한 뒤 같은 네트워크에서 아래 미리보기 서버의 `/office/?measure`를 연다.
@@ -47,7 +49,7 @@ Vite 개발 서버에서도 같은 경로를 쓴다. 기본 업스트림은 몰�
 시연 룸 하단의 ‘이동 검수’에서 직원 여섯 명을 회의석이나 결재 줄로 보낸다. ‘이동 경로와 자리 표시’를 켜면 몸통 반경과 장애물, 접근점, 직원별 현재 자리와 목적지가 보인다. ‘첫 자리 비우기’로 다음 직원이 전진하는지 확인한다. 두 체형의 실제 가구 배치와 줄 전체를 반복 검수하려면 Vite 개발 서버를 실행한 뒤 저장소 루트에서 아래 명령을 사용한다.
 
 ```sh
-node scripts/rooms_verify/office_movement.mjs http://localhost:4371/office/ output/e2e-captures/office-movement
+node scripts/rooms_verify/office_movement.mjs http://localhost:4371/office/studio output/e2e-captures/office-movement
 ```
 
 실제 룸 명단에서 요청자에게는 비공개 답변 창, 관리자에게는 공개 스레드가 열리는지 확인하는 검수는 두 API 복제본, 워커, 임시 PostgreSQL, Next.js와 오피스 게이트웨이를 함께 실행한다.
@@ -59,8 +61,8 @@ backend/.venv/bin/python scripts/rooms_verify/timeline_gate.py --revision HEAD -
 ‘취수와 업무 복귀 검수’에서는 직원별로 업무 상태를 설정한다. ‘업무 없음 확인’ 뒤 ‘물 마시기’를 누르고, 다른 직원을 대기시킨 뒤 첫 직원에게 시험 업무를 배정한다. 정수기 정면·측면에서 컵과 버튼 접점을 볼 수 있다. 아래 첫 검사는 두 체형의 실제 손 메시와 노즐을 측정한다. 둘째 검사는 배포용 화면에서 버튼으로 세 시점에 각각 업무를 배정한다.
 
 ```sh
-node scripts/rooms_verify/office_water.mjs http://localhost:4371/office/ output/e2e-captures/office-water
-HEADED=1 node scripts/rooms_verify/office_water_browser.mjs http://127.0.0.1:4373/office/ output/e2e-captures/office-water
+node scripts/rooms_verify/office_water.mjs http://localhost:4371/office/studio output/e2e-captures/office-water
+HEADED=1 node scripts/rooms_verify/office_water_browser.mjs http://127.0.0.1:4373/office/studio output/e2e-captures/office-water
 ```
 
 ## 시연 룸에서 몰디 꾸미기
@@ -104,14 +106,14 @@ node scripts/rooms_verify/office_leisure_browser.mjs "$office_fixture/ready.json
 node scripts/rooms_verify/office_leisure_browser.mjs "$office_fixture/ready.json" "$office_results/ui" resync all desktop
 ```
 
-물리 검수는 같은 리비전의 Vite 개발 서버에서 실제 메시를 읽는다. 첫 인수에 이 서버의 `/office/` 주소를 넣는다. 직원 외형은 `ready.json`의 게이트웨이에서 읽는다. 성능 검수는 배포 게이트웨이에 접속해 데스크톱과 390×844 터치 에뮬레이션을 각각 5분간 실행한다. 설치된 Chrome의 경로가 기본값과 다르면 `CHROME_BIN`을 지정한다.
+물리 검수는 같은 리비전의 Vite 개발 서버에서 실제 메시를 읽는다. 첫 인수에 이 서버의 `/office/studio` 주소를 넣는다. 직원 외형은 `ready.json`의 게이트웨이에서 읽는다. 성능 검수는 배포 게이트웨이에 접속해 데스크톱과 390×844 터치 에뮬레이션을 각각 5분간 실행한다. 설치된 Chrome의 경로가 기본값과 다르면 `CHROME_BIN`을 지정한다.
 
 ```sh
 # 별도 터미널에서 실행
 pnpm --dir office dev --host 127.0.0.1 --port 4371 --strictPort
 
 # 저장소 루트에서 실행
-node scripts/rooms_verify/office_leisure_contacts.mjs http://127.0.0.1:4371/office/ "$office_fixture" "$office_results/contacts"
+node scripts/rooms_verify/office_leisure_contacts.mjs http://127.0.0.1:4371/office/studio "$office_fixture" "$office_results/contacts"
 node scripts/rooms_verify/office_leisure_perf.mjs "$office_fixture" "$OFFICE_APP_URL" "$office_results/performance" desktop
 node scripts/rooms_verify/office_leisure_perf.mjs "$office_fixture" "$OFFICE_APP_URL" "$office_results/performance" touch
 ```

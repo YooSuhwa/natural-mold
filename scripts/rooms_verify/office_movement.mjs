@@ -1,4 +1,5 @@
 /** Run against the Office Vite server to exercise the same scene geometry and traffic as the canvas. */
+import { officeStudioUrl } from './office_studio_url.mjs'
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -10,9 +11,9 @@ if (!url || !output) throw Error('Usage: node scripts/rooms_verify/office_moveme
 const browser = await chromium.launch()
 try {
   const page = await browser.newPage()
-  await page.goto(url)
+  await page.goto(officeStudioUrl(url))
   const results = await page.evaluate(async () => {
-    const load = path => import(new URL('src/' + path + '.ts', location.href).href)
+    const load = path => import(new URL('/office/src/' + path + '.ts', location.href).href)
     const [{ ModelKit }, { createRoom }, { bodyDimensions }, { officeFloor }, nav, { OfficeTraffic }] =
       await Promise.all(['scene/model', 'scene/room', 'characters/moldy/shape', 'scene/office-floor',
         'scene/navigation', 'scene/traffic'].map(load))

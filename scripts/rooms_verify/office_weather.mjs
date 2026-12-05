@@ -1,4 +1,5 @@
 /** Verify the exterior rain using real rendered panes, including reduced motion and touch. */
+import { officeStudioUrl } from "./office_studio_url.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
@@ -27,7 +28,7 @@ try {
     if (e.type() === "error" && /shader|WebGL|program/i.test(e.text()))
       errors.push(e.text());
   });
-  await page.goto(url);
+  await page.goto(officeStudioUrl(url));
   const weather = page.getByRole("group", { name: "창밖 날씨" });
   const sky = page.getByRole("group", { name: "시간대별 조명" });
   const button = (group, name) =>
@@ -117,7 +118,7 @@ try {
     hasTouch: true,
     locale: "ko-KR",
   });
-  await touch.goto(url);
+  await touch.goto(officeStudioUrl(url));
   const phoneWeather = touch.getByRole("group", { name: "창밖 날씨" });
   await button(phoneWeather, "비").tap();
   await selected(phoneWeather, "비");
