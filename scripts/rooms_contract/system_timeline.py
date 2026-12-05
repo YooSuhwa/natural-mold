@@ -448,10 +448,18 @@ FORWARDED = {
         "RoomRunDetailAudience(request.id, attempt.id, run_id)",
     ),
     "services.room_timeline_assignments.project_assignment": (
-        "bool(live and detail and message.author_user_id == actor.user_id "
+        "(event.request_id, event.attempt_no, scope.period_id) != "
+        "(request.id, attempt.attempt_no, work.period_id)",
+        "event.audience == 'requester' and (not detail)",
+        "surface == 'timeline'",
+        "bool(controls and live and detail and message.author_user_id == actor.user_id "
         "and 'can_request' in scope.permissions "
         "and room_text_commands_available() "
         "and await followup_placement(db, actor, attempt, authz=scope.authz) is not None)",
+        "await peer_exchanges(db, actor, scope, attempt, request) "
+        "if work.has_text and (collaboration or peer_wait) else []",
+        "await plan_progress(db, request, attempt.id) if collaboration and detail else None",
+        "await visible_handoff(db, actor, attempt, scope.authz) if collaboration and detail else None",
     ),
     "services.room_timeline_supplements.project_supplement_review": (
         "source.member_period_id == scope.period_id",
@@ -491,6 +499,8 @@ FORWARDED = {
         "_wait_item(db, actor, scope, candidates[0])",
     ),
     "services.room_active_assignments.active_assignments": (
+        "project_assignment(db, actor, scope, event, "
+        "surface='active_collaboration' if include_collaboration else 'active')",
         "include_decisions and scope.writable",
         "rows[assignment_id].attempt_no != event.attempt_no",
         "project_item(db, actor, scope, event)",

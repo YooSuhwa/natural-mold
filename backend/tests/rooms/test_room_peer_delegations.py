@@ -330,10 +330,16 @@ async def test_child_receives_only_its_authenticated_question_in_a_new_automatic
         async with TestSession() as db:
             await project_room_statuses(db, scene.actor, room.room_id)
             scope = await timeline_scope(db, scene.actor, room_id=room.room_id, authz=scene.authz)
+            plain = await active_assignments(db, scene.actor, scope)
+            plain_parent = next(
+                row for row in plain.items if row.assignment_id == room.assignment_id
+            )
             active = await active_assignments(db, scene.actor, scope, include_collaboration=True)
             parent_card = next(
                 row for row in active.items if row.assignment_id == room.assignment_id
             )
+            assert plain_parent.collaboration is None
+            assert plain_parent.wait_reason == parent_card.wait_reason == "peer_reply"
             assert parent_card.collaboration is not None
             [exchange] = parent_card.collaboration.peer_exchanges
             assert exchange.recipient.id == scene.agents[1].id

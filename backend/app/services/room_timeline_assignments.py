@@ -68,6 +68,8 @@ async def project_assignment(
     actor: OrgContext,
     scope: RoomTimelineScope,
     event: RoomEvent,
+    *,
+    surface: Literal["timeline", "active", "active_collaboration"] = "timeline",
 ) -> RoomTimelineAssignment | None:
     if not (
         _recipient(actor, scope, event)
@@ -127,8 +129,10 @@ async def project_assignment(
         and event.status == attempt.status
     )
     message = work.message
+    controls = surface == "timeline"
     can_retry = bool(
-        not request.automation_event_id
+        controls
+        and not request.automation_event_id
         and live
         and room_text_commands_available()
         and detail
@@ -148,7 +152,8 @@ async def project_assignment(
         )
     )
     can_publish = bool(
-        scope.writable
+        controls
+        and scope.writable
         and room_text_commands_available()
         and detail
         and (
@@ -164,7 +169,8 @@ async def project_assignment(
         )
     )
     can_followup = bool(
-        live
+        controls
+        and live
         and detail
         and message.author_user_id == actor.user_id
         and "can_request" in scope.permissions
@@ -172,7 +178,8 @@ async def project_assignment(
         and await followup_placement(db, actor, attempt, authz=scope.authz) is not None
     )
     can_cancel = (
-        live
+        controls
+        and live
         and attempt.status not in TERMINAL
         and (
             (requester and "can_request" in scope.permissions)
@@ -186,14 +193,20 @@ async def project_assignment(
     from app.services.room_handoffs import visible_handoff
     from app.services.room_peer_summary import peer_exchanges
 
-    exchanges = await peer_exchanges(db, actor, scope, attempt, request) if work.has_text else []
+    collaboration = surface != "active"
+    peer_wait = live and event.status == "waiting" and attempt.wait_reason == "peer_reply"
+    exchanges = (
+        await peer_exchanges(db, actor, scope, attempt, request)
+        if work.has_text and (collaboration or peer_wait)
+        else []
+    )
     reason = (
         event.wait_reason
         if detail and event.audience == "requester" and event.wait_reason in _REASONS
         else None
     )
     if live and event.status == "waiting":
-        if attempt.wait_reason == "peer_reply" and exchanges:
+        if peer_wait and exchanges:
             reason = "peer_reply"
         elif attempt.wait_reason == "peer_approval" and detail:
             reason = "peer_approval"
@@ -208,15 +221,20 @@ async def project_assignment(
         wait_reason=reason,
         assignee=scope.directory.author("agent", attempt.agent_id),
         peer_exchanges=exchanges,
-        plan_step=await plan_progress(db, request, attempt.id) if detail else None,
-        handoff=await visible_handoff(db, actor, attempt, scope.authz) if detail else None,
+        plan_step=await plan_progress(db, request, attempt.id)
+        if collaboration and detail
+        else None,
+        handoff=await visible_handoff(db, actor, attempt, scope.authz)
+        if collaboration and detail
+        else None,
         detail_allowed=detail,
         can_cancel=can_cancel,
         can_retry=can_retry,
         can_publish=can_publish,
         can_followup=can_followup,
         can_handoff=bool(
-            live
+            controls
+            and live
             and detail
             and requester
             and attempt.status == "completed"

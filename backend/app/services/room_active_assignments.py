@@ -107,7 +107,13 @@ async def active_assignments(
             continue
         # A formerly entitled requester can still have a newer private journal entry.
         # If it fails current projection, try the public status for that attempt.
-        entry = await project_assignment(db, actor, scope, event)
+        entry = await project_assignment(
+            db,
+            actor,
+            scope,
+            event,
+            surface="active_collaboration" if include_collaboration else "active",
+        )
         if entry is None or entry.status not in ("queued", "running", "waiting"):
             continue
         label = await room_work_message_label(db, scope, entry.message_id)

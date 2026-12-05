@@ -1,21 +1,27 @@
 """The office can recover active work outside the timeline window for each viewer."""
 
 from datetime import UTC, datetime
+from itertools import product
+from unittest.mock import AsyncMock
 from uuid import uuid4, uuid5
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_agent_checks import bind_request_authz
+from app.authz.org_context import OrgContext
 from app.config import settings
+from app.models.room_journal import RoomEvent
 from app.models.room_work_command import RoomWorkCommand
 from app.schemas.room_authors import RoomTimelineAuthor
 from app.schemas.room_timeline import RoomPeerExchange, RoomPlanProgress, RoomTimelineAssignment
 from app.schemas.room_work_items import RoomActiveCollaboration
+from app.services import room_active_assignments
 from app.services.room_active_assignments import active_assignments
 from app.services.room_assignment_status_journal import project_room_statuses
 from app.services.room_commands import submit_room_command
-from app.services.room_timeline_scope import timeline_scope
+from app.services.room_timeline_assignments import project_assignment
+from app.services.room_timeline_scope import RoomTimelineScope, timeline_scope
 from tests.authz.d04_support import OTHER_USER_ID
 from tests.authz.unit_scope_fixture import unit_context
 from tests.rooms.direct_work_fixture import direct_work_authz
@@ -23,6 +29,71 @@ from tests.rooms.room_execution_fixture import seed_unit_room_execution
 from tests.rooms.test_room_result_publication import _envelope
 from tests.rooms.test_room_work_audience import add_reader
 from tests.rooms.timeline_work_fixture import admit_room_execution_text
+
+
+async def test_active_options_match_full_projection_without_computing_action_controls(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "conversation_gate_room_text_enabled", True)
+    work = await seed_unit_room_execution(db, waiting_approval=True, identity_mode="per_user")
+    await admit_room_execution_text(db, work)
+    reader = unit_context(OTHER_USER_ID)
+    await add_reader(db, work, reader)
+    policy = direct_work_authz(
+        work.room,
+        [work.agent],
+        extra=[(f"user:{reader.user_id}", "can_view", f"room:{work.room.id}")],
+    )
+    await bind_request_authz(policy)
+    await project_room_statuses(db, work.actor, work.room.id)
+
+    async def full(
+        db: AsyncSession, actor: OrgContext, scope: RoomTimelineScope, event: RoomEvent, **_: object
+    ) -> RoomTimelineAssignment | None:
+        return await project_assignment(db, actor, scope, event)
+
+    for actor in (work.actor, reader):
+        scope = await timeline_scope(db, actor, room_id=work.room.id, authz=policy)
+        for decisions, collaboration in product((False, True), repeat=2):
+            with monkeypatch.context() as baseline:
+                baseline.setattr(room_active_assignments, "project_assignment", full)
+                expected = await active_assignments(
+                    db,
+                    actor,
+                    scope,
+                    include_decisions=decisions,
+                    include_collaboration=collaboration,
+                )
+            with monkeypatch.context() as controls:
+                unused = [
+                    "room_result_projection.can_publish_assignment_result",
+                    "room_file_publications.can_publish_assignment_file",
+                    "room_followups.followup_placement",
+                ]
+                if not collaboration:  # This approval wait needs no peer summary.
+                    unused.extend(
+                        (
+                            "room_collaboration.plan_progress",
+                            "room_handoffs.visible_handoff",
+                            "room_peer_summary.peer_exchanges",
+                        )
+                    )
+                for check in unused:
+                    controls.setattr(
+                        f"app.services.{check}", AsyncMock(side_effect=AssertionError(check))
+                    )
+                actual = await active_assignments(
+                    db,
+                    actor,
+                    scope,
+                    include_decisions=decisions,
+                    include_collaboration=collaboration,
+                )
+            assert actual.model_dump_json(exclude_none=True) == expected.model_dump_json(
+                exclude_none=True
+            )
+            [row] = actual.items
+            assert row.detail_allowed == (actor == work.actor)
 
 
 async def test_active_work_outlives_the_timeline_window_and_withdrawn_label(
