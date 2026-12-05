@@ -6,6 +6,7 @@ import type {
   RoomTimelineState,
 } from "@moldy/room-client/room-store";
 import { OfficeApprovalQueue } from "./approval-queue";
+import { OfficeHistoricalCollaboration } from "./historical-collaboration";
 import { OfficeCollaborationTracker } from "./collaboration-cues";
 import {
   resolveCollaborationTarget,
@@ -25,6 +26,9 @@ type ResultRef = { resultId: string; version: number };
 export class LiveRoomCollaboration {
   private readonly approvals: OfficeApprovalQueue;
   private readonly tracker = new OfficeCollaborationTracker();
+  private readonly history: OfficeHistoricalCollaboration;
+  private readonly deniedEnvelopes = new Map<string, number>();
+  private readCount = 0;
   private authority = new AbortController();
   private active: readonly ActiveAssignment[] = [];
   private members: ReadonlySet<string> = new Set();
@@ -39,18 +43,32 @@ export class LiveRoomCollaboration {
     private readonly denied: () => void,
   ) {
     this.approvals = new OfficeApprovalQueue(roomId);
+    this.history = new OfficeHistoricalCollaboration(roomId);
   }
 
   record(previous: RoomTimelineState, changes: readonly RoomChange[]) {
     this.tracker.record(previous, changes);
   }
 
-  readStart() { return this.tracker.readStart(); }
+  readStart() {
+    this.readCount++;
+    return this.tracker.readStart();
+  }
+
+  refreshHistory(
+    timeline: RoomTimelineState,
+    active: readonly ActiveAssignment[],
+    signal: AbortSignal,
+  ) {
+    return this.history.refresh(timeline, active, signal);
+  }
 
   reset() {
     this.authority.abort();
     this.authority = new AbortController();
     this.approvals.reset();
+    this.history.reset();
+    this.deniedEnvelopes.clear();
     this.tracker.reset();
     this.active = [];
     this.members = new Set();
@@ -60,13 +78,17 @@ export class LiveRoomCollaboration {
 
   private project(timeline: RoomTimelineState): OfficeRoomCollaboration {
     this.latest = timeline;
-    return projectRoomCollaboration(
-      timeline,
+    const projected = projectRoomCollaboration(
+      this.history.project(timeline, this.active),
       this.active,
       this.members,
       this.approvals.getSnapshot(this.active, this.members),
       [],
     );
+    projected.handoffs = projected.handoffs.filter(
+      (row) => !this.deniedEnvelopes.has(row.id),
+    );
+    return projected;
   }
 
   confirm(
@@ -77,6 +99,9 @@ export class LiveRoomCollaboration {
   ) {
     this.active = active;
     this.members = members;
+    for (const [id, deniedDuringRead] of this.deniedEnvelopes) {
+      if (deniedDuringRead < this.readCount) this.deniedEnvelopes.delete(id);
+    }
     const waiting = active
       .filter(
         (row) =>
@@ -194,10 +219,17 @@ export class LiveRoomCollaboration {
         lifetime,
         material,
       );
-      return !lifetime.aborted &&
-        JSON.stringify(row()) === JSON.stringify(confirmed)
-        ? target
-        : null;
+      if (
+        lifetime.aborted ||
+        JSON.stringify(row()) !== JSON.stringify(confirmed)
+      )
+        return null;
+      if (!target && selection.kind === "handoff" && this.latest) {
+        this.deniedEnvelopes.set(selection.id, this.readCount);
+        // The result can still be public after access to its recipient assignment is lost.
+        this.update(this.project(this.latest));
+      }
+      return target;
     } catch {
       return null;
     }

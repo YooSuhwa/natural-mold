@@ -233,6 +233,19 @@ export class OfficeRoomReader {
           });
           return;
         }
+        // Completed assignments are absent from the active read. Recheck all displayed
+        // historical collaboration together before exposing their private relationships.
+        try {
+          await collaboration.refreshHistory(
+            timeline.getSnapshot(),
+            active,
+            signal,
+          );
+        } catch (error) {
+          if (!signal.aborted && isDenied(error)) retryDenied();
+          // A failed supplementary read has already purged its private projection.
+        }
+        if (signal.aborted) return;
 
         // Private collaboration fields belong to the scope-checked board and shelf projection.
         const assignments = reconcileWork(

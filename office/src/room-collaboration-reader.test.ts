@@ -98,12 +98,41 @@ const makeAssignment = (overrides: Partial<RoomTimelineAssignment> = {}) =>
     canRetry: false,
     ...overrides,
   });
+const receiver = makeAssignment({
+  id: crypto.randomUUID(),
+  taskId: crypto.randomUUID(),
+  assignee: peer,
+  status: "completed",
+  version: 3,
+  handoff: { resultId, version: 1, purpose: "review" },
+});
+const priorPeer = makeAssignment({
+  id: crypto.randomUUID(),
+  taskId: crypto.randomUUID(),
+  status: "completed",
+  version: 4,
+  peerExchanges: [{ ...exchange, replied: true }],
+});
+const publicFile = roomItem.parse({
+  id: crypto.randomUUID(),
+  kind: "file",
+  status: "published",
+  version: 1,
+  fileVersionId: crypto.randomUUID(),
+  name: "자료.txt",
+  mediaType: "text/plain",
+  byteSize: 12,
+});
 
 describe("room collaboration with authorized live and room-wide reads", () => {
   let reader: OfficeRoomReader;
   let store: RoomTimelineStore;
   let close: () => void;
   let assignment: RoomTimelineAssignment;
+  let historyCandidates: RoomTimelineAssignment[];
+  let confirmedHistory: RoomTimelineAssignment[];
+  let historyRequests: string[][];
+  let delayHistory: Promise<void> | undefined;
   let sequence: number;
   let approvalCalls: URL[];
   let waitItems: (typeof approval)[];
@@ -114,6 +143,10 @@ describe("room collaboration with authorized live and room-wide reads", () => {
   beforeEach(() => {
     sequence = 1;
     assignment = makeAssignment();
+    historyCandidates = [];
+    confirmedHistory = [];
+    historyRequests = [];
+    delayHistory = undefined;
     approvalCalls = [];
     waitItems = [];
     holdPage = undefined;
@@ -148,6 +181,15 @@ describe("room collaboration with authorized live and room-wide reads", () => {
       vi.fn(async (uri: string, init: RequestInit) => {
         const url = new URL(uri, "http://localhost");
         const path = url.pathname;
+        if (path.endsWith("/office-collaboration")) {
+          const ids = url.searchParams.get("assignment_ids")?.split(",") ?? [];
+          historyRequests.push(ids);
+          const assignments = confirmedHistory.filter((row) =>
+            ids.includes(row.id),
+          );
+          if (delayHistory) await delayHistory;
+          return json({ assignments });
+        }
         if (path.endsWith("/office-roster"))
           return json(
             {
@@ -248,7 +290,7 @@ describe("room collaboration with authorized live and room-wide reads", () => {
     vi.unstubAllGlobals();
   });
 
-  async function enter(
+  async function start(
     withPublication = false,
     sources: (typeof message)[] = [],
   ) {
@@ -259,12 +301,22 @@ describe("room collaboration with authorized live and room-wide reads", () => {
         roomId,
         cursor: "initial",
         messages: withPublication ? [...sources, message] : sources,
-        assignments: [assignment],
-        items: withPublication ? [published] : [],
+        assignments: [assignment, ...historyCandidates],
+        items: withPublication
+          ? historyCandidates.length
+            ? [published, publicFile]
+            : [published]
+          : [],
         participants: [],
       }),
     );
     vi.mocked(observeRoom).mock.calls[0][3]!.onLiveReady!();
+  }
+  async function enter(
+    withPublication = false,
+    sources: (typeof message)[] = [],
+  ) {
+    await start(withPublication, sources);
     await vi.waitFor(() =>
       expect(reader.getSnapshot().collaboration).toBeDefined(),
     );
@@ -283,6 +335,128 @@ describe("room collaboration with authorized live and room-wide reads", () => {
     commit([{ kind: "assignment", data: assignment }]);
   }
   const current = () => reader.getSnapshot().collaboration;
+
+  function setHistory() {
+    assignment = makeAssignment({ status: "completed" });
+    historyCandidates = [receiver, priorPeer];
+    confirmedHistory = [receiver];
+  }
+  function expectPublications() {
+    expect(current()?.publications).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "result",
+          itemId: resultId,
+          resultVersion: 1,
+          canOpen: true,
+        }),
+        expect.objectContaining({
+          kind: "file",
+          fileVersionId: publicFile.fileVersionId,
+          canOpen: true,
+        }),
+      ]),
+    );
+  }
+  it.each(["redacted", "omitted"])(
+    "requires a current bulk history grant for a completed handoff and clears its key when %s",
+    async (denial) => {
+      setHistory();
+      let release!: () => void;
+      delayHistory = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await start(true);
+      await vi.waitFor(() => expect(historyRequests).toHaveLength(1));
+      expect(historyRequests[0]).toEqual(
+        expect.arrayContaining([receiver.id, priorPeer.id]),
+      );
+      expect(current()?.handoffs ?? []).toEqual([]);
+      expect(
+        await reader.openCollaborationTarget(
+          { kind: "handoff", id: receiver.id },
+          new AbortController().signal,
+        ),
+      ).toBeNull();
+      release();
+      await vi.waitFor(() =>
+        expect(current()?.handoffs).toMatchObject([
+          {
+            id: receiver.id,
+            toId: peer.id,
+            resultId,
+            resultVersion: 1,
+            canOpen: true,
+          },
+        ]),
+      );
+      expect(current()?.cues).toEqual([]);
+      expectPublications();
+      expect(
+        vi
+          .mocked(fetch)
+          .mock.calls.filter(([uri]) =>
+            /\/agents\/|\/assignments\/[^/]+\/snapshot/.test(String(uri)),
+          ),
+      ).toEqual([]);
+      delayHistory = undefined;
+      confirmedHistory =
+        denial === "omitted"
+          ? []
+          : [{ ...receiver, detailAllowed: false, handoff: undefined }];
+      window.dispatchEvent(new Event("focus"));
+      await vi.waitFor(() => expect(historyRequests).toHaveLength(2));
+      await vi.waitFor(() => expect(current()?.handoffs).toEqual([]));
+      expectPublications();
+      expect(
+        await reader.openCollaborationTarget(
+          { kind: "handoff", id: receiver.id },
+          new AbortController().signal,
+        ),
+      ).toBeNull();
+      expect(historyRequests).toHaveLength(2);
+    },
+  );
+
+  it("immediately evicts only the private handoff after its recipient detail returns 404", async () => {
+    setHistory();
+    await enter(true);
+    await vi.waitFor(() => expect(current()?.handoffs).toHaveLength(1));
+    let denyDetail!: (response: Response) => void;
+    const delayedDetail = new Promise<Response>((resolve) => {
+      denyDetail = resolve;
+    });
+    const openDetail = vi.fn(() => delayedDetail);
+    detail = openDetail;
+    const selected = reader.openCollaborationTarget(
+      { kind: "handoff", id: receiver.id },
+      new AbortController().signal,
+    );
+    await vi.waitFor(() => expect(openDetail).toHaveBeenCalledOnce());
+    const previousReads = historyRequests.length;
+    let finishPreviousRead!: () => void;
+    delayHistory = new Promise<void>((resolve) => {
+      finishPreviousRead = resolve;
+    });
+    const refreshBeforeDenial = reader.refresh();
+    await vi.waitFor(() =>
+      expect(historyRequests).toHaveLength(previousReads + 1),
+    );
+    denyDetail(json({ detail: "Not found" }, 404));
+    expect(await selected).toBeNull();
+    expect(current()?.handoffs).toEqual([]);
+    expectPublications();
+    confirmedHistory = [];
+    finishPreviousRead();
+    await refreshBeforeDenial;
+    expect(current()?.handoffs).toEqual([]);
+    delayHistory = undefined;
+    commit([{ kind: "item", data: { ...publicFile, version: 2 } }]);
+    expect(current()?.handoffs ?? []).toEqual([]);
+    await reader.refresh();
+    expect(current()?.handoffs).toEqual([]);
+    expectPublications();
+  });
 
   it("opens a board with historical exchanges and never stages a retrospective conversation", async () => {
     assignment = makeAssignment({ peerExchanges: [exchange] });
