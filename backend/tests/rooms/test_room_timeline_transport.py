@@ -187,6 +187,7 @@ async def test_idle_client_disconnect_closes_before_next_heartbeat(
     assert transport.hub.stats().active_rooms == 0
 
 
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
 async def test_office_live_boundary_excludes_replayed_groups_after_each_open(
     raw_test_app: FastAPI, db: AsyncSession, writer: RoomWriter
 ) -> None:
