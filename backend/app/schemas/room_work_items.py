@@ -130,6 +130,10 @@ class RoomActiveAssignments(BaseModel):
     items: list[RoomActiveAssignment]
 
 
+class OfficeCollaborationAssignments(BaseModel):
+    assignments: list[RoomTimelineAssignment]
+
+
 class RoomAgentWork(BaseModel):
     assignment: RoomTimelineAssignment
     thread_id: UUID

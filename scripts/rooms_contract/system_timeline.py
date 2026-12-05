@@ -18,6 +18,7 @@ HANDOFFS = frozenset(
         "read_room_answer_slot",
         "pending_wait_controls",
         "current_wait_candidates",
+        "read_office_collaboration",
         "project_current_wait",
         "project_supplement_review",
         "room_detail_hints",
@@ -50,6 +51,14 @@ ENTRIES = {
     "services.room_timeline_transport.RoomTimelineTransport._work_reader": (
         "journal",
         "timeline_scope",
+    ),
+    "services.room_timeline_transport.RoomTimelineTransport.office_collaboration": (
+        "journal",
+        "_work_reader office_writable read_office_collaboration _section authorize_room _live_session",
+    ),
+    "services.room_active_assignments.read_office_collaboration": (
+        "journal",
+        "require_actor _latest_assignment_events project_assignment from_assignment",
     ),
     "services.room_work_items.work_items": (
         "approval",
@@ -465,6 +474,11 @@ FORWARDED = {
         "rows[assignment_id].attempt_no != event.attempt_no",
         "project_item(db, actor, scope, event)",
         "item is not None and item.can_decide",
+    ),
+    "services.room_active_assignments.read_office_collaboration": (
+        "_latest_assignment_events(actor, scope).where(RoomAssignment.id.in_(assignment_ids))",
+        "project_assignment(db, actor, scope, event)",
+        "RoomActiveCollaboration.from_assignment(entry)",
     ),
     "services.room_timeline_projection.project_timeline_page": (
         "project_current_wait(db, actor, scope, through=through)",

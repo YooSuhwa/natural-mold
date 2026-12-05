@@ -3,13 +3,15 @@
 from collections import Counter
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import Select, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
 from app.models.room_journal import RoomEvent
 from app.models.room_work import RoomAssignment
+from app.schemas.room_timeline import RoomTimelineAssignment
 from app.schemas.room_work_items import (
+    OfficeCollaborationAssignments,
     RoomActiveAssignment,
     RoomActiveAssignments,
     RoomActiveCollaboration,
@@ -23,15 +25,9 @@ from app.services.room_timeline_messages import room_work_message_label
 from app.services.room_timeline_scope import RoomTimelineScope
 
 
-async def active_assignments(
-    db: AsyncSession,
-    actor: OrgContext,
-    scope: RoomTimelineScope,
-    *,
-    include_decisions: bool = False,
-    include_collaboration: bool = False,
-) -> RoomActiveAssignments:
-    scope.require_actor(actor)
+def _latest_assignment_events(
+    actor: OrgContext, scope: RoomTimelineScope
+) -> Select[tuple[RoomEvent]]:
     a, e = RoomAssignment, RoomEvent
     latest = (
         select(e.id)
@@ -53,7 +49,7 @@ async def active_assignments(
     private = latest.where(
         e.audience == "requester", e.recipient_user_id == actor.user_id
     ).scalar_subquery()
-    events = await db.scalars(
+    return (
         select(e)
         .select_from(a)
         .join(e, or_(e.id == public, e.id == private))
@@ -61,10 +57,49 @@ async def active_assignments(
             a.room_id == scope.room_id,
             a.tenant_id == actor.tenant_id,
             a.org_id == actor.org_id,
-            a.is_current.is_(True),
-            a.status.in_(("queued", "running", "waiting")),
         )
         .order_by(a.id, e.seq.desc())
+    )
+
+
+async def read_office_collaboration(
+    db: AsyncSession, actor: OrgContext, scope: RoomTimelineScope, assignment_ids: tuple[UUID, ...]
+) -> OfficeCollaborationAssignments:
+    """Reproject the displayed attempts, including completed or superseded work."""
+    scope.require_actor(actor)
+    events = await db.scalars(
+        _latest_assignment_events(actor, scope).where(RoomAssignment.id.in_(assignment_ids))
+    )
+    visible: dict[UUID, RoomTimelineAssignment] = {}
+    for event in events:
+        if event.assignment_id in visible:
+            continue
+        entry = await project_assignment(db, actor, scope, event)
+        if entry is not None:
+            collaboration = RoomActiveCollaboration.from_assignment(entry)
+            entry.peer_exchanges = collaboration.peer_exchanges if collaboration else []
+            entry.handoff = collaboration.handoff if collaboration else None
+            entry.plan_step = collaboration.plan_step if collaboration else None
+            visible[entry.id] = entry
+    return OfficeCollaborationAssignments(
+        assignments=[visible[key] for key in dict.fromkeys(assignment_ids) if key in visible]
+    )
+
+
+async def active_assignments(
+    db: AsyncSession,
+    actor: OrgContext,
+    scope: RoomTimelineScope,
+    *,
+    include_decisions: bool = False,
+    include_collaboration: bool = False,
+) -> RoomActiveAssignments:
+    scope.require_actor(actor)
+    events = await db.scalars(
+        _latest_assignment_events(actor, scope).where(
+            RoomAssignment.is_current.is_(True),
+            RoomAssignment.status.in_(("queued", "running", "waiting")),
+        )
     )
     rows: dict[UUID, RoomActiveAssignment] = {}
     for event in events:

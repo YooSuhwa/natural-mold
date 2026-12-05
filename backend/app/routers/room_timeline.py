@@ -27,6 +27,7 @@ from app.dependencies import (
 from app.exceptions import AppError
 from app.schemas.room_timeline import RoomHistoryPage, RoomReadReport, RoomTimelineSnapshot
 from app.schemas.room_work_items import (
+    OfficeCollaborationAssignments,
     RoomActiveAssignments,
     RoomAgentWorkPage,
     RoomWorkItemPage,
@@ -40,6 +41,10 @@ router = APIRouter(prefix="/api/rooms/{room_id}", tags=["rooms"])
 _READ = RES("room", "can_view", param="room_id", min_visible="can_view")
 PageSize = Annotated[int, Query(ge=1, le=100)]
 Cursor = Annotated[str | None, Query()]
+_UUID_TEXT = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+OfficeAssignmentIds = Annotated[
+    str, Query(min_length=36, max_length=50 * 37 - 1, pattern=rf"^{_UUID_TEXT}(,{_UUID_TEXT})*$")
+]
 _SSE_RESPONSE: dict[int | str, dict[str, Any]] = {
     200: {"description": "Room observation", "content": {"text/event-stream": {}}}
 }
@@ -160,6 +165,17 @@ async def room_work_items(
     response.headers["Cache-Control"] = "private, no-store"
     return await opened.reader.work_items(
         opened.actor, opened.expires, room_id, group, offset, limit, proposal, kind=kind
+    )
+
+
+@router.get("/office-collaboration", response_model_exclude_none=True)
+@authz_policy(_READ)
+async def office_collaboration(
+    room_id: UUID, assignment_ids: OfficeAssignmentIds, opened: Read, response: Response
+) -> OfficeCollaborationAssignments:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await opened.reader.office_collaboration(
+        opened.actor, opened.expires, room_id, tuple(UUID(key) for key in assignment_ids.split(","))
     )
 
 

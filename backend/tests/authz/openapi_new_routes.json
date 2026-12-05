@@ -22339,6 +22339,61 @@
         ]
       }
     },
+    "/api/rooms/{room_id}/office-collaboration": {
+      "get": {
+        "operationId": "office_collaboration_api_rooms__room_id__office_collaboration_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "assignment_ids",
+            "required": true,
+            "schema": {
+              "maxLength": 1849,
+              "minLength": 36,
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(,[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})*$",
+              "title": "Assignment Ids",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfficeCollaborationAssignments"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Office Collaboration",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
     "/api/rooms/{room_id}/office-roster": {
       "get": {
         "operationId": "read_office_roster_api_rooms__room_id__office_roster_get",
@@ -55429,6 +55484,22 @@
         "hand"
       ],
       "title": "OfficeAppearance",
+      "type": "object"
+    },
+    "OfficeCollaborationAssignments": {
+      "properties": {
+        "assignments": {
+          "items": {
+            "$ref": "#/components/schemas/RoomTimelineAssignment"
+          },
+          "title": "Assignments",
+          "type": "array"
+        }
+      },
+      "required": [
+        "assignments"
+      ],
+      "title": "OfficeCollaborationAssignments",
       "type": "object"
     },
     "OfficeRoomRoster": {

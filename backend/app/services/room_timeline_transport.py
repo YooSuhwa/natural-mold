@@ -17,13 +17,15 @@ from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_agent_checks import current_authz
+from app.authz.office_access import office_writable
 from app.authz.org_context import OrgContext
-from app.authz.room_access import room_not_found, rooms_multiplayer
+from app.authz.room_access import authorize_room, room_not_found, rooms_multiplayer
 from app.database import tenant_session
 from app.exceptions import AppError
 from app.models.room_journal import RoomEvent
 from app.schemas.room_timeline import RoomHistoryPage
 from app.schemas.room_work_items import (
+    OfficeCollaborationAssignments,
     RoomActiveAssignments,
     RoomAgentWorkPage,
     RoomWorkItemPage,
@@ -159,6 +161,22 @@ class RoomTimelineTransport:
                 include_decisions=include_decisions,
                 include_collaboration=include_collaboration,
             )
+
+    async def office_collaboration(
+        self, actor: OrgContext, expires: int, room_id: UUID, assignment_ids: tuple[UUID, ...]
+    ) -> OfficeCollaborationAssignments:
+        from app.services.room_active_assignments import read_office_collaboration
+
+        async with self._work_reader(actor, expires, room_id) as (db, scope):
+            await office_writable(db, actor)
+            projection = await read_office_collaboration(db, actor, scope, assignment_ids)
+        # An office or membership change during a repeatable-read projection
+        # becomes visible only after leaving that transaction.
+        async with self._section(actor) as db:
+            await office_writable(db, actor)
+            await authorize_room(db, actor, room_id, authz=scope.authz)
+        _live_session(expires)
+        return projection
 
     async def agent_history(
         self,
