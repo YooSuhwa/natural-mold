@@ -1,0 +1,106 @@
+.real-room-collaboration {
+  display: grid;
+  gap: 1.2rem;
+  min-width: 0;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+.real-room-collaboration > section {
+  display: grid;
+  align-content: start;
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.real-room-collaboration h2,
+.real-room-collaboration h3 {
+  min-width: 0;
+  margin: 0;
+  width: auto;
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.real-room-collaboration h3 {
+  color: var(--muted-foreground);
+  font-size: 0.82rem;
+}
+.office-collaboration-heading,
+.office-collaboration-actions,
+.office-collaboration-more {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+}
+.office-collaboration-heading {
+  justify-content: space-between;
+}
+.office-collaboration-heading > span,
+.office-collaboration-rows small,
+.office-collaboration-steps {
+  color: var(--muted-foreground);
+  font-size: 0.8rem;
+}
+.real-room-collaboration .office-collaboration-panel {
+  padding: 0.85rem;
+  border: 1px solid var(--moldy-border-mint);
+  border-radius: var(--moldy-radius-card);
+  background: var(--moldy-mint);
+}
+.office-collaboration-panel h2 {
+  flex: 1 1 8rem;
+}
+.office-collaboration-request {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.real-room-collaboration ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.real-room-collaboration li {
+  min-width: 0;
+  margin: 0;
+}
+.office-collaboration-rows > li {
+  border-top: 1px solid var(--border);
+}
+.office-collaboration-rows > li > button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.22rem 0.75rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.55rem 0.45rem;
+  border: 1px solid transparent;
+  text-align: start;
+  background: transparent;
+  color: var(--foreground);
+  line-height: 1.4;
+}
+.office-collaboration-rows > li > button:is(:hover, [aria-expanded="true"]) {
+  background: var(--moldy-mint);
+  border-color: var(--moldy-border-mint);
+}
+.office-collaboration-steps li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.65rem;
+  padding: 0.45rem;
+  border-top: 1px solid var(--border);
+}
+.real-room-collaboration button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.real-room-collaboration :is([tabindex="-1"], button):focus-visible {
+  outline: 3px solid var(--primary-strong);
+  outline-offset: 2px;
+}

@@ -14,6 +14,8 @@ import { defaultAppearance } from "@moldy/room-client/appearance";
 import { representativeWork } from "./room-work";
 import { OfficeRoomReader } from "./room-reader";
 import RealRoomPeople from "./real-room-people";
+import RealRoomCollaboration from "./real-room-collaboration";
+import { useRoomObject } from "./use-room-object";
 import type { RealRoomCameraControls } from "./real-room-canvas";
 import type { RoomSceneEmployee, RoomSceneState } from "./scene/view";
 import type { Weather } from "./scene/window-rain";
@@ -74,6 +76,13 @@ function RoomOffice({
   const [weather, setWeather] = useState<Weather>("clear");
   const [opened, setOpened] = useState(false);
   const [departed, setDeparted] = useState(false);
+  const roomObject = useRoomObject(
+    reader,
+    state,
+    scope,
+    accessSuspended,
+    departed,
+  );
   const returning = useRef(false);
   const resuming = useRef(false);
   const root = useRef<HTMLElement>(null);
@@ -110,6 +119,21 @@ function RoomOffice({
   ].some((permission) => permissions.some((item) => item === permission));
   const scene = useMemo<RoomSceneState>(() => {
     const active = staff?.assignments ?? [];
+    const byAgent = new Map<string, typeof active>();
+    for (const row of active) {
+      if (row.assignee.kind !== "agent" || !row.assignee.id) continue;
+      const existing = byAgent.get(row.assignee.id);
+      if (existing) existing.push(row);
+      else byAgent.set(row.assignee.id, [row]);
+    }
+    const collaboration = roomObject.projection;
+    const requests = new Map(
+      [
+        ...(collaboration?.board ?? []),
+        ...(collaboration?.handoffs ?? []),
+        ...(collaboration?.steps ?? []),
+      ].map((item) => [item.assignmentId, item.requestId]),
+    );
 
     const employees: RoomSceneEmployee[] = (staff?.employees ?? []).map(
       (employee) => ({
@@ -117,7 +141,21 @@ function RoomOffice({
         name: employee.name,
         appearance:
           employee.record.appearance ?? defaultAppearance(employee.agentId),
-        work: representativeWork(active, employee.agentId, workKnown),
+        work: representativeWork(
+          byAgent.get(employee.agentId) ?? [],
+          employee.agentId,
+          workKnown,
+        ),
+        assignments:
+          verified && workKnown
+            ? (byAgent.get(employee.agentId) ?? []).map((row) => ({
+                id: row.assignment_id,
+                messageId: row.message_id,
+                requestId: requests.get(row.assignment_id),
+                status: row.status,
+                canDecide: row.detail_allowed && row.can_decide === true,
+              }))
+            : [],
       }),
     );
     const visible = new Set(employees.map((member) => member.id));
@@ -125,6 +163,7 @@ function RoomOffice({
       employees,
       rosterPending,
       synchronized: verified && workKnown,
+      collaboration: roomObject.projection,
       activeAssignmentIds: active
         .filter(
           (row) =>
@@ -134,7 +173,7 @@ function RoomOffice({
         )
         .map((row) => row.assignment_id),
     };
-  }, [staff, verified, workKnown, rosterPending]);
+  }, [staff, verified, workKnown, rosterPending, roomObject.projection]);
 
   useLayoutEffect(() => {
     // The reader clears its projection on pagehide. Keep this entry's selection
@@ -207,9 +246,11 @@ function RoomOffice({
     );
   }, [current?.agentId, scope, opened, denied, !!staff, status]);
   useLayoutEffect(() => {
-    if (!current || departed) return;
+    if ((!current && !roomObject.selected) || departed) return;
     const heading = root.current?.querySelector<HTMLElement>(
-      "[data-office-panel-title]",
+      roomObject.selected
+        ? "[data-office-collaboration-heading]"
+        : "[data-office-panel-title]",
     );
     if (!heading) return;
     if (heading.getClientRects().length && !heading.closest("[inert]")) {
@@ -226,10 +267,11 @@ function RoomOffice({
     });
     observer.observe(heading);
     return () => observer.disconnect();
-  }, [current?.agentId, departed]);
+  }, [current?.agentId, roomObject.selected, departed]);
 
   function choose(id: string, button?: HTMLElement) {
     if (!staff?.employees.some((employee) => employee.agentId === id)) return;
+    roomObject.clear();
     opener.current =
       button ??
       root.current?.querySelector<HTMLElement>(
@@ -258,7 +300,7 @@ function RoomOffice({
 
   if (departed) return <main className="real-office" aria-busy="true" />;
   return (
-    <main ref={root} className="real-office">
+    <main ref={root} className="real-office" data-office-room-status={status}>
       <header className="real-office-header">
         <div className="real-office-heading">
           {!denied && staff && (
@@ -297,6 +339,7 @@ function RoomOffice({
                 sceneState={scene}
                 membershipVerified={verified && !!staff}
                 selectedId={current?.agentId ?? null}
+                selectedObject={roomObject.selected}
                 editingId={edited?.agentId ?? null}
                 deliveries={deliveries}
                 endings={endings}
@@ -305,6 +348,7 @@ function RoomOffice({
                 dispatcherLabel={t("dispatcher")}
                 label={t("scene")}
                 onSelect={choose}
+                onSelectObject={roomObject.choose}
                 onSeats={setSeats}
                 onAvailable={setAvailable}
               />
@@ -334,18 +378,26 @@ function RoomOffice({
                   >
                     {t("back")}
                   </button>
-                  {(["reception", "board"] as const).map((place) => (
-                    <button
-                      type="button"
-                      key={place}
-                      onClick={() => {
-                        select(null);
-                        camera.current?.focusLocation(place);
-                      }}
-                    >
-                      {t(place)}
-                    </button>
-                  ))}
+                  {(["reception", "board", "approvals", "shelf"] as const).map(
+                    (place) => (
+                      <button
+                        type="button"
+                        key={place}
+                        onClick={() => {
+                          select(null);
+                          camera.current?.focusLocation(place);
+                        }}
+                      >
+                        {t(
+                          place === "approvals"
+                            ? "collaboration.viewApprovals"
+                            : place === "shelf"
+                              ? "collaboration.viewShelf"
+                              : place,
+                        )}
+                      </button>
+                    ),
+                  )}
                   {(
                     [
                       ["left", "↶", -0.32, 1],
@@ -438,7 +490,9 @@ function RoomOffice({
             <RealRoomPeople
               roomId={roomId}
               staff={staff}
-              selectedId={current?.agentId ?? null}
+              selectedId={
+                roomObject.selected ? null : (current?.agentId ?? null)
+              }
               seats={showScene && available ? seats : null}
               workKnown={workKnown}
               verified={verified}
@@ -447,6 +501,20 @@ function RoomOffice({
               onEdit={(id) => {
                 if (!readOnly && verified) edit(id);
               }}
+            />
+          )}
+          {staff && roomObject.projection && (
+            <RealRoomCollaboration
+              collaboration={roomObject.projection}
+              employees={staff.employees}
+              verified={roomObject.ready}
+              selected={roomObject.selected}
+              onSelect={roomObject.choose}
+              onClose={roomObject.close}
+              onOpen={roomObject.open}
+              onLoadMore={() => reader.loadMoreApprovals()}
+              opening={roomObject.opening}
+              openError={roomObject.openError}
             />
           )}
         </div>

@@ -26,6 +26,8 @@ import realRoomKo from "./messages/real-room-ko.json";
 import realRoomEn from "./messages/real-room-en.json";
 import realRoomPeopleKo from "./messages/real-room-people-ko.json";
 import realRoomPeopleEn from "./messages/real-room-people-en.json";
+import collaborationKo from "./messages/collaboration-ko.json";
+import collaborationEn from "./messages/collaboration-en.json";
 import "./style.css";
 
 const locale = document.cookie
@@ -41,6 +43,7 @@ const messages =
         directory: directoryKo,
         realRoom: realRoomKo,
         realRoomPeople: realRoomPeopleKo,
+        collaboration: collaborationKo,
       }
     : {
         ...en,
@@ -48,6 +51,7 @@ const messages =
         directory: directoryEn,
         realRoom: realRoomEn,
         realRoomPeople: realRoomPeopleEn,
+        collaboration: collaborationEn,
       };
 document.documentElement.lang = locale;
 const Studio = lazy(() => import("./studio"));

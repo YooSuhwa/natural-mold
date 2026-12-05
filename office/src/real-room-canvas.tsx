@@ -6,13 +6,15 @@ import {
 } from "./scene/view";
 import type { Daypart } from "./scene/daypart";
 import type { Weather } from "./scene/window-rain";
+import type { OfficeRoomObject } from "./room-collaboration";
+import { pickRoomObject } from "./scene/room-collaboration-scene";
 
 export interface RealRoomCameraControls {
   home(): void;
   restore(): void;
   orbit(angle: number, scale: number): void;
   focus(id: string): void;
-  focusLocation(location: "reception" | "board"): void;
+  focusLocation(location: "reception" | "board" | "approvals" | "shelf"): void;
 }
 
 export interface RealRoomCanvasProps {
@@ -21,6 +23,7 @@ export interface RealRoomCanvasProps {
   membershipVerified?: boolean;
   sceneState: RoomSceneState;
   selectedId: string | null;
+  selectedObject?: OfficeRoomObject | null;
   editingId: string | null;
   deliveries: readonly { key: string; agentId: string }[];
   endings?: readonly {
@@ -35,6 +38,7 @@ export interface RealRoomCanvasProps {
   onAvailable(available: boolean): void;
   onSeats(seats: readonly (string | null)[]): void;
   onSelect(id: string): void;
+  onSelectObject(selection: OfficeRoomObject): void;
 }
 
 interface CameraMemory {
@@ -120,7 +124,8 @@ export default function RealRoomCanvas(props: RealRoomCanvasProps) {
         if (!current) return;
         beforeFocus.current ??= current.getCameraPose();
         focused.current = null;
-        current[location]();
+        if (location === "approvals") current.reviewDesk();
+        else current[location]();
       },
     }),
     [],
@@ -144,6 +149,19 @@ export default function RealRoomCanvas(props: RealRoomCanvasProps) {
           latest.current.onSelect(id);
         },
         latest.current.dispatcherLabel,
+        (selection) => {
+          const state = latest.current;
+          const room = state.sceneState;
+          if (
+            scene.current === current &&
+            scope.current !== null &&
+            scope.current === state.scope &&
+            state.membershipVerified !== false &&
+            room.synchronized &&
+            pickRoomObject(room.collaboration, selection)
+          )
+            state.onSelectObject(selection);
+        },
       );
     } catch {
       canvas.remove();
@@ -221,6 +239,19 @@ export default function RealRoomCanvas(props: RealRoomCanvasProps) {
   useLayoutEffect(() => {
     scene.current?.setRoomState(props.sceneState);
   }, [props.sceneState]);
+
+  useLayoutEffect(() => {
+    const selected = props.selectedObject;
+    scene.current?.setSelectedObject(
+      selected &&
+        membershipVerified &&
+        props.scope &&
+        props.sceneState.synchronized &&
+        pickRoomObject(props.sceneState.collaboration, selected)
+        ? selected
+        : null,
+    );
+  }, [props.selectedObject, props.sceneState, props.scope, membershipVerified]);
 
   useLayoutEffect(() => {
     const current = scene.current;
