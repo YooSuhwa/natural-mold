@@ -1,7 +1,7 @@
 import type { BaseEvent } from '@ag-ui/core'
 import { z } from 'zod'
 import { isRoomAuthorAvatarRef } from './room-avatar-ref'
-import type { RoomChange, RoomReadScope, RoomTimelineStore } from './room-store'
+import type { RoomChange, RoomReadScope, RoomTimelineState, RoomTimelineStore } from './room-store'
 import {
   RoomSnapshotRequired,
   roomAssignment,
@@ -109,13 +109,23 @@ interface StagedText {
   offset: number
 }
 
+export interface RoomLiveObservation {
+  /** The subscription was admitted. A quiet room may never produce a live event. */
+  onLiveReady?(): void
+  onLiveCommit(previous: RoomTimelineState, changes: readonly RoomChange[]): void
+}
+
 /** One instance per HTTP stream. A disconnect drops the unfinished journal bundle. */
 export class RoomObservation {
   private runId: string | null = null
   private ended = false
+  private live = false
   private changes: RoomChange[] = []
   private readonly text = new Map<string, StagedText>()
-  constructor(private readonly store: RoomTimelineStore) {}
+  constructor(
+    private readonly store: RoomTimelineStore,
+    private readonly observation?: RoomLiveObservation,
+  ) {}
 
   accept(event: BaseEvent): void {
     requireMatch(!this.ended && !event.subagentRunId)
@@ -132,6 +142,7 @@ export class RoomObservation {
       requireMatch(z.guid().safeParse(run.runId.slice(prefix.length)).success)
       this.runId = run.runId
       this.store.setStatus('ready')
+      this.observation?.onLiveReady?.()
       return
     }
     requireMatch(this.runId)
@@ -200,6 +211,14 @@ export class RoomObservation {
 
   private custom(name: unknown, value: unknown): void {
     switch (name) {
+      case 'moldy.room.live': {
+        requireMatch(this.observation && !this.live && !this.changes.length)
+        const scope = roomScope.parse(value)
+        checkScope(this.store, scope)
+        requireMatch(scope.assignmentId === null)
+        this.live = true
+        return
+      }
       case 'moldy.room.message': {
         const data = messageEvent.parse(value)
         checkScope(this.store, data)
@@ -228,7 +247,9 @@ export class RoomObservation {
         const data = committed.parse(value)
         checkScope(this.store, data)
         for (const message of this.text.values()) requireMatch(message.closed)
+        const previous = this.store.getSnapshot()
         this.store.apply(this.changes, data.cursor)
+        if (this.live) this.observation?.onLiveCommit(previous, this.changes)
         this.changes = []
         this.text.clear()
         return

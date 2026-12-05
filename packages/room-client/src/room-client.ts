@@ -10,6 +10,7 @@ import {
   RoomObservation,
   RoomReadDenied,
   RoomSnapshotRequired,
+  type RoomLiveObservation,
 } from './room-observation'
 import type { RoomReadScope, RoomTimelineStore } from './room-store'
 import type { RoomPage, RoomTimelineItem } from './room-types'
@@ -95,6 +96,7 @@ async function observeOnce(
   path: string,
   signal: AbortSignal,
   enter?: RoomEntryLoader,
+  observation?: RoomLiveObservation,
 ) {
   let cursor = store.getSnapshot().cursor
   if (!cursor) {
@@ -105,14 +107,15 @@ async function observeOnce(
     cursor = page.cursor
   }
   const query = new URLSearchParams({ after: cursor })
+  if (observation) query.set('live_provenance', 'true')
   const response = await checkedGet(`${path}/ag-ui?${query}`, signal, 'text/event-stream')
-  const observation = new RoomObservation(store)
+  const receiver = new RoomObservation(store, observation)
   try {
     await lastValueFrom(
       verifiedStream(response, signal).pipe(
         tap((event) => {
           signal.throwIfAborted()
-          observation.accept(event)
+          receiver.accept(event)
         }),
       ),
       { defaultValue: undefined },
@@ -155,6 +158,7 @@ export async function observeRoom(
   store: RoomTimelineStore,
   lifetime: AbortSignal,
   enter?: RoomEntryLoader,
+  observation?: RoomLiveObservation,
 ): Promise<void> {
   readers.get(store)?.lifetime.abort()
   const local = new AbortController()
@@ -176,7 +180,7 @@ export async function observeRoom(
       const cursor = store.getSnapshot().cursor
       let retryAfter = 0
       try {
-        await observeOnce(store, path, anySignal([signal, connection.signal]), enter)
+        await observeOnce(store, path, anySignal([signal, connection.signal]), enter, observation)
       } catch (error) {
         if (signal.aborted) return
         if (error instanceof RoomReadDenied) {

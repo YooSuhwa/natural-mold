@@ -82,6 +82,56 @@ afterEach(() => {
 })
 
 describe('room observation HTTP client', () => {
+  it('reports only complete live groups after each connection opens its live tail', async () => {
+    const first = source()
+    const second = source()
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(snapshot))
+      .mockResolvedValueOnce(first.response)
+      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '0' } }))
+      .mockResolvedValueOnce(second.response)
+    vi.stubGlobal('fetch', fetch)
+    const store = new RoomTimelineStore(roomId)
+    const controller = new AbortController()
+    const onLiveCommit = vi.fn()
+    const onLiveReady = vi.fn()
+    const done = observeRoom(store, controller.signal, undefined, { onLiveReady, onLiveCommit })
+    const live = custom('moldy.room.live', scope)
+    const post = (id: string) =>
+      custom('moldy.room.message', { ...scope, message: { ...message, id, body: null } })
+    try {
+      await vi.waitFor(() => expect(store.getSnapshot().cursor).toBe(snapshot.cursor))
+      expect(onLiveReady).not.toHaveBeenCalled()
+      first.send(open())
+      await vi.waitFor(() => expect(onLiveReady).toHaveBeenCalledTimes(1))
+      expect(onLiveCommit).not.toHaveBeenCalled()
+      first.send(post(messageId), commit('caught-up'), live, post(member))
+      await vi.waitFor(() => expect(store.getSnapshot().cursor).toBe('caught-up'))
+      expect(onLiveCommit).not.toHaveBeenCalled()
+      first.send(commit('first-live'))
+      await vi.waitFor(() => expect(onLiveCommit).toHaveBeenCalledTimes(1))
+      expect(onLiveCommit.mock.calls[0][0].cursor).toBe('caught-up')
+      expect(onLiveCommit.mock.calls[0][1]).toMatchObject([
+        { kind: 'message', data: { id: member } },
+      ])
+      first.end()
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3))
+      expect(onLiveReady).toHaveBeenCalledTimes(1)
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(4), { timeout: 5000 })
+      expect(fetch.mock.calls[3][0]).toContain('after=first-live&live_provenance=true')
+      second.send(open(), post(another), commit('reconnected'))
+      await vi.waitFor(() => expect(store.getSnapshot().cursor).toBe('reconnected'))
+      expect(onLiveReady).toHaveBeenCalledTimes(2)
+      expect(onLiveCommit).toHaveBeenCalledTimes(1)
+      second.send(live, post(crypto.randomUUID()), commit('second-live'))
+      await vi.waitFor(() => expect(onLiveCommit).toHaveBeenCalledTimes(2))
+    } finally {
+      controller.abort()
+      await done
+    }
+  })
+
   it('resumes from the applied cursor, discards a partial bundle and preserves author and versions', async () => {
     const first = source()
     const second = source()
