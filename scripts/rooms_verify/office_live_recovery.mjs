@@ -93,6 +93,7 @@ export async function verifyUnavailable(browser, fixture, options = {}) {
       await waitForOffice(page, fixture)
       await stream.waitConnected()
       await expect(page.getByRole('link', { name: fixture.label, exact: true })).toBeVisible(timing)
+      await expect(page.locator('[data-office-panel-title]')).toHaveCount(0, timing)
       assert.equal(await deliveries(page), '0', 'Recovery replayed an earlier assignment')
       return {
         fault: 'isolated-authorization-upstream',
@@ -102,6 +103,7 @@ export async function verifyUnavailable(browser, fixture, options = {}) {
         detailUnavailableDuringOutage: failedDetails > 0,
         retainedCamera: true,
         clearedEmployees: true,
+        clearedSelectionAfterRecovery: true,
         restoredWork: true,
         replayedDeliveries: 0,
       }
