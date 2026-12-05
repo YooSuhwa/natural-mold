@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ActiveAssignment } from "@moldy/room-client/room-active";
 import { roomAssignment, roomMessage } from "@moldy/room-client/room-types";
-import { reconcileWork } from "./room-work";
+import { reconcileWork, representativeWork } from "./room-work";
 
 const anonymous = { kind: "anonymous", v: 1, isSelf: false } as const;
 const row: ActiveAssignment = {
@@ -81,6 +81,143 @@ describe("complete active work and committed room transitions", () => {
       detail_allowed: false,
       thread_id: undefined,
       message_label: undefined,
+    });
+  });
+});
+
+const employee = {
+  v: 1,
+  kind: "agent",
+  id: crypto.randomUUID(),
+  displayName: "몰디",
+  isSelf: false,
+} as const;
+const ownerWait = {
+  ...row,
+  assignee: employee,
+  status: "waiting",
+  wait_reason: "approval",
+  can_decide: true,
+} as const;
+const publicMessage = (overrides: Record<string, unknown> = {}) =>
+  roomMessage.parse({
+    id: row.message_id,
+    threadId: row.thread_id,
+    state: "posted",
+    version: 4,
+    createdAt: new Date().toISOString(),
+    body: row.message_label,
+    author: anonymous,
+    mentions: [],
+    canEdit: false,
+    canDelete: false,
+    canHide: false,
+    ...overrides,
+  });
+
+describe("per-agent representative activity", () => {
+  const running = { ...row, assignee: employee };
+  const queued = { ...running, status: "queued" } as const;
+  it("uses affirmative decision authority ahead of concurrent running work", () => {
+    expect(representativeWork([running, ownerWait], employee.id, true)).toBe(
+      "waiting",
+    );
+    for (const wait of [
+      { ...ownerWait, can_decide: undefined },
+      { ...ownerWait, detail_allowed: false },
+    ])
+      expect(representativeWork([running, wait], employee.id, true)).toBe(
+        "running",
+      );
+  });
+  it("keeps work for other agents and unknown membership out of the representative state", () => {
+    expect(representativeWork([queued, ownerWait], employee.id, false)).toBe(
+      "unknown",
+    );
+    expect(
+      representativeWork([ownerWait, row], crypto.randomUUID(), true),
+    ).toBe("idle");
+    expect(representativeWork([queued], employee.id, true)).toBe("queued");
+    expect(
+      representativeWork(
+        [queued, { ...ownerWait, can_decide: undefined }],
+        employee.id,
+        true,
+      ),
+    ).toBe("waiting");
+  });
+});
+
+describe("permission changes during a complete read", () => {
+  it("drops a revoked destination at equal or higher version, even if the timeline has no message", () => {
+    for (const version of [4, 5]) {
+      const [work] = reconcileWork([ownerWait], {
+        assignments: [transition({ version })],
+        messages: [],
+      });
+      expect(work).toMatchObject({
+        detail_allowed: false,
+        can_decide: undefined,
+        wait_reason: undefined,
+        thread_id: undefined,
+        message_label: undefined,
+      });
+    }
+  });
+  it("does not keep an agent association withdrawn in a same-version projection", () => {
+    const [work] = reconcileWork([ownerWait], {
+      assignments: [transition({ version: 4, assignee: anonymous })],
+      messages: [],
+    });
+    expect(work.assignee).toEqual(anonymous);
+    expect(representativeWork([work], employee.id, true)).toBe("idle");
+  });
+
+  it("preserves an independently authorized public message and its thread for public work", () => {
+    const publicWork = { ...row, detail_allowed: false };
+    for (const [base, messages] of [
+      [publicWork, []],
+      [ownerWait, [publicMessage()]],
+    ] as const) {
+      const [work] = reconcileWork([base], {
+        assignments: [transition({})],
+        messages: [...messages],
+      });
+      expect(work).toMatchObject({
+        detail_allowed: false,
+        message_label: row.message_label,
+        thread_id: row.thread_id,
+      });
+    }
+  });
+  it("does not resurrect a withdrawn or superseded label from out-of-order messages", () => {
+    const hidden = publicMessage({ version: 6, state: "hidden", body: null });
+    for (const messages of [
+      [hidden, publicMessage()],
+      [publicMessage({ state: "edited", body: "변경" })],
+    ]) {
+      const [work] = reconcileWork([ownerWait], { assignments: [], messages });
+      expect(work).toMatchObject({
+        message_label: undefined,
+        thread_id: undefined,
+      });
+      if (work.detail_allowed === false)
+        expect(work.can_decide).toBeUndefined();
+    }
+  });
+  it("uses the highest assignment version and clears stale evidence for a decision", () => {
+    const [work] = reconcileWork([ownerWait, { ...ownerWait, version: 2 }], {
+      assignments: [
+        transition({ version: 6, detailAllowed: true, status: "running" }),
+        transition({ version: 5 }),
+      ],
+      messages: [],
+    });
+    expect(work).toMatchObject({
+      status: "running",
+      version: 6,
+      can_decide: undefined,
+      wait_reason: undefined,
     });
   });
 });
