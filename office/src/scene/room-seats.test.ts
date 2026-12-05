@@ -79,4 +79,73 @@ describe("room employee seats", () => {
     expect(seats.departure).toBeNull();
     expect(seats.slots).toEqual([null, null, null]);
   });
+
+  it("keeps the oldest idle member's physical seat across a missing projection", () => {
+    const seats = new RoomSeats();
+    const roster = Array.from({ length: 8 }, (_, i) => "employee-" + i);
+    const active = new Set([roster[7]]);
+    const update = () => seats.reconcile(roster, active);
+    update();
+    const first = [roster[7], ...roster.slice(0, 5)];
+    expect(seats.slots).toEqual(first);
+    for (const member of [...first, roster[5]]) {
+      active.add(member);
+      update();
+    }
+    active.delete(roster[5]);
+    update();
+    active.delete(roster[3]);
+    update();
+    seats.suspend();
+    seats.suspend();
+    expect(seats.slots).toEqual(Array(6).fill(null));
+    expect(seats.departure).toBeNull();
+    // A confirmed roster can arrive before the active work query recovers.
+    seats.reconcile(roster, null);
+    expect(seats.slots).toEqual(first);
+    update();
+    active.delete(roster[1]);
+    update();
+    active.add(roster[5]);
+    update();
+    const departure = seats.departure!;
+    expect(departure.slot).toBe(4);
+    expect(departure.outgoingId).toBe(roster[3]);
+    expect(seats.finishDeparture(departure)).toBe(true);
+    expect(seats.slots).toEqual([
+      roster[7],
+      roster[0],
+      roster[1],
+      roster[2],
+      roster[5],
+      roster[4],
+    ]);
+  });
+
+  it("restores only reconfirmed IDs, fills vacant seats, and invalidates an unfinished walk", () => {
+    const seats = new RoomSeats(3);
+    seats.reconcile(members, new Set(["h"]));
+    expect(seats.slots).toEqual(["h", "a", "b"]);
+    seats.reconcile(members, new Set(["h", "c"]));
+    const previous = seats.departure!;
+    seats.suspend();
+    expect(seats.finishDeparture(previous)).toBe(false);
+    seats.reconcile(["c", "b", "a", "e"], new Set(["e"]));
+    expect(seats.slots).toEqual(["e", "a", "b"]);
+    expect(seats.departure).toBeNull();
+  });
+
+  it.each(["confirmed empty roster", "access denied"] as const)(
+    "forgets the suspended seating after %s",
+    (reason) => {
+      const seats = new RoomSeats(2);
+      seats.reconcile(members, new Set(["h"]));
+      expect(seats.slots).toEqual(["h", "a"]);
+      seats.suspend();
+      if (reason === "confirmed empty roster") seats.reconcile([], new Set());
+      else seats.clear();
+      seats.reconcile(members, new Set(["b"]));
+      expect(seats.slots).toEqual(["b", "a"]);
+    },
+  );
 });

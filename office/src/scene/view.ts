@@ -36,6 +36,8 @@ export interface RoomSceneEmployee {
 }
 export interface RoomSceneState {
   employees: readonly RoomSceneEmployee[];
+  /** True while this room is rechecking which employees the viewer may see. */
+  rosterPending?: boolean;
   synchronized: boolean;
   activeAssignmentIds: readonly string[];
 }
@@ -121,7 +123,7 @@ export function mountOffice(
   const room = createRoom(kit, dispatcherLabel);
   scene.add(room.root);
   const seats = initialRoom ? new RoomSeats(desks.length) : undefined;
-  const seatIds = initialRoom ? desks.map(() => "") : [...staff];
+  const seatIds = seats ? desks.map(() => "") : [...staff];
   let publishedSeats: readonly (string | null)[] = seats
     ? [...seats.slots]
     : seatIds;
@@ -142,7 +144,7 @@ export function mountOffice(
   > = [];
   try {
     for (const [i, id] of seatIds.entries()) {
-      const member = initialRoom
+      const member = seats
         ? emptyDesk()
         : portrait && (!compare || i % 2 === 1)
           ? portrait(room.root, id)
@@ -272,7 +274,7 @@ export function mountOffice(
           radius: bodyDimensions(fittedShapes[i]).radius,
         })),
       );
-      if (initialRoom) {
+      if (seats) {
         seatIds.forEach((id, index) => {
           if (!id) traffic!.setOccupant(index, null);
         });
@@ -419,7 +421,7 @@ export function mountOffice(
           ? "noon"
           : "evening";
   }
-  setDaypart(initialRoom ? null : "noon");
+  setDaypart(seats ? null : "noon");
   sun.castShadow = true;
   sun.shadow.camera.left = -23;
   sun.shadow.camera.right = 23;
@@ -555,7 +557,7 @@ export function mountOffice(
     last = 0;
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   const labels =
-    initialRoom && canvas.parentElement
+    seats && canvas.parentElement
       ? createRoomLabels(canvas.parentElement, onSelect)
       : null;
   let departure: RoomSeats["departure"] = null;
@@ -677,7 +679,7 @@ export function mountOffice(
     moving = true;
   }
   function publishCourier() {
-    if (!initialRoom) return;
+    if (!seats) return;
     const delivery = room.reception.courierState();
     if (canvas.dataset.officeCourierDeliveries !== String(delivery.started))
       canvas.dataset.officeCourierDeliveries = String(delivery.started);
@@ -695,7 +697,7 @@ export function mountOffice(
     syncSeats();
     publishCourier();
   }
-  if (initialRoom) reduced.addEventListener("change", motionChanged);
+  if (seats) reduced.addEventListener("change", motionChanged);
   function setRoomState(next: RoomSceneState) {
     if (!seats) return;
     roomState = next;
@@ -709,7 +711,8 @@ export function mountOffice(
     publishCourier();
     if (!next.employees.length) {
       delivered.clear();
-      seats.clear();
+      if (next.rosterPending) seats.suspend();
+      else seats.clear();
     } else {
       seats.reconcile(
         [...employees.keys()],
@@ -1202,7 +1205,8 @@ export function mountOffice(
       canvas.removeEventListener("pointerup", up);
       canvas.removeEventListener("pointercancel", cancel);
       resize.disconnect();
-      if (initialRoom) {
+      if (seats) {
+        seats.clear();
         reduced.removeEventListener("change", motionChanged);
         delete canvas.dataset.officeCourierDeliveries;
         delete canvas.dataset.officeCourierAssignment;

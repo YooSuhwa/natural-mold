@@ -89,6 +89,8 @@ function RoomOffice({
     !denied && !listOnly && !reducedMotion && available !== false;
   const showScene = !departed && useScene && (opened || !!staff);
   const verified = status === "ready";
+  const rosterPending =
+    !staff && (status === "retrying" || status === "loading");
   const readOnly = !!archived || !!staff?.readOnly;
   const current = staff?.employees.find(
     (employee) => employee.agentId === selected,
@@ -121,6 +123,7 @@ function RoomOffice({
     const visible = new Set(employees.map((member) => member.id));
     return {
       employees,
+      rosterPending,
       synchronized: verified && workKnown,
       activeAssignmentIds: active
         .filter(
@@ -131,7 +134,7 @@ function RoomOffice({
         )
         .map((row) => row.assignment_id),
     };
-  }, [staff, verified, workKnown]);
+  }, [staff, verified, workKnown, rosterPending]);
 
   useLayoutEffect(() => {
     // The reader clears its projection on pagehide. Keep this entry's selection

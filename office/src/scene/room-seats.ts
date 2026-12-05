@@ -5,6 +5,19 @@ export interface SeatDeparture {
   readonly incomingId: string;
 }
 
+type SuspendedLayout = {
+  seed: bigint;
+  seats: { key: bigint; slot: number; idleRank: number | null }[];
+};
+
+/** An ephemeral placement hint. Only a newly authorized roster can supply an employee ID. */
+function seatKey(seed: bigint, id: string): bigint {
+  let key = seed;
+  for (let i = 0; i < id.length; i++)
+    key = BigInt.asUintN(64, (key ^ BigInt(id.charCodeAt(i))) * 1099511628211n);
+  return key;
+}
+
 export class RoomSeats {
   private readonly occupants: (string | null)[];
   private readonly idleSince = new Map<string, number>();
@@ -12,6 +25,7 @@ export class RoomSeats {
   private roster: string[] = [];
   private active: Set<string> | null = null;
   private pending: SeatDeparture | null = null;
+  private suspended: SuspendedLayout | null = null;
 
   constructor(capacity = 6) {
     this.occupants = Array<string | null>(capacity).fill(null);
@@ -34,6 +48,7 @@ export class RoomSeats {
     this.roster = [...members];
     const knownActive = active === null ? null : new Set(active);
     this.active = knownActive;
+    if (this.suspended) this.restoreAuthorizedSeats(this.suspended, members);
     this.generation++;
 
     for (const [slot, id] of this.occupants.entries()) {
@@ -105,7 +120,52 @@ export class RoomSeats {
     return true;
   }
 
+  /** Hide every occupant and discard their data while recovering the same verified room scope. */
+  suspend(): void {
+    if (this.suspended || this.occupants.every((id) => id === null)) return;
+    const [seed] = crypto.getRandomValues(new BigUint64Array(1));
+    const idleOrder = [...new Set(this.idleSince.values())].sort(
+      (a, b) => a - b,
+    );
+    const seats: SuspendedLayout["seats"] = [];
+    for (const [slot, id] of this.occupants.entries()) {
+      if (id === null) continue;
+      const since = this.idleSince.get(id);
+      seats.push({
+        key: seatKey(seed, id),
+        slot,
+        idleRank: since === undefined ? null : idleOrder.indexOf(since),
+      });
+    }
+    this.clear();
+    this.suspended = { seed, seats };
+  }
+
+  private restoreAuthorizedSeats(
+    layout: SuspendedLayout,
+    members: ReadonlySet<string>,
+  ): void {
+    this.suspended = null;
+    const authorized = new Map<bigint, string | null>();
+    for (const id of members) {
+      const key = seatKey(layout.seed, id);
+      // An ambiguous hint cannot establish which of two authorized members occupied a seat.
+      authorized.set(key, authorized.has(key) ? null : id);
+    }
+    for (const { key, slot, idleRank } of layout.seats) {
+      const id = authorized.get(key);
+      if (id == null) continue;
+      authorized.delete(key);
+      this.occupants[slot] = id;
+      if (idleRank !== null) {
+        this.idleSince.set(id, idleRank);
+        this.generation = Math.max(this.generation, idleRank);
+      }
+    }
+  }
+
   clear(): void {
+    this.suspended = null;
     this.occupants.fill(null);
     this.idleSince.clear();
     this.roster = [];
