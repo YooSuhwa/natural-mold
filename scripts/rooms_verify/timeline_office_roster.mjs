@@ -48,7 +48,9 @@ try {
         await expect(panel.getByText('질문에 대한 답변 대기', { exact: true })).toBeVisible()
       } else {
         const thread = page.getByRole('complementary', { name: '스레드', exact: true })
-        await expect(thread.getByText(state.label, { exact: true })).toBeVisible({ timeout: 30000 })
+        const message = thread.getByLabel('스레드 답글', { exact: true }).locator('[data-room-message-body]').filter({ hasText: state.label })
+        await expect(message).toHaveText(state.label, { timeout: 30000 })
+        await expect(message).toBeVisible()
         await expect(page.getByRole('dialog', { name: '배정 상세', exact: true })).toHaveCount(0)
       }
       await page.goBack()
