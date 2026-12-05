@@ -9,7 +9,10 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@moldy/design-tokens": "workspace:*",
     "@moldy/room-client": "workspace:*",
+    "@tanstack/react-query": "^5.96.1",
+    "@tanstack/react-router": "^1.170.46",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "three": "0.187.0",
