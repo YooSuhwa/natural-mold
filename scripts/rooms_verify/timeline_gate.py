@@ -66,6 +66,7 @@ SCENARIOS = (
     "work_browser",
     "agent_history",
     "office_roster",
+    "office_appearance",
     "mentions",
     "activity",
     "work_notices",
@@ -153,7 +154,7 @@ def provision(
             ROOMS_WORK_OBSERVATIONS=str(readings),
             ROOMS_BROWSER_FRONTEND=str(root / "frontend"),
         )
-        if case == "office_roster":
+        if case in ("office_roster", "office_appearance"):
             (gateway_port,) = ports(1)
             gateway = f"http://127.0.0.1:{gateway_port}"
             env.update(
@@ -275,7 +276,7 @@ def run(args: argparse.Namespace) -> None:
             )
             probes = repo / "scripts/rooms_verify"
             if args.working_probes:
-                for pattern in ("timeline_*.py", "timeline_*.mjs"):
+                for pattern in ("timeline_*.py", "timeline_*.mjs", "office_appearance*.mjs"):
                     for source in HERE.glob(pattern):
                         shutil.copy2(source, probes / source.name)
             receipt["probes_sha256"] = {
