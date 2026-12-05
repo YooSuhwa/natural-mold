@@ -316,6 +316,19 @@ jobs:
           uv run pytest -q -rs tests/external | tee "$RUNNER_TEMP/external.txt"
           ! grep -q "skipped" "$RUNNER_TEMP/external.txt"
 
+  office:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter @moldy/office...
+      - run: pnpm --dir office build
+      - run: pnpm --dir office test
+
   frontend:
     runs-on: ubuntu-latest
     defaults:

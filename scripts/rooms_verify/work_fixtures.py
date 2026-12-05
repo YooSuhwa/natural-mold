@@ -216,8 +216,8 @@ async def _verify_access(fx: WorkFixture) -> None:
         await checked(outsider, "GET", f"/api/rooms/{fx.room_id}", 404)
 
 
-async def build_fixture(api_base: str, scenario: str) -> WorkFixture:
-    ids = await seed_identities(api_base)
+async def build_fixture(api_base: str, scenario: str, *, office: bool = False) -> WorkFixture:
+    ids = await seed_identities(api_base, office=office)
     requester = UUID(ids.accounts["requester"]["id"])
     agents = []
     grants = {}

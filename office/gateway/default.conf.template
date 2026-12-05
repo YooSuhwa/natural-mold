@@ -1,0 +1,38 @@
+server {
+    listen ${MOLDY_LISTEN};
+    server_name _;
+    root /usr/share/nginx/html;
+    absolute_redirect off;
+
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header Connection "";
+    client_max_body_size 0;
+
+    location = /office {
+        return 308 /office/$is_args$args;
+    }
+    location ^~ /office/assets/ {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
+    location /office/ {
+        try_files $uri /office/index.html;
+        add_header Cache-Control "no-cache";
+    }
+    location ~ ^/(api|auth/callback|\.well-known|v1)(/|$) {
+        proxy_pass http://${MOLDY_API_UPSTREAM};
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_cache off;
+        gzip off;
+        proxy_read_timeout 1h;
+    }
+    location / {
+        proxy_pass http://${MOLDY_WEB_UPSTREAM};
+        proxy_buffering off;
+    }
+}

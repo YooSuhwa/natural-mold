@@ -1,12 +1,14 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { usePathname } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { SidebarProvider, SidebarInset } from '@/components/ui/sidebar'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { QueryProvider } from '@/lib/providers/query-provider'
 import { OrgContextProvider } from '@/lib/providers/org-context-provider'
+import { useSession } from '@/lib/auth/session'
+import { takeOfficeReturn } from '@/lib/auth/office-return'
 import { AppSidebar } from '@/components/layout/app-sidebar'
 import { SettingsSidebar } from '@/components/layout/settings-sidebar'
 import { AppHeader } from '@/components/layout/app-header'
@@ -17,6 +19,16 @@ import { AssistantSideChatProvider } from '@/components/agent/assistant-side-cha
 const BARE_ROUTE_PREFIXES = ['/shared/', '/invite/'] as const
 /** Auth pages render their own centered layout — no sidebar/header. */
 const BARE_ROUTES = new Set<string>(['/login', '/register'])
+
+function OfficeLoginReturn() {
+  const { data: user } = useSession()
+  useEffect(() => {
+    if (!user) return
+    const target = takeOfficeReturn()
+    if (target) window.location.replace(target)
+  }, [user])
+  return null
+}
 
 export function AppLayout({
   children,
@@ -38,6 +50,7 @@ export function AppLayout({
   // auth-state change, destroying the cache and causing a loading flash.
   return (
     <QueryProvider>
+      {pathname === '/' && <OfficeLoginReturn />}
       <TooltipProvider>
         {isBare ? (
           children

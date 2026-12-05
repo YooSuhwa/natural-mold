@@ -53,9 +53,14 @@ ROOM_USAGE = ("GET", "/api/rooms/{room_id}/usage")
 ROOM_COMMAND = ("POST", "/api/rooms/{room_id}/commands")
 ROOM_SURFACES = {
     ("GET", "/api/rooms/{room_id}/authors"): "current-room-roster",
+    ("GET", "/api/rooms/{room_id}/office-roster"): "current-office-roster",
+    ("GET", "/api/rooms/{room_id}/office-collaboration"): "recipient-office-collaboration",
     ("GET", "/api/rooms/{room_id}/authors/{kind}/{member_id}/avatar"): "current-room-avatar",
+    ("GET", "/api/rooms/{room_id}/agents/{agent_id}/appearance"): "current-agent-appearance",
+    ("PUT", "/api/rooms/{room_id}/agents/{agent_id}/appearance"): "edit-agent-appearance",
     ("GET", "/api/rooms/{room_id}/snapshot"): "room-timeline",
     ("GET", "/api/rooms/{room_id}/history"): "room-timeline",
+    ("GET", "/api/rooms/{room_id}/assignments"): "recipient-active-assignments",
     ("GET", "/api/rooms/{room_id}/agents/{agent_id}/assignments"): "recipient-agent-history",
     ("GET", "/api/rooms/{room_id}/work-items"): "recipient-work-list",
     ("POST", "/api/rooms/{room_id}/read"): "recipient-read-position",
@@ -406,6 +411,7 @@ def accepts_expectation(row: Entry) -> bool:
     expected_refs = timeline_refs if timeline else set()
     if row.operation in {
         ("GET", "/api/rooms/{room_id}/work-items"),
+        ("GET", "/api/rooms/{room_id}/assignments"),
         ("GET", "/api/rooms/{room_id}/agents/{agent_id}/assignments"),
     }:
         expected_refs = {"response.items[].thread_id"}

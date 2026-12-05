@@ -7,6 +7,7 @@ import logging
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from typing import Literal
 from uuid import UUID, uuid4
 
 import anyio
@@ -16,13 +17,20 @@ from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_agent_checks import current_authz
+from app.authz.office_access import office_writable
 from app.authz.org_context import OrgContext
-from app.authz.room_access import room_not_found, rooms_multiplayer
+from app.authz.room_access import authorize_room, room_not_found, rooms_multiplayer
 from app.database import tenant_session
 from app.exceptions import AppError
 from app.models.room_journal import RoomEvent
 from app.schemas.room_timeline import RoomHistoryPage
-from app.schemas.room_work_items import RoomAgentWorkPage, RoomWorkItemPage, WorkGroup
+from app.schemas.room_work_items import (
+    OfficeCollaborationAssignments,
+    RoomActiveAssignments,
+    RoomAgentWorkPage,
+    RoomWorkItemPage,
+    WorkGroup,
+)
 from app.security.room_timeline_cursor import open_position, snapshot_required
 from app.services.room_journal import journal_watermark, snapshot_journal
 from app.services.room_read_positions import first_unread_message, issue_read_window
@@ -126,11 +134,49 @@ class RoomTimelineTransport:
         offset: int,
         limit: int,
         proposal_id: UUID | None = None,
+        *,
+        kind: Literal["approval"] | None = None,
     ) -> RoomWorkItemPage:
         from app.services.room_work_items import work_items
 
         async with self._work_reader(actor, expires, room_id) as (db, scope):
-            return await work_items(db, actor, scope, group, offset, limit, proposal_id)
+            return await work_items(db, actor, scope, group, offset, limit, proposal_id, kind=kind)
+
+    async def active_assignments(
+        self,
+        actor: OrgContext,
+        expires: int,
+        room_id: UUID,
+        *,
+        include_decisions: bool = False,
+        include_collaboration: bool = False,
+    ) -> RoomActiveAssignments:
+        from app.services.room_active_assignments import active_assignments
+
+        async with self._work_reader(actor, expires, room_id) as (db, scope):
+            return await active_assignments(
+                db,
+                actor,
+                scope,
+                include_decisions=include_decisions,
+                include_collaboration=include_collaboration,
+            )
+
+    async def office_collaboration(
+        self, actor: OrgContext, expires: int, room_id: UUID, assignment_ids: tuple[UUID, ...]
+    ) -> OfficeCollaborationAssignments:
+        from app.services.room_active_assignments import read_office_collaboration
+
+        async with self._work_reader(actor, expires, room_id) as (db, scope):
+            await office_writable(db, actor)
+            projection = await read_office_collaboration(db, actor, scope, assignment_ids)
+        # An office or membership change during a repeatable-read projection
+        # becomes visible only after leaving that transaction.
+        async with self._section(actor) as db:
+            await office_writable(db, actor)
+            await authorize_room(db, actor, room_id, authz=scope.authz)
+        _live_session(expires)
+        return projection
 
     async def agent_history(
         self,
@@ -239,6 +285,7 @@ class RoomTimelineTransport:
         assignment_id: UUID | None,
         *,
         after: str | None,
+        live_provenance: bool = False,
     ) -> StreamingResponse:
         _live_session(expires)
         key = RoomStreamKey(actor.tenant_id, actor.org_id, room_id)
@@ -276,7 +323,15 @@ class RoomTimelineTransport:
                 )
             )
             sub.start_after(start.position)
-            body = self._stream(key, scope, actor, sub, expires, opened_through=opened_through)
+            body = self._stream(
+                key,
+                scope,
+                actor,
+                sub,
+                expires,
+                opened_through=opened_through,
+                live_provenance=live_provenance and assignment_id is None,
+            )
             owned.push_async_callback(body.aclose)
             return ObservationResponse(
                 body, owned, on_stall=lambda: sub.close("ROOM_STREAM_OVERFLOW")
@@ -388,6 +443,7 @@ class RoomTimelineTransport:
         expires: int,
         *,
         opened_through: int,
+        live_provenance: bool,
     ) -> AsyncGenerator[bytes, None]:
         identity = {"runId": f"mroom1:subscribe:{uuid4()}", "threadId": str(scope.room_id)}
         replay_sent = asyncio.Event()
@@ -413,6 +469,24 @@ class RoomTimelineTransport:
                         raise RoomStreamClosed(denial)
                     _live_session(expires)
                     sub.ensure_open()
+                    if live_provenance and group.seq > opened_through:
+                        # Deliver both SSE events in the same authorized ASGI write. A hidden
+                        # event or a replayed group must not announce the live boundary.
+                        frame = (
+                            encode_frame(
+                                {
+                                    "type": "CUSTOM",
+                                    "name": "moldy.room.live",
+                                    "value": {
+                                        "version": 1,
+                                        "roomId": str(scope.room_id),
+                                        "assignmentId": None,
+                                    },
+                                }
+                            )
+                            + frame
+                        )
+                        live_provenance = False
                     yield frame
                 replay_sent.set()
         except RoomStreamClosed as exc:

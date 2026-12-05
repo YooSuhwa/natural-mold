@@ -83,6 +83,7 @@ export function useRoomPanelLocation() {
     work: panel === 'work',
     agent: panel?.startsWith('agent:') ? canonicalRoomId(panel.slice(6)) : null,
     assignment: panel?.startsWith('assignment:') ? canonicalRoomId(panel.slice(11)) : null,
+    file: panel?.startsWith('file:') ? { versionId: canonicalRoomId(panel.slice(5)) } : null,
     message: message ? canonicalRoomId(message) : null,
   }
 }

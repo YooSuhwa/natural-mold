@@ -1,0 +1,13 @@
+{
+  "panel": "{name} 업무",
+  "close": "패널 닫기",
+  "roomView": "룸에서 전체 보기",
+  "unknownWork": "업무 확인 중",
+  "outsideDesks": "좌석 밖",
+  "seat": "책상 {number}",
+  "wait": {
+    "approval": "승인 대기",
+    "question": "질문에 대한 답변 대기",
+    "connection": "연결 대기"
+  }
+}

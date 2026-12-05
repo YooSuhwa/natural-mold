@@ -1,6 +1,6 @@
 'use client'
 
-import { useRoomPanelLocation } from '@/features/rooms/room-panel-navigation'
+import { changeRoomLayer, useRoomPanelLocation } from '@/features/rooms/room-panel-navigation'
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { canonicalRoomId } from '@/features/rooms/room-id'
@@ -251,6 +251,7 @@ export function RoomChat(props: RoomChatProps) {
 }
 
 function ObservedRoom({ room, surface = 'chat' }: RoomChatProps) {
+  const { file } = useRoomPanelLocation()
   const observation = useRoomObservation(
     room.id,
     null,
@@ -262,6 +263,14 @@ function ObservedRoom({ room, surface = 'chat' }: RoomChatProps) {
       key={`${room.id}/${surface}/${status === 'denied' || status === 'error' ? 'closed' : 'open'}`}
     >
       <RoomChatSurface room={room} surface={surface} observation={observation} />
+      {file && status === 'ready' && (
+        <RoomSharedFilePreview
+          roomId={room.id}
+          versionId={file.versionId}
+          resetGeneration={observation.state.resetGeneration}
+          onClose={() => changeRoomLayer(room.id, 'panel', null)}
+        />
+      )}
     </RoomFileSelectionProvider>
   )
 }

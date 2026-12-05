@@ -2,8 +2,13 @@ import { act } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { render, screen, userEvent, waitFor, within } from '../../../../tests/test-utils'
 import { roomFilesApi } from '@/lib/api/room-files'
+import { ApiError } from '@/lib/api/errors'
 import type { RoomFileVersion } from '@/lib/types/room-file'
 import { RoomFilesList } from './room-files-list'
+import { RoomSharedFilePreview } from './room-files-preview'
+
+const publicVersions = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/hooks/use-room-files', () => ({ useRoomFileVersions: publicVersions }))
 
 vi.mock('@/lib/api/room-files', () => ({
   roomFilesApi: { preview: vi.fn(), publish: vi.fn(), withdraw: vi.fn(), download: vi.fn() },
@@ -29,6 +34,37 @@ const renderList = (versions: RoomFileVersion[], candidate = true) => (
   <RoomFilesList roomId="room" versions={versions} candidate={candidate} onChanged={changed} />
 )
 beforeEach(() => vi.resetAllMocks())
+
+it('opens and downloads the linked older version, and clears its bytes if download access was revoked', async () => {
+  publicVersions.mockReturnValue({ data: { items: [newer, version] } })
+  vi.mocked(roomFilesApi.preview).mockResolvedValue('Exact V1')
+  vi.mocked(roomFilesApi.download).mockRejectedValue(new ApiError(404, 'ROOM_FILE_UNAVAILABLE', ''))
+  render(<RoomSharedFilePreview roomId="room" versionId={version.id} onClose={vi.fn()} />)
+  const dialog = within(await screen.findByRole('dialog', { name: '미리보기' }))
+  expect(await dialog.findByText('Exact V1')).toHaveAttribute(
+    'data-moldy-preview-version-id',
+    version.id,
+  )
+  await userEvent.click(dialog.getByRole('button', { name: '다운로드' }))
+  expect(roomFilesApi.download).toHaveBeenCalledWith('room', version, expect.any(AbortSignal))
+  expect(await screen.findByText('파일을 열 수 없습니다.')).toBeVisible()
+  expect(screen.queryByText('Exact V1')).not.toBeInTheDocument()
+  expect(screen.queryByText('draft.md · 버전 1')).not.toBeInTheDocument()
+})
+
+it('does not substitute another published version when the requested version is absent or invalid', () => {
+  publicVersions.mockReturnValue({ data: { items: [newer] } })
+  const close = vi.fn()
+  const page = render(
+    <RoomSharedFilePreview roomId="room" versionId={version.id} onClose={close} />,
+  )
+  expect(screen.getByText('파일을 열 수 없습니다.')).toBeVisible()
+  page.rerender(<RoomSharedFilePreview roomId="room" versionId={null} onClose={close} />)
+  expect(publicVersions).toHaveBeenLastCalledWith('room', false, 0)
+  expect(screen.getByText('파일을 열 수 없습니다.')).toBeVisible()
+  expect(roomFilesApi.preview).not.toHaveBeenCalled()
+  expect(roomFilesApi.download).not.toHaveBeenCalled()
+})
 
 it('publishes only the exact previewed version and retries an uncertain result with the same receipt id', async () => {
   let finish!: (value: string) => void

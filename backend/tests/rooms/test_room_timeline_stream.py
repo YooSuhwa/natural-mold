@@ -300,13 +300,18 @@ async def test_quiet_rooms_batch_missed_wakes_by_tenant_without_rereading_each_j
             sub = await stack.enter_async_context(j.hub.subscribe(key, user_id=uuid4()))
             sub.start_after(0)
             subs[key] = sub
-        await asyncio.wait_for(j.horizon_seen.wait(), 1)
+        # The first tenant can reach its watermark while another room's
+        # opening journal read is still queued behind the database limit.
+        async with asyncio.timeout(2):
+            while not (
+                any(set(group) == set(peers) for group in j.horizons) and (other,) in j.horizons
+            ):
+                j.horizon_seen.clear()
+                await j.horizon_seen.wait()
         initial = j.hub.stats().journal_reads_total
         await asyncio.sleep(0.10)
         assert j.hub.stats().journal_reads_total == initial
         assert all(len({k.tenant_id for k in group}) == 1 for group in j.horizons)
-        assert any(set(group) == set(peers) for group in j.horizons)
-        assert any(group == (other,) for group in j.horizons)
         j.append(peers[0])
         got = await asyncio.wait_for(subs[peers[0]].next_candidates(), 1)
         assert [r.seq for r in got] == [1]

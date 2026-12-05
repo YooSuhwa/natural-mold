@@ -411,6 +411,10 @@ documents:
     lifecycle: active-plan
     status: active
     index: active-plan
+  - path: docs/exec-plans/active/moldy-office-3d.html
+    lifecycle: active-plan
+    status: active
+    index: active-plan
   - path: docs/exec-plans/active/org-authz-progress.md
     lifecycle: active-plan
     status: active
@@ -611,6 +615,9 @@ documents:
     lifecycle: reference/spec
     status: reference
   - path: frontend/README.md
+    lifecycle: canonical-current
+    status: current
+  - path: office/README.md
     lifecycle: canonical-current
     status: current
   - path: scripts/ag_ui_acceptance/README.md

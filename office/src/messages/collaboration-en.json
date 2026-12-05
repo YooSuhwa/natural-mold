@@ -1,0 +1,61 @@
+{
+  "board": "Whiteboard",
+  "viewApprovals": "View approval desks",
+  "viewShelf": "View the shelf",
+  "focusBoard": "View whiteboard",
+  "plan": "Work steps",
+  "request": "Work request {number}",
+  "exchange": "{sender} → {recipient}",
+  "unknownPerson": "Employee",
+  "states": {
+    "asked": "Awaiting reply",
+    "replied": "Replied",
+    "late": "Late reply",
+    "canceled": "Canceled"
+  },
+  "purposes": {
+    "opinion": "Request opinion",
+    "investigate": "Research",
+    "draft": "Draft",
+    "review": "Review",
+    "aggregate": "Synthesize"
+  },
+  "outputs": {
+    "opinion": "Individual opinion",
+    "contribution": "Contribution",
+    "final": "Final result"
+  },
+  "stepStates": {
+    "running": "In progress",
+    "completed": "Complete",
+    "stopped": "Stopped",
+    "awaiting_publication": "Awaiting publication"
+  },
+  "handoff": "Handoff tray",
+  "published": "Published results and files",
+  "publishedAt": "Published {date}",
+  "result": "Published result",
+  "bytes": "{bytes, plural, one {# byte} other {# bytes}}",
+  "fileId": "File version ID {id}",
+  "file": "Published file",
+  "version": "Version {version}",
+  "approval": "Approval queue",
+  "approvalCount": "{count, plural, one {# request} other {# requests}}",
+  "approvalItem": "Approval request",
+  "finalResult": "Consolidated result",
+  "approvalChecking": "Checking the approval queue…",
+  "approvalEmpty": "No approvals are waiting.",
+  "more": "Show {count} more",
+  "loadMore": "Show more approvals",
+  "collapse": "Show first six",
+  "openThread": "Open original thread",
+  "openBoard": "Open original work",
+  "openHandoff": "Open handed-off result",
+  "openResult": "Open result version",
+  "openFile": "Open file version",
+  "openApproval": "Open approval details",
+  "openMaterial": "Open material {number}, version {version}",
+  "close": "Close panel",
+  "loading": "Checking access…",
+  "unavailable": "This item could not be opened."
+}

@@ -1,0 +1,50 @@
+.office-scope[hidden],
+.office-scope[hidden] dialog[open] {
+  display: none !important;
+}
+.office-directory {
+  grid-template-rows: auto 1fr;
+  height: auto;
+}
+.office-directory > article {
+  align-self: start;
+  width: min(46rem, calc(100% - 2rem));
+  margin: clamp(1rem, 5vh, 3rem) auto;
+}
+.office-directory form,
+.office-directory form label,
+.office-directory nav,
+.office-directory p + a {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+.office-directory nav {
+  position: static;
+  transform: none;
+}
+.office-directory form label {
+  flex: 1 1 14rem;
+}
+.office-directory input {
+  flex: 1;
+  min-width: 7rem;
+  max-width: 100%;
+  padding: 0.4rem 0.6rem;
+}
+.office-directory h2,
+.office-directory p {
+  margin: 0.6rem 0;
+}
+.office-room-list {
+  display: grid;
+  padding: 0;
+  margin: 1rem 0;
+  gap: 0.45rem;
+  list-style: none;
+}
+.office-room-list a {
+  display: block;
+  overflow-wrap: anywhere;
+}

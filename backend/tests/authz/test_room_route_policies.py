@@ -10,7 +10,11 @@ from app.main import create_app
 ROOM = "/api/rooms/{room_id}"
 POLICIES = {
     ("GET", "/authors"): "can_view",
+    ("GET", "/office-roster"): "can_view",
+    ("GET", "/office-collaboration"): "can_view",
     ("GET", "/authors/{kind}/{member_id}/avatar"): "can_view",
+    ("GET", "/agents/{agent_id}/appearance"): "can_view",
+    ("PUT", "/agents/{agent_id}/appearance"): "can_view",
     ("POST", "/commands"): "can_view",
     ("GET", "/snapshot"): "can_view",
     ("GET", "/history"): "can_view",

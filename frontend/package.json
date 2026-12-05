@@ -35,6 +35,8 @@
     "test:e2e:chat-transcript-stability": "node scripts/run-e2e-lane.mjs scripted e2e/draft-conversation-langgraph-v3.spec.ts e2e/chat-langgraph-v3-regressions.spec.ts e2e/chat-transcript-stability.spec.ts"
   },
   "dependencies": {
+    "@moldy/design-tokens": "workspace:*",
+    "@moldy/room-client": "workspace:*",
     "@ag-ui/client": "1.0.5",
     "@ag-ui/core": "1.0.5",
     "@assistant-ui/react": "0.15.38",

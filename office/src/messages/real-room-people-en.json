@@ -1,0 +1,13 @@
+{
+  "panel": "Work for {name}",
+  "close": "Close panel",
+  "roomView": "View in room",
+  "unknownWork": "Checking work status",
+  "outsideDesks": "Off desk",
+  "seat": "Desk {number}",
+  "wait": {
+    "approval": "Awaiting approval",
+    "question": "Awaiting an answer",
+    "connection": "Awaiting a connection"
+  }
+}

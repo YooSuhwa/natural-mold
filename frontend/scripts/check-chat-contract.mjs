@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import ts from 'typescript'
@@ -75,12 +75,15 @@ function pathPattern(node) {
 export function scanChatContract(root) {
   const options = {
     baseUrl: root,
-    paths: { '@/*': ['src/*'] },
+    paths: { '@/*': ['src/*'], '@moldy/room-client/*': ['../packages/room-client/src/*'] },
     moduleResolution: ts.ModuleResolutionKind.Bundler,
   }
   const moduleCache = ts.createModuleResolutionCache(root, (path) => path, options)
   const violations = []
-  for (const path of sourceFiles(join(root, 'src'))) {
+  const trees = ['src', '../packages/room-client/src', '../office/src']
+    .map((tree) => resolve(root, tree)).filter(existsSync)
+  const shared = '../packages/room-client/src/'
+  for (const path of trees.flatMap(sourceFiles)) {
     const file = relative(root, path).split(sep).join('/')
     const source = ts.createSourceFile(
       path,
@@ -118,7 +121,24 @@ export function scanChatContract(root) {
       const absolute = ts.resolveModuleName(name, path, options, ts.sys, moduleCache).resolvedModule
         ?.resolvedFileName
       if (!absolute) return
-      const target = relative(root, absolute).split(sep).join('/')
+      const resolved = relative(root, absolute).split(sep).join('/')
+      const target = resolved.startsWith(shared)
+        ? resolved.replace(shared, 'src/lib/ag-ui/')
+        : resolved
+      // Keep the existing frontend import paths while the wire implementation is shared.
+      const bridge = resolved.startsWith(shared) && target === file &&
+        ts.isExportDeclaration(node) && !node.exportClause
+      const sharedClientStore = file === shared + 'room-client.ts' && target === roomStore
+      const officeReader = file === '../office/src/room-reader.ts' && ts.isImportDeclaration(node) &&
+        names?.length === 1 && ((target === roomClient && names[0] === 'observeRoom') ||
+          (target === roomStore && names[0] === 'RoomTimelineStore'))
+      const officeSource = target === roomClient && ts.isImportDeclaration(node) &&
+        !node.importClause?.name && names?.length && (
+          (file === '../office/src/collaboration-source.ts' &&
+            names.every((name) => ['readRoomAssignmentSnapshot', 'readRoomHistory'].includes(name))) ||
+          (file === '../office/src/collaboration-target.ts' &&
+            names.length === 1 && names[0] === 'readRoomHistory')
+        )
       if (
         chatInternals.has(target) && !chatInternals.has(file) &&
         !file.startsWith('src/components/chat/presets/')
@@ -131,7 +151,7 @@ export function scanChatContract(root) {
       if (target === 'src/lib/ag-ui/moldy-agent.ts' && file !== runtime) {
         report('ag-ui-agent', target, node)
       }
-      if ((target === roomClient || target === roomStore) && file !== roomPreset) {
+      if ((target === roomClient || target === roomStore) && file !== roomPreset && !bridge && !sharedClientStore && !officeReader && !officeSource) {
         const allowed = adapterBindings.get(file)
         if (allowed && target === roomClient && ts.isImportDeclaration(node) &&
           !node.importClause?.name && names?.length && names.every((name) => allowed.has(name))) {
@@ -235,10 +255,10 @@ export function scanChatContract(root) {
         const relativeRoom =
           suffix && (hasRoomBase || (suffix[1] === 'ag-ui' && !standardWire.has(file)))
         const roomOperation = roomRoute?.[1] ?? (relativeRoom ? suffix[1] : undefined)
-        if (file === roomClient && path.includes('/api/conversations/')) {
+        if ((file === roomClient || file === shared + 'room-client.ts') && path.includes('/api/conversations/')) {
           report('room-chat-personal-url', '/api/conversations/', node)
         } else if (roomOperation) {
-          if (file !== roomClient) report('room-chat-url', '/rooms/:id/' + roomOperation, node)
+          if (file !== roomClient && file !== shared + 'room-client.ts') report('room-chat-url', '/rooms/:id/' + roomOperation, node)
         } else if (path.includes('/ag-ui/runs') && !standardWire.has(file)) {
           report('ag-ui-url', '/ag-ui/runs', node)
         }

@@ -46,7 +46,11 @@ _B08_ADDED_COLUMN_NULLABILITY = {
     "skills": {"approval_default": True},  # i39 (plan 3.8): the skill's own default
     "message_attachments": {"content_sha256": True},  # i44: existing attachments have no digest
     "credentials": {"allowed_hosts": True},
-    "agents": {"llm_credential_delegated_by": True},  # F-01 (m86)
+    "agents": {
+        "llm_credential_delegated_by": True,  # F-01 (m86)
+        "office_appearance": True,  # i100: an uncustomized agent uses its default appearance.
+        "office_appearance_version": False,
+    },
     "agent_triggers": {"approval_policy": False},  # 순번 13 (i18, plan 17.3)
     "agent_deployments": {"approval_policy": False},  # 순번 21 (i20, plan 17.3)
     # 순번 15 (i21, memory plan 5.1): what a memory is, its origin and approval.

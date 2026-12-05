@@ -26,7 +26,7 @@ async def production_web() -> AsyncIterator[BrowserServer]:
     web = Path(os.environ["ROOMS_BROWSER_FRONTEND"])
     logs = Path(os.environ["ROOMS_WORK_OBSERVATIONS"]).parent
     env = browser_env()
-    origin = os.environ["CORS_ALLOWED_ORIGINS"]
+    origin = f"http://127.0.0.1:{os.environ['E2E_FRONTEND_PORT']}"
     await asyncio.to_thread(
         command, "timeline-web-preflight", ["pnpm", "preflight"], web, env, logs
     )

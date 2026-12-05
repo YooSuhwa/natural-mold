@@ -32,6 +32,7 @@ if (isAbsolute(nextDistDir) || nextDistDir === '..' || nextDistDir.startsWith(`.
 
 const nextConfig: NextConfig = {
   ...(isolatedFrontendRoot ? {} : { output: "standalone" }),
+  transpilePackages: ['@moldy/room-client'],
   distDir: nextDistDir,
   allowedDevOrigins: ['127.0.0.1'],
   turbopack: {

@@ -1,0 +1,16 @@
+{
+  "change": "룸 바꾸기",
+  "roomDetails": "룸 상세",
+  "manage": "룸 관리",
+  "archived": "보관된 룸",
+  "showList": "명단만 보기",
+  "showScene": "3D로 보기",
+  "overview": "사무실 전경",
+  "viewControls": "카메라 조작",
+  "workPending": "직원들의 업무 상태를 확인하고 있습니다.",
+  "retry": "다시 연결",
+  "reduced": "모션 줄이기 설정에 따라 직원 명단을 표시합니다.",
+  "localTime": "현재 시각",
+  "environment": "사무실 환경",
+  "readOnly": "읽기 전용"
+}

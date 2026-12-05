@@ -1,0 +1,61 @@
+{
+  "board": "화이트보드",
+  "viewApprovals": "결재석 보기",
+  "viewShelf": "서가 보기",
+  "focusBoard": "화이트보드 보기",
+  "plan": "업무 단계",
+  "request": "업무 요청 {number}",
+  "exchange": "{sender} → {recipient}",
+  "unknownPerson": "직원",
+  "states": {
+    "asked": "회신 대기",
+    "replied": "회신 도착",
+    "late": "늦은 회신",
+    "canceled": "취소됨"
+  },
+  "purposes": {
+    "opinion": "의견 요청",
+    "investigate": "조사",
+    "draft": "초안 작성",
+    "review": "검토",
+    "aggregate": "취합"
+  },
+  "outputs": {
+    "opinion": "개별 의견",
+    "contribution": "기여 결과",
+    "final": "최종 결과"
+  },
+  "stepStates": {
+    "running": "진행 중",
+    "completed": "완료",
+    "stopped": "중단",
+    "awaiting_publication": "공개 대기"
+  },
+  "handoff": "인계 서류함",
+  "published": "공개 결과·파일",
+  "publishedAt": "{date} 공개",
+  "result": "공개 결과",
+  "bytes": "{bytes, number}바이트",
+  "fileId": "파일 버전 ID {id}",
+  "file": "공개 파일",
+  "version": "버전 {version}",
+  "approval": "결재 대기",
+  "approvalCount": "{count}건",
+  "approvalItem": "승인 요청",
+  "finalResult": "취합 결과",
+  "approvalChecking": "결재 목록을 확인하고 있습니다.",
+  "approvalEmpty": "대기 중인 결재가 없습니다.",
+  "more": "외 {count}건 더 보기",
+  "loadMore": "다음 결재 보기",
+  "collapse": "여섯 건만 보기",
+  "openThread": "원래 스레드 열기",
+  "openBoard": "원래 업무 열기",
+  "openHandoff": "인계한 결과 열기",
+  "openResult": "결과 버전 열기",
+  "openFile": "파일 버전 열기",
+  "openApproval": "결재 상세 열기",
+  "openMaterial": "자료 {number} · 버전 {version} 열기",
+  "close": "패널 닫기",
+  "loading": "열람 권한을 확인하고 있습니다.",
+  "unavailable": "이 항목을 열 수 없습니다."
+}

@@ -100,11 +100,20 @@ export function RoomDetailContent({ roomId }: { roomId: string }) {
       key={JSON.stringify([access.orgId, access.userId, roomId])}
       roomId={roomId}
       retained={!access.canCreate}
+      officeEnabled={access.officeEnabled === true}
     />
   )
 }
 
-function AuthorizedRoom({ roomId, retained }: { roomId: string; retained: boolean }) {
+function AuthorizedRoom({
+  roomId,
+  retained,
+  officeEnabled,
+}: {
+  roomId: string
+  retained: boolean
+  officeEnabled: boolean
+}) {
   const t = useTranslations('roomDetail')
   const list = useTranslations('roomsList')
   const [tab, setTab] = useState('chat')
@@ -159,12 +168,22 @@ function AuthorizedRoom({ roomId, retained }: { roomId: string; retained: boolea
     <PageShell
       title={room.name || list('untitled')}
       action={
-        <RoomActions
-          room={room}
-          showTransfer={
-            !room.permissions.includes('can_share') || !room.permissions.includes('can_revoke')
-          }
-        />
+        <>
+          {officeEnabled && room.permissions.includes('can_view') && (
+            <a
+              href={`/office/rooms/${room.id}`}
+              className={buttonVariants({ variant: 'outline', size: 'sm' })}
+            >
+              {t('viewInOffice')}
+            </a>
+          )}
+          <RoomActions
+            room={room}
+            showTransfer={
+              !room.permissions.includes('can_share') || !room.permissions.includes('can_revoke')
+            }
+          />
+        </>
       }
     >
       {retained && (

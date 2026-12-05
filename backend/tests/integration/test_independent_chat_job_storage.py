@@ -13,6 +13,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from alembic import command
+from app.agent_runtime.identity import make_agent_runtime_name
 from app.config import settings
 from app.models import Agent, Conversation, ConversationRun, ConversationRunAgent, Model, User
 from app.models.independent_chat_job import IndependentChatJob
@@ -46,14 +47,27 @@ def _seed(db: Session, tenant: UUID) -> Handoffs:
     db.add_all([user, org, model])
     db.flush()
     scope = {"tenant_id": tenant, "org_id": org.id, "user_id": user.id}
-    parent, child = [
-        Agent(name=name, model_id=model.id, system_prompt="Test", **scope)
-        for name in ("Parent", "Child")
-    ]
-    db.add_all([parent, child])
-    db.flush()
 
-    def accepted(agent: Agent, source: str) -> tuple[UUID, UUID]:
+    def seed_agent(name: str) -> sa.Row[tuple[UUID, str]]:
+        # Inbox migration tests also seed these rows at the older i67 schema.
+        agent_id = uuid4()
+        statement = (
+            sa.insert(Agent)
+            .values(
+                id=agent_id,
+                name=name,
+                runtime_name=make_agent_runtime_name(agent_id),
+                model_id=model.id,
+                system_prompt="Test",
+                **scope,
+            )
+            .returning(Agent.id, Agent.name)
+        )
+        return db.connection().execute(statement).one()
+
+    parent, child = seed_agent("Parent"), seed_agent("Child")
+
+    def accepted(agent: sa.Row[tuple[UUID, str]], source: str) -> tuple[UUID, UUID]:
         conversation = Conversation(
             agent_id=agent.id,
             agent_name_snapshot=agent.name,

@@ -128,6 +128,42 @@ def _copy_tree(source: Path, destination_fd: int) -> None:
                 _copy_file(Path(entry.path), destination_fd, entry.name)
 
 
+def _link_frontend_dependencies(
+    run_root: Path, root_fd: int, frontend_fd: int, modules: Path, packages: Path
+) -> None:
+    if not (packages / "design-tokens").is_dir():
+        os.symlink(modules, "node_modules", target_is_directory=True, dir_fd=frontend_fd)
+        return
+
+    # Bare CSS imports resolve through node_modules. Keep the installed dependencies but
+    # make workspace packages resolve to this revision, even when deps come from another tree.
+    _ensure_directory(root_fd, ".frontend-modules/@moldy")
+    modules_fd = _open_directory(".frontend-modules", dir_fd=root_fd)
+    try:
+        for entry in modules.iterdir():
+            if entry.name != "@moldy":
+                os.symlink(entry, entry.name, dir_fd=modules_fd)
+        scope_fd = _open_directory("@moldy", dir_fd=modules_fd)
+        try:
+            scope = modules / "@moldy"
+            targets = {item.name: item for item in scope.iterdir()} if scope.is_dir() else {}
+            for name in ("room-client", "design-tokens"):
+                if (packages / name).is_dir():
+                    targets[name] = run_root / "packages" / name
+            for name, target in targets.items():
+                os.symlink(target, name, dir_fd=scope_fd)
+        finally:
+            os.close(scope_fd)
+    finally:
+        os.close(modules_fd)
+    os.symlink(
+        "../.frontend-modules",
+        "node_modules",
+        target_is_directory=True,
+        dir_fd=frontend_fd,
+    )
+
+
 def prepare_run_root(run_root: Path, repo_root: Path) -> None:
     """Populate the exact wrapper-owned root without following destination links."""
     if not run_root.is_absolute() or not run_root.name.startswith(RUN_ROOT_PREFIX):
@@ -142,9 +178,42 @@ def prepare_run_root(run_root: Path, repo_root: Path) -> None:
             modules = repo_root / "frontend" / "node_modules"
             if not modules.is_dir():
                 raise OSError("frontend dependencies are unavailable")
-            os.symlink(modules, "node_modules", target_is_directory=True, dir_fd=frontend_fd)
+            _link_frontend_dependencies(
+                run_root, root_fd, frontend_fd, modules, repo_root / "packages"
+            )
         finally:
             os.close(frontend_fd)
+        # Older staged revisions can omit either package. Only the Room client uses JS deps.
+        packages = repo_root / "packages"
+        if packages.is_symlink():
+            raise OSError("workspace package root is a symbolic link")
+        for name in ("room-client", "design-tokens"):
+            source = packages / name
+            if source.is_symlink():
+                raise OSError("workspace package is a symbolic link")
+            if not source.is_dir():
+                continue
+            relative = f"packages/{name}"
+            _ensure_directory(root_fd, relative)
+            packages_fd = _open_directory("packages", dir_fd=root_fd)
+            try:
+                package_fd = _open_directory(name, dir_fd=packages_fd)
+                try:
+                    if name == "design-tokens":
+                        for filename in ("package.json", "tokens.css"):
+                            _copy_file(source / filename, package_fd, filename)
+                    else:
+                        _copy_tree(source, package_fd)
+                        os.symlink(
+                            modules,
+                            "node_modules",
+                            target_is_directory=True,
+                            dir_fd=package_fd,
+                        )
+                finally:
+                    os.close(package_fd)
+            finally:
+                os.close(packages_fd)
     finally:
         os.close(root_fd)
 

@@ -168,7 +168,8 @@ def scan_source(source: str, *, file: str = "") -> Counter[str]:
 
 def discover(root: Path) -> Counter[str]:
     counts: Counter[str] = Counter()
-    for path in sorted((root / "frontend/src").rglob("*")):
+    trees = (root / "frontend/src", root / "packages/room-client/src", root / "office/src")
+    for path in sorted(path for tree in trees for path in tree.rglob("*")):
         if path.suffix not in SUFFIXES or {"__tests__", "__mocks__"}.intersection(path.parts):
             continue
         if ".test." in path.name or ".spec." in path.name:

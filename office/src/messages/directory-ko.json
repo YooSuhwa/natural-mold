@@ -1,0 +1,21 @@
+{
+  "home": "몰디 오피스",
+  "list": "룸 목록",
+  "empty": "입장할 룸이 없습니다",
+  "invite": "현재 조직의 룸에 초대를 받으면 여기에 표시됩니다.",
+  "create": "룸 만들기",
+  "search": "룸 이름 검색",
+  "submit": "검색",
+  "clear": "검색 지우기",
+  "noResults": "검색 결과가 없습니다.",
+  "unnamed": "이름 없는 룸",
+  "previous": "이전",
+  "next": "다음",
+  "page": "{page}페이지",
+  "loading": "오피스를 여는 중입니다.",
+  "unavailable": "오피스에 입장할 수 없습니다.",
+  "roomUnavailable": "이 룸을 열 수 없습니다.",
+  "retry": "다시 시도",
+  "error": "오피스를 불러오지 못했습니다.",
+  "projects": "기존 룸으로"
+}

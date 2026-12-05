@@ -74,6 +74,7 @@
     "open": "Open request in Room"
   },
   "roomDetail": {
+    "viewInOffice": "View in 3D",
     "back": "Back to rooms",
     "unavailable": "This room is unavailable",
     "governance": "Room administration",
@@ -9079,6 +9080,10 @@
         "rooms": {
           "label": "Project rooms",
           "description": "Create rooms for your work and manage their members and agents in Projects.",
+          "office": {
+            "label": "Moldy Office",
+            "description": "Let members open rooms they can view in the 3D office and see what their agents are working on. Turning this off leaves the existing room view available."
+          },
           "profile_photos": {
             "label": "Room participant photos",
             "description": "Show profile photos to members of the same room. Turn this off to show initials and colors instead."
@@ -9655,6 +9660,7 @@
     "next": "Next page"
   },
   "roomThread": {
+    "retrying": "The thread will reload shortly.",
     "missingMessage": "This message is unavailable. Your reading position has been restored.",
     "firstUnread": "Unread messages start here",
     "title": "Thread",

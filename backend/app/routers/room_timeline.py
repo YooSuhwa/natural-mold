@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -26,7 +26,13 @@ from app.dependencies import (
 )
 from app.exceptions import AppError
 from app.schemas.room_timeline import RoomHistoryPage, RoomReadReport, RoomTimelineSnapshot
-from app.schemas.room_work_items import RoomAgentWorkPage, RoomWorkItemPage, WorkGroup
+from app.schemas.room_work_items import (
+    OfficeCollaborationAssignments,
+    RoomActiveAssignments,
+    RoomAgentWorkPage,
+    RoomWorkItemPage,
+    WorkGroup,
+)
 from app.services.room_read_positions import record_room_read
 from app.services.room_timeline_stream_capacity import RoomStreamBusy
 from app.services.room_timeline_transport import RoomTimelineTransport
@@ -35,6 +41,10 @@ router = APIRouter(prefix="/api/rooms/{room_id}", tags=["rooms"])
 _READ = RES("room", "can_view", param="room_id", min_visible="can_view")
 PageSize = Annotated[int, Query(ge=1, le=100)]
 Cursor = Annotated[str | None, Query()]
+_UUID_TEXT = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+OfficeAssignmentIds = Annotated[
+    str, Query(min_length=36, max_length=50 * 37 - 1, pattern=rf"^{_UUID_TEXT}(,{_UUID_TEXT})*$")
+]
 _SSE_RESPONSE: dict[int | str, dict[str, Any]] = {
     200: {"description": "Room observation", "content": {"text/event-stream": {}}}
 }
@@ -103,6 +113,26 @@ async def assignment_snapshot(
     )
 
 
+@router.get("/assignments", response_model=RoomActiveAssignments, response_model_exclude_none=True)
+@authz_policy(_READ)
+async def room_active_assignments(
+    room_id: UUID,
+    opened: Read,
+    response: Response,
+    active: Literal["true"] = "true",
+    include_decisions: bool = False,
+    include_collaboration: bool = False,
+) -> RoomActiveAssignments:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await opened.reader.active_assignments(
+        opened.actor,
+        opened.expires,
+        room_id,
+        include_decisions=include_decisions,
+        include_collaboration=include_collaboration,
+    )
+
+
 @router.get("/agents/{agent_id}/assignments", response_model=RoomAgentWorkPage)
 @authz_policy(_READ)
 async def agent_work_history(
@@ -130,10 +160,22 @@ async def room_work_items(
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: PageSize = 50,
     proposal: UUID | None = None,
+    kind: Literal["approval"] | None = None,
 ) -> RoomWorkItemPage:
     response.headers["Cache-Control"] = "private, no-store"
     return await opened.reader.work_items(
-        opened.actor, opened.expires, room_id, group, offset, limit, proposal
+        opened.actor, opened.expires, room_id, group, offset, limit, proposal, kind=kind
+    )
+
+
+@router.get("/office-collaboration", response_model_exclude_none=True)
+@authz_policy(_READ)
+async def office_collaboration(
+    room_id: UUID, assignment_ids: OfficeAssignmentIds, opened: Read, response: Response
+) -> OfficeCollaborationAssignments:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await opened.reader.office_collaboration(
+        opened.actor, opened.expires, room_id, tuple(UUID(key) for key in assignment_ids.split(","))
     )
 
 
@@ -189,8 +231,12 @@ async def report_room_read(
 
 @router.get("/ag-ui", response_class=StreamingResponse, responses=_SSE_RESPONSE)
 @authz_policy(_READ)
-async def room_observation(room_id: UUID, opened: Read, after: Cursor = None) -> StreamingResponse:
-    return await opened.reader.observe(opened.actor, opened.expires, room_id, None, after=after)
+async def room_observation(
+    room_id: UUID, opened: Read, after: Cursor = None, live_provenance: bool = False
+) -> StreamingResponse:
+    return await opened.reader.observe(
+        opened.actor, opened.expires, room_id, None, after=after, live_provenance=live_provenance
+    )
 
 
 @router.get(

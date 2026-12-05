@@ -1,0 +1,138 @@
+import * as T from "three";
+import { ModelKit } from "../../scene/model";
+import { bodyGeometry, mouthHeight, paintFace, radiusAt } from "./surface";
+import { createJellyHand, createJellySkin } from "./jelly-hand";
+
+import {
+  defaultAppearance,
+  type Appearance,
+  type Expression,
+} from "@moldy/room-client/appearance";
+import { createWardrobe } from "./wardrobe";
+
+export function defaultLook(id: string) {
+  const look = defaultAppearance(id);
+  return { tint: look.tint, bow: look.neck === "bowtie" };
+}
+
+export function createEmployee(
+  kit: ModelKit,
+  parent: T.Group,
+  id: string,
+  initial = defaultAppearance(id),
+) {
+  let tint = initial.tint;
+  let expression: Expression = "neutral";
+  const root = kit.group(parent);
+  root.userData.employeeId = id;
+  const posture = kit.group(root);
+  const body = kit.group(posture);
+  const canvas = document.createElement("canvas");
+  paintFace(canvas, tint);
+  const texture = new T.CanvasTexture(canvas);
+  texture.colorSpace = T.SRGBColorSpace;
+  const skin = createJellySkin({ map: texture });
+  const geometry = bodyGeometry();
+  const mesh = new T.Mesh(geometry, skin);
+  mesh.castShadow = mesh.receiveShadow = true;
+  body.add(mesh);
+  const palm = createJellySkin({ color: tint });
+  const hands = [-1, 1].map((side) => {
+    const hand = createJellyHand(palm, side, id);
+    hand.update(new T.Vector3(side * 0.56, 0.24, 0.19));
+    body.add(hand.mesh);
+    return hand;
+  });
+  const wardrobe = createWardrobe(kit, body);
+  wardrobe.apply(initial);
+  let blink = false;
+  let lastUpdate = 0;
+  let unwindSip = false;
+  let lastFaceUpdate = 0;
+  function redraw(elapsed: number) {
+    paintFace(canvas, tint, blink, expression, elapsed);
+    texture.needsUpdate = true;
+    lastFaceUpdate = elapsed;
+  }
+  return {
+    root,
+    setAppearance(appearance: Appearance) {
+      wardrobe.apply(appearance);
+      if (appearance.tint !== tint) {
+        tint = appearance.tint;
+        palm.color.set(tint);
+        redraw(lastUpdate);
+      }
+    },
+    setExpression(next: Expression) {
+      if (next !== expression) {
+        expression = next;
+        redraw(lastUpdate);
+      }
+    },
+    setLeisurePose(pitch: number, roll: number, bob: number, yaw: number) {
+      posture.rotation.set(pitch, yaw, roll, "YXZ");
+      posture.position.y = bob;
+    },
+    bodyPoint(out: T.Vector3) {
+      return body.localToWorld(out);
+    },
+    handPoint(side: "left" | "right", out: T.Vector3) {
+      const mesh = hands[side === "left" ? 0 : 1].mesh;
+      const vertices = mesh.geometry.getAttribute("position");
+      return mesh.localToWorld(
+        out.fromBufferAttribute(vertices, vertices.count - 1),
+      );
+    },
+    setHandOccupied(occupied: boolean) {
+      wardrobe.setHandOccupied(occupied);
+    },
+    turnForSip(radians: number | null) {
+      unwindSip = radians === null && body.rotation.y > 0;
+      if (radians !== null) body.rotation.y = radians;
+    },
+    mouthPoint(out: T.Vector3) {
+      return body.localToWorld(out.set(0, mouthHeight, radiusAt(mouthHeight)));
+    },
+    reach(
+      button: T.Vector3 | null,
+      cup: T.Vector3 | null,
+      support?: "keyboard",
+    ) {
+      for (const [i, target] of [button, cup].entries()) {
+        const tip = target
+          ? body.worldToLocal(target.clone())
+          : new T.Vector3((i ? 1 : -1) * 0.56, 0.24, 0.19);
+        if (i === 1) wardrobe.moveHand(tip);
+        hands[i].update(tip, target ? 0.55 : 0, support === "keyboard");
+      }
+    },
+    update(elapsed: number) {
+      if (unwindSip) {
+        const dt =
+          elapsed > lastUpdate ? Math.min(0.05, elapsed - lastUpdate) : 1 / 60;
+        body.rotation.y = Math.max(0, body.rotation.y - 5 * dt);
+        unwindSip = body.rotation.y > 0;
+      }
+      lastUpdate = elapsed;
+      body.scale.y = 1 + Math.sin(elapsed * 2.1) * 0.014;
+      const closed = elapsed % 4.1 < 0.12;
+      if (
+        closed !== blink ||
+        (expression === "loading" && elapsed - lastFaceUpdate >= 1 / 12)
+      ) {
+        blink = closed;
+        redraw(elapsed);
+      }
+    },
+    dispose() {
+      wardrobe.dispose();
+      for (const hand of hands) hand.mesh.geometry.dispose();
+      skin.dispose();
+      palm.dispose();
+      texture.dispose();
+      geometry.dispose();
+      root.removeFromParent();
+    },
+  };
+}

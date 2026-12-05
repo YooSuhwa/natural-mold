@@ -42,13 +42,13 @@ class TimelineStack:
                 readings, self.worker.env["DATABASE_URL_SYNC"]
             )
 
-    async def start_replica(self, index: int) -> None:
+    async def start_replica(self, index: int, *, environment: dict[str, str] | None = None) -> None:
         if index not in (0, 1) or index in self._replicas:
             raise ValueError("Expected a stopped replica in this timeline stack")
         origin = urlsplit(self.api_bases[index])
         if origin.hostname != "127.0.0.1" or not origin.port:
             raise ValueError("Timeline API must use a dynamically bound loopback port")
-        env = {**self.worker.env, "ROOMS_REPLICA_INDEX": str(index)}
+        env = {**self.worker.env, **(environment or {}), "ROOMS_REPLICA_INDEX": str(index)}
         target = (
             ["--factory", "timeline_observation_api:create_app"]
             if self._observe
