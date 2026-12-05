@@ -85,6 +85,14 @@ button:focus-visible {
   align-items: center;
   gap: 0.25rem;
 }
+.studio-period {
+  flex-wrap: wrap;
+}
+.weather-controls {
+  padding-inline-start: .55rem;
+  margin-inline-start: .3rem;
+  border-inline-start: 1px solid #d3cbb7;
+}
 .studio-period > span {
   margin-right: 0.5rem;
 }

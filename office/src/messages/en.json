@@ -8,6 +8,11 @@
   "back": "Previous view",
   "board": "Meeting table",
   "reception": "Reception",
+  "weather": {
+    "label": "Weather outside",
+    "clear": "Clear",
+    "rain": "Rain"
+  },
   "dayparts": {
     "label": "Time of day",
     "morning": "Morning",

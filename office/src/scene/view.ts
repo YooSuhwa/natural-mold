@@ -9,6 +9,7 @@ import { WaterBreak, type WorkState } from "./water-break";
 import { waterProps } from "./water-props";
 import { reflectedInterior } from "./finishes";
 import { studioBackdrop } from "./interior";
+import type { Weather } from "./window-rain";
 import type { Daypart } from "./daypart";
 import { officeFloor } from "./office-floor";
 import { OfficeTraffic } from "./traffic";
@@ -169,26 +170,37 @@ export function mountOffice(
       background: "#3b4151",
     },
   } as const;
+  let weather: Weather = "clear";
   let daypart: Daypart = "noon";
   const backgroundWash = new T.Color();
-  function setDaypart(period: Daypart) {
+  const cloudLight = new T.Color(0xc6d8e5);
+  function illuminate(period: Daypart) {
     const light = lighting[period];
-    daypart = period;
+    const wet = weather === "rain";
+    room.setSky(period, weather);
     scene.environmentIntensity = period === "night" ? 0.13 : 0.4;
-    room.setDaypart(period);
     readingLight.visible = period === "night" || period === "evening";
     readingLight.intensity = period === "night" ? 2.1 : 0.8;
     sun.color.set(light.beam);
-    sun.intensity = light.power;
+    sun.intensity = light.power * (wet ? 0.46 : 1);
     sun.position.fromArray(light.at);
-    sky.color.set(light.sky);
+    sky.color.set(light.sky).lerp(cloudLight, wet ? 0.28 : 0);
     sky.groundColor.set(light.ground);
-    sky.intensity = light.ambient;
+    sky.intensity = light.ambient * (wet ? 1.09 : 1);
     bounce.color.set(light.fill);
     bounce.intensity = light.bounce;
     scene.background = light.background
       ? backgroundWash.set(light.background)
       : backdrop;
+  }
+  function setDaypart(period: Daypart) {
+    daypart = period;
+    room.setDaypart(period);
+    illuminate(period);
+  }
+  function setWeather(next: Weather) {
+    weather = next;
+    illuminate(daypart);
   }
   setDaypart("noon");
   sun.castShadow = true;
@@ -331,6 +343,7 @@ export function mountOffice(
     elapsed += dt;
     room.tickClock(ms);
     room.reception.tick(reduced.matches ? 0.5 : elapsed);
+    if (!reduced.matches) room.tickRain(dt);
     if (moving && traffic) {
       traffic.tick(dt);
       water?.tick(dt);
@@ -434,6 +447,7 @@ export function mountOffice(
             (member) => !("contextIntact" in member) || member.contextIntact(),
           ),
         daypart,
+        weather,
         memory: { ...renderer.info.memory },
         frames: renderer.info.render.frame,
         camera: camera.position.toArray(),
@@ -497,6 +511,7 @@ export function mountOffice(
       controls.update();
     },
     setDaypart,
+    setWeather,
     night(enabled: boolean) {
       setDaypart(enabled ? "night" : "noon");
     },

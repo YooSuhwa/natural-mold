@@ -10,6 +10,7 @@ import {
 } from "./stations";
 import * as T from "three";
 import { deskFixture, dispenserFixture, fixture } from "./fixtures";
+import type { Weather } from "./window-rain";
 import type { Daypart } from "./daypart";
 import { roomFinishes } from "./finishes";
 import { interiorSurfaces, wallClock } from "./interior";
@@ -296,10 +297,13 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     root,
     walls,
     tickClock: clock.tick,
+    tickRain: finishes.tickRain,
+    setSky(period: Daypart, weather: Weather) {
+      finishes.setSky(period, weather);
+      surfaces.setDaylight(period, weather === "rain");
+    },
     setDaypart(period: Daypart) {
-      finishes.setDaypart(period);
       for (const frame of windows) frame.setDaypart(period);
-      surfaces.setDaypart(period);
       clock.setDaypart(period);
     },
     obstacles,

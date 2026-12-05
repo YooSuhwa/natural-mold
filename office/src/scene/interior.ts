@@ -185,13 +185,13 @@ export function interiorSurfaces() {
       mesh.rotateZ(angle);
       sunPools.push({ mesh, depth: d, angle });
     },
-    setDaypart(period: Daypart) {
+    setDaylight(period: Daypart, overcast: boolean) {
       const oblique = period === "morning" || period === "evening";
       light.color.set(period === "evening" ? "#ffc27d" : "#fff3d3");
       light.opacity =
         period === "morning" ? 0.42 : period === "evening" ? 0.37 : 0.26;
       for (const { mesh, depth, angle } of sunPools) {
-        mesh.visible = period !== "night";
+        mesh.visible = period !== "night" && !overcast;
         mesh.scale.y = depth * (oblique ? 1.45 : 1);
         mesh.rotation.set(
           -Math.PI / 2,

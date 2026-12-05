@@ -8,6 +8,11 @@
   "back": "이전 시점",
   "board": "회의석",
   "reception": "접수대",
+  "weather": {
+    "label": "창밖 날씨",
+    "clear": "맑음",
+    "rain": "비"
+  },
   "dayparts": {
     "label": "시간대별 조명",
     "morning": "아침",

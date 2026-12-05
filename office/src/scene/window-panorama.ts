@@ -1,3 +1,4 @@
+import type { Weather } from "./window-rain";
 import type { Daypart } from "./daypart";
 
 const palettes = {
@@ -87,8 +88,10 @@ const palettes = {
 export function paintWindowPanorama(
   c: CanvasRenderingContext2D,
   period: Daypart,
+  weather: Weather,
 ): void {
   const p = palettes[period];
+  const wet = weather === "rain";
   const width = 1536;
   const height = 256;
   c.save();
@@ -106,26 +109,36 @@ export function paintWindowPanorama(
     c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
     c.fill();
   }
-  const halo = c.createRadialGradient(p.x, p.y, 5, p.x, p.y, 124);
-  halo.addColorStop(0, p.glow);
-  halo.addColorStop(1, "rgba(255,243,210,0)");
-  c.fillStyle = halo;
-  c.fillRect(p.x - 124, p.y - 124, 248, 248);
-  oval(
-    p.x,
-    p.y,
-    period === "night" ? 10 : 14,
-    period === "night" ? 10 : 14,
-    p.sun,
-  );
-  if (period === "night") {
-    for (let i = 0; i < 51; i++) {
-      const x = (i * 337 + 21) % width;
-      const y = (i * i * 13 + i * 7 + 11) % 113;
-      oval(x, y, i % 4 === 0 ? 1.2 : 0.7, 0.85, "#e8e0c8");
+  if (!wet) {
+    const halo = c.createRadialGradient(p.x, p.y, 5, p.x, p.y, 124);
+    halo.addColorStop(0, p.glow);
+    halo.addColorStop(1, "rgba(255,243,210,0)");
+    c.fillStyle = halo;
+    c.fillRect(p.x - 124, p.y - 124, 248, 248);
+    oval(
+      p.x,
+      p.y,
+      period === "night" ? 10 : 14,
+      period === "night" ? 10 : 14,
+      p.sun,
+    );
+    if (period === "night") {
+      for (let i = 0; i < 51; i++) {
+        const x = (i * 337 + 21) % width;
+        const y = (i * i * 13 + i * 7 + 11) % 113;
+        oval(x, y, i % 4 === 0 ? 1.2 : 0.7, 0.85, "#e8e0c8");
+      }
     }
+  } else {
+    // A low bank of rain clouds hides the celestial disc, retaining the warm dusk horizon.
+    const deck = c.createLinearGradient(0, 0, 0, 189);
+    deck.addColorStop(0, period === "night" ? "#303b50" : "#6c8394");
+    deck.addColorStop(0.61, period === "night" ? "#4b596c" : "#95a7b0");
+    deck.addColorStop(1, period === "evening" ? "#e1b8a0" : p.haze);
+    c.fillStyle = deck;
+    c.fillRect(0, 0, width, 192);
   }
-  c.globalAlpha = period === "night" ? 0.28 : 0.7;
+  c.globalAlpha = wet ? 0.26 : period === "night" ? 0.28 : 0.7;
   for (const [x, y, size] of [
     [-10, 51, 0.9],
     [280, 78, 0.73],
@@ -136,8 +149,8 @@ export function paintWindowPanorama(
   ]) {
     c.save();
     c.translate(x, y);
-    c.scale(size, size);
-    c.fillStyle = p.cloud;
+    c.scale(size * (wet ? 2.4 : 1), size);
+    c.fillStyle = wet ? "#485566" : p.cloud;
     c.beginPath();
     c.moveTo(-66, 6);
     c.bezierCurveTo(-62, 1, -49, 1, -43, 1);
@@ -277,6 +290,17 @@ export function paintWindowPanorama(
     tree(x, y, s);
   }
 
+  if (wet) {
+    const mist = c.createLinearGradient(0, 90, 0, height);
+    mist.addColorStop(0, "rgba(125,143,153,.07)");
+    mist.addColorStop(
+      0.49,
+      period === "night" ? "rgba(85,103,121,.39)" : "rgba(172,190,193,.55)",
+    );
+    mist.addColorStop(1, "rgba(88,111,117,.3)");
+    c.fillStyle = mist;
+    c.fillRect(0, 0, width, height);
+  }
   c.fillStyle =
     period === "night" ? "rgba(207,221,233,.05)" : "rgba(255,253,228,.09)";
   for (const x of [85, 650, 1212]) {

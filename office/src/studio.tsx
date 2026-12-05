@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { mountOffice, staff } from "./scene/view";
+import type { Weather } from "./scene/window-rain";
 import { dayparts, type Daypart } from "./scene/daypart";
 
 export default function Studio() {
@@ -8,6 +9,7 @@ export default function Studio() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const office = useRef<ReturnType<typeof mountOffice> | null>(null);
   const [ready, setReady] = useState(false);
+  const [weather, selectWeather] = useState<Weather>("clear");
   const [daypart, selectDaypart] = useState<Daypart>("noon");
   const [selected, select] = useState("");
   const [failed, setFailed] = useState(false);
@@ -101,6 +103,25 @@ export default function Studio() {
                 }}
               >
                 {t("dayparts." + period)}
+              </button>
+            ))}
+          </div>
+          <div
+            role="group"
+            aria-label={t("weather.label")}
+            className="weather-controls"
+          >
+            {(["clear", "rain"] as const).map((condition) => (
+              <button
+                key={condition}
+                disabled={!ready}
+                aria-pressed={weather === condition}
+                onClick={() => {
+                  office.current?.setWeather(condition);
+                  selectWeather(condition);
+                }}
+              >
+                {t("weather." + condition)}
               </button>
             ))}
           </div>

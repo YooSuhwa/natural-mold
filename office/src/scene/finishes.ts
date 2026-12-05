@@ -1,3 +1,4 @@
+import { windowRain, type Weather } from "./window-rain";
 import type { Daypart } from "./daypart";
 import { paintWindowPanorama } from "./window-panorama";
 import * as T from "three";
@@ -40,14 +41,18 @@ export function roomFinishes(dispatcherLabel: string) {
     map: landscape,
     toneMapped: false,
   });
-  let painted: Daypart | undefined;
-  function setDaypart(period: Daypart) {
-    if (painted === period) return;
-    paintWindowPanorama(sky, period);
+  const rain = windowRain(dayPane);
+  let lastPeriod: Daypart | undefined;
+  let lastWeather: Weather | undefined;
+  function setSky(period: Daypart, weather: Weather) {
+    if (lastPeriod === period && lastWeather === weather) return;
+    paintWindowPanorama(sky, period, weather);
+    rain.set(weather, period === "night");
     landscape.needsUpdate = true;
-    painted = period;
+    lastPeriod = period;
+    lastWeather = weather;
   }
-  setDaypart("noon");
+  setSky("noon", "clear");
   const glass = new T.MeshStandardMaterial({
     color: "#acdbcd",
     transparent: true,
@@ -77,7 +82,8 @@ export function roomFinishes(dispatcherLabel: string) {
   return {
     glass,
     dayPane,
-    setDaypart,
+    setSky,
+    tickRain: rain.tick,
     placard,
     dispose() {
       glass.dispose();
