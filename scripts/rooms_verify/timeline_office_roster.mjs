@@ -37,8 +37,15 @@ try {
       assert.equal(href.pathname, '/projects/' + state.room_id)
       assert.equal(href.searchParams.get('panel'), role === 'requester' ? 'assignment:' + state.assignment : null)
       await work.click()
-      await expect(page.getByRole('region', { name: '룸 대화', exact: true })).toBeVisible({ timeout: 30000 })
-      await expect(page.getByText(state.label, {exact:true}).first()).toBeVisible({ timeout: 30000 })
+      if (role === 'requester') {
+        const panel = page.getByRole('dialog', { name: '배정 상세', exact: true })
+        await expect(panel.getByRole('textbox', { name: '답변', exact: true })).toBeVisible({ timeout: 30000 })
+        await expect(panel.getByText('질문에 대한 답변 대기', { exact: true })).toBeVisible()
+      } else {
+        const thread = page.getByRole('complementary', { name: '스레드', exact: true })
+        await expect(thread.getByText(state.label, { exact: true })).toBeVisible({ timeout: 30000 })
+        await expect(page.getByRole('dialog', { name: '배정 상세', exact: true })).toHaveCount(0)
+      }
       await page.goBack()
       await expect(work).toBeVisible({ timeout: 30000 })
       await page.reload()
