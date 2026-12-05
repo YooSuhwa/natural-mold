@@ -9,11 +9,12 @@ import {
 export type StaffArrival = { id: string; kind: "entrance" | "greenhouse" };
 
 export default function StaffEntry({
-  roomId, created, members, waiting, onInvited, close,
+  roomId, created, members, authorized, waiting, onInvited, close,
 }: {
   roomId: string;
   created: string | null;
   members: ReadonlySet<string>;
+  authorized: boolean;
   waiting: boolean;
   onInvited: (arrival: StaffArrival | null) => void;
   close: () => void;
@@ -26,7 +27,7 @@ export default function StaffEntry({
   const [error, setError] = useState(false);
   const request = useRef<AbortController>(null);
   useEffect(() => {
-    if (waiting) return;
+    if (!authorized || waiting) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       void readOfficeCandidates(roomId, search.trim(), controller.signal, created).then((rows) => {
@@ -34,14 +35,14 @@ export default function StaffEntry({
       }).catch(() => { if (!controller.signal.aborted) setError(true); });
     }, search ? 180 : 0);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [roomId, search, waiting, created]);
+  }, [authorized, roomId, search, waiting, created]);
   useEffect(() => () => request.current?.abort(), []);
   const choices = loaded?.search === search
     ? loaded.rows.filter((row) => !members.has(row.agent_id) && (!created || row.agent_id === created))
     : undefined;
 
   async function invite(agent: OfficeCandidate) {
-    if (waiting || request.current || members.has(agent.agent_id)) return;
+    if (!authorized || waiting || request.current || members.has(agent.agent_id)) return;
     const controller = new AbortController();
     request.current = controller;
     setError(false);
@@ -61,7 +62,7 @@ export default function StaffEntry({
       if (!controller.signal.aborted) setWriting(false);
     }
   }
-  return <section className="office-side-panel office-paper" data-office-panel="add-staff" aria-labelledby={heading}
+  return <section className="office-side-panel office-paper" data-office-panel="add-staff" aria-labelledby={heading} hidden={!authorized}
     onKeyDown={(event) => {
       if (event.key === "Escape" && !writing) { event.preventDefault(); close(); }
     }}>

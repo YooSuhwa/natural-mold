@@ -28,6 +28,7 @@
   flex-direction: column;
   min-height: 0;
 }
+.office-side-panel[hidden] { display: none; }
 .real-office .office-paper > .office-paper-heading {
   display: flex;
   flex-wrap: nowrap;
@@ -93,7 +94,6 @@
   }
   .office-paper-actions button { min-height: 2.6rem; }
 }
-.office-staff-card[hidden] { display: none; }
 .real-office .office-staff-card > .office-paper-heading { align-items: center; justify-content: initial; }
 .office-staff-card .office-paper-heading h2 { margin: 0 0 0.35rem; }
 .office-staff-card .office-staff-identity { flex: 1; min-width: 0; }

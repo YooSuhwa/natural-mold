@@ -638,6 +638,7 @@ export function mountOffice(
   const delivered = new Set<string>();
   const seenArrivals = new Set<string>();
   const growing = new Map<string, number>();
+  const arriving = new Map<string, "greenhouse" | "entrance">();
   const pot = room.glasshouse.point("sprout");
   function publishMeeting() {
     if (!seats) return;
@@ -660,13 +661,14 @@ export function mountOffice(
     let changed = false;
     for (let i = 0; i < desired.length; i++) {
       const id = desired[i] ?? "";
-      const arrival = roomState.synchronized && !reduced.matches && !seenArrivals.has(id)
+      const arrival = roomState.synchronized && !reduced.matches && !seenArrivals.has(id) && !arriving.has(id)
         ? roomState.arrivals?.find((item) => item.id === id)
         : undefined;
       if (id === seatIds[i] && !arrival) continue;
       changed = true;
       stopEnding(seatIds[i]);
       growing.delete(seatIds[i]);
+      arriving.delete(seatIds[i]);
       manager.retire(i);
       editingSlots.delete(i);
       drawLeisure();
@@ -684,13 +686,15 @@ export function mountOffice(
       }
       const look = person.appearance;
       const dimensions = bodyDimensions(look.shape);
-      if (arrival) seenArrivals.add(id);
       sim.setOccupant(i, { id, radius: dimensions.radius }, arrival ? sim.floor.visits[arrival.kind] : undefined);
       if (arrival?.kind === "greenhouse") growing.set(id, elapsed);
       else if (arrival) sim.send(i, sim.floor.desks[i]);
       if (arrival) {
+        arriving.set(id, arrival.kind);
         canvas.dataset.officeArrivalId = id;
         canvas.dataset.officeArrivalKind = arrival.kind;
+        canvas.dataset.officeArrivalPhase = arrival.kind === "greenhouse" ? "growing" : "walking";
+        canvas.dataset.officeArrivalDoor = "closed";
       }
       const actor = createEmployee(kit, room.root, id, look);
       actor.root.position.copy(sim.members[i].position);
@@ -823,6 +827,12 @@ export function mountOffice(
     if (!seats) return;
     roomState = next;
     employees = new Map(next.employees.map((row) => [row.id, row]));
+    if (canvas.dataset.officeArrivalId && !employees.has(canvas.dataset.officeArrivalId)) {
+      delete canvas.dataset.officeArrivalId;
+      delete canvas.dataset.officeArrivalKind;
+      delete canvas.dataset.officeArrivalPhase;
+      delete canvas.dataset.officeArrivalDoor;
+    }
     const visibleKeys = new Set(
       next.synchronized ? next.deliveryIds ?? next.activeAssignmentIds : [],
     );
@@ -891,8 +901,20 @@ export function mountOffice(
           if (progress >= 1) {
             growing.delete(seatIds[i]);
             traffic?.send(i, traffic.floor.desks[i]);
+            if (canvas.dataset.officeArrivalId === seatIds[i])
+              canvas.dataset.officeArrivalPhase = "walking";
             syncSeats();
           }
+        }
+        const arrival = arriving.get(seatIds[i]);
+        if (!arrival || !traffic) return;
+        const currentArrival = canvas.dataset.officeArrivalId === seatIds[i];
+        if (currentArrival && traffic.doors[arrival].openness > 0.8)
+          canvas.dataset.officeArrivalDoor = "open";
+        if (m.phase === "using" && m.occupied === traffic.floor.desks[i]) {
+          arriving.delete(seatIds[i]);
+          seenArrivals.add(seatIds[i]);
+          if (currentArrival) canvas.dataset.officeArrivalPhase = "seated";
         }
       });
     }

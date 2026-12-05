@@ -86,6 +86,9 @@ export function WorkRequest({
               {progress.map((row) => <p key={row.id} data-office-request-assignment={row.id}>
                 {row.assignee.displayName} · {t("workStatus." + row.status)}
               </p>)}
+              {target === "automatic" && progress.length === 0 && <a href={`/projects/${roomId}?panel=work`}>
+                {t("checkRouting")}
+              </a>}
             </div>
           ) : <label>{t("requestBody")}
             <textarea autoFocus rows={6} value={body} disabled={sending} onChange={(event) => setBody(event.target.value)} />

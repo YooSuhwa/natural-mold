@@ -696,7 +696,7 @@ function RoomOffice({
             <button autoFocus type="button" onClick={openInvitation}>{rt("addExisting")}</button>
           </div>
         </section>}
-      {entry && canAdd && <StaffEntry roomId={roomId} created={entry.created} members={members} waiting={!!joining}
+      {entry && !denied && <StaffEntry roomId={roomId} created={entry.created} members={members} authorized={canAdd} waiting={!!joining}
         close={closeEntry} onInvited={(arrival) => {
           if (!arrival) { closeEntry(); void reader.refresh(); return; }
           setJoining(arrival);

@@ -182,11 +182,19 @@ class RoomTimelineTransport:
     async def office_record(
         self, actor: OrgContext, expires: int, room_id: UUID, assignment_id: UUID, attempt_no: int
     ) -> OfficeWorkRecord:
-        from app.services.office_work_record import read_office_work_record
+        from app.services.office_work_record import (
+            read_office_work_record,
+            verify_office_record_audience,
+        )
 
         async with self._work_reader(actor, expires, room_id) as (db, scope):
             await office_writable(db, actor)
-            return await read_office_work_record(db, actor, scope, assignment_id, attempt_no)
+            record = await read_office_work_record(db, actor, scope, assignment_id, attempt_no)
+        async with self._section(actor) as db:
+            await office_writable(db, actor)
+            await verify_office_record_audience(db, actor, scope, record)
+        _live_session(expires)
+        return record
 
     async def agent_history(
         self,

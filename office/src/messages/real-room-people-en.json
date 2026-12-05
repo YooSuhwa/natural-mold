@@ -14,6 +14,7 @@
   "automatic": "The room will choose the assignee",
   "requestBody": "What needs doing?",
   "received": "Request received.",
+  "checkRouting": "Check assignment in the Room",
   "cancel": "Cancel",
   "sending": "Sending…",
   "send": "Send",

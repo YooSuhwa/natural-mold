@@ -42,6 +42,7 @@ export function courierDelivery(bird: ReturnType<typeof pigeon>, mail: Group) {
   const desk = new Vector3();
   const angles = new Euler(0, 0, 0, "YXZ");
   const deposited = new Map<string, Group>();
+  const dropped = new Set<string>();
   let pending: Notice[] = [];
   let active: string | null = null;
   let seconds = 0;
@@ -119,7 +120,12 @@ export function courierDelivery(bird: ReturnType<typeof pigeon>, mail: Group) {
   }
 
   function drop() {
-    if (!active || deposited.has(active)) return;
+    if (!active || dropped.has(active)) return;
+    for (const [key, envelope] of deposited) {
+      if (envelope.position.distanceToSquared(desk) > 1e-8) continue;
+      envelope.removeFromParent();
+      deposited.delete(key);
+    }
     const delivered = mail.clone();
     delivered.name = "delivered-work-envelope";
     delivered.userData.officeAssignmentId = active;
@@ -127,12 +133,13 @@ export function courierDelivery(bird: ReturnType<typeof pigeon>, mail: Group) {
     delivered.quaternion.copy(flat);
     perch.add(delivered);
     deposited.set(active, delivered);
+    dropped.add(active);
     drops++;
     putBack();
   }
   return {
     dispatch(key: string, target: Vector3) {
-      if (key === active || deposited.has(key) || pending.some((item) => item.key === key)) return;
+      if (key === active || dropped.has(key) || pending.some((item) => item.key === key)) return;
       const notice = { key, target: target.clone() };
       if (active) pending.push(notice);
       else begin(notice);
@@ -143,6 +150,7 @@ export function courierDelivery(bird: ReturnType<typeof pigeon>, mail: Group) {
       bird.sampleLetter.visible = false;
       pending = pending.filter((item) => authorized.has(item.key));
       if (active && !authorized.has(active)) restPose();
+      for (const key of dropped) if (!authorized.has(key)) dropped.delete(key);
       for (const [key, envelope] of deposited) {
         if (authorized.has(key)) continue;
         envelope.removeFromParent();

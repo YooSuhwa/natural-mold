@@ -217,3 +217,15 @@ async def read_office_work_record(
             raise
         work.runs.append(await _run_record(db, actor, scope, run))
     return work
+
+
+async def verify_office_record_audience(
+    db: AsyncSession, actor: OrgContext, scope: TimelineScope, record: OfficeWorkRecord
+) -> None:
+    source = await timeline_work_source(db, actor, scope.room_id, record.assignment_id, scope.authz)
+    if source.period_id != scope.period_id or source.attempt.attempt_no != record.attempt_no:
+        raise room_not_found()
+    if record.runs:
+        await assignment_detail_authority(
+            db, actor, source.attempt, source.request, source.period_id, scope.authz
+        )
