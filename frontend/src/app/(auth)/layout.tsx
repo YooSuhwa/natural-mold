@@ -8,6 +8,7 @@ import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { Suspense, useEffect, type ReactNode } from 'react'
 
+import { OfficeSproutFrame } from '@/components/auth/OfficeSproutFrame'
 import { SESSION_QUERY_KEY } from '@/lib/auth/session'
 import {
   finishOfficeLogin,
@@ -157,21 +158,7 @@ function AuthShell({ children }: { children: ReactNode }) {
 
         {/* Card column */}
         <div className="auth-card-column">
-          <div className="auth-card-wrap">
-            {/* Floating mascot */}
-            <div aria-hidden className="auth-mascot">
-              <div className="auth-mascot-halo" />
-              <Image
-                src="/moldy-mascot.webp"
-                alt=""
-                width={170}
-                height={170}
-                className="auth-mascot-image"
-                draggable={false}
-                priority
-              />
-            </div>
-
+          <CardFrame officeLogin={isLogin && Boolean(officeReturn)}>
             {/* Card */}
             <div className="auth-card">
               {/* Tab switcher */}
@@ -199,11 +186,32 @@ function AuthShell({ children }: { children: ReactNode }) {
 
               {children}
             </div>
-          </div>
+          </CardFrame>
         </div>
       </main>
 
       <footer className="auth-footer">{t('auth.hero.copyright')}</footer>
+    </div>
+  )
+}
+
+function CardFrame({ officeLogin, children }: { officeLogin: boolean; children: ReactNode }) {
+  if (officeLogin) return <OfficeSproutFrame>{children}</OfficeSproutFrame>
+  return (
+    <div className="auth-card-wrap">
+      <div aria-hidden className="auth-mascot">
+        <div className="auth-mascot-halo" />
+        <Image
+          src="/moldy-mascot.webp"
+          alt=""
+          width={170}
+          height={170}
+          className="auth-mascot-image"
+          draggable={false}
+          priority
+        />
+      </div>
+      {children}
     </div>
   )
 }

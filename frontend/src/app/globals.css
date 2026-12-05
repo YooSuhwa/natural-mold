@@ -574,6 +574,30 @@
     animation: auth-float-mascot 5s ease-in-out infinite;
   }
 
+  .auth-office-sprout {
+    position: absolute;
+    z-index: 2;
+    right: 0.75rem;
+    bottom: calc(100% - 0.65rem);
+    width: 8.5rem;
+    pointer-events: none;
+  }
+
+  @media (max-width: 640px) {
+    .auth-shell:has(.auth-office-wrap) .auth-main {
+      min-width: 0;
+      padding-inline: 1rem;
+    }
+    .auth-card-column:has(.auth-office-wrap) {
+      width: 100%;
+      min-width: 0;
+      padding: 7rem 0 2rem;
+    }
+    .auth-office-sprout {
+      width: 6rem;
+    }
+  }
+
   .auth-mascot-halo {
     position: absolute;
     inset: 14% 5% -2%;

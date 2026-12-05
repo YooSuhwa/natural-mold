@@ -2,7 +2,7 @@
 
 import { EyeIcon, EyeOffIcon, Loader2Icon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { useState, type FormEvent } from 'react'
+import { useContext, useState, type FormEvent } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -11,6 +11,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 
 import { AuthAlert } from './AuthAlert'
 import { mapAuthError } from './auth-errors'
+import { OfficeSproutSignals } from './office-sprout-signals'
+import { useOfficeIdentifierGaze } from './use-office-identifier-gaze'
 
 interface Props {
   onSubmit: (email: string, password: string) => Promise<void>
@@ -31,6 +33,8 @@ export function LoginForm({
   onEmailBlur,
 }: Props) {
   const t = useTranslations()
+  const sprout = useContext(OfficeSproutSignals)
+  const identifierGaze = useOfficeIdentifierGaze()
   const [email, setEmail] = useState(defaultEmail)
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -83,6 +87,7 @@ export function LoginForm({
               required
               placeholder={t('auth.login.emailPlaceholder')}
               value={email}
+              {...identifierGaze}
               onChange={(e) => setEmail(e.target.value)}
               onBlur={() => {
                 setTouched((prev) => ({ ...prev, email: true }))
@@ -128,9 +133,16 @@ export function LoginForm({
               <button
                 type="button"
                 aria-pressed={showPassword}
-                tabIndex={-1}
+                data-login-password-toggle=""
+                tabIndex={sprout ? undefined : -1}
                 aria-label={showPassword ? t('auth.password.hide') : t('auth.password.show')}
-                onClick={() => setShowPassword((v) => !v)}
+                onPointerDown={(e) => {
+                  if (sprout && document.activeElement?.id === 'login-password') e.preventDefault()
+                }}
+                onClick={() => {
+                  setShowPassword(!showPassword)
+                  sprout?.cover(!showPassword)
+                }}
                 className="absolute inset-y-0 right-2 flex items-center text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring rounded"
               >
                 {showPassword ? <EyeOffIcon className="size-4" /> : <EyeIcon className="size-4" />}

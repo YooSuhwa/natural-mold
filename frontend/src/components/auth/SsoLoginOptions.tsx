@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import type { SsoDiscovery, SsoLoginOption } from '@/lib/types/sso'
 
 import { AuthAlert } from './AuthAlert'
+import { useOfficeIdentifierGaze } from './use-office-identifier-gaze'
 
 interface Props {
   discovery: SsoDiscovery
@@ -64,6 +65,7 @@ function LdapForm({
   error: boolean
 }) {
   const t = useTranslations('auth.sso')
+  const identifierGaze = useOfficeIdentifierGaze()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
 
@@ -85,6 +87,7 @@ function LdapForm({
       <Input
         id={`ldap-user-${option.id}`}
         autoComplete="username"
+        {...identifierGaze}
         value={username}
         onChange={(event) => setUsername(event.target.value)}
       />
