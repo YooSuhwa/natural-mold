@@ -87,9 +87,22 @@ type RoomEntryLoader = (signal: AbortSignal) => Promise<{
   missing?: boolean
 }>
 
-async function readRoomSnapshot(store: RoomTimelineStore, path: string, signal: AbortSignal) {
+async function readRoomSnapshot(store: RoomReadScope, path: string, signal: AbortSignal) {
   const snapshot = await checkedGet(`${path}/snapshot`, signal, 'application/json')
   const page = readRoomPage(store, await snapshot.json())
+  return page
+}
+
+export async function readRoomAssignmentSnapshot(
+  roomId: string,
+  assignmentId: string,
+  lifetime: AbortSignal,
+) {
+  const scope = { roomId, assignmentId }
+  const path = observationPath(scope)
+  const signal = signalForOrgScope(currentOrgScope(), path, lifetime) ?? lifetime
+  const page = await retryRoomRead(() => readRoomSnapshot(scope, path, signal), signal)
+  signal.throwIfAborted()
   return page
 }
 
@@ -153,6 +166,24 @@ function waitForReadRetry(attempt: number, retryAfter: number, signal: AbortSign
   const backoff = Math.min(10_000, 250 * 2 ** Math.min(attempt, 6))
   const jitter = Math.random() * backoff * 0.25
   return wait(Math.max(backoff, retryAfter) + jitter, signal)
+}
+
+async function retryRoomRead<T>(
+  read: () => Promise<T>,
+  signal: AbortSignal,
+  onAdmissionWait?: () => void,
+) {
+  for (let attempt = 0; ; attempt++) {
+    signal.throwIfAborted()
+    try {
+      return await read()
+    } catch (error) {
+      if (!(error instanceof AdmissionRetry) || attempt >= 5) throw error
+      signal.throwIfAborted()
+      onAdmissionWait?.()
+      await waitForReadRetry(attempt, error.delayMs, signal)
+    }
+  }
 }
 
 interface ActiveReader {
@@ -253,21 +284,16 @@ export async function readRoomHistory(
   if (options?.readEvidence) query.set('read_evidence', 'true')
   if (options?.limit) query.set('limit', String(options.limit))
   if (options?.viewerCursor) query.set('viewer_cursor', options.viewerCursor)
-  for (let attempt = 0; ; attempt++) {
+  const read = async () => {
     signal.throwIfAborted()
-    try {
-      const response = await checkedGet(`${path}/history?${query}`, signal, 'application/json')
-      const page = readRoomPage(scope, await response.json())
-      signal.throwIfAborted()
-      return page
-    } catch (error) {
-      if (!(error instanceof AdmissionRetry) || !options?.onAdmissionWait || attempt >= 5)
-        throw error
-      signal.throwIfAborted()
-      options.onAdmissionWait()
-      await waitForReadRetry(attempt, error.delayMs, signal)
-    }
+    const response = await checkedGet(`${path}/history?${query}`, signal, 'application/json')
+    const page = readRoomPage(scope, await response.json())
+    signal.throwIfAborted()
+    return page
   }
+  return options?.onAdmissionWait
+    ? retryRoomRead(read, signal, options.onAdmissionWait)
+    : read()
 }
 
 type ReadAction = { markAll: true } | { observed: { messageId: string; proof: string }[] }
@@ -377,14 +403,8 @@ export async function loadRoomInlineWait(
   version: number,
   lifetime: AbortSignal,
 ): Promise<RoomTimelineItem | null> {
-  const scope = { roomId, assignmentId }
-  const path = `${observationPath(scope)}/snapshot`
-  const signal = signalForOrgScope(currentOrgScope(), path, lifetime) ?? lifetime
-  signal.throwIfAborted()
   try {
-    const response = await checkedGet(path, signal, 'application/json')
-    const page = readRoomPage(scope, await response.json())
-    signal.throwIfAborted()
+    const page = await readRoomAssignmentSnapshot(roomId, assignmentId, lifetime)
     if (
       !page.assignments.some(
         (assignment) => assignment.id === assignmentId && assignment.detailAllowed,
@@ -405,7 +425,7 @@ export async function loadRoomInlineWait(
       ) ?? null
     )
   } catch (error) {
-    signal.throwIfAborted()
+    lifetime.throwIfAborted()
     if (error instanceof RoomReadDenied) return null
     throw error
   }

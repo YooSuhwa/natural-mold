@@ -50,6 +50,26 @@ afterEach(() => {
 })
 
 describe('inline room wait detail read', () => {
+  it('rechecks the same pending approval after admission is temporarily busy', async () => {
+    vi.useFakeTimers()
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '1' } }))
+      .mockResolvedValueOnce(Response.json(snapshot))
+    vi.stubGlobal('fetch', fetch)
+    try {
+      const result = read()
+      await vi.advanceTimersByTimeAsync(999)
+      expect(fetch).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersToNextTimerAsync()
+      expect(await result).toMatchObject(wait)
+      expect(fetch).toHaveBeenCalledTimes(2)
+      expect(fetch.mock.calls[0][0]).toBe(fetch.mock.calls[1][0])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('reads the currently authorized wait once per interaction without opening a stream or caching a descriptor', async () => {
     const fetch = vi
       .fn()

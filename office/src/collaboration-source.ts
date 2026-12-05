@@ -1,13 +1,13 @@
-import { apiFetch, ApiError } from "@moldy/room-client/api-client";
+import { ApiError } from "@moldy/room-client/api-client";
 import {
   currentOrgScope,
   signalForOrgScope,
 } from "@moldy/room-client/org-scope-signal";
-import { readRoomHistory } from "@moldy/room-client/room-client";
 import {
-  readRoomPage,
-  RoomReadDenied,
-} from "@moldy/room-client/room-observation";
+  readRoomAssignmentSnapshot,
+  readRoomHistory,
+} from "@moldy/room-client/room-client";
+import { RoomReadDenied } from "@moldy/room-client/room-observation";
 import type { RoomPage } from "@moldy/room-client/room-types";
 import type { OfficeApproval, OfficeBoardExchange } from "./room-collaboration";
 
@@ -62,15 +62,7 @@ export async function readAssignmentSource(
   assignmentId: string,
   signal: AbortSignal,
 ) {
-  const path =
-    "/api/rooms/" +
-    encodeURIComponent(roomId) +
-    "/assignments/" +
-    encodeURIComponent(assignmentId) +
-    "/snapshot";
-  const data = await apiFetch<unknown>(path, { signal, cache: "no-store" });
-  signal.throwIfAborted();
-  return readRoomPage({ roomId, assignmentId }, data);
+  return readRoomAssignmentSnapshot(roomId, assignmentId, signal);
 }
 
 export function resolveBoardSource(

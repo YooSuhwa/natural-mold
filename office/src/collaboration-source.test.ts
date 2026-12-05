@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { apiFetch, ApiError } from "@moldy/room-client/api-client";
-import { readRoomHistory } from "@moldy/room-client/room-client";
+import { ApiError } from "@moldy/room-client/api-client";
+import { readRoomAssignmentSnapshot, readRoomHistory } from "@moldy/room-client/room-client";
 import type {
   RoomPage,
   RoomTimelineAssignment,
@@ -11,10 +11,9 @@ import {
 } from "./collaboration-source";
 import type { OfficeApproval, OfficeBoardExchange } from "./room-collaboration";
 
-vi.mock("@moldy/room-client/room-client", () => ({ readRoomHistory: vi.fn() }));
-vi.mock("@moldy/room-client/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@moldy/room-client/api-client")>()),
-  apiFetch: vi.fn(),
+vi.mock("@moldy/room-client/room-client", () => ({
+  readRoomAssignmentSnapshot: vi.fn(),
+  readRoomHistory: vi.fn(),
 }));
 
 const [
@@ -112,7 +111,7 @@ it("opens the authorized public exchange in its thread, including work beyond th
     direction: "after",
     value: "more",
   });
-  expect(apiFetch).not.toHaveBeenCalled();
+  expect(readRoomAssignmentSnapshot).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -138,7 +137,7 @@ it("opens private child detail only while the same child is still explicitly aut
     ],
   };
   vi.mocked(readRoomHistory).mockResolvedValue(page({ assignments: [scoped] }));
-  vi.mocked(apiFetch)
+  vi.mocked(readRoomAssignmentSnapshot)
     .mockResolvedValueOnce(
       page({
         assignmentId: childId,
@@ -152,7 +151,7 @@ it("opens private child detail only while the same child is still explicitly aut
   expect(await resolveBoardSource(roomId, selected, signal())).toBeNull();
   vi.mocked(readRoomHistory).mockResolvedValue(page({ assignments: [parent] }));
   expect(await resolveBoardSource(roomId, selected, signal())).toBeNull();
-  expect(apiFetch).toHaveBeenCalledTimes(2);
+  expect(readRoomAssignmentSnapshot).toHaveBeenCalledTimes(2);
 });
 
 it("opens exactly the selected still-actionable approval, including selection from a later queue page", async () => {
@@ -178,7 +177,7 @@ it("opens exactly the selected still-actionable approval, including selection fr
       },
     ],
   });
-  vi.mocked(apiFetch)
+  vi.mocked(readRoomAssignmentSnapshot)
     .mockResolvedValueOnce(detail)
     .mockResolvedValueOnce({ ...detail, items: [] })
     .mockResolvedValueOnce({
@@ -200,5 +199,5 @@ it("stops on a hidden source or a superseded selection", async () => {
   await expect(
     resolveBoardSource(roomId, board, AbortSignal.abort()),
   ).rejects.toMatchObject({ name: "AbortError" });
-  expect(apiFetch).not.toHaveBeenCalled();
+  expect(readRoomAssignmentSnapshot).not.toHaveBeenCalled();
 });

@@ -263,7 +263,7 @@
   {
     "file": "packages/room-client/src/room-client.ts",
     "expression": "const page = readRoomPage(store, await snapshot.json())",
-    "rooms": "Verify scope and authors before storing a snapshot or historical page."
+    "rooms": "Verify scope and authors before storing a room snapshot or opening assignment detail."
   },
   {
     "file": "packages/room-client/src/room-client.ts",
@@ -334,8 +334,7 @@
   {
     "file": "packages/room-client/src/room-client.ts",
     "expression": "const page = readRoomPage(scope, await response.json())",
-    "count": 2,
-    "rooms": "Validate recipient-scoped history and inline detail before rendering."
+    "rooms": "Validate recipient-scoped history before rendering."
   },
   {
     "file": "packages/room-client/src/room-client.ts",

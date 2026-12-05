@@ -132,6 +132,13 @@ export function scanChatContract(root) {
       const officeReader = file === '../office/src/room-reader.ts' && ts.isImportDeclaration(node) &&
         names?.length === 1 && ((target === roomClient && names[0] === 'observeRoom') ||
           (target === roomStore && names[0] === 'RoomTimelineStore'))
+      const officeSource = target === roomClient && ts.isImportDeclaration(node) &&
+        !node.importClause?.name && names?.length && (
+          (file === '../office/src/collaboration-source.ts' &&
+            names.every((name) => ['readRoomAssignmentSnapshot', 'readRoomHistory'].includes(name))) ||
+          (file === '../office/src/collaboration-target.ts' &&
+            names.length === 1 && names[0] === 'readRoomHistory')
+        )
       if (
         chatInternals.has(target) && !chatInternals.has(file) &&
         !file.startsWith('src/components/chat/presets/')
@@ -144,7 +151,7 @@ export function scanChatContract(root) {
       if (target === 'src/lib/ag-ui/moldy-agent.ts' && file !== runtime) {
         report('ag-ui-agent', target, node)
       }
-      if ((target === roomClient || target === roomStore) && file !== roomPreset && !bridge && !sharedClientStore && !officeReader) {
+      if ((target === roomClient || target === roomStore) && file !== roomPreset && !bridge && !sharedClientStore && !officeReader && !officeSource) {
         const allowed = adapterBindings.get(file)
         if (allowed && target === roomClient && ts.isImportDeclaration(node) &&
           !node.importClause?.name && names?.length && names.every((name) => allowed.has(name))) {
