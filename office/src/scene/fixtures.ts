@@ -31,6 +31,16 @@ export function fixture<Names extends string>(
   };
 }
 
+// Shared with the desk mesh. The two drawer fronts face the employee.
+export const deskPedestal = {
+  x: 0.87,
+  y: 0.16,
+  z: -0.04,
+  width: 0.53,
+  depth: 0.78,
+  height: 0.805,
+};
+
 export function deskFixture(group: Group) {
   return fixture(
     group,
@@ -42,6 +52,11 @@ export function deskFixture(group: Group) {
       approach: [1.46, 0, -1.47],
       seat: [0, 0.68, -1.47],
       paper: [0.05, 1.25, -0.28],
+      inbox: [
+        deskPedestal.x,
+        deskPedestal.y + deskPedestal.height * 0.75,
+        deskPedestal.z - deskPedestal.depth / 2,
+      ],
     },
   );
 }

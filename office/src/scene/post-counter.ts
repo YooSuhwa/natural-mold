@@ -1,4 +1,5 @@
 import type { Group } from "three";
+import { courierDelivery } from "./courier-delivery";
 import { pigeon, sealedEnvelope } from "./courier";
 import type { roomFinishes } from "./finishes";
 import { fixture } from "./fixtures";
@@ -83,7 +84,7 @@ export function receptionDesk(
   k.box(perch, oak, 0.13, 0.27, 0.14, 0, 0.196, 0);
   k.cylinder(perch, oak, 0.078, 0.078, 0.84, 0, 0.345, 0).rotation.z =
     Math.PI / 2;
-  const tick = pigeon(k, k.group(perch, 0, 0.348, 0));
+  const bird = pigeon(k, k.group(perch, 0, 0.348, 0));
 
   const bell = k.group(g, -0.81, 1.279, 0.405);
   k.cylinder(bell, "#483d34", 0.231, 0.25, 0.058, 0, 0.029, 0);
@@ -108,6 +109,7 @@ export function receptionDesk(
     k.cylinder(pen, "#c3a97b", 0.015, 0.027, 0.034, 0, 0.28, 0);
   }
   const mail = k.group(g, 0.93, 1.301, 0.52);
+  mail.name = "dispatch-envelope";
   mail.rotation.set(-Math.PI / 2, 0, -0.09);
   sealedEnvelope(k, mail);
   const counter = fixture(g, [[0, 0, 3.7, 1.67]], {
@@ -115,5 +117,5 @@ export function receptionDesk(
     visitor: [2.75, 0.02, 0.33],
     envelope: [0.93, 1.33, 0.52],
   });
-  return { ...counter, tick };
+  return { ...counter, ...courierDelivery(bird, mail) };
 }

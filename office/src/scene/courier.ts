@@ -148,6 +148,7 @@ export function pigeon(k: ModelKit, g: T.Group) {
         roughness: 0.82,
       }),
   );
+  const wings: T.Group[] = [];
   for (const side of [-1, 1]) {
     const tail = k.oval(
       body,
@@ -161,6 +162,8 @@ export function pigeon(k: ModelKit, g: T.Group) {
     );
     tail.rotation.set(-0.2, side * 0.19, 0);
     const wing = k.group(body, side * 0.475, 0.594, 0.011);
+    wings.push(wing);
+    if (side === 1) wing.name = "dispatch-wing";
     wing.rotation.set(-0.28, side * 0.25, side * 0.16);
     for (const offset of [-0.049, 0.045]) {
       const feather = k.oval(
@@ -220,7 +223,9 @@ export function pigeon(k: ModelKit, g: T.Group) {
   const tip = k.oval(body, "#a5baca", 0.094, 0.076, 0.081, 0.49, 0.512, 0.36);
   tip.rotation.z = 0.45;
 
-  return (elapsed: number) => {
+  const beak = k.group(body, 0, 0.835, 0.63);
+  beak.name = "courier-beak";
+  const tick = (elapsed: number) => {
     body.scale.y = 1 + Math.sin(elapsed * 2.15) * 0.012;
     const phase = elapsed % 4.3;
     const openness = T.MathUtils.smoothstep(
@@ -229,5 +234,22 @@ export function pigeon(k: ModelKit, g: T.Group) {
       0.105,
     );
     for (const eye of eyes) eye.scale.y = 0.13 + 0.87 * openness;
+  };
+  return {
+    rig: g,
+    beak,
+    tick,
+    sampleLetter: mail,
+    spread(amount: number) {
+      for (const [index, wing] of wings.entries()) {
+        const side = index === 0 ? -1 : 1;
+        const extension = index === 0 ? amount * 0.38 : amount;
+        wing.rotation.y = side * (0.25 - 1.72 * extension);
+        wing.rotation.z = side * (0.16 + 0.45 * extension);
+        wing.position.x = side * (0.475 + 0.075 * extension);
+        wing.scale.z = 1 + 0.64 * extension;
+      }
+      tip.visible = amount < 0.01;
+    },
   };
 }

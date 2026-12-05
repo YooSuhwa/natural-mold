@@ -1,6 +1,7 @@
 import { type Group, TorusGeometry } from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { foliage } from "./houseplants";
+import { deskPedestal } from "./fixtures";
 import { books, deskLamp, drawers, letterTray } from "./office-props";
 import { readingVolume } from "./reading-volume";
 import { ModelKit } from "./model";
@@ -94,9 +95,16 @@ export function workstation(k: ModelKit, g: Group, station: number) {
   }
   k.box(g, oak, 2.1, 0.56, 0.105, 0, 0.7, 0.425, 0.028);
   k.box(g, "#ad7041", 1.99, 0.044, 0.12, 0, 0.419, 0.425, 0.014);
-  const pedestal = k.group(g, 0.87, 0.16, -0.04);
+  const pedestal = k.group(g, deskPedestal.x, deskPedestal.y, deskPedestal.z);
   pedestal.rotation.y = Math.PI;
-  drawers(k, pedestal, 0.53, 0.78, 0.805, 2);
+  drawers(
+    k,
+    pedestal,
+    deskPedestal.width,
+    deskPedestal.depth,
+    deskPedestal.height,
+    2,
+  );
   const monitor = k.group(g, -0.52, 1.202, 0.24);
   monitor.rotation.y = ((station % 3) - 1) * 0.1;
   k.box(monitor, ink, 0.58, 0.055, 0.32, 0, 0.029, 0);
