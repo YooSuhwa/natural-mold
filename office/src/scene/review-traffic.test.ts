@@ -9,9 +9,14 @@ function station(id: string, x: number, z: number) {
 }
 
 function office() {
-  const desks = Array.from({ length: 6 }, (_, i) =>
-    station("desk-" + i, i * 1.9, -3),
-  );
+  const desks = Array.from({ length: 6 }, (_, i) => {
+    const x = i * 1.9;
+    return {
+      ...station("desk-" + i, x, -3),
+      approach: new Vector3(x, 0, -1.8),
+      chair: { left: x - 0.4, right: x + 0.4, back: -3.4, front: -2.6 },
+    };
+  });
   const approval = desks.map((_, i) => station("approval-" + i, i * 1.7, 3));
   const door = station("greenhouse", -6, -7);
   const sim = new OfficeTraffic(
@@ -21,7 +26,7 @@ function office() {
       meeting: [],
       presenter: station("board-presenter", 11, 2),
       meetingWait: [],
-      boxes: [],
+      boxes: desks.map((desk) => desk.chair),
       leisure: {},
       limits: { left: -10, right: 20, back: -10, front: 10 },
       doorways: { greenhouse: door.use, entrance: door.use },
