@@ -1,7 +1,7 @@
 import {
   ROOM_FILE_MAX_BYTES,
   isRoomFileName,
-  roomFileList,
+  readPublishedRoomFiles,
   roomCandidateFileList,
   publicRoomFileVersion,
   type RoomFileVersion,
@@ -50,9 +50,7 @@ async function readVersion(
 }
 
 export const roomFilesApi = {
-  async list(roomId: string, signal?: AbortSignal) {
-    return roomFileList.parse(await readJson(filesPath(roomId), { signal }))
-  },
+  list: readPublishedRoomFiles,
   async candidates(
     roomId: string,
     assignmentId: string,
