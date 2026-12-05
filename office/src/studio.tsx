@@ -1,5 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useTranslations } from "use-intl";
+import { defaultAppearance } from "@moldy/room-client/appearance";
+import AppearanceEditor from "./appearance-editor";
+import { StudioStaff } from "./studio-staff";
+import { StudioRoomPicker } from "./studio-room-picker";
 import { PassageControls } from "./passage-controls";
 import { mountOffice, staff } from "./scene/view";
 import type { Weather } from "./scene/window-rain";
@@ -13,6 +24,47 @@ export default function Studio() {
   const [weather, selectWeather] = useState<Weather>("clear");
   const [daypart, selectDaypart] = useState<Daypart>("noon");
   const [selected, select] = useState("");
+  const [roomId] = useState(() => {
+    const value = new URLSearchParams(window.location.search).get("studioRoom");
+    return value && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
+      ? value
+      : null;
+  });
+  const linked = useMemo(() => new StudioStaff(roomId, staff.length), [roomId]);
+  const employees = useSyncExternalStore(linked.subscribe, linked.getSnapshot);
+  useEffect(linked.open, [linked]);
+  const [editing, edit] = useState<string | null>(null);
+  const selectedIndex = staff.indexOf(selected);
+  const current = employees.slots[selectedIndex];
+  const applied = useRef(new Map<string, string>());
+  useLayoutEffect(() => {
+    if (!ready || !office.current) return;
+    staff.forEach((slot, index) => {
+      const agent = employees.slots[index];
+      if (!agent) {
+        if (applied.current.delete(slot))
+          office.current?.resetEmployeeAppearance(slot);
+        return;
+      }
+      const key = agent.id + ":" + agent.record.version;
+      if (applied.current.get(slot) === key) return;
+      office.current?.setEmployeeAppearance(
+        slot,
+        agent.record.appearance ?? defaultAppearance(agent.id),
+      );
+      applied.current.set(slot, key);
+    });
+  }, [ready, employees]);
+  useEffect(() => {
+    if (editing && (current?.id !== editing || !current.record.can_edit))
+      edit(null);
+  }, [editing, current]);
+  function employeeName(i: number) {
+    return (
+      employees.slots[i]?.name ??
+      t(roomId ? "studioRoster.fixture" : "person", { n: i + 1 })
+    );
+  }
   const [failed, setFailed] = useState(false);
   const [debug, setDebug] = useState(false);
   const [places, setPlaces] = useState<
@@ -49,6 +101,7 @@ export default function Studio() {
   }
   function focus(id: string) {
     select(id);
+    edit(null);
     office.current?.focus(id);
   }
   useEffect(() => {
@@ -80,6 +133,7 @@ export default function Studio() {
       active = false;
       office.current?.dispose();
       office.current = null;
+      applied.current.clear();
     };
   }, []);
   return (
@@ -165,6 +219,20 @@ export default function Studio() {
         </nav>
       </section>
       <aside>
+        <StudioRoomPicker linked={!!roomId} />
+        {roomId && employees.status !== "ready" && (
+          <p role="status">
+            {t("studioRoster." + employees.status)}
+            {employees.status !== "loading" && (
+              <button onClick={() => void linked.refresh()}>
+                {t("studioRoster.retry")}
+              </button>
+            )}
+          </p>
+        )}
+        {roomId &&
+          employees.status === "ready" &&
+          employees.roster.length === 0 && <p>{t("studioRoster.empty")}</p>}
         <h2>{t("people")}</h2>
         {staff.map((id, i) => (
           <button
@@ -173,9 +241,58 @@ export default function Studio() {
             disabled={!ready && !failed}
             aria-pressed={selected === id}
           >
-            {t("person", { n: i + 1 })}
+            {employeeName(i)}
           </button>
         ))}
+        {roomId &&
+          selectedIndex >= 0 &&
+          employees.roster.length > staff.length && (
+            <label>
+              {t("studioRoster.replaceSlot")}{" "}
+              <select
+                disabled={employees.status !== "ready"}
+                value={current?.id ?? ""}
+                onChange={(event) => {
+                  edit(null);
+                  linked.replaceSlot(selectedIndex, event.currentTarget.value);
+                }}
+              >
+                {employees.roster.map((agent) => (
+                  <option key={agent.id} value={agent.id}>
+                    {agent.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        {roomId && current?.record.can_edit && (
+          <button
+            disabled={employees.status !== "ready"}
+            onClick={() => edit(current.id)}
+          >
+            {t("studioRoster.wardrobe")}
+          </button>
+        )}
+        {roomId && current?.record.can_edit && editing === current.id && (
+          <AppearanceEditor
+            key={roomId + current.id}
+            roomId={roomId}
+            agentId={current.id}
+            name={current.name}
+            initial={current.record}
+            verified={employees.status === "ready"}
+            onClose={() => edit(null)}
+            onDenied={() => {
+              edit(null);
+              linked.deny();
+              void linked.refresh();
+            }}
+            onSaved={(record) => {
+              linked.saved(record);
+              edit(null);
+            }}
+          />
+        )}
         {selected && office.current && (
           <PassageControls
             key={selected}
@@ -212,7 +329,7 @@ export default function Studio() {
                     data-phase={p.phase}
                     data-target={p.target}
                   >
-                    {t("person", { n: i + 1 })} · {placeName(p.occupied)} →{" "}
+                    {employeeName(i)} · {placeName(p.occupied)} →{" "}
                     {placeName(p.target)} ·{" "}
                     {t(p.yielding ? "yielding" : p.phase)}
                   </li>
@@ -235,7 +352,7 @@ export default function Studio() {
               >
                 {staff.map((id, i) => (
                   <option key={id} value={i}>
-                    {t("person", { n: i + 1 })}
+                    {employeeName(i)}
                   </option>
                 ))}
               </select>
@@ -269,8 +386,7 @@ export default function Studio() {
             >
               {t("state_" + (water?.work[employee] ?? "unknown"))} ·{" "}
               {t("water_" + (water?.phase ?? "off"))}
-              {water?.owner != null &&
-                " · " + t("person", { n: water.owner + 1 })}
+              {water?.owner != null && " · " + employeeName(water.owner)}
             </output>
           </fieldset>
         </details>
