@@ -130,6 +130,7 @@ GET	/api/notifications/{notification_id}/result	related	recipient-projection
 GET	/api/orgs/{org_id}/audit-events	query.run_id,related	safe-room-audit
 GET	/api/rooms/{room_id}/ag-ui	path.room_id,query.after,related	observe-room
 GET	/api/rooms/{room_id}/agents/{agent_id}/assignments	path.agent_id,path.room_id,query.current,query.limit,query.offset,related,response.items[].thread_id	recipient-agent-history
+GET	/api/rooms/{room_id}/assignments	path.room_id,query.active,related,response.items[].thread_id	recipient-active-assignments
 GET	/api/rooms/{room_id}/assignments/{assignment_id}/ag-ui	path.assignment_id,path.room_id,query.after,related	observe-assignment
 GET	/api/rooms/{room_id}/assignments/{assignment_id}/snapshot	path.assignment_id,path.room_id,query.limit,related,response.items[].answer.answerToken,response.messages[].threadId	assignment-detail
 GET	/api/rooms/{room_id}/authors	path.room_id,related	current-room-roster

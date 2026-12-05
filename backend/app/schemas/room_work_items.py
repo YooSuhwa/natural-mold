@@ -81,6 +81,24 @@ class RoomWorkItemPage(BaseModel):
     items: list[RoomWorkItem]
 
 
+class RoomActiveAssignment(BaseModel):
+    assignment_id: UUID
+    task_id: UUID
+    message_id: UUID
+    attempt_no: int
+    version: int
+    status: Literal["queued", "running", "waiting"]
+    assignee: RoomTimelineAuthor
+    wait_reason: str | None = None
+    detail_allowed: bool
+    thread_id: UUID | None = None
+    message_label: str | None = None
+
+
+class RoomActiveAssignments(BaseModel):
+    items: list[RoomActiveAssignment]
+
+
 class RoomAgentWork(BaseModel):
     assignment: RoomTimelineAssignment
     thread_id: UUID

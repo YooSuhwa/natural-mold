@@ -22,7 +22,12 @@ from app.database import tenant_session
 from app.exceptions import AppError
 from app.models.room_journal import RoomEvent
 from app.schemas.room_timeline import RoomHistoryPage
-from app.schemas.room_work_items import RoomAgentWorkPage, RoomWorkItemPage, WorkGroup
+from app.schemas.room_work_items import (
+    RoomActiveAssignments,
+    RoomAgentWorkPage,
+    RoomWorkItemPage,
+    WorkGroup,
+)
 from app.security.room_timeline_cursor import open_position, snapshot_required
 from app.services.room_journal import journal_watermark, snapshot_journal
 from app.services.room_read_positions import first_unread_message, issue_read_window
@@ -131,6 +136,14 @@ class RoomTimelineTransport:
 
         async with self._work_reader(actor, expires, room_id) as (db, scope):
             return await work_items(db, actor, scope, group, offset, limit, proposal_id)
+
+    async def active_assignments(
+        self, actor: OrgContext, expires: int, room_id: UUID
+    ) -> RoomActiveAssignments:
+        from app.services.room_active_assignments import active_assignments
+
+        async with self._work_reader(actor, expires, room_id) as (db, scope):
+            return await active_assignments(db, actor, scope)
 
     async def agent_history(
         self,

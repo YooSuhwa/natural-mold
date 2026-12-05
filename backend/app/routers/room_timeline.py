@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -26,7 +26,12 @@ from app.dependencies import (
 )
 from app.exceptions import AppError
 from app.schemas.room_timeline import RoomHistoryPage, RoomReadReport, RoomTimelineSnapshot
-from app.schemas.room_work_items import RoomAgentWorkPage, RoomWorkItemPage, WorkGroup
+from app.schemas.room_work_items import (
+    RoomActiveAssignments,
+    RoomAgentWorkPage,
+    RoomWorkItemPage,
+    WorkGroup,
+)
 from app.services.room_read_positions import record_room_read
 from app.services.room_timeline_stream_capacity import RoomStreamBusy
 from app.services.room_timeline_transport import RoomTimelineTransport
@@ -101,6 +106,15 @@ async def assignment_snapshot(
     return await opened.reader.snapshot(
         opened.actor, opened.expires, room_id, assignment_id, limit=limit
     )
+
+
+@router.get("/assignments", response_model=RoomActiveAssignments, response_model_exclude_none=True)
+@authz_policy(_READ)
+async def room_active_assignments(
+    room_id: UUID, opened: Read, response: Response, active: Literal["true"] = "true"
+) -> RoomActiveAssignments:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await opened.reader.active_assignments(opened.actor, opened.expires, room_id)
 
 
 @router.get("/agents/{agent_id}/assignments", response_model=RoomAgentWorkPage)

@@ -20658,6 +20658,60 @@
         ]
       }
     },
+    "/api/rooms/{room_id}/assignments": {
+      "get": {
+        "operationId": "room_active_assignments_api_rooms__room_id__assignments_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "active",
+            "required": false,
+            "schema": {
+              "const": "true",
+              "default": "true",
+              "title": "Active",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomActiveAssignments"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Room Active Assignments",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
     "/api/rooms/{room_id}/assignments/{assignment_id}/ag-ui": {
       "get": {
         "operationId": "assignment_observation_api_rooms__room_id__assignments__assignment_id__ag_ui_get",
@@ -59136,6 +59190,111 @@
         "granted_at"
       ],
       "title": "RoleGrantView",
+      "type": "object"
+    },
+    "RoomActiveAssignment": {
+      "properties": {
+        "assignee": {
+          "$ref": "#/components/schemas/RoomTimelineAuthor"
+        },
+        "assignment_id": {
+          "format": "uuid",
+          "title": "Assignment Id",
+          "type": "string"
+        },
+        "attempt_no": {
+          "title": "Attempt No",
+          "type": "integer"
+        },
+        "detail_allowed": {
+          "title": "Detail Allowed",
+          "type": "boolean"
+        },
+        "message_id": {
+          "format": "uuid",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "message_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Message Label"
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "running",
+            "waiting"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "task_id": {
+          "format": "uuid",
+          "title": "Task Id",
+          "type": "string"
+        },
+        "thread_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Thread Id"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        },
+        "wait_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Wait Reason"
+        }
+      },
+      "required": [
+        "assignment_id",
+        "task_id",
+        "message_id",
+        "attempt_no",
+        "version",
+        "status",
+        "assignee",
+        "detail_allowed"
+      ],
+      "title": "RoomActiveAssignment",
+      "type": "object"
+    },
+    "RoomActiveAssignments": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/RoomActiveAssignment"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "RoomActiveAssignments",
       "type": "object"
     },
     "RoomActivity": {
