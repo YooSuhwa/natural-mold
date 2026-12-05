@@ -58,6 +58,7 @@ function RoomOffice({ roomId, identityKey, archived }: RoomProps) {
   const [daypart, setDaypart] = useState<Daypart | null>(null);
   const [weather, setWeather] = useState<Weather>("clear");
   const [opened, setOpened] = useState(false);
+  const returning = useRef(false);
   const root = useRef<HTMLElement>(null);
   const camera = useRef<RealRoomCameraControls>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -116,11 +117,33 @@ function RoomOffice({ roomId, identityKey, archived }: RoomProps) {
   }, [staff, verified, workKnown]);
 
   useLayoutEffect(() => {
+    // The reader clears its projection on pagehide. Keep this entry's selection
+    // until a fresh roster confirms the employee after browser Back.
+    const hide = () => {
+      returning.current = true;
+    };
+    window.addEventListener("pagehide", hide, true);
+    return () => window.removeEventListener("pagehide", hide, true);
+  }, []);
+  useLayoutEffect(() => {
     if (staff) setOpened(true);
     if (editing && (!edited || readOnly)) edit(null);
+    if (returning.current && !staff && status === "loading") return;
+    returning.current = false;
     if (selected && !current && (opened || staff || denied)) select(null);
-  }, [staff, opened, editing, edited, readOnly, selected, current, denied]);
+  }, [
+    staff,
+    opened,
+    editing,
+    edited,
+    readOnly,
+    selected,
+    current,
+    denied,
+    status,
+  ]);
   useLayoutEffect(() => {
+    if (returning.current && !staff && status === "loading") return;
     if (!staff && !denied && !opened) return;
     history.replaceState(
       {
@@ -130,12 +153,27 @@ function RoomOffice({ roomId, identityKey, archived }: RoomProps) {
       },
       "",
     );
-  }, [current?.agentId, scope, opened, denied, !!staff]);
+  }, [current?.agentId, scope, opened, denied, !!staff, status]);
   useLayoutEffect(() => {
-    if (current)
-      root.current
-        ?.querySelector<HTMLElement>("[data-office-panel-title]")
-        ?.focus();
+    if (!current) return;
+    const heading = root.current?.querySelector<HTMLElement>(
+      "[data-office-panel-title]",
+    );
+    if (!heading) return;
+    if (heading.getClientRects().length && !heading.closest("[inert]")) {
+      heading.focus();
+      return;
+    }
+    // On history restoration the access boundary can remain hidden until its
+    // own room permission check finishes, after the reader has supplied staff.
+    const observer = new ResizeObserver(() => {
+      if (heading.getClientRects().length && !heading.closest("[inert]")) {
+        heading.focus();
+        observer.disconnect();
+      }
+    });
+    observer.observe(heading);
+    return () => observer.disconnect();
   }, [current?.agentId]);
 
   function choose(id: string, button?: HTMLElement) {

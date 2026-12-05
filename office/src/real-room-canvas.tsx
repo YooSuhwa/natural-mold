@@ -184,12 +184,24 @@ export default function RealRoomCanvas(props: RealRoomCanvasProps) {
       event.preventDefault();
       latest.current.onAvailable(false);
     }
-    window.addEventListener("pagehide", remember);
+    // The reader drops its snapshot on pagehide. Save the camera before that
+    // invalidates the cast, then require a fresh membership check on Back.
+    function leave() {
+      remember();
+      scope.current = null;
+    }
+    function followLink(event: MouseEvent) {
+      if (event.target instanceof Element && event.target.closest("a[href]"))
+        remember();
+    }
+    document.addEventListener("click", followLink, true);
+    window.addEventListener("pagehide", leave, true);
     canvas.addEventListener("webglcontextlost", lost);
     return () => {
       remember();
       canvas.removeEventListener("webglcontextlost", lost);
-      window.removeEventListener("pagehide", remember);
+      document.removeEventListener("click", followLink, true);
+      window.removeEventListener("pagehide", leave, true);
       unsubscribe();
       scene.current = null;
       scope.current = null;
