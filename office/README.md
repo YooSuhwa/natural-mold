@@ -26,6 +26,18 @@ pnpm --dir office build
 pnpm --dir office preview --host <Mac의-LAN-IP> --port 4373 --strictPort
 ```
 
+## 같은 출처에서 룸 열기
+
+저장소 루트에서 다음 명령으로 게이트웨이를 포함한 Compose 구성을 실행한다.
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.office.yml up -d --build
+```
+
+기본 주소는 `http://localhost:8080`이다. 게이트웨이는 기존 몰디 화면을 `/`, 오피스 정적 파일을 `/office/`, 백엔드를 `/api/`에서 제공한다. `/auth/callback/`, `/.well-known/`, `/v1/`도 백엔드로 전달한다. 공개 주소가 다르면 빌드 전에 `MOLDY_OFFICE_ORIGIN`으로 지정한다. 로컬 포트는 `MOLDY_OFFICE_PORT`로 바꾼다.
+
+Vite 개발 서버에서도 같은 경로를 쓴다. 기본 업스트림은 몰디 웹 `http://localhost:3000`과 API `http://localhost:8001`이다. 워크트리별로 `MOLDY_WEB_ORIGIN`과 `MOLDY_API_ORIGIN`을 지정할 수 있다. 한 출처에서 로그인까지 검수할 때는 몰디 웹의 빌드 환경 `NEXT_PUBLIC_API_BASE_URL`을 브라우저가 여는 Vite 주소로 지정하고, 백엔드 `CORS_ALLOWED_ORIGINS`의 첫 번째 값에도 같은 주소를 둔다.
+
 ## 원본
 
 메시 몸체와 얼굴 UV는 프로젝트 소유자의 `3d-moldy/src/moldy.js`, 손과 젤리 재질은 `3d-moldy/src/jelly-hand.js`에서 옮겼다. 판 방식은 `mates-peruser/docs/preview/moldy.js`의 WebGL 렌더러를 사용한다. 가구는 `3d-moldy/src/office.js`와 [오피스 기획서](../docs/exec-plans/active/moldy-office-3d.html)를 기준으로 재배치했다. 전서구는 접수대 기준 그림을 보고 이 작업에서 모델링했다.
