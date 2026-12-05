@@ -41,6 +41,7 @@ function traffic(desks: Desks, boxes: FloorBox[]) {
       limits: { left: -8, right: 8, back: -6, front: 6 },
       boxes: [...boxes, ...desks.map((desk) => desk.chair)],
       desks,
+      leisure: {},
       meeting: [],
       meetingWait: [],
       approval: [],

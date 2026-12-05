@@ -30,8 +30,23 @@ export class WaterBreak {
     return true;
   }
 
+  private fillingCan = false;
+
+  /** Watering plants and filling a drinking cup use the same outlet. */
+  reserveForCan() {
+    if (this.fillingCan || this.owner !== null || this.waiting.length)
+      return false;
+    this.fillingCan = true;
+    return true;
+  }
+
+  releaseCan() {
+    this.fillingCan = false;
+    this.schedule();
+  }
+
   private schedule() {
-    if (this.owner === null && this.waiting.length) {
+    if (!this.fillingCan && this.owner === null && this.waiting.length) {
       this.owner = this.waiting.shift()!;
       this.elapsed = 0;
       this.phase = "approaching";
@@ -58,6 +73,7 @@ export class WaterBreak {
     const all = [...this.waiting];
     if (this.owner !== null) all.push(this.owner);
     this.waiting.length = 0;
+    this.fillingCan = false;
     this.owner = null;
     this.elapsed = 0;
     this.phase = "approaching";

@@ -1,3 +1,4 @@
+import { leisurePlaces } from "./leisure-places";
 import { Vector3 } from "three";
 import type { createRoom } from "./room";
 import { bounds, type FloorBox, type FloorPoint } from "./navigation";
@@ -7,6 +8,7 @@ export interface Place {
   approach: FloorPoint;
   use: Vector3;
   chair?: FloorBox;
+  lookAt?: Vector3;
 }
 
 export function officeFloor(room: ReturnType<typeof createRoom>) {
@@ -18,9 +20,10 @@ export function officeFloor(room: ReturnType<typeof createRoom>) {
     room.water,
     room.coffee,
     room.aquarium,
-    room.lounge,
     room.glasshouse,
   ].flatMap((item) => item.footprint().map(bounds));
+  const loungeBoxes = room.lounge.footprint().map(bounds);
+  boxes.push(...loungeBoxes);
   const limits = { left: -17.625, right: 14, back: -9, front: 9 };
   // Prevent walking off the landing or greenhouse into the gap beside the building.
   for (const [back, front] of [
@@ -96,6 +99,7 @@ export function officeFloor(room: ReturnType<typeof createRoom>) {
       },
     },
     limits,
+    leisure: leisurePlaces(room, loungeBoxes),
     desks,
     meeting,
     meetingWait,

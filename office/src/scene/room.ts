@@ -133,7 +133,11 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
   herbs.scale.setScalar(0.75);
   plant(k, herbs, true);
   books(k, k.group(windowShelf, 0.04, 1.02, 0), 6);
-  obstacles.push(fixture(windowShelf, [[0, 0, 2.22, 0.87]], {}));
+  const westWindow = fixture(windowShelf, [[0, 0, 2.22, 0.87]], {
+    approach: [0, 0, 1.31],
+    pane: [0.25, 2.23, -0.43],
+  });
+  obstacles.push(westWindow);
 
   // Scalloped cable follows the two solid walls and hides with their cutaway.
   for (const [wall, start, end] of [
@@ -222,7 +226,11 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     pot.scale.setScalar(size);
     plant(k, pot, true);
   }
-  obstacles.push(fixture(shelvesGroup, [[0, 0, 3.22, 0.74]], {}));
+  const bookcase = fixture(shelvesGroup, [[0, 0, 3.22, 0.74]], {
+    approach: [-0.1, 0, 1.26],
+    book: [-0.102, 1.25, 0.263],
+  });
+  obstacles.push(bookcase);
   const archiveGroup = k.group(root, -5.15, 0, -8.3);
   archive(k, archiveGroup);
   obstacles.push(fixture(archiveGroup, [[0, 0, 2.13, 1.05]], {}));
@@ -230,21 +238,38 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
   const records = k.group(root, 12.22, 0, 5.45);
   records.rotation.y = -0.57;
   jukebox(k, records);
-  obstacles.push(fixture(records, [[0, 0.03, 1.29, 0.93]], {}));
+  const musicCabinet = fixture(records, [[0, 0.03, 1.29, 0.93]], {
+    approach: [-0.65, 0, 1.8],
+    button: [0, 0.97, 0.51],
+  });
+  obstacles.push(musicCabinet);
   surfaces.contact(root, 12.22, 5.45, 1.98, 1.6);
+  const placePlant = (
+    x: number,
+    z: number,
+    scale: number,
+    upright: boolean,
+  ) => {
+    const planter = k.group(root, x, 0, z);
+    planter.scale.setScalar(scale);
+    plant(k, planter, false, upright);
+    const pot = fixture(planter, [[0, 0, 0.75, 0.75]], {
+      soil: [0, 0.398, 0],
+      dock: [-0.42, 0, -0.29],
+      approach: [-0.29, 0, -0.93],
+    });
+    obstacles.push(pot);
+    surfaces.contact(root, x, z, scale * 1.1, scale);
+    return pot;
+  };
   for (const [x, z, scale] of [
     [-12.1, -6.75, 1.48],
     [-8.03, -8.12, 1.38],
     [13.28, -8.09, 1.04],
-    [1.95, 6.98, 1.62],
     [12.28, 7.34, 1.52],
-  ]) {
-    const planter = k.group(root, x, 0, z);
-    planter.scale.setScalar(scale);
-    plant(k, planter, false, x < 0 || x === 12.28);
-    obstacles.push(fixture(planter, [[0, 0, 0.75, 0.75]], {}));
-    surfaces.contact(root, x, z, scale * 1.1, scale);
-  }
+  ])
+    placePlant(x, z, scale, x < 0 || x === 12.28);
+  const loungePlant = placePlant(1.95, 6.98, 1.62, false);
   const meeting = meetingTable(k, k.group(root, 6.3, 0, -4));
   const board = whiteboard(k, k.group(root, 6.7, 0, -7));
   const printer = k.group(root, -11.8, 0, -8.15);
@@ -320,6 +345,10 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     },
     obstacles,
     workstations,
+    bookcase,
+    westWindow,
+    loungePlant,
+    jukebox: musicCabinet,
     server,
     pingPong: sportsTable,
     arcade: arcadeCabinet,
