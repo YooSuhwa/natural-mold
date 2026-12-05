@@ -263,11 +263,13 @@ export class OfficeCollaborationTracker {
     current: OfficeRoomCollaboration,
     activeRows: readonly ActiveAssignment[] = [],
     readStart = this.revision,
+    closing?: ReadonlySet<string>,
   ): OfficeCollaborationCue[] {
     const cues: OfficeCollaborationCue[] = [];
     if (readStart < this.scopeStart) return cues;
     for (const [id, ask] of this.awaitingReplies) {
       const row = current.board.find((entry) => entry.id === id);
+      if (!row && closing?.has(ask.assignmentId)) continue;
       if (
         !row || row.assignmentId !== ask.assignmentId ||
         row.attemptNo !== ask.attemptNo ||
@@ -279,11 +281,16 @@ export class OfficeCollaborationTracker {
         continue;
       }
       const key = peerKey(ask.assignmentId, id, "replied");
-      if (ask.resumeUntil !== undefined && row.state === "replied" &&
-          row.version >= ask.version && peerCanAnimate("replied", row.status) &&
-          !this.pending.has(key) && !this.seen.has(key)) {
+      // The current scoped read can confirm the answer before its journal frame.
+      // This only completes a question already shown during this live session.
+      if (
+        row.state === "replied" &&
+        row.version > ask.version &&
+        peerCanAnimate("replied", row.status) &&
+        !this.pending.has(key) &&
+        !this.seen.has(key)
+      )
         this.pending.set(key, { ...ask, kind: "replied", version: row.version });
-      }
       if (row.state === "replied" && !this.pending.has(key))
         this.awaitingReplies.delete(id);
     }
@@ -357,13 +364,23 @@ export class OfficeCollaborationTracker {
             recipientId: cue.recipientId,
             ...(cue.resumeUntil !== undefined && { afterSnapshot: true }),
           });
-          if (cue.kind === "asked") this.awaitingReplies.set(cue.exchangeId, { ...cue, kind: "asked" });
+          if (cue.kind === "asked")
+            this.awaitingReplies.set(cue.exchangeId, {
+              ...cue,
+              kind: "asked",
+              version: row.version,
+            });
           else this.awaitingReplies.delete(cue.exchangeId);
         }
       }
       // A read begun before this journal commit may return no assignment at all.
-      // Only a positive match or a subsequent authorized read settles that cue.
-      if (cues.length > confirmed || readStart >= cue.committedAt)
+      // The active read can also lose completed work before its journal frame
+      // makes it eligible for a current historical grant.
+      if (
+        cues.length > confirmed ||
+        (readStart >= cue.committedAt &&
+          !(cue.kind === "replied" && closing?.has(cue.assignmentId)))
+      )
         this.discard(key);
     }
     const baseline = new Map<string, Baseline>();

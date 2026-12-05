@@ -498,6 +498,54 @@ describe("room collaboration with authorized live and room-wide reads", () => {
     },
   );
 
+  it.each([true, false])(
+    "waits for a current grant when a reply's assignment leaves the active list (snapshot required: %s)",
+    async (reset) => {
+      await enter();
+      revise({ peerExchanges: [exchange] });
+      await vi.waitFor(() => expect(current()?.cues[0]?.kind).toBe("asked"));
+      const reply = [{ ...exchange, replied: true }];
+      revise({ status: "queued", peerExchanges: reply });
+      assignment = makeAssignment({
+        ...assignment,
+        status: "completed",
+        version: assignment.version + 1,
+      });
+      await reader.refresh();
+      expect(current()?.board).toEqual([]);
+      expect(current()?.cues).toEqual([]);
+
+      confirmedHistory = [assignment];
+      if (reset) {
+        store.clear("retrying", "snapshot-required");
+        await enter();
+      } else {
+        commit([{ kind: "assignment", data: assignment }]);
+        await reader.refresh();
+      }
+      expect(current()?.cues).toMatchObject([{ kind: "replied", id: peerId }]);
+      await reader.refresh();
+      expect(current()?.cues).toEqual([]);
+    },
+  );
+
+  it("uses a fresh authorized reply when it arrives before the journal for a witnessed question", async () => {
+    await enter();
+    revise({ peerExchanges: [exchange] });
+    await vi.waitFor(() => expect(current()?.cues[0]?.kind).toBe("asked"));
+    assignment = makeAssignment({
+      ...assignment,
+      status: "queued",
+      peerExchanges: [{ ...exchange, replied: true }],
+      version: assignment.version + 1,
+    });
+    await reader.refresh();
+    expect(current()?.cues).toMatchObject([{ kind: "replied", id: peerId }]);
+    commit([{ kind: "assignment", data: assignment }]);
+    await reader.refresh();
+    expect(current()?.cues).toEqual([]);
+  });
+
   it("stages a live ask and reply once and clears its actors when the assignment is canceled", async () => {
     await enter();
     revise({ peerExchanges: [exchange] });

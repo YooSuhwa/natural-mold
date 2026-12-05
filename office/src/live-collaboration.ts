@@ -120,7 +120,18 @@ export class LiveRoomCollaboration {
       void this.readApprovals(false);
     }
     const projection = this.project(timeline);
-    projection.cues = this.tracker.take(projection, active, readStart);
+    const activeIds = new Set(active.map((row) => row.assignment_id));
+    const closing = new Set(
+      timeline.assignments
+        .filter(
+          (row) =>
+            !activeIds.has(row.id) &&
+            (row.status === "queued" || row.status === "running" || row.status === "waiting") &&
+            row.peerExchanges?.some((peer) => !peer.late),
+        )
+        .map((row) => row.id),
+    );
+    projection.cues = this.tracker.take(projection, active, readStart, closing);
     return projection;
   }
 
