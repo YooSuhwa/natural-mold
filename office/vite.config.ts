@@ -9,6 +9,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     base: "/office/",
+    define: { "process.env.NEXT_PUBLIC_API_BASE_URL": "location.origin" },
     plugins: [react(), tailwind()],
     server: {
       proxy: {

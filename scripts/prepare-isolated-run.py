@@ -145,6 +145,21 @@ def prepare_run_root(run_root: Path, repo_root: Path) -> None:
             os.symlink(modules, "node_modules", target_is_directory=True, dir_fd=frontend_fd)
         finally:
             os.close(frontend_fd)
+        # A staged revision may predate the shared Room client. Mirror its own source
+        # when present and resolve its browser dependencies from the verified frontend install.
+        room_client = repo_root / "packages/room-client"
+        if room_client.is_dir():
+            _ensure_directory(root_fd, "packages/room-client")
+            packages_fd = _open_directory("packages", dir_fd=root_fd)
+            try:
+                client_fd = _open_directory("room-client", dir_fd=packages_fd)
+                try:
+                    _copy_tree(room_client, client_fd)
+                    os.symlink(modules, "node_modules", target_is_directory=True, dir_fd=client_fd)
+                finally:
+                    os.close(client_fd)
+            finally:
+                os.close(packages_fd)
     finally:
         os.close(root_fd)
 

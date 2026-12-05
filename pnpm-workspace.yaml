@@ -1,6 +1,7 @@
 packages:
   - 'frontend'
   - 'office'
+  - 'packages/room-client'
   - 'backend/skill-node'
 ignoredBuiltDependencies:
   - sharp

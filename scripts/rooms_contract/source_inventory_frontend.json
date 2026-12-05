@@ -220,251 +220,251 @@
     "rooms": "Keep the append optimization limited to private ui histories. Room replay uses the current recipient's cursor and room projection."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-avatar-ref.ts",
+    "file": "packages/room-client/src/room-avatar-ref.ts",
     "expression": "const path = `/api/rooms/${roomId}/authors/${kind}/${participantId}/avatar`",
     "rooms": "Build the relative avatar URL from the room and participant identity."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-avatar-ref.ts",
+    "file": "packages/room-client/src/room-avatar-ref.ts",
     "expression": "if (ref === path) return true",
     "rooms": "Accept the exact current room avatar URL."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-avatar-ref.ts",
+    "file": "packages/room-client/src/room-avatar-ref.ts",
     "expression": "return ref.startsWith(path) && version.length === 19 && /^\\?v=[a-f0-9]{16}$/.test(version)",
     "rooms": "Permit only the fixed-length hexadecimal version query on that exact room avatar."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-client.ts",
+    "file": "packages/room-client/src/room-client.ts",
     "expression": "const snapshot = await checkedGet(`${path}/snapshot`, signal, 'application/json')",
     "rooms": "Fetch only the dedicated Room snapshot, stream or history, with the expected response format."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-client.ts",
+    "file": "packages/room-client/src/room-client.ts",
     "expression": "const page = readRoomPage(store, await snapshot.json())",
     "rooms": "Verify scope and authors before storing a snapshot or historical page."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-client.ts",
+    "file": "packages/room-client/src/room-client.ts",
     "expression": "const response = await checkedGet(`${path}/ag-ui?${query}`, signal, 'text/event-stream')",
     "rooms": "Fetch only the dedicated Room snapshot, stream or history, with the expected response format."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-client.ts",
+    "file": "packages/room-client/src/room-client.ts",
     "expression": "const signal = signalForOrgScope(currentOrgScope(), path, scope) ?? scope",
     "rooms": "Cancel the reader or command when the active organization changes."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-client.ts",
+    "file": "packages/room-client/src/room-client.ts",
     "expression": "store.clear(local.signal.reason instanceof RoomReadDenied ? 'denied' : 'connecting')",
     "rooms": "Discard stale room data when read authorization or the active scope changes."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-client.ts",
+    "file": "packages/room-client/src/room-client.ts",
     "expression": "store.clear('denied')",
     "rooms": "Discard stale room data when read authorization or the active scope changes."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-client.ts",
+    "file": "packages/room-client/src/room-client.ts",
     "expression": "if (!error.canRetain && store.getSnapshot().cursor) store.clear('retrying')",
     "rooms": "Discard stale room data when read authorization or the active scope changes."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-client.ts",
+    "file": "packages/room-client/src/room-client.ts",
     "expression": "store.clear('retrying')",
     "rooms": "Discard stale room data when read authorization or the active scope changes.",
     "count": 2
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-client.ts",
+    "file": "packages/room-client/src/room-client.ts",
     "expression": "store.clear('error')",
     "rooms": "Discard stale room data when read authorization or the active scope changes."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-client.ts",
+    "file": "packages/room-client/src/room-client.ts",
     "expression": "const signal = signalForOrgScope(currentOrgScope(), path, local) ?? local",
     "rooms": "Cancel the reader or command when the active organization changes."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-client.ts",
+    "file": "packages/room-client/src/room-client.ts",
     "expression": "store.getSnapshot().resetGeneration === initial.resetGeneration &&",
     "rooms": "Discard responses or local view state from before the last authority reset."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-client.ts",
+    "file": "packages/room-client/src/room-client.ts",
     "expression": "store.getSnapshot()[cursor] === position",
     "rooms": "Apply an adjacent history page only if its directional cursor is still current."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-client.ts",
+    "file": "packages/room-client/src/room-client.ts",
     "expression": "const response = await checkedGet(`${path}/history?${query}`, signal, 'application/json')",
     "rooms": "Fetch only the dedicated Room snapshot, stream or history, with the expected response format."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-client.ts",
+    "file": "packages/room-client/src/room-client.ts",
     "expression": "const page = readRoomPage(scope, await response.json())",
     "count": 2,
     "rooms": "Validate recipient-scoped history and inline detail before rendering."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-client.ts",
+    "file": "packages/room-client/src/room-client.ts",
     "expression": "else store.clear('denied')",
     "rooms": "Discard stale room data when read authorization or the active scope changes."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-client.ts",
+    "file": "packages/room-client/src/room-client.ts",
     "expression": "const path = `${roomPath(roomId)}/commands`",
     "rooms": "Submit a mutation only through the public room command endpoint."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-client.ts",
+    "file": "packages/room-client/src/room-client.ts",
     "expression": "const scoped = signalForOrgScope(currentOrgScope(), path, local) ?? local",
     "rooms": "Cancel the reader or command when the active organization changes."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-client.ts",
+    "file": "packages/room-client/src/room-client.ts",
     "expression": "const signal = signalForOrgScope(currentOrgScope(), path, lifetime) ?? lifetime",
     "count": 3,
     "rooms": "Abort history, inline decisions and read reports when the organization or parent view expires."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-client.ts",
+    "file": "packages/room-client/src/room-client.ts",
     "expression": "(assignment) => assignment.id === assignmentId && assignment.detailAllowed,",
     "rooms": "Require a current detail grant for the requested assignment before enabling the decision."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-client.ts",
+    "file": "packages/room-client/src/room-client.ts",
     "expression": "item.assignmentId === assignmentId &&",
     "rooms": "Use only the wait attached to the requested assignment."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-command.ts",
+    "file": "packages/room-client/src/room-command.ts",
     "expression": "return `mctl1:${operation}:${requestId}`",
     "rooms": "Room commands use a namespaced operation and stable client request ID."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-command.ts",
+    "file": "packages/room-client/src/room-command.ts",
     "expression": "threadId: id.parse(roomId),",
     "rooms": "Use the public Room ID as the command thread."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-command.ts",
+    "file": "packages/room-client/src/room-command.ts",
     "expression": "open.threadId !== threadId ||",
     "rooms": "Match the opening command frame to the addressed Room."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-command.ts",
+    "file": "packages/room-client/src/room-command.ts",
     "expression": "finish.threadId !== threadId ||",
     "rooms": "Match the closing command frame to the addressed Room."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-command.ts",
+    "file": "packages/room-client/src/room-command.ts",
     "expression": "open.runId !== runId ||",
     "rooms": "Verify the opening command ID against the operation and client request."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-command.ts",
+    "file": "packages/room-client/src/room-command.ts",
     "expression": "finish.runId !== runId ||",
     "rooms": "Verify the closing command ID against the operation and client request."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-command.ts",
+    "file": "packages/room-client/src/room-command.ts",
     "expression": "receipt.clientRequestId !== requestId ||",
     "rooms": "Require the receipt for the same idempotent request."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-command.ts",
+    "file": "packages/room-client/src/room-command.ts",
     "expression": "receipt.operation !== operation",
     "rooms": "Require the receipt for the same operation."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-observation.ts",
+    "file": "packages/room-client/src/room-observation.ts",
     "expression": "requireMatch(value.roomId === store.roomId && value.assignmentId === store.assignmentId)",
     "rooms": "Bind both pages and live event envelopes to the requested room and optional assignment."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-observation.ts",
+    "file": "packages/room-client/src/room-observation.ts",
     "expression": "checkScope(store, page)",
     "rooms": "Validate the HTTP page scope before adopting its roster, cards or messages."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-observation.ts",
+    "file": "packages/room-client/src/room-observation.ts",
     "expression": "requireMatch(!store.assignmentId || assignment.id === store.assignmentId)",
     "rooms": "Reject another assignment in a detail snapshot."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-observation.ts",
+    "file": "packages/room-client/src/room-observation.ts",
     "expression": "requireMatch(!store.assignmentId || item.assignmentId === store.assignmentId)",
     "rooms": "Reject items for a different assignment in both snapshots and live frames."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-observation.ts",
+    "file": "packages/room-client/src/room-observation.ts",
     "expression": "requireMatch(!this.ended && !event.subagentRunId)",
     "rooms": "Accept only top-level Room subscription frames while the stream is open."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-observation.ts",
+    "file": "packages/room-client/src/room-observation.ts",
     "expression": "const prefix = 'mroom1:subscribe:'",
     "rooms": "Use a distinct public subscription ID for each Room observation."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-observation.ts",
+    "file": "packages/room-client/src/room-observation.ts",
     "expression": "!this.runId && run.threadId === this.store.roomId && run.runId.startsWith(prefix),",
     "rooms": "Bind the first subscription frame to the Room and subscription namespace."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-observation.ts",
+    "file": "packages/room-client/src/room-observation.ts",
     "expression": "requireMatch(run.threadId === this.store.roomId && run.runId === this.runId)",
     "rooms": "Require the closing frame to match both the active Room and subscription ID."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-observation.ts",
+    "file": "packages/room-client/src/room-observation.ts",
     "expression": "(!this.store.assignmentId || this.store.assignmentId === content.id),",
     "rooms": "Apply only the assignment card requested by a detail stream."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-observation.ts",
+    "file": "packages/room-client/src/room-observation.ts",
     "expression": "checkScope(this.store, data)",
     "rooms": "Verify the current room and assignment on public message, item and cursor frames.",
     "count": 3
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-observation.ts",
+    "file": "packages/room-client/src/room-observation.ts",
     "expression": "for (const item of page.items) checkItem(store, item)",
     "rooms": "Validate assignment ownership and private answer scope for each snapshot item."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-observation.ts",
+    "file": "packages/room-client/src/room-observation.ts",
     "expression": "checkItem(this.store, data.item)",
     "rooms": "Validate the assignment and private answer before staging a live item."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-observation.ts",
+    "file": "packages/room-client/src/room-observation.ts",
     "expression": "this.store.apply(this.changes, data.cursor)",
     "rooms": "Make a bundle visible only when its validated cursor arrives."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-observation.ts",
+    "file": "packages/room-client/src/room-observation.ts",
     "expression": "requireMatch(isRoomAuthorAvatarRef(roomId, author.kind, author.id, author.avatarRef))",
     "rooms": "Validate a roster or message avatar against its current room and author."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-observation.ts",
+    "file": "packages/room-client/src/room-observation.ts",
     "expression": "if (item.answer || item.approval)",
     "rooms": "Check answer and approval controls against the requested assignment."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-observation.ts",
+    "file": "packages/room-client/src/room-observation.ts",
     "expression": "requireMatch(store.assignmentId && store.assignmentId === item.assignmentId)",
     "rooms": "Restrict private wait controls to the matching assignment detail."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-observation.ts",
+    "file": "packages/room-client/src/room-observation.ts",
     "expression": "requireMatch(store.assignmentId && progress.assignmentId === store.assignmentId)",
     "rooms": "Show a progress snapshot only within the matching assignment detail."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-observation.ts",
+    "file": "packages/room-client/src/room-observation.ts",
     "expression": "content.assignmentId === this.store.assignmentId &&",
     "rooms": "Reject a live progress frame for another assignment."
   },
@@ -570,12 +570,12 @@
     "rooms": "Keep chat as the memory revision run path when applicable. A room uses explicit execution/memory policy; this audit field grants no personal memory access."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-observation.ts",
+    "file": "packages/room-client/src/room-observation.ts",
     "expression": "requireMatch(store.threadId === page.threadId)",
     "rooms": "Reject a historical page or message outside the requested public Room thread."
   },
   {
-    "file": "frontend/src/lib/ag-ui/room-observation.ts",
+    "file": "packages/room-client/src/room-observation.ts",
     "expression": "requireMatch(!store.threadId || store.threadId === message.threadId)",
     "rooms": "Reject a historical page or message outside the requested public Room thread."
   },
@@ -583,5 +583,10 @@
     "file": "frontend/src/features/rooms/room-panel-navigation.ts",
     "expression": "!(source === 'work' || source?.startsWith('agent:'))",
     "rooms": "Only navigate from an open work list or assignee history in the same room."
+  },
+  {
+    "file": "packages/room-client/src/org-scope-signal.ts",
+    "expression": "return signalForOrgScope(currentOrgScope(), path, signal)",
+    "rooms": "Authenticated Room requests inherit the current organization generation and abort when it changes."
   }
 ]

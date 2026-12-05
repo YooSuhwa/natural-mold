@@ -62,6 +62,9 @@ importers:
       '@langchain/react':
         specifier: ^1.0.35
         version: 1.0.35(@langchain/core@1.1.49)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+      '@moldy/room-client':
+        specifier: workspace:*
+        version: link:../packages/room-client
       '@radix-ui/react-collapsible':
         specifier: ^1.1.12
         version: 1.1.12(@types/react-dom@19.2.3(@types/react@19.2.15))(@types/react@19.2.15)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
@@ -273,6 +276,9 @@ importers:
 
   office:
     dependencies:
+      '@moldy/room-client':
+        specifier: workspace:*
+        version: link:../packages/room-client
       react:
         specifier: 19.2.4
         version: 19.2.4
@@ -313,6 +319,21 @@ importers:
       vitest:
         specifier: ^4.1.2
         version: 4.1.7(@types/node@25.9.2)(@vitest/coverage-v8@4.1.7)(jsdom@29.1.1(@noble/hashes@1.8.0))(msw@2.14.6(@types/node@25.9.2)(typescript@5.9.3))(vite@8.0.14(@types/node@25.9.2)(jiti@2.7.0)(yaml@2.9.0))
+
+  packages/room-client:
+    dependencies:
+      '@ag-ui/client':
+        specifier: 1.0.5
+        version: 1.0.5(zod@4.4.3)
+      '@ag-ui/core':
+        specifier: 1.0.5
+        version: 1.0.5(zod@4.4.3)
+      rxjs:
+        specifier: 7.8.1
+        version: 7.8.1
+      zod:
+        specifier: ^4
+        version: 4.4.3
 
 packages:
 
