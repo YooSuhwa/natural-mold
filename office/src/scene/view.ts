@@ -4,6 +4,10 @@ import {
   type Appearance,
 } from "@moldy/room-client/appearance";
 import type { DoorKind } from "./automatic-door";
+import type {
+  OfficeRoomCollaboration,
+  OfficeRoomObject,
+} from "../room-collaboration";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { createEmployee } from "../characters/moldy/model";
 import { bodyDimensions, type MoldyShape } from "../characters/moldy/shape";
@@ -27,12 +31,18 @@ import { trafficOverlay } from "./traffic-overlay";
 import { RoomSeats } from "./room-seats";
 import { createRoomLabels } from "./room-labels";
 import { applyRoomWorkPose, clearRoomWorkPose } from "./room-work-pose";
+import type { SceneAssignment } from "./room-activity-eligibility";
+import {
+  createRoomCollaborationScene,
+  pickRoomObject,
+} from "./room-collaboration-scene";
 
 export interface RoomSceneEmployee {
   id: string;
   name: string;
   appearance: Appearance;
   work: "unknown" | "idle" | "queued" | "running" | "waiting";
+  assignments?: readonly SceneAssignment[];
 }
 export interface RoomSceneState {
   employees: readonly RoomSceneEmployee[];
@@ -40,6 +50,7 @@ export interface RoomSceneState {
   rosterPending?: boolean;
   synchronized: boolean;
   activeAssignmentIds: readonly string[];
+  collaboration?: OfficeRoomCollaboration;
 }
 export interface RoomCameraPose {
   position: [number, number, number];
@@ -68,6 +79,7 @@ export function mountRealRoomScene(
   initial: RoomSceneState,
   onSelect: (id: string) => void,
   dispatcherLabel: string,
+  onSelectObject?: (target: OfficeRoomObject) => void,
 ) {
   return mountOffice(
     canvas,
@@ -77,6 +89,7 @@ export function mountRealRoomScene(
     dispatcherLabel,
     null,
     initial,
+    onSelectObject,
   );
 }
 
@@ -103,6 +116,7 @@ export function mountOffice(
   dispatcherLabel: string,
   pose?: string | null,
   initialRoom?: RoomSceneState,
+  onSelectObject?: (target: OfficeRoomObject) => void,
 ) {
   const renderer = new T.WebGLRenderer({
     canvas,
@@ -130,6 +144,10 @@ export function mountOffice(
   const seatListeners = new Set<() => void>();
   let roomState: RoomSceneState | undefined;
   let employees = new Map<string, RoomSceneEmployee>();
+  let collaboration:
+    | ReturnType<typeof createRoomCollaborationScene>
+    | undefined;
+  const editingSlots = new Set<number>();
   const samples = seatIds.map((id, index) => ({
     ...defaultAppearance(id),
     shape: studioShapes[index],
@@ -287,6 +305,7 @@ export function mountOffice(
   }
   function fitShape(index: number, shape: MoldyShape) {
     if (shape === fittedShapes[index]) return true;
+    if (collaboration?.owns(index)) return false;
     // Keep the same mouth, rim and grip through the end of the active sip.
     if (water?.owner === index && water.phase !== "approaching") return false;
     if (
@@ -533,12 +552,28 @@ export function mountOffice(
       ),
       camera,
     );
-    const hit = ray.intersectObjects(
-      room.root.children.filter((x) => x.visible),
-      true,
-    )[0];
+    const hit = ray
+      .intersectObjects(room.root.children, true)
+      .find(({ object }) => {
+        for (
+          let ancestor: T.Object3D | null = object;
+          ancestor;
+          ancestor = ancestor.parent
+        )
+          if (!ancestor.visible) return false;
+        return true;
+      });
     let obj: T.Object3D | null = hit?.object ?? null;
     while (obj) {
+      const target = obj.userData.officeRoomObject;
+      if (target) {
+        if (
+          roomState?.synchronized &&
+          pickRoomObject(roomState.collaboration, target)
+        )
+          onSelectObject?.(target);
+        break;
+      }
       if (typeof obj.userData.employeeId === "string") {
         onSelect(obj.userData.employeeId);
         break;
@@ -582,6 +617,19 @@ export function mountOffice(
   }
   let nextDaypartCheck = 60;
   const delivered = new Set<string>();
+  function publishMeeting() {
+    if (!seats) return;
+    const state = collaboration?.meetingState();
+    const count = String(state?.started ?? 0);
+    const id = state?.active?.id ?? "";
+    const phase = state?.active?.phase ?? "idle";
+    if (canvas.dataset.officePeerMeetings !== count)
+      canvas.dataset.officePeerMeetings = count;
+    if (canvas.dataset.officePeerMeetingId !== id)
+      canvas.dataset.officePeerMeetingId = id;
+    if (canvas.dataset.officePeerMeetingPhase !== phase)
+      canvas.dataset.officePeerMeetingPhase = phase;
+  }
   function syncSeats() {
     if (!seats || !roomState) return;
     const sim = simulation(),
@@ -594,6 +642,7 @@ export function mountOffice(
       changed = true;
       stopEnding(seatIds[i]);
       manager.retire(i);
+      editingSlots.delete(i);
       drawLeisure();
       workingPose.delete(i);
       pendingFits.delete(i);
@@ -660,6 +709,38 @@ export function mountOffice(
       if (water!.work[i] !== state) manager.updateWork(i, state);
     }
     if (departure) sim.send(departure.slot, sim.floor.visits.greenhouse);
+    if (roomState.collaboration || collaboration) {
+      collaboration ??= createRoomCollaborationScene(
+        kit,
+        room,
+        sim,
+        (slot) => {
+          const member = cast[slot];
+          return member && "setAppearance" in member ? member : null;
+        },
+        (slot) => {
+          if (
+            slot === departure?.slot ||
+            editingSlots.has(slot) ||
+            endings.has(seatIds[slot])
+          )
+            return null;
+          if (
+            water?.owner === slot ||
+            water?.waiting.includes(slot) ||
+            director?.views().some((run) => run.actors.includes(slot))
+          )
+            return null;
+          return employees.get(seatIds[slot])?.work ?? null;
+        },
+        (slot) => employees.get(seatIds[slot])?.assignments,
+      );
+      collaboration.sync(
+        roomState.collaboration,
+        roomState.synchronized && !reduced.matches,
+      );
+    }
+    publishMeeting();
     const allowLeisure =
       roomState.synchronized && !reduced.matches && employees.size > 0;
     if (allowLeisure !== autoEnabled) {
@@ -786,6 +867,7 @@ export function mountOffice(
         const work = employees.get(seatIds[i])?.work ?? "unknown";
         const m = traffic.members[i];
         if (
+          !collaboration?.owns(i) &&
           sceneWork(work) === "busy" &&
           m.phase === "using" &&
           m.occupied === traffic.floor.desks[i]
@@ -825,6 +907,8 @@ export function mountOffice(
       }
     }
     drawLeisure();
+    collaboration?.tick(dt);
+    if (collaboration) publishMeeting();
     controls.update();
     room.walls.forEach((wall, index) => {
       const normal = wallNormals[index];
@@ -956,6 +1040,15 @@ export function mountOffice(
   if (initialRoom) setRoomState(initialRoom);
   return {
     setRoomState,
+    setSelectedObject(target: OfficeRoomObject | null) {
+      collaboration?.setSelected(
+        target &&
+          roomState?.synchronized &&
+          pickRoomObject(roomState.collaboration, target)
+          ? target
+          : null,
+      );
+    },
     getSeats: () => publishedSeats,
     subscribeSeats(listener: () => void) {
       seatListeners.add(listener);
@@ -1075,7 +1168,10 @@ export function mountOffice(
     setEmployeeEditing(id: string, editing: boolean) {
       const index = seatIds.indexOf(id);
       if (index < 0) return;
+      if (editing) editingSlots.add(index);
+      else editingSlots.delete(index);
       leisureDirector().setEditing(index, editing);
+      if (collaboration) syncSeats();
       drawLeisure();
     },
     resyncLeisure() {
@@ -1163,6 +1259,44 @@ export function mountOffice(
     board() {
       focus(room.whiteboard.point("closeup"), new T.Vector3(-5.9, 3.8, 7));
     },
+    reviewDesk() {
+      const line = simulation().floor.approval;
+      const page = roomState?.collaboration?.approvals;
+      const count = page?.complete
+        ? Math.min(line.length, page.items.length)
+        : 0;
+      const points = [
+        ...line.slice(0, Math.max(1, count)).map((p) => p.use),
+        room.approvals.group.localToWorld(new T.Vector3(-2.1, 1.4, 1)),
+        room.approvals.group.localToWorld(new T.Vector3(2.1, 1.4, 1)),
+      ];
+      const center = new T.Box3()
+        .setFromPoints(points)
+        .getCenter(new T.Vector3());
+      const direction = new T.Vector3(0, 8.9, -7.4).normalize();
+      const right = new T.Vector3(-1, 0, 0);
+      const up = direction.clone().cross(right);
+      const slope = Math.tan(T.MathUtils.degToRad(camera.fov * 0.5));
+      let distance = 5.5;
+      for (const p of points) {
+        const delta = p.clone().sub(center);
+        const depth = delta.dot(direction);
+        distance = Math.max(
+          distance,
+          depth +
+            (Math.abs(delta.dot(right)) + 0.89) / (slope * camera.aspect * 0.9),
+          depth + (Math.abs(delta.dot(up)) + 0.45) / (slope * 0.9),
+        );
+      }
+      // The fit above already includes the actual viewport aspect and all occupied queue spots.
+      focus(
+        center,
+        direction.multiplyScalar(distance / Math.max(1, 1 / camera.aspect)),
+      );
+    },
+    shelf() {
+      focus(room.bookcase.point("book"), new T.Vector3(0.3, 1.1, 5.1));
+    },
     dispenser: focusDispenser,
     reception() {
       focus(room.reception.point("closeup"), new T.Vector3(4.35, 2.75, 6.7));
@@ -1211,8 +1345,12 @@ export function mountOffice(
         delete canvas.dataset.officeCourierDeliveries;
         delete canvas.dataset.officeCourierAssignment;
         delete canvas.dataset.officeCourierPhase;
+        delete canvas.dataset.officePeerMeetings;
+        delete canvas.dataset.officePeerMeetingId;
+        delete canvas.dataset.officePeerMeetingPhase;
       }
       labels?.dispose();
+      collaboration?.dispose();
       seatListeners.clear();
       delivered.clear();
       endings.clear();
