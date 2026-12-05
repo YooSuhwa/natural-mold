@@ -87,26 +87,32 @@ export function readingArt(
         ? MathUtils.smoothstep(p, 0.03, 0.17) *
           (1 - MathUtils.smoothstep(p, 0.85, 1))
         : 1;
-    const opening = reading
-      ? MathUtils.smoothstep(p, magazine ? 0.15 : 0, magazine ? 0.26 : 0.11) *
-        (magazine ? lift : 1)
-      : 0;
+    // Open the book on the way off the shelf. A seated reader arrives with both
+    // covers spread across their lap, including the first frame of the sitting pose.
+    const opening = magazine
+      ? lift * MathUtils.smoothstep(p, 0.03, 0.17)
+      : collecting
+        ? 0.76 * lift
+        : 0.76 + (reading ? 0.24 * MathUtils.smoothstep(p, 0, 0.08) : 0);
     loan.dock.localToWorld(worldPos.copy(loan.at));
     if (collecting || (magazine && lift < 0.95)) faceStation(actor, worldPos);
     actor.setHandOccupied?.(true);
     actor.setExpression?.(reading ? "focus" : "neutral");
     actor.setLeisurePose?.(
-      opening * 0.115,
+      opening * 0.075,
       Math.sin(run.seconds * 1.7) * opening * 0.01,
       0,
       0,
     );
 
-    const carried = actorPoint(actor, 0, 0.3 + opening * 0.14, 0.69);
+    // Bindings keep their physical size across employees. Add half a page in
+    // world units beyond the front of even a thick scarf or bow.
+    const forward = 0.57 + (magazine ? 0.22 : 0.255) / actor.root.scale.z;
+    const carried = actorPoint(actor, 0, 0.23 + opening * 0.022, forward);
     loan.dock.getWorldQuaternion(worldBasis).multiply(loan.basis);
     actor.root.getWorldQuaternion(handBasis);
     handBasis.multiply(
-      new Quaternion().setFromAxisAngle(xAxis, -0.24 - 0.33 * opening),
+      new Quaternion().setFromAxisAngle(xAxis, -0.21 + 0.14 * opening),
     );
     worldPos.lerp(carried, lift);
     loan.root.position.copy(stage.worldToLocal(worldPos));
@@ -114,7 +120,7 @@ export function readingArt(
       .copy(stage.getWorldQuaternion(new Quaternion()).invert())
       .multiply(worldBasis.slerp(handBasis, lift));
     // The same two leaves open at the binding after the reader sits down.
-    const angle = MathUtils.lerp(closedCoverAngle, 0.23, opening);
+    const angle = MathUtils.lerp(closedCoverAngle, 0.14, opening);
     loan.left.rotation.z = -angle;
     loan.right.rotation.z = angle;
     const flip = MathUtils.smoothstep((run.seconds / 2.8) % 1, 0.61, 1);

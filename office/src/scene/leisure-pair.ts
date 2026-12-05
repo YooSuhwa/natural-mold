@@ -1,6 +1,7 @@
 import * as T from "three";
 import type { createRoom } from "./room";
 import { ModelKit } from "./model";
+import { mouthHeight, radiusAt } from "../characters/moldy/surface";
 import type { LeisureRunView } from "./leisure";
 import {
   actorPoint,
@@ -48,6 +49,7 @@ function ceramicMug(kit: ModelKit, root: T.Group, index: number) {
   g.name = "pair-mug-" + index;
   const color = index % 2 ? "#e8bf87" : "#b0cec0";
   kit.cylinder(g, color, 0.126, 0.105, 0.226, 0, 0.005, 0);
+  kit.group(g, 0, 0.118, -0.126).name = "sip-rim";
   kit.cylinder(g, "#664432", 0.111, 0.111, 0.012, 0, 0.12, 0);
   const handle = kit.shape(
     g,
@@ -262,11 +264,15 @@ export function pairLeisureArt(
             new T.Euler(1.39, 0.17 * swing, -0.19 * swing),
           ),
         );
-      const forehand = actorPoint(
-        a,
-        0.46 - 0.13 * swing,
-        0.93 + 0.12 * swing,
-        0.54 + 0.22 * swing,
+      // A smaller employee raises their elbow to the same playing surface. Keeping the
+      // swing outside the end line also leaves room for the wrist and the return stroke.
+      const end = i === 0 ? -1 : 1;
+      const forehand = table.localToWorld(
+        new T.Vector3(
+          end * (1.95 - 0.22 * swing),
+          1.7 + 0.13 * swing + 0.09 * (a.root.scale.y - 1),
+          end * (0.47 * a.root.scale.x - 0.12 * swing),
+        ),
       );
       poseAtWorld(paddles[i], forehand, q);
       paddles[i].visible = true;
@@ -387,7 +393,8 @@ export function pairLeisureArt(
       const raised = (1 - Math.cos(beat * 0.48)) / 2;
       const resting = actorPoint(a, 0.53, 0.38, 0.47);
       const mouth =
-        a.mouthPoint?.(new T.Vector3()) ?? actorPoint(a, 0, 0.89, 0.43);
+        a.mouthPoint?.(new T.Vector3()) ??
+        actorPoint(a, 0, mouthHeight, radiusAt(mouthHeight));
       const q = a.root
         .getWorldQuaternion(new T.Quaternion())
         .multiply(
@@ -396,8 +403,18 @@ export function pairLeisureArt(
             -0.48 * raised,
           ),
         );
-      const rimOffset = new T.Vector3(0, 0.12, -0.11).applyQuaternion(q);
-      poseAtWorld(mug, resting.lerp(mouth.sub(rimOffset), raised ** 3), q);
+      const rimOffset = named(mug, "sip-rim")
+        .position.clone()
+        .applyQuaternion(q);
+      const lift = raised ** 3;
+      const cupCenter = resting.lerp(mouth.sub(rimOffset), lift);
+      // The side-to-lip chord cuts across a round cheek. Swing around it,
+      // closing the clearance arc only when the modeled rim touches the mouth.
+      const forward = new T.Vector3(0, 0, 1).applyQuaternion(
+        a.root.getWorldQuaternion(new T.Quaternion()),
+      );
+      cupCenter.addScaledVector(forward, 0.13 * 4 * lift * (1 - lift));
+      poseAtWorld(mug, cupCenter, q);
       const handle = world(named(mug, "mug-grip"));
       a.setHandOccupied?.(true);
       a.reach?.(
