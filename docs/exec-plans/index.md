@@ -9,6 +9,8 @@ The active organization authorization program follows the supplied
 
 ## Active
 
+- [몰디 3D 오피스](active/moldy-office-3d.html) — 독립 프런트와 꾸미기 편집기의 8단계 개발·검수 기준.
+
 - [Projects·Rooms 개발과 인수](active/projects-rooms.md) — 룸 권한, 실행, 입출력, 읽음과 협업을 단계별로 검증한다.
 - [몰디 Agent Gateway 웹·Slack 입출력 보호](active/2026-12-02-moldy-web-slack-ingress-pii-plan.html) — 2026-12-02 검수. 이번 개발 범위는 계약·운영 설정과 일반 웹 채팅 한 턴이다.
 - [대화 입출력 보호 1단계 개발 기록](active/conversation-gate-phase1.md) — 저장 경계, 정책 버전, 마이그레이션과 검증 결과.
