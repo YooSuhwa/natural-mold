@@ -1,5 +1,6 @@
 'use client'
 
+import { returnNewAgentToOffice } from '@/lib/office-builder-return'
 import { type ReactNode, useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
@@ -130,7 +131,7 @@ export default function TemplateSelectionPage() {
         identity_mode: 'per_user',
         template_id: template.id,
       })
-      router.push(`/agents/${agent.id}`)
+      if (!returnNewAgentToOffice(agent.id)) router.push(`/agents/${agent.id}`)
     } catch {
       setCreatingId(null)
     }
@@ -146,7 +147,7 @@ export default function TemplateSelectionPage() {
           name: blueprint.name,
         },
       })
-      router.push(`/agents/${agent.id}`)
+      if (!returnNewAgentToOffice(agent.id)) router.push(`/agents/${agent.id}`)
     } catch {
       setCreatingBlueprintId(null)
     }

@@ -1,5 +1,6 @@
 'use client'
 
+import { officeBuilderRoom, returnNewAgentToOffice } from '@/lib/office-builder-return'
 import { useCallback, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { roomBuilderActions } from '@/lib/hooks/use-room-builder-return'
@@ -13,11 +14,10 @@ export type BuilderPageParams = Pick<
 >
 
 function updateBuilderUrl(key: 'requestId' | 'sessionId', id: string) {
-  window.history.replaceState(
-    null,
-    '',
-    `/agents/new/conversational?${new URLSearchParams({ [key]: id })}`,
-  )
+  const params = new URLSearchParams({ [key]: id })
+  const room = officeBuilderRoom(new URLSearchParams(window.location.search))
+  if (room) params.set('officeRoom', room)
+  window.history.replaceState(null, '', `/agents/new/conversational?${params}`)
 }
 
 export function AgUiBuilderPage({ params }: { readonly params: BuilderPageParams }) {
@@ -32,7 +32,7 @@ export function AgUiBuilderPage({ params }: { readonly params: BuilderPageParams
   const onCompleted = useCallback(
     async (agentId: string, roomSessionId?: string) => {
       if (!roomSessionId) {
-        router.replace(`/agents/${agentId}`)
+        if (!returnNewAgentToOffice(agentId)) router.replace(`/agents/${agentId}`)
         return
       }
       const atBuilder = () => {

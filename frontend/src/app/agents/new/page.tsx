@@ -1,7 +1,8 @@
 'use client'
 
-import { useState, useRef } from 'react'
-import { useRouter } from 'next/navigation'
+import { Suspense, useState, useRef } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { keepOfficeBuilderRoom, officeBuilderRoom } from '@/lib/office-builder-return'
 import Link from 'next/link'
 import Image from 'next/image'
 import {
@@ -17,8 +18,17 @@ import { Button } from '@/components/ui/button'
 type ExamplePrompt = { emoji: string; label: string; text: string }
 
 export default function AgentNewPage() {
+  return (
+    <Suspense>
+      <AgentNew />
+    </Suspense>
+  )
+}
+
+function AgentNew() {
   const t = useTranslations('agent.new')
   const router = useRouter()
+  const officeRoom = officeBuilderRoom(useSearchParams())
   const [input, setInput] = useState('')
   const isComposingRef = useRef(false)
 
@@ -26,6 +36,7 @@ export default function AgentNewPage() {
     const text = input.trim()
     if (!text) return
     const params = new URLSearchParams({ initialMessage: text, requestId: crypto.randomUUID() })
+    if (officeRoom) params.set('officeRoom', officeRoom)
     router.push(`/agents/new/conversational?${params}`)
   }
 
@@ -56,6 +67,7 @@ export default function AgentNewPage() {
         <ExamplePrompts heading={t('examples.heading')} items={examples} onPick={setInput} />
 
         <AltMethods
+          officeRoom={officeRoom}
           dividerLabel={t('altDivider')}
           manualTitle={t('manual.title')}
           manualDescription={t('manual.description')}
@@ -197,12 +209,14 @@ function ExamplePrompts({
 // ───────────────────────────────────────────────────────── Alt methods
 
 function AltMethods({
+  officeRoom,
   dividerLabel,
   manualTitle,
   manualDescription,
   templateTitle,
   templateDescription,
 }: {
+  officeRoom: string | null
   dividerLabel: string
   manualTitle: string
   manualDescription: string
@@ -220,14 +234,14 @@ function AltMethods({
       </div>
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         <AltMethodCard
-          href="/agents/new/manual"
+          href={keepOfficeBuilderRoom('/agents/new/manual', officeRoom)}
           title={manualTitle}
           description={manualDescription}
           icon={<PenLineIcon className="size-4" />}
           iconClassName="moldy-dashboard-action-icon moldy-status-accent"
         />
         <AltMethodCard
-          href="/agents/new/template"
+          href={keepOfficeBuilderRoom('/agents/new/template', officeRoom)}
           title={templateTitle}
           description={templateDescription}
           icon={<LayoutTemplateIcon className="size-4" />}
