@@ -479,6 +479,37 @@ describe("real-room office reader", () => {
     },
   );
 
+  it("finishes a slow active-work read across repeated focus and visibility changes in the same organization", async () => {
+    vi.mocked(readOfficeActiveAssignments).mockResolvedValueOnce([]);
+    await enter();
+    let release!: (rows: ActiveAssignment[]) => void;
+    vi.mocked(readOfficeActiveAssignments).mockReturnValue(
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+    const pending = reader.refresh();
+    await vi.waitFor(() =>
+      expect(readOfficeActiveAssignments).toHaveBeenCalledTimes(2),
+    );
+    const signal = vi.mocked(readOfficeActiveAssignments).mock.calls[1][1];
+    for (let i = 0; i < 3; i++) {
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
+    expect(signal.aborted).toBe(false);
+    expect(readOfficeActiveAssignments).toHaveBeenCalledTimes(2);
+    expect(readOfficeRoster).toHaveBeenCalledTimes(2);
+    release([active]);
+    await pending;
+    expect(reader.getSnapshot()).toMatchObject({
+      status: "ready",
+      workKnown: true,
+      staff: { assignments: [active] },
+    });
+  });
+
   it("drops the current room when the active organization changes", async () => {
     await enter();
     vi.mocked(readOfficeIdentity).mockResolvedValue({

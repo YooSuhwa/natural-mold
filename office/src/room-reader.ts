@@ -122,6 +122,7 @@ export class OfficeRoomReader {
     let identity: OfficeIdentity | null = null;
     let connection: AbortController | undefined;
     let request: AbortController | undefined;
+    let visibleIdentityCheck: AbortController | undefined;
     let batch: ReturnType<typeof setTimeout> | undefined;
     let pendingChanges = false;
     let closed = false;
@@ -140,6 +141,8 @@ export class OfficeRoomReader {
     };
     const disconnect = () => {
       cancelRead();
+      visibleIdentityCheck?.abort();
+      visibleIdentityCheck = undefined;
       liveReady = false;
       resetWork();
       const old = connection;
@@ -429,8 +432,36 @@ export class OfficeRoomReader {
         }
       }
     };
-    const visible = () => {
-      if (document.visibilityState === "visible") void reload();
+    const visible = async () => {
+      if (
+        document.visibilityState !== "visible" ||
+        closed ||
+        recovering ||
+        pageHidden
+      )
+        return;
+      if (!request) return reload();
+      // A room with many pending approvals may still be reading when the 15 s clock
+      // fires. Check for identity changes without restarting that authorized read.
+      if (visibleIdentityCheck) return;
+      const check = new AbortController();
+      visibleIdentityCheck = check;
+      try {
+        await checkIdentity(check.signal);
+      } catch (error) {
+        if (check.signal.aborted) return;
+        if (isDenied(error)) retryDenied();
+        else {
+          cancelRead();
+          if (error instanceof ApiError && error.status === 429) stale();
+          else {
+            resetWork();
+            this.publish(empty("retrying"));
+          }
+        }
+      } finally {
+        if (visibleIdentityCheck === check) visibleIdentityCheck = undefined;
+      }
     };
     const hide = () => {
       pageHidden = true;
