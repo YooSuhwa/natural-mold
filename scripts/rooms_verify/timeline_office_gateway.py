@@ -9,6 +9,7 @@ import sys
 import tempfile
 from contextlib import ExitStack
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
@@ -33,7 +34,13 @@ async def _ready_response(client: httpx.AsyncClient, path: str) -> httpx.Respons
 
 
 async def office_browser(
-    scenario: str, probe: Path, output: Path, fixture: dict, *, browser_timeout: int = 180
+    scenario: str,
+    probe: Path,
+    output: Path,
+    fixture: dict,
+    *,
+    browser_timeout: int = 180,
+    stopped_api: str | None = None,
 ) -> dict:
     executable = shutil.which("docker")
     if executable is None:
@@ -43,43 +50,54 @@ async def office_browser(
     name = f"moldy-office-check-{uuid4().hex[:10]}"
     linux = sys.platform.startswith("linux")
     host = "127.0.0.1" if linux else "host.docker.internal"
-    network = (
-        ["--network", "host", "-e", f"MOLDY_LISTEN=127.0.0.1:{port}"]
-        if linux
-        else ["-p", f"127.0.0.1:{port}:8080"]
-    )
 
     def docker(*args: str) -> None:
         subprocess.run(  # noqa: S603 -- the browser fixture supplies fixed Docker arguments
             [executable, *args], cwd=REPO, check=True, capture_output=True
         )
 
+    gateways = [(name, port, os.environ["E2E_BACKEND_PORT"])]
+    if stopped_api:
+        stopped = urlsplit(stopped_api)
+        if stopped.hostname != "127.0.0.1" or not stopped.port:
+            raise ValueError("The stopped Rooms replica must belong to the local test stack")
+        gateways.append(
+            (name + "-stopped", os.environ["ROOMS_OFFICE_STOPPED_PORT"], str(stopped.port))
+        )
     async with production_web() as web:
         with ExitStack() as cleanup:
             await asyncio.to_thread(
                 docker, "build", "-f", "office/gateway/Dockerfile", "-t", name, "."
             )
             cleanup.callback(docker, "image", "rm", name)
-            await asyncio.to_thread(
-                docker,
-                "run",
-                "-d",
-                "--rm",
-                "--name",
-                name,
-                *network,
-                "-e",
-                f"MOLDY_WEB_UPSTREAM={host}:{os.environ['E2E_FRONTEND_PORT']}",
-                "-e",
-                f"MOLDY_API_UPSTREAM={host}:{os.environ['E2E_BACKEND_PORT']}",
-                name,
-            )
-            cleanup.callback(docker, "stop", name)
-            async with httpx.AsyncClient(base_url=origin, trust_env=False) as client:
-                index = await _ready_response(client, "/office/")
-                if "/office/assets/" not in index.text:
-                    raise AssertionError("The gateway must serve the built Office application")
-                await _ready_response(client, "/api/health")
+            for container, published, upstream in gateways:
+                network = (
+                    ["--network", "host", "-e", f"MOLDY_LISTEN=127.0.0.1:{published}"]
+                    if linux
+                    else ["-p", f"127.0.0.1:{published}:8080"]
+                )
+                await asyncio.to_thread(
+                    docker,
+                    "run",
+                    "-d",
+                    "--rm",
+                    "--name",
+                    container,
+                    *network,
+                    "-e",
+                    f"MOLDY_WEB_UPSTREAM={host}:{os.environ['E2E_FRONTEND_PORT']}",
+                    "-e",
+                    f"MOLDY_API_UPSTREAM={host}:{upstream}",
+                    name,
+                )
+                cleanup.callback(docker, "stop", container)
+                async with httpx.AsyncClient(
+                    base_url=f"http://127.0.0.1:{published}", trust_env=False
+                ) as client:
+                    index = await _ready_response(client, "/office/")
+                    if "/office/assets/" not in index.text:
+                        raise AssertionError("The gateway must serve the built Office application")
+                    await _ready_response(client, "/api/health")
             with tempfile.NamedTemporaryFile("w", dir=web.logs, suffix=".json") as private:
                 json.dump({**fixture, "app_url": origin, "output": str(output)}, private)
                 private.flush()
