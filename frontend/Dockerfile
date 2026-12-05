@@ -6,6 +6,7 @@ RUN corepack enable pnpm
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/room-client/package.json ./packages/room-client/
+COPY packages/design-tokens/package.json ./packages/design-tokens/
 COPY office/package.json ./office/package.json
 COPY frontend/package.json ./frontend/package.json
 COPY backend/skill-node/package.json ./backend/skill-node/package.json
@@ -13,6 +14,7 @@ COPY vendor/ ./vendor/
 RUN pnpm install --frozen-lockfile --filter frontend...
 
 COPY packages/room-client/src ./packages/room-client/src
+COPY packages/design-tokens/tokens.css ./packages/design-tokens/
 COPY frontend ./frontend
 COPY backend/skill-node ./backend/skill-node
 
