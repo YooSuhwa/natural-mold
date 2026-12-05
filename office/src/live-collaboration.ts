@@ -1,0 +1,205 @@
+import { ApiError } from "@moldy/room-client/api-client";
+import { anySignal } from "@moldy/room-client/org-scope-signal";
+import type { ActiveAssignment } from "@moldy/room-client/room-active";
+import type {
+  RoomChange,
+  RoomTimelineState,
+} from "@moldy/room-client/room-store";
+import { OfficeApprovalQueue } from "./approval-queue";
+import { OfficeCollaborationTracker } from "./collaboration-cues";
+import {
+  resolveCollaborationTarget,
+  type CollaborationTarget,
+} from "./collaboration-target";
+import {
+  findRoomObject,
+  projectRoomCollaboration,
+  type OfficeRoomCollaboration,
+  type OfficeRoomObject,
+} from "./room-collaboration";
+import type { OfficeRoomState } from "./room-reader";
+
+type ResultRef = { resultId: string; version: number };
+
+/** Joins recipient-scoped reads without making approval pagination part of room admission. */
+export class LiveRoomCollaboration {
+  private readonly approvals: OfficeApprovalQueue;
+  private readonly tracker = new OfficeCollaborationTracker();
+  private authority = new AbortController();
+  private active: readonly ActiveAssignment[] = [];
+  private members: ReadonlySet<string> = new Set();
+  private latest?: RoomTimelineState;
+  private waiting?: string;
+
+  constructor(
+    private readonly roomId: string,
+    private readonly current: () => OfficeRoomState,
+    private readonly update: (projection: OfficeRoomCollaboration) => void,
+    private readonly recheck: () => Promise<void>,
+    private readonly denied: () => void,
+  ) {
+    this.approvals = new OfficeApprovalQueue(roomId);
+  }
+
+  record(previous: RoomTimelineState, changes: readonly RoomChange[]) {
+    this.tracker.record(previous, changes);
+  }
+
+  readStart() { return this.tracker.readStart(); }
+
+  reset() {
+    this.authority.abort();
+    this.authority = new AbortController();
+    this.approvals.reset();
+    this.tracker.reset();
+    this.active = [];
+    this.members = new Set();
+    this.latest = undefined;
+    this.waiting = undefined;
+  }
+
+  private project(timeline: RoomTimelineState): OfficeRoomCollaboration {
+    this.latest = timeline;
+    return projectRoomCollaboration(
+      timeline,
+      this.active,
+      this.members,
+      this.approvals.getSnapshot(this.active, this.members),
+      [],
+    );
+  }
+
+  confirm(
+    timeline: RoomTimelineState,
+    active: readonly ActiveAssignment[],
+    members: ReadonlySet<string>,
+    readStart?: number,
+  ) {
+    this.active = active;
+    this.members = members;
+    const waiting = active
+      .filter(
+        (row) =>
+          row.status === "waiting" &&
+          (!row.wait_reason || row.wait_reason === "approval"),
+      )
+      .map((row) => [row.assignment_id, row.version, row.can_decide === true])
+      .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    const stamp = JSON.stringify(waiting);
+    if (stamp !== this.waiting) {
+      this.waiting = stamp;
+      void this.readApprovals(false);
+    }
+    const projection = this.project(timeline);
+    projection.cues = this.tracker.take(projection, active, readStart);
+    return projection;
+  }
+
+  interim(previous: RoomTimelineState, next: RoomTimelineState) {
+    // Wait targets can be resolved or replaced without changing the parent status.
+    if (previous.items !== next.items) {
+      const old = new Map(
+        previous.items
+          .filter(
+            (item) => item.kind === "wait" && item.waitReason === "approval",
+          )
+          .map((item) => [item.id, item]),
+      );
+      const waits = next.items.filter(
+        (item) => item.kind === "wait" && item.waitReason === "approval",
+      );
+      if (
+        waits.length !== old.size ||
+        waits.some((item) => {
+          const known = old.get(item.id);
+          return (
+            !known ||
+            known.version !== item.version ||
+            known.status !== item.status ||
+            known.canDecide !== item.canDecide
+          );
+        })
+      ) {
+        this.approvals.reset();
+        this.waiting = undefined;
+      }
+    }
+    return this.project(next);
+  }
+
+  private async readApprovals(more: boolean) {
+    const signal = this.authority.signal;
+    try {
+      if (more) await this.approvals.loadMore(signal);
+      else await this.approvals.reload(signal);
+    } catch (error) {
+      if (signal.aborted) return;
+      if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+        this.denied();
+        return;
+      }
+      this.waiting = undefined;
+    }
+    if (signal.aborted) return;
+    const { status, collaboration } = this.current();
+    if (status === "ready" && collaboration && this.latest)
+      this.update({
+        ...collaboration,
+        // A withdrawal or an assignment recheck may complete before an old queue page.
+        approvals: this.project(this.latest).approvals,
+      });
+  }
+
+  async loadMore() {
+    const state = this.current();
+    const page = state.collaboration?.approvals;
+    if (
+      state.status === "ready" &&
+      page?.complete &&
+      page.items.length < page.total
+    )
+      await this.readApprovals(true);
+  }
+
+  async open(
+    selection: OfficeRoomObject,
+    signal: AbortSignal,
+    material?: ResultRef,
+  ): Promise<CollaborationTarget | null> {
+    const lifetime = anySignal([signal, this.authority.signal]);
+    const row = () => {
+      const state = this.current();
+      return state.status === "ready" && state.collaboration
+        ? findRoomObject(state.collaboration, selection)
+        : undefined;
+    };
+    const initial = row();
+    if (!initial?.canOpen || lifetime.aborted) return null;
+    try {
+      // A tab may have remained open while this principal's role or source changed.
+      await this.recheck();
+      if (lifetime.aborted) return null;
+      const confirmed = row();
+      const model = this.current().collaboration;
+      if (
+        !model ||
+        !confirmed?.canOpen ||
+        JSON.stringify(confirmed) !== JSON.stringify(initial)
+      )
+        return null;
+      const target = await resolveCollaborationTarget(
+        this.roomId,
+        selection,
+        model,
+        lifetime,
+        material,
+      );
+      return !lifetime.aborted &&
+        JSON.stringify(row()) === JSON.stringify(confirmed)
+        ? target
+        : null;
+    } catch {
+      return null;
+    }
+  }
+}

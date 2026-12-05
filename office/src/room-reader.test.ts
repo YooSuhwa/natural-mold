@@ -19,6 +19,12 @@ import { readOfficeIdentity } from "./office-identity";
 import { OfficeRoomReader } from "./room-reader";
 
 vi.mock("./office-identity", () => ({ readOfficeIdentity: vi.fn() }));
+vi.mock("@moldy/room-client/room-approval-queue", async (original) => ({
+  ...(await original<
+    typeof import("@moldy/room-client/room-approval-queue")
+  >()),
+  readRoomApprovals: async () => ({ total: 0, items: [] }),
+}));
 vi.mock("@moldy/room-client/room-client", () => ({ observeRoom: vi.fn() }));
 vi.mock("@moldy/room-client/office-room", async (original) => ({
   ...(await original<typeof import("@moldy/room-client/office-room")>()),

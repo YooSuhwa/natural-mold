@@ -10,6 +10,11 @@ import { observeRoom } from "@moldy/room-client/room-client";
 import { RoomTimelineStore } from "@moldy/room-client/room-store";
 
 import { readOfficeIdentity, type OfficeIdentity } from "./office-identity";
+import { LiveRoomCollaboration } from "./live-collaboration";
+import type {
+  OfficeRoomCollaboration,
+  OfficeRoomObject,
+} from "./room-collaboration";
 import { OfficeDispatchTracker } from "./room-dispatch";
 import { reconcileWork } from "./room-work";
 
@@ -28,6 +33,7 @@ export interface OfficeRoomState {
   workKnown: boolean;
   deliveries: readonly Delivery[];
   endings: readonly Ending[];
+  collaboration?: OfficeRoomCollaboration;
 }
 
 const empty = (status: ReadStatus): OfficeRoomState => ({
@@ -48,6 +54,7 @@ export class OfficeRoomReader {
   private close?: () => void;
   private reload?: () => Promise<void>;
   private revoke?: () => void;
+  private sharedWork?: LiveRoomCollaboration;
 
   constructor(readonly roomId: string) {}
 
@@ -62,6 +69,14 @@ export class OfficeRoomReader {
     await this.reload?.();
   };
   deny = () => this.revoke?.();
+  loadMoreApprovals = async () => {
+    await this.sharedWork?.loadMore();
+  };
+  openCollaborationTarget = async (
+    selection: OfficeRoomObject,
+    signal: AbortSignal,
+    material?: { resultId: string; version: number },
+  ) => (await this.sharedWork?.open(selection, signal, material)) ?? null;
 
   saved = (record: AppearanceRecord) => {
     const { staff, status } = this.state;
@@ -91,6 +106,18 @@ export class OfficeRoomReader {
     this.close?.();
     const timeline = new RoomTimelineStore(this.roomId);
     const tracker = new OfficeDispatchTracker();
+    const collaboration = new LiveRoomCollaboration(
+      this.roomId,
+      this.getSnapshot,
+      (model) => this.publish({ ...this.state, collaboration: model }),
+      this.refresh,
+      this.deny,
+    );
+    this.sharedWork = collaboration;
+    const resetWork = () => {
+      tracker.reset();
+      collaboration.reset();
+    };
     let previous = timeline.getSnapshot();
     let identity: OfficeIdentity | null = null;
     let connection: AbortController | undefined;
@@ -114,7 +141,7 @@ export class OfficeRoomReader {
     const disconnect = () => {
       cancelRead();
       liveReady = false;
-      tracker.reset();
+      resetWork();
       const old = connection;
       connection = undefined;
       old?.abort();
@@ -150,11 +177,15 @@ export class OfficeRoomReader {
       void observe();
     };
     const stale = () => {
-      tracker.reset();
+      resetWork();
       this.publish({
         ...empty("retrying"),
         staff: this.state.staff,
         workKnown: this.state.workKnown,
+        collaboration: this.state.collaboration && {
+          ...this.state.collaboration,
+          cues: [],
+        },
       });
     };
 
@@ -171,6 +202,7 @@ export class OfficeRoomReader {
       const read = new AbortController();
       request = read;
       const signal = read.signal;
+      const readStart = collaboration.readStart();
       try {
         if (!(await checkIdentity(signal))) return;
 
@@ -184,7 +216,7 @@ export class OfficeRoomReader {
             if (!signal.aborted && !isDenied(error)) {
               if (error instanceof ApiError && error.status === 429) stale();
               else {
-                tracker.reset();
+                resetWork();
                 this.publish(empty("retrying"));
               }
             }
@@ -194,7 +226,7 @@ export class OfficeRoomReader {
         ]);
         if (signal.aborted || !roster) return;
         if (!active) {
-          tracker.reset();
+          resetWork();
           this.publish({
             ...empty("retrying"),
             staff: { ...roster, assignments: [] },
@@ -202,7 +234,11 @@ export class OfficeRoomReader {
           return;
         }
 
-        const assignments = reconcileWork(active, timeline.getSnapshot());
+        // Private collaboration fields belong to the scope-checked board and shelf projection.
+        const assignments = reconcileWork(
+          active.map(({ collaboration: _collaboration, ...work }) => work),
+          timeline.getSnapshot(),
+        );
         const members = new Set(
           roster.employees.map((employee) => employee.agentId),
         );
@@ -253,6 +289,12 @@ export class OfficeRoomReader {
           workKnown: true,
           deliveries,
           endings,
+          collaboration: collaboration.confirm(
+            timeline.getSnapshot(),
+            active,
+            members,
+            readStart,
+          ),
           staff: { ...roster, employees, assignments },
         });
       } catch (error) {
@@ -260,7 +302,7 @@ export class OfficeRoomReader {
         if (isDenied(error)) retryDenied();
         else if (error instanceof ApiError && error.status === 429) stale();
         else {
-          tracker.reset();
+          resetWork();
           this.publish(empty("retrying"));
         }
       } finally {
@@ -294,7 +336,10 @@ export class OfficeRoomReader {
             liveReady = true;
             void refresh();
           },
-          onLiveCommit: tracker.record,
+          onLiveCommit: (prev, changes) => {
+            tracker.record(prev, changes);
+            collaboration.record(prev, changes);
+          },
         });
         if (current.signal.aborted) return;
         if (timeline.getSnapshot().status === "denied") retryDenied();
@@ -316,7 +361,7 @@ export class OfficeRoomReader {
       if (!next.cursor) {
         cancelRead();
         liveReady = false;
-        tracker.reset();
+        resetWork();
         this.publish({
           ...empty(next.status === "connecting" ? "loading" : next.status),
           replacingRoster: next.resetReason === "snapshot-required",
@@ -328,7 +373,8 @@ export class OfficeRoomReader {
       } else if (liveReady && next.status === "ready") {
         if (
           next.messages !== last.messages ||
-          next.assignments !== last.assignments
+          next.assignments !== last.assignments ||
+          next.items !== last.items
         ) {
           // Redact edited or withdrawn work before the next read. An unrelated chat
           // message leaves other employees' confirmed work and leisure uninterrupted.
@@ -336,12 +382,15 @@ export class OfficeRoomReader {
           if (staff) {
             const rows = reconcileWork(staff.assignments, next);
             if (
+              this.state.collaboration ||
               rows.length !== staff.assignments.length ||
               rows.some((row, index) => row !== staff.assignments[index])
             ) {
               this.publish({
                 ...this.state,
                 staff: { ...staff, assignments: rows },
+                collaboration:
+                  this.state.collaboration && collaboration.interim(last, next),
               });
             }
           }
@@ -418,6 +467,7 @@ export class OfficeRoomReader {
       window.removeEventListener("pageshow", show);
       document.removeEventListener("visibilitychange", visible);
       this.close = this.reload = this.revoke = undefined;
+      this.sharedWork = undefined;
       this.publish(empty("loading"));
     };
     this.close = close;
