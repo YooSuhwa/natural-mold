@@ -566,8 +566,8 @@ export function mountOffice(
       run.step === "reading"
     ) {
       focus(
-        actor.clone().add(new T.Vector3(0, 0.7, 0.28)),
-        new T.Vector3(2.0, 2.5, 3.0),
+        actor.clone().add(new T.Vector3(0, 0.48, 0.28)),
+        new T.Vector3(2.2, 2.75, 3.3),
       );
     } else if (run.key === "coffee" && run.step === "sipping") {
       focus(
