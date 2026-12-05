@@ -220,6 +220,27 @@
     "rooms": "Keep the append optimization limited to private ui histories. Room replay uses the current recipient's cursor and room projection."
   },
   {
+    "file": "office/src/room-collaboration.ts",
+    "expression": "origin: AssignmentOrigin;",
+    "rooms": "Link a collaboration to its room assignment, task, attempt and version."
+  },
+  {
+    "file": "office/src/room-collaboration.ts",
+    "expression": "origin: {",
+    "rooms": "Build the assignment reference from a recipient's active row or from a historical row revalidated through the room's office-collaboration endpoint.",
+    "count": 2
+  },
+  {
+    "file": "office/src/scene/room-activity-eligibility.ts",
+    "expression": "origin: Origin,",
+    "rooms": "Check the staff member's current work against the board exchange or handoff before moving them."
+  },
+  {
+    "file": "office/src/scene/room-collaboration-scene.ts",
+    "expression": "origin: OfficeBoardExchange | OfficeHandoff,",
+    "rooms": "Only current, eligible employees can leave their station for an authorized exchange or handoff."
+  },
+  {
     "file": "packages/room-client/src/room-avatar-ref.ts",
     "expression": "const path = `/api/rooms/${roomId}/authors/${kind}/${participantId}/avatar`",
     "rooms": "Build the relative avatar URL from the room and participant identity."
