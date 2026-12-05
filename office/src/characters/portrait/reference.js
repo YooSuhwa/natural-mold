@@ -121,6 +121,8 @@ export default (function (global) {
     Nursery ? '  ta.xy+=uNurseryCamera.wx;' : '',
     '  ro=ta+vec3(CAMD*uOrbit.x,1.42-ta.y+uOfficeCamera.x*uOfficeCamera.y,CAMD*uOrbit.y);',
     Nursery ? '  ro.y+=uNurseryCamera.y;' : '',
+    // The office orbits above the desks. Keep the SDF inside its fixed march interval.
+    '  if(uOfficeCamera.x==1.)ro=ta+CAMD*normalize(ro-ta);',
     '  f=normalize(ta-ro);rt=normalize(cross(f,vec3(0.,1.,0.)));up=cross(rt,f);',
     '  float frame=uPortraitFraming.x;',
     '  frame*=1.+0.04*uFaceCompact;', // 작은 무대에서도 쉬는 손끝에 한 픽셀 정도 여백을 둔다.
@@ -2909,7 +2911,7 @@ export default (function (global) {
     var tz=free*.12*hold*turned+blend*m.officeFocus[1];
     var x=p[0]-tx, y=p[1]-ty, z=p[2]-tz;
     var rise=1.42-ty+blend*camera[1], distance=Math.hypot(16,rise);
-    var along=az*x+cz*z, forward=distance-(16*along+rise*y)/distance;
+    var along=az*x+cz*z, forward=(blend===1 ? 16 : distance)-(16*along+rise*y)/distance;
     var compact=free ? (compactWidth ?? ease01((132-m.canvas.getBoundingClientRect().width)/96)) : 0;
     var frame=m.portraitFraming[0]*(1+.04*compact)*(1+turned*(.095+.11*hold));
     var scale=.0748*(free*frame+blend*camera[3]*(1+.045*turned));

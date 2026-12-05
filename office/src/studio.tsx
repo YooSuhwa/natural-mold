@@ -30,6 +30,7 @@ export default function Studio() {
           portrait,
           mode === "compare",
           t("dispatcher"),
+          new URLSearchParams(window.location.search).get("pose"),
         );
         setReady(true);
       }

@@ -52,18 +52,39 @@ export function createPortrait(parent: T.Group, id: string) {
   root.add(plane);
   parent.add(root);
   const direction = new T.Vector3();
+  const inverseFacing = new T.Quaternion();
+  const hits: T.Intersection[] = [];
+  plane.raycast = function (raycaster, result) {
+    hits.length = 0;
+    T.Mesh.prototype.raycast.call(plane, raycaster, hits);
+    for (const hit of hits) {
+      if (!hit.uv) continue;
+      const x = Math.min(frame.width - 1, Math.floor(hit.uv.x * frame.width));
+      const y = Math.min(
+        frame.height - 1,
+        Math.floor((1 - hit.uv.y) * frame.height),
+      );
+      if (ctx.getImageData(x, y, 1, 1).data[3] >= material.alphaTest * 255)
+        result.push(hit);
+    }
+  };
   return {
     root,
     update(elapsed: number, camera: T.Camera) {
-      direction.copy(camera.position).sub(root.position).normalize();
-      model.orbitXZ[0] = direction.x;
-      model.orbitXZ[1] = direction.z;
-      model.officeCamera[1] = 16 * direction.y - 1.42 + model.officeCamera[2];
+      inverseFacing.copy(root.quaternion).invert();
+      direction.copy(camera.position).sub(root.position);
+      direction.y -= plane.position.y * root.scale.y;
+      direction.applyQuaternion(inverseFacing);
+      const horizontal = Math.max(0.001, Math.hypot(direction.x, direction.z));
+      model.orbitXZ[0] = direction.x / horizontal;
+      model.orbitXZ[1] = direction.z / horizontal;
+      model.officeCamera[1] =
+        (16 * direction.y) / horizontal - 1.42 + model.officeCamera[2];
       model._frame(model.t0 + elapsed * 1000);
       ctx.clearRect(0, 0, frame.width, frame.height);
       ctx.drawImage(source, 0, 0);
       texture.needsUpdate = true;
-      plane.quaternion.copy(camera.quaternion);
+      plane.quaternion.multiplyQuaternions(inverseFacing, camera.quaternion);
     },
     dispose() {
       model.destroy();

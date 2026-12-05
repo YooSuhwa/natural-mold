@@ -4,7 +4,9 @@ import { createEmployee } from "../characters/moldy/model";
 import { ModelKit } from "./model";
 import { createRoom, desks } from "./room";
 
-export const staff = desks.map((_, index) => "studio-" + (index + 1));
+export const staff = desks.map((_, index) =>
+  index === 0 ? "studio-guide" : "studio-" + (index + 1),
+);
 
 export function mountOffice(
   canvas: HTMLCanvasElement,
@@ -14,6 +16,7 @@ export function mountOffice(
     | undefined,
   compare: boolean,
   dispatcherLabel: string,
+  pose?: string | null,
 ) {
   const renderer = new T.WebGLRenderer({
     canvas,
@@ -39,8 +42,20 @@ export function mountOffice(
         portrait && (!compare || i % 2 === 1)
           ? portrait(room.root, id)
           : createEmployee(kit, room.root, id);
-      member.root.position.set(desks[i].x, 0.76, desks[i].z - 1.04);
+      member.root.position.copy(room.workstations[i].point("seat"));
       member.root.scale.setScalar(i === 1 ? 1.04 : i === 3 ? 1.56 : 1.32);
+      if (pose === "reception" && i === 0) {
+        member.root.position.copy(room.reception.point("visitor"));
+        member.root.rotation.y = -1.25;
+      }
+      if (pose === "meeting" && i === 0) {
+        member.root.position.copy(room.whiteboard.point("presenter"));
+        member.root.rotation.y = 0.66;
+      }
+      if (pose === "meeting" && i === 1) {
+        member.root.position.copy(room.meeting.point("questionSeat"));
+        member.root.rotation.y = -2.56;
+      }
       cast.push(member);
     }
   } catch (error) {
@@ -176,14 +191,16 @@ export function mountOffice(
   visibility();
   document.addEventListener("visibilitychange", visibility);
   let saved: { position: T.Vector3; target: T.Vector3 } | null = null;
-  function focus(point: T.Vector3) {
+  function focus(point: T.Vector3, direction = new T.Vector3(0.9, 2, 5.6)) {
     saved ??= {
       position: camera.position.clone(),
       target: controls.target.clone(),
     };
     overview = false;
     controls.target.copy(point);
-    camera.position.copy(point).add(new T.Vector3(0.9, 2, 5.6));
+    camera.position
+      .copy(point)
+      .addScaledVector(direction, Math.max(1, 1 / camera.aspect));
     controls.update();
   }
   return {
@@ -216,10 +233,10 @@ export function mountOffice(
         focus(cast[i].root.position.clone().add(new T.Vector3(0, 0.7, 0)));
     },
     board() {
-      focus(new T.Vector3(6, 1.3, -4.9));
+      focus(room.whiteboard.point("closeup"), new T.Vector3(-5.9, 3.8, 7));
     },
     reception() {
-      focus(new T.Vector3(-10.5, 2, 6.5));
+      focus(room.reception.point("closeup"), new T.Vector3(-1.0, 1.75, 6.9));
     },
     restore() {
       if (!saved) {
@@ -247,6 +264,7 @@ export function mountOffice(
       controls.update();
     },
     night(enabled: boolean) {
+      room.setNight(enabled);
       sky.intensity = enabled ? 1.15 : 2;
       sky.color.set(enabled ? 0xb3c8ec : 0xfff3d7);
       sun.intensity = enabled ? 1.35 : 3.2;

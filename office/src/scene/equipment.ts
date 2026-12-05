@@ -54,3 +54,42 @@ export function airlock(k: ModelKit, g: Group) {
   k.box(g, honey, 2, 0.14, 0.2, 0, 2.57, 0);
   k.box(g, "#cba078", 1.99, 0.06, 0.42, 0, 0.045, 0);
 }
+
+export function officeWindow(k: ModelKit, wall: Group, x: number) {
+  const frame = k.group(wall, x, 2.23, 0.15);
+  k.box(frame, oak, 3.75, 2, 0.18, 0, 0, 0);
+  const glass = k.box(frame, "#9fd8ed", 3.48, 1.77, 0.08, 0, 0, 0.11);
+  const clouds = k.group(frame, 0, 0, 0.17);
+  const stars = k.group(frame, 0, 0, 0.17);
+  for (const [dx, y] of [
+    [-0.94, 0.36],
+    [0.35, 0.19],
+    [1.17, 0.55],
+  ]) {
+    for (const j of [-1, 0, 1])
+      k.oval(
+        clouds,
+        "#eef5ed",
+        0.23,
+        0.095,
+        0.013,
+        dx + j * 0.14,
+        y + (j === 0 ? 0.05 : 0),
+        0,
+      );
+  }
+  for (let i = 0; i < 13; i++) {
+    const x = -1.58 + ((i * 1.37) % 3.1),
+      y = -0.69 + ((i * 0.83) % 1.43);
+    k.oval(stars, "#fff0b3", 0.027, 0.031, 0.012, x, y, 0);
+  }
+  stars.visible = false;
+  k.box(frame, honey, 0.105, 1.85, 0.12, 0, 0, 0.22);
+  k.box(frame, honey, 3.55, 0.1, 0.12, 0, 0.03, 0.22);
+  k.box(frame, oak, 3.92, 0.12, 0.4, 0, -1, 0.12);
+  return (night: boolean) => {
+    clouds.visible = !night;
+    stars.visible = night;
+    glass.material.color.set(night ? "#395370" : "#9fd8ed");
+  };
+}
