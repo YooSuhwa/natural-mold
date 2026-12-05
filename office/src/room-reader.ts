@@ -3,6 +3,8 @@ import { observeRoom } from "@moldy/room-client/room-client";
 import { readRoomStaff } from "@moldy/room-client/room-active";
 import { RoomTimelineStore } from "@moldy/room-client/room-store";
 
+import { reconcileWork } from "./room-work";
+
 type Staff = Awaited<ReturnType<typeof readRoomStaff>>;
 type ReadStatus = "loading" | "ready" | "retrying" | "denied" | "error";
 export interface OfficeRoomState {
@@ -87,10 +89,11 @@ export class OfficeRoomReader {
         if (!(await checkIdentity(read.signal))) return deny();
         const staff = await readRoomStaff(this.roomId, read.signal);
         read.signal.throwIfAborted();
-        this.publish(
-          timeline.getSnapshot().status === "ready" ? "ready" : "retrying",
-          staff,
-        );
+        const current = timeline.getSnapshot();
+        this.publish(current.status === "ready" ? "ready" : "retrying", {
+          ...staff,
+          assignments: reconcileWork(staff.assignments, current),
+        });
       } catch (error) {
         if (read.signal.aborted) return;
         if (
@@ -98,7 +101,13 @@ export class OfficeRoomReader {
           [401, 403, 404].includes(error.status)
         ) {
           subscription?.abort();
-          return deny();
+          deny();
+          if (retryDenied) {
+            retryDenied = false;
+            timeline.clear("connecting");
+            void observe();
+          }
+          return;
         }
         this.publish(
           "retrying",
