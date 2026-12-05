@@ -617,6 +617,9 @@ documents:
   - path: frontend/README.md
     lifecycle: canonical-current
     status: current
+  - path: office/README.md
+    lifecycle: canonical-current
+    status: current
   - path: scripts/ag_ui_acceptance/README.md
     lifecycle: canonical-current
     status: current
