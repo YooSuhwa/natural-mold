@@ -467,19 +467,25 @@ describe("room collaboration with authorized live and room-wide reads", () => {
     expect(current()?.cues).toEqual([]);
   });
 
-  it.each([true, false])(
-    "reauthorizes an unshown live reply after a snapshot reset (allowed: %s)",
-    async (allowed) => {
+  it.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ])(
+    "reauthorizes the reply to a witnessed question (allowed: %s, replied before reset: %s)",
+    async (allowed, observedReply) => {
       await enter();
       revise({ peerExchanges: [exchange] });
       await vi.waitFor(() => expect(current()?.cues[0]?.kind).toBe("asked"));
-      revise({ peerExchanges: [{ ...exchange, replied: true }] });
+      if (observedReply) revise({ peerExchanges: [{ ...exchange, replied: true }] });
       store.clear("retrying", "snapshot-required");
       expect(current()).toBeUndefined();
       assignment = makeAssignment({
         ...assignment,
         status: "completed",
         version: assignment.version + 1,
+        peerExchanges: [{ ...exchange, replied: true }],
       });
       confirmedHistory = allowed ? [assignment] : [];
       await enter();

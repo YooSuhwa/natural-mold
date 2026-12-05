@@ -111,6 +111,7 @@ export class OfficeCollaborationTracker {
   private readonly firstRead = new Map<string, Baseline>();
   private readonly seen = new Set<string>();
   private readonly pending = new Map<string, Pending>();
+  private readonly awaitingReplies = new Map<string, Pending & { kind: "asked" }>();
   private readonly posts = new Set<string>();
   private readonly newAttempts = new Set<string>();
   private revision = 0;
@@ -265,6 +266,27 @@ export class OfficeCollaborationTracker {
   ): OfficeCollaborationCue[] {
     const cues: OfficeCollaborationCue[] = [];
     if (readStart < this.scopeStart) return cues;
+    for (const [id, ask] of this.awaitingReplies) {
+      const row = current.board.find((entry) => entry.id === id);
+      if (
+        !row || row.assignmentId !== ask.assignmentId ||
+        row.attemptNo !== ask.attemptNo ||
+        row.senderId !== ask.senderId || row.recipientId !== ask.recipientId ||
+        row.state === "late" || row.state === "canceled" ||
+        (ask.resumeUntil !== undefined && Date.now() > ask.resumeUntil)
+      ) {
+        this.awaitingReplies.delete(id);
+        continue;
+      }
+      const key = peerKey(ask.assignmentId, id, "replied");
+      if (ask.resumeUntil !== undefined && row.state === "replied" &&
+          row.version >= ask.version && peerCanAnimate("replied", row.status) &&
+          !this.pending.has(key) && !this.seen.has(key)) {
+        this.pending.set(key, { ...ask, kind: "replied", version: row.version });
+      }
+      if (row.state === "replied" && !this.pending.has(key))
+        this.awaitingReplies.delete(id);
+    }
     const versions = new Map(
       activeRows.map((row) => [row.assignment_id, row.version]),
     );
@@ -326,7 +348,7 @@ export class OfficeCollaborationTracker {
           peerCanAnimate(cue.kind, row.status) &&
           row.senderId === cue.senderId &&
           row.recipientId === cue.recipientId
-        )
+        ) {
           cues.push({
             kind: cue.kind,
             key,
@@ -335,6 +357,9 @@ export class OfficeCollaborationTracker {
             recipientId: cue.recipientId,
             ...(cue.resumeUntil !== undefined && { afterSnapshot: true }),
           });
+          if (cue.kind === "asked") this.awaitingReplies.set(cue.exchangeId, { ...cue, kind: "asked" });
+          else this.awaitingReplies.delete(cue.exchangeId);
+        }
       }
       // A read begun before this journal commit may return no assignment at all.
       // Only a positive match or a subsequent authorized read settles that cue.
@@ -393,6 +418,11 @@ export class OfficeCollaborationTracker {
     this.posts.clear();
     this.newAttempts.clear();
     this.seen.clear();
+    for (const [id, ask] of this.awaitingReplies) {
+      if (preserveLiveReplies)
+        this.awaitingReplies.set(id, { ...ask, resumeUntil: ask.resumeUntil ?? Date.now() + 12_000 });
+      else this.awaitingReplies.delete(id);
+    }
     // A server-requested re-read can interrupt a live reply before its current
     // placement is confirmed. Only keep an unshown reply from the old cursor.
     for (const [key, cue] of unshown)
