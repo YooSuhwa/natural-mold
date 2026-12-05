@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { mountOffice, staff } from "./scene/view";
+import { dayparts, type Daypart } from "./scene/daypart";
 
 export default function Studio() {
   const t = useTranslations();
   const canvas = useRef<HTMLCanvasElement>(null);
   const office = useRef<ReturnType<typeof mountOffice> | null>(null);
   const [ready, setReady] = useState(false);
-  const [night, setNight] = useState(false);
+  const [daypart, selectDaypart] = useState<Daypart>("noon");
   const [selected, select] = useState("");
   const [failed, setFailed] = useState(false);
   const [debug, setDebug] = useState(false);
@@ -81,7 +82,29 @@ export default function Studio() {
     <main className="office-studio">
       <header>
         <h1>{t("title")}</h1>
-        <span>{t("studio")}</span>
+        <div className="studio-period">
+          <span>{t("studio")}</span>
+          <div role="group" aria-label={t("dayparts.label")}>
+            {dayparts.map((period) => (
+              <button
+                key={period}
+                disabled={!ready}
+                aria-label={
+                  period === "night" ? t("night") : t("dayparts." + period)
+                }
+                aria-pressed={daypart === period}
+                onClick={() => {
+                  const next =
+                    period === "night" && daypart === "night" ? "noon" : period;
+                  office.current?.setDaypart(next);
+                  selectDaypart(next);
+                }}
+              >
+                {t("dayparts." + period)}
+              </button>
+            ))}
+          </div>
+        </div>
       </header>
       <section aria-label={t("scene")} aria-busy={!ready && !failed}>
         <canvas ref={canvas} aria-label={t("scene")} />
@@ -100,15 +123,6 @@ export default function Studio() {
           </button>
           <button onClick={() => office.current?.board()}>{t("board")}</button>
           <button onClick={() => office.current?.restore()}>{t("back")}</button>
-          <button
-            aria-pressed={night}
-            onClick={() => {
-              office.current?.night(!night);
-              setNight(!night);
-            }}
-          >
-            {t("night")}
-          </button>
           {(
             [
               ["left", "↶", -0.3, 1],

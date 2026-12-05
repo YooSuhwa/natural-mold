@@ -7,7 +7,9 @@ import { createRoom, desks } from "./room";
 
 import { WaterBreak, type WorkState } from "./water-break";
 import { waterProps } from "./water-props";
+import { reflectedInterior } from "./finishes";
 import { studioBackdrop } from "./interior";
+import type { Daypart } from "./daypart";
 import { officeFloor } from "./office-floor";
 import { OfficeTraffic } from "./traffic";
 import { trafficOverlay } from "./traffic-overlay";
@@ -47,6 +49,8 @@ export function mountOffice(
   renderer.toneMappingExposure = 1.05;
   const scene = new T.Scene();
   const backdrop = studioBackdrop();
+  const reflection = reflectedInterior();
+  scene.environment = reflection;
   scene.background = backdrop;
   const kit = new ModelKit();
   const room = createRoom(kit, dispatcherLabel);
@@ -82,6 +86,7 @@ export function mountOffice(
     room.dispose();
     kit.dispose();
     backdrop.dispose();
+    reflection.dispose();
     renderer.dispose();
     renderer.forceContextLoss();
     throw error;
@@ -111,9 +116,81 @@ export function mountOffice(
     }
     return traffic;
   }
-  const sky = new T.HemisphereLight(0xfff7e9, 0xbd9780, 1.75);
-  const sun = new T.DirectionalLight(0xffe5c5, 2.48);
-  sun.position.set(-9, 19, 9);
+  const sky = new T.HemisphereLight();
+  const sun = new T.DirectionalLight();
+  const bounce = new T.DirectionalLight();
+  bounce.position.set(5, 6, 14);
+  const readingLight = new T.PointLight(0xffcc8b, 0, 6, 2);
+  readingLight.position.set(-1.35, 1.63, -0.24);
+  room.approvals.group.add(readingLight);
+  const lighting = {
+    morning: {
+      sky: 0xfff2df,
+      ground: 0xb59482,
+      ambient: 1.63,
+      beam: 0xffda9d,
+      power: 2.28,
+      at: [-17, 15, -7],
+      fill: 0xfdebd6,
+      bounce: 0.64,
+      background: "#795f4d",
+    },
+    noon: {
+      sky: 0xfff6e9,
+      ground: 0xab8d7e,
+      ambient: 1.7,
+      beam: 0xffe5bf,
+      power: 2.68,
+      at: [-9, 23, -3],
+      fill: 0xffede2,
+      bounce: 0.52,
+      background: "",
+    },
+    evening: {
+      sky: 0xffd8ca,
+      ground: 0x806f83,
+      ambient: 1.18,
+      beam: 0xffad72,
+      power: 2.18,
+      at: [19, 14, -7],
+      fill: 0xffcf98,
+      bounce: 0.73,
+      background: "#624b50",
+    },
+    night: {
+      sky: 0xa5bfdb,
+      ground: 0x686075,
+      ambient: 1.07,
+      beam: 0xc9d9ed,
+      power: 0.94,
+      at: [-3, 14, 4],
+      fill: 0xffdcaf,
+      bounce: 0.58,
+      background: "#3b4151",
+    },
+  } as const;
+  let daypart: Daypart = "noon";
+  const backgroundWash = new T.Color();
+  function setDaypart(period: Daypart) {
+    const light = lighting[period];
+    daypart = period;
+    scene.environmentIntensity = period === "night" ? 0.13 : 0.4;
+    room.setDaypart(period);
+    readingLight.visible = period === "night" || period === "evening";
+    readingLight.intensity = period === "night" ? 2.1 : 0.8;
+    sun.color.set(light.beam);
+    sun.intensity = light.power;
+    sun.position.fromArray(light.at);
+    sky.color.set(light.sky);
+    sky.groundColor.set(light.ground);
+    sky.intensity = light.ambient;
+    bounce.color.set(light.fill);
+    bounce.intensity = light.bounce;
+    scene.background = light.background
+      ? backgroundWash.set(light.background)
+      : backdrop;
+  }
+  setDaypart("noon");
   sun.castShadow = true;
   sun.shadow.camera.left = -23;
   sun.shadow.camera.right = 23;
@@ -125,7 +202,7 @@ export function mountOffice(
   sun.shadow.bias = -0.00018;
   sun.shadow.radius = 8;
   sun.shadow.blurSamples = 12;
-  scene.add(sun, sky);
+  scene.add(sun, sky, bounce);
   const camera = new T.PerspectiveCamera(31, 1, 0.1, 130);
   const controls = new OrbitControls(camera, canvas);
   controls.enablePan = false;
@@ -252,6 +329,7 @@ export function mountOffice(
     const dt = last ? Math.min(0.05, (ms - last) / 1000) : 0;
     last = ms;
     elapsed += dt;
+    room.tickClock(ms);
     if (moving && traffic) {
       traffic.tick(dt);
       water?.tick(dt);
@@ -290,6 +368,13 @@ export function mountOffice(
       .copy(point)
       .addScaledVector(direction, Math.max(1, 1 / camera.aspect));
     controls.update();
+  }
+  function focusDispenser(side: boolean) {
+    const offset = side
+      ? new T.Vector3(4.5, 1.45, 1.3)
+      : new T.Vector3(1.8, 1.65, 4.5);
+    offset.applyQuaternion(room.water.group.quaternion);
+    focus(room.water.group.localToWorld(new T.Vector3(0, 1.15, 0.12)), offset);
   }
   return {
     updateWork(id: string, state: WorkState) {
@@ -347,6 +432,7 @@ export function mountOffice(
           cast.every(
             (member) => !("contextIntact" in member) || member.contextIntact(),
           ),
+        daypart,
         memory: { ...renderer.info.memory },
         frames: renderer.info.render.frame,
         camera: camera.position.toArray(),
@@ -371,7 +457,7 @@ export function mountOffice(
     focus(id: string) {
       const i = staff.indexOf(id);
       if (water?.owner === i && water.phase !== "approaching") {
-        focus(room.water.point("button"), new T.Vector3(-1.9, 1.1, -3.6));
+        focusDispenser(false);
         return;
       }
       if (i >= 0)
@@ -380,16 +466,9 @@ export function mountOffice(
     board() {
       focus(room.whiteboard.point("closeup"), new T.Vector3(-5.9, 3.8, 7));
     },
-    dispenser(side: boolean) {
-      focus(
-        room.water.point("tray").lerp(room.water.point("button"), 0.5),
-        side
-          ? new T.Vector3(-0.8, 1.35, -3.7)
-          : new T.Vector3(-3.7, 1.75, -2.2),
-      );
-    },
+    dispenser: focusDispenser,
     reception() {
-      focus(room.reception.point("closeup"), new T.Vector3(-1.0, 1.75, 6.9));
+      focus(room.reception.point("closeup"), new T.Vector3(2.4, 1.95, 6.2));
     },
     restore() {
       if (!saved) {
@@ -416,13 +495,9 @@ export function mountOffice(
       camera.position.copy(controls.target).add(offset);
       controls.update();
     },
+    setDaypart,
     night(enabled: boolean) {
-      room.setNight(enabled);
-      sky.intensity = enabled ? 1.15 : 1.75;
-      sky.color.set(enabled ? 0xb3c8ec : 0xfff7e9);
-      sun.intensity = enabled ? 1.35 : 2.48;
-      sun.color.set(enabled ? 0xffb16b : 0xffe5c5);
-      scene.background = enabled ? new T.Color("#384856") : backdrop;
+      setDaypart(enabled ? "night" : "noon");
     },
     dispose() {
       renderer.setAnimationLoop(null);
@@ -437,9 +512,11 @@ export function mountOffice(
       room.dispose();
       kit.dispose();
       backdrop.dispose();
+      reflection.dispose();
       props?.dispose();
       overlay?.dispose();
       sun.shadow.dispose();
+      readingLight.dispose();
       scene.clear();
       renderer.dispose();
       renderer.forceContextLoss();

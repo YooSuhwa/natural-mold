@@ -15,7 +15,8 @@ export class ModelKit {
     return group;
   }
 
-  private mesh(
+  /** Cache geometry and material for the lifetime of this mounted scene. */
+  shape(
     parent: T.Object3D,
     key: string,
     create: () => T.BufferGeometry,
@@ -65,7 +66,7 @@ export class ModelKit {
     z: number,
     radius = 0.045,
   ) {
-    return this.mesh(
+    return this.shape(
       parent,
       [w, h, d, radius].join("/"),
       () =>
@@ -89,7 +90,7 @@ export class ModelKit {
     y: number,
     z: number,
   ) {
-    const mesh = this.mesh(
+    const mesh = this.shape(
       parent,
       "oval",
       () => new T.SphereGeometry(1, 20, 14),
@@ -102,38 +103,6 @@ export class ModelKit {
     return mesh;
   }
 
-  leaf(parent: T.Object3D, color: string, x: number, y: number) {
-    return this.mesh(
-      parent,
-      "folded-leaf",
-      () => {
-        // A closed blade with a raised midrib, tapered tip and curled outer margins.
-        const leaf = new T.SphereGeometry(1, 16, 10);
-        const vertices = leaf.getAttribute("position");
-        for (let i = 0; i < vertices.count; i++) {
-          const u = vertices.getX(i),
-            v = vertices.getY(i),
-            w = vertices.getZ(i);
-          const tip = (u + 1) / 2;
-          vertices.setXYZ(
-            i,
-            u * 0.36,
-            v * 0.024 +
-              (1 - u * u) * (0.09 - Math.abs(w) * 0.067) -
-              tip ** 3 * 0.085,
-            w * (0.16 - tip * 0.055),
-          );
-        }
-        leaf.computeVertexNormals();
-        return leaf;
-      },
-      color,
-      x,
-      y,
-      0,
-    );
-  }
-
   cylinder(
     parent: T.Object3D,
     color: string,
@@ -144,7 +113,7 @@ export class ModelKit {
     y: number,
     z: number,
   ) {
-    return this.mesh(
+    return this.shape(
       parent,
       `c/${top}/${bottom}/${height}`,
       () => new T.CylinderGeometry(top, bottom, height, 20),
@@ -155,11 +124,25 @@ export class ModelKit {
     );
   }
 
+  /** Cache a finish and its owned texture maps for this room's lifetime. */
+  surface(key: string, create: () => T.MeshStandardMaterial) {
+    const id = "surface:" + key;
+    let material = this.paint.get(id);
+    if (!material) this.paint.set(id, (material = create()));
+    return material;
+  }
+
   dispose() {
     for (const shape of this.geometry.values()) shape.dispose();
-    for (const paint of this.paint.values()) paint.dispose();
+    const textures = new Set<T.Texture>();
+    for (const paint of this.paint.values()) {
+      for (const value of Object.values(paint))
+        if (value instanceof T.Texture) textures.add(value);
+      paint.dispose();
+    }
+    for (const texture of textures) texture.dispose();
     this.geometry.clear();
-    this.grain?.dispose();
+
     this.paint.clear();
   }
 }

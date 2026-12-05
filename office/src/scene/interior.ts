@@ -1,5 +1,6 @@
 import * as T from "three";
 import type { ModelKit } from "./model";
+import { previewMinutes, type Daypart } from "./daypart";
 
 function drawnTexture(
   width: number,
@@ -135,7 +136,7 @@ export function interiorSurfaces() {
   });
   const prints = [wallPrint(false), wallPrint(true)];
   const paints: T.Material[] = [shadow, light];
-  const sunPools: T.Mesh[] = [];
+  const sunPools: { mesh: T.Mesh; depth: number; angle: number }[] = [];
   function place(
     group: T.Group,
     material: T.Material,
@@ -182,12 +183,23 @@ export function interiorSurfaces() {
     ) {
       const mesh = place(group, light, x, 0.084, z, w, d);
       mesh.rotateZ(angle);
-      sunPools.push(mesh);
+      sunPools.push({ mesh, depth: d, angle });
     },
-    night(night: boolean) {
-      sunPools.forEach((m) => {
-        m.visible = !night;
-      });
+    setDaypart(period: Daypart) {
+      const oblique = period === "morning" || period === "evening";
+      light.color.set(period === "evening" ? "#ffc27d" : "#fff3d3");
+      light.opacity =
+        period === "morning" ? 0.42 : period === "evening" ? 0.37 : 0.26;
+      for (const { mesh, depth, angle } of sunPools) {
+        mesh.visible = period !== "night";
+        mesh.scale.y = depth * (oblique ? 1.45 : 1);
+        mesh.rotation.set(
+          -Math.PI / 2,
+          0,
+          angle +
+            (period === "evening" ? -0.2 : period === "morning" ? 0.18 : 0),
+        );
+      }
     },
     rug(
       group: T.Group,
@@ -229,114 +241,85 @@ export function interiorSurfaces() {
 }
 
 export function wallClock(kit: ModelKit, wall: T.Group) {
-  const center = kit.group(wall, 1.65, 2.73, 0.16);
-  const ring = kit.cylinder(center, "#684229", 0.39, 0.39, 0.08, 0, 0, 0);
-  ring.rotation.x = Math.PI / 2;
-  const dial = kit.cylinder(
-    center,
-    "#f8e8c8",
-    0.337,
-    0.337,
-    0.021,
-    0,
-    0,
-    0.052,
-  );
-  dial.rotation.x = Math.PI / 2;
-  for (let i = 0; i < 12; i++) {
-    const a = (i * Math.PI) / 6;
-    kit.box(
-      center,
-      "#704c34",
-      0.018,
-      0.048,
-      0.012,
-      0.27 * Math.sin(a),
-      0.27 * Math.cos(a),
-      0.071,
-    ).rotation.z = -a;
+  const center = kit.group(wall, 1.59, 2.67, 0.22);
+  const collar = kit.cylinder(center, "#684229", 0.51, 0.5, 0.105, 0, 0, 0);
+  collar.rotation.x = Math.PI / 2;
+  const lip = kit.cylinder(center, "#b89453", 0.473, 0.479, 0.039, 0, 0, 0.06);
+  lip.rotation.x = Math.PI / 2;
+  const face = drawnTexture(320, 320, (c) => {
+    c.translate(160, 160);
+    const glaze = c.createRadialGradient(-36, -42, 0, 0, 0, 163);
+    glaze.addColorStop(0, "#fff7db");
+    glaze.addColorStop(0.85, "#f5e6c5");
+    glaze.addColorStop(1, "#d4ba92");
+    c.fillStyle = glaze;
+    c.fillRect(-160, -160, 320, 320);
+    c.strokeStyle = "#584738";
+    for (let i = 0; i < 60; i++) {
+      c.save();
+      c.rotate((i * Math.PI) / 30);
+      c.lineWidth = i % 5 === 0 ? 4.5 : 1.4;
+      c.beginPath();
+      c.moveTo(0, -148);
+      c.lineTo(0, i % 5 === 0 ? -137 : -143);
+      c.stroke();
+      c.restore();
+    }
+    c.fillStyle = "#423b31";
+    c.textBaseline = "middle";
+    c.textAlign = "center";
+    c.font = "bold 31px Georgia, serif";
+    for (let hour = 1; hour <= 12; hour++) {
+      const angle = (hour * Math.PI) / 6;
+      c.fillText(
+        String(hour),
+        Math.sin(angle) * 114,
+        -Math.cos(angle) * 114 + 2,
+      );
+    }
+  });
+  const geometry = new T.CircleGeometry(0.451, 64);
+  const paint = new T.MeshStandardMaterial({ map: face, roughness: 0.72 });
+  const dial = new T.Mesh(geometry, paint);
+  dial.position.z = 0.085;
+  center.add(dial);
+  const hour = kit.group(center, 0, 0, 0.101);
+  const minute = kit.group(center, 0, 0, 0.119);
+  const second = kit.group(center, 0, 0, 0.137);
+  kit.box(hour, "#473c32", 0.033, 0.239, 0.015, 0, 0.088, 0);
+  kit.box(minute, "#443b34", 0.022, 0.322, 0.015, 0, 0.136, 0);
+  kit.box(second, "#a85a41", 0.01, 0.395, 0.011, 0, 0.133, 0);
+  kit.oval(center, "#b89453", 0.032, 0.032, 0.015, 0, 0, 0.153);
+  let startTime = performance.now();
+  let startMinute = previewMinutes.noon;
+  let lastSecond = -1;
+  function tick(now: number) {
+    const seconds =
+      startMinute * 60 + Math.max(0, Math.floor((now - startTime) / 1000));
+    if (seconds === lastSecond) return;
+    lastSecond = seconds;
+    second.rotation.z = (-(seconds % 60) * Math.PI) / 30;
+    minute.rotation.z = (-(seconds % 3600) * Math.PI) / 1800;
+    hour.rotation.z = (-(seconds % 43200) * Math.PI) / 21600;
   }
-  kit.box(
-    center,
-    "#61432d",
-    0.024,
-    0.23,
-    0.017,
-    -0.045,
-    0.092,
-    0.082,
-  ).rotation.z = 0.46;
-  kit.box(
-    center,
-    "#61432d",
-    0.024,
-    0.16,
-    0.017,
-    0.065,
-    0.036,
-    0.087,
-  ).rotation.z = -1.02;
+  function setDaypart(period: Daypart) {
+    startTime = performance.now();
+    startMinute = previewMinutes[period];
+    lastSecond = -1;
+    tick(startTime);
+  }
+  setDaypart("noon");
+  return {
+    tick,
+    setDaypart,
+    dispose() {
+      geometry.dispose();
+      paint.dispose();
+      face.dispose();
+    },
+  };
 }
 
-/** Distant hills, broadleaf trees and sky reflections visible through the daylight panes. */
-export function windowLandscape() {
-  return drawnTexture(640, 300, (c) => {
-    const sky = c.createLinearGradient(0, 0, 0, 300);
-    sky.addColorStop(0, "#80bed5");
-    sky.addColorStop(0.68, "#d2e9d1");
-    sky.addColorStop(1, "#ecd6a5");
-    c.fillStyle = sky;
-    c.fillRect(0, 0, 640, 300);
-    for (const [colour, level, offset] of [
-      ["#99c7ab", 185, 0],
-      ["#81af95", 209, 1],
-    ] as const) {
-      c.fillStyle = colour;
-      c.beginPath();
-      c.moveTo(0, 300);
-      for (let x = 0; x <= 640; x += 4)
-        c.lineTo(
-          x,
-          level + 15 * Math.sin(x / 88 + offset) + 7 * Math.cos(x / 39),
-        );
-      c.lineTo(640, 300);
-      c.fill();
-    }
-    for (const [x, y, r] of [
-      [38, 200, 41],
-      [96, 229, 37],
-      [157, 252, 24],
-      [517, 204, 28],
-      [574, 185, 48],
-      [631, 220, 38],
-    ]) {
-      c.fillStyle = "#856d4c";
-      c.fillRect(x - 3, y, 6, 110);
-      for (let i = 0; i < 15; i++) {
-        const a = i * 2.4;
-        c.fillStyle = ["#80ac6a", "#90b870", "#a5c77e", "#aac885"][i % 4];
-        c.beginPath();
-        c.ellipse(
-          x + Math.sin(a) * r * 0.65,
-          y + Math.cos(a) * r * 0.43,
-          r * 0.52,
-          r * 0.42,
-          0,
-          0,
-          2 * Math.PI,
-        );
-        c.fill();
-      }
-    }
-    c.fillStyle = "rgba(255,254,231,.14)";
-    c.beginPath();
-    c.moveTo(170, 0);
-    c.lineTo(230, 0);
-    c.lineTo(76, 300);
-    c.lineTo(16, 300);
-    c.fill();
-  });
-}
 export function studioBackdrop() {
   return drawnTexture(768, 512, (c) => {
     const gradient = c.createRadialGradient(340, 160, 30, 340, 160, 530);

@@ -1,5 +1,6 @@
 import type { Group } from "three";
 import type { ModelKit } from "./model";
+import { foliage } from "./houseplants";
 
 const walnut = "#815631";
 const brass = "#b89453";
@@ -47,65 +48,6 @@ export function books(k: ModelKit, g: Group, count: number) {
       h = 0.32 + (i % 3) * 0.065;
     k.box(g, bindings[i % bindings.length], 0.12, h, 0.3, x, h / 2, 0);
     k.box(g, paper, 0.082, 0.028, 0.012, x, h * 0.75, 0.151, 0);
-  }
-}
-
-// Broad, folded leaves rise on separate stems so the canopy reads at room scale.
-export function foliage(
-  k: ModelKit,
-  g: Group,
-  hanging = false,
-  upright = false,
-) {
-  const pot = hanging ? "#d49a60" : "#be7248";
-  k.cylinder(g, pot, 0.31, 0.235, 0.43, 0, 0.215, 0);
-  k.cylinder(g, pot, 0.335, 0.335, 0.085, 0, 0.419, 0);
-  k.cylinder(g, "#543824", 0.296, 0.296, 0.025, 0, 0.457, 0);
-  const greens = ["#4a7836", "#69923c", "#345e37", "#82a346"];
-  for (let i = 0; i < 10; i++) {
-    const shoot = k.group(g, 0, 0.45, 0);
-    shoot.rotation.y = i * 2.4;
-    const reach = upright ? 0.18 + (i % 3) * 0.07 : 0.34 + (i % 3) * 0.13;
-    const height = upright ? 0.32 + (i % 4) * 0.19 : 0.25 + (i % 4) * 0.11;
-    const stem = k.box(
-      shoot,
-      "#557337",
-      0.019,
-      Math.hypot(reach, height),
-      0.019,
-      reach / 2,
-      height / 2,
-      0,
-      0,
-    );
-    stem.rotation.z = -Math.atan2(reach, height);
-    const leaf = k.leaf(shoot, greens[i % 4], reach, height);
-    leaf.rotation.z = i % 3 === 0 ? 0.91 : 0.28;
-    if (upright) {
-      leaf.scale.set(1.12, 1, 0.58);
-      leaf.rotation.z += 0.48;
-    }
-    leaf.rotation.x = i % 2 ? -0.4 : 0.4;
-  }
-  if (hanging) {
-    for (const [x, length] of [
-      [-0.23, 7],
-      [0.19, 5],
-    ]) {
-      for (let i = 0; i < length; i++) {
-        const y = 0.4 - i * 0.15;
-        k.oval(
-          g,
-          greens[i % 4],
-          0.117,
-          0.146,
-          0.068,
-          x + Math.sin(i * 1.4) * 0.09,
-          y,
-          0.31 + i * 0.014,
-        ).rotation.z = i % 2 ? 0.62 : -0.62;
-      }
-    }
   }
 }
 

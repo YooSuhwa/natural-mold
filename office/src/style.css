@@ -79,6 +79,19 @@ button:is(:hover, [aria-pressed="true"]) {
 button:focus-visible {
   outline: 3px solid #186955;
 }
+.studio-period,
+.studio-period [role="group"] {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.studio-period > span {
+  margin-right: 0.5rem;
+}
+.studio-period button {
+  min-height: 2.1rem;
+  padding: 0.2rem 0.55rem;
+}
 section p {
   position: absolute;
   inset: 30% 1rem auto;

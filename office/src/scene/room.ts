@@ -10,16 +10,10 @@ import {
 } from "./stations";
 import * as T from "three";
 import { deskFixture, dispenserFixture, fixture } from "./fixtures";
+import type { Daypart } from "./daypart";
 import { roomFinishes } from "./finishes";
 import { interiorSurfaces, wallClock } from "./interior";
-import {
-  archive,
-  books,
-  deskLamp,
-  drawers,
-  jukebox,
-  letterTray,
-} from "./office-props";
+import { archive, books, drawers, jukebox } from "./office-props";
 import { woodFloor } from "./floor";
 import {
   pingPong,
@@ -82,7 +76,7 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     };
     if (i === 3) {
       // Street and greenhouse entrances interrupt the west wall at their thresholds.
-      segment(2.5, -7.75, 1.06);
+      segment(2.5, -7.75, 0.85);
       segment(3.5, -2.75);
       segment(8, 5);
       for (const center of [-5.5, 0]) {
@@ -101,12 +95,13 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
       }
     } else segment(w, 0);
     if (i === 0)
-      for (const x of [-8, 4.2])
-        windows.push(officeWindow(k, group, x, finishes.dayPane));
-    if (i === 3) windows.push(officeWindow(k, group, 4.95, finishes.dayPane));
+      for (const [section, x] of [-8, 4.2].entries())
+        windows.push(officeWindow(k, group, x, finishes.dayPane, section));
+    if (i === 3)
+      windows.push(officeWindow(k, group, 4.95, finishes.dayPane, 2));
     return group;
   });
-  wallClock(k, walls[0]);
+  const clock = wallClock(k, walls[0]);
   surfaces.framedPrint(k, walls[0], 0.25, 2.37, true);
   surfaces.framedPrint(k, walls[0], 9.48, 2.32, false);
   const windowShelf = k.group(root, -13.46, 0, -4.7);
@@ -182,35 +177,18 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     const group = k.group(root, x, 0.08, z);
     surfaces.contact(root, x, z - 0.2, 3.56, 2.35);
     surfaces.contact(root, x, z - 1.47, 1.78, 1.67);
-    workstation(k, group);
-    const leaves = k.group(group, 0.78, 1.22, -0.33);
-    leaves.scale.setScalar(0.34);
-    plant(k, leaves);
-    k.box(
-      group,
-      ["#ad7157", "#67857d", "#859459"][station % 3],
-      0.38,
-      0.061,
-      0.32,
-      0.34,
-      1.25,
-      0.17,
-    ).rotation.y = 0.12;
-    k.box(group, "#f8e5bf", 0.35, 0.035, 0.29, 0.34, 1.29, 0.17).rotation.y =
-      0.12;
-    k.box(group, "#a16d49", 2.17, 0.28, 0.09, 0, 0.94, 0.47);
-    drawers(k, k.group(group, 0.77, 0.09, 0), 0.73, 0.82, 0.91, 3);
-    k.box(group, oak, 2.24, 0.37, 0.09, 0, 0.78, 0.39);
-    const tools = k.group(group, -1, 1.215, -0.19);
-    if (station % 3 === 0) deskLamp(k, tools);
-    else if (station % 3 === 1) books(k, tools, 4);
-    else {
-      tools.scale.setScalar(0.7);
-      letterTray(k, tools);
-    }
+    workstation(k, group, station);
     return deskFixture(group);
   });
-  const reception = receptionDesk(k, k.group(root, -10.5, 0, 6.8), finishes);
+  const receptionGroup = k.group(root, -8.55, 0, 7.47);
+  const reception = receptionDesk(k, receptionGroup, finishes);
+  surfaces.contact(
+    root,
+    receptionGroup.position.x,
+    receptionGroup.position.z,
+    4.65,
+    2.53,
+  );
   const approvals = approvalDesk(k, k.group(root, -2.7, 0, 6.8));
   const shelvesGroup = k.group(root, -2, 0, -8.2);
   shelves(k, shelvesGroup);
@@ -250,44 +228,63 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
   const equipmentWallGroup = k.group(root, -11.1, 0, -8.15);
   equipmentWall(k, equipmentWallGroup);
   obstacles.push(fixture(equipmentWallGroup, [[0, 0, 4.1, 1.12]], {}));
-  const pingPongGroup = k.group(root, 6, 0, 0.35);
+  const pingPongGroup = k.group(root, 7.75, 0, 1.62);
   pingPong(k, pingPongGroup);
-  obstacles.push(fixture(pingPongGroup, [[0, 0, 3.34, 1.85]], {}));
-  const arcadeGroup = k.group(root, 11.4, 0, 0.8);
+  const sportsTable = fixture(pingPongGroup, [[0, 0, 3.34, 1.85]], {});
+  obstacles.push(sportsTable);
+  surfaces.contact(
+    root,
+    pingPongGroup.position.x,
+    pingPongGroup.position.z,
+    4.2,
+    2.6,
+  );
+  const arcadeGroup = k.group(root, 13.0, 0, 2.1);
+  arcadeGroup.rotation.y = -0.73;
   arcade(k, arcadeGroup);
-  obstacles.push(fixture(arcadeGroup, [[0, 0, 1.08, 1.13]], {}));
-  const water = k.group(root, 13.28, 0, -4.4);
-  water.rotation.y = -Math.PI / 2;
+  const arcadeCabinet = fixture(arcadeGroup, [[0, 0, 1.08, 1.13]], {});
+  obstacles.push(arcadeCabinet);
+  surfaces.contact(
+    root,
+    arcadeGroup.position.x,
+    arcadeGroup.position.z,
+    1.8,
+    1.8,
+  );
+  const water = k.group(root, 12.78, 0, -4.85);
+  water.rotation.y = -0.48;
   const pressWater = dispenser(k, water, finishes.glass);
   const cabinet = coffeeBar(k, k.group(root, 11, 0, -8));
-  const aquarium = fishTank(k, k.group(root, 13.13, 0, -1.65), finishes);
+  const aquarium = fishTank(k, k.group(root, 13.16, 0, -0.1), finishes);
   const lounge = breakRoom(k, k.group(root, 7, 0, 5));
   const plantGroup = k.group(root, -13.2, 0, 3.8);
   plantGroup.scale.setScalar(1.58);
   plant(k, plantGroup);
   obstacles.push(fixture(plantGroup, [[0, 0, 0.75, 0.75]], {}));
   for (const [x, z, w, d] of [
-    [-10.5, 6.8, 4.65, 2.53],
     [-2.7, 6.8, 5, 2.65],
     [6.3, -4, 6.25, 3.6],
-    [6, 0.35, 4.2, 2.6],
-    [11.4, 0.8, 1.8, 1.8],
     [6.2, 5, 4.6, 2.2],
     [9.35, 5.5, 2, 2.5],
     [-2, -8.2, 4.45, 1.7],
-    [13.25, -4.4, 1.8, 1.45],
+    [water.position.x, water.position.z, 1.8, 1.45],
   ])
     surfaces.contact(root, x, z, w, d);
   const glasshouse = greenhouse(k, k.group(root, -15.8, 0, 5.5), finishes);
   return {
     root,
     walls,
-    setNight(night: boolean) {
-      for (const light of windows) light.night(night);
-      surfaces.night(night);
+    tickClock: clock.tick,
+    setDaypart(period: Daypart) {
+      finishes.setDaypart(period);
+      for (const frame of windows) frame.setDaypart(period);
+      surfaces.setDaypart(period);
+      clock.setDaypart(period);
     },
     obstacles,
     workstations,
+    pingPong: sportsTable,
+    arcade: arcadeCabinet,
     reception,
     approvals,
     whiteboard: board,
@@ -299,6 +296,8 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     water: dispenserFixture(water),
     pressWater,
     dispose() {
+      pressWater.dispose();
+      clock.dispose();
       surfaces.dispose();
       floor.dispose();
       windows.forEach((w) => w.dispose());

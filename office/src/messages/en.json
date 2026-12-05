@@ -8,6 +8,13 @@
   "back": "Previous view",
   "board": "Meeting table",
   "reception": "Reception",
+  "dayparts": {
+    "label": "Time of day",
+    "morning": "Morning",
+    "noon": "Noon",
+    "evening": "Evening",
+    "night": "Night"
+  },
   "night": "Night lighting",
   "left": "Rotate left",
   "right": "Rotate right",

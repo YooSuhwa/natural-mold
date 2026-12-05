@@ -8,6 +8,13 @@
   "back": "이전 시점",
   "board": "회의석",
   "reception": "접수대",
+  "dayparts": {
+    "label": "시간대별 조명",
+    "morning": "아침",
+    "noon": "점심",
+    "evening": "저녁",
+    "night": "밤"
+  },
   "night": "야간 조명",
   "left": "왼쪽 회전",
   "right": "오른쪽 회전",

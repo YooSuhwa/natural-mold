@@ -1,44 +1,16 @@
-import { Group, Mesh, PlaneGeometry, type MeshBasicMaterial } from "three";
+import {
+  Group,
+  Mesh,
+  PlaneGeometry,
+  MeshStandardMaterial,
+  PointLight,
+  type MeshBasicMaterial,
+} from "three";
 import { ModelKit } from "./model";
-import { honey, oak, table } from "./furniture";
+import type { Daypart } from "./daypart";
+import { honey, oak } from "./furniture";
 
-export function pingPong(k: ModelKit, g: Group) {
-  table(k, g, 3.3, 1.8, 0.9);
-  k.box(g, "#387660", 3.34, 0.09, 1.84, 0, 0.99, 0);
-  k.box(g, "#efeada", 0.045, 0.25, 1.85, 0, 1.15, 0);
-  for (const z of [-0.84, 0.84])
-    k.box(g, "#f8eacb", 3.22, 0.008, 0.024, 0, 1.039, z);
-  k.oval(g, "#d97c51", 0.13, 0.03, 0.2, -1.14, 1.06, 0.46);
-  k.oval(g, "#fff0cf", 0.047, 0.047, 0.047, -0.92, 1.08, 0.37);
-}
-
-export function arcade(k: ModelKit, g: Group) {
-  k.box(g, "#756b91", 0.95, 1.18, 0.82, 0, 0.59, 0);
-  k.box(g, "#8f789b", 1.03, 0.99, 0.67, 0, 1.64, -0.07);
-  k.box(g, "#364153", 0.8, 0.65, 0.11, 0, 1.65, 0.285);
-  k.box(g, "#314e68", 0.69, 0.54, 0.12, 0, 1.65, 0.29);
-  for (let i = 0; i < 11; i++) {
-    const x = -0.27 + ((i * 7) % 11) * 0.053;
-    const y = 1.48 + ((i * 3) % 7) * 0.051;
-    k.box(
-      g,
-      i % 3 ? "#dfba71" : "#86b8a4",
-      0.035,
-      0.033,
-      0.018,
-      x,
-      y,
-      0.357,
-      0,
-    );
-  }
-  k.box(g, "#e9ac81", 0.83, 0.13, 0.17, 0, 2.05, 0.24);
-  for (const x of [0.12, 0.29])
-    k.cylinder(g, "#df755f", 0.056, 0.056, 0.038, x, 1.26, 0.44);
-  k.box(g, "#b39098", 1.08, 0.19, 0.91, 0, 1.15, 0.11);
-  k.cylinder(g, "#55505a", 0.04, 0.04, 0.15, -0.31, 1.32, 0.43);
-  k.oval(g, "#d57650", 0.078, 0.078, 0.078, -0.31, 1.43, 0.43);
-}
+export { arcade, pingPong } from "./games";
 
 export function equipmentWall(k: ModelKit, g: Group) {
   // Printed sheets, a desktop printer and drawers share the back-wall bench.
@@ -126,30 +98,60 @@ export function officeWindow(
   k: ModelKit,
   wall: Group,
   x: number,
-  dayPane: MeshBasicMaterial,
+  pane: MeshBasicMaterial,
+  section = 0,
 ) {
   const frame = k.group(wall, x, 2.23, 0.15);
-  k.box(frame, oak, 3.75, 2, 0.18, 0, 0, 0);
-  const glass = k.box(frame, "#9fd8ed", 3.48, 1.77, 0.08, 0, 0, 0.11);
-  const landscape = new Mesh(new PlaneGeometry(3.46, 1.75), dayPane);
-  landscape.position.z = 0.163;
+  k.box(frame, "#815631", 3.87, 2.08, 0.18, 0, 0, 0);
+  const opening = new PlaneGeometry(3.5, 1.75);
+  const uv = opening.getAttribute("uv");
+  for (let i = 0; i < uv.count; i++) uv.setX(i, (section + uv.getX(i)) / 3);
+  const landscape = new Mesh(opening, pane);
+  landscape.position.z = 0.106;
   frame.add(landscape);
-  const stars = k.group(frame, 0, 0, 0.17);
-  for (let i = 0; i < 13; i++) {
-    const x = -1.58 + ((i * 1.37) % 3.1),
-      y = -0.69 + ((i * 0.83) % 1.43);
-    k.oval(stars, "#fff0b3", 0.027, 0.031, 0.012, x, y, 0);
+  for (const side of [-1, 1]) {
+    k.box(frame, oak, 0.145, 1.95, 0.17, side * 1.79, 0, 0.13);
+    k.box(frame, "#e6ba81", 0.032, 1.77, 0.06, side * 1.722, 0, 0.201);
+    k.box(frame, oak, 3.63, 0.13, 0.18, 0, side * 0.918, 0.13);
   }
-  stars.visible = false;
-  k.box(frame, honey, 0.105, 1.85, 0.12, 0, 0, 0.22);
-  k.box(frame, honey, 3.55, 0.1, 0.12, 0, 0.03, 0.22);
-  k.box(frame, oak, 3.92, 0.12, 0.4, 0, -1, 0.12);
+  k.box(frame, "#e2aa6d", 0.083, 1.8, 0.13, 0, 0, 0.197);
+  k.box(frame, "#c29465", 3.49, 0.06, 0.1, 0, 0.11, 0.174);
+  k.box(frame, "#b89453", 0.06, 0.19, 0.075, 0.075, -0.27, 0.24);
+  k.box(frame, honey, 4, 0.13, 0.46, 0, -1.015, 0.15);
+  k.box(frame, oak, 3.8, 0.09, 0.32, 0, -1.12, 0.12);
+  const lamp = k.group(wall, x + 2.26, 2.88, 0.12);
+  const plate = k.cylinder(lamp, "#b89453", 0.135, 0.135, 0.058, 0, 0.09, 0.04);
+  plate.rotation.x = Math.PI / 2;
+  k.box(lamp, "#b89453", 0.05, 0.055, 0.28, 0, 0.09, 0.18);
+  k.cylinder(lamp, "#815631", 0.085, 0.16, 0.09, 0, 0.06, 0.3);
+  const opal = new MeshStandardMaterial({
+    color: "#fff1cf",
+    roughness: 0.46,
+    emissive: "#ffbb76",
+    emissiveIntensity: 0,
+  });
+  const glass = k.oval(lamp, "#f1dfbe", 0.14, 0.17, 0.14, 0, -0.07, 0.3);
+  glass.material = opal;
+  // Keep the pool of lamplight in place when the camera hides its cutaway wall.
+  const spill = new PointLight(0xffcb87, 0, 12, 2);
+  const room = wall.parent!;
+  lamp.localToWorld(spill.position.set(0, -0.19, 0.45));
+  room.worldToLocal(spill.position);
+  room.add(spill);
+  spill.visible = false;
   return {
-    dispose: () => landscape.geometry.dispose(),
-    night(night: boolean) {
-      landscape.visible = !night;
-      stars.visible = night;
-      glass.material.color.set(night ? "#395370" : "#9fd8ed");
+    setDaypart(period: Daypart) {
+      const evening = period === "evening",
+        night = period === "night";
+      opal.emissiveIntensity = night ? 2.4 : evening ? 1.1 : 0;
+      spill.visible = night || evening;
+      spill.intensity = night ? 15 : 5;
+    },
+    dispose() {
+      opening.dispose();
+      opal.dispose();
+      spill.removeFromParent();
+      spill.dispose();
     },
   };
 }
