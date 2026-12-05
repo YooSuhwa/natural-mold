@@ -46,7 +46,28 @@ interface RefreshBody {
 
 // ------------------------------ refresh dedup ------------------------------
 
+type AuthRecoveryState = 'refreshing' | 'recovered' | 'denied'
+type RecoveryHandler = (state: AuthRecoveryState) => void
+const recoveryHandlers = new Set<RecoveryHandler>()
 let refreshPromise: Promise<boolean> | null = null
+
+/** A reader may suspend its current requests while cookie authentication is being restored. */
+export function subscribeAuthRecovery(handler: RecoveryHandler): () => void {
+  recoveryHandlers.add(handler)
+  if (refreshPromise) handler('refreshing')
+  return () => { recoveryHandlers.delete(handler) }
+}
+
+function notifyRecovery(state: AuthRecoveryState): void {
+  for (const handler of [...recoveryHandlers]) {
+    try {
+      handler(state)
+    } catch (error) {
+      console.error('Auth recovery listener failed', error)
+    }
+  }
+}
+
 // After a refresh failure (401/429/network), refuse new attempts for this
 // window so dozens of concurrent useQuery hooks don't pound /refresh and
 // trip the rate limiter — each fresh attempt would just keep returning 401
@@ -63,10 +84,9 @@ async function tryRefresh(): Promise<boolean> {
   if (Date.now() - lastRefreshFailureAt < REFRESH_FAIL_BACKOFF_MS) {
     return false
   }
-  // ``finally`` runs synchronously when the inner promise settles, so
-  // every concurrent awaiter (queued in the same microtask) sees the
-  // shared ``refreshPromise`` before it's cleared.
-  refreshPromise = (async (): Promise<boolean> => {
+  // Publish the shared flight before suspending readers. A reader may abort its
+  // initiating request as soon as it hears about the 401.
+  const flight = Promise.resolve().then(async (): Promise<boolean> => {
     try {
       const res = await fetch(`${API_BASE}/api/auth/refresh`, {
         method: 'POST',
@@ -83,10 +103,14 @@ async function tryRefresh(): Promise<boolean> {
       lastRefreshFailureAt = Date.now()
       return false
     }
-  })().finally(() => {
+  }).then((recovered) => {
     refreshPromise = null
+    notifyRecovery(recovered ? 'recovered' : 'denied')
+    return recovered
   })
-  return refreshPromise
+  refreshPromise = flight
+  notifyRecovery('refreshing')
+  return flight
 }
 
 // ------------------------------ session-expired hook ----------------------
@@ -138,12 +162,16 @@ function buildHeaders(method: string, path: string, init?: HeadersInit): Headers
  *  never touched the resource, so re-sending after a refresh cannot
  *  double-apply the mutation. (Without that invariant we would have to
  *  serialise non-idempotent mutations through a different path.) */
-async function withAuthRetry(path: string, send: () => Promise<Response>): Promise<Response> {
+async function withAuthRetry(
+  path: string, signal: AbortSignal | null | undefined, send: () => Promise<Response>,
+): Promise<Response> {
   const response = await send()
   if (response.status !== 401 || matchesEndpoint(path, REFRESH_SKIP_ENDPOINTS)) {
     return response
   }
+  signal?.throwIfAborted()
   if (await tryRefresh()) {
+    signal?.throwIfAborted()
     return send()
   }
   fireSessionExpired()
@@ -164,7 +192,7 @@ export async function apiFetchResponse(path: string, options?: RequestInit): Pro
       signal,
     })
 
-  return withAuthRetry(path, send)
+  return withAuthRetry(path, signal, send)
 }
 
 export async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
@@ -202,7 +230,7 @@ export async function apiFetchBinary(pathOrUrl: string, signal?: AbortSignal): P
       signal: scopedSignal,
     })
 
-  const response = await withAuthRetry(path, send)
+  const response = await withAuthRetry(path, scopedSignal, send)
   if (!response.ok) await throwApiError(response, 'UNKNOWN_ERROR')
   return response.blob()
 }
@@ -234,7 +262,7 @@ export async function apiUpload<T>(
     })
   }
 
-  const response = await withAuthRetry(path, send)
+  const response = await withAuthRetry(path, scopedSignal, send)
   if (!response.ok) await throwApiError(response, 'UPLOAD_ERROR')
   if (response.status === 204) return undefined as T
   return response.json()
