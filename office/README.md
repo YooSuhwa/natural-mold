@@ -1,6 +1,6 @@
 # 몰디 오피스
 
-1단계 시연 룸은 샘플 직원 여섯 명과 접수대 전서구를 표시한다. 저장소 루트에서 Node 22와 pnpm을 사용한다.
+시연 룸에는 여섯 직원과 접수대 전서구가 있다. 기존 룸의 직원을 연결하면 그 직원이 저장한 외형으로 여가를 시연할 수 있다. 저장소 루트에서 Node 22와 pnpm을 사용한다.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -72,3 +72,48 @@ HEADED=1 node scripts/rooms_verify/office_water_browser.mjs http://127.0.0.1:437
 ```sh
 backend/.venv/bin/python scripts/rooms_verify/timeline_gate.py --revision HEAD --scenario office_appearance --output output/e2e-captures/office-appearance
 ```
+
+## 시연 룸에서 여가 16종 검수
+
+**여가와 설비**를 펼쳐 직원을 고르고 **업무 없음 확인**을 누른다. 탁구처럼 두 명이 하는 여가는 상대 직원도 업무 없음을 확인한 뒤 시작한다. 활동 중 직원 이름을 누르면 직원과 설비를 가까이서 볼 수 있다. **시험 업무 배정**은 해당 직원을 책상으로 돌려보내고, **업무 상태 다시 동기화**는 모든 휴식을 중단한 뒤 연결한 룸을 다시 읽는다.
+
+검수에는 동일한 테스트 룸을 읽을 수 있는 세션과 꾸미기 편집기에 저장된 두 외형이 필요하다. 테스트 룸에서 두 직원만 꾸민다. 첫 직원은 작은 체형(미니)과 책, 둘째 직원은 통통한 체형과 연필을 선택해 저장한다. 두 직원의 몸 색도 다르게 고른다. 위의 Compose 게이트웨이에서 한 버전의 오피스를 띄운 뒤 저장소 루트에서 다음 환경을 준비한다.
+
+```sh
+export OFFICE_APP_URL=http://localhost:8080
+office_fixture=$(mktemp -d)
+office_results=output/e2e-captures/office-leisure
+pnpm --dir frontend exec playwright codegen --save-storage="$office_fixture/manager.state.json" "$OFFICE_APP_URL/login"
+```
+
+브라우저에서 테스트 계정으로 로그인하고 해당 룸의 조직을 선택한 후 창을 닫으면 세션이 저장된다. 같은 디렉터리에 `ready.json`을 작성한다. 다음 예시의 값을 실제 URL과 UUID로 바꾼다. `agent_ids`는 미니·책, 통통·연필 순서다. 세션 파일은 임시 디렉터리에 두고 검수 결과만 공유한다.
+
+```json
+{
+  "app_url": "http://localhost:8080",
+  "room_id": "<룸 UUID>",
+  "agent_ids": ["<미니 직원 UUID>", "<통통 직원 UUID>"]
+}
+```
+
+아래 세 여정은 16종 각각의 자연 종료, 업무 중단, 재조회 중단을 검사한다. 손 장식 복원과 자리 반환, 짝 활동의 양쪽 정리, 실제 외형 버전 보존도 확인한다. 결과 JSON에 같은 게이트웨이에서 읽은 배포 번들 해시와 브라우저의 API 호출 검사 결과가 남는다.
+
+```sh
+node scripts/rooms_verify/office_leisure_browser.mjs "$office_fixture/ready.json" "$office_results/ui" complete all desktop
+node scripts/rooms_verify/office_leisure_browser.mjs "$office_fixture/ready.json" "$office_results/ui" busy all touch
+node scripts/rooms_verify/office_leisure_browser.mjs "$office_fixture/ready.json" "$office_results/ui" resync all desktop
+```
+
+물리 검수는 같은 리비전의 Vite 개발 서버에서 실제 메시를 읽는다. 첫 인수에 이 서버의 `/office/` 주소를 넣는다. 직원 외형은 `ready.json`의 게이트웨이에서 읽는다. 성능 검수는 배포 게이트웨이에 접속해 데스크톱과 390×844 터치 에뮬레이션을 각각 5분간 실행한다. 설치된 Chrome의 경로가 기본값과 다르면 `CHROME_BIN`을 지정한다.
+
+```sh
+# 별도 터미널에서 실행
+pnpm --dir office dev --host 127.0.0.1 --port 4371 --strictPort
+
+# 저장소 루트에서 실행
+node scripts/rooms_verify/office_leisure_contacts.mjs http://127.0.0.1:4371/office/ "$office_fixture" "$office_results/contacts"
+node scripts/rooms_verify/office_leisure_perf.mjs "$office_fixture" "$OFFICE_APP_URL" "$office_results/performance" desktop
+node scripts/rooms_verify/office_leisure_perf.mjs "$office_fixture" "$OFFICE_APP_URL" "$office_results/performance" touch
+```
+
+성능 측정 중에는 브라우저를 그대로 둔다. 검수 프로그램이 새 탭을 열어 백그라운드 정지·복귀를 검사하고, 오피스를 닫았다 다시 열어 렌더러와 메모리를 확인한다. 이전 버전과 비교할 때는 동일한 룸을 제공하는 그 버전의 게이트웨이로 마지막 두 명령을 실행하고 끝에 `baseline`을 붙인다.
