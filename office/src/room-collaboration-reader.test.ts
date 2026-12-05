@@ -467,6 +467,31 @@ describe("room collaboration with authorized live and room-wide reads", () => {
     expect(current()?.cues).toEqual([]);
   });
 
+  it.each([true, false])(
+    "reauthorizes an unshown live reply after a snapshot reset (allowed: %s)",
+    async (allowed) => {
+      await enter();
+      revise({ peerExchanges: [exchange] });
+      await vi.waitFor(() => expect(current()?.cues[0]?.kind).toBe("asked"));
+      revise({ peerExchanges: [{ ...exchange, replied: true }] });
+      store.clear("retrying", "snapshot-required");
+      expect(current()).toBeUndefined();
+      assignment = makeAssignment({
+        ...assignment,
+        status: "completed",
+        version: assignment.version + 1,
+      });
+      confirmedHistory = allowed ? [assignment] : [];
+      await enter();
+      expect(current()?.board).toHaveLength(allowed ? 1 : 0);
+      expect(current()?.cues).toEqual(
+        allowed ? [expect.objectContaining({ kind: "replied", id: peerId, afterSnapshot: true })] : [],
+      );
+      await reader.refresh();
+      expect(current()?.cues).toEqual([]);
+    },
+  );
+
   it("stages a live ask and reply once and clears its actors when the assignment is canceled", async () => {
     await enter();
     revise({ peerExchanges: [exchange] });
