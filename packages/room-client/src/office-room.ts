@@ -8,7 +8,7 @@ import {
   type RoomAgentMember,
 } from './room-active'
 import { isRoomAuthorAvatarRef } from './room-avatar-ref'
-import { roomRosterEntry, type RoomRosterEntry } from './room-types'
+import { roomRosterEntry, type RoomRosterEntry, type RoomTimelineAssignment } from './room-types'
 
 const id = z.guid()
 const roster = z.object({
@@ -44,7 +44,7 @@ function byAgentId<T extends { agent_id: string }>(rows: T[]): Map<string, T> {
   return entries
 }
 
-function withRoomAvatar<T extends { kind: string; id?: string; avatarRef?: string }>(
+export function withRoomAvatar<T extends { kind: string; id?: string; avatarRef?: string }>(
   roomId: string,
   author: T,
 ): T {
@@ -59,6 +59,20 @@ function withRoomAvatar<T extends { kind: string; id?: string; avatarRef?: strin
   const safe = { ...author }
   delete safe.avatarRef
   return safe
+}
+
+export function restrictOfficeCollaboration(
+  roomId: string,
+  detailAllowed: boolean,
+  collaboration: Pick<RoomTimelineAssignment, 'peerExchanges' | 'planStep' | 'handoff'>,
+) {
+  for (const exchange of collaboration.peerExchanges ?? []) {
+    exchange.recipient = withRoomAvatar(roomId, exchange.recipient)
+  }
+  if (!detailAllowed) {
+    delete collaboration.planStep
+    delete collaboration.handoff
+  }
 }
 
 /** The server includes appearance rows for every visible agent, including those without a saved outfit. */
@@ -135,15 +149,8 @@ export async function readOfficeActiveAssignments(
   if (ids.size !== rows.length) throw new Error('Duplicate active office assignment')
   for (const row of rows) {
     row.assignee = withRoomAvatar(roomId, row.assignee)
-    const collaboration = row.collaboration
-    if (!collaboration) continue
-    for (const exchange of collaboration.peerExchanges ?? []) {
-      exchange.recipient = withRoomAvatar(roomId, exchange.recipient)
-    }
-    if (!row.detail_allowed) {
-      delete collaboration.planStep
-      delete collaboration.handoff
-    }
+    if (row.collaboration)
+      restrictOfficeCollaboration(roomId, row.detail_allowed, row.collaboration)
   }
   return rows
 }
