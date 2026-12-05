@@ -111,5 +111,51 @@
   "water_drinking": "마시는 중",
   "water_off": "정수기 비어 있음",
   "waterFront": "정수기 정면",
-  "waterSide": "정수기 측면"
+  "waterSide": "정수기 측면",
+  "leisure": {
+    "title": "여가와 설비",
+    "activity": "여가",
+    "partner": "함께할 직원",
+    "start": "여가 시작",
+    "auto": "업무가 없는 직원의 자동 여가",
+    "resync": "업무 상태 다시 동기화",
+    "blocked": "자리가 비고 직원이 자기 책상에 돌아오면 다시 시도해 주세요.",
+    "phase": {
+      "queued": "대기 중",
+      "approaching": "이동 중",
+      "using": "사용 중"
+    },
+    "names": {
+      "coffee": "커피",
+      "water": "물 마시기",
+      "read": "독서",
+      "window": "창밖 보기",
+      "stretch": "스트레칭",
+      "nap": "낮잠",
+      "fishtank": "어항 구경",
+      "massage": "안마 의자",
+      "jukebox": "주크박스",
+      "plant": "화분 물주기",
+      "magazine": "잡지 훑기",
+      "sofaChat": "소파 수다",
+      "arcade": "아케이드 대전",
+      "pingpong": "탁구",
+      "visit": "동료 방문",
+      "pantryChat": "탕비 수다"
+    },
+    "places": {
+      "coffee": "커피머신",
+      "coffeeQueue": "커피 대기 줄",
+      "shelf": "서가",
+      "sofa": "소파",
+      "window": "창가",
+      "plant": "화분",
+      "aquarium": "어항",
+      "massage": "안마 의자",
+      "jukebox": "주크박스",
+      "arcade": "게임기",
+      "pingpong": "탁구대",
+      "visit": "동료 책상"
+    }
+  }
 }

@@ -111,5 +111,51 @@
   "water_drinking": "Drinking",
   "water_off": "Dispenser available",
   "waterFront": "Dispenser front",
-  "waterSide": "Dispenser side"
+  "waterSide": "Dispenser side",
+  "leisure": {
+    "title": "Activities and facilities",
+    "activity": "Activity",
+    "partner": "Partner",
+    "start": "Start activity",
+    "auto": "Automatic activities for idle employees",
+    "resync": "Resync work status",
+    "blocked": "Try again once the place is free and the employees are back at their desks.",
+    "phase": {
+      "queued": "Waiting",
+      "approaching": "On the way",
+      "using": "In use"
+    },
+    "names": {
+      "coffee": "Coffee",
+      "water": "Drink water",
+      "read": "Read a book",
+      "window": "Look out the window",
+      "stretch": "Stretch",
+      "nap": "Take a nap",
+      "fishtank": "Watch the fish",
+      "massage": "Massage chair",
+      "jukebox": "Jukebox",
+      "plant": "Water a plant",
+      "magazine": "Browse a magazine",
+      "sofaChat": "Chat on the sofa",
+      "arcade": "Arcade match",
+      "pingpong": "Table tennis",
+      "visit": "Visit a colleague",
+      "pantryChat": "Pantry chat"
+    },
+    "places": {
+      "coffee": "Coffee machine",
+      "coffeeQueue": "Coffee queue",
+      "shelf": "Bookshelf",
+      "sofa": "Sofa",
+      "window": "Window",
+      "plant": "Plant",
+      "aquarium": "Aquarium",
+      "massage": "Massage chair",
+      "jukebox": "Jukebox",
+      "arcade": "Arcade machine",
+      "pingpong": "Table tennis table",
+      "visit": "Colleague’s desk"
+    }
+  }
 }

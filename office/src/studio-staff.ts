@@ -83,6 +83,11 @@ export class StudioStaff {
     this.preferred = [];
     this.publish(empty("denied"));
   };
+  resync = () => {
+    if (this.state.status === "ready")
+      this.publish({ ...this.state, status: "stale" });
+    return this.refresh();
+  };
   refresh = async () => {
     if (!this.active || !this.roomId) return;
     this.request?.abort();
@@ -188,6 +193,7 @@ export class StudioStaff {
       if (document.visibilityState === "visible") void this.refresh();
     };
     const timer = window.setInterval(onFocus, 15_000);
+    window.addEventListener("offline", this.resync);
     window.addEventListener("focus", onFocus);
     window.addEventListener("online", onFocus);
     document.addEventListener("visibilitychange", onFocus);
@@ -198,6 +204,7 @@ export class StudioStaff {
       this.identity = null;
       this.state = empty("loading");
       window.clearInterval(timer);
+      window.removeEventListener("offline", this.resync);
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("online", onFocus);
       document.removeEventListener("visibilitychange", onFocus);

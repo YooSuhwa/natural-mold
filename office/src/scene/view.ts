@@ -1,5 +1,8 @@
 import * as T from "three";
-import { defaultAppearance, type Appearance } from "@moldy/room-client/appearance";
+import {
+  defaultAppearance,
+  type Appearance,
+} from "@moldy/room-client/appearance";
 import type { DoorKind } from "./automatic-door";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { createEmployee } from "../characters/moldy/model";
@@ -9,6 +12,10 @@ import { createRoom, desks } from "./room";
 
 import { WaterBreak, type WorkState } from "./water-break";
 import { waterProps } from "./water-props";
+import { LeisureDirector, type LeisureKey } from "./leisure";
+import { soloLeisureArt } from "./leisure-solo";
+import { pairLeisureArt } from "./leisure-pair";
+import { pouringIntoCan } from "./leisure-watering";
 import { reflectedInterior } from "./finishes";
 import { studioBackdrop } from "./interior";
 import type { Weather } from "./window-rain";
@@ -63,6 +70,7 @@ export function mountOffice(
     shape: studioShapes[index],
   }));
   const fittedShapes = [...studioShapes];
+  const fittedAppearances = samples.map((appearance) => ({ ...appearance }));
   const pendingFits = new Map<number, Appearance>();
   const cast: Array<
     ReturnType<typeof createEmployee> | ReturnType<NonNullable<typeof portrait>>
@@ -110,12 +118,83 @@ export function mountOffice(
   let overlay: ReturnType<typeof trafficOverlay> | undefined;
   let water: WaterBreak | undefined;
   let props: ReturnType<typeof waterProps> | undefined;
-  function waterAction() {
-    const traffic = simulation();
-    water ??= new WaterBreak(traffic);
-    props ??= waterProps(room, cast);
-    return water;
+  let director: LeisureDirector | undefined;
+  let soloArt: ReturnType<typeof soloLeisureArt> | undefined;
+  let pairArt: ReturnType<typeof pairLeisureArt> | undefined;
+
+  function leisureDirector() {
+    if (!director) {
+      const sim = simulation();
+      water = new WaterBreak(sim);
+      director = new LeisureDirector(sim, water);
+    }
+    return director;
   }
+
+  function drawLeisure() {
+    if (!director || !water) return;
+    const runs = director.views();
+    soloArt?.release(runs);
+    pairArt?.release(runs);
+    if (water.owner !== null) props ??= waterProps(room, cast);
+    props?.draw(water);
+    if (runs.some((run) => run.key !== "water" && run.actors.length === 1))
+      soloArt ??= soloLeisureArt(room, cast);
+    if (runs.some((run) => run.actors.length > 1))
+      pairArt ??= pairLeisureArt(room, cast);
+    soloArt?.draw(runs);
+    pairArt?.draw(runs);
+    room.pressWater(
+      (water.owner !== null && water.phase === "filling") ||
+        runs.some(pouringIntoCan),
+    );
+  }
+
+  function leisureState() {
+    const snapshot = director?.snapshot();
+    return {
+      ...snapshot,
+      work: snapshot?.work ?? staff.map(() => "unknown" as WorkState),
+      runs: snapshot?.runs ?? [],
+      claims: snapshot?.claims ?? [],
+      automatic: snapshot?.automatic ?? false,
+      members: cast.map((member, i) => {
+        const trafficMember = traffic?.members[i];
+        const hand = member.root.getObjectByName("wardrobe-hand");
+        return {
+          id: staff[i],
+          occupied: trafficMember
+            ? (trafficMember.occupied?.id ?? null)
+            : "desk-" + i,
+          target: trafficMember?.target.id ?? "desk-" + i,
+          phase: trafficMember?.phase ?? "using",
+          position: member.root.position.toArray(),
+          radius: bodyDimensions(fittedShapes[i]).radius,
+          appearance: { ...fittedAppearances[i] },
+          handVisible: !!hand?.visible && hand.children.length > 0,
+        };
+      }),
+      props: {
+        solo: soloArt?.snapshot(),
+        pair: pairArt?.snapshot(),
+        water: props?.status(),
+      },
+    };
+  }
+
+  function requestLeisure(id: string, key: LeisureKey, partnerId?: string) {
+    const i = staff.indexOf(id);
+    const partner =
+      partnerId === undefined ? undefined : staff.indexOf(partnerId);
+    if (i < 0 || partner === -1) return false;
+    const accepted = leisureDirector().request(key, i, partner);
+    if (accepted) {
+      moving = true;
+      drawLeisure();
+    }
+    return accepted;
+  }
+
   let moving = false;
   function simulation() {
     if (!traffic) {
@@ -136,6 +215,17 @@ export function mountOffice(
     if (shape === fittedShapes[index]) return true;
     // Keep the same mouth, rim and grip through the end of the active sip.
     if (water?.owner === index && water.phase !== "approaching") return false;
+    if (
+      director
+        ?.views()
+        .some(
+          (run) =>
+            run.key !== "water" &&
+            run.phase === "using" &&
+            run.actors.includes(index),
+        )
+    )
+      return false;
     const { radius, widthScale, heightScale } = bodyDimensions(shape);
     if (traffic && !traffic.tryResize(index, radius)) return false;
     cast[index].root.scale.set(widthScale, heightScale, widthScale);
@@ -149,10 +239,12 @@ export function mountOffice(
     if (fitShape(index, appearance.shape)) {
       pendingFits.delete(index);
       member.setAppearance(appearance);
+      fittedAppearances[index] = { ...appearance };
     } else {
       // Color and accessories can change now. Only the unsafe silhouette waits.
       pendingFits.set(index, appearance);
-      member.setAppearance({ ...appearance, shape: fittedShapes[index] });
+      fittedAppearances[index] = { ...appearance, shape: fittedShapes[index] };
+      member.setAppearance(fittedAppearances[index]);
     }
   }
 
@@ -388,7 +480,7 @@ export function mountOffice(
       traffic.tick(dt);
       room.doors.entrance.setOpen(traffic.doors.entrance.openness);
       room.doors.greenhouse.setOpen(traffic.doors.greenhouse.openness);
-      water?.tick(dt);
+      director?.tick(dt, daypart);
       traffic.members.forEach((m, i) => {
         cast[i].root.position.copy(m.position);
         cast[i].root.rotation.y = m.heading;
@@ -399,7 +491,10 @@ export function mountOffice(
       for (const [index, appearance] of pendingFits) {
         if (fitShape(index, appearance.shape)) {
           const member = cast[index];
-          if ("setAppearance" in member) member.setAppearance(appearance);
+          if ("setAppearance" in member) {
+            member.setAppearance(appearance);
+            fittedAppearances[index] = { ...appearance };
+          }
           pendingFits.delete(index);
         }
       }
@@ -408,7 +503,7 @@ export function mountOffice(
     cast.forEach((c, i) =>
       c.update(reduced.matches ? 0.5 : elapsed + i * 0.71, camera),
     );
-    if (water) props?.draw(water);
+    drawLeisure();
     controls.update();
     room.walls.forEach((wall, index) => {
       const normal = wallNormals[index];
@@ -443,6 +538,60 @@ export function mountOffice(
     // Frame both the machine and the employee who turns away to sip.
     focus(room.water.group.localToWorld(new T.Vector3(0, 0.93, 1.13)), offset);
   }
+  function focusActivity(index: number) {
+    const run = director
+      ?.views()
+      .find((r) => r.phase === "using" && r.actors.includes(index));
+    if (!run) return false;
+    const actor = cast[index].root.position;
+    if (run.key === "pingpong") {
+      const target = room.pingPong.group.localToWorld(new T.Vector3(0, 1.1, 0));
+      const direction = new T.Vector3(-0.12, 0.76, -1).normalize();
+      // Frame both players' full width from the meeting side, clear of the sofa back.
+      const distance = Math.max(
+        4.8,
+        3.56 /
+          (Math.tan(T.MathUtils.degToRad(camera.fov / 2)) *
+            Math.max(1, camera.aspect)),
+      );
+      focus(target, direction.multiplyScalar(distance));
+    } else if (run.key === "arcade") {
+      const cabinet = room.arcade.group;
+      focus(
+        cabinet.localToWorld(new T.Vector3(0, 1.18, 0.85)),
+        new T.Vector3(0.85, 2.9, 5.6).applyQuaternion(cabinet.quaternion),
+      );
+    } else if (
+      (run.key === "read" || run.key === "magazine") &&
+      run.step === "reading"
+    ) {
+      focus(
+        actor.clone().add(new T.Vector3(0, 0.7, 0.28)),
+        new T.Vector3(2.0, 2.5, 3.0),
+      );
+    } else if (run.key === "coffee" && run.step === "sipping") {
+      focus(
+        actor.clone().add(new T.Vector3(0.19, 0.82, 0.2)),
+        new T.Vector3(3.25, 1.9, 1.35),
+      );
+    } else if (run.key === "plant") {
+      if (run.step === "filling") focusDispenser(true);
+      else {
+        const soil = room.loungePlant.point("soil");
+        const forward = soil.clone().sub(actor).setY(0).normalize();
+        const offset = new T.Vector3(forward.z, 0, -forward.x)
+          .multiplyScalar(4.6)
+          .addScaledVector(forward, 0.72)
+          .setY(2.35);
+        focus(
+          soil.clone().lerp(actor.clone().add(new T.Vector3(0, 1.05, 0)), 0.48),
+          offset,
+        );
+      }
+    } else return false;
+    return true;
+  }
+
   function doorState(id: string) {
     const i = staff.indexOf(id);
     if (i < 0) return null;
@@ -450,7 +599,9 @@ export function mountOffice(
     const desk = "desk-" + i;
     const target = member?.target.id ?? desk;
     const onVisit = target === "entrance" || target === "greenhouse";
+    const inActivity = director?.views().some((run) => run.actors.includes(i));
     const free =
+      !inActivity &&
       (target === desk || onVisit) &&
       water?.work[i] !== "busy" &&
       water?.owner !== i &&
@@ -517,22 +668,40 @@ export function mountOffice(
     updateWork(id: string, state: WorkState) {
       const i = staff.indexOf(id);
       if (i < 0) return;
-      const action = waterAction();
-      action.updateWork(i, state);
-      const sim = action.traffic;
+      leisureDirector().updateWork(i, state);
+      moving = true;
+      const sim = simulation();
       const trip = sim.members[i].target;
       if (
         state === "busy" &&
         (trip.id === "entrance" || trip.id === "greenhouse")
       )
         sim.send(i, sim.floor.desks[i]);
-      props?.draw(action);
+      drawLeisure();
     },
     waterBreak(id: string) {
-      const i = staff.indexOf(id);
-      if (i < 0) return false;
+      const index = staff.indexOf(id);
+      if (index < 0 || !leisureDirector().requestWaterBreak(index))
+        return false;
       moving = true;
-      return waterAction().request(i);
+      drawLeisure();
+      return true;
+    },
+    requestLeisure,
+    leisureState,
+    setLeisureAutomatic(enabled: boolean) {
+      leisureDirector().setAutomatic(enabled);
+      moving = true;
+    },
+    setEmployeeEditing(id: string, editing: boolean) {
+      const index = staff.indexOf(id);
+      if (index < 0) return;
+      leisureDirector().setEditing(index, editing);
+      drawLeisure();
+    },
+    resyncLeisure() {
+      director?.reset();
+      drawLeisure();
     },
     waterState() {
       return {
@@ -544,7 +713,8 @@ export function mountOffice(
       };
     },
     gather(at: "meeting" | "approval" | "desks") {
-      water?.reset();
+      director?.cancelAll();
+      drawLeisure();
       simulation().gather(at);
       moving = true;
     },
@@ -583,6 +753,7 @@ export function mountOffice(
         camera: camera.position.toArray(),
         target: controls.target.toArray(),
         staffCount: cast.length,
+        leisure: leisureState(),
         zoom: controls.getDistance(),
         limits: [controls.minDistance, controls.maxDistance],
         draws: renderer.info.render.calls,
@@ -605,6 +776,7 @@ export function mountOffice(
         focusDispenser(false);
         return;
       }
+      if (i >= 0 && focusActivity(i)) return;
       if (i >= 0)
         focus(cast[i].root.position.clone().add(new T.Vector3(0, 0.7, 0)));
     },
@@ -654,6 +826,10 @@ export function mountOffice(
       canvas.removeEventListener("pointercancel", cancel);
       resize.disconnect();
       controls.dispose();
+      director?.reset();
+      drawLeisure();
+      soloArt?.dispose();
+      pairArt?.dispose();
       props?.dispose();
       cast.forEach((c) => c.dispose());
       room.dispose();

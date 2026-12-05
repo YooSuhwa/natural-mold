@@ -109,11 +109,11 @@ section p {
   nav {
     gap: 0.2rem;
   }
-  .office-studio:has(.water-trial[open]) > section {
+  .office-studio:has(.water-trial[open], .leisure-trial[open]) > section {
     display: grid;
     grid-template-rows: minmax(0, 1fr) auto;
   }
-  .office-studio:has(.water-trial[open]) > section > nav {
+  .office-studio:has(.water-trial[open], .leisure-trial[open]) > section > nav {
     position: static;
     transform: none;
     width: 100%;

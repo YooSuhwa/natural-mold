@@ -11,6 +11,7 @@ import { defaultAppearance } from "@moldy/room-client/appearance";
 import AppearanceEditor from "./appearance-editor";
 import { StudioStaff } from "./studio-staff";
 import { StudioRoomPicker } from "./studio-room-picker";
+import { LeisureControls } from "./leisure-controls";
 import { PassageControls } from "./passage-controls";
 import { mountOffice, staff } from "./scene/view";
 import type { Weather } from "./scene/window-rain";
@@ -59,6 +60,28 @@ export default function Studio() {
     if (editing && (current?.id !== editing || !current.record.can_edit))
       edit(null);
   }, [editing, current]);
+  const verified = !roomId || employees.status === "ready";
+  const identities = useRef<(string | null)[]>([]);
+  useLayoutEffect(() => {
+    if (!ready || !roomId || !office.current) return;
+    if (!verified) office.current.resyncLeisure();
+    const slots = staff.map((_, i) => employees.slots[i]?.id ?? null);
+    slots.forEach((id, i) => {
+      if (identities.current[i] && identities.current[i] !== id)
+        office.current?.updateWork(staff[i], "unknown");
+    });
+    identities.current = slots;
+  }, [ready, verified, roomId, employees]);
+  useEffect(() => {
+    if (!editing || selectedIndex < 0 || !office.current) return;
+    const scene = office.current;
+    scene.setEmployeeEditing(staff[selectedIndex], true);
+    return () => scene.setEmployeeEditing(staff[selectedIndex], false);
+  }, [editing, selectedIndex]);
+  function resyncLeisure() {
+    office.current?.resyncLeisure();
+    if (roomId) void linked.resync();
+  }
   function employeeName(i: number) {
     return (
       employees.slots[i]?.name ??
@@ -94,6 +117,10 @@ export default function Studio() {
     if (id === "entrance" || id === "greenhouse") return t("visits." + id);
     if (id === "water" || id === "water-wait")
       return t(id === "water" ? "waterStation" : "waterWait");
+    if (id.startsWith("leisure-")) {
+      const key = id.slice(8).replace(/\d+$/, "");
+      return t("leisure.places." + key);
+    }
     const split = id.lastIndexOf("-");
     return t("place_" + id.slice(0, split).replace("-", "_"), {
       n: Number(id.slice(split + 1)) + 1,
@@ -338,12 +365,22 @@ export default function Studio() {
             )}
           </fieldset>
         </details>
+        {ready && office.current && (
+          <LeisureControls
+            office={office.current}
+            names={staff.map((_, i) =>
+              !roomId || employees.slots[i] ? employeeName(i) : null,
+            )}
+            verified={verified}
+            onResync={resyncLeisure}
+          />
+        )}
         <details
           className="traffic-panel water-trial"
           onToggle={(e) => setWaterOpen(e.currentTarget.open)}
         >
           <summary>{t("waterTrial")}</summary>
-          <fieldset disabled={!ready}>
+          <fieldset disabled={!ready || !verified}>
             <label>
               {t("employee")}{" "}
               <select
