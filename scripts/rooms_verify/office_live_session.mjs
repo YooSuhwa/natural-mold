@@ -34,10 +34,10 @@ export async function loginOfficeContext(browser, fixture, role, contextOptions 
   }
 }
 
-export async function enterOffice(page, roomId, origin) {
+export async function enterOffice(page, roomId, origin, activate = target => target.click()) {
   const welcome = page.getByRole('dialog', { name: 'Moldy에 오신 것을 환영합니다', exact: true })
   await page.addLocatorHandler(welcome, () =>
-    welcome.getByRole('button', { name: '나중에', exact: true }).click())
+    activate(welcome.getByRole('button', { name: '나중에', exact: true })))
   const room = '/projects/' + roomId
   await page.goto(origin ? new URL(room, origin).href : room)
   const link = page.getByRole('link', { name: '3D로 보기', exact: true })
@@ -45,6 +45,6 @@ export async function enterOffice(page, roomId, origin) {
   await expect(link).toHaveAttribute('href', path, { timeout: 45_000 })
   await Promise.all([
     page.waitForURL(url => url.pathname === path && !url.search),
-    link.click(),
+    activate(link),
   ])
 }

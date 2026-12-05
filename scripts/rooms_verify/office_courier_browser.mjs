@@ -51,7 +51,7 @@ try {
   const report = await page.evaluate(() => {
     const { room, advance } = window.courierTest;
     const counter = room.reception;
-    const desk = room.workstations[1].point("inbox");
+    const desk = room.workstations[1].point("delivery");
     const wing = room.root.getObjectByName("dispatch-wing");
     const beak = room.root.getObjectByName("courier-beak");
     const envelope = room.root.getObjectByName("dispatch-envelope");
@@ -124,11 +124,19 @@ try {
       check("Surviving cue not started", counter.courierState().active === "c");
       advance(2.1, 2.08);
       check(
-        "Envelope lost contact during return",
-        counter.courierState().phase === "returning" && contact() < 1e-6,
+        "Envelope lost contact in flight",
+        counter.courierState().phase === "flying" && contact() < 1e-6,
       );
-      trace("return");
-      advance(4, 1.9);
+      trace("flight");
+      advance(3.91, 1.81);
+      const deposited = room.root.getObjectByName("delivered-work-envelope");
+      check("Confirmed envelope did not land on the assigned desk", deposited &&
+        deposited.getWorldPosition(vector()).distanceTo(desk) < 1e-7 &&
+        deposited.userData.officeAssignmentId === "c" && counter.courierState().drops === 1);
+      trace("drop");
+      advance(5, 1.09);
+      check("Courier did not return from the desk", counter.courierState().phase === "returning");
+      advance(6.2, 1.2);
       check(
         "Envelope did not finish at counter",
         restored() && counter.courierState().phase === "idle",
@@ -137,6 +145,10 @@ try {
         "Incorrect number of reactions",
         counter.courierState().started === 2,
       );
+      counter.dispatch("c", desk);
+      check("An already deposited envelope was delivered again", counter.courierState().started === 2);
+      counter.retainDeliveries(new Set());
+      check("Revoked envelope remained on the desk", !deposited.parent);
       trace("idle");
       return poses;
     };
@@ -154,7 +166,7 @@ try {
     JSON.stringify(report, null, 2),
   );
   console.log(
-    "Passed courier envelope pickup, direction, duplicate, revocation and return checks",
+    "Passed courier pickup, flight, desk deposit, duplicate, revocation and return checks",
     report.alignment,
   );
 } finally {
