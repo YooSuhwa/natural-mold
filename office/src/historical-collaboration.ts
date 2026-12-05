@@ -136,6 +136,7 @@ export class OfficeHistoricalCollaboration {
   project(
     timeline: RoomTimelineState,
     active: readonly ActiveAssignment[],
+    liveCompletions?: ReadonlySet<RoomTimelineAssignment>,
   ): RoomTimelineState {
     const activeIds = new Set(active.map((row) => row.assignment_id));
     const sources = candidates(timeline, activeIds);
@@ -147,6 +148,11 @@ export class OfficeHistoricalCollaboration {
         : undefined;
     const assignments = timeline.assignments.map((row) => {
       if (!terminal(row) && activeIds.has(row.id)) return row;
+      // A completion received for an already-authorized active peer exchange
+      // can arrive before the historical read. Keep its current scoped summary
+      // during that transition so the scene can finish the reply.
+      if (liveCompletions?.has(row) && activeIds.has(row.id))
+        return { ...withoutCollaboration(row), peerExchanges: row.peerExchanges };
       // The store replaces the assignment object on a new event. Even an equal-version
       // replacement after a fresh snapshot must not inherit another projection's grant.
       if (sources.get(row.id) === row) {

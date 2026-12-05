@@ -115,5 +115,14 @@ describe("room action priority", () => {
     expect(history.consume(reply, true)).toEqual([]);
     expect(history.consume(reply, true)).toEqual([]);
     expect(history.consume({ ...snapshot, board: [] }, true)).toEqual([]);
+    expect(history.consume(undefined, false)).toEqual([]);
+    const recovered: OfficeRoomCollaboration = {
+      ...reply,
+      cues: reply.cues.map((cue) =>
+        cue.kind === "replied" ? { ...cue, afterSnapshot: true } : cue,
+      ),
+    };
+    expect(history.consume(recovered, true)).toEqual(recovered.cues);
+    expect(history.consume(recovered, true)).toEqual([]);
   });
 });

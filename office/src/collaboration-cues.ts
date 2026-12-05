@@ -27,6 +27,7 @@ type Source = Pick<
 > & {
   assignmentId: string;
   committedAt: number;
+  resumeUntil?: number;
 };
 type Pending = Source &
   (
@@ -273,6 +274,10 @@ export class OfficeCollaborationTracker {
         Math.max(row.version, versions.get(row.assignmentId) ?? 0),
       );
     for (const [key, cue] of this.pending) {
+      if (cue.resumeUntil !== undefined && Date.now() > cue.resumeUntil) {
+        this.discard(key);
+        continue;
+      }
       if (
         activeRows.some(
           (row) => row.task_id === cue.taskId && row.attempt_no > cue.attemptNo,
@@ -328,6 +333,7 @@ export class OfficeCollaborationTracker {
             id: row.id,
             senderId: cue.senderId,
             recipientId: cue.recipientId,
+            ...(cue.resumeUntil !== undefined && { afterSnapshot: true }),
           });
       }
       // A read begun before this journal commit may return no assignment at all.
@@ -376,7 +382,10 @@ export class OfficeCollaborationTracker {
     return cues;
   }
 
-  reset(): void {
+  reset(preserveLiveReplies = false): void {
+    const unshown = preserveLiveReplies
+      ? [...this.pending].filter(([, cue]) => cue.kind === "replied")
+      : [];
     this.scopeStart = ++this.revision;
     this.committed.clear();
     this.firstRead.clear();
@@ -384,5 +393,9 @@ export class OfficeCollaborationTracker {
     this.posts.clear();
     this.newAttempts.clear();
     this.seen.clear();
+    // A server-requested re-read can interrupt a live reply before its current
+    // placement is confirmed. Only keep an unshown reply from the old cursor.
+    for (const [key, cue] of unshown)
+      this.pending.set(key, { ...cue, resumeUntil: cue.resumeUntil ?? Date.now() + 12_000 });
   }
 }

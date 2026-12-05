@@ -65,7 +65,7 @@ export class RoomAnimationCues {
       const rows = cue.kind === "handoff" ? data.handoffs : data.board;
       if (!rows.some((row) => row.id === cue.id)) continue;
       this.seen.set(cue.key, { kind: cue.kind, id: cue.id });
-      if (this.ready) fresh.push(cue);
+      if (this.ready || (cue.kind === "replied" && cue.afterSnapshot)) fresh.push(cue);
     }
     this.ready = true;
     return fresh;

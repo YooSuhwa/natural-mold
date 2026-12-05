@@ -145,6 +145,28 @@ function activeRow(row: RoomTimelineAssignment): ActiveAssignment {
 }
 
 describe("live office collaboration", () => {
+  it("retains a committed but unshown reply only for a server-requested re-read", () => {
+    const complete = { ...replied, version: replied.version + 1, status: "completed" } as const;
+    const confirmed = view([board(complete)]);
+    for (const reset of ["snapshot", "ordinary", "withdrawn"] as const) {
+      const tracker = new OfficeCollaborationTracker();
+      commit(tracker, [work], asked);
+      expect(tracker.take(view([board(asked)]))).toHaveLength(1);
+      commit(tracker, [asked], replied);
+      tracker.reset(reset !== "ordinary");
+      const next = reset === "withdrawn" ? view() : confirmed;
+      const recovered = tracker.take(next);
+      if (reset === "snapshot") {
+        expect(recovered).toMatchObject([
+          { kind: "replied", id: exchange.id, afterSnapshot: true },
+        ]);
+      } else {
+        expect(recovered).toEqual([]);
+      }
+      expect(tracker.take(confirmed)).toEqual([]);
+    }
+  });
+
   it("animates an observed reply when the parent has already finished before the next read", () => {
     const tracker = new OfficeCollaborationTracker();
     const complete = { ...replied, version: replied.version + 1, status: "completed" } as const;

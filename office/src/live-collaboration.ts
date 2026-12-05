@@ -3,6 +3,7 @@ import { anySignal } from "@moldy/room-client/org-scope-signal";
 import type { ActiveAssignment } from "@moldy/room-client/room-active";
 import type {
   RoomChange,
+  RoomTimelineAssignment,
   RoomTimelineState,
 } from "@moldy/room-client/room-store";
 import { OfficeApprovalQueue } from "./approval-queue";
@@ -28,6 +29,7 @@ export class LiveRoomCollaboration {
   private readonly tracker = new OfficeCollaborationTracker();
   private readonly history: OfficeHistoricalCollaboration;
   private readonly deniedEnvelopes = new Map<string, number>();
+  private readonly liveCompletions = new Map<string, RoomTimelineAssignment>();
   private readCount = 0;
   private authority = new AbortController();
   private active: readonly ActiveAssignment[] = [];
@@ -63,13 +65,14 @@ export class LiveRoomCollaboration {
     return this.history.refresh(timeline, active, signal);
   }
 
-  reset() {
+  reset(preserveLiveReplies = false) {
     this.authority.abort();
     this.authority = new AbortController();
     this.approvals.reset();
     this.history.reset();
     this.deniedEnvelopes.clear();
-    this.tracker.reset();
+    this.liveCompletions.clear();
+    this.tracker.reset(preserveLiveReplies);
     this.active = [];
     this.members = new Set();
     this.latest = undefined;
@@ -79,7 +82,7 @@ export class LiveRoomCollaboration {
   private project(timeline: RoomTimelineState): OfficeRoomCollaboration {
     this.latest = timeline;
     const projected = projectRoomCollaboration(
-      this.history.project(timeline, this.active),
+      this.history.project(timeline, this.active, new Set(this.liveCompletions.values())),
       this.active,
       this.members,
       this.approvals.getSnapshot(this.active, this.members),
@@ -97,6 +100,7 @@ export class LiveRoomCollaboration {
     members: ReadonlySet<string>,
     readStart?: number,
   ) {
+    this.liveCompletions.clear();
     this.active = active;
     this.members = members;
     for (const [id, deniedDuringRead] of this.deniedEnvelopes) {
@@ -121,6 +125,20 @@ export class LiveRoomCollaboration {
   }
 
   interim(previous: RoomTimelineState, next: RoomTimelineState) {
+    const activeBoards = this.current().collaboration?.board ?? [];
+    if (previous.assignments !== next.assignments && activeBoards.length) {
+      const previousRows = new Map(previous.assignments.map((row) => [row.id, row]));
+      for (const row of next.assignments) {
+        const prior = previousRows.get(row.id);
+        if (
+          row.status === "completed" && prior &&
+          (prior.status !== "completed" || this.liveCompletions.has(row.id)) &&
+          row.version > prior.version &&
+          row.peerExchanges?.some((peer) => peer.replied && !peer.late &&
+            activeBoards.some((board) => board.id === peer.id && board.assignmentId === row.id))
+        ) this.liveCompletions.set(row.id, row);
+      }
+    }
     // Wait targets can be resolved or replaced without changing the parent status.
     if (previous.items !== next.items) {
       const old = new Map(

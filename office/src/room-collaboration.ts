@@ -17,6 +17,7 @@ export type OfficeCollaborationCue =
       id: string;
       senderId: string;
       recipientId: string;
+      afterSnapshot?: true;
     }
   | { kind: "handoff"; key: string; id: string; fromId: string; toId: string };
 

@@ -114,9 +114,9 @@ export class OfficeRoomReader {
       this.deny,
     );
     this.sharedWork = collaboration;
-    const resetWork = () => {
+    const resetWork = (preserveLiveReplies = false) => {
       tracker.reset();
-      collaboration.reset();
+      collaboration.reset(preserveLiveReplies);
     };
     let previous = timeline.getSnapshot();
     let identity: OfficeIdentity | null = null;
@@ -377,7 +377,7 @@ export class OfficeRoomReader {
       if (!next.cursor) {
         cancelRead();
         liveReady = false;
-        resetWork();
+        resetWork(next.resetReason === "snapshot-required");
         this.publish({
           ...empty(next.status === "connecting" ? "loading" : next.status),
           replacingRoster: next.resetReason === "snapshot-required",
