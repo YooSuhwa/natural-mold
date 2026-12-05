@@ -1,4 +1,5 @@
 @import "tailwindcss" source(none);
+@import "@moldy/design-tokens/tokens.css";
 @source "./studio.tsx";
 :root {
   font-family: "Inter", system-ui, sans-serif;
@@ -89,8 +90,8 @@ button:focus-visible {
   flex-wrap: wrap;
 }
 .weather-controls {
-  padding-inline-start: .55rem;
-  margin-inline-start: .3rem;
+  padding-inline-start: 0.55rem;
+  margin-inline-start: 0.3rem;
   border-inline-start: 1px solid #d3cbb7;
 }
 .studio-period > span {
@@ -160,7 +161,7 @@ section p {
 }
 .room-roster section {
   padding: 1rem 0;
-  border-top: 1px solid #d3cbb7;
+  border-top: 1px solid var(--border);
 }
 .room-roster h3 {
   font-weight: 650;
@@ -170,7 +171,7 @@ section p {
   text-underline-offset: 0.18em;
 }
 .room-roster small {
-  color: #455e52;
+  color: var(--muted-foreground);
 }
 .room-roster li {
   margin-top: 0.35rem;
@@ -211,4 +212,57 @@ section p {
   align-items: center;
   flex-wrap: wrap;
   gap: 0.4rem;
+}
+
+/* Product controls share the 2D theme; the studio has its own reviewed lighting and palette. */
+:is(.office-product, .room-roster, .real-office) {
+  color-scheme: light;
+  color: var(--foreground);
+  background: var(--moldy-surface);
+}
+.dark :is(.office-product, .room-roster, .real-office) {
+  color-scheme: dark;
+}
+:is(.office-product, .room-roster, .real-office) :is(header, aside) {
+  color: var(--foreground);
+  background: var(--moldy-surface-raised);
+  border-color: var(--border);
+}
+:is(.office-product, .room-roster, .real-office) h1 {
+  font-family: inherit;
+}
+:is(.office-product, .room-roster, .real-office) :is(button, select, input) {
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--input);
+  border-radius: var(--moldy-radius-control);
+}
+:is(.office-product, .room-roster, .real-office)
+  button:is(:hover, [aria-pressed="true"]) {
+  color: var(--accent-foreground);
+  background: var(--accent);
+  border-color: var(--moldy-border-mint);
+}
+:is(.office-product, .room-roster, .real-office) a {
+  color: var(--primary-strong-text);
+}
+:is(.office-product, .room-roster, .real-office)
+  :is(button, a, input, select, summary):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 1px var(--primary-strong);
+}
+.office-room-panel,
+.office-room-card {
+  color: var(--card-foreground);
+  background: var(--moldy-surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--moldy-radius-card);
+  padding: var(--moldy-card-pad);
+}
+.office-room-panel {
+  box-shadow: var(--moldy-shadow-card);
+}
+.office-room-card {
+  box-shadow: var(--moldy-shadow-soft);
 }
