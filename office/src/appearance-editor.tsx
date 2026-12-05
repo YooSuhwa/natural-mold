@@ -1,4 +1,12 @@
-import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { useTranslations } from "use-intl";
 import { ApiError } from "@moldy/room-client/api-client";
 import {
@@ -13,7 +21,7 @@ import {
   type AppearanceRecord,
   type Expression,
 } from "@moldy/room-client/appearance";
-import AppearancePreview from "./appearance-preview";
+const AppearancePreview = lazy(() => import("./appearance-preview"));
 import "./appearance-editor.css";
 
 interface EditorProps {
@@ -22,6 +30,7 @@ interface EditorProps {
   name: string;
   initial: AppearanceRecord;
   verified?: boolean;
+  showPreview?: boolean;
   onSaved: (record: AppearanceRecord) => void;
   onDenied: () => void;
   onClose: () => void;
@@ -50,6 +59,7 @@ function EditSession({
   name,
   initial,
   verified = true,
+  showPreview = true,
   onClose,
   onSaved,
   onDenied,
@@ -252,32 +262,42 @@ function EditSession({
             ×
           </button>
         </div>
-        <div className="appearance-scroll">
-          <div className="appearance-stage">
-            <AppearancePreview
-              agentId={agentId}
-              appearance={look}
-              expression={expression}
-              label={t("preview", { name })}
-              errorLabel={t("noPreview")}
-            />
-            <label className="appearance-choice">
-              {t("expression")}
-              <select
-                aria-label={t("expression")}
-                value={expression}
-                onChange={(event) =>
-                  setExpression(event.target.value as Expression)
-                }
-              >
-                {expressions.map((id) => (
-                  <option key={id} value={id}>
-                    {t("options." + id)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+        <div
+          className={
+            showPreview
+              ? "appearance-scroll"
+              : "appearance-scroll appearance-text"
+          }
+        >
+          {showPreview && (
+            <div className="appearance-stage">
+              <Suspense>
+                <AppearancePreview
+                  agentId={agentId}
+                  appearance={look}
+                  expression={expression}
+                  label={t("preview", { name })}
+                  errorLabel={t("noPreview")}
+                />
+              </Suspense>
+              <label className="appearance-choice">
+                {t("expression")}
+                <select
+                  aria-label={t("expression")}
+                  value={expression}
+                  onChange={(event) =>
+                    setExpression(event.target.value as Expression)
+                  }
+                >
+                  {expressions.map((id) => (
+                    <option key={id} value={id}>
+                      {t("options." + id)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
           <fieldset className="appearance-fields" disabled={locked}>
             <legend className="appearance-visually-hidden">
               {t("wardrobe")}

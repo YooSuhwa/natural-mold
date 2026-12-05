@@ -1,0 +1,126 @@
+.real-office {
+  display: block;
+  min-height: 100dvh;
+  height: auto;
+  background: var(--moldy-surface);
+  color: var(--foreground);
+}
+.real-office-header {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.7rem 1rem;
+  padding: 0.9rem clamp(1rem, 3vw, 3rem);
+}
+.real-office-heading {
+  min-width: 0;
+}
+.real-office-heading > p {
+  font-size: 0.76rem;
+  color: var(--muted-foreground);
+}
+.real-office-heading h1 {
+  overflow-wrap: anywhere;
+}
+.real-office-links,
+.real-office-view-controls {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.real-office-links a {
+  color: var(--primary-strong-text);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  font-size: 0.85rem;
+  padding: 0.4rem 0.25rem;
+}
+.real-office-body {
+  display: grid;
+  grid-template-columns: minmax(0, 2.35fr) minmax(17rem, 1fr);
+  align-items: start;
+}
+.real-office-body.list-only {
+  display: block;
+  max-width: 55rem;
+  margin: 0 auto;
+}
+.real-office-room {
+  min-width: 0;
+  position: sticky;
+  top: 0;
+}
+.real-room-canvas {
+  position: relative;
+  height: min(80dvh, 66vw);
+  min-height: 22rem;
+  background: var(--moldy-surface);
+  overflow: hidden;
+}
+.real-room-canvas canvas {
+  width: 100%;
+  height: 100%;
+}
+.real-office-view-controls {
+  padding: 0.65rem clamp(0.6rem, 2vw, 1.25rem);
+  background: var(--moldy-surface-raised);
+  border-bottom: 1px solid var(--border);
+}
+.real-office-roster {
+  min-width: 0;
+  padding: 1rem clamp(0.85rem, 1.6vw, 1.6rem) 2rem;
+}
+.real-office-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  padding: 0.65rem 0;
+}
+.real-office a:focus-visible {
+  outline: 3px solid var(--primary-strong-text);
+  outline-offset: 2px;
+}
+@media (max-width: 760px) {
+  .real-office-body {
+    display: block;
+  }
+  .real-office-room {
+    position: relative;
+  }
+  .real-room-canvas {
+    min-height: 0;
+    height: clamp(16rem, 50dvh, 28rem);
+  }
+  .real-office-header {
+    padding: 0.65rem 0.9rem;
+  }
+  .real-office-view-controls {
+    gap: 0.3rem;
+  }
+  .real-office-view-controls button {
+    min-height: 2.4rem;
+  }
+}
+.real-office-environment {
+  padding: 0.5rem clamp(0.6rem, 2vw, 1.25rem);
+  background: var(--moldy-surface);
+  font-size: 0.83rem;
+}
+.real-office-environment summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.real-office-environment [role="group"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.45rem;
+}
+.real-office-environment [role="group"] > span {
+  margin-right: 0.25rem;
+}

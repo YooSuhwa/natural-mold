@@ -1,101 +1,383 @@
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useTranslations } from "use-intl";
-import type { ActiveAssignment } from "@moldy/room-client/room-active";
+import { defaultAppearance } from "@moldy/room-client/appearance";
+import { representativeWork } from "./room-work";
 import { OfficeRoomReader } from "./room-reader";
+import RealRoomPeople from "./real-room-people";
+import type { RealRoomCameraControls } from "./real-room-canvas";
+import type { RoomSceneEmployee, RoomSceneState } from "./scene/view";
+import type { Weather } from "./scene/window-rain";
+import { dayparts, type Daypart } from "./scene/daypart";
+import "./real-room.css";
 
-function Work({ roomId, row }: { roomId: string; row: ActiveAssignment }) {
-  const t = useTranslations();
-  const title = row.message_label || t("workWithoutTitle");
-  const target =
-    row.thread_id &&
-    new URLSearchParams({
-      thread: row.thread_id,
-      msg: row.message_id,
-      ...(row.detail_allowed
-        ? { panel: "assignment:" + row.assignment_id }
-        : {}),
-    });
-  return (
-    <li>
-      <span>{t(row.status)}</span>{" "}
-      {target ? <a href={`/projects/${roomId}?${target}`}>{title}</a> : title}
-    </li>
-  );
+const RealRoomCanvas = lazy(() => import("./real-room-canvas"));
+const AppearanceEditor = lazy(() => import("./appearance-editor"));
+const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+function subscribeMotion(listener: () => void) {
+  reduced.addEventListener("change", listener);
+  return () => reduced.removeEventListener("change", listener);
+}
+interface RoomProps {
+  roomId: string;
+  identityKey: string;
+  archived?: boolean;
+}
+function viewLink(list: boolean) {
+  const url = new URL(location.href);
+  if (list) url.searchParams.set("view", "list");
+  else url.searchParams.delete("view");
+  return url.pathname + url.search + url.hash;
 }
 
-export default function RoomRoster({ roomId }: { roomId: string }) {
+function RoomOffice({ roomId, identityKey, archived }: RoomProps) {
   const t = useTranslations();
+  const rt = useTranslations("realRoom");
+  const scope = identityKey + "/" + roomId;
   const reader = useMemo(() => new OfficeRoomReader(roomId), [roomId]);
   const state = useSyncExternalStore(reader.subscribe, reader.getSnapshot);
   useEffect(() => reader.open(), [reader]);
-  const staff = state.staff;
-  const members = new Map(
-    staff?.agents.map((agent) => [agent.agent_id, agent]),
+  const { staff, status, workKnown, deliveries, endings } = state;
+  const [selected, select] = useState<string | null>(() => {
+    const prior = history.state?.officeSelection;
+    return prior?.scope === scope && typeof prior.id === "string"
+      ? prior.id
+      : null;
+  });
+  const [editing, edit] = useState<string | null>(null);
+  const [seats, setSeats] = useState<readonly (string | null)[] | null>(null);
+  const [available, setAvailable] = useState<boolean | null>(null);
+  const [daypart, setDaypart] = useState<Daypart | null>(null);
+  const [weather, setWeather] = useState<Weather>("clear");
+  const [opened, setOpened] = useState(false);
+  const root = useRef<HTMLElement>(null);
+  const camera = useRef<RealRoomCameraControls>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const reducedMotion = useSyncExternalStore(
+    subscribeMotion,
+    () => reduced.matches,
   );
-  const agents = staff?.authors.filter(
-    (author) => author.kind === "agent" && members.has(author.id),
+  const listOnly = new URLSearchParams(location.search).get("view") === "list";
+  const denied = status === "denied" || status === "error";
+  const useScene =
+    !denied && !listOnly && !reducedMotion && available !== false;
+  const showScene = useScene && (opened || !!staff);
+  const verified = status === "ready";
+  const readOnly = !!archived || !!staff?.readOnly;
+  const current = staff?.employees.find(
+    (employee) => employee.agentId === selected,
   );
-  const visible = new Set(agents?.map((agent) => agent.id));
-  const unlinked = staff?.assignments.filter(
-    (row) => !row.assignee.id || !visible.has(row.assignee.id),
+  const edited = staff?.employees.find(
+    (employee) => employee.agentId === editing && employee.record.can_edit,
   );
+  const name = staff
+    ? staff.roomName || t("studioRoster.unnamedRoom")
+    : t("title");
+  const permissions = staff?.permissions ?? [];
+  const manages = [
+    "can_edit_room",
+    "can_manage_agents",
+    "can_archive",
+    "can_delete",
+  ].some((permission) => permissions.some((item) => item === permission));
+  const scene = useMemo<RoomSceneState>(() => {
+    const active = staff?.assignments ?? [];
+
+    const employees: RoomSceneEmployee[] = (staff?.employees ?? []).map(
+      (employee) => ({
+        id: employee.agentId,
+        name: employee.name,
+        appearance:
+          employee.record.appearance ?? defaultAppearance(employee.agentId),
+        work: representativeWork(active, employee.agentId, workKnown),
+      }),
+    );
+    const visible = new Set(employees.map((member) => member.id));
+    return {
+      employees,
+      synchronized: verified && workKnown,
+      activeAssignmentIds: active
+        .filter(
+          (row) =>
+            row.assignee.kind === "agent" &&
+            row.assignee.id &&
+            visible.has(row.assignee.id),
+        )
+        .map((row) => row.assignment_id),
+    };
+  }, [staff, verified, workKnown]);
+
+  useLayoutEffect(() => {
+    if (staff) setOpened(true);
+    if (editing && (!edited || readOnly)) edit(null);
+    if (selected && !current && (opened || staff || denied)) select(null);
+  }, [staff, opened, editing, edited, readOnly, selected, current, denied]);
+  useLayoutEffect(() => {
+    if (!staff && !denied && !opened) return;
+    history.replaceState(
+      {
+        ...history.state,
+        ...(denied ? { officeRoomCamera: null } : {}),
+        officeSelection: current ? { scope, id: current.agentId } : null,
+      },
+      "",
+    );
+  }, [current?.agentId, scope, opened, denied, !!staff]);
+  useLayoutEffect(() => {
+    if (current)
+      root.current
+        ?.querySelector<HTMLElement>("[data-office-panel-title]")
+        ?.focus();
+  }, [current?.agentId]);
+
+  function choose(id: string, button?: HTMLElement) {
+    if (!staff?.employees.some((employee) => employee.agentId === id)) return;
+    opener.current =
+      button ??
+      root.current?.querySelector<HTMLElement>(
+        `[data-office-agent-id="${CSS.escape(id)}"]`,
+      ) ??
+      null;
+    if (selected === id)
+      root.current
+        ?.querySelector<HTMLElement>("[data-office-panel-title]")
+        ?.focus();
+    select(id);
+  }
+  function closePanel() {
+    const previous = opener.current;
+    select(null);
+    requestAnimationFrame(() => {
+      const fallback =
+        selected &&
+        root.current?.querySelector<HTMLElement>(
+          `[data-office-roster-id="${CSS.escape(selected)}"]`,
+        );
+      if (previous?.isConnected) previous.focus();
+      else if (fallback) fallback.focus();
+    });
+  }
+
   return (
-    <main className="room-roster">
-      <header>
-        <h1>{t("title")}</h1>
-        <a href="/projects">{t("roomList")}</a>
+    <main ref={root} className="real-office">
+      <header className="real-office-header">
+        <div className="real-office-heading">
+          {!denied && staff && (
+            <p>
+              {t("title")}
+              {readOnly ? ` · ${rt(archived ? "archived" : "readOnly")}` : ""}
+            </p>
+          )}
+          <h1>{denied ? t("title") : name}</h1>
+        </div>
+        <div className="real-office-links">
+          <a href="/office/rooms">{rt("change")}</a>
+          {verified && staff && (
+            <a href={`/projects/${roomId}`}>
+              {rt(manages ? "manage" : "roomDetails")}
+            </a>
+          )}
+          {!denied && !reducedMotion && available !== false && (
+            <a href={viewLink(!listOnly)}>
+              {rt(listOnly ? "showScene" : "showList")}
+            </a>
+          )}
+        </div>
       </header>
-      <article aria-busy={state.status === "loading"}>
-        <h2>{t("people")}</h2>
-        {state.status !== "ready" && <p role="status">{t(state.status)}</p>}
-        {agents && !agents.length && <p>{t("noStaff")}</p>}
-        {agents?.map((agent) => {
-          const tasks = staff!.assignments.filter(
-            (row) =>
-              row.assignee.kind === "agent" && row.assignee.id === agent.id,
-          );
-          const member = members.get(agent.id)!;
-          return (
-            <section key={agent.id} aria-label={agent.displayName}>
-              <h3>{agent.displayName}</h3>
-              <small>
-                {t(member.role)} · {t(member.availability)}
-              </small>
-              {tasks.length ? (
-                <ul>
-                  {tasks.map((row) => (
-                    <Work key={row.assignment_id} roomId={roomId} row={row} />
+      <div
+        className={
+          showScene ? "real-office-body" : "real-office-body list-only"
+        }
+      >
+        {showScene && (
+          <section className="real-office-room" aria-label={rt("overview")}>
+            <Suspense>
+              <RealRoomCanvas
+                ref={camera}
+                scope={scope}
+                sceneState={scene}
+                membershipVerified={verified && !!staff}
+                selectedId={current?.agentId ?? null}
+                editingId={edited?.agentId ?? null}
+                deliveries={deliveries}
+                endings={endings}
+                daypart={daypart}
+                weather={weather}
+                dispatcherLabel={t("dispatcher")}
+                label={t("scene")}
+                onSelect={choose}
+                onSeats={setSeats}
+                onAvailable={setAvailable}
+              />
+            </Suspense>
+            {available && (
+              <>
+                <div
+                  className="real-office-view-controls"
+                  role="group"
+                  aria-label={rt("viewControls")}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      select(null);
+                      camera.current?.home();
+                    }}
+                  >
+                    {t("home")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      select(null);
+                      camera.current?.restore();
+                    }}
+                  >
+                    {t("back")}
+                  </button>
+                  {(["reception", "board"] as const).map((place) => (
+                    <button
+                      type="button"
+                      key={place}
+                      onClick={() => {
+                        select(null);
+                        camera.current?.focusLocation(place);
+                      }}
+                    >
+                      {t(place)}
+                    </button>
                   ))}
-                </ul>
-              ) : (
-                <div>{t("noWork")}</div>
+                  {(
+                    [
+                      ["left", "↶", -0.32, 1],
+                      ["right", "↷", 0.32, 1],
+                      ["in", "＋", 0, 0.78],
+                      ["out", "−", 0, 1.28],
+                    ] as const
+                  ).map(([key, label, angle, scale]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-label={t(key)}
+                      onClick={() => camera.current?.orbit(angle, scale)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <details className="real-office-environment">
+                  <summary>{rt("environment")}</summary>
+                  <div role="group" aria-label={t("dayparts.label")}>
+                    <span>{t("dayparts.label")}</span>
+                    <button
+                      type="button"
+                      aria-pressed={!daypart}
+                      onClick={() => setDaypart(null)}
+                    >
+                      {rt("localTime")}
+                    </button>
+                    {dayparts.map((part) => (
+                      <button
+                        type="button"
+                        key={part}
+                        aria-pressed={daypart === part}
+                        onClick={() => setDaypart(part)}
+                      >
+                        {t("dayparts." + part)}
+                      </button>
+                    ))}
+                  </div>
+                  <div role="group" aria-label={t("weather.label")}>
+                    <span>{t("weather.label")}</span>
+                    {(["clear", "rain"] as const).map((value) => (
+                      <button
+                        type="button"
+                        key={value}
+                        aria-pressed={value === weather}
+                        onClick={() => setWeather(value)}
+                      >
+                        {t("weather." + value)}
+                      </button>
+                    ))}
+                  </div>
+                </details>
+              </>
+            )}
+          </section>
+        )}
+        <div className="real-office-roster" aria-busy={status === "loading"}>
+          {available === false ? (
+            <p className="real-office-notice" role="status">
+              {t("failed")}
+            </p>
+          ) : (
+            reducedMotion &&
+            !listOnly && <p className="real-office-notice">{rt("reduced")}</p>
+          )}
+          {status !== "ready" && (
+            <div className="real-office-notice" role="status">
+              {t(status)}
+              {status === "retrying" && (
+                <button type="button" onClick={() => reader.refresh()}>
+                  {rt("retry")}
+                </button>
               )}
-            </section>
-          );
-        })}
-        {!!unlinked?.length && (
-          <section>
-            <h3>{t("unlinkedWork")}</h3>
-            <ul>
-              {unlinked.map((row) => (
-                <Work key={row.assignment_id} roomId={roomId} row={row} />
-              ))}
-            </ul>
-          </section>
-        )}
-        {staff?.authors.some((author) => author.kind === "user") && (
-          <section>
-            <h3>{t("roomMembers")}</h3>
-            <ul>
-              {staff.authors
-                .filter((author) => author.kind === "user")
-                .map((author) => (
-                  <li key={author.id}>{author.displayName}</li>
-                ))}
-            </ul>
-          </section>
-        )}
-      </article>
+            </div>
+          )}
+          {verified && !workKnown && (
+            <p className="real-office-notice" role="status">
+              {rt("workPending")}
+            </p>
+          )}
+          {staff && (
+            <RealRoomPeople
+              roomId={roomId}
+              staff={staff}
+              selectedId={current?.agentId ?? null}
+              seats={showScene && available ? seats : null}
+              workKnown={workKnown}
+              verified={verified}
+              onSelect={choose}
+              onClose={closePanel}
+              onEdit={(id) => {
+                if (!readOnly && verified) edit(id);
+              }}
+            />
+          )}
+        </div>
+      </div>
+      {edited && !readOnly && (
+        <Suspense>
+          <AppearanceEditor
+            roomId={roomId}
+            agentId={edited.agentId}
+            name={edited.name}
+            initial={edited.record}
+            verified={verified}
+            showPreview={useScene}
+            onDenied={() => {
+              edit(null);
+              reader.deny();
+            }}
+            onSaved={(record) => {
+              reader.saved(record);
+              edit(null);
+            }}
+            onClose={() => edit(null)}
+          />
+        </Suspense>
+      )}
     </main>
   );
+}
+export default function RoomRoster(props: RoomProps) {
+  return <RoomOffice key={props.identityKey + "/" + props.roomId} {...props} />;
 }

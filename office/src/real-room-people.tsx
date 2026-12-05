@@ -1,0 +1,296 @@
+import { useId, useState } from "react";
+import { useTranslations } from "use-intl";
+import type {
+  OfficeEmployee,
+  OfficeRoster,
+} from "@moldy/room-client/office-room";
+import type { ActiveAssignment } from "@moldy/room-client/room-active";
+import type { RoomRosterEntry } from "@moldy/room-client/room-types";
+import { representativeWork } from "./room-work";
+import "./real-room-people.css";
+
+type Staff = OfficeRoster & { assignments: readonly ActiveAssignment[] };
+
+interface PeopleProps {
+  roomId: string;
+  staff: Staff;
+  selectedId: string | null;
+  seats: readonly (string | null)[] | null;
+  workKnown: boolean;
+  verified: boolean;
+  onSelect: (id: string, opener: HTMLButtonElement) => void;
+  onClose: () => void;
+  onEdit: (id: string) => void;
+}
+
+function Avatar({ author }: { author: RoomRosterEntry }) {
+  const [failed, setFailed] = useState<string>();
+  // The roster parser has validated the photo's room, author type and ID.
+  const src = author.avatarRef;
+  return (
+    <span
+      className="real-person-avatar"
+      data-color={author.avatarColor}
+      aria-hidden="true"
+    >
+      {src && src !== failed ? (
+        <img
+          src={src}
+          alt=""
+          width="36"
+          height="36"
+          onError={() => setFailed(src)}
+        />
+      ) : (
+        author.avatarInitials ||
+        Array.from(author.displayName.trim()).slice(0, 1).join("")
+      )}
+    </span>
+  );
+}
+
+function WorkList({
+  roomId,
+  rows,
+  workKnown,
+  verified,
+}: {
+  roomId: string;
+  rows: readonly ActiveAssignment[];
+  workKnown: boolean;
+  verified: boolean;
+}) {
+  const t = useTranslations();
+  const p = useTranslations("realRoomPeople");
+  if (!workKnown)
+    return <div className="real-work-empty">{p("unknownWork")}</div>;
+  if (!rows.length) return <div className="real-work-empty">{t("noWork")}</div>;
+  return (
+    <ul className="real-work-list">
+      {rows.map((row) => {
+        const wait =
+          row.status === "waiting" && row.detail_allowed
+            ? row.wait_reason
+            : undefined;
+        const status =
+          wait === "approval" || wait === "question" || wait === "connection"
+            ? p("wait." + wait)
+            : t(row.status);
+        const target =
+          verified &&
+          row.thread_id &&
+          new URLSearchParams({
+            thread: row.thread_id,
+            msg: row.message_id,
+            ...(row.detail_allowed
+              ? { panel: "assignment:" + row.assignment_id }
+              : {}),
+          });
+        return (
+          <li
+            key={row.assignment_id}
+            data-office-assignment-id={row.assignment_id}
+          >
+            <span className="real-work-status" data-status={row.status}>
+              {status}
+            </span>
+            {target ? (
+              <a href={`/projects/${roomId}?${target}`}>
+                {row.message_label || t("workWithoutTitle")}
+              </a>
+            ) : (
+              row.message_label && <span>{row.message_label}</span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function EmployeeMeta({
+  employee,
+  seats,
+  id,
+  work,
+}: {
+  employee: OfficeEmployee;
+  seats: PeopleProps["seats"];
+  id?: string;
+  work?: ReturnType<typeof representativeWork>;
+}) {
+  const t = useTranslations();
+  const p = useTranslations("realRoomPeople");
+  const seat = seats?.indexOf(employee.agentId);
+  return (
+    <span className="real-person-meta" id={id}>
+      <span>{t(employee.role)}</span>
+      <span>
+        {t(employee.author.canRequest ? employee.availability : "unavailable")}
+      </span>
+      {seat !== undefined && (
+        <span>
+          {seat < 0 ? p("outsideDesks") : p("seat", { number: seat + 1 })}
+        </span>
+      )}
+      {work && (
+        <span data-office-work={work}>
+          {work === "unknown"
+            ? p("unknownWork")
+            : t(work === "idle" ? "noWork" : work)}
+        </span>
+      )}
+    </span>
+  );
+}
+
+export default function RealRoomPeople({
+  roomId,
+  staff,
+  selectedId,
+  seats,
+  workKnown,
+  verified,
+  onSelect,
+  onEdit,
+  onClose,
+}: PeopleProps) {
+  const t = useTranslations();
+  const p = useTranslations("realRoomPeople");
+  const listHeading = useId();
+  const panelHeading = useId();
+  const panelId = useId();
+  const rowsByAgent = new Map(
+    staff.employees.map((agent) => [agent.agentId, [] as ActiveAssignment[]]),
+  );
+  const unlinked: ActiveAssignment[] = [];
+  for (const row of staff.assignments) {
+    const id = row.assignee.kind === "agent" && row.assignee.id;
+    const rows = id && rowsByAgent.get(id);
+    (rows || unlinked).push(row);
+  }
+  const selected = staff.employees.find(
+    (agent) => agent.agentId === selectedId,
+  );
+  const members = staff.authors.filter((author) => author.kind === "user");
+  const workProps = { roomId, workKnown, verified };
+  return (
+    <div className="real-room-people">
+      {selected && (
+        <section
+          className="real-person-panel"
+          id={panelId}
+          aria-labelledby={panelHeading}
+          onKeyDown={(event) => {
+            if (
+              event.key === "Escape" &&
+              !event.defaultPrevented &&
+              !(event.target as Element).closest("dialog")
+            ) {
+              event.preventDefault();
+              onClose();
+            }
+          }}
+        >
+          <div className="real-person-panel-heading">
+            <Avatar author={selected.author} />
+            <h2 id={panelHeading} data-office-panel-title tabIndex={-1}>
+              {p("panel", { name: selected.name })}
+            </h2>
+            <button type="button" onClick={onClose}>
+              {p("close")}
+            </button>
+          </div>
+          <EmployeeMeta employee={selected} seats={seats} />
+          <WorkList {...workProps} rows={rowsByAgent.get(selected.agentId)!} />
+          <div className="real-person-actions">
+            {selected.record.can_edit && !staff.readOnly && (
+              <button
+                type="button"
+                disabled={!verified}
+                onClick={() => onEdit(selected.agentId)}
+              >
+                {t("studioRoster.wardrobe")}
+              </button>
+            )}
+            {verified && (
+              <a
+                href={`/projects/${roomId}?${new URLSearchParams({ panel: "agent:" + selected.agentId })}`}
+              >
+                {p("roomView")}
+              </a>
+            )}
+          </div>
+        </section>
+      )}
+      <section className="real-people-directory" aria-labelledby={listHeading}>
+        <h2 id={listHeading}>{t("people")}</h2>
+        {staff.employees.length === 0 && (
+          <div className="real-work-empty">{t("noStaff")}</div>
+        )}
+        <ul className="real-employee-list">
+          {staff.employees.map((employee) => (
+            <li key={employee.agentId}>
+              <button
+                type="button"
+                className="real-person-select"
+                data-office-roster-id={employee.agentId}
+                aria-label={employee.name}
+                aria-describedby={`${listHeading}-${employee.agentId}`}
+                aria-expanded={selectedId === employee.agentId}
+                aria-controls={
+                  selectedId === employee.agentId ? panelId : undefined
+                }
+                onClick={(event) =>
+                  onSelect(employee.agentId, event.currentTarget)
+                }
+              >
+                <Avatar author={employee.author} />
+                <span className="real-person-summary">
+                  <span className="real-person-name">{employee.name}</span>
+                  <EmployeeMeta
+                    employee={employee}
+                    seats={seats}
+                    id={`${listHeading}-${employee.agentId}`}
+                    work={representativeWork(
+                      rowsByAgent.get(employee.agentId)!,
+                      employee.agentId,
+                      workKnown,
+                    )}
+                  />
+                </span>
+              </button>
+              {!selected &&
+                workKnown &&
+                rowsByAgent.get(employee.agentId)!.length > 0 && (
+                  <WorkList
+                    {...workProps}
+                    rows={rowsByAgent.get(employee.agentId)!}
+                  />
+                )}
+            </li>
+          ))}
+        </ul>
+      </section>
+      {!selected && workKnown && unlinked.length > 0 && (
+        <section className="real-people-other">
+          <h3>{t("unlinkedWork")}</h3>
+          <WorkList {...workProps} rows={unlinked} />
+        </section>
+      )}
+      {members.length > 0 && (
+        <section className="real-people-other">
+          <h3>{t("roomMembers")}</h3>
+          <ul className="real-room-members">
+            {members.map((member) => (
+              <li key={member.id}>
+                <Avatar author={member} />
+                {member.displayName}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}

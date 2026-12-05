@@ -255,3 +255,7 @@
     margin-left: auto;
   }
 }
+
+.appearance-scroll.appearance-text {
+  grid-template-columns: 1fr;
+}

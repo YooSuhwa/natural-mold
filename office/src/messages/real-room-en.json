@@ -1,0 +1,16 @@
+{
+  "change": "Switch room",
+  "roomDetails": "Room details",
+  "manage": "Manage room",
+  "archived": "Archived room",
+  "showList": "View roster only",
+  "showScene": "View in 3D",
+  "overview": "Office overview",
+  "viewControls": "Camera controls",
+  "workPending": "Checking employee assignments…",
+  "retry": "Reconnect",
+  "reduced": "The roster is shown because reduced motion is enabled.",
+  "localTime": "Local time",
+  "environment": "Office environment",
+  "readOnly": "Read only"
+}
