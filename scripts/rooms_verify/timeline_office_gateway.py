@@ -18,6 +18,20 @@ from timeline_browser_server import production_web
 REPO = Path(__file__).resolve().parents[2]
 
 
+async def _ready_response(client: httpx.AsyncClient, path: str) -> httpx.Response:
+    # Docker Desktop can accept its published port before nginx has started serving.
+    async with asyncio.timeout(30):
+        while True:
+            try:
+                response = await client.get(path)
+            except httpx.TransportError:
+                pass
+            else:
+                if response.status_code not in (502, 503, 504):
+                    return response.raise_for_status()
+            await asyncio.sleep(0.25)
+
+
 async def office_browser(
     scenario: str, probe: Path, output: Path, fixture: dict, *, browser_timeout: int = 180
 ) -> dict:
@@ -61,14 +75,11 @@ async def office_browser(
                 name,
             )
             cleanup.callback(docker, "stop", name)
-            async with httpx.AsyncClient(
-                base_url=origin, trust_env=False, transport=httpx.AsyncHTTPTransport(retries=4)
-            ) as client:
-                index = await client.get("/office/")
-                index.raise_for_status()
+            async with httpx.AsyncClient(base_url=origin, trust_env=False) as client:
+                index = await _ready_response(client, "/office/")
                 if "/office/assets/" not in index.text:
                     raise AssertionError("The gateway must serve the built Office application")
-                (await client.get("/api/health")).raise_for_status()
+                await _ready_response(client, "/api/health")
             with tempfile.NamedTemporaryFile("w", dir=web.logs, suffix=".json") as private:
                 json.dump({**fixture, "app_url": origin, "output": str(output)}, private)
                 private.flush()
