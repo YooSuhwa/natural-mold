@@ -8,6 +8,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { flushSync } from "react-dom";
 import { useTranslations } from "use-intl";
 import { defaultAppearance } from "@moldy/room-client/appearance";
 import { representativeWork } from "./room-work";
@@ -30,6 +31,8 @@ interface RoomProps {
   roomId: string;
   identityKey: string;
   archived?: boolean;
+  accessSuspended?: boolean;
+  onAccessRetry?: () => void;
 }
 function viewLink(list: boolean) {
   const url = new URL(location.href);
@@ -38,14 +41,26 @@ function viewLink(list: boolean) {
   return url.pathname + url.search + url.hash;
 }
 
-function RoomOffice({ roomId, identityKey, archived }: RoomProps) {
+function RoomOffice({
+  roomId,
+  identityKey,
+  archived,
+  accessSuspended = false,
+  onAccessRetry,
+}: RoomProps) {
   const t = useTranslations();
   const rt = useTranslations("realRoom");
   const scope = identityKey + "/" + roomId;
-  const reader = useMemo(() => new OfficeRoomReader(roomId), [roomId]);
+  const reader = useMemo(
+    () => new OfficeRoomReader(roomId),
+    [roomId, accessSuspended],
+  );
   const state = useSyncExternalStore(reader.subscribe, reader.getSnapshot);
-  useEffect(() => reader.open(), [reader]);
-  const { staff, status, workKnown, deliveries, endings } = state;
+  useEffect(() => {
+    if (!accessSuspended) return reader.open();
+  }, [reader, accessSuspended]);
+  const { staff, workKnown, deliveries, endings } = state;
+  const status = accessSuspended ? "retrying" : state.status;
   const [selected, select] = useState<string | null>(() => {
     const prior = history.state?.officeSelection;
     return prior?.scope === scope && typeof prior.id === "string"
@@ -58,7 +73,9 @@ function RoomOffice({ roomId, identityKey, archived }: RoomProps) {
   const [daypart, setDaypart] = useState<Daypart | null>(null);
   const [weather, setWeather] = useState<Weather>("clear");
   const [opened, setOpened] = useState(false);
+  const [departed, setDeparted] = useState(false);
   const returning = useRef(false);
+  const resuming = useRef(false);
   const root = useRef<HTMLElement>(null);
   const camera = useRef<RealRoomCameraControls>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -70,7 +87,7 @@ function RoomOffice({ roomId, identityKey, archived }: RoomProps) {
   const denied = status === "denied" || status === "error";
   const useScene =
     !denied && !listOnly && !reducedMotion && available !== false;
-  const showScene = useScene && (opened || !!staff);
+  const showScene = !departed && useScene && (opened || !!staff);
   const verified = status === "ready";
   const readOnly = !!archived || !!staff?.readOnly;
   const current = staff?.employees.find(
@@ -121,12 +138,36 @@ function RoomOffice({ roomId, identityKey, archived }: RoomProps) {
     // until a fresh roster confirms the employee after browser Back.
     const hide = () => {
       returning.current = true;
+      resuming.current = false;
+      opener.current = null;
+      // BFCache freezes a mounted document. Release its GPU resources before
+      // it freezes, and keep the personal projection off the cached screen.
+      flushSync(() => {
+        setDeparted(true);
+        setSeats(null);
+        setAvailable(null);
+        edit(null);
+      });
+    };
+    const show = (event: PageTransitionEvent) => {
+      if (event.persisted) resuming.current = true;
     };
     window.addEventListener("pagehide", hide, true);
-    return () => window.removeEventListener("pagehide", hide, true);
+    window.addEventListener("pageshow", show, true);
+    return () => {
+      window.removeEventListener("pagehide", hide, true);
+      window.removeEventListener("pageshow", show, true);
+    };
   }, []);
   useLayoutEffect(() => {
+    if (resuming.current && (staff || denied || status === "retrying")) {
+      resuming.current = false;
+      setDeparted(false);
+    }
+  }, [staff, denied, status]);
+  useLayoutEffect(() => {
     if (staff) setOpened(true);
+    if (departed && !resuming.current) return;
     if (editing && (!edited || readOnly)) edit(null);
     if (returning.current && !staff && status === "loading") return;
     returning.current = false;
@@ -140,6 +181,7 @@ function RoomOffice({ roomId, identityKey, archived }: RoomProps) {
     selected,
     current,
     denied,
+    departed,
     status,
   ]);
   useLayoutEffect(() => {
@@ -155,7 +197,7 @@ function RoomOffice({ roomId, identityKey, archived }: RoomProps) {
     );
   }, [current?.agentId, scope, opened, denied, !!staff, status]);
   useLayoutEffect(() => {
-    if (!current) return;
+    if (!current || departed) return;
     const heading = root.current?.querySelector<HTMLElement>(
       "[data-office-panel-title]",
     );
@@ -174,7 +216,7 @@ function RoomOffice({ roomId, identityKey, archived }: RoomProps) {
     });
     observer.observe(heading);
     return () => observer.disconnect();
-  }, [current?.agentId]);
+  }, [current?.agentId, departed]);
 
   function choose(id: string, button?: HTMLElement) {
     if (!staff?.employees.some((employee) => employee.agentId === id)) return;
@@ -204,6 +246,7 @@ function RoomOffice({ roomId, identityKey, archived }: RoomProps) {
     });
   }
 
+  if (departed) return <main className="real-office" aria-busy="true" />;
   return (
     <main ref={root} className="real-office">
       <header className="real-office-header">
@@ -364,7 +407,13 @@ function RoomOffice({ roomId, identityKey, archived }: RoomProps) {
             <div className="real-office-notice" role="status">
               {t(status)}
               {status === "retrying" && (
-                <button type="button" onClick={() => reader.refresh()}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onAccessRetry?.();
+                    void reader.refresh();
+                  }}
+                >
                   {rt("retry")}
                 </button>
               )}
