@@ -70,6 +70,7 @@ try {
       evidence[name] = result
       await writeFile(path.join(output, 'office-live-' + name + '.json'), JSON.stringify(result, null, 2))
     } catch (error) {
+      console.error('Office verification failed in', name, error)
       failures.push(new Error('Office verification failed in ' + name, { cause: error }))
     }
   }
