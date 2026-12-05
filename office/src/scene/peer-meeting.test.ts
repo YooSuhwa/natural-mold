@@ -169,6 +169,30 @@ it("leaves historical, unsynchronized, restricted and off-screen exchanges at th
   expect(staff.map((_, i) => meeting.owns(i))).toEqual([false, false, false]);
 });
 
+it("starts a verified question when the recipient finishes returning to their desk", () => {
+  const { meeting, excluded, step, until, send } = rehearsal();
+  excluded.add(1);
+  meeting.sync([exchange], [question], true);
+  for (let i = 0; i < 20; i++) step();
+  expect(send).not.toHaveBeenCalled();
+  excluded.delete(1);
+  until(() => meeting.state().started === 1);
+  meeting.sync([exchange], [question], true);
+  expect(meeting.state().started).toBe(1);
+  expect(send.mock.calls.map(([slot]) => slot)).toEqual([0, 1]);
+});
+
+it("drops a waiting gesture after the current exchange is withdrawn", () => {
+  const { meeting, excluded, step, send } = rehearsal();
+  excluded.add(1);
+  meeting.sync([exchange], [question], true);
+  meeting.sync([], [], true);
+  excluded.delete(1);
+  for (let i = 0; i < 40; i++) step();
+  expect(meeting.state().started).toBe(0);
+  expect(send).not.toHaveBeenCalled();
+});
+
 it.each(["canceled", "late", "revoke", "scope lost", "staff changed"] as const)(
   "reclaims only the original pair when %s removes an in-flight question",
   (reason) => {

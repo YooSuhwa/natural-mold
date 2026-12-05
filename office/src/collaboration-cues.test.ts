@@ -145,6 +145,21 @@ function activeRow(row: RoomTimelineAssignment): ActiveAssignment {
 }
 
 describe("live office collaboration", () => {
+  it("animates an observed reply when the parent has already finished before the next read", () => {
+    const tracker = new OfficeCollaborationTracker();
+    const complete = { ...replied, version: replied.version + 1, status: "completed" } as const;
+    commit(tracker, [work], asked);
+    expect(tracker.take(view([board(asked)]))).toMatchObject([{ kind: "asked" }]);
+    commit(tracker, [asked], complete);
+    const completedBoard = view([board(complete)]);
+    expect(tracker.take(completedBoard)).toMatchObject([
+      { kind: "replied", id: exchange.id },
+    ]);
+    expect(tracker.take(completedBoard)).toEqual([]);
+    tracker.reset();
+    expect(tracker.take(completedBoard)).toEqual([]);
+  });
+
   it("raises one question and one reply for the same board card", () => {
     const tracker = new OfficeCollaborationTracker();
     const askedBoard = view([board(asked)]);

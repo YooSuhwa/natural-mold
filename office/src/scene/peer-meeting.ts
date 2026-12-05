@@ -32,6 +32,7 @@ type Exchange = {
 
 const askDuration = 3.2;
 const replyDuration = 3.0;
+const joinWindow = 12;
 
 function canAct(
   row: OfficeBoardExchange | undefined,
@@ -60,6 +61,7 @@ export function createPeerMeeting(
     right = new Vector3();
   let current: Exchange | null = null;
   let returning: { exchange: Exchange; reply: Cue | null } | null = null;
+  let pending: { row: OfficeBoardExchange; cue: Cue; seconds: number } | null = null;
   let started = 0;
 
   function owns(slot: number) {
@@ -138,18 +140,18 @@ export function createPeerMeeting(
     );
   }
 
-  function begin(row: OfficeBoardExchange, cue: Cue) {
-    if (!available(traffic.floor.presenter)) return;
+  function begin(row: OfficeBoardExchange, cue: Cue): boolean {
+    if (!available(traffic.floor.presenter)) return false;
     const chairs = traffic.floor.meeting;
     const chair = available(chairs[3]) ? chairs[3] : chairs.find(available);
-    if (!chair) return;
+    if (!chair) return false;
     const asker = participant(cue.senderId, chair, row);
     const presenter = participant(
       cue.recipientId,
       traffic.floor.presenter,
       row,
     );
-    if (!asker || !presenter || asker.slot === presenter.slot) return;
+    if (!asker || !presenter || asker.slot === presenter.slot) return false;
     returning = null;
     current = {
       row,
@@ -163,6 +165,7 @@ export function createPeerMeeting(
     traffic.send(asker.slot, asker.place);
     traffic.send(presenter.slot, presenter.place);
     started++;
+    return true;
   }
 
   function sync(
@@ -171,6 +174,16 @@ export function createPeerMeeting(
     ready: boolean,
   ) {
     board.sync(rows);
+    if (pending) {
+      const { cue } = pending;
+      const row = rows.find((item) => item.id === cue.id);
+      if (
+        !ready || !canAct(row) || row.state !== cue.kind ||
+        row.senderId !== cue.senderId || row.recipientId !== cue.recipientId
+      )
+        pending = null;
+      else pending.row = row;
+    }
     if (returning) {
       const { exchange } = returning;
       const row = rows.find((item) => item.id === exchange.row.id);
@@ -217,7 +230,11 @@ export function createPeerMeeting(
         cue.kind === "replied"
       )
         returning.reply = cue;
-      else if (!current) begin(row, cue);
+      else if (!current) {
+        if (begin(row, cue)) pending = null;
+        else if (!pending || pending.cue.id === cue.id)
+          pending = { row, cue, seconds: 0 };
+      }
       else if (
         current.row.id === row.id &&
         current.kind === "asked" &&
@@ -294,6 +311,13 @@ export function createPeerMeeting(
   }
 
   function tick(dt: number) {
+    // A verified colleague may be returning from a facility as their work arrives.
+    // Keep the gesture briefly without reserving a place or displacing other work.
+    if (pending && !current && !returning) {
+      pending.seconds += dt;
+      if (pending.seconds > joinWindow || begin(pending.row, pending.cue))
+        pending = null;
+    }
     // A reply can arrive while the two colleagues are walking back from asking.
     // Let that walk complete before claiming the room for the verified reply.
     if (returning) {
@@ -363,6 +387,7 @@ export function createPeerMeeting(
     dispose() {
       close();
       returning = null;
+      pending = null;
       board.dispose();
       seen.clear();
     },

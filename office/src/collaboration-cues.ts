@@ -43,6 +43,13 @@ function active(status: Assignment["status"]) {
   return status === "queued" || status === "running" || status === "waiting";
 }
 
+function peerCanAnimate(
+  stage: "asked" | "replied",
+  status: Assignment["status"],
+) {
+  return active(status) || (stage === "replied" && status === "completed");
+}
+
 function peerStage(
   peer: NonNullable<Assignment["peerExchanges"]>[number],
 ): Stage {
@@ -76,9 +83,10 @@ function fromRow(row: Assignment): Baseline {
 
 function remainsVisible(cue: Pending, row: Assignment) {
   const actor = row.assignee;
-  if (!active(row.status) || actor.kind !== "agent" || !actor.id) return false;
+  if (actor.kind !== "agent" || !actor.id) return false;
   if (cue.kind === "handoff")
     return (
+      active(row.status) &&
       actor.id === cue.toId &&
       row.detailAllowed &&
       row.handoff?.resultId === cue.resultId &&
@@ -86,6 +94,7 @@ function remainsVisible(cue: Pending, row: Assignment) {
     );
   const peer = row.peerExchanges?.find((item) => item.id === cue.exchangeId);
   return (
+    peerCanAnimate(cue.kind, row.status) &&
     !!peer &&
     actor.id === cue.senderId &&
     peerStage(peer) === cue.kind &&
@@ -199,7 +208,7 @@ export class OfficeCollaborationTracker {
       this.committed.set(row.id, current);
       if (
         !sender ||
-        !active(row.status) ||
+        (!active(row.status) && row.status !== "completed") ||
         row.attemptNo !== attempts.get(row.taskId)
       )
         continue;
@@ -215,6 +224,7 @@ export class OfficeCollaborationTracker {
           continue;
         const was = before?.peers.get(peer.id);
         const kind = peer.replied ? "replied" : "asked";
+        if (!peerCanAnimate(kind, row.status)) continue;
         if (peer.replied ? was !== "asked" : was !== undefined) continue;
         const key = peerKey(row.id, peer.id, kind);
         if (!this.seen.has(key))
@@ -227,6 +237,7 @@ export class OfficeCollaborationTracker {
           });
       }
       if (
+        active(row.status) &&
         this.newAttempts.has(row.id) &&
         row.detailAllowed &&
         row.handoff &&
@@ -307,7 +318,7 @@ export class OfficeCollaborationTracker {
           row &&
           row.version >= cue.version &&
           row.state === cue.kind &&
-          active(row.status) &&
+          peerCanAnimate(cue.kind, row.status) &&
           row.senderId === cue.senderId &&
           row.recipientId === cue.recipientId
         )
