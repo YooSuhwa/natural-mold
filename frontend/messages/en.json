@@ -74,6 +74,7 @@
     "open": "Open request in Room"
   },
   "roomDetail": {
+    "viewInOffice": "View in 3D",
     "back": "Back to rooms",
     "unavailable": "This room is unavailable",
     "governance": "Room administration",

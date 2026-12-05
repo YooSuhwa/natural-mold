@@ -74,6 +74,7 @@
     "open": "룸에서 요청 열기"
   },
   "roomDetail": {
+    "viewInOffice": "3D로 보기",
     "back": "룸 목록으로",
     "unavailable": "룸을 열 수 없습니다",
     "governance": "룸 관리",
