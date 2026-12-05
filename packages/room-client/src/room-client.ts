@@ -253,11 +253,10 @@ export async function readRoomHistory(
   if (options?.readEvidence) query.set('read_evidence', 'true')
   if (options?.limit) query.set('limit', String(options.limit))
   if (options?.viewerCursor) query.set('viewer_cursor', options.viewerCursor)
-  const url = `${path}/history?${query}`
   for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted()
     try {
-      const response = await checkedGet(url, signal, 'application/json')
+      const response = await checkedGet(`${path}/history?${query}`, signal, 'application/json')
       const page = readRoomPage(scope, await response.json())
       signal.throwIfAborted()
       return page
