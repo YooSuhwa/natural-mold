@@ -22,8 +22,21 @@ export default function Studio() {
     );
     return () => window.clearInterval(timer);
   }, [debug]);
+  const [waterOpen, setWaterOpen] = useState(false);
+  const [water, setWater] =
+    useState<ReturnType<ReturnType<typeof mountOffice>["waterState"]>>();
+  const [employee, setEmployee] = useState(0);
+  useEffect(() => {
+    if (!waterOpen) return;
+    const sample = () => setWater(office.current?.waterState());
+    sample();
+    const timer = window.setInterval(sample, 100);
+    return () => window.clearInterval(timer);
+  }, [waterOpen]);
   function placeName(id?: string) {
     if (!id) return "—";
+    if (id === "water" || id === "water-wait")
+      return t(id === "water" ? "waterStation" : "waterWait");
     const split = id.lastIndexOf("-");
     return t("place_" + id.slice(0, split).replace("-", "_"), {
       n: Number(id.slice(split + 1)) + 1,
@@ -162,6 +175,59 @@ export default function Studio() {
                 ))}
               </ul>
             )}
+          </fieldset>
+        </details>
+        <details
+          className="traffic-panel"
+          onToggle={(e) => setWaterOpen(e.currentTarget.open)}
+        >
+          <summary>{t("waterTrial")}</summary>
+          <fieldset disabled={!ready}>
+            <label>
+              {t("employee")}{" "}
+              <select
+                value={employee}
+                onChange={(e) => setEmployee(Number(e.target.value))}
+              >
+                {staff.map((id, i) => (
+                  <option key={id} value={i}>
+                    {t("person", { n: i + 1 })}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {(["idle", "busy", "unknown"] as const).map((s) => (
+              <button
+                key={s}
+                onClick={() => office.current?.updateWork(staff[employee], s)}
+              >
+                {t("setWork_" + s)}
+              </button>
+            ))}
+            <button
+              disabled={water?.work[employee] !== "idle"}
+              onClick={() => office.current?.waterBreak(staff[employee])}
+            >
+              {t("waterRequest")}
+            </button>
+            <button onClick={() => office.current?.dispenser(false)}>
+              {t("waterFront")}
+            </button>
+            <button onClick={() => office.current?.dispenser(true)}>
+              {t("waterSide")}
+            </button>
+            <output
+              data-work={water?.work[employee]}
+              data-owner={water?.owner ?? ""}
+              data-phase={water?.phase}
+              data-cup={!!water?.props?.cup}
+              data-stream={!!water?.props?.stream}
+            >
+              {t("state_" + (water?.work[employee] ?? "unknown"))} ·{" "}
+              {t("water_" + (water?.phase ?? "off"))}
+              {water?.owner != null &&
+                " · " + t("person", { n: water.owner + 1 })}
+            </output>
           </fieldset>
         </details>
       </aside>

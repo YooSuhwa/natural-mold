@@ -52,5 +52,22 @@
   "place_desk": "책상 {n}",
   "place_meeting": "회의석 {n}",
   "place_meeting_wait": "회의 대기 {n}",
-  "place_approval": "결재 줄 {n}"
+  "place_approval": "결재 줄 {n}",
+  "waterStation": "정수기",
+  "waterWait": "정수기 대기",
+  "waterTrial": "취수와 업무 복귀 검수",
+  "employee": "직원",
+  "setWork_idle": "업무 없음 확인",
+  "setWork_busy": "시험 업무 배정",
+  "setWork_unknown": "업무 정보 재조회",
+  "waterRequest": "물 마시기",
+  "state_idle": "업무 없음",
+  "state_busy": "업무 중",
+  "state_unknown": "업무 확인 중",
+  "water_approaching": "정수기로 이동 중",
+  "water_filling": "물 받는 중",
+  "water_drinking": "마시는 중",
+  "water_off": "정수기 비어 있음",
+  "waterFront": "정수기 정면",
+  "waterSide": "정수기 측면"
 }

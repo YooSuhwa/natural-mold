@@ -1,4 +1,4 @@
-import type { Group } from "three";
+import type { Group, MeshStandardMaterial } from "three";
 import { ModelKit } from "./model";
 
 export const oak = "#b97842";
@@ -64,14 +64,19 @@ export function workstation(k: ModelKit, g: Group) {
   chair(k, k.group(g, 0, 0, -1.47));
 }
 
-export function dispenser(k: ModelKit, g: Group) {
+export function dispenser(k: ModelKit, g: Group, glass: MeshStandardMaterial) {
   k.box(g, cream, 0.9, 1.46, 0.85, 0, 0.73, 0);
   k.box(g, ink, 0.62, 0.61, 0.09, 0, 0.86, 0.435);
   k.box(g, "#99cdd0", 0.65, 0.09, 0.35, 0, 0.55, 0.53);
-  k.cylinder(g, "#93cbd4", 0.31, 0.33, 0.72, 0, 1.84, 0);
+  const bottle = k.cylinder(g, "#93cbd4", 0.31, 0.33, 0.72, 0, 1.84, 0);
+  bottle.material = glass;
+  k.cylinder(g, "#79acbf", 0.28, 0.3, 0.44, 0, 1.73, 0);
   k.cylinder(g, "#6eabb7", 0.34, 0.34, 0.09, 0, 2.19, 0);
-  k.oval(g, "#d88961", 0.08, 0.07, 0.07, 0.15, 1.3, 0.44);
+  const button = k.oval(g, "#d88961", 0.08, 0.07, 0.07, 0.15, 1.3, 0.44);
   k.cylinder(g, "#748684", 0.06, 0.055, 0.14, 0, 1.11, 0.51);
+  return (pressed: boolean) => {
+    button.position.z = pressed ? 0.415 : 0.44;
+  };
 }
 
 export function shelves(k: ModelKit, g: Group) {

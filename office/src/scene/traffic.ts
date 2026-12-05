@@ -58,6 +58,16 @@ export class OfficeTraffic {
     m.retry = 0;
   }
 
+  send(index: number, place: Place) {
+    const m = this.members[index];
+    this.request(m, place);
+    if (m.phase === "walking" && m.journey !== place) {
+      m.journey = null;
+      m.path = [];
+      m.retry = 0;
+    }
+  }
+
   gather(at: "meeting" | "approval" | "desks") {
     this.queue = at === "desks" ? [] : [...this.members];
     this.line = at;
@@ -214,6 +224,11 @@ export class OfficeTraffic {
       m.occupied = null;
       m.phase = "walking";
       m.position.y = 0;
+      if (m.target !== m.journey) {
+        m.journey = null;
+        m.path = [];
+        m.retry = 0;
+      }
     } else if (m.phase === "entering") {
       m.phase = "using";
       m.journey = null;

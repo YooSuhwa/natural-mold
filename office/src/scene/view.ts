@@ -5,6 +5,8 @@ import { bodyDimensions, type MoldyShape } from "../characters/moldy/shape";
 import { ModelKit } from "./model";
 import { createRoom, desks } from "./room";
 
+import { WaterBreak, type WorkState } from "./water-break";
+import { waterProps } from "./water-props";
 import { officeFloor } from "./office-floor";
 import { OfficeTraffic } from "./traffic";
 import { trafficOverlay } from "./traffic-overlay";
@@ -83,6 +85,14 @@ export function mountOffice(
   }
   let traffic: OfficeTraffic | undefined;
   let overlay: ReturnType<typeof trafficOverlay> | undefined;
+  let water: WaterBreak | undefined;
+  let props: ReturnType<typeof waterProps> | undefined;
+  function waterAction() {
+    const traffic = simulation();
+    water ??= new WaterBreak(traffic);
+    props ??= waterProps(room, cast);
+    return water;
+  }
   let moving = false;
   function simulation() {
     if (!traffic) {
@@ -208,6 +218,7 @@ export function mountOffice(
     elapsed += dt;
     if (moving && traffic) {
       traffic.tick(dt);
+      water?.tick(dt);
       traffic.members.forEach((m, i) => {
         cast[i].root.position.copy(m.position);
         cast[i].root.rotation.y = m.heading;
@@ -217,6 +228,7 @@ export function mountOffice(
     cast.forEach((c, i) =>
       c.update(reduced.matches ? 0.5 : elapsed + i * 0.71, camera),
     );
+    if (water) props?.draw(water);
     controls.update();
     room.walls.forEach((wall, index) => {
       const normal = wallNormals[index];
@@ -244,7 +256,30 @@ export function mountOffice(
     controls.update();
   }
   return {
+    updateWork(id: string, state: WorkState) {
+      const i = staff.indexOf(id);
+      if (i < 0) return;
+      const action = waterAction();
+      action.updateWork(i, state);
+      props?.draw(action);
+    },
+    waterBreak(id: string) {
+      const i = staff.indexOf(id);
+      if (i < 0) return false;
+      moving = true;
+      return waterAction().request(i);
+    },
+    waterState() {
+      return {
+        phase: water?.owner == null ? "off" : water.phase,
+        owner: water?.owner ?? null,
+        waiting: water?.waiting.slice() ?? [],
+        work: water?.work.slice() ?? staff.map(() => "unknown"),
+        props: props?.status(),
+      };
+    },
     gather(at: "meeting" | "approval" | "desks") {
+      water?.reset();
       simulation().gather(at);
       moving = true;
     },
@@ -299,11 +334,23 @@ export function mountOffice(
     },
     focus(id: string) {
       const i = staff.indexOf(id);
+      if (water?.owner === i && water.phase !== "approaching") {
+        focus(room.water.point("button"), new T.Vector3(-1.9, 1.1, -3.6));
+        return;
+      }
       if (i >= 0)
         focus(cast[i].root.position.clone().add(new T.Vector3(0, 0.7, 0)));
     },
     board() {
       focus(room.whiteboard.point("closeup"), new T.Vector3(-5.9, 3.8, 7));
+    },
+    dispenser(side: boolean) {
+      focus(
+        room.water.point("tray").lerp(room.water.point("button"), 0.5),
+        side
+          ? new T.Vector3(-0.8, 1.35, -3.7)
+          : new T.Vector3(-3.7, 1.75, -2.2),
+      );
     },
     reception() {
       focus(room.reception.point("closeup"), new T.Vector3(-1.0, 1.75, 6.9));
@@ -353,6 +400,7 @@ export function mountOffice(
       cast.forEach((c) => c.dispose());
       room.dispose();
       kit.dispose();
+      props?.dispose();
       overlay?.dispose();
       sun.shadow.dispose();
       scene.clear();

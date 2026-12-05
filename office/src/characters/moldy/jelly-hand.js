@@ -84,7 +84,7 @@ export function createJellyHand(material, side, character) {
   let oldSqueeze = -1;
   function update(tip, squeeze = 0) {
     squeeze = THREE.MathUtils.clamp(squeeze, 0, 1);
-    if (oldTip.distanceToSquared(tip) < 1e-9 && Math.abs(squeeze - oldSqueeze) < .0001) return;
+    if (oldTip.distanceToSquared(tip) < 1e-12 && Math.abs(squeeze - oldSqueeze) < .0001) return;
     oldTip.copy(tip);
     oldSqueeze = squeeze;
     // The shoulder slides a little forward beneath the skin when reaching

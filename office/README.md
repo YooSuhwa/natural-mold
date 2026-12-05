@@ -55,3 +55,10 @@ node scripts/rooms_verify/office_movement.mjs http://localhost:4371/office/ outp
 ```sh
 backend/.venv/bin/python scripts/rooms_verify/timeline_gate.py --revision HEAD --scenario office_roster --output output/e2e-captures/office-roster
 ```
+
+‘취수와 업무 복귀 검수’에서는 직원별로 업무 상태를 설정한다. ‘업무 없음 확인’ 뒤 ‘물 마시기’를 누르고, 다른 직원을 대기시킨 뒤 첫 직원에게 시험 업무를 배정한다. 정수기 정면·측면에서 컵과 버튼 접점을 볼 수 있다. 아래 첫 검사는 두 체형의 실제 손 메시와 노즐을 측정한다. 둘째 검사는 배포용 화면에서 버튼으로 세 시점에 각각 업무를 배정한다.
+
+```sh
+node scripts/rooms_verify/office_water.mjs http://localhost:4371/office/ output/e2e-captures/office-water
+HEADED=1 node scripts/rooms_verify/office_water_browser.mjs http://127.0.0.1:4373/office/ output/e2e-captures/office-water
+```

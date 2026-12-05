@@ -71,6 +71,14 @@ export function createEmployee(kit: ModelKit, parent: T.Group, id: string) {
   let blink = false;
   return {
     root,
+    reach(button: T.Vector3 | null, cup: T.Vector3 | null) {
+      for (const [i, target] of [button, cup].entries()) {
+        const tip = target
+          ? body.worldToLocal(target.clone())
+          : new T.Vector3((i ? 1 : -1) * 0.56, 0.24, 0.19);
+        hands[i].update(tip, target ? 0.55 : 0);
+      }
+    },
     update(elapsed: number) {
       body.scale.y = 1 + Math.sin(elapsed * 2.1) * 0.014;
       const closed = elapsed % 4.1 < 0.12;

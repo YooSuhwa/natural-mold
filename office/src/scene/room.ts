@@ -106,7 +106,7 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
   obstacles.push(fixture(arcadeGroup, [[0, 0, 1.08, 1.13]], {}));
   const water = k.group(root, 13.28, 0, -4.4);
   water.rotation.y = -Math.PI / 2;
-  dispenser(k, water);
+  const pressWater = dispenser(k, water, finishes.glass);
   const cabinet = coffeeBar(k, k.group(root, 11, 0, -8));
   const aquarium = fishTank(k, k.group(root, 13.13, 0, -1.65), finishes);
   const lounge = breakRoom(k, k.group(root, 7, 0, 5));
@@ -131,6 +131,7 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     lounge,
     glasshouse,
     water: dispenserFixture(water),
+    pressWater,
     dispose() {
       floor.dispose();
       finishes.dispose();

@@ -49,6 +49,7 @@ export function deskFixture(group: Group) {
 export function dispenserFixture(group: Group) {
   return fixture(group, [[0, 0, 0.9, 0.85]], {
     approach: [0, 0, 1.58],
+    wait: [1.2, 0, 3.2],
     button: [0.15, 1.3, 0.485],
     nozzle: [0, 1.04, 0.51],
     tray: [0, 0.595, 0.53],

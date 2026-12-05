@@ -72,6 +72,7 @@ export function officeFloor(room: ReturnType<typeof createRoom>) {
     meeting,
     meetingWait,
     approval,
+    waterWait: standing("water-wait", room.water.point("wait")),
     water: standing("water", room.water.point("approach")),
   };
 }

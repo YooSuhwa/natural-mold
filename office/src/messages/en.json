@@ -52,5 +52,22 @@
   "place_desk": "Desk {n}",
   "place_meeting": "Meeting seat {n}",
   "place_meeting_wait": "Meeting wait {n}",
-  "place_approval": "Approval line {n}"
+  "place_approval": "Approval line {n}",
+  "waterStation": "Dispenser",
+  "waterWait": "Water queue",
+  "waterTrial": "Water break and assignment checks",
+  "employee": "Employee",
+  "setWork_idle": "Confirm idle",
+  "setWork_busy": "Assign test work",
+  "setWork_unknown": "Reload assignment state",
+  "waterRequest": "Get water",
+  "state_idle": "Idle",
+  "state_busy": "Working",
+  "state_unknown": "Assignment unknown",
+  "water_approaching": "Approaching dispenser",
+  "water_filling": "Filling cup",
+  "water_drinking": "Drinking",
+  "water_off": "Dispenser available",
+  "waterFront": "Dispenser front",
+  "waterSide": "Dispenser side"
 }

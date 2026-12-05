@@ -1,0 +1,199 @@
+/** Check the actual mesh hand tips, cup, nozzle, owner and return paths in the Vite scene. */
+import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+const { chromium } = createRequire(
+  new URL("../../frontend/package.json", import.meta.url),
+)("@playwright/test");
+const [url, output] = process.argv.slice(2);
+if (!url || !output)
+  throw Error(
+    "Usage: node scripts/rooms_verify/office_water.mjs <office-dev-url> <output>",
+  );
+const browser = await chromium.launch();
+try {
+  const page = await browser.newPage();
+  await page.goto(url);
+  const reports = await page.evaluate(async () => {
+    const load = (path) =>
+      import(new URL("src/" + path + ".ts", location.href).href);
+    const [
+      { ModelKit },
+      { createRoom },
+      { officeFloor },
+      { OfficeTraffic },
+      { WaterBreak },
+      { waterProps },
+      { createEmployee },
+      { bodyDimensions },
+    ] = await Promise.all(
+      [
+        "scene/model",
+        "scene/room",
+        "scene/office-floor",
+        "scene/traffic",
+        "scene/water-break",
+        "scene/water-props",
+        "characters/moldy/model",
+        "characters/moldy/shape",
+      ].map(load),
+    );
+    const records = [];
+    for (const shape of ["mini", "chubby"])
+      for (const phase of ["approaching", "filling", "drinking"]) {
+        const kit = new ModelKit(),
+          room = createRoom(kit, "디스패처"),
+          floor = officeFloor(room);
+        const { radius, widthScale, heightScale } = bodyDimensions(shape);
+        const traffic = new OfficeTraffic(floor, [
+          { id: "a", radius },
+          { id: "b", radius },
+        ]);
+        const cast = traffic.members.map((m) =>
+          createEmployee(kit, room.root, m.id),
+        );
+        const action = new WaterBreak(traffic),
+          props = waterProps(room, cast);
+        let maxButtonError = 0,
+          maxNozzleError = 0,
+          maxGripError = 0,
+          samples = 0,
+          secondPoured = false;
+        try {
+          if (action.request(0))
+            throw Error("Leisure began with unknown assignments");
+          action.updateWork(0, "idle");
+          action.updateWork(1, "idle");
+          action.request(0);
+          action.request(1);
+          let interrupted = false;
+          for (let tick = 0; tick < 2000; tick++) {
+            traffic.tick(0.04);
+            action.tick(0.04);
+            cast.forEach((actor, i) => {
+              const m = traffic.members[i];
+              actor.root.scale.set(widthScale, heightScale, widthScale);
+              actor.root.position.copy(m.position);
+              actor.root.rotation.y = m.heading;
+              actor.update(tick * 0.04);
+            });
+            props.draw(action);
+            const cup = room.root.getObjectByName("dispenser-cup"),
+              stream = room.root.getObjectByName("dispenser-stream");
+            if (
+              room.root.children.filter((c) => c.name === "dispenser-cup")
+                .length !== 1
+            )
+              throw Error("Duplicate cup");
+            if (stream.visible) {
+              samples++;
+              const actor = cast[action.owner];
+              const hands = [];
+              actor.root.traverse((m) => {
+                if (m.userData.character === traffic.members[action.owner].id)
+                  hands.push(m);
+              });
+              if (hands.length !== 2)
+                throw Error("Missing animated hand geometry");
+              const tip = (mesh) => {
+                const points = mesh.geometry.attributes.position;
+                return mesh.localToWorld(
+                  mesh.position
+                    .clone()
+                    .fromBufferAttribute(points, points.count - 1),
+                );
+              };
+              maxButtonError = Math.max(
+                maxButtonError,
+                tip(hands[0]).distanceTo(room.water.point("button")),
+              );
+              const grip = cup.localToWorld(
+                cup.position.clone().set(-0.09, 0.11, -0.035),
+              );
+              maxGripError = Math.max(
+                maxGripError,
+                tip(hands[1]).distanceTo(grip),
+              );
+              const nozzle = room.water.point("nozzle");
+              maxNozzleError = Math.max(
+                maxNozzleError,
+                Math.hypot(
+                  cup.position.x - nozzle.x,
+                  cup.position.z - nozzle.z,
+                ),
+                Math.abs(stream.position.y + stream.scale.y / 2 - nozzle.y),
+              );
+              if (action.owner === 1) secondPoured = true;
+            }
+            if (
+              !interrupted &&
+              action.owner === 0 &&
+              action.phase === phase &&
+              (phase === "approaching" ? tick > 20 : action.elapsed > 0.4)
+            ) {
+              action.updateWork(0, "busy");
+              props.draw(action);
+              interrupted = true;
+              if (
+                cup.visible ||
+                stream.visible ||
+                action.owner !== 1 ||
+                traffic.members[0].target !== floor.desks[0]
+              )
+                throw Error("Assignment did not reclaim water break");
+            }
+            if (
+              interrupted &&
+              secondPoured &&
+              action.owner === null &&
+              traffic.members.every(
+                (m, i) => m.occupied === floor.desks[i] && m.phase === "using",
+              )
+            )
+              break;
+          }
+          if (
+            !interrupted ||
+            !secondPoured ||
+            action.owner !== null ||
+            !traffic.members.every((m, i) => m.occupied === floor.desks[i])
+          )
+            throw Error("Next employee or desk return failed");
+          records.push({
+            shape,
+            phase,
+            samples,
+            maxButtonError,
+            maxNozzleError,
+            maxGripError,
+            secondPoured,
+          });
+        } finally {
+          props.dispose();
+          cast.forEach((c) => c.dispose());
+          room.dispose();
+          kit.dispose();
+        }
+      }
+    return records;
+  });
+  for (const r of reports)
+    assert.ok(
+      r.samples > 0 &&
+        Math.max(r.maxButtonError, r.maxGripError, r.maxNozzleError) < 0.00001,
+      JSON.stringify(r),
+    );
+  mkdirSync(output, { recursive: true });
+  writeFileSync(
+    join(output, "water-contacts.json"),
+    JSON.stringify(reports, null, 2),
+  );
+  console.log(
+    "Passed",
+    reports.length,
+    "interruption and physical contact checks",
+  );
+} finally {
+  await browser.close();
+}
