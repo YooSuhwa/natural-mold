@@ -39,6 +39,8 @@ export function createRoomCollaborationScene(
     slot: number,
   ) => "running" | "queued" | "waiting" | "unknown" | "idle" | null,
   assignmentsAt: (slot: number) => readonly SceneAssignment[] | undefined,
+  hasIdleActivity: (slot: number) => boolean,
+  releaseLeisure: (slot: number) => void,
 ) {
   const stations = createReviewStations(kit, room, traffic.floor);
   const line = new ReviewTraffic(traffic, room.approvals.point("paper"));
@@ -63,13 +65,13 @@ export function createRoomCollaborationScene(
     room,
     traffic,
     actorAt,
-    (slot, row): boolean => available(slot, row) && !handoff.owns(slot),
+    (slot, row): boolean => available(slot, row) && !handoff.owns(slot) && !hasIdleActivity(slot),
   );
   const handoff = createLiveHandoff(
     room,
     traffic,
     actorAt,
-    (slot, row): boolean => available(slot, row) && !meeting.owns(slot),
+    (slot, row): boolean => available(slot, row) && !meeting.owns(slot) && !hasIdleActivity(slot),
     stations,
   );
   return {
@@ -86,6 +88,16 @@ export function createRoomCollaborationScene(
       const cues = history.consume(data, ready);
       stations.sync(data);
       line.update(approvals, waiter);
+      for (const cue of cues) {
+        if (cue.kind === "handoff") continue;
+        const row = data?.board.find((entry) => entry.id === cue.id);
+        if (!row) continue;
+        const slots = [cue.senderId, cue.recipientId].map((id) =>
+          traffic.members.findIndex((member) => member.active && member.id === id),
+        );
+        if (slots.every((slot) => slot >= 0 && available(slot, row) && !handoff.owns(slot)))
+          slots.forEach(releaseLeisure);
+      }
       meeting.sync(data?.board ?? [], cues, ready);
       handoff.sync(data && { ...data, cues }, ready);
     },
@@ -97,6 +109,7 @@ export function createRoomCollaborationScene(
     owns(slot: number) {
       return line.owns(slot) || meeting.owns(slot) || handoff.owns(slot);
     },
+    blocksLeisure: (slot: number) => meeting.reservesTime(slot),
     meetingState: () => meeting.state(),
     setSelected: (target: OfficeRoomObject | null) =>
       stations.setSelected(target),

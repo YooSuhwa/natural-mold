@@ -68,6 +68,12 @@ export function createPeerMeeting(
     return current?.asker.slot === slot || current?.presenter.slot === slot;
   }
 
+  function reservesTime(slot: number) {
+    const id = traffic.members[slot]?.id;
+    const pair = pending?.cue ?? returning?.reply;
+    return owns(slot) || (!!pair && (pair.senderId === id || pair.recipientId === id));
+  }
+
   function state() {
     return {
       started,
@@ -383,6 +389,7 @@ export function createPeerMeeting(
     sync,
     tick,
     owns,
+    reservesTime,
     state,
     dispose() {
       close();

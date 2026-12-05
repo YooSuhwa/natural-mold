@@ -212,7 +212,8 @@ export function mountOffice(
     if (!director) {
       const sim = simulation();
       water = new WaterBreak(sim);
-      director = new LeisureDirector(sim, water);
+      director = new LeisureDirector(sim, water, Math.random,
+        (slot) => collaboration?.blocksLeisure(slot) ?? false);
     }
     return director;
   }
@@ -721,19 +722,22 @@ export function mountOffice(
         (slot) => {
           if (
             slot === departure?.slot ||
-            editingSlots.has(slot) ||
-            endings.has(seatIds[slot])
-          )
-            return null;
-          if (
-            water?.owner === slot ||
-            water?.waiting.includes(slot) ||
-            director?.views().some((run) => run.actors.includes(slot))
+            editingSlots.has(slot)
           )
             return null;
           return employees.get(seatIds[slot])?.work ?? null;
         },
         (slot) => employees.get(seatIds[slot])?.assignments,
+        (slot) => endings.has(seatIds[slot]) ||
+          water?.owner === slot ||
+          water?.waiting.includes(slot) === true ||
+          manager.views().some((run) => run.actors.includes(slot)),
+        (slot) => {
+          if (endings.has(seatIds[slot])) stopEnding(seatIds[slot]);
+          manager.cancel(slot);
+          water?.cancel(slot);
+          drawLeisure();
+        },
       );
       collaboration.sync(
         roomState.collaboration,

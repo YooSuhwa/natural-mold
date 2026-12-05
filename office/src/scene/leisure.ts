@@ -71,6 +71,7 @@ export class LeisureDirector {
     readonly traffic: OfficeTraffic,
     readonly water: WaterBreak,
     private random = Math.random,
+    private isOccupiedByWork: (slot: number) => boolean = () => false,
   ) {}
 
   private atHome(i: number) {
@@ -87,6 +88,7 @@ export class LeisureDirector {
   private ready(i: number) {
     return (
       this.water.work[i] === "idle" &&
+      !this.isOccupiedByWork(i) &&
       !this.editing.has(i) &&
       this.atHome(i) &&
       !Array.from(this.runs.values()).some((run) => run.actors.includes(i))
