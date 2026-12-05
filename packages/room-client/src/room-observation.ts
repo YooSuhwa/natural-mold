@@ -131,6 +131,13 @@ export class RoomObservation {
     requireMatch(!this.ended && !event.subagentRunId)
     if (event.type === 'RUN_ERROR') {
       if (event.code === 'AG_UI_READ_DENIED') throw new RoomReadDenied()
+      // The AG-UI SSE decoder emits a local RUN_ERROR for a browser-aborted response body.
+      if (
+        event.code === 'abort' &&
+        event.rawEvent instanceof DOMException &&
+        event.rawEvent.name === 'AbortError'
+      )
+        throw event.rawEvent
       throw new RoomSnapshotRequired()
     }
     if (event.type === 'RUN_STARTED') {

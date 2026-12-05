@@ -73,6 +73,7 @@ function source() {
         ),
       ),
     end: () => writer.close(),
+    interrupt: (error: Error | DOMException) => writer.error(error),
   }
 }
 
@@ -82,7 +83,10 @@ afterEach(() => {
 })
 
 describe('room observation HTTP client', () => {
-  it('reports only complete live groups after each connection opens its live tail', async () => {
+  it.each([
+    new DOMException('The response body was aborted', 'AbortError'),
+    new TypeError('Network connection interrupted'),
+  ])('keeps committed live groups across a transport interruption and 429 (%s)', async (error) => {
     const first = source()
     const second = source()
     const fetch = vi
@@ -115,9 +119,11 @@ describe('room observation HTTP client', () => {
       expect(onLiveCommit.mock.calls[0][1]).toMatchObject([
         { kind: 'message', data: { id: member } },
       ])
-      first.end()
+      first.interrupt(error)
       await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3))
       expect(onLiveReady).toHaveBeenCalledTimes(1)
+      expect(store.getSnapshot()).toMatchObject({ status: 'retrying', cursor: 'first-live' })
+      expect(store.getSnapshot().messages.map((post) => post.id)).toEqual([messageId, member])
       await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(4), { timeout: 5000 })
       expect(fetch.mock.calls[3][0]).toContain('after=first-live&live_provenance=true')
       second.send(open(), post(another), commit('reconnected'))
@@ -193,6 +199,12 @@ describe('room observation HTTP client', () => {
   })
 
   it.each([
+    [
+      'an abort reported by the server rather than the local response body',
+      () => [
+        { type: 'RUN_ERROR', code: 'abort', message: 'aborted', rawEvent: { name: 'AbortError' } },
+      ],
+    ],
     [
       'a different room',
       () => [custom('moldy.room.cursor', { ...scope, roomId: another, cursor: 'unsafe' })],
