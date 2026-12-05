@@ -1,6 +1,8 @@
 import { loungeSeating, loungeTable } from "./upholstery";
 import {
   CanvasTexture,
+  LatheGeometry,
+  Vector2,
   MeshStandardMaterial,
   PlaneGeometry,
   SphereGeometry,
@@ -137,7 +139,7 @@ export function coffeeBar(k: ModelKit, cabinet: Group) {
       x,
       0.94,
       0.401,
-    );
+    ).name = x < 0.2 ? "coffee-switch" : "coffee-lamp";
   k.cylinder(brewer, steel, 0.15, 0.125, 0.11, 0, 0.676, 0.235);
   const spoutHeight = 0.11;
   const spout = k.cylinder(
@@ -172,13 +174,40 @@ export function coffeeBar(k: ModelKit, cabinet: Group) {
     1.335,
     brewer.position.z + spout.position.z,
   );
-  k.cylinder(cup, porcelain, 0.145, 0.095, 0.205, 0, 0, 0);
-  k.cylinder(cup, "#774a33", 0.121, 0.121, 0.009, 0, 0.103, 0);
+  cup.name = "coffee-cup";
+  k.shape(
+    cup,
+    "espresso-porcelain-cup",
+    () =>
+      new LatheGeometry(
+        [
+          [0, -0.102],
+          [0.094, -0.102],
+          [0.1, -0.09],
+          [0.145, 0.095],
+          [0.144, 0.103],
+          [0.133, 0.103],
+          [0.128, 0.088],
+          [0.086, -0.082],
+          [0, -0.082],
+        ].map(([r, y]) => new Vector2(r, y)),
+        32,
+      ),
+    porcelain,
+    0,
+    0,
+    0,
+  );
+  const crema = k.cylinder(cup, "#774a33", 0.121, 0.121, 0.009, 0, 0.103, 0);
+  crema.name = "coffee-liquid";
+  k.group(cup, 0, 0.103, -0.144).name = "coffee-rim";
+  k.group(spout, 0, -spoutHeight / 2, 0).name = "coffee-spout";
   // Present the handle to the operator standing in front of the brew group.
   for (const y of [-0.044, 0.044])
     k.box(cup, porcelain, 0.035, 0.032, 0.103, 0, y, 0.142, 0.014);
   const handle = k.box(cup, porcelain, 0.035, 0.106, 0.035, 0, 0, 0.188, 0.016);
 
+  handle.name = "coffee-grip";
   const grinder = k.group(cabinet, -0.52, 1.14, -0.12);
   k.box(grinder, enamel, 0.47, 0.54, 0.47, 0, 0.27, 0, 0.07);
   k.cylinder(grinder, brass, 0.13, 0.13, 0.09, 0, 0.58, 0);
@@ -353,6 +382,7 @@ export function fishTank(k: ModelKit, aquarium: Group, finishes: Finishes) {
     [-0.44, 1.75, -1],
   ]) {
     const fish = k.group(aquarium, direction * 0.12, y, z);
+    fish.name = direction > 0 ? "aquarium-fish-a" : "aquarium-fish-b";
     fish.rotation.y = direction > 0 ? 0.18 : Math.PI - 0.23;
     k.oval(
       fish,

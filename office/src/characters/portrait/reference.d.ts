@@ -14,6 +14,7 @@ export default class Moldy {
   rotation: number;
   orbitXZ: Float32Array;
   officeCamera: Float32Array;
+  setExpr(name: string): void;
   _frame(now: number): void;
   destroy(): void;
 }

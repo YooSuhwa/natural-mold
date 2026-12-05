@@ -2,6 +2,7 @@ import { type Group, TorusGeometry } from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { foliage } from "./houseplants";
 import { books, deskLamp, drawers, letterTray } from "./office-props";
+import { readingVolume } from "./reading-volume";
 import { ModelKit } from "./model";
 
 export const oak = "#b97842";
@@ -114,6 +115,7 @@ export function workstation(k: ModelKit, g: Group, station: number) {
     k.box(g, "#a5ab9d", 0.45, 0.008, 0.022, -0.47, 1.262, z, 0);
   k.box(g, cream, 0.43, 0.03, 0.32, 0.05, 1.23, -0.28).rotation.y = -0.08;
   const mug = k.group(g, 0.96, 1.202, 0.02);
+  mug.name = "desk-mug";
   k.cylinder(mug, "#efd8ad", 0.13, 0.106, 0.215, 0, 0.11, 0);
   k.cylinder(mug, "#73513a", 0.1, 0.1, 0.006, 0, 0.218, 0);
   k.shape(
@@ -166,6 +168,18 @@ export function shelves(k: ModelKit, g: Group) {
     for (let n = 0; n < 14; n++) {
       const h = 0.49 + ((row + n * 3) % 5) * 0.027;
       const book = k.group(g, -1.32 + n * 0.203, y + 0.06, 0.045);
+      if (row === 1 && (n === 6 || n === 7)) {
+        readingVolume(
+          k,
+          book,
+          "read",
+          h,
+          0.43,
+          covers[(row + n * 5) % covers.length],
+          n - 6,
+        );
+        continue;
+      }
       if (n === 5 || n === 10) book.rotation.z = -0.052;
       k.box(
         book,

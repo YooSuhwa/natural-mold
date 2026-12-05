@@ -254,7 +254,7 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     planter.scale.setScalar(scale);
     plant(k, planter, false, upright);
     const pot = fixture(planter, [[0, 0, 0.75, 0.75]], {
-      soil: [0, 0.398, 0],
+      soil: [0.07, 0.398, -0.18],
       dock: [-0.42, 0, -0.29],
       approach: [-0.29, 0, -0.93],
     });

@@ -25,7 +25,8 @@ export function createEmployee(
   let expression: Expression = "neutral";
   const root = kit.group(parent);
   root.userData.employeeId = id;
-  const body = kit.group(root);
+  const posture = kit.group(root);
+  const body = kit.group(posture);
   const canvas = document.createElement("canvas");
   paintFace(canvas, tint);
   const texture = new T.CanvasTexture(canvas);
@@ -68,6 +69,20 @@ export function createEmployee(
         expression = next;
         redraw(lastUpdate);
       }
+    },
+    setLeisurePose(pitch: number, roll: number, bob: number, yaw: number) {
+      posture.rotation.set(pitch, yaw, roll, "YXZ");
+      posture.position.y = bob;
+    },
+    bodyPoint(out: T.Vector3) {
+      return body.localToWorld(out);
+    },
+    handPoint(side: "left" | "right", out: T.Vector3) {
+      const mesh = hands[side === "left" ? 0 : 1].mesh;
+      const vertices = mesh.geometry.getAttribute("position");
+      return mesh.localToWorld(
+        out.fromBufferAttribute(vertices, vertices.count - 1),
+      );
     },
     setHandOccupied(occupied: boolean) {
       wardrobe.setHandOccupied(occupied);

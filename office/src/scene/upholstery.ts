@@ -1,4 +1,5 @@
 import * as T from "three";
+import { readingVolume } from "./reading-volume";
 import { ModelKit } from "./model";
 import { honey, oak } from "./furniture";
 
@@ -177,6 +178,7 @@ export function loungeSeating(k: ModelKit, lounge: T.Group) {
       0.24,
       0.54,
     );
+    pillow.name = x < 0 ? "sofa-pillow-left" : "sofa-pillow-right";
     pillow.rotation.set(Math.PI / 2 - 0.3, 0.02, tilt);
   }
 
@@ -196,15 +198,18 @@ export function loungeSeating(k: ModelKit, lounge: T.Group) {
     0.34,
     0.9,
   );
+  // The carriage advances as the back reclines, keeping the rear aisle clear.
+  const carriage = k.group(recliner, 0, 0.55, -0.20);
+  carriage.name = "massage-back-hinge";
   const back = cushion(
     k,
-    recliner,
+    carriage,
     "leather",
     "#65432f",
     "#4d3528",
     0,
-    1.045,
-    -0.235,
+    0.495,
+    -0.035,
     0.94,
     0.32,
     1.22,
@@ -212,13 +217,13 @@ export function loungeSeating(k: ModelKit, lounge: T.Group) {
   back.rotation.x = Math.PI / 2 - 0.19;
   const headrest = cushion(
     k,
-    recliner,
+    carriage,
     "leather",
     "#846044",
     "#644832",
     0,
-    1.49,
-    -0.115,
+    0.94,
+    0.085,
     0.71,
     0.19,
     0.27,
@@ -262,15 +267,17 @@ export function loungeSeating(k: ModelKit, lounge: T.Group) {
       0.53,
     ).rotation.x = -0.15;
   }
+  const footrest = k.group(recliner, 0, 0.42, 0.46);
+  footrest.name = "massage-foot-hinge";
   const calf = cushion(
     k,
-    recliner,
+    footrest,
     "leather",
     "#745039",
     "#543a2e",
     0,
-    0.41,
-    0.78,
+    -0.01,
+    0.32,
     0.78,
     0.25,
     0.65,
@@ -279,13 +286,13 @@ export function loungeSeating(k: ModelKit, lounge: T.Group) {
   for (const x of [-0.19, 0.19]) {
     const leg = cushion(
       k,
-      recliner,
+      footrest,
       "leather",
       "#876047",
       "#69503e",
       x,
-      0.51,
-      0.765,
+      0.09,
+      0.305,
       0.34,
       0.16,
       0.5,
@@ -315,11 +322,19 @@ export function loungeTable(k: ModelKit, lounge: T.Group, sofaCenterX: number) {
       const leg = k.cylinder(g, oak, 0.087, 0.055, 0.55, x, 0.285, z);
       leg.rotation.set(z * 0.29, 0, -x * 0.15);
     }
-  const book = k.group(g, -0.34, 0.688, 0);
-  book.rotation.y = -0.2;
-  k.box(book, "#476f72", 0.52, 0.09, 0.37, 0, 0.047, 0, 0.018);
-  k.box(book, "#ede0b9", 0.49, 0.052, 0.35, 0.022, 0.048, 0.006, 0.009);
-  k.box(book, "#d6c293", 0.3, 0.008, 0.12, -0.012, 0.095, 0, 0.002);
+  for (const [index, y] of [0.785, 0.712].entries()) {
+    const issue = k.group(g, -0.08, y, index * 0.02);
+    issue.rotation.set(0, index ? 0.06 : -0.16, Math.PI / 2, "YXZ");
+    readingVolume(
+      k,
+      issue,
+      "magazine",
+      0.51,
+      0.37,
+      index ? "#a36e57" : "#476f72",
+      index,
+    );
+  }
   k.cylinder(g, "#e7ca97", 0.133, 0.122, 0.21, 0.38, 0.782, 0.02);
   k.cylinder(g, "#724b35", 0.103, 0.103, 0.007, 0.38, 0.887, 0.02);
   k.shape(

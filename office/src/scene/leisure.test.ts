@@ -9,7 +9,7 @@ function floorSpot(id: string, x: number, z: number) {
   return { id, use, approach: use };
 }
 
-function actorsAtDesks() {
+function actorsAtDesks(random = Math.random) {
   const desks = [0, 1, 2, 3, 4, 5].map((i) => ({
     ...floorSpot("desk-" + i, i * 2, -2),
     chair: { left: i * 2 - 0.4, right: i * 2 + 0.4, back: -2.4, front: -1.6 },
@@ -41,7 +41,7 @@ function actorsAtDesks() {
     desks.map((d) => ({ id: d.id, radius: 0.31 })),
   );
   const breaks = new WaterBreak(traffic);
-  const director = new LeisureDirector(traffic, breaks);
+  const director = new LeisureDirector(traffic, breaks, random);
   desks.forEach((_, i) => director.updateWork(i, "idle"));
   return { traffic, breaks, director };
 }
@@ -94,4 +94,22 @@ it("cancels both partners and releases both seats when the invited actor takes w
     [4, 5].every((i) => traffic.members[i].target === traffic.floor.desks[i]),
   ).toBe(true);
   expect(director.request("sofaChat", 3, 2)).toBe(true);
+});
+
+it("selects another automatic break immediately when the preferred water outlet is occupied", () => {
+  // After the scheduler delay and employee offset, the water candidate draws
+  // the shortest weighted delay, then stretch. Other candidates draw longer delays.
+  const draws = [0, 0, 0.001, 1, 0.001, 0.001, 0.99];
+  const { director, traffic, breaks } = actorsAtDesks(
+    () => draws.shift() ?? 0.001,
+  );
+  expect(director.request("water", 0)).toBe(true);
+  for (let i = 2; i < 6; i++) director.updateWork(i, "unknown");
+  director.setAutomatic(true);
+  for (let i = 0; i < 12; i++) {
+    traffic.tick(0.2);
+    director.tick(0.2, "noon");
+  }
+  expect(director.views().map((r) => r.key)).toEqual(["water", "stretch"]);
+  expect(breaks.waiting).toEqual([]);
 });

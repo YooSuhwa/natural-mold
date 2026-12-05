@@ -1,5 +1,6 @@
 import * as T from "three";
 import Moldy from "./reference.js";
+import type { Expression } from "@moldy/room-client/appearance";
 import { defaultLook } from "../moldy/model";
 
 // Offscreen renderers follow the room's visibility and animation clock.
@@ -49,7 +50,9 @@ export function createPortrait(parent: T.Group, id: string) {
   plane.position.y = 0.72;
   const root = new T.Group();
   root.userData.employeeId = id;
-  root.add(plane);
+  const posture = new T.Group();
+  root.add(posture);
+  posture.add(plane);
   parent.add(root);
   // A restored WebGL context has lost the program and textures created by the portrait.
   const gl = model.gl;
@@ -77,6 +80,13 @@ export function createPortrait(parent: T.Group, id: string) {
   };
   return {
     root,
+    setExpression(value: Expression) {
+      model.setExpr(value);
+    },
+    setLeisurePose(pitch: number, roll: number, bob: number, yaw: number) {
+      posture.position.y = bob;
+      posture.rotation.set(pitch, yaw, roll, "YXZ");
+    },
     contextIntact: () => !lost && !gl.isContextLost(),
     update(elapsed: number, camera: T.Camera) {
       inverseFacing.copy(root.quaternion).invert();
