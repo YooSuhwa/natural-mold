@@ -1,0 +1,99 @@
+@import "tailwindcss";
+:root {
+  font-family: "Inter", system-ui, sans-serif;
+  color: #243e37;
+  background: #f4f1e7;
+}
+* {
+  box-sizing: border-box;
+}
+main {
+  display: grid;
+  grid-template-rows: auto minmax(18rem, 1fr) auto;
+  min-height: 100svh;
+  height: 100svh;
+}
+header,
+aside,
+nav {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+header,
+aside {
+  padding: 0.9rem clamp(1rem, 3vw, 3rem);
+  background: #faf8ee;
+}
+header {
+  justify-content: space-between;
+  border-bottom: 1px solid #d3cbb7;
+}
+h1 {
+  font-family: Georgia, serif;
+  font-weight: 600;
+  font-size: 1.5rem;
+}
+header span,
+h2 {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+section {
+  position: relative;
+  min-height: 0;
+}
+canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+nav {
+  position: absolute;
+  bottom: 0.8rem;
+  left: 50%;
+  transform: translateX(-50%);
+  justify-content: center;
+  width: max-content;
+  max-width: calc(100% - 1rem);
+  padding: 0.35rem;
+  border-radius: 0.8rem;
+  background: #faf9f0ed;
+}
+button {
+  min-height: 2.5rem;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid #d6d4c7;
+  border-radius: 0.5rem;
+  background: #fffdf4;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+button:is(:hover, [aria-pressed="true"]) {
+  background: #d4e9dd;
+  border-color: #738f80;
+}
+button:focus-visible {
+  outline: 3px solid #186955;
+}
+section p {
+  position: absolute;
+  inset: 30% 1rem auto;
+  text-align: center;
+}
+@media (max-width: 600px) {
+  nav {
+    gap: 0.2rem;
+  }
+  aside {
+    padding: 0.55rem;
+  }
+  button {
+    padding: 0.3rem 0.48rem;
+  }
+  h2 {
+    width: 100%;
+  }
+}

@@ -1,0 +1,229 @@
+import * as T from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { createEmployee } from "../characters/moldy/model";
+import { ModelKit } from "./model";
+import { createRoom, desks } from "./room";
+
+export const staff = desks.map((_, index) => "studio-" + (index + 1));
+
+export function mountOffice(
+  canvas: HTMLCanvasElement,
+  onSelect: (id: string) => void,
+) {
+  const renderer = new T.WebGLRenderer({
+    canvas,
+    antialias: true,
+    alpha: false,
+  });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFShadowMap;
+  renderer.toneMapping = T.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.16;
+  const scene = new T.Scene();
+  scene.background = new T.Color("#e6ddc9");
+  const kit = new ModelKit();
+  const room = createRoom(kit);
+  scene.add(room.root);
+  const cast = staff.map((id, i) => {
+    const member = createEmployee(kit, room.root, id);
+    member.root.position.set(desks[i].x, 0.76, desks[i].z - 1.04);
+    member.root.scale.setScalar(i === 1 ? 1.04 : i === 3 ? 1.56 : 1.32);
+    return member;
+  });
+  const sky = new T.HemisphereLight(0xfff3d7, 0xb3a088, 2);
+  const sun = new T.DirectionalLight(0xffe2ae, 3.2);
+  sun.position.set(-12, 23, -8);
+  sun.castShadow = true;
+  sun.shadow.camera.left = -23;
+  sun.shadow.camera.right = 23;
+  sun.shadow.camera.top = 20;
+  sun.shadow.camera.bottom = -20;
+  sun.shadow.camera.far = 65;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.normalBias = 0.035;
+  scene.add(sun, sky);
+  const camera = new T.PerspectiveCamera(39, 1, 0.1, 130);
+  const controls = new OrbitControls(camera, canvas);
+  controls.enablePan = false;
+  controls.enableDamping = true;
+  controls.minDistance = 2.6;
+  controls.maxDistance = 72;
+  controls.minPolarAngle = 0.16;
+  controls.maxPolarAngle = Math.PI * 0.474;
+  let overview = true;
+  function home() {
+    overview = true;
+    const distance = Math.max(28, 26 / camera.aspect);
+    controls.target.set(-1, 0, 0);
+    camera.position
+      .copy(controls.target)
+      .add(
+        new T.Vector3(0.15, 0.79, 1)
+          .normalize()
+          .multiplyScalar(Math.min(72, distance * 1.4)),
+      );
+    controls.update();
+  }
+  const resize = new ResizeObserver(() => {
+    const { width, height } = canvas.getBoundingClientRect();
+    if (!width || !height) return;
+    renderer.setSize(width, height, false);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    if (overview) home();
+  });
+  resize.observe(canvas);
+  const moved = () => {
+    overview = false;
+  };
+  controls.addEventListener("start", moved);
+  home();
+  const ray = new T.Raycaster();
+  let start: T.Vector2 | null = null;
+  let drag = false;
+  function down(e: PointerEvent) {
+    if (!e.isPrimary) {
+      drag = true;
+      return;
+    }
+    start = new T.Vector2(e.clientX, e.clientY);
+    drag = false;
+  }
+  function move(e: PointerEvent) {
+    if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5)
+      drag = true;
+  }
+  function up(e: PointerEvent) {
+    if (!start || drag || !e.isPrimary) {
+      start = null;
+      return;
+    }
+    start = null;
+    const r = canvas.getBoundingClientRect();
+    ray.setFromCamera(
+      new T.Vector2(
+        ((e.clientX - r.left) / r.width) * 2 - 1,
+        1 - ((e.clientY - r.top) / r.height) * 2,
+      ),
+      camera,
+    );
+    const hit = ray.intersectObjects(
+      room.root.children.filter((x) => x.visible),
+      true,
+    )[0];
+    let obj: T.Object3D | null = hit?.object ?? null;
+    while (obj) {
+      if (typeof obj.userData.employeeId === "string") {
+        onSelect(obj.userData.employeeId);
+        break;
+      }
+      obj = obj.parent;
+    }
+  }
+  function cancel() {
+    start = null;
+  }
+  canvas.addEventListener("pointerdown", down);
+  canvas.addEventListener("pointermove", move);
+  canvas.addEventListener("pointerup", up);
+  canvas.addEventListener("pointercancel", cancel);
+  let elapsed = 0,
+    last = 0;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const tick = (ms: number) => {
+    const dt = last ? Math.min(0.05, (ms - last) / 1000) : 0;
+    last = ms;
+    elapsed += dt;
+    if (!reduced.matches) cast.forEach((c, i) => c.update(elapsed + i * 0.71));
+    controls.update();
+    for (const wall of room.walls) {
+      const normal = new T.Vector3(0, 0, 1).applyQuaternion(wall.quaternion);
+      wall.visible =
+        normal.dot(camera.position.clone().sub(wall.position)) >= 0;
+    }
+    renderer.render(scene, camera);
+  };
+  function visibility() {
+    last = 0;
+    renderer.setAnimationLoop(document.hidden ? null : tick);
+  }
+  visibility();
+  document.addEventListener("visibilitychange", visibility);
+  let saved: { position: T.Vector3; target: T.Vector3 } | null = null;
+  function focus(point: T.Vector3) {
+    saved ??= {
+      position: camera.position.clone(),
+      target: controls.target.clone(),
+    };
+    overview = false;
+    controls.target.copy(point);
+    camera.position.copy(point).add(new T.Vector3(0.9, 2, 5.6));
+    controls.update();
+  }
+  return {
+    home() {
+      saved = null;
+      home();
+    },
+    focus(id: string) {
+      const i = staff.indexOf(id);
+      if (i >= 0)
+        focus(cast[i].root.position.clone().add(new T.Vector3(0, 0.7, 0)));
+    },
+    board() {
+      focus(new T.Vector3(6, 1.3, -4.9));
+    },
+    reception() {
+      focus(new T.Vector3(-10.5, 2, 6.5));
+    },
+    restore() {
+      if (!saved) {
+        home();
+        return;
+      }
+      camera.position.copy(saved.position);
+      controls.target.copy(saved.target);
+      controls.update();
+      saved = null;
+    },
+    orbit(angle: number, scale: number) {
+      overview = false;
+      const offset = camera.position.clone().sub(controls.target);
+      offset
+        .applyAxisAngle(new T.Vector3(0, 1, 0), angle)
+        .setLength(
+          T.MathUtils.clamp(
+            offset.length() * scale,
+            controls.minDistance,
+            controls.maxDistance,
+          ),
+        );
+      camera.position.copy(controls.target).add(offset);
+      controls.update();
+    },
+    night(enabled: boolean) {
+      sky.intensity = enabled ? 1.15 : 2;
+      sky.color.set(enabled ? 0xb3c8ec : 0xfff3d7);
+      sun.intensity = enabled ? 1.35 : 3.2;
+      sun.color.set(enabled ? 0xffb16b : 0xffe2ae);
+      scene.background = new T.Color(enabled ? "#384856" : "#e6ddc9");
+    },
+    dispose() {
+      renderer.setAnimationLoop(null);
+      document.removeEventListener("visibilitychange", visibility);
+      canvas.removeEventListener("pointerdown", down);
+      canvas.removeEventListener("pointermove", move);
+      canvas.removeEventListener("pointerup", up);
+      canvas.removeEventListener("pointercancel", cancel);
+      resize.disconnect();
+      controls.dispose();
+      cast.forEach((c) => c.dispose());
+      kit.dispose();
+      sun.shadow.dispose();
+      scene.clear();
+      renderer.dispose();
+      renderer.forceContextLoss();
+    },
+  };
+}

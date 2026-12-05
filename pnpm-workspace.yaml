@@ -1,5 +1,6 @@
 packages:
   - 'frontend'
+  - 'office'
   - 'backend/skill-node'
 ignoredBuiltDependencies:
   - sharp

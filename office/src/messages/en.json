@@ -1,0 +1,17 @@
+{
+  "title": "Moldy Office",
+  "scene": "3D office view",
+  "studio": "Demo room",
+  "people": "Staff directory",
+  "person": "Moldy {n}",
+  "home": "Overview",
+  "back": "Previous view",
+  "board": "Meeting table",
+  "reception": "Reception",
+  "night": "Night lighting",
+  "left": "Rotate left",
+  "right": "Rotate right",
+  "in": "Zoom in",
+  "out": "Zoom out",
+  "failed": "The 3D scene could not open on this device. Use the staff directory."
+}
