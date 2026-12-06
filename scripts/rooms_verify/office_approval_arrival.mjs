@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { chromium, enterOffice, expect, loginOfficeContext, openOfficeDrawer } from './office_live_session.mjs'
 
 const [origin, fixtureFile, output, mode = 'main'] = process.argv.slice(2)
-assert.ok(['main', 'video', 'edges', 'overflow'].includes(mode))
+assert.ok(['main', 'video', 'edges', 'cancel', 'remove', 'overflow'].includes(mode))
 const record = mode === 'video'
 assert.equal(new URL(origin).hostname, '127.0.0.1')
 const fixture = { ...JSON.parse(await readFile(fixtureFile, 'utf8')), app_url: origin }
@@ -147,14 +147,16 @@ try {
   }
 
   async function verifyEdges() {
-    const reading = await waitForApproval('열린 결재 창 검수')
-    await actor.click(timeout)
-    await expect(button(modal, '승인')).toBeEnabled(timeout)
-    await page.waitForTimeout(10_500)
-    await check('slots', 0)
-    assert.deepEqual(await line(), [])
-    await expect(actor).toHaveAttribute('data-office-approval-pose', 'raised', timeout)
-    await approve(reading, 1)
+    if (mode === 'edges') {
+      const reading = await waitForApproval('열린 결재 창 검수')
+      await actor.click(timeout)
+      await expect(button(modal, '승인')).toBeEnabled(timeout)
+      await page.waitForTimeout(10_500)
+      await check('slots', 0)
+      assert.deepEqual(await line(), [])
+      await expect(actor).toHaveAttribute('data-office-approval-pose', 'raised', timeout)
+      await approve(reading, 1)
+    }
     const observer = await context.newPage()
     await observer.goto('/projects/' + room)
     await expect(observer.getByRole('link', { name: '3D로 보기', exact: true })).toBeVisible(timeout)
@@ -179,21 +181,26 @@ try {
       await expect(actor).not.toHaveAttribute('data-office-approval-pose', /raised|walking|queued/, timeout)
     }
 
-    await remoteDecision(await moving('다른 탭 승인 검수'), 'approve')
-    await cleared(2)
-    await remoteDecision(await moving('다른 탭 거절 검수'), 'reject')
-    await cleared(2)
-    const canceled = await moving('이동 중 취소 검수')
-    await command('room_cancel', { assignmentId: canceled.assignmentId }, observer.request)
-    await cleared(2)
-    await moving('이동 중 직원 권한 회수 검수')
-    assert.equal((await observer.request.delete(roomPath + '/agents/' + agent, { headers })).status(), 204)
-    await expect(actor).toHaveCount(0, timeout)
-    await check('line', '[]')
-    await check('slots', 0)
+    if (mode === 'edges') {
+      await remoteDecision(await moving('다른 탭 승인 검수'), 'approve')
+      await cleared(2)
+      await remoteDecision(await moving('다른 탭 거절 검수'), 'reject')
+      await cleared(2)
+      evidence.edges = { pausedWhileReading: true, otherTabApproved: true, otherTabRejected: true }
+    } else if (mode === 'cancel') {
+      const canceled = await moving('세 번째 시각 확인')
+      await command('room_cancel', { assignmentId: canceled.assignmentId }, observer.request)
+      await cleared(0)
+      evidence.canceledInTransit = true
+    } else {
+      await moving('네 번째 시각 확인')
+      assert.equal((await observer.request.delete(roomPath + '/agents/' + agent, { headers })).status(), 204)
+      await expect(actor).toHaveCount(0, timeout)
+      await check('line', '[]')
+      await check('slots', 0)
+      evidence.removedEmployeeWhileMoving = true
+    }
     await observer.close()
-    evidence.edges = { pausedWhileReading: true, otherTabApproved: true, otherTabRejected: true,
-      canceledInTransit: true, removedEmployeeWhileMoving: true }
   }
 
   async function verifyOverflow() {
@@ -250,9 +257,9 @@ try {
   await enterOffice(page, room, origin)
   await expect(page.locator('main[data-office-room-status]')).toHaveAttribute('data-office-room-status', 'ready', timeout)
   await check('slots', 0)
-  if (mode === 'edges' || mode === 'overflow') {
-    if (mode === 'edges') await verifyEdges()
-    else await verifyOverflow()
+  if (mode !== 'main' && mode !== 'video') {
+    if (mode === 'overflow') await verifyOverflow()
+    else await verifyEdges()
     await writeFile(join(output, 'approval-' + mode + '.json'), JSON.stringify(evidence, null, 2) + '\n')
   } else {
     await focusActor()
