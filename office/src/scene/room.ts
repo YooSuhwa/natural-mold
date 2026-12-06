@@ -196,9 +196,9 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     k.box(note, color, 0.35, 0.42, 0.012, 0, 0, 0);
     k.oval(note, "#ad6348", 0.029, 0.029, 0.016, 0, 0.16, 0.017);
   }
-  surfaces.rug(root, "#549685", -3.7, -1.32, 11.8, 8.75);
-  surfaces.rug(root, "#a4a565", 6.3, -4, 6.6, 5.7, 0.046);
-  surfaces.rug(root, "#a4a662", 7, 5.35, 7, 4.6);
+  const workRug = surfaces.rug(root, "#549685", -3.7, -1.32, 11.8, 8.75);
+  const meetingRug = surfaces.rug(root, "#a4a565", 6.3, -4, 6.6, 5.7, 0.046);
+  const loungeRug = surfaces.rug(root, "#a4a662", 7, 5.35, 7, 4.6);
   surfaces.rug(root, "#ae614b", -2.7, 4.98, 5.2, 1.22, 0.045);
   surfaces.rug(root, "#b76f55", -12.65, 0, 2.15, 1.57, 0.048);
   const workstations = desks.map(({ x, z }, station) => {
@@ -268,9 +268,10 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     [-12.1, -6.75, 1.48],
     [-8.03, -8.12, 1.38],
     [13.28, -8.09, 1.04],
-    [12.28, 7.34, 1.52],
   ])
-    placePlant(x, z, scale, x < 0 || x === 12.28);
+    placePlant(x, z, scale, x < 0);
+  const cornerPlant = placePlant(12.28, 7.34, 1.52, true).group;
+  cornerPlant.name = "office-lounge-corner-plant";
   const loungePlant = placePlant(1.95, 6.98, 1.62, false);
   const meeting = meetingTable(k, k.group(root, 6.3, 0, -4));
   const board = whiteboard(k, k.group(root, 6.7, 0, -7));
@@ -331,6 +332,14 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
   ])
     surfaces.contact(root, x, z, w, d);
   const glasshouse = greenhouse(k, k.group(root, -15.8, 0, 5.5));
+  const seasonal = seasonalRoom(k, {
+    root, back: walls[0], west: walls[3], cornerPlant,
+  });
+  const carpets = {
+    default: [workRug.color.getHex(), meetingRug.color.getHex(), loungeRug.color.getHex()],
+    christmas: ["#376d56", "#70794e", "#a14c4e"],
+    halloween: ["#705573", "#947052", "#b5724e"],
+  } as const;
   return {
     root,
     walls,
@@ -338,7 +347,14 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     tickClock: clock.tick,
     tickWindow: finishes.tickWindow,
     tickEquipment: hardware.tick,
-    setSkin: seasonalRoom(k, root, walls[0]),
+    tickSeasonal: seasonal.tick,
+    setSkin(skin: OfficeSkin) {
+      seasonal.setSkin(skin);
+      const [work, meeting, lounge] = carpets[skin];
+      workRug.color.set(work);
+      meetingRug.color.set(meeting);
+      loungeRug.color.set(lounge);
+    },
     setSky(period: Daypart, weather: Weather, skin: OfficeSkin) {
       finishes.setSky(period, weather, skin);
       surfaces.setDaylight(period, weather === "rain" && skin !== "christmas");

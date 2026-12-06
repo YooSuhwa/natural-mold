@@ -218,6 +218,7 @@ export function interiorSurfaces() {
       });
       paints.push(mat);
       place(group, mat, x, y, z, w, d).receiveShadow = true;
+      return mat;
     },
     contact(
       group: T.Group,

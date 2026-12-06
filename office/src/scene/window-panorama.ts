@@ -98,6 +98,8 @@ export function paintWindowPanorama(
   const autumn = skin === "halloween";
   const p = winter ? {
     ...base,
+    zenith: dark ? "#667895" : "#80b9d4",
+    horizon: dark ? "#d7b9b9" : "#e1edf4",
     ridge: dark ? "#8793ae" : "#b2cbd4",
     hill: dark ? "#9faabc" : "#cadbe2",
     meadow: dark ? "#b5bfce" : "#ebf0ed",
@@ -107,11 +109,14 @@ export function paintWindowPanorama(
     shade: dark ? "#40546b" : "#647f8c",
   } : autumn ? {
     ...base,
-    meadow: dark ? "#977e65" : "#bd986e",
-    hill: dark ? "#88717b" : "#ad947e",
-    leaves: dark ? "#a66949" : "#c58c46",
+    zenith: dark ? "#59436e" : "#877ba0",
+    horizon: dark ? "#e3a277" : "#f4cf9c",
+    ridge: dark ? "#81728e" : "#b497a1",
+    meadow: dark ? "#966452" : "#c99c68",
+    hill: dark ? "#875d69" : "#b98d69",
+    leaves: dark ? "#a9653d" : "#ca8039",
     shade: dark ? "#604955" : "#8e634d",
-    tips: dark ? "#ca9373" : "#e5ae57",
+    tips: dark ? "#dc9a63" : "#f0b65d",
   } : base;
   const wet = weather === "rain" && !winter;
   const width = 1536;
@@ -185,6 +190,24 @@ export function paintWindowPanorama(
     c.restore();
   }
   c.globalAlpha = 1;
+  if (autumn && !wet) {
+    c.fillStyle = dark ? "#593b57" : "#7d585a";
+    for (const [x, y, size] of [[280, 72, 1], [325, 88, 0.64], [481, 45, 0.92], [1001, 64, 0.81], [1153, 108, 0.74]]) {
+      c.save();
+      c.translate(x, y);
+      c.scale(size, size);
+      c.beginPath();
+      c.moveTo(-17, 2);
+      c.quadraticCurveTo(-11, -12, -3, -2);
+      c.lineTo(0, -6);
+      c.lineTo(3, -2);
+      c.quadraticCurveTo(11, -12, 17, 2);
+      c.quadraticCurveTo(8, -1, 0, 7);
+      c.quadraticCurveTo(-8, -1, -17, 2);
+      c.fill();
+      c.restore();
+    }
+  }
   function hill(fill: string, level: number, wave: number, phase: number) {
     c.fillStyle = fill;
     c.beginPath();

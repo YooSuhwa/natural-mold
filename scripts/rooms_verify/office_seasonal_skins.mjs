@@ -40,14 +40,28 @@ async function observeScene(page) {
             }
           }
           let showcaseVisible = false
+          let showcasePoint
           let weather
           let windowPoint
+          const accents = { gifts: 0, wreaths: 0, pumpkins: 0, bats: 0, santa: false, reindeer: false, star: false, plant: false }
+          const accentNames = {
+            'office-christmas-gift': 'gifts', 'office-christmas-wreath': 'wreaths',
+            'office-halloween-pumpkin': 'pumpkins', 'office-halloween-bats': 'bats',
+            'office-christmas-santa': 'santa', 'office-christmas-reindeer': 'reindeer',
+            'office-christmas-star': 'star', 'office-lounge-corner-plant': 'plant',
+          }
+          const treeLights = {}
           scene.traverseVisible(object => {
             if (object.userData.officeDecoration && object.name.endsWith('-lounge')) {
               decorations.push(object.name)
               const { x, y } = screenPoint(object.localToWorld(object.position.clone().set(0, 0.13, 0)))
               showcaseVisible = document.elementFromPoint(x, y) === canvas
+              showcasePoint = screenPoint(object.localToWorld(object.position.clone().set(0, 2.3, 0)))
             }
+            const key = accentNames[object.name]
+            if (key) accents[key] = typeof accents[key] === 'number' ? accents[key] + 1 : true
+            if (object.name.startsWith('office-tree-twinkle-'))
+              treeLights[object.name] = object.material.emissiveIntensity
             if (object.userData.officeSeat !== undefined) {
               const { officeSeat: seat, officeAppearance: appearance } = object.userData
               actors[object.userData.employeeId] = {
@@ -66,7 +80,8 @@ async function observeScene(page) {
               windowPoint = screenPoint(object.getWorldPosition(camera.position.clone()))
             }
           })
-          return { decorations, actors, weather, windowPoint, showcaseVisible, camera: camera.position.toArray() }
+          return { decorations, actors, accents, treeLights, weather, windowPoint, showcasePoint, showcaseVisible,
+            camera: camera.position.toArray() }
         }
       }
     })
@@ -152,6 +167,12 @@ try {
       assert.deepEqual(normalize(state.actors), normalize(original.actors))
       assert.equal(state.weather.snow, skin === 'christmas')
       assert.equal(state.weather.rain, false)
+      assert.equal(state.accents.plant, skin !== 'christmas')
+      assert.equal(state.accents.star, skin === 'christmas')
+      assert.equal(state.accents.gifts, skin === 'christmas' ? 5 : 0)
+      assert.equal(state.accents.pumpkins, skin === 'halloween' ? 3 : 0)
+      assert.ok(skin !== 'halloween' || state.accents.bats > 0)
+      assert.ok(skin !== 'christmas' || (state.accents.wreaths > 0 && state.accents.santa && state.accents.reindeer))
       assert.equal(state.actors[employees[2]].hat, false)
       assert.ok(Object.values(state.actors).some(actor => actor.hat) === (skin === 'christmas'))
       await shot(page, period + '-' + skin)
@@ -160,7 +181,17 @@ try {
   await page.reload()
   await expect.poll(async () => (await check(page))?.decorations, wait).toEqual(['office-halloween-lounge'])
   await choose(page, 'christmas')
+  await setTime(page, '저녁')
   await expect.poll(async () => (await check(page))?.weather?.time, wait).toBeGreaterThan(0)
+  const initialLights = (await check(page)).treeLights
+  await expect.poll(async () => (await check(page))?.treeLights, wait).not.toEqual(initialLights)
+  const treePoint = (await check(page)).showcasePoint
+  const treeCrop = { x: treePoint.x - 145, y: treePoint.y - 110, width: 290, height: 240 }
+  for (let frame = 0; frame < 16; frame++) {
+    const before = (await check(page)).weather.time
+    await expect.poll(async () => (await check(page))?.weather?.time, { intervals: [120] }).toBeGreaterThan(before + 0.13)
+    await shot(page, 'tree-' + String(frame).padStart(2, '0'), { clip: treeCrop, scale: 'css' })
+  }
   const moving = await check(page)
   const crop = { x: moving.windowPoint.x - 105, y: Math.max(0, moving.windowPoint.y - 50), width: 210, height: 100 }
   for (let frame = 0; frame < 12; frame++) {
@@ -174,11 +205,14 @@ try {
   await page.goto(reducedScene.href)
   await expect.poll(async () => (await check(page))?.weather?.snow, wait).toBe(true)
   const frozen = (await check(page)).weather.time
+  const steadyLights = (await check(page)).treeLights
+  assert.equal(Object.keys(steadyLights).length, 3)
   await page.evaluate(() => new Promise(resolve => {
     function frame(count) { if (count) requestAnimationFrame(() => frame(count - 1)); else resolve() }
     frame(15)
   }))
   assert.equal((await check(page)).weather.time, frozen)
+  assert.deepEqual((await check(page)).treeLights, steadyLights)
   await shot(page, 'snow-reduced')
   await page.close()
 
@@ -209,7 +243,8 @@ try {
   await writeFile(join(output, 'result.json'), JSON.stringify({
     desktop: { skins: Object.keys(skins), periods: ['noon', 'evening'], sameCamera: true, seats: 6,
       savedRibbonPreserved: true, temporaryHatsRemoved: true, teamLeadPreserved: true,
-      reloadRestoredSkin: true, windowSnowAdvanced: true, reducedMotionFrozeSnow: true },
+      reloadRestoredSkin: true, windowSnowAdvanced: true, reducedMotionFrozeSnow: true,
+      cornerPlantSwappedAndRestored: true, seasonalTrimVisible: true, treeLightsTwinkled: true, reducedMotionSteadyLights: true },
     touch: { viewport: [390, 844], switchedAllSkins: true, receptionOpenedComposer: true, rosterOpenedTeamLeadCard: true },
   }, null, 2) + '\n')
 } catch (error) {

@@ -910,6 +910,7 @@ export function mountOffice(
     elapsed += dt;
     room.tickClock(ms);
     room.tickEquipment(elapsed, reduced.matches);
+    room.tickSeasonal(dt, reduced.matches);
     if (reception) reception.tick(elapsed, dt, reduced.matches);
     else room.reception.tick(reduced.matches ? 0.5 : elapsed, reduced.matches ? 0 : dt);
     if (automaticTime && elapsed >= nextDaypartCheck) {
