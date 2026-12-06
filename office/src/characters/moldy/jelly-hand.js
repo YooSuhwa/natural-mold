@@ -84,8 +84,9 @@ export function createJellyHand(material, side, character) {
     aim(target, widthScale, reserve);
     return mount.worldToLocal(out.copy(tip));
   }
-  function update(target, widthScale = 0) {
-    const width = aim(target, widthScale);
+  const lastTarget = new THREE.Vector3();
+  function repose(widthScale) {
+    const width = aim(lastTarget, widthScale);
     base.copy(tip).addScaledVector(axis, -LENGTH * width);
     rotation.setFromUnitVectors(down, axis);
     mesh.matrix.compose(base, rotation, scale.setScalar(width));
@@ -93,8 +94,12 @@ export function createJellyHand(material, side, character) {
     mesh.matrix.premultiply(inverse.copy(mount.matrixWorld).invert());
     mesh.matrixWorldNeedsUpdate = true;
   }
+  function update(target, widthScale = 0) {
+    lastTarget.copy(target);
+    repose(widthScale);
+  }
   function tipWorld(out) {
     return mesh.localToWorld(out.set(0, -LENGTH, 0));
   }
-  return { mount, mesh, update, limit, tipWorld };
+  return { mount, mesh, update, repose, limit, tipWorld };
 }

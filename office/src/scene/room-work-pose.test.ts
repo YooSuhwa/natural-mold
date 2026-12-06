@@ -73,6 +73,14 @@ it("keeps typing hands above the desktop on all four seated bodies and releases 
     expect(
       actor.handPoint("left", new Vector3()).distanceTo(rest),
     ).toBeGreaterThan(0.15);
+    // A nod can animate without issuing another hand target.
+    actor.setLeisurePose(0.4, 0.12, 0, 0.35);
+    for (const arm of arms) {
+      const vertices = arm.geometry.getAttribute("position");
+      const base = arm.localToWorld(new Vector3().fromBufferAttribute(vertices, 0));
+      const tip = arm.localToWorld(new Vector3().fromBufferAttribute(vertices, vertices.count - 1));
+      expect(base.distanceTo(tip) / widthScale, shape).toBeCloseTo(0.39, 5);
+    }
     clearRoomWorkPose(actor);
     expect(actor.root.getObjectByName("wardrobe-hand")!.visible).toBe(true);
   }

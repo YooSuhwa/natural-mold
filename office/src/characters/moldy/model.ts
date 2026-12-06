@@ -75,6 +75,10 @@ export function createEmployee(
   let unwindSip = false;
   let lastFaceUpdate = 0;
   let armProportion = 1;
+  function refitHands() {
+    for (const arm of hands) arm.repose(root.scale.x);
+    wardrobe.moveHand(body.worldToLocal(hands[1].tipWorld(wanted)));
+  }
   function redraw(elapsed: number) {
     paintFace(canvas, tint, blink, expression, elapsed);
     texture.needsUpdate = true;
@@ -107,11 +111,14 @@ export function createEmployee(
       }
     },
     setLeisurePose(pitch: number, roll: number, bob: number, yaw: number, lean = 0) {
+      const turn = posture.rotation;
+      const changed = turn.x !== pitch || turn.y !== yaw || turn.z !== roll;
       posture.rotation.set(pitch, yaw, roll, "YXZ");
       posture.position.y = bob;
       posture.position.x = Math.sin(yaw) * lean;
       posture.position.z = Math.cos(yaw) * lean;
       poseOrigin.copy(posture.position);
+      if (changed && root.scale.y !== root.scale.x) refitHands();
     },
     bodyPoint(out: T.Vector3) {
       return body.localToWorld(out);
@@ -130,7 +137,10 @@ export function createEmployee(
     },
     turnForSip(radians: number | null) {
       unwindSip = radians === null && body.rotation.y > 0;
-      if (radians !== null) body.rotation.y = radians;
+      if (radians !== null && body.rotation.y !== radians) {
+        body.rotation.y = radians;
+        if (root.scale.y !== root.scale.x) refitHands();
+      }
     },
     mouthPoint(out: T.Vector3) {
       return body.localToWorld(out.set(0, mouthHeight, radiusAt(mouthHeight)));
@@ -178,15 +188,14 @@ export function createEmployee(
           elapsed > lastUpdate ? Math.min(0.05, elapsed - lastUpdate) : 1 / 60;
         body.rotation.y = Math.max(0, body.rotation.y - 5 * dt);
         unwindSip = body.rotation.y > 0;
+        if (root.scale.y !== root.scale.x) refitHands();
       }
       lastUpdate = elapsed;
       body.scale.y = 1 + Math.sin(elapsed * 2.1) * 0.014;
       for (const arm of hands) arm.mount.scale.y = 1 / body.scale.y;
       const proportion = root.scale.y / root.scale.x;
       if (Math.abs(proportion - armProportion) > 0.0001) {
-        hands.forEach((arm, index) =>
-          arm.update(new T.Vector3(index ? 0.60 : -0.60, 0.24, 0.19), root.scale.x),
-        );
+        refitHands();
         armProportion = proportion;
       }
       const closed = elapsed % 4.1 < 0.12;
