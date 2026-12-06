@@ -13,6 +13,7 @@ type Floor = ReturnType<typeof officeFloor>;
 type Phase = "using" | "leaving" | "walking" | "entering";
 type Member = {
   active: boolean;
+  held?: boolean;
   id: string;
   radius: number;
   position: Vector3;
@@ -65,6 +66,7 @@ export class OfficeTraffic {
     const member = this.members[index];
     this.queue = this.queue.filter((waiting) => waiting !== member);
     member.active = occupant !== null;
+    member.held = false;
     member.id = occupant?.id ?? "";
     member.radius = occupant?.radius ?? 0;
     member.position.copy(start.use);
@@ -93,6 +95,10 @@ export class OfficeTraffic {
       m.path = [];
       m.retry = 0;
     }
+  }
+
+  hold(index: number, held: boolean) {
+    this.members[index].held = held;
   }
 
   gather(at: "meeting" | "approval" | "desks") {
@@ -144,15 +150,17 @@ export class OfficeTraffic {
       const dt = Math.min(remaining, 0.04);
       this.doors.entrance.advance(dt, active);
       this.doors.greenhouse.advance(dt, active);
-      for (let i = 0; i < active.length; i++)
-        this.advance(active[(i + this.rotation) % active.length], dt);
+      for (let i = 0; i < active.length; i++) {
+        const member = active[(i + this.rotation) % active.length];
+        if (!member.held) this.advance(member, dt);
+      }
       this.rotation = (this.rotation + 1) % Math.max(active.length, 1);
       remaining -= dt;
     }
   }
 
   private remaining(m: Member) {
-    if (!m.journey) return [m.position, m.position];
+    if (!m.journey || m.held) return [m.position, m.position];
     const points: FloorPoint[] = [m.position];
     if (m.phase === "leaving" && m.occupied) points.push(m.occupied.approach);
     points.push(...m.path, m.journey.use);

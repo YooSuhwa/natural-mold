@@ -2,6 +2,8 @@ import { loungeSeating, loungeTable } from "./upholstery";
 import {
   CanvasTexture,
   LatheGeometry,
+  MathUtils,
+  RingGeometry,
   Vector2,
   MeshStandardMaterial,
   PlaneGeometry,
@@ -21,6 +23,7 @@ type Finishes = ReturnType<typeof roomFinishes>;
 export { receptionDesk } from "./post-counter";
 
 export function approvalDesk(k: ModelKit, approvals: Group) {
+  approvals.name = "approval-desk";
   table(k, approvals, 4.1, 1.65);
   for (const x of [-1.48, 1.48])
     drawers(k, k.group(approvals, x, 0.08, 0), 0.83, 1.29, 0.94, 3);
@@ -35,12 +38,18 @@ export function approvalDesk(k: ModelKit, approvals: Group) {
   k.box(approvals, "#f6edda", 0.8, 0.05, 0.58, 0.9, 1.23, 0);
   for (const z of [-0.14, -0.04, 0.06])
     k.box(approvals, "#a39f91", 0.48, 0.006, 0.015, 0.9, 1.256, z, 0);
-  k.cylinder(approvals, "#a65044", 0.154, 0.182, 0.065, 0, 1.26, 0);
-  k.cylinder(approvals, "#815631", 0.086, 0.105, 0.175, 0, 1.363, 0);
-  k.oval(approvals, "#ab5844", 0.139, 0.094, 0.139, 0, 1.459, 0);
+  const seal = k.group(approvals, 0, 1.24, 0);
+  k.cylinder(seal, "#a65044", 0.154, 0.182, 0.065, 0, 0.033, 0);
+  k.cylinder(seal, "#815631", 0.086, 0.105, 0.175, 0, 0.136, 0);
+  k.oval(seal, "#ab5844", 0.139, 0.094, 0.139, 0, 0.232, 0);
+  const print = k.shape(approvals, "approved-wax-print", () => new RingGeometry(0.09, 0.12, 28),
+    "#ad5144", 0.8, 1.258, 0.163);
+  print.rotation.x = -Math.PI / 2;
+  print.castShadow = false;
+  print.visible = false;
   k.box(approvals, "#6d4b42", 0.36, 0.079, 0.32, 0.1, 1.244, 0.282, 0.041);
   k.box(approvals, "#9b4b49", 0.299, 0.012, 0.259, 0.1, 1.285, 0.282, 0.021);
-  return fixture(
+  const desk = fixture(
     approvals,
     [
       [0, 0, 4.1, 1.65],
@@ -53,6 +62,22 @@ export function approvalDesk(k: ModelKit, approvals: Group) {
       stamp: [0, 1.48, 0],
     },
   );
+  return {
+    ...desk,
+    stamp(seconds: number, reduced: boolean) {
+      const contact = 0.52;
+      print.visible = seconds < 3.2 && (seconds >= contact || reduced);
+      if (reduced || seconds >= 1.02) {
+        seal.position.set(0, 1.24, 0);
+        return print.visible;
+      }
+      const progress = seconds < contact
+        ? MathUtils.smoothstep(seconds, 0, contact)
+        : 1 - MathUtils.smoothstep(seconds, contact + 0.12, 1.02);
+      seal.position.set(0.8 * progress, 1.24 + 0.016 * progress + 0.39 * Math.sin(progress * Math.PI), 0.163 * progress);
+      return print.visible;
+    },
+  };
 }
 
 export function meetingTable(k: ModelKit, meeting: Group) {

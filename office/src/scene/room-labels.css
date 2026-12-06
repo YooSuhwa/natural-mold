@@ -28,3 +28,19 @@
   outline: 2px solid var(--ring, #206b55);
   outline-offset: 1px;
 }
+.office-room-label > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.office-room-label > [hidden] {
+  display: none;
+}
+.office-room-label[data-office-approval-pose="raised"] {
+  background: var(--moldy-approval-paper, #fff1cf);
+  border-color: var(--moldy-approval-outline, #b9874a);
+}
+.office-room-approval-notice {
+  color: var(--moldy-approval-text, #744818);
+  font-weight: 750;
+}

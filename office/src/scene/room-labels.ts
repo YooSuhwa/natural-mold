@@ -20,6 +20,8 @@ interface Marker {
   hand?: Object3D;
   appearance?: unknown;
   button: HTMLButtonElement;
+  name: HTMLSpanElement;
+  approval: HTMLSpanElement;
   covered: boolean;
   left: number;
   top: number;
@@ -106,6 +108,11 @@ export function createRoomLabels(
         button.className = "office-room-label";
         button.dataset.officeAgentId = id;
         button.style.visibility = "hidden";
+        const name = document.createElement("span");
+        const approval = document.createElement("span");
+        approval.className = "office-room-approval-notice";
+        approval.hidden = true;
+        button.append(name, approval);
         let press: { x: number; y: number } | undefined;
         button.addEventListener("pointerdown", (event) => {
           press = event.isPrimary
@@ -137,6 +144,8 @@ export function createRoomLabels(
           root,
           hand: root.getObjectByName("wardrobe-hand"),
           button,
+          name,
+          approval,
           covered: false,
           left: 0,
           top: 0,
@@ -153,15 +162,15 @@ export function createRoomLabels(
         marker.hand = root.getObjectByName("wardrobe-hand");
         lastOcclusion = -Infinity;
       }
-      if (marker.button.textContent !== name) {
-        marker.button.textContent = name;
+      if (marker.name.textContent !== name) {
+        marker.name.textContent = name;
         marker.button.title = name;
         sizesChanged = true;
       }
     }
   }
 
-  function draw(camera: PerspectiveCamera) {
+  function draw(camera: PerspectiveCamera, approvalLabel?: string) {
     if (!markers.size) return;
     camera.updateWorldMatrix(true, false);
     camera.getWorldPosition(eye);
@@ -173,6 +182,15 @@ export function createRoomLabels(
     for (const marker of markers.values()) {
       const { root, button } = marker;
       const data = button.dataset;
+      const approval: unknown = root.userData.officeApprovalPose;
+      const approvalPose = typeof approval === "string" ? approval : undefined;
+      if (approvalPose !== data.officeApprovalPose || marker.approval.textContent !== (approvalLabel ?? "")) {
+        if (approvalPose) data.officeApprovalPose = approvalPose;
+        else delete data.officeApprovalPose;
+        marker.approval.textContent = approvalLabel ?? "";
+        marker.approval.hidden = !(approvalPose === "raised" && approvalLabel);
+        sizesChanged = true;
+      }
       const appearance: unknown = root.userData.officeAppearance;
       if (marker.appearance !== appearance) {
         marker.appearance = appearance;
@@ -254,6 +272,7 @@ export function createRoomLabels(
     candidates.sort(
       (a, b) =>
         Number(b.button === focused) - Number(a.button === focused) ||
+        Number(b.button.dataset.officeApprovalPose === "raised") - Number(a.button.dataset.officeApprovalPose === "raised") ||
         a.depth - b.depth,
     );
     const placed: Marker[] = [];

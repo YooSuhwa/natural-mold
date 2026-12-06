@@ -33,6 +33,7 @@ export interface OfficeRoomState {
   workKnown: boolean;
   deliveries: readonly Delivery[];
   receiptIds?: readonly string[];
+  approvedIds?: readonly string[];
   endings: readonly Ending[];
   collaboration?: OfficeRoomCollaboration;
 }
@@ -132,8 +133,10 @@ export class OfficeRoomReader {
       this.deny,
     );
     this.sharedWork = collaboration;
+    const approved = new Set<string>();
     const resetWork = (preserveLiveReplies = false) => {
       tracker.reset();
+      approved.clear();
       collaboration.reset(preserveLiveReplies);
     };
     let suspendedDeliveries: readonly Delivery[] = [];
@@ -350,6 +353,7 @@ export class OfficeRoomReader {
             ...(this.state.receiptIds ?? []).filter((id) => visiblePosts.has(id)),
             ...tracker.takeReceipts(visiblePosts),
           ],
+          approvedIds: approved.size ? [...approved] : undefined,
           endings,
           collaboration: collaboration.confirm(
             timeline.getSnapshot(),
@@ -401,6 +405,13 @@ export class OfficeRoomReader {
           onLiveCommit: (prev, changes) => {
             tracker.record(prev, changes);
             collaboration.record(prev, changes);
+            for (const change of changes) {
+              if (change.kind !== "item") continue;
+              const row = change.data;
+              if (row.kind === "wait" && row.waitReason === "approval" && row.status === "approved" &&
+                  prev.items.some((item) => item.id === row.id && item.status === "pending" && item.canDecide === true))
+                approved.add(row.id);
+            }
           },
         });
         if (current.signal.aborted) return;

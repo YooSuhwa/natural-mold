@@ -244,10 +244,10 @@ export function createReviewStations(kit: ModelKit, room: Room, floor: Floor) {
     }
   }
 
-  function sync(data?: OfficeRoomCollaboration) {
+  function sync(data?: OfficeRoomCollaboration, visibleLine?: Pick<OfficeRoomCollaboration["approvals"], "items" | "total">) {
     const live = new Set<string>();
     const nextHidden = new Set<T.Object3D>();
-    const approvals = data?.approvals.complete ? data.approvals : undefined;
+    const approvals = visibleLine ?? (data?.approvals.complete ? data.approvals : undefined);
     for (const [i, entry] of (
       approvals?.items.slice(0, floor.approval.length) ?? []
     ).entries()) {

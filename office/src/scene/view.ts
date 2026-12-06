@@ -29,6 +29,7 @@ import { OfficeTraffic } from "./traffic";
 import { trafficOverlay } from "./traffic-overlay";
 
 import { RoomSeats } from "./room-seats";
+import type { ApprovalReading } from "../approval-arrival";
 import { liveReception, type ReceptionState } from "./live-reception";
 import { createRoomLabels } from "./room-labels";
 import { applyRoomWorkPose, clearRoomWorkPose } from "./room-work-pose";
@@ -54,6 +55,9 @@ export interface RoomSceneState {
   synchronized: boolean;
   reception?: ReceptionState;
   collaboration?: OfficeRoomCollaboration;
+  readingApproval?: ApprovalReading;
+  approvedIds?: readonly string[];
+  approvalLabel?: string;
 }
 export interface RoomCameraPose {
   position: [number, number, number];
@@ -98,7 +102,7 @@ export function mountRealRoomScene(
   );
 }
 
-export type OfficeWorkplace = "reception" | "greenhouse";
+export type OfficeWorkplace = "reception" | "greenhouse" | "approval";
 
 export const staff = desks.map((_, index) =>
   index === 0 ? "studio-guide" : "studio-" + (index + 1),
@@ -602,6 +606,10 @@ export function mountOffice(
           onSelectWorkplace("greenhouse");
           break;
         }
+        if (obj === room.approvals.group) {
+          onSelectWorkplace("approval");
+          break;
+        }
       }
       obj = obj.parent;
     }
@@ -771,7 +779,8 @@ export function mountOffice(
         (slot) => {
           if (
             slot === departure?.slot ||
-            editingSlots.has(slot)
+            editingSlots.has(slot) ||
+            growing.has(seatIds[slot]) || arriving.has(seatIds[slot])
           )
             return null;
           return employees.get(seatIds[slot])?.work ?? null;
@@ -790,8 +799,11 @@ export function mountOffice(
       );
       collaboration.sync(
         roomState.collaboration,
-        roomState.synchronized && !reduced.matches,
-        roomState.replacingRoster === true && !reduced.matches,
+        roomState.synchronized,
+        roomState.replacingRoster === true,
+        reduced.matches,
+        roomState.readingApproval,
+        roomState.approvedIds,
       );
     }
     publishMeeting();
@@ -979,15 +991,27 @@ export function mountOffice(
       }
     }
     drawLeisure();
-    collaboration?.tick(dt);
-    if (collaboration) publishMeeting();
+    collaboration?.tick(dt, ms, reduced.matches);
+    if (collaboration) {
+      publishMeeting();
+      const approval = collaboration.approvalState();
+      const fields = {
+        officeApprovalLine: JSON.stringify(approval.line),
+        officeApprovalSlots: String(approval.slots),
+        officeApprovalVisualOverflow: String(approval.overflow),
+        officeApprovalStamps: String(approval.stamps),
+        officeApprovalStampMark: String(approval.stampMark),
+      };
+      for (const [key, value] of Object.entries(fields))
+        if (canvas.dataset[key] !== value) canvas.dataset[key] = value;
+    }
     controls.update();
     room.walls.forEach((wall, index) => {
       const normal = wallNormals[index];
       wall.visible = normal.dot(camera.position) >= normal.dot(wall.position);
     });
     renderer.render(scene, camera);
-    labels?.draw(camera);
+    labels?.draw(camera, roomState?.approvalLabel);
   };
   function visibility() {
     last = 0;
@@ -1337,8 +1361,8 @@ export function mountOffice(
       const center = new T.Box3()
         .setFromPoints(points)
         .getCenter(new T.Vector3());
-      const direction = new T.Vector3(0, 8.9, -7.4).normalize();
-      const right = new T.Vector3(-1, 0, 0);
+      const direction = new T.Vector3(-2.65, 8.9, -7.4).normalize();
+      const right = new T.Vector3(0, 1, 0).cross(direction).normalize();
       const up = direction.clone().cross(right);
       const slope = Math.tan(T.MathUtils.degToRad(camera.fov * 0.5));
       let distance = 5.5;

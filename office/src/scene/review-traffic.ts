@@ -18,6 +18,7 @@ export class ReviewTraffic {
   constructor(
     private readonly traffic: OfficeTraffic,
     private readonly deskTarget?: FloorPoint,
+    private readonly departFromCurrent = false,
   ) {}
 
   update(approvals: readonly Approval[], eligible: Eligible) {
@@ -53,6 +54,11 @@ export class ReviewTraffic {
     );
   }
 
+  arrived(seat: number) {
+    const actor = this.traffic.members[seat];
+    return this.owns(seat) && actor.phase === "using" && actor.occupied === actor.target;
+  }
+
   tick() {
     if (!this.line.size && !this.claims.size) return;
     for (const [seat, actor] of this.traffic.members.entries()) {
@@ -68,11 +74,11 @@ export class ReviewTraffic {
       }
       if (!owned) {
         this.claims.delete(seat);
-        if (
+        if (!this.departFromCurrent && (
           actor.target !== desk ||
           actor.occupied !== desk ||
           actor.phase !== "using"
-        )
+        ))
           continue;
       }
       if (actor.target !== entry.place) this.traffic.send(seat, entry.place);

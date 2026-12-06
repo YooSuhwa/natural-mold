@@ -72,7 +72,7 @@ function RoomOffice({
   useEffect(() => {
     if (!accessSuspended) return reader.open();
   }, [reader, accessSuspended]);
-  const { staff, workKnown, deliveries, endings, receiptIds } = state;
+  const { staff, workKnown, deliveries, endings, receiptIds, approvedIds } = state;
   const status = accessSuspended ? "retrying" : state.status;
   const [drawer, setDrawer] = useState<"roster" | "menu" | null>(null);
   const rosterButton = useRef<HTMLButtonElement>(null);
@@ -162,6 +162,7 @@ function RoomOffice({
   ].some((permission) => permissions.some((item) => item === permission));
   const mailboxLabel = rt("receptionWaiting");
   const sharedMailboxLabel = rt("receptionUnassigned");
+  const approvalLabel = rt("approvalNotice");
   const scene = useMemo<RoomSceneState>(() => {
     const active = staff?.assignments ?? [];
     const byAgent = new Map<string, typeof active>();
@@ -212,6 +213,9 @@ function RoomOffice({
       replacingRoster: !accessSuspended && !departed && state.replacingRoster,
       synchronized: verified && workKnown,
       collaboration: roomObject.projection,
+      approvalLabel,
+      readingApproval: decisionAllowed && deciding?.kind === "approval" ? deciding : undefined,
+      approvedIds: verified && !readOnly ? approvedIds : undefined,
       reception: {
         pending: (staff?.pendingRequests ?? []).filter(({ message_id }) =>
           !active.some((row) => row.message_id === message_id)).map(({ message_id }) => message_id),
@@ -226,7 +230,7 @@ function RoomOffice({
         muted,
       },
     };
-  }, [staff, verified, workKnown, rosterPending, roomObject.projection, accessSuspended, departed, state.replacingRoster, arrivals, joining, deliveries, receiptIds, mailboxLabel, sharedMailboxLabel, muted]);
+  }, [staff, verified, workKnown, rosterPending, roomObject.projection, accessSuspended, departed, state.replacingRoster, arrivals, joining, deliveries, receiptIds, mailboxLabel, sharedMailboxLabel, muted, approvalLabel, decisionAllowed, deciding, approvedIds, readOnly]);
 
   useLayoutEffect(() => {
     // The reader clears its projection on pagehide. Keep this entry's selection
@@ -436,6 +440,24 @@ function RoomOffice({
     decideWork({ kind, assignmentId: row.assignment_id, name: row.assignee.displayName ?? "" });
   }
 
+  function openSceneApproval(target?: { id?: string; agentId?: string }) {
+    if (!verified || !staff || readOnly || deciding || !roomObject.projection?.approvals.complete)
+      return false;
+    for (const approval of roomObject.projection.approvals.items) {
+      if (!approval.canOpen || (target?.id && target.id !== approval.id) ||
+          (target?.agentId && target.agentId !== approval.agentId)) continue;
+      const assignment = staff.assignments.find((row) =>
+        row.assignment_id === approval.assignmentId && row.status === "waiting" &&
+        row.detail_allowed && row.can_decide);
+      if (!assignment) continue;
+      setDrawer(null);
+      decideWork({ kind: "approval", assignmentId: approval.assignmentId, waitId: approval.id,
+        name: assignment.assignee.displayName ?? "" });
+      return true;
+    }
+    return false;
+  }
+
   function toggleDrawer(next: "roster" | "menu") {
     if (drawer === next && !panelOpen) {
       setDrawer(null);
@@ -533,6 +555,9 @@ function RoomOffice({
                 ),
               )}
               {canRequest && <button type="button" data-office-reception-request onClick={() => openReception(false)}>{rt("requestAtReception")}</button>}
+              {!readOnly && verified && roomObject.projection?.approvals.items.some((item) => item.canOpen) && (
+                <button type="button" onClick={() => openSceneApproval()}>{t("collaboration.openApproval")}</button>
+              )}
               {(
                 [
                   ["left", "↶", -0.32, 1],
@@ -615,13 +640,15 @@ function RoomOffice({
                 weather={weather}
                 dispatcherLabel={t("dispatcher")}
                 label={t("scene")}
-                onSelect={choose}
+                onSelect={(id) => { if (!openSceneApproval({ agentId: id })) choose(id); }}
                 onSelectObject={(item) => {
+                  if (item.kind === "approval" && openSceneApproval({ id: item.id })) return;
                   setDrawer(null);
                   roomObject.choose(item);
                 }}
                 onSelectWorkplace={(place) => {
                   if (place === "reception") openReception(true);
+                  if (place === "approval") openSceneApproval();
                   if (place === "greenhouse" && canAdd && !entry && !welcome && !edited && !requestTarget) {
                     setGreenhouse(true);
                   }
@@ -702,12 +729,7 @@ function RoomOffice({
               onClose={roomObject.close}
               onOpen={roomObject.open}
               onLoadMore={() => reader.loadMoreApprovals()}
-              onDecideApproval={!readOnly && verified ? (id) => {
-                const approval = roomObject.projection?.approvals.items.find((row) => row.id === id && row.canOpen);
-                const assignment = staff.assignments.find((row) => row.assignment_id === approval?.assignmentId);
-                if (approval && assignment?.detail_allowed && assignment.can_decide)
-                  decideWork({ kind: "approval", assignmentId: assignment.assignment_id, waitId: id, name: assignment.assignee.displayName ?? "" });
-              } : undefined}
+              onDecideApproval={!readOnly && verified ? (id) => { openSceneApproval({ id }); } : undefined}
               opening={roomObject.opening}
               openError={roomObject.openError}
             />
