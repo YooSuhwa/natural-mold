@@ -1650,6 +1650,20 @@
         ]
       }
     },
+    "/api/agents/creation-access": {
+      "get": {
+        "operationId": "agent_creation_access_api_agents_creation_access_get",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Agent Creation Access",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
     "/api/agents/manual-handoff": {
       "post": {
         "operationId": "start_manual_handoff_api_agents_manual_handoff_post",
@@ -62297,6 +62311,7 @@
         "mapping": {
           "connection": "#/components/schemas/RoomTimelineConnectionAnswer",
           "option": "#/components/schemas/RoomTimelineOptionAnswer",
+          "options": "#/components/schemas/RoomTimelineMultipleOptionsAnswer",
           "text": "#/components/schemas/RoomTimelineTextAnswer"
         },
         "propertyName": "kind"
@@ -62307,6 +62322,9 @@
         },
         {
           "$ref": "#/components/schemas/RoomTimelineOptionAnswer"
+        },
+        {
+          "$ref": "#/components/schemas/RoomTimelineMultipleOptionsAnswer"
         },
         {
           "$ref": "#/components/schemas/RoomTimelineConnectionAnswer"
@@ -63041,9 +63059,74 @@
       "title": "RoomTimelineMessage",
       "type": "object"
     },
+    "RoomTimelineMultipleOptionsAnswer": {
+      "additionalProperties": false,
+      "properties": {
+        "answerToken": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Answertoken",
+          "type": "string"
+        },
+        "kind": {
+          "const": "options",
+          "default": "options",
+          "title": "Kind",
+          "type": "string"
+        },
+        "maxSelections": {
+          "maximum": 32.0,
+          "minimum": 2.0,
+          "title": "Maxselections",
+          "type": "integer"
+        },
+        "minSelections": {
+          "maximum": 32.0,
+          "minimum": 1.0,
+          "title": "Minselections",
+          "type": "integer"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/components/schemas/RoomTimelineChoice"
+          },
+          "maxItems": 32,
+          "minItems": 2,
+          "title": "Options",
+          "type": "array"
+        },
+        "prompt": {
+          "maxLength": 8000,
+          "minLength": 1,
+          "title": "Prompt",
+          "type": "string"
+        }
+      },
+      "required": [
+        "answerToken",
+        "kind",
+        "prompt",
+        "options",
+        "minSelections",
+        "maxSelections"
+      ],
+      "title": "RoomTimelineMultipleOptionsAnswer",
+      "type": "object"
+    },
     "RoomTimelineOptionAnswer": {
       "additionalProperties": false,
       "properties": {
+        "allowsCustomText": {
+          "anyOf": [
+            {
+              "const": true,
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Allowscustomtext"
+        },
         "answerToken": {
           "pattern": "^[0-9a-f]{64}$",
           "title": "Answertoken",
@@ -63075,7 +63158,8 @@
         "answerToken",
         "kind",
         "prompt",
-        "options"
+        "options",
+        "allowsCustomText"
       ],
       "title": "RoomTimelineOptionAnswer",
       "type": "object"
