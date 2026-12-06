@@ -51,8 +51,17 @@ async function observeScene(page) {
             'office-christmas-star': 'star', 'office-lounge-corner-plant': 'plant',
           }
           const treeLights = {}
+          const tables = {}, outfits = []
           scene.traverseVisible(object => {
-            if (object.userData.officeDecoration && object.name.endsWith('-lounge')) {
+            const table = object.name.match(/^office-(christmas|halloween)-table-(meeting|lounge|approvals|reception)$/)
+            if (table) {
+              const [x, y, z] = table[2] === 'reception' ? [1.5, 1.35, -0.9]
+                : table[2] === 'lounge' ? [0, 0.72, 0] : [0, 1.24, 0]
+              tables[table[2]] = { skin: table[1], ...screenPoint(object.localToWorld(object.position.clone().set(x, y, z))) }
+            }
+            if (object.name.startsWith('office-courier-outfit-'))
+              outfits.push(object.name.replace('office-courier-outfit-', ''))
+            if (object.userData.officeDecoration && /^office-(christmas|halloween)-lounge$/.test(object.name)) {
               decorations.push(object.name)
               const { x, y } = screenPoint(object.localToWorld(object.position.clone().set(0, 0.13, 0)))
               showcaseVisible = document.elementFromPoint(x, y) === canvas
@@ -80,7 +89,7 @@ async function observeScene(page) {
               windowPoint = screenPoint(object.getWorldPosition(camera.position.clone()))
             }
           })
-          return { decorations, actors, accents, treeLights, weather, windowPoint, showcasePoint, showcaseVisible,
+          return { decorations, actors, accents, treeLights, tables, outfits, weather, windowPoint, showcasePoint, showcaseVisible,
             camera: camera.position.toArray() }
         }
       }
@@ -171,11 +180,22 @@ try {
       assert.equal(state.accents.star, skin === 'christmas')
       assert.equal(state.accents.gifts, skin === 'christmas' ? 5 : 0)
       assert.equal(state.accents.pumpkins, skin === 'halloween' ? 3 : 0)
+      assert.deepEqual(state.outfits, [skin])
+      assert.deepEqual(Object.keys(state.tables).sort(), skin === 'default' ? [] : ['approvals', 'lounge', 'meeting', 'reception'])
+      assert.ok(Object.values(state.tables).every(table => table.skin === skin))
       assert.ok(skin !== 'halloween' || state.accents.bats > 0)
       assert.ok(skin !== 'christmas' || (state.accents.wreaths > 0 && state.accents.santa && state.accents.reindeer))
       assert.equal(state.actors[employees[2]].hat, false)
       assert.ok(Object.values(state.actors).some(actor => actor.hat) === (skin === 'christmas'))
       await shot(page, period + '-' + skin)
+      if (period === 'noon') {
+        for (const [which, { x, y }] of Object.entries(state.tables)) {
+          const [width, height] = which === 'lounge' ? [250, 186] : [320, 214]
+          await shot(page, skin + '-table-' + which, {
+            clip: { x: Math.max(0, x - width / 2), y: Math.max(0, y - height / 2), width, height },
+          })
+        }
+      }
     }
   }
   await page.reload()

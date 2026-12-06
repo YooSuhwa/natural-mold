@@ -457,7 +457,7 @@ export function fishTank(k: ModelKit, aquarium: Group, finishes: Finishes) {
 export function breakRoom(k: ModelKit, lounge: Group) {
   const sofa = loungeSeating(k, lounge);
   const table = loungeTable(k, lounge, sofa.position.x);
-  return fixture(
+  const loungeFixture = fixture(
     lounge,
     [
       [sofa.position.x, sofa.position.z, 3.48, 1.18],
@@ -472,6 +472,7 @@ export function breakRoom(k: ModelKit, lounge: Group) {
       massageApproach: [2.35, 0, 2.36],
     },
   );
+  return { ...loungeFixture, tabletop: table };
 }
 
 export { greenhouse } from "./nursery";

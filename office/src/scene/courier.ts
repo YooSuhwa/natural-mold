@@ -1,5 +1,8 @@
 import * as T from "three";
 import type { ModelKit } from "./model";
+import type { OfficeSkin } from "./office-skin";
+import { illustratedPostcard } from "./seasonal-postcard";
+import { halloweenCourier, santaCourier } from "./courier-costumes";
 
 // One continuous head and belly give the little clerk the same soft silhouette as the staff.
 function downyBody() {
@@ -43,7 +46,7 @@ function downyBody() {
 
 const envelopeInk = "#aa8255";
 
-export function sealedEnvelope(k: ModelKit, g: T.Group, width = 0.54) {
+function sealedEnvelope(k: ModelKit, g: T.Group, width: number) {
   const height = width * 0.63;
   k.box(g, "#f5dfae", width, height, 0.034, 0, 0, 0, 0.015);
   for (const sign of [-1, 1]) {
@@ -74,6 +77,23 @@ export function sealedEnvelope(k: ModelKit, g: T.Group, width = 0.54) {
   );
 }
 
+export const dispatchPostWidth = 0.54;
+
+/** Keep the parent and contact geometry stable while changing the visible paper. */
+export function dressPost(k: ModelKit, parent: T.Group, skin: OfficeSkin, width = dispatchPostWidth) {
+  const name = "office-post-" + skin;
+  let art = parent.children.find((item) => item.name === name);
+  if (!art) {
+    const piece = k.group(parent);
+    if (skin === "default") sealedEnvelope(k, piece, width);
+    else illustratedPostcard(k, piece, width, skin);
+    art = piece;
+    art.name = name;
+    art.userData.officePostSkin = skin;
+  }
+  for (const item of parent.children) item.visible = item === art;
+}
+
 function postalCap(k: ModelKit, head: T.Group) {
   const cap = k.group(head, 0.01, 1.18, 0.017);
   cap.rotation.set(-0.06, 0.06, -0.11);
@@ -96,6 +116,7 @@ function postalCap(k: ModelKit, head: T.Group) {
       0.007,
       0.016,
     ).rotation.z = side * 0.5;
+  return cap;
 }
 
 function satchel(k: ModelKit, body: T.Group) {
@@ -215,11 +236,13 @@ export function pigeon(k: ModelKit, g: T.Group) {
   // Two rounded bill halves leave a slight, soft smile line between them.
   k.oval(body, "#c37c52", 0.076, 0.039, 0.083, 0, 0.812, 0.531);
   k.oval(body, "#f1b971", 0.093, 0.049, 0.103, 0, 0.851, 0.537);
-  postalCap(k, body);
+  const cap = postalCap(k, body);
+  cap.name = "office-courier-outfit-default";
+  const outfits = new Map<OfficeSkin, T.Group>([["default", cap]]);
   satchel(k, body);
   const mail = k.group(body, 0.385, 0.548, 0.372);
   mail.rotation.set(-0.16, 0.4, 0.17);
-  sealedEnvelope(k, mail, 0.325);
+  dressPost(k, mail, "default", 0.325);
   const tip = k.oval(body, "#a5baca", 0.094, 0.076, 0.081, 0.49, 0.512, 0.36);
   tip.rotation.z = 0.45;
 
@@ -240,6 +263,17 @@ export function pigeon(k: ModelKit, g: T.Group) {
     beak,
     tick,
     sampleLetter: mail,
+    setSkin(skin: OfficeSkin) {
+      if (skin !== "default" && !outfits.has(skin)) {
+        const outfit = k.group(body);
+        outfit.name = "office-courier-outfit-" + skin;
+        if (skin === "christmas") santaCourier(k, outfit);
+        else halloweenCourier(k, outfit);
+        outfits.set(skin, outfit);
+      }
+      for (const [season, outfit] of outfits) outfit.visible = season === skin;
+      dressPost(k, mail, skin, 0.325);
+    },
     spread(amount: number) {
       for (const [index, wing] of wings.entries()) {
         const side = index === 0 ? -1 : 1;

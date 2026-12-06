@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { chromium, enterOffice, expect, loginOfficeContext, openOfficeDrawer } from './office_live_session.mjs'
 
 const [origin, fixtureFile, output, mode = 'all'] = process.argv.slice(2)
-assert.ok(['all', 'staff', 'tabs', 'touch'].includes(mode))
+assert.ok(['all', 'staff', 'tabs', 'touch', 'seasonal'].includes(mode))
 assert.equal(new URL(origin).hostname, '127.0.0.1')
 assert.ok(fixtureFile && output, 'Expected the isolated Room fixture and capture directory')
 const fixture = { ...JSON.parse(await readFile(fixtureFile, 'utf8')), app_url: origin }
@@ -17,6 +17,7 @@ const browser = await chromium.launch({
 })
 const results = {}
 let page
+let cleanupSeasonalRoom
 
 try {
   const touch = mode === 'touch'
@@ -36,11 +37,38 @@ try {
 
   const room = await createRoom()
   const roomPath = '/api/rooms/' + room
+  if (mode === 'seasonal')
+    cleanupSeasonalRoom = () => context.request.delete(roomPath, { headers })
   const agent = fixture.free_recipient_agent_id
   assert.equal((await context.request.post(roomPath + '/agents', {
     headers, data: { agent_id: agent, role: 'member' },
   })).status(), 201)
   page = await context.newPage()
+  if (mode === 'seasonal') await page.addInitScript(() => {
+    const hook = new EventTarget()
+    window.__THREE_DEVTOOLS__ = hook
+    hook.addEventListener('observe', ({ detail: scene }) => {
+      if (!scene.isScene) return
+      const mailboxSkins = new Set()
+      window.officeMailArt = () => {
+        const posts = [], outfits = []
+        scene.traverseVisible(object => {
+          const skin = object.userData.officePostSkin
+          if (skin) {
+            const letter = object.parent
+            posts.push({ skin, place: letter.name, parent: letter.parent.name, id: letter.userData.officeAssignmentId })
+          }
+          if (object.name.startsWith('office-courier-outfit-'))
+            outfits.push(object.name.replace('office-courier-outfit-', ''))
+        })
+        return { posts, outfits, mailboxSkins: [...mailboxSkins] }
+      }
+      scene.onAfterRender = () => {
+        for (const { place, skin } of window.officeMailArt().posts)
+          if (place === 'office-mailbox-post') mailboxSkins.add(skin)
+      }
+    })
+  })
   if (touch) {
     const cdp = await context.newCDPSession(page)
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
@@ -90,7 +118,7 @@ try {
     await activate(button(page, '메뉴'))
   }
 
-  async function sendFromOffice(target, title) {
+  async function sendFromOffice(target, title, marker = 'E2E_ROOM_HANDOFF_STABLE') {
     if (target === 'direct') {
       await openOfficeDrawer(page, 'roster', activate)
       await activate(page.locator(`[data-office-roster-id="${agent}"]`))
@@ -100,7 +128,7 @@ try {
       await activate(page.locator('[data-office-reception-request]'))
     }
     const form = page.locator('.office-room-console')
-    await form.locator('textarea').fill(title + ' E2E_ROOM_HANDOFF_STABLE')
+    await form.locator('textarea').fill(title + ' ' + marker)
     const [response] = await Promise.all([
       page.waitForResponse(item => new URL(item.url()).pathname === postPath &&
         item.request().method() === 'POST', wait),
@@ -158,6 +186,91 @@ try {
     await focusReception()
     await shot('06-touch-reception')
     results.touch = { width: 390, requestFromTouch: true, visibleUnassignedEnvelope: true }
+  }
+
+  if (mode === 'seasonal') {
+    const skins = { default: '기본', christmas: '크리스마스', halloween: '할로윈' }
+    const otherAgent = fixture.scripted_recipient_agent_id
+    assert.equal((await context.request.post(roomPath + '/agents', {
+      headers, data: { agent_id: otherAgent, role: 'member' },
+    })).status(), 201)
+    const art = () => page.evaluate(() => window.officeMailArt?.())
+    async function skinOption(skin) {
+      await openOfficeDrawer(page, 'menu')
+      return button(page.getByRole('group', { name: '스킨', exact: true }), skins[skin])
+    }
+    async function selectSkin(skin) {
+      const option = await skinOption(skin)
+      await option.click(wait)
+      await expect(option).toHaveAttribute('aria-pressed', 'true')
+      await button(page, '메뉴').click(wait)
+      await expect.poll(async () => (await art())?.outfits, wait).toEqual([skin])
+    }
+    async function hasPost(place, skin, fields = {}) {
+      await expect.poll(async () => (await art())?.posts, wait)
+        .toEqual(expect.arrayContaining([expect.objectContaining({ place, skin, ...fields })]))
+    }
+    async function sawMailbox(skin) {
+      await expect.poll(async () => (await art())?.mailboxSkins, wait).toContain(skin)
+    }
+    await enterOffice(page, room, origin)
+    await openScene()
+    await selectSkin('christmas')
+    const intake = await sendFromOffice('automatic', '크리스마스 엽서 검수', 'E2E_ASK_USER_TEXT')
+    assert.ok(intake.receipt.taskId)
+    assert.equal(intake.receipt.assignmentIds, undefined)
+    await check('reception-pending', 1)
+    await hasPost('office-shared-post', 'christmas')
+    await focusReception()
+    await page.waitForTimeout(800)
+    await shot('01-christmas-intake')
+    await button(page, '전체 보기').click(wait)
+    const option = await skinOption('halloween')
+    const first = await write(command(room, 'room_assign', {
+      taskId: intake.receipt.taskId, expectedAssignmentId: null, agentId: agent,
+    }))
+    await check('courier-assignment', first.assignmentId)
+    await sawMailbox('christmas')
+    await check('courier-phase', 'flying')
+    await hasPost('dispatch-envelope', 'christmas', { parent: 'courier-beak' })
+    await shot('02-christmas-flight')
+    await option.click(wait)
+    await expect.poll(async () => (await art())?.outfits, wait).toEqual(['halloween'])
+    await check('courier-assignment', first.assignmentId)
+    await check('courier-phase', 'flying')
+    await hasPost('dispatch-envelope', 'halloween', { parent: 'courier-beak' })
+    await button(page, '메뉴').click(wait)
+    await shot('03-same-flight-halloween')
+    await hasPost('delivered-work-envelope', 'halloween', { id: first.assignmentId })
+    await check('courier-drops', 1)
+    await check('courier-phase', 'idle')
+    const next = await sendFromOffice('automatic', '할로윈 호박 엽서 검수', 'E2E_ASK_USER_TEXT')
+    assert.ok(next.receipt.taskId)
+    await check('reception-pending', 1)
+    await hasPost('office-shared-post', 'halloween')
+    await focusReception()
+    await page.waitForTimeout(800)
+    await shot('04-halloween-intake')
+    await button(page, '전체 보기').click(wait)
+    const second = await write(command(room, 'room_assign', {
+      taskId: next.receipt.taskId, expectedAssignmentId: null, agentId: otherAgent,
+    }))
+    await check('courier-recipient', otherAgent)
+    await sawMailbox('halloween')
+    await hasPost('dispatch-envelope', 'halloween', { parent: 'courier-beak' })
+    await hasPost('delivered-work-envelope', 'halloween', { id: second.assignmentId })
+    await check('courier-phase', 'idle')
+    await check('courier-drops', 2)
+    await page.locator(`[data-office-agent-id="${otherAgent}"]`).click(wait)
+    await page.waitForTimeout(800)
+    await shot('05-halloween-at-desk')
+    await button(page.locator('[data-office-panel="person"]'), '패널 닫기').click(wait)
+    await selectSkin('default')
+    await hasPost('delivered-work-envelope', 'default', { id: second.assignmentId })
+    await check('courier-drops', 2)
+    await check('courier-deliveries', 2)
+    results.seasonal = { intakeAndMailbox: ['christmas', 'halloween'], switchedInFlight: true,
+      retainedAssignee: true, drops: 2, returnedToDefault: true }
   }
 
   if (mode === 'tabs') {
@@ -369,5 +482,6 @@ try {
   throw error
 } finally {
   await writeFile(join(output, mode === 'all' ? 'reception.json' : `reception-${mode}.json`), JSON.stringify(results, null, 2))
+  await cleanupSeasonalRoom?.().catch(() => {})
   await browser.close()
 }

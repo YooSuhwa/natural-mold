@@ -1,11 +1,12 @@
 import { ExtrudeGeometry, Shape, type Group } from "three";
 import { courierDelivery } from "./courier-delivery";
-import { pigeon, sealedEnvelope } from "./courier";
+import { dressPost, pigeon } from "./courier";
 import type { roomFinishes } from "./finishes";
 import { receptionMail } from "./reception-mail";
 import { fixture } from "./fixtures";
 import { honey, oak, plant } from "./furniture";
 import type { ModelKit } from "./model";
+import type { OfficeSkin } from "./office-skin";
 
 const span = 3.53;
 const depth = 2.05;
@@ -98,16 +99,21 @@ export function receptionDesk(
   const mail = k.group(g, 2.29, 1.328, -0.98);
   mail.name = "dispatch-envelope";
   mail.rotation.set(-Math.PI / 2, 0, -0.09);
-  sealedEnvelope(k, mail);
+  dressPost(k, mail, "default");
+  const courier = courierDelivery(bird, mail, (letter, skin) => dressPost(k, letter, skin));
   const counter = fixture(g, [[1.77, -0.59, 3.54, 1.18], [1.27, -1.61, 2.54, 0.87]], {
-    closeup: [1.77, 1.2, -0.86],
+    closeup: [1.77, 1.57, -0.86],
     visitor: [3.45, 0.02, -2.2],
     envelope: [2.29, 1.35, -0.98],
   });
   return {
     ...counter,
-    ...courierDelivery(bird, mail),
+    ...courier,
     mailboxes,
+    setSkin(skin: OfficeSkin) {
+      courier.setSkin(skin);
+      mailboxes.setSkin(skin);
+    },
     ringBell(since: number) {
       bell.rotation.z = since < 0.52 ? Math.sin(since * 67) * (1 - since / 0.52) * 0.15 : 0;
       bell.position.y = 1.306 + (since < 0.52 ? Math.sin(since * 54) ** 2 * (1 - since / 0.52) * 0.039 : 0);

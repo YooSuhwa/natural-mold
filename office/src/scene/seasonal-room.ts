@@ -2,6 +2,7 @@ import * as T from "three";
 import type { ModelKit } from "./model";
 import type { OfficeSkin } from "./office-skin";
 import { reindeerRelief, santaRelief, wallBats } from "./seasonal-trim";
+import { seasonalTables, type SeasonalTableAnchors } from "./seasonal-tables";
 
 type Palette = { cord: string; bulbs: readonly string[] };
 const christmasLights = { cord: "#2d553e", bulbs: ["#ffcf79", "#ed6d71", "#f9e3a8"] };
@@ -209,9 +210,10 @@ interface SeasonalAnchors {
   back: T.Group;
   west: T.Group;
   cornerPlant: T.Group;
+  tables: SeasonalTableAnchors;
 }
 
-export function seasonalRoom(k: ModelKit, { root, back, west, cornerPlant }: SeasonalAnchors) {
+export function seasonalRoom(k: ModelKit, { root, back, west, cornerPlant, tables }: SeasonalAnchors) {
   let selected: OfficeSkin = "default";
   let treeLights: ReturnType<typeof tree> | undefined;
   let elapsed = 0;
@@ -259,6 +261,7 @@ export function seasonalRoom(k: ModelKit, { root, back, west, cornerPlant }: Sea
         garland(k, wall, 4.5, 3.26, 0.41, 6.1, halloweenLights, true);
         garland(k, side, 4.95, 3.28, 0.41, 5.7, halloweenLights, true);
       }
+      groups.push(...seasonalTables(k, tables, skin));
       decorations.set(skin, groups);
     }
     for (const group of groups) group.visible = true;

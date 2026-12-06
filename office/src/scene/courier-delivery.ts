@@ -1,5 +1,6 @@
 import { Euler, Group, MathUtils, Quaternion, Vector3 } from "three";
 import type { pigeon } from "./courier";
+import type { OfficeSkin } from "./office-skin";
 
 interface Notice {
   key: string;
@@ -17,7 +18,11 @@ const end = 6;
 const ease = MathUtils.smoothstep;
 
 /** The authorized reader supplies cues. This controller only moves the physical letter. */
-export function courierDelivery(bird: ReturnType<typeof pigeon>, mail: Group) {
+export function courierDelivery(
+  bird: ReturnType<typeof pigeon>,
+  mail: Group,
+  dressPost: (letter: Group, skin: OfficeSkin) => void,
+) {
   const perch = bird.rig.parent!;
   const rest = bird.rig.position.clone();
   const restRotation = bird.rig.quaternion.clone();
@@ -143,6 +148,11 @@ export function courierDelivery(bird: ReturnType<typeof pigeon>, mail: Group) {
     putBack();
   }
   return {
+    setSkin(skin: OfficeSkin) {
+      bird.setSkin(skin);
+      dressPost(mail, skin);
+      for (const delivered of deposited.values()) dressPost(delivered, skin);
+    },
     dispatch(key: string, target: Vector3, origin?: Vector3) {
       if (key === active || dropped.has(key) || pending.some((item) => item.key === key)) return;
       const notice = { key, target: target.clone(), origin: origin?.clone() };

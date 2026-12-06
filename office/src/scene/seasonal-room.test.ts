@@ -1,4 +1,4 @@
-import { Box3, Mesh, MeshStandardMaterial } from "three";
+import { Box3, Mesh, MeshStandardMaterial, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bodyDimensions } from "../characters/moldy/shape";
 import { ModelKit } from "./model";
@@ -105,6 +105,43 @@ describe("seasonal floor clearance", () => {
       expect(plant.visible).toBe(true);
       room.setSkin("default");
       expect(plant.visible).toBe(true);
+    } finally {
+      room.dispose();
+      kit.dispose();
+    }
+  });
+
+  it("changes a real desk's postcard artwork in flight without reassigning or dropping twice", () => {
+    const kit = new ModelKit();
+    const room = createRoom(kit, "Reception");
+    try {
+      const counter = room.reception;
+      counter.mailboxes.setPeople([{ id: "employee", name: "Employee", tint: "#74b8ca" }]);
+      counter.mailboxes.setCounts(1, new Map([["employee", 1]]), "Waiting", "Unassigned");
+      room.setSkin("christmas");
+      expect(room.root.getObjectByName("office-shared-post")?.getObjectByName("office-post-christmas")?.visible).toBe(true);
+      expect(room.root.getObjectByName("office-mailbox-post")?.getObjectByName("office-post-christmas")?.visible).toBe(true);
+      const recipient = new Vector3(-7, 1.27, -3);
+      const mail = room.root.getObjectByName("dispatch-envelope")!;
+      counter.retainDeliveries(new Set(["assignment"]));
+      counter.dispatch("assignment", recipient, counter.mailboxes.pickupPoint("employee"));
+      for (let i = 1; i <= 40; i++) counter.tick(i * 0.05, 0.05);
+      expect(counter.courierState()).toMatchObject({ active: "assignment", phase: "flying", mailAtBeak: true });
+      const position = mail.position.clone();
+      room.setSkin("halloween");
+      expect(mail.getObjectByName("office-post-halloween")?.visible).toBe(true);
+      expect(mail.getObjectByName("office-post-christmas")?.visible).toBe(false);
+      expect(mail.position).toEqual(position);
+      expect(counter.courierState()).toMatchObject({ active: "assignment", phase: "flying", started: 1 });
+      for (let i = 41; i <= 130; i++) counter.tick(i * 0.05, 0.05);
+      const delivered = room.root.getObjectByName("delivered-work-envelope")!;
+      expect(delivered.getWorldPosition(new Vector3()).distanceTo(recipient)).toBeLessThan(1e-7);
+      expect(delivered.userData.officeAssignmentId).toBe("assignment");
+      expect(delivered.getObjectByName("office-post-halloween")?.visible).toBe(true);
+      counter.dispatch("assignment", recipient);
+      room.setSkin("default");
+      expect(delivered.getObjectByName("office-post-default")?.visible).toBe(true);
+      expect(counter.courierState()).toMatchObject({ phase: "idle", started: 1, drops: 1 });
     } finally {
       room.dispose();
       kit.dispose();

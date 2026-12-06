@@ -334,6 +334,7 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
   const glasshouse = greenhouse(k, k.group(root, -15.8, 0, 5.5));
   const seasonal = seasonalRoom(k, {
     root, back: walls[0], west: walls[3], cornerPlant,
+    tables: { meeting: meeting.group, lounge: lounge.tabletop, approvals: approvals.group, reception: reception.group },
   });
   const carpets = {
     default: [workRug.color.getHex(), meetingRug.color.getHex(), loungeRug.color.getHex()],
@@ -350,6 +351,7 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     tickSeasonal: seasonal.tick,
     setSkin(skin: OfficeSkin) {
       seasonal.setSkin(skin);
+      reception.setSkin(skin);
       const [work, meeting, lounge] = carpets[skin];
       workRug.color.set(work);
       meetingRug.color.set(meeting);

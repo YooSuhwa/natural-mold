@@ -1446,7 +1446,7 @@ export function mountOffice(
     },
     dispenser: focusDispenser,
     reception() {
-      focus(room.reception.point("closeup"), new T.Vector3(4.45, 3.65, -5.2));
+      focus(room.reception.point("closeup"), new T.Vector3(4.8, 3.94, -5.62));
     },
     greenhouse() { focusGreenhouse(); },
     server() {

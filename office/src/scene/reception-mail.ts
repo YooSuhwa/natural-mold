@@ -1,7 +1,8 @@
 import { CanvasTexture, Group, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, Vector3 } from "three";
-import { sealedEnvelope } from "./courier";
+import { dressPost } from "./courier";
 import { honey, oak } from "./furniture";
 import type { ModelKit } from "./model";
+import type { OfficeSkin } from "./office-skin";
 
 export interface MailboxEmployee {
   id: string;
@@ -58,7 +59,8 @@ export function receptionMail(kit: ModelKit, desk: Group) {
   for (const x of [-0.263, 0.263])
     kit.box(tray, "#815631", 0.034, 0.087, 0.36, x, 0.063, 0);
   const trayLetter = kit.group(tray, 0, 0.066, 0.016);
-  sealedEnvelope(kit, trayLetter, 0.34);
+  trayLetter.name = "office-shared-post";
+  dressPost(kit, trayLetter, "default", 0.34);
   trayLetter.rotation.x = -Math.PI / 2;
   trayLetter.visible = false;
   const tally = kit.group(desk, 2.59, 1.314, -0.75);
@@ -69,6 +71,7 @@ export function receptionMail(kit: ModelKit, desk: Group) {
   const slots = new Map<string, {
     anchor: Group;
     letter: Group;
+    letterWidth: number;
     label: ReturnType<typeof plaque>;
     employee: MailboxEmployee;
     count: number;
@@ -77,8 +80,15 @@ export function receptionMail(kit: ModelKit, desk: Group) {
   let sharedLabel = "";
   let wait = -1;
   let total = -1;
+  let skin: OfficeSkin = "default";
 
   return {
+    setSkin(next: OfficeSkin) {
+      skin = next;
+      dressPost(kit, trayLetter, skin, 0.34);
+      for (const { letter, letterWidth } of slots.values())
+        dressPost(kit, letter, skin, letterWidth);
+    },
     setPeople(people: readonly MailboxEmployee[]) {
       if (people.length === slots.size && people.every(({ id, name, tint }) => {
         const prior = slots.get(id)?.employee;
@@ -105,10 +115,12 @@ export function receptionMail(kit: ModelKit, desk: Group) {
         const label = plaque(slot, w - 0.045, Math.min(0.087, h * 0.45), 0, 0.063, 0.174);
         label.draw(employee.name, 0, employee.tint);
         const letter = kit.group(slot, 0, h * 0.59, 0.147);
-        sealedEnvelope(kit, letter, Math.min(w * 0.72, h * 1.08));
+        letter.name = "office-mailbox-post";
+        const letterWidth = Math.min(w * 0.72, h * 1.08);
+        dressPost(kit, letter, skin, letterWidth);
         letter.visible = false;
         const anchor = kit.group(slot, 0, h * 0.69, 0.206);
-        slots.set(employee.id, { anchor, letter, label, employee, count: 0 });
+        slots.set(employee.id, { anchor, letter, letterWidth, label, employee, count: 0 });
       }
     },
     setCounts(pending: number, assigned: ReadonlyMap<string, number>, label: string, shared: string) {
