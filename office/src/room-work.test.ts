@@ -34,6 +34,12 @@ function transition(overrides: Record<string, unknown>) {
   });
 }
 describe("complete active work and committed room transitions", () => {
+  it("renders a native peer approval as an approval while preserving decision authority", () => {
+    const pending: ActiveAssignment = { ...row, status: "waiting", wait_reason: "peer_approval", can_decide: true };
+    const preview = { assignments: [], messages: [] };
+    expect(reconcileWork([pending], preview)[0]).toMatchObject({ wait_reason: "approval", can_decide: true });
+    expect(reconcileWork([{ ...pending, can_decide: undefined }], preview)[0].can_decide).toBeUndefined();
+  });
   it("keeps work outside the timeline window and ignores an older version", () => {
     expect(reconcileWork([row], { assignments: [], messages: [] })).toEqual([
       row,

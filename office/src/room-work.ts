@@ -1,6 +1,10 @@
 import type { ActiveAssignment } from "@moldy/room-client/room-active";
 import type { RoomTimelineState } from "@moldy/room-client/room-store";
 
+export function officeWaitReason(reason: string | undefined) {
+  return reason === "peer_approval" ? "approval" : reason;
+}
+
 export function representativeWork(
   rows: readonly ActiveAssignment[],
   agentId: string,
@@ -127,7 +131,8 @@ export function reconcileWork(
       // The public message has its own visibility contract. Wait for a new projection before using its old link.
       item = { ...item, thread_id: undefined, message_label: undefined };
     }
-    result.push(item);
+    const wait = officeWaitReason(item.wait_reason);
+    result.push(wait === item.wait_reason ? item : { ...item, wait_reason: wait });
   }
   return result;
 }

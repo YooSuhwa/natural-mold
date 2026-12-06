@@ -20,6 +20,7 @@ import {
   type OfficeRoomObject,
 } from "./room-collaboration";
 import type { OfficeRoomState } from "./room-reader";
+import { officeWaitReason } from "./room-work";
 
 type ResultRef = { resultId: string; version: number };
 
@@ -110,7 +111,7 @@ export class LiveRoomCollaboration {
       .filter(
         (row) =>
           row.status === "waiting" &&
-          (!row.wait_reason || row.wait_reason === "approval"),
+          (!row.wait_reason || officeWaitReason(row.wait_reason) === "approval"),
       )
       .map((row) => [row.assignment_id, row.version, row.can_decide === true])
       .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
