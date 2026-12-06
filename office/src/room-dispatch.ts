@@ -150,10 +150,23 @@ export class OfficeDispatchTracker {
     return result;
   }
 
+  suspend(): void {
+    this.active.clear();
+    this.endings.clear();
+  }
+
+  revalidatePosts(visible: ReadonlySet<string>): void {
+    for (const id of this.posts.keys()) {
+      if (!visible.has(id)) {
+        this.posts.delete(id);
+        this.received.delete(id);
+      }
+    }
+  }
+
   reset(): void {
     this.posts.clear();
     this.received.clear();
-    this.active.clear();
-    this.endings.clear();
+    this.suspend();
   }
 }

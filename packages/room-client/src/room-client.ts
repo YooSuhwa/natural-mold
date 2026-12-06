@@ -231,7 +231,7 @@ export async function observeRoom(
         if (error instanceof AdmissionRetry) {
           retryAfter = error.delayMs
           const state = store.getSnapshot()
-          if (state.resetReason || (!error.canRetain && state.cursor)) store.clear('retrying')
+          if (!error.canRetain && (state.resetReason || state.cursor)) store.clear('retrying')
         } else if (error instanceof RoomServerSnapshotRequired) {
           store.clear('retrying', 'snapshot-required')
         } else if (

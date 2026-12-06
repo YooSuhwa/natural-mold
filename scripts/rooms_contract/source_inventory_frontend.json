@@ -292,7 +292,7 @@
   },
   {
     "file": "packages/room-client/src/room-client.ts",
-    "expression": "if (state.resetReason || (!error.canRetain && state.cursor)) store.clear('retrying')",
+    "expression": "if (!error.canRetain && (state.resetReason || state.cursor)) store.clear('retrying')",
     "rooms": "Clear a prior reset or a cursor whose scope cannot be retained when read admission must be retried."
   },
   {

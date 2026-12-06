@@ -321,6 +321,46 @@ describe("real-room office reader", () => {
     expect(reader.getSnapshot().replacingRoster).toBeUndefined();
   });
 
+  it("finishes dispatching a known intake after the server replaces the room snapshot", async () => {
+    vi.mocked(readOfficeActiveAssignments).mockResolvedValue([]);
+    await enter();
+    const post = roomMessage.parse({
+      id: active.message_id,
+      threadId: active.thread_id,
+      version: 1,
+      state: "posted",
+      body: "새 업무",
+      workRequest: true,
+      author,
+      createdAt: new Date().toISOString(),
+      mentions: [],
+      canEdit: false,
+      canDelete: false,
+      canHide: false,
+    });
+    const previous = timeline.getSnapshot();
+    const changes = [{ kind: "message", data: post }] as const;
+    timeline.apply(changes, "new-intake");
+    vi.mocked(observeRoom).mock.calls.at(-1)?.[3]?.onLiveCommit(previous, changes);
+    await vi.waitFor(() => expect(reader.getSnapshot().receiptIds).toEqual([post.id]));
+
+    timeline.clear("retrying", "snapshot-required");
+    expect(reader.getSnapshot().staff).toBeUndefined();
+    expect(reader.getSnapshot().deliveries).toEqual([]);
+    vi.mocked(readOfficeActiveAssignments).mockResolvedValue([active]);
+    timeline.replace({ ...snapshot("assigned-after-reset"), messages: [post] });
+    markLive();
+    await vi.waitFor(() => expect(reader.getSnapshot().deliveries).toEqual([{
+      key: active.assignment_id,
+      agentId,
+      messageId: post.id,
+      receivedAt: post.createdAt,
+    }]));
+    expect(reader.getSnapshot().receiptIds).toEqual([]);
+    await reader.refresh();
+    expect(reader.getSnapshot().deliveries).toHaveLength(1);
+  });
+
   it("retains the last snapshot on stream admission 429 and purges it on 503, then rechecks current membership", async () => {
     await enter();
     timeline.setStatus("retrying"); // The room client retains its cursor on 429.

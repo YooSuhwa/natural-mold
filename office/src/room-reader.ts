@@ -133,11 +133,18 @@ export class OfficeRoomReader {
     this.sharedWork = collaboration;
     const approved = new Set<string>();
     const approvalWaits = new Map<string, string>();
-    const resetWork = (preserveLiveReplies = false) => {
+    let revalidateDispatchSources = false;
+    const resetWork = () => {
       tracker.reset();
-      collaboration.reset(preserveLiveReplies);
+      revalidateDispatchSources = false;
+      collaboration.reset();
     };
     let suspendedDeliveries: readonly Delivery[] = [];
+    const suspendDispatch = () => {
+      if (this.state.deliveries.length) suspendedDeliveries = this.state.deliveries;
+      tracker.suspend();
+      revalidateDispatchSources = true;
+    };
     let previous = timeline.getSnapshot();
     let identity: OfficeIdentity | null = null;
     let connection: AbortController | undefined;
@@ -203,7 +210,8 @@ export class OfficeRoomReader {
       void observe();
     };
     const stale = () => {
-      resetWork();
+      suspendDispatch();
+      collaboration.reset();
       this.publish({
         ...empty("retrying"),
         staff: this.state.staff,
@@ -287,6 +295,11 @@ export class OfficeRoomReader {
         );
         const visiblePosts = new Set(latest.messages.filter((row) =>
           (row.state === "posted" || row.state === "edited") && row.body).map(({ id }) => id));
+        if (revalidateDispatchSources) {
+          tracker.revalidatePosts(new Set(latest.messages.filter((row) =>
+            row.state === "posted" && row.body).map(({ id }) => id)));
+          revalidateDispatchSources = false;
+        }
         const mailboxAssignments = assignments.filter((row) =>
           visiblePosts.has(row.message_id) || row.thread_id !== undefined);
         const mailboxAssignmentIds = new Set(mailboxAssignments.map((row) => row.assignment_id));
@@ -431,10 +444,13 @@ export class OfficeRoomReader {
         cancelRead();
         liveReady = false;
         const replacingRoster = next.resetReason === "snapshot-required";
-        if (replacingRoster && this.state.deliveries.length)
-          suspendedDeliveries = this.state.deliveries;
-        if (!replacingRoster && next.status !== "connecting") suspendedDeliveries = [];
-        resetWork(replacingRoster);
+        if (replacingRoster) {
+          suspendDispatch();
+          collaboration.reset(true);
+        } else {
+          if (next.status !== "connecting") suspendedDeliveries = [];
+          resetWork();
+        }
         this.publish({
           ...empty(next.status === "connecting" ? "loading" : next.status),
           replacingRoster,

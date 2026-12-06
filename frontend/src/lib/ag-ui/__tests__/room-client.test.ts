@@ -319,7 +319,7 @@ describe('room observation HTTP client', () => {
   })
 
   it.each(['sse', 'http'])(
-    'records an explicit %s reset only until the next snapshot',
+    'keeps an explicit %s reset through read throttling until the next snapshot',
     async (sourceKind) => {
       const stream = source()
       const final = source()
@@ -336,6 +336,7 @@ describe('room observation HTTP client', () => {
                 { status: 409 },
               ),
         )
+        .mockResolvedValueOnce(new Response(null, { status: 429 }))
         .mockResolvedValueOnce(Response.json({ ...snapshot, cursor: 'fresh' }))
         .mockResolvedValueOnce(final.response)
       vi.stubGlobal('fetch', fetch)
@@ -359,7 +360,12 @@ describe('room observation HTTP client', () => {
             status: 'retrying',
           }),
         )
-        await vi.waitFor(() => expect(store.getSnapshot().cursor).toBe('fresh'))
+        await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3))
+        expect(store.getSnapshot()).toMatchObject({
+          resetReason: 'snapshot-required',
+          cursor: null,
+        })
+        await vi.waitFor(() => expect(store.getSnapshot().cursor).toBe('fresh'), { timeout: 2000 })
         expect(store.getSnapshot()).not.toHaveProperty('resetReason')
       } finally {
         close.abort()
