@@ -56,23 +56,31 @@ try {
         await openOfficeDrawer(page, 'menu')
         await page.locator('[data-office-reception-request]').click(wait)
       }
-      const form = panel(page, 'request')
+      const form = page.locator('.office-room-console')
       const canvas = page.locator('canvas[data-office-courier-deliveries]')
       const drops = Number(await canvas.getAttribute('data-office-courier-drops'))
-      await form.locator('textarea').fill(`오피스 실행 검수 ${request} ${Date.now()} E2E_ROOM_HANDOFF_STABLE`)
+      const text = `오피스 실행 검수 ${request} ${Date.now()} E2E_ROOM_HANDOFF_STABLE`
+      await form.locator('textarea').fill(text)
       const [response] = await Promise.all([writeResponse(page, path), byName(form, '보내기').click(wait)])
       assert.equal(response.status(), 200)
       const command = response.request().postDataJSON().forwardedProps.moldy
       assert.equal(command.operation, 'room_post')
       if (request === 'direct') assert.deepEqual(command.recipientIds, [{ kind: 'agent', id: employee }])
       else assert.equal(command.requestAgent, true)
-      await expect(form).toContainText('요청을 접수했어요.', wait)
+      await expect(form).toContainText('룸에 보냈어요.', wait)
       if (request === 'direct' || mode === 'delivery') {
-        const row = form.locator('[data-office-request-assignment]').first()
-        await expect(row).toContainText(await person(page, employee).getAttribute('aria-label'), wait)
+        let assignment
+        await expect.poll(async () => {
+          const snapshot = await manager.request.get(`/api/rooms/${roomId}/snapshot`)
+          if ([429, 503].includes(snapshot.status())) return undefined
+          assert.equal(snapshot.status(), 200)
+          const { messages, assignments } = await snapshot.json()
+          const source = messages.find(row => row.body === text)
+          assignment = assignments.find(row => row.messageId === source?.id)
+          return assignment?.assignee.id
+        }, wait).toBe(employee)
         if (mode === 'delivery') {
-          const id = await row.getAttribute('data-office-request-assignment')
-          await expect(canvas).toHaveAttribute('data-office-courier-assignment', id, wait)
+          await expect(canvas).toHaveAttribute('data-office-courier-assignment', assignment.id, wait)
           await expect(canvas).toHaveAttribute('data-office-courier-drops', String(drops + 1), wait)
           await shot(page, `${request}-drop`)
           await expect(canvas).toHaveAttribute('data-office-courier-phase', 'idle', wait)
@@ -81,8 +89,6 @@ try {
       }
       await shot(page, request)
       results[request] = true
-      await byName(form, '패널 닫기').last().click(wait)
-      if (request === 'direct') await byName(panel(page, 'person'), '패널 닫기').click(wait)
     }
     if (mode === 'work') {
       const requester = await loginOfficeContext(browser, continuity, 'requester')

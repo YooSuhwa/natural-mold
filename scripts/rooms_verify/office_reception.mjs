@@ -99,7 +99,7 @@ try {
       await openOfficeDrawer(page, 'menu', activate)
       await activate(page.locator('[data-office-reception-request]'))
     }
-    const form = page.locator('[data-office-panel="request"]')
+    const form = page.locator('.office-room-console')
     await form.locator('textarea').fill(title + ' E2E_ROOM_HANDOFF_STABLE')
     const [response] = await Promise.all([
       page.waitForResponse(item => new URL(item.url()).pathname === postPath &&
@@ -107,13 +107,11 @@ try {
       activate(button(form, '보내기')),
     ])
     assert.equal(response.status(), 200)
-    await expect(form).toContainText('요청을 접수했어요.', wait)
+    await expect(form).toContainText('룸에 보냈어요.', wait)
     const data = response.request().postDataJSON()
     // Replaying the exact observed browser command verifies a stable server receipt.
     // Playwright may discard a consumed streaming response body after UI updates.
     const sent = { data, receipt: await write(data) }
-    await activate(button(form, '패널 닫기').last())
-    if (target === 'direct') await activate(button(page.locator('[data-office-panel="person"]'), '패널 닫기'))
     return sent
   }
 

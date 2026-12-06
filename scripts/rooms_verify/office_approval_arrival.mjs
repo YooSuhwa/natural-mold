@@ -108,7 +108,7 @@ try {
     const [assignmentId] = receipt.assignmentIds
     await expect(actor).toHaveAttribute('data-office-approval-pose', 'raised', timeout)
     const since = Date.now()
-    await expect(actor.getByText('승인 요청', { exact: true })).toBeVisible(timeout)
+    await expect(page.locator('[data-office-wait="approval"]')).toHaveText('승인 요청', timeout)
     const row = page.locator('[data-office-collaboration-kind="approval"][data-office-collaboration-id]')
     await expect(row).toHaveCount(1, timeout)
     const id = await row.getAttribute('data-office-collaboration-id')
@@ -149,7 +149,7 @@ try {
   async function verifyEdges() {
     if (mode === 'edges') {
       const reading = await waitForApproval('열린 결재 창 검수')
-      await actor.click(timeout)
+      await page.locator('[data-office-wait="approval"]').click(timeout)
       await expect(button(modal, '승인')).toBeEnabled(timeout)
       await page.waitForTimeout(10_500)
       await check('slots', 0)
@@ -267,11 +267,11 @@ try {
     await caption('raisedImmediately', '① 바로 승인', '몰디가 있던 자리에서 손을 들고 승인을 요청합니다.')
     await pause(750)
     await shot('01-raised-in-place')
-    await actor.click(timeout)
+    await page.locator('[data-office-wait="approval"]').click(timeout)
     await expect(button(modal, '승인')).toBeEnabled(timeout)
     await check('slots', 0)
     await check('stamps', 0)
-    await caption('immediateDialog', '① 바로 승인', '몰디를 누르면 가운데 결재 창이 열립니다.')
+    await caption('immediateDialog', '① 바로 승인', '몰디 위의 승인 요청을 누르면 가운데 결재 창이 열립니다.')
     await pause(850)
     const immediateMs = await approve(first, 1) - first.since
     assert.ok(immediateMs < 10_000)
