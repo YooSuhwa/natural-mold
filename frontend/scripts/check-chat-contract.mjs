@@ -23,6 +23,8 @@ const adapterBindings = new Map([
   ['../office/src/office-work-actions.tsx', new Set([
     'loadRoomInlineWait', 'readRoomAssignmentSnapshot', 'submitRoomCommand',
   ])],
+  ['../office/src/room-console.tsx', new Set(['submitRoomCommand'])],
+  ['../office/src/room-reader.ts', new Set(['observeRoom', 'loadOlderRoomMessages'])],
 ])
 const roomClient = 'src/lib/ag-ui/room-client.ts'
 const roomStore = 'src/lib/ag-ui/room-store.ts'
@@ -132,9 +134,9 @@ export function scanChatContract(root) {
       const bridge = resolved.startsWith(shared) && target === file &&
         ts.isExportDeclaration(node) && !node.exportClause
       const sharedClientStore = file === shared + 'room-client.ts' && target === roomStore
-      const officeReader = file === '../office/src/room-reader.ts' && ts.isImportDeclaration(node) &&
-        names?.length === 1 && ((target === roomClient && names[0] === 'observeRoom') ||
-          (target === roomStore && names[0] === 'RoomTimelineStore'))
+      const officeReader = file === '../office/src/room-reader.ts' && target === roomStore &&
+        ts.isImportDeclaration(node) && !node.importClause?.name &&
+        names?.length === 1 && names[0] === 'RoomTimelineStore'
       const officeSource = target === roomClient && ts.isImportDeclaration(node) &&
         !node.importClause?.name && names?.length && (
           (file === '../office/src/collaboration-source.ts' &&
