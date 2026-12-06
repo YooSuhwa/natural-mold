@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { chromium, enterOffice, expect, loginOfficeContext, openOfficeDrawer } from './office_live_session.mjs'
 
 const [origin, fixtureFile, output, mode = 'all'] = process.argv.slice(2)
-assert.ok(['all', 'staff', 'touch'].includes(mode))
+assert.ok(['all', 'staff', 'tabs', 'touch'].includes(mode))
 assert.equal(new URL(origin).hostname, '127.0.0.1')
 assert.ok(fixtureFile && output, 'Expected the isolated Room fixture and capture directory')
 const fixture = { ...JSON.parse(await readFile(fixtureFile, 'utf8')), app_url: origin }
@@ -162,6 +162,24 @@ try {
     results.touch = { width: 390, requestFromTouch: true, visibleUnassignedEnvelope: true }
   }
 
+  if (mode === 'tabs') {
+    await enterOffice(page, room, origin)
+    await openScene()
+    const observer = await context.newPage()
+    await enterOffice(observer, room, origin)
+    await expect(observer.locator('main[data-office-room-status]')).toHaveAttribute('data-office-room-status', 'ready', wait)
+    await page.bringToFront()
+    await openScene()
+    await sendFromOffice('automatic', '동시 열람 접수 검수')
+    await check('reception-pending', 1)
+    await check('reception-chimes', 1)
+    await observer.bringToFront()
+    const observerCanvas = observer.locator('.real-room-canvas canvas')
+    await expect(observerCanvas).toHaveAttribute('data-office-reception-pending', '1', wait)
+    await expect(observerCanvas).toHaveAttribute('data-office-reception-chimes', '1', wait)
+    results.tabs = { openBeforeReceipt: 2, pendingInEach: 1, visualChimesInEach: 1 }
+  }
+
   if (mode === 'all') {
     // In mention-only mode the accepted request really has no assignment yet.
     await enterOffice(page, room, origin)
@@ -279,7 +297,7 @@ try {
     results.queue = { acceptedAndDeliveredInOrder: 3 }
   }
 
-  if (!touch) await verifyStaff()
+  if (mode === 'all' || mode === 'staff') await verifyStaff()
 
   async function verifyStaff() {
     const otherRoom = await createRoom()
