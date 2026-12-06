@@ -493,7 +493,7 @@ services:
 
   run-worker:
     <<: *job-worker
-    command: ["uv", "run", "--no-sync", "python", "-m", "app.jobs.worker", "--types", "conversation.run,conversation.run@v2,conversation.run@v3,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,trigger.run,agent_api.run"]
+    command: ["uv", "run", "--no-sync", "python", "-m", "app.jobs.worker", "--types", "conversation.run,conversation.run@v2,conversation.run@v3,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,conversation.room.run@v6,trigger.run,agent_api.run"]
     environment: *run-environment
     depends_on: *run-dependencies
 

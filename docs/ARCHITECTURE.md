@@ -336,14 +336,15 @@ the pinned detector. Room assignments and resumes use `conversation.room.run@v1`
 when their policy is off, `conversation.room.run@v2` for protected turns pinned to
 the legacy detector, and `conversation.room.run@v3` for the current detector.
 Room product text accepted by the previous release keeps its `conversation.room.run@v4` job.
-New physical runs use `conversation.room.run@v5` across all policy modes. The accepting
+Existing runs on the v5 control contract keep `conversation.room.run@v5`.
+New physical Room text runs use `conversation.room.run@v6` across all policy modes. The accepting
 process pins this version when it binds the input to the run. Both API and worker execution
 use that pin when deciding whether to accept an answer or a supplemental instruction.
 These job types use the same chat executor. Scheduled firings use `trigger.run` and
 Agent API calls use `agent_api.run`.
 
 Compose starts the `run-worker` service by default. For a native install start it with
-`python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,trigger.run,agent_api.run`.
+`python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,conversation.room.run@v6,trigger.run,agent_api.run`.
 Its concurrency is set by `CHAT_RUN_WORKER_CONCURRENCY`. Workflow and memory jobs use
 the general worker's slots.
 
