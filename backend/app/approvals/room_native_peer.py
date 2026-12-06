@@ -13,7 +13,7 @@ from app.approvals.service import PendingInterrupt
 from app.authz.org_context import OrgContext
 from app.authz.room_execution_context import RoomExecutionContext
 from app.authz.service import AuthzService
-from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION
+from app.conversation_runs.room_controls import supports_room_controls
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation_run import ConversationRun
 from app.models.room_peer_delegation import RoomPeerDelegation
@@ -62,7 +62,7 @@ def from_native_peer(
 async def peer_wait_reason(
     db: AsyncSession, context: RoomExecutionContext, cell: RoomNativePeerWait
 ) -> Literal["peer_approval", "peer_reply"] | None:
-    if context.control_version != ROOM_CONTROL_VERSION or context.run_id is None:
+    if not supports_room_controls(context.control_version) or context.run_id is None:
         return None
     peer = RoomPeerDelegation
     status = await db.scalar(

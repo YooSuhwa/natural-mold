@@ -1,4 +1,4 @@
-"""Bind a single selected label to its checked display and immutable command receipt."""
+"""Bind selected labels to their checked display and immutable command receipt."""
 
 from collections.abc import Mapping
 from hmac import compare_digest
@@ -20,12 +20,25 @@ if TYPE_CHECKING:
 
 
 def option_label(slot: "RoomAnswerSlot", index: object) -> str:
-    if slot.kind != "option" or type(index) is not int:
+    if slot.kind not in ("option", "options") or type(index) is not int:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     for position, label in slot.options:
         if position == index:
             return label
     raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+
+
+def selected_labels(slot: "RoomAnswerSlot", indices: object) -> str:
+    bounds = slot.selection_range
+    if (
+        bounds is None
+        or type(indices) is not list
+        or not bounds[0] <= len(indices) <= bounds[1]
+        or any(type(index) is not int for index in indices)
+        or len(set(indices)) != len(indices)
+    ):
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    return "\n".join(option_label(slot, index) for index in sorted(indices))
 
 
 def require_visible_options(slot: "RoomAnswerSlot", secrets: tuple[str, ...]) -> None:
@@ -61,8 +74,14 @@ def verify_option_receipt(
 ) -> None:
     # Reconstruct the whole submitted structured request, including its zero-based
     # index and display token, without recovering any original user text.
-    index = decision.get("optionIndex")
-    label = option_label(slot, index)
+    if slot.kind == "options":
+        indices = decision.get("optionIndices")
+        label = selected_labels(slot, indices)
+        answer = {"kind": "options", "optionIndices": indices}
+    else:
+        index = decision.get("optionIndex")
+        label = option_label(slot, index)
+        answer = {"kind": "option", "optionIndex": index}
     if label != decision.get("text"):
         raise GateRejected(GateReason.INVALID_ADMISSION)
     canonical = {
@@ -71,7 +90,7 @@ def verify_option_receipt(
         "assignmentId": str(wait.assignment_id),
         "waitId": str(wait.id),
         "answerToken": slot.token,
-        "answer": {"kind": "option", "optionIndex": index},
+        "answer": answer,
     }
     digests = command_digests(
         OrgContext(org_id=wait.org_id, tenant_id=wait.tenant_id, user_id=wait.target_user_id),

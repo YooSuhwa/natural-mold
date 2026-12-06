@@ -1,4 +1,5 @@
 import { roomHandoff } from './room-handoff'
+import type { RoomWaitAnswer } from './room-types'
 import type { BaseEvent, RunAgentInput } from '@ag-ui/core'
 import { lastValueFrom, take, timeout, toArray, type Observable } from 'rxjs'
 import { z } from 'zod'
@@ -90,6 +91,11 @@ const commandSchema = z.discriminatedUnion('operation', [
       z.strictObject({ kind: z.literal('text'), text: body }),
       z.strictObject({ kind: z.literal('option'), optionIndex: z.int().min(0).max(31) }),
       z.strictObject({
+        kind: z.literal('options'),
+        optionIndices: z.array(z.int().min(0).max(31)).min(1).max(32)
+          .refine((indices) => new Set(indices).size === indices.length),
+      }),
+      z.strictObject({
         kind: z.literal('connection'),
         action: z.enum(['retry', 'skip', 'cancel']),
         attempt: revision.max(2_147_483_647),
@@ -154,6 +160,41 @@ const commandSchema = z.discriminatedUnion('operation', [
   }),
 ])
 export type RoomCommand = z.input<typeof commandSchema>
+
+export type RoomAnswerDecision = Extract<RoomCommand, { operation: 'room_answer' }>['answer']
+
+export function canWriteRoomAnswer(slot: RoomWaitAnswer): boolean {
+  return slot.kind === 'text' || slot.kind === 'options' ||
+    (slot.kind === 'option' && slot.allowsCustomText === true)
+}
+
+export function roomQuestionDecision(
+  slot: RoomWaitAnswer | undefined,
+  draft: string,
+  selected: readonly number[],
+): RoomAnswerDecision | null {
+  if (!slot || slot.kind === 'connection') return null
+  const text = draft.trim()
+  if (text) {
+    return canWriteRoomAnswer(slot) && [...text].length <= ROOM_POST_LIMITS.text
+      ? { kind: 'text', text }
+      : null
+  }
+  if (slot.kind === 'text' || !selected.every((index) => slot.options.some((choice) => choice.index === index))) {
+    return null
+  }
+  if (slot.kind === 'option') {
+    return selected.length === 1 ? { kind: 'option', optionIndex: selected[0] } : null
+  }
+  return selected.length >= slot.minSelections && selected.length <= slot.maxSelections
+    ? { kind: 'options', optionIndices: [...selected].sort((a, b) => a - b) }
+    : null
+}
+
+export function pickRoomChoice(selected: readonly number[], index: number, multiple: boolean): number[] {
+  if (!multiple) return [index]
+  return selected.includes(index) ? selected.filter((value) => value !== index) : [...selected, index]
+}
 
 function commandRunId(operation: RoomCommand['operation'], requestId: string): string {
   return `mctl1:${operation}:${requestId}`

@@ -202,6 +202,8 @@ async def _paused_cells(
                         namespace,
                         fields["question"],
                         tuple(fields.get("options", [])),
+                        fields.get("min_selections"),
+                        fields.get("max_selections"),
                     )
                 )
                 continue
@@ -214,22 +216,37 @@ class RoomNativeQuestion(service.PendingInterrupt):
     payload: Mapping[str, Any] = field(repr=False)
     question: str = field(default="", repr=False)
     options: tuple[str, ...] = field(default=(), repr=False)
+    min_selections: int | None = None
+    max_selections: int | None = None
 
 
 def product_question_value(interrupt: service.PendingInterrupt) -> RoomQuestionValue:
     if not isinstance(interrupt, RoomNativeQuestion):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-    fields = parse_room_question_args(
-        {"question": interrupt.question, "options": list(interrupt.options)}
-    )
+    args: dict[str, object] = {"question": interrupt.question, "options": list(interrupt.options)}
+    if interrupt.min_selections is not None:
+        args.update(
+            mode="multi_select",
+            min_selections=interrupt.min_selections,
+            max_selections=interrupt.max_selections,
+        )
+    fields = parse_room_question_args(args)
     result: RoomQuestionValue = {"type": "ask_user", "question": fields["question"]}
     if options := fields.get("options"):
         result["options"] = options
+    if "min_selections" in fields and "max_selections" in fields:
+        result.update(
+            mode="multi_select",
+            min_selections=fields["min_selections"],
+            max_selections=fields["max_selections"],
+        )
     return result
 
 
 def room_wait_kind(interrupt: service.PendingInterrupt) -> RoomWaitKind | None:
     """A native connection, a question, or a metadata-only tool decision."""
+    if isinstance(interrupt, RoomNativeQuestion):
+        return "question"
     payload = interrupt.payload
     reason = interrupt_fields(payload)["reason"]
     if reason == "moldy.auth_required":

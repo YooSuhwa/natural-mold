@@ -140,14 +140,14 @@ async def verify_room_answer_decision(
             db, wait, interrupt, receipt, period, decision, context=context
         )
     expected = common | {"text", "digest"}
-    if shape.kind == "option":
+    if shape.kind in ("option", "options"):
         from app.services.room_answer_options import require_visible_options
 
         require_visible_options(shape, await answer_secrets(db, agent_id, wait.conversation_id))
-    if kind == "option":
+    if kind in ("option", "options"):
         from app.services.room_answer_options import verify_option_receipt
 
-        expected.add("optionIndex")
+        expected.add("optionIndex" if kind == "option" else "optionIndices")
         verify_option_receipt(wait, shape, receipt, period, decision)
     elif kind != "text":
         raise _invalid()
@@ -160,7 +160,7 @@ async def verify_room_answer_decision(
         attempt,
         receipt.command_id,
         receipt.request_digest,
-        custom_option_text=shape.kind == "option" and kind == "text",
+        custom_option_text=shape.kind in ("option", "options") and kind == "text",
     )
     verify_room_text_digest(
         scope,

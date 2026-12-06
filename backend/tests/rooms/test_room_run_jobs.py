@@ -74,19 +74,26 @@ async def _pin_room_text(
 
 
 @pytest.mark.parametrize("mode", ["off", "observe", "enforce"])
-@pytest.mark.parametrize("control", [False, True], ids=["v4", "v5"])
+@pytest.mark.parametrize(
+    ("control", "expected"),
+    [
+        (None, site.ROOM_TEXT_RUN_JOB),
+        (5, site.LEGACY_ROOM_TEXT_CONTROL_JOB),
+        (6, site.ROOM_TEXT_CONTROL_JOB),
+    ],
+    ids=["v4", "v5", "v6"],
+)
 async def test_room_product_job_requires_the_pinned_worker_in_all_modes(
-    db: AsyncSession, mode: Literal["off", "observe", "enforce"], control: bool
+    db: AsyncSession, mode: Literal["off", "observe", "enforce"], control: int | None, expected: str
 ) -> None:
     rows = await seed_unit_room_execution(db)
     await _pin_room_text(db, rows, mode)
-    if control:
-        rows.run.metadata_json = {**(rows.run.metadata_json or {}), "room_control_version": 5}
+    if control is not None:
+        rows.run.metadata_json = {**(rows.run.metadata_json or {}), "room_control_version": control}
         await db.flush()
-    expected = site.ROOM_TEXT_CONTROL_JOB if control else site.ROOM_TEXT_RUN_JOB
     authz = AuthzService(FakeAuthz(), mode="legacy")
     context = await room_context_for_run(db, rows.run.id, input_id=rows.input.id, authz=authz)
-    assert context.control_version == (5 if control else None)
+    assert context.control_version == control
     job = await enqueue_run(db, context, run_id=rows.run.id, input_id=rows.input.id)
     assert job.type == expected and expected in site.CHAT_JOBS
     await db.commit()
@@ -126,7 +133,7 @@ async def test_room_product_job_requires_the_pinned_worker_in_all_modes(
     assert list(await db.scalars(select(Job.id))) == [job.id]
 
 
-@pytest.mark.parametrize("marker", [None, 4, 6, "5", True, 5.0, {}, []])
+@pytest.mark.parametrize("marker", [None, 4, 7, "5", True, 5.0, {}, []])
 async def test_invalid_room_control_version_cannot_fall_back_to_v4(
     db: AsyncSession, marker: object
 ) -> None:
@@ -165,18 +172,18 @@ async def test_control_admission_checks_every_live_chat_worker_without_breaking_
 ) -> None:
     platform = platform_sessions("conversation_run.queue", maker=TestSession)
     await Worker(worker_id="general", maker=TestSession)._beat_worker()
-    await Worker(worker_id="v5", maker=TestSession, types=site.CHAT_JOBS)._beat_worker()
+    await Worker(worker_id="v6", maker=TestSession, types=site.CHAT_JOBS)._beat_worker()
     await site.require_room_control_capable_workers(platform)
 
-    v4_types = tuple(item for item in site.CHAT_JOBS if item != site.ROOM_TEXT_CONTROL_JOB)
-    await Worker(worker_id="v4", maker=TestSession, types=v4_types)._beat_worker()
+    v5_types = tuple(item for item in site.CHAT_JOBS if item != site.ROOM_TEXT_CONTROL_JOB)
+    await Worker(worker_id="v5", maker=TestSession, types=v5_types)._beat_worker()
     await site.require_room_text_capable_workers(platform)
     with pytest.raises(GateRejected) as refused:
         await site.require_room_control_capable_workers(platform)
     assert refused.value.reason == GateReason.WORKER_INCOMPATIBLE
     assert refused.value.status == 503
 
-    old = await db.get_one(JobWorker, "v4")
+    old = await db.get_one(JobWorker, "v5")
     old.heartbeat_at = service.now() - timedelta(minutes=2)
     await db.commit()
     await site.require_room_control_capable_workers(platform)

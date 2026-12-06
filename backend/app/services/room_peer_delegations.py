@@ -31,7 +31,7 @@ from app.conversation_gate.room_question_fields import (
 )
 from app.conversation_gate.room_text import recheck_room_policy
 from app.conversation_gate.stream_text import checked_message_text
-from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION
+from app.conversation_runs.room_controls import supports_room_controls
 from app.guardrails.pinning import admission_policy_for_run
 from app.guardrails.policy import tool_risk_from_settings
 from app.models.agent import Agent
@@ -110,7 +110,7 @@ async def admit_peer_question(
         room.automation_event_id is not None
         or room.access != "execute"
         or room.run_id is None
-        or room.control_version != ROOM_CONTROL_VERSION
+        or not supports_room_controls(room.control_version)
         or plan.path != "chat"
         or audit is None
         or (audit.tenant_id, audit.org_id, audit.user_id, audit.agent_id)

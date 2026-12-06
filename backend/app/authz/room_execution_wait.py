@@ -10,7 +10,10 @@ from sqlalchemy.orm import lazyload, load_only
 from app.authz.audit_actions import APPROVAL_DECIDED, APPROVAL_EXPIRED
 from app.authz.room_access import room_not_found
 from app.authz.room_execution_context import RoomExecutionContext
-from app.conversation_runs.room_controls import ROOM_CONTROL_METADATA_KEY, ROOM_CONTROL_VERSION
+from app.conversation_runs.room_controls import (
+    ROOM_CONTROL_METADATA_KEY,
+    SUPPORTED_ROOM_CONTROL_VERSIONS,
+)
 from app.guardrails.pinning import ADMISSION_METADATA_KEY
 from app.models.approval_request import ApprovalRequest
 from app.models.audit_event import AuditEvent
@@ -199,7 +202,7 @@ async def require_room_answer_receipt(
         select(receipt.id)
         .join(ConversationRun, ConversationRun.id == wait.run_id)
         .where(
-            stamp[ROOM_CONTROL_METADATA_KEY].as_integer() == ROOM_CONTROL_VERSION,
+            stamp[ROOM_CONTROL_METADATA_KEY].as_integer().in_(SUPPORTED_ROOM_CONTROL_VERSIONS),
             stamp[ADMISSION_METADATA_KEY]["surface"].as_string() == "room_text",
             receipt.room_id == wait.room_id,
             receipt.org_id == wait.org_id,

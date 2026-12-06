@@ -1,6 +1,6 @@
 """Resolve one real, requester-owned ask or connection prompt on its physical checkpoint."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
 from uuid import UUID
 
@@ -20,7 +20,7 @@ from app.conversation_gate.room_delivery import room_policy_semantic_digest
 from app.conversation_gate.room_question_fields import room_question_runtime_enabled
 from app.conversation_gate.room_text import room_text_commands_available
 from app.conversation_gate.stream_text import checked_message_text
-from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION
+from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION, supports_room_controls
 from app.exceptions import ConflictError
 from app.guardrails.pinning import admission_policy_for_input, admission_policy_for_run
 from app.marketplace.redaction import prepare_secret_values
@@ -62,13 +62,17 @@ class AnswerTarget:
 @dataclass(frozen=True, slots=True)
 class RoomAnswerSlot:
     token: str
-    kind: Literal["text", "option", "connection"]
+    kind: Literal["text", "option", "options", "connection"]
     prompt: str | None = None
     options: tuple[tuple[int, str], ...] = ()
     attempt: int | None = None
+    selection_range: tuple[int, int] | None = None
+    custom_text: bool = True
 
     def accepts(self, kind: object) -> bool:
-        return self.kind == kind or (self.kind == "option" and kind == "text")
+        return self.kind == kind or (
+            self.custom_text and self.kind in ("option", "options") and kind == "text"
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,6 +136,14 @@ def _field_shape(kind: str, item: service.PendingInterrupt, token: str) -> RoomA
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     value = room_recording.product_question_value(item)
     if choices := value.get("options"):
+        if "min_selections" in value and "max_selections" in value:
+            return RoomAnswerSlot(
+                token,
+                "options",
+                value["question"],
+                tuple(enumerate(choices)),
+                selection_range=(value["min_selections"], value["max_selections"]),
+            )
         return RoomAnswerSlot(token, "option", value["question"], tuple(enumerate(choices)))
     return RoomAnswerSlot(token, "text", value["question"])
 
@@ -166,7 +178,7 @@ async def answer_source(
     stamped = admission_policy_for_input(queued, actor) if queued is not None else None
     if (
         stamped is None
-        or context.control_version != ROOM_CONTROL_VERSION
+        or not supports_room_controls(context.control_version)
         or not room_question_runtime_enabled(stamped)
         or stamped != admission_policy_for_run(run.metadata_json, actor.tenant_id)
         or room_policy_semantic_digest(policy) != room_policy_semantic_digest(stamped)
@@ -199,7 +211,13 @@ async def answer_source(
         ]
     )
     _, token = receipt_digests(actor.tenant_id, canonical, prohibit_original=True).select(None)
-    return AnswerSource(target, interrupt, policy, _field_shape(wait.kind, interrupt, token))
+    slot = _field_shape(wait.kind, interrupt, token)
+    if context.control_version != ROOM_CONTROL_VERSION:
+        if slot.kind == "options":
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        if slot.kind == "option":
+            slot = replace(slot, custom_text=False)
+    return AnswerSource(target, interrupt, policy, slot)
 
 
 async def read_room_answer_slot(
@@ -218,7 +236,7 @@ async def read_room_answer_slot(
     secrets = await answer_secrets(
         db, source.target.assignment.agent_id, source.target.wait.conversation_id
     )
-    if slot.kind == "option":
+    if slot.kind in ("option", "options"):
         from app.services.room_answer_options import check_option_display
 
         await check_option_display(slot, source.policy, secrets)

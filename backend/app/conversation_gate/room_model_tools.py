@@ -32,7 +32,7 @@ from app.conversation_gate.room_question_fields import (
     room_question_texts,
 )
 from app.conversation_gate.stream_text import checked_message_text
-from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION
+from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION, supports_room_controls
 
 
 def allowed_room_tools(
@@ -40,17 +40,23 @@ def allowed_room_tools(
 ) -> list[BaseTool]:
     if (
         room is None
-        or room.control_version != ROOM_CONTROL_VERSION
+        or not supports_room_controls(room.control_version)
         or not room_question_runtime_enabled(policy)
     ):
         return []
-    from app.agent_runtime.tools.room_question import is_room_question_tool
+    from app.agent_runtime.tools.room_question import (
+        room_ask_user,
+        room_ask_user_with_multiple_choices,
+    )
 
+    extended = room.control_version == ROOM_CONTROL_VERSION
     result: list[BaseTool] = []
     for tool in tools:
         if not isinstance(tool, BaseTool):
             continue
-        if is_room_question_tool(tool) or tool is room_write_todos:
+        if tool is room_ask_user or (
+            extended and (tool is room_ask_user_with_multiple_choices or tool is room_write_todos)
+        ):
             result.append(tool)
         elif tool.name == "current_datetime":
             from app.agent_runtime.room_clock_approval import is_room_clock_tool

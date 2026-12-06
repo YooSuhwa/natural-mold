@@ -61,7 +61,9 @@ async def _start_first_run(scene: DirectWork, attempt_id: UUID) -> tuple[UUID, U
         await transition_run(db, claim.run, "running")
         await db.commit()
         stored = await db.get_one(ConversationRun, claim.run.id, populate_existing=True)
-        assert (stored.metadata_json or {}).get("room_control_version") == 5
+        from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION
+
+        assert (stored.metadata_json or {}).get("room_control_version") == ROOM_CONTROL_VERSION
         return claim.run.id, input_id
 
 

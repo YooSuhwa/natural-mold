@@ -83,6 +83,7 @@
   "toolsTitle": "Connected tools",
   "noVisibleTools": "There are no connected tools you can view.",
   "decisionChoices": "Choose an answer",
+  "decisionMultiChoices": "Choose {min, number}–{max, number} answers",
   "customAnswer": "Or write your own answer",
   "answerPlaceholder": "Write your own reply…",
   "approvalRecipient": "Recipient",

@@ -30,7 +30,11 @@ from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.korean_detector import is_legacy_detector_pin
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_runs import site
-from app.conversation_runs.room_controls import ROOM_CONTROL_METADATA_KEY, verified_control_version
+from app.conversation_runs.room_controls import (
+    LEGACY_ROOM_CONTROL_VERSION,
+    ROOM_CONTROL_METADATA_KEY,
+    verified_control_version,
+)
 from app.conversation_runs.site import (
     CHAT_JOBS,
     GATED_ROOM_RUN_JOB,
@@ -122,7 +126,9 @@ def room_job_type(
     detector_version: str | None, *, room_text: bool = False, control_version: object = None
 ) -> str:
     if control_version is not None:
-        verified_control_version(control_version, present=True, room_text=room_text)
+        version = verified_control_version(control_version, present=True, room_text=room_text)
+        if version == LEGACY_ROOM_CONTROL_VERSION:
+            return site.LEGACY_ROOM_TEXT_CONTROL_JOB
         return ROOM_TEXT_CONTROL_JOB
     if room_text:
         return ROOM_TEXT_RUN_JOB

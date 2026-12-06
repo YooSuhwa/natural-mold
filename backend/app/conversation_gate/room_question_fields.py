@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from typing import Any, NotRequired, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import inspect_text, is_private_egress_identifier
@@ -20,6 +20,9 @@ MAX_OPTIONS = 32
 class RoomQuestionArgs(TypedDict):
     question: str
     options: NotRequired[list[str]]
+    mode: NotRequired[Literal["multi_select"]]
+    min_selections: NotRequired[int]
+    max_selections: NotRequired[int]
 
 
 class RoomQuestionValue(RoomQuestionArgs):
@@ -50,7 +53,13 @@ def _field(value: object, limit: int) -> str:
 
 
 def parse_room_question_args(args: object) -> RoomQuestionArgs:
-    if not isinstance(args, Mapping) or set(args) - {"question", "options"}:
+    if not isinstance(args, Mapping) or set(args) - {
+        "question",
+        "options",
+        "mode",
+        "min_selections",
+        "max_selections",
+    }:
         raise _unsupported()
     fields: RoomQuestionArgs = {"question": _field(args.get("question"), MAX_QUESTION_CHARS)}
     if "options" in args:
@@ -63,6 +72,22 @@ def parse_room_question_args(args: object) -> RoomQuestionArgs:
         if len({label.strip() for label in choices}) != len(choices):
             raise _unsupported()
         fields["options"] = choices
+    if "mode" in args:
+        count = len(fields.get("options", []))
+        minimum = args.get("min_selections", 1)
+        maximum = args.get("max_selections", count)
+        if (
+            args["mode"] != "multi_select"
+            or count < 2
+            or type(minimum) is not int
+            or type(maximum) is not int
+            or not 1 <= minimum <= maximum <= count
+            or maximum < 2
+        ):
+            raise _unsupported()
+        fields.update(mode="multi_select", min_selections=minimum, max_selections=maximum)
+    elif "min_selections" in args or "max_selections" in args:
+        raise _unsupported()
     return fields
 
 
@@ -84,7 +109,10 @@ async def checked_room_question_args(
             raise GateRejected(GateReason.POLICY_BLOCKED)
         return safe
 
-    result: RoomQuestionArgs = {"question": await checked(fields["question"], MAX_QUESTION_CHARS)}
+    result: RoomQuestionArgs = {
+        **fields,
+        "question": await checked(fields["question"], MAX_QUESTION_CHARS),
+    }
     if "options" in fields:
         labels = [await checked(label, MAX_OPTION_CHARS) for label in fields["options"]]
         if len({label.strip() for label in labels}) != len(labels):

@@ -38,12 +38,14 @@ ROOM_RUN_JOB: Final = "conversation.room.run@v1"
 LEGACY_GATED_ROOM_RUN_JOB: Final = "conversation.room.run@v2"
 GATED_ROOM_RUN_JOB: Final = "conversation.room.run@v3"
 ROOM_TEXT_RUN_JOB: Final = "conversation.room.run@v4"
-ROOM_TEXT_CONTROL_JOB: Final = "conversation.room.run@v5"
+LEGACY_ROOM_TEXT_CONTROL_JOB: Final = "conversation.room.run@v5"
+ROOM_TEXT_CONTROL_JOB: Final = "conversation.room.run@v6"
 ROOM_JOBS: Final = (
     ROOM_RUN_JOB,
     LEGACY_GATED_ROOM_RUN_JOB,
     GATED_ROOM_RUN_JOB,
     ROOM_TEXT_RUN_JOB,
+    LEGACY_ROOM_TEXT_CONTROL_JOB,
     ROOM_TEXT_CONTROL_JOB,
 )
 CHAT_JOBS: Final = (RUN_JOB, LEGACY_GATED_RUN_JOB, GATED_RUN_JOB, *ROOM_JOBS)

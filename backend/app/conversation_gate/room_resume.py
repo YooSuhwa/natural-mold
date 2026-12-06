@@ -20,7 +20,7 @@ from app.conversation_gate.room_question_fields import (
     checked_room_question_interrupt,
     room_question_runtime_enabled,
 )
-from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION
+from app.conversation_runs.room_controls import supports_room_controls
 from app.models.room_work_wait import RoomQuestionWait
 from app.schemas.conversation_resume import InputRespondEntry, InputRespondParams
 from app.services.ag_ui_request_digest import ag_ui_request_digest
@@ -43,7 +43,7 @@ def _signature(context: RoomExecutionContext, policy: GatePolicy, payload: objec
         context.access != "execute"
         or context.run_id is None
         or context.input_id is None
-        or context.control_version != ROOM_CONTROL_VERSION
+        or not supports_room_controls(context.control_version)
         or context.tenant_id != policy.tenant_id
         or not room_question_runtime_enabled(policy)
     ):
@@ -68,7 +68,7 @@ async def checked_question_answer(
         from app.services.room_peer_reply import verified_reply_entry
 
         return await verified_reply_entry(db, context, wait, slot, decision)
-    if wait.kind == "question" and decision.get("kind") in ("text", "option"):
+    if wait.kind == "question" and decision.get("kind") in ("text", "option", "options"):
         native = product_question_value(slot)
         if native != await checked_room_question_interrupt(policy, native, direction="egress"):
             raise GateRejected(GateReason.INVALID_ADMISSION)
@@ -161,7 +161,7 @@ def verify_room_graph_command(
     if not cfg.room_text_only:
         context = cfg.room_execution
         if cfg.room_resume_signature is not None or (
-            context is not None and context.control_version == ROOM_CONTROL_VERSION
+            context is not None and supports_room_controls(context.control_version)
         ):
             raise GateRejected(GateReason.INVALID_ADMISSION)
         return

@@ -361,7 +361,7 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
         "ROOM_CONTROL_METADATA_KEY: Final = 'room_control_version'": (
             "Preserve the persisted physical control marker across worker upgrades."
         ),
-        "ROOM_CONTROL_VERSION: Final = 5": "Use the verified v5 control protocol.",
+        "ROOM_CONTROL_VERSION: Final = 6": "Stamp the verified v6 protocol on new Room runs.",
     },
     ("services/conversation_agent_context.py", "resolve_agent_context"): {
         "stream_attr('with_user_display_name_context')(effective_prompt, user)": (

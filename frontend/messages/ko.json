@@ -9378,6 +9378,7 @@
     "answer": {
       "response": "답변",
       "customResponse": "또는 직접 입력",
+      "multiChoices": "{min, number}~{max, number}개 선택",
       "submit": "응답 보내기",
       "connection": "연결 확인 · {attempt}차",
       "actions": {

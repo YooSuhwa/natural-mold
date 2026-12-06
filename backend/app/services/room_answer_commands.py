@@ -22,7 +22,7 @@ from app.conversation_gate.room_text import (
     require_room_text_workers,
 )
 from app.models.room_journal import RoomCommandReceipt
-from app.schemas.room_answer_command import RoomAnswer, RoomOptionAnswer
+from app.schemas.room_answer_command import RoomAnswer, RoomMultipleOptionsAnswer, RoomOptionAnswer
 from app.schemas.room_connection_answer import RoomConnectionAnswer
 from app.services.room_answer_options import check_option_display, option_label
 from app.services.room_answer_proof import answer_text_scope
@@ -63,21 +63,26 @@ async def prepare_room_answer(
         target.assignment.attempt_no,
         command.client_request_id,
         command_digest,
-        custom_option_text=source.slot.kind == "option" and command.answer.kind == "text",
+        custom_option_text=source.slot.kind in ("option", "options")
+        and command.answer.kind == "text",
     )
     secrets: tuple[str, ...] = ()
-    if source.slot.kind == "option":
+    if source.slot.kind in ("option", "options"):
         secrets = await answer_secrets(db, target.assignment.agent_id, target.wait.conversation_id)
     if isinstance(command.answer, RoomOptionAnswer):
         text = option_label(source.slot, command.answer.option_index)
+    elif isinstance(command.answer, RoomMultipleOptionsAnswer):
+        from app.services.room_answer_options import selected_labels
+
+        text = selected_labels(source.slot, command.answer.option_indices)
     else:
         text = command.answer.text
     await db.rollback()
     await require_room_text_workers()
-    if source.slot.kind == "option":
+    if source.slot.kind in ("option", "options"):
         await check_option_display(source.slot, source.policy, secrets)
     proof = await inspect_room_text(scope, source.policy, text)
-    if isinstance(command.answer, RoomOptionAnswer) and proof.text != text:
+    if command.answer.kind in ("option", "options") and proof.text != text:
         raise GateRejected(GateReason.POLICY_BLOCKED)
     return PreparedRoomAnswer(source.policy, proof)
 
@@ -123,12 +128,15 @@ async def apply_room_answer(
             target.assignment.attempt_no,
             receipt.command_id,
             receipt.request_digest,
-            custom_option_text=source.slot.kind == "option" and command.answer.kind == "text",
+            custom_option_text=source.slot.kind in ("option", "options")
+            and command.answer.kind == "text",
         )
         fields["text"] = await admitted_room_text(db, scope, prepared.proof)
         fields["digest"] = admitted_room_text_digest(scope, prepared.proof)
         if isinstance(command.answer, RoomOptionAnswer):
             fields["optionIndex"] = command.answer.option_index
+        elif isinstance(command.answer, RoomMultipleOptionsAnswer):
+            fields["optionIndices"] = command.answer.option_indices
     try:
         await _answer(
             db,

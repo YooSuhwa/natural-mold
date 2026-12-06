@@ -146,21 +146,28 @@ function answerText(maxCodePoints: number) {
     .refine((value) => [...value].length <= maxCodePoints)
 }
 const prompt = answerText(8000)
+const answerChoice = z.strictObject({
+  index: z.number().int().min(0).max(31),
+  label: answerText(200),
+})
 const roomWaitAnswer = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('text'), prompt, answerToken }),
   z.strictObject({
     kind: z.literal('option'),
     prompt,
     answerToken,
-    options: z
-      .array(
-        z.strictObject({
-          index: z.number().int().min(0).max(31),
-          label: answerText(200),
-        }),
-      )
-      .min(1)
-      .max(32),
+    options: z.array(answerChoice).min(1).max(32),
+    allowsCustomText: z.literal(true).optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('options'),
+    prompt,
+    answerToken,
+    options: z.array(answerChoice).min(2).max(32),
+    minSelections: z.int().min(1).max(32),
+    maxSelections: z.int().min(2).max(32),
+  }).refine(({ options, minSelections, maxSelections }) => {
+    return minSelections <= maxSelections && maxSelections <= options.length
   }),
   z.strictObject({
     kind: z.literal('connection'),

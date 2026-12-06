@@ -83,6 +83,7 @@
   "toolsTitle": "연결된 도구",
   "noVisibleTools": "볼 수 있는 연결 도구가 없어요.",
   "decisionChoices": "답변 선택",
+  "decisionMultiChoices": "{min, number}~{max, number}개 선택",
   "customAnswer": "또는 직접 입력",
   "answerPlaceholder": "직접 답하기…",
   "approvalRecipient": "받는 몰디",

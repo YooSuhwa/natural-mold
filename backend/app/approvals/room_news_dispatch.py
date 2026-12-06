@@ -24,7 +24,7 @@ from app.authz.room_execution_wait import check_resumed_room_intent, room_approv
 from app.chat_recovery.fence import current_run_fence, lock_run_fence
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.room_news_fields import ROOM_NEWS_TOOL, room_news_query
-from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION
+from app.conversation_runs.room_controls import supports_room_controls
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation_run import ConversationRun
 from app.models.room_work import RoomAssignment
@@ -76,7 +76,7 @@ async def check_news_approval_pin(
     selection = run_news_selection(run)
     if (
         not room_execution_preflight_current(db, context)
-        or context.control_version != ROOM_CONTROL_VERSION
+        or not supports_room_controls(context.control_version)
         or context.identity_mode != "per_user"
         or context.credential_subject_user_id != context.user_id
         or selection is None

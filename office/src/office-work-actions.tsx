@@ -3,7 +3,9 @@ import { useTranslations } from "use-intl";
 import { OfficeIcon } from "./office-icon";
 import { apiFetch, ApiError } from "@moldy/room-client/api-client";
 import { currentOrgScope, signalForOrgScope } from "@moldy/room-client/org-scope-signal";
-import { ROOM_POST_LIMITS } from "@moldy/room-client/room-command-limits";
+import {
+  canWriteRoomAnswer, pickRoomChoice, roomQuestionDecision, type RoomAnswerDecision,
+} from "@moldy/room-client/room-command";
 import {
   loadRoomInlineWait,
   readRoomAssignmentSnapshot,
@@ -19,8 +21,7 @@ export type DecisionTarget = {
   name: string;
 };
 
-type Answer = Extract<import("@moldy/room-client/room-command").RoomCommand, { operation: "room_answer" }>["answer"];
-type Decision = Answer | "approve" | "reject";
+type Decision = RoomAnswerDecision | "approve" | "reject";
 
 function findWait(items: readonly RoomTimelineItem[], target: DecisionTarget) {
   return items.find((item) =>
@@ -44,16 +45,11 @@ export function WorkDecision({ roomId, target, onClose, onChanged, onApprovalCon
   const submission = useRef<{ decision: string; key: string }>(null);
   const [wait, setWait] = useState<RoomTimelineItem | null>();
   const [answer, setAnswer] = useState("");
-  const [choice, setChoice] = useState<number | null>(null);
+  const [choices, setChoices] = useState<number[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
   const slot = wait?.answer;
-  const text = answer.trim();
-  const questionAnswer: Answer | null = slot?.kind === "option" && choice !== null
-    ? { kind: "option", optionIndex: choice }
-    : slot && slot.kind !== "connection" && text && [...text].length <= ROOM_POST_LIMITS.text
-      ? { kind: "text", text }
-      : null;
+  const questionAnswer = roomQuestionDecision(slot, answer, choices);
   useEffect(() => {
     const node = ref.current!;
     const opener = document.activeElement;
@@ -95,7 +91,7 @@ export function WorkDecision({ roomId, target, onClose, onChanged, onApprovalCon
             result.assignment_id === target.assignmentId) onApprovalConfirmed?.(result.id);
       } else {
         if (!current.answer || (current.answer.kind !== decision.kind &&
-          !(current.answer.kind === "option" && decision.kind === "text"))) { setWait(null); return; }
+          !(decision.kind === "text" && canWriteRoomAnswer(current.answer)))) { setWait(null); return; }
         const key = JSON.stringify(decision);
         if (!submission.current || submission.current.decision !== key)
           submission.current = { decision: key, key: crypto.randomUUID() };
@@ -141,12 +137,17 @@ export function WorkDecision({ roomId, target, onClose, onChanged, onApprovalCon
         <p className="office-decision-hint">{t("newApproval")}</p>
       </>}
       {wait?.answer && "prompt" in wait.answer && <p className="office-decision-prompt">{wait.answer.prompt}</p>}
-      {wait?.answer?.kind === "option" && <fieldset className="office-decision-choices" disabled={saving}>
-        <legend>{t("decisionChoices")}</legend>
-        {wait.answer.options.map(({ index, label }) => (
+      {(slot?.kind === "option" || slot?.kind === "options") && <fieldset className="office-decision-choices" disabled={saving}>
+        <legend>{slot.kind === "options"
+          ? t("decisionMultiChoices", { min: slot.minSelections, max: slot.maxSelections })
+          : t("decisionChoices")}</legend>
+        {slot.options.map(({ index, label }) => (
           <label key={index}>
-            <input type="radio" name={title + "-choice"} checked={choice === index} onChange={() => {
-              setChoice(index);
+            <input type={slot.kind === "options" ? "checkbox" : "radio"} name={title + "-choice"}
+              checked={choices.includes(index)}
+              disabled={slot.kind === "options" && choices.length >= slot.maxSelections && !choices.includes(index)}
+              onChange={() => {
+              setChoices((current) => pickRoomChoice(current, index, slot.kind === "options"));
               setAnswer("");
             }} />
             <span>{label}</span>
@@ -154,15 +155,13 @@ export function WorkDecision({ roomId, target, onClose, onChanged, onApprovalCon
         ))}
       </fieldset>}
       {slot && slot.kind !== "connection" && <div className="office-decision-compose">
-        <textarea aria-label={t(slot.kind === "option" ? "customAnswer" : "answer")}
-          placeholder={t("answerPlaceholder")} rows={slot.kind === "option" ? 1 : 2} value={answer} disabled={saving} onChange={(event) => {
+        {canWriteRoomAnswer(slot) && <textarea aria-label={t(slot.kind === "text" ? "answer" : "customAnswer")}
+          placeholder={t("answerPlaceholder")} rows={slot.kind === "text" ? 2 : 1} value={answer} disabled={saving} onChange={(event) => {
           setAnswer(event.target.value);
-          setChoice(null);
-        }} />
+          setChoices([]);
+        }} />}
         <button type="button" className="office-decision-send" disabled={saving || !questionAnswer}
-          onClick={() => { if (questionAnswer) void decide(questionAnswer); }}>
-          {t("send")}
-        </button>
+          onClick={() => { if (questionAnswer) void decide(questionAnswer); }}>{t("send")}</button>
       </div>}
       {error && <p role="alert">{t("commandError")}</p>}
     </div>

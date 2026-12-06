@@ -457,7 +457,10 @@ async def prepare_runtime_components_impl(
         )
 
     if include_ask_user and not is_trigger_mode:
-        from app.agent_runtime.tools.room_question import room_ask_user
+        from app.agent_runtime.tools.room_question import (
+            room_ask_user,
+            room_ask_user_with_multiple_choices,
+        )
         from app.conversation_gate.room_question_fields import room_question_runtime_enabled
 
         if not cfg.room_text_only:
@@ -465,7 +468,10 @@ async def prepare_runtime_components_impl(
         elif cfg.room_controls_enabled and room_question_runtime_enabled(cfg.conversation_gate):
             from app.conversation_gate.room_plan import room_write_todos
 
-            langchain_tools.extend((room_ask_user, room_write_todos))
+            if cfg.extended_room_controls:
+                langchain_tools.extend((room_ask_user_with_multiple_choices, room_write_todos))
+            else:
+                langchain_tools.append(room_ask_user)
             from app.agent_runtime.room_peer_tool import RoomPeerTool
 
             if peer := RoomPeerTool.for_config(cfg):

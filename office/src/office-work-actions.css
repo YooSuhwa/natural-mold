@@ -269,6 +269,13 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+.office-decision-choices:has(input[type="checkbox"]) legend {
+  position: static;
+  width: auto;
+  height: auto;
+  margin-block-end: .35rem;
+  clip-path: none;
+}
 .office-decision-choices label {
   position: relative;
   display: flex;
@@ -294,6 +301,24 @@
 }
 .office-decision-choices label:has(:checked) { background: #cfe0ff; }
 .office-decision-choices label:has(:focus-visible) { outline: 3px solid #265da5; outline-offset: 2px; }
+.office-decision-choices label:has(:disabled) { opacity: .65; cursor: default; }
+.office-decision-choices input[type="checkbox"] + span {
+  display: flex;
+  align-items: center;
+  gap: .36rem;
+}
+.office-decision-choices input[type="checkbox"] + span::before {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-family: system-ui, sans-serif;
+  content: "";
+}
+.office-decision-choices input[type="checkbox"]:checked + span::before { content: "✓"; }
 .office-decision-compose { display: flex; align-items: flex-start; min-width: 0; gap: .4rem; }
 .office-decision-compose textarea {
   min-height: 2.5rem;

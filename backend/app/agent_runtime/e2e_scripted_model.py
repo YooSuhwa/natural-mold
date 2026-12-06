@@ -455,6 +455,7 @@ def _skill_builder_final_content(human_text: str) -> str | None:
 
 
 ROOM_CLOCK_APPROVAL_MARKER = "E2E_ROOM_CLOCK_APPROVAL"
+ROOM_MULTIPLE_CHOICES_MARKER = "E2E_ROOM_MULTIPLE_CHOICES"
 ROOM_CLOCK_APPROVAL_FINAL = "E2E room clock approval complete."
 ROOM_CLOCK_HELD_MARKER = "rooms_s15_held_clock_note"
 ROOM_CLOCK_HELD_FINAL = "E2E room clock continued with the held note."
@@ -802,6 +803,7 @@ def _room_fixture_script(messages: list[BaseMessage]) -> str | None:
                     DAILY_GREETING_MARKER,
                     HITL_EDIT_MARKER,
                     ROOM_CLOCK_APPROVAL_MARKER,
+                    ROOM_MULTIPLE_CHOICES_MARKER,
                     ROOM_CONNECTION_MARKER,
                     ROOM_LITERAL_MENTION_MARKER,
                     TOKEN_USAGE_MARKER,
@@ -1109,6 +1111,31 @@ class E2EScriptedChatModel(BaseChatModel):
             )
         if ROOM_CLOCK_APPROVAL_MARKER in human_text or room_script == ROOM_CLOCK_APPROVAL_MARKER:
             message = _room_clock_message(messages, self._bound_tool_names)
+            return ChatResult(generations=[ChatGeneration(message=message)])
+        if (
+            ROOM_MULTIPLE_CHOICES_MARKER in human_text
+            or room_script == ROOM_MULTIPLE_CHOICES_MARKER
+        ):
+            last = messages[-1]
+            if isinstance(last, ToolMessage) and last.name == "ask_user":
+                message = AIMessage(content=f"Saved response: {_message_text(last)}")
+            else:
+                message = AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "id": "e2e-room-multiple-choices",
+                            "name": "ask_user",
+                            "args": {
+                                "question": "Which sections should the report include?",
+                                "options": ["Summary", "Evidence", "Next steps"],
+                                "mode": "multi_select",
+                                "min_selections": 2,
+                                "max_selections": 2,
+                            },
+                        }
+                    ],
+                )
             return ChatResult(generations=[ChatGeneration(message=message)])
         if ROOM_LITERAL_MENTION_MARKER in human_text or room_script == ROOM_LITERAL_MENTION_MARKER:
             message = AIMessage(

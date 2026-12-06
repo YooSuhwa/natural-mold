@@ -215,7 +215,7 @@ async def control_requested(
     _require(set(call) == {"id", "type", "name", "args"})
     _require(call["id"] == ident and call["name"] == "ask_user" and call["type"] == "tool_call")
     args = call["args"]
-    _require(isinstance(args, Mapping) and set(args) == {"question", "options"})
+    _require(isinstance(args, Mapping) and {"question", "options"} <= set(args))
     await checked_room_question_args(policy, args, direction="egress")
     return {"interrupt_id": ident, "payload": {"type": "ask_user"}, "namespace": []}
 

@@ -1,4 +1,4 @@
-"""An executing v5 Room graph advertises support under its own current run fence."""
+"""An executing Room graph advertises support under its own current run fence."""
 
 from uuid import UUID
 
@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.room_execution_context import RoomExecutionContext
 from app.chat_recovery.fence import RunOwnershipLost, current_run_fence, lock_run_fence
-from app.conversation_runs.room_controls import ROOM_CONTROL_METADATA_KEY, ROOM_CONTROL_VERSION
+from app.conversation_runs.room_controls import ROOM_CONTROL_METADATA_KEY, supports_room_controls
 from app.feature_settings import CHAT_STEER
 from app.models.conversation_run import ConversationRun
 from app.services.ag_ui_request_digest import ag_ui_request_digest
@@ -32,7 +32,7 @@ def running_followup_handler(run: ConversationRun) -> bool:
     metadata = run.metadata_json or {}
     marker = _handler_marker(run)
     return (
-        metadata.get(ROOM_CONTROL_METADATA_KEY) == ROOM_CONTROL_VERSION
+        supports_room_controls(metadata.get(ROOM_CONTROL_METADATA_KEY))
         and marker is not None
         and metadata.get(_HANDLER_KEY) == marker
     )
@@ -41,7 +41,7 @@ def running_followup_handler(run: ConversationRun) -> bool:
 async def register_followup_runtime(
     db: AsyncSession, context: RoomExecutionContext, run_id: UUID | None
 ) -> None:
-    if context.control_version != ROOM_CONTROL_VERSION:
+    if not supports_room_controls(context.control_version):
         return
     fence = current_run_fence()
     if fence is None:
@@ -61,7 +61,7 @@ async def register_followup_runtime(
         return
     marker = _handler_marker(run)
     metadata = run.metadata_json or {}
-    if marker is None or metadata.get(ROOM_CONTROL_METADATA_KEY) != ROOM_CONTROL_VERSION:
+    if marker is None or not supports_room_controls(metadata.get(ROOM_CONTROL_METADATA_KEY)):
         raise RunOwnershipLost("Room instruction support changed")
     if metadata.get(_HANDLER_KEY) != marker:
         run.metadata_json = {**metadata, _HANDLER_KEY: marker}
