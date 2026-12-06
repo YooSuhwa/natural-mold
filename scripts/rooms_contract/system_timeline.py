@@ -57,6 +57,21 @@ ENTRIES = {
         "journal",
         "_work_reader office_writable read_office_collaboration _section authorize_room _live_session",
     ),
+    "services.room_timeline_transport.RoomTimelineTransport.office_record": (
+        "journal",
+        "_work_reader office_writable read_office_work_record _section verify_office_record_audience _live_session",
+        "Verify the office feature, session and assignment audience again after reading the exact run.",
+    ),
+    "services.office_work_record.read_office_work_record": (
+        "journal",
+        "timeline_work_source assignment_detail_authority RoomRunDetailAudience require_room_work_audience",
+        "A room viewer may read public state changes. Every private trace requires authority over its exact physical run.",
+    ),
+    "services.office_work_record.verify_office_record_audience": (
+        "journal",
+        "timeline_work_source assignment_detail_authority",
+        "Recheck the matching attempt and audience in a fresh transaction before delivery.",
+    ),
     "services.room_active_assignments.read_office_collaboration": (
         "journal",
         "require_actor _latest_assignment_events project_assignment from_assignment",

@@ -233,3 +233,16 @@ test('restricts the room read adapter to history windows and read receipts', () 
     ].join('\n'),
   }), Array(3).fill(`room-chat-boundary:${adapter}:${client}`))
 })
+
+test('limits office work actions to the protected command, snapshot and wait client', () => {
+  const specifier = '@moldy/room-client/room-client'
+  const shared = '../packages/room-client/src/room-client.ts'
+  const adapter = '../office/src/office-work-actions.tsx'
+  const imports = `import { loadRoomInlineWait, readRoomAssignmentSnapshot, submitRoomCommand as submit } from '${specifier}'`
+  const code = { [shared]: 'export const submitRoomCommand = () => {}', [adapter]: imports }
+  assert.deepEqual(scan(code), [])
+  assert.deepEqual(scan({
+    ...code,
+    [adapter]: `${imports}\nexport { submit }\nimport { observeRoom } from '${specifier}'`,
+  }), Array(2).fill(`room-chat-boundary:${adapter}:src/lib/ag-ui/room-client.ts`))
+})

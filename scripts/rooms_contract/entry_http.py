@@ -66,6 +66,7 @@ ROOM_SURFACES = {
     ("POST", "/api/rooms/{room_id}/read"): "recipient-read-position",
     ("GET", "/api/rooms/{room_id}/ag-ui"): "observe-room",
     ("GET", "/api/rooms/{room_id}/assignments/{assignment_id}/snapshot"): "assignment-detail",
+    ("GET", "/api/rooms/{room_id}/assignments/{assignment_id}/office-record"): "recipient-office-record",
     ("GET", "/api/rooms/{room_id}/assignments/{assignment_id}/ag-ui"): "observe-assignment",
     ("GET", "/api/rooms/{room_id}/files"): "room-file-list",
     ("POST", "/api/rooms/{room_id}/files"): "register-room-file",

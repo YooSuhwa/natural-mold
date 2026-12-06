@@ -20322,6 +20322,23 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "agent_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Agent Id"
+            }
           }
         ],
         "responses": {
@@ -20916,6 +20933,69 @@
           }
         },
         "summary": "Assignment Observation",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/rooms/{room_id}/assignments/{assignment_id}/office-record": {
+      "get": {
+        "operationId": "office_work_record_api_rooms__room_id__assignments__assignment_id__office_record_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assignment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Assignment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "attempt_no",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Attempt No",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfficeWorkRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Office Work Record",
         "tags": [
           "rooms"
         ]
@@ -55502,6 +55582,29 @@
       "title": "OfficeCollaborationAssignments",
       "type": "object"
     },
+    "OfficePlanItem": {
+      "properties": {
+        "content": {
+          "title": "Content",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "in_progress",
+            "completed"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "content",
+        "status"
+      ],
+      "title": "OfficePlanItem",
+      "type": "object"
+    },
     "OfficeRoomRoster": {
       "properties": {
         "agents": {
@@ -55557,6 +55660,130 @@
         "read_only"
       ],
       "title": "OfficeRoomRoster",
+      "type": "object"
+    },
+    "OfficeToolStep": {
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "running",
+            "completed",
+            "failed"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "status",
+        "at"
+      ],
+      "title": "OfficeToolStep",
+      "type": "object"
+    },
+    "OfficeWorkMoment": {
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "state": {
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "at"
+      ],
+      "title": "OfficeWorkMoment",
+      "type": "object"
+    },
+    "OfficeWorkRecord": {
+      "properties": {
+        "assignment_id": {
+          "format": "uuid",
+          "title": "Assignment Id",
+          "type": "string"
+        },
+        "attempt_no": {
+          "title": "Attempt No",
+          "type": "integer"
+        },
+        "moments": {
+          "items": {
+            "$ref": "#/components/schemas/OfficeWorkMoment"
+          },
+          "title": "Moments",
+          "type": "array"
+        },
+        "runs": {
+          "items": {
+            "$ref": "#/components/schemas/OfficeWorkRun"
+          },
+          "title": "Runs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "assignment_id",
+        "attempt_no",
+        "moments",
+        "runs"
+      ],
+      "title": "OfficeWorkRecord",
+      "type": "object"
+    },
+    "OfficeWorkRun": {
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "plan": {
+          "items": {
+            "$ref": "#/components/schemas/OfficePlanItem"
+          },
+          "title": "Plan",
+          "type": "array"
+        },
+        "started_at": {
+          "format": "date-time",
+          "title": "Started At",
+          "type": "string"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "tools": {
+          "items": {
+            "$ref": "#/components/schemas/OfficeToolStep"
+          },
+          "title": "Tools",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "started_at",
+        "plan",
+        "tools"
+      ],
+      "title": "OfficeWorkRun",
       "type": "object"
     },
     "OidcConnectionCreate": {

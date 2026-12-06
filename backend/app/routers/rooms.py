@@ -238,7 +238,7 @@ async def room_agent_candidates(
     rooms.require_writable(room)
     response.headers["Cache-Control"] = "private, no-store"
     return await rooms_participants.agent_candidates(
-        db, context, room, authz, search=search, limit=limit, standalone=True, agent_id=agent_id
+        db, context, room, authz, search=search, limit=limit, standalone=True, candidate_id=agent_id
     )
 
 

@@ -135,6 +135,7 @@ GET	/api/rooms/{room_id}/agents/{agent_id}/assignments	path.agent_id,path.room_i
 GET	/api/rooms/{room_id}/assignments	path.room_id,query.active,query.include_collaboration,query.include_decisions,related,response.items[].thread_id	recipient-active-assignments
 GET	/api/rooms/{room_id}/assignments/{assignment_id}/ag-ui	path.assignment_id,path.room_id,query.after,related	observe-assignment
 GET	/api/rooms/{room_id}/assignments/{assignment_id}/snapshot	path.assignment_id,path.room_id,query.limit,related,response.items[].answer.answerToken,response.messages[].threadId	assignment-detail
+GET	/api/rooms/{room_id}/assignments/{assignment_id}/office-record	path.assignment_id,path.room_id,query.attempt_no,related	recipient-office-record
 GET	/api/rooms/{room_id}/authors	path.room_id,related	current-room-roster
 GET	/api/rooms/{room_id}/authors/{kind}/{member_id}/avatar	path.kind,path.member_id,path.room_id,query.v,related	current-room-avatar
 POST	/api/rooms/{room_id}/commands	body.forwardedProps.moldy,body.messages[].subagentRunId,body.parentRunId,body.runId,body.threadId,path.room_id	admitted-room-command
