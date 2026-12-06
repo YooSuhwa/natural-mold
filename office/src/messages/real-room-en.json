@@ -39,6 +39,7 @@
   "creationNoModels": "No models are available.",
   "creationModelsFailed": "Couldn't load models.",
   "creationFailed": "Couldn't create the agent. Try again.",
+  "creationAccessLost": "You no longer have permission to create an agent in this organization.",
   "creationJoinFailed": "The agent was created. Try adding it to this room again.",
   "creationRetry": "Try again",
   "creationRetryJoin": "Retry adding to room",

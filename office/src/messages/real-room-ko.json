@@ -39,6 +39,7 @@
   "creationNoModels": "사용할 수 있는 모델이 없습니다.",
   "creationModelsFailed": "모델을 불러오지 못했습니다.",
   "creationFailed": "에이전트를 만들지 못했습니다. 다시 시도해 주세요.",
+  "creationAccessLost": "지금은 이 조직에서 에이전트를 만들 권한이 없어요.",
   "creationJoinFailed": "에이전트는 만들었습니다. 이 룸에 추가하려면 다시 시도해 주세요.",
   "creationRetry": "다시 시도",
   "creationRetryJoin": "룸에 다시 추가",

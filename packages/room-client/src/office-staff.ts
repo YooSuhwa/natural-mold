@@ -13,6 +13,13 @@ export async function readOfficeCreationModels(signal: AbortSignal) {
   return z.array(model).parse(await apiFetch('/api/models', { signal, cache: 'no-store' }))
 }
 
+export async function readOfficeCreationAccess(signal: AbortSignal): Promise<boolean> {
+  const response = await apiFetchResponse('/api/agents/creation-access', { signal, cache: 'no-store' })
+  if (response.status === 403) return false
+  if (!response.ok) await throwApiError(response, 'AGENT_CREATION_ACCESS_FAILED')
+  return response.status === 204
+}
+
 export async function createOfficeAgent(input: {
   name: string
   description: string

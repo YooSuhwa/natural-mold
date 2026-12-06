@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
+import { ApiError } from "@moldy/room-client/api-client";
 import {
   createOfficeAgent,
   inviteOfficeAgent,
@@ -8,10 +9,12 @@ import {
 } from "@moldy/room-client/office-staff";
 import type { StaffArrival } from "./office-staff-entry";
 
-export default function OfficeGreenhouseBuilder({ roomId, close, onJoined }: {
+export default function OfficeGreenhouseBuilder({ roomId, canCreate, close, onJoined, onCreationDenied }: {
   roomId: string;
+  canCreate: boolean;
   close(): void;
-  onJoined(arrival: StaffArrival): void;
+  onJoined(arrival: StaffArrival | null): void;
+  onCreationDenied(): void;
 }) {
   const t = useTranslations("realRoom");
   const heading = useId();
@@ -37,7 +40,7 @@ export default function OfficeGreenhouseBuilder({ roomId, close, onJoined }: {
   }, [load]);
   useEffect(() => () => writing.current?.abort(), []);
 
-  const ready = !!(created || (name.trim() && instructions.trim() && selectedModel));
+  const ready = !!(created || (canCreate && name.trim() && instructions.trim() && selectedModel));
   async function submit() {
     if (!ready || writing.current) return;
     const request = new AbortController();
@@ -55,9 +58,14 @@ export default function OfficeGreenhouseBuilder({ roomId, close, onJoined }: {
       if (request.signal.aborted) return;
       setCreated(agentId);
       const result = await inviteOfficeAgent(roomId, agentId, request.signal);
-      if (!request.signal.aborted) onJoined({ id: result.member.agent_id, kind: "greenhouse" });
-    } catch {
-      if (!request.signal.aborted) setError(agentId ? "join" : "create");
+      if (!request.signal.aborted) {
+        onJoined(result.added ? { id: result.member.agent_id, kind: "greenhouse" } : null);
+      }
+    } catch (failure) {
+      if (!request.signal.aborted) {
+        if (!agentId && failure instanceof ApiError && failure.status === 403) onCreationDenied();
+        setError(agentId ? "join" : "create");
+      }
     } finally {
       if (writing.current === request) writing.current = null;
       if (!request.signal.aborted) setSaving(false);
@@ -74,7 +82,7 @@ export default function OfficeGreenhouseBuilder({ roomId, close, onJoined }: {
     </header>
     <form className="office-greenhouse-form" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <div className="office-paper-body">
-        <fieldset disabled={saving || !!created}>
+        <fieldset disabled={saving || !!created || !canCreate}>
           <label>{t("creationName")}<input required autoFocus maxLength={100} value={name} onChange={(event) => setName(event.target.value)} /></label>
           <label>{t("creationDescription")}<input maxLength={500} value={description} onChange={(event) => setDescription(event.target.value)} /></label>
           <label>{t("creationInstructions")}<textarea required rows={4} value={instructions} onChange={(event) => setInstructions(event.target.value)} /></label>
@@ -87,7 +95,9 @@ export default function OfficeGreenhouseBuilder({ roomId, close, onJoined }: {
         {!models && !loadFailed && <p role="status">{t("creationLoading")}</p>}
         {models?.length === 0 && <p role="status">{t("creationNoModels")}</p>}
         {loadFailed && <p role="alert">{t("creationModelsFailed")} <button type="button" onClick={() => { setLoadFailed(false); retryLoad(load + 1); }}>{t("creationRetry")}</button></p>}
-        {error && <p role="alert">{t(error === "join" ? "creationJoinFailed" : "creationFailed")}</p>}
+        {!created && !canCreate
+          ? <p role="alert">{t("creationAccessLost")}</p>
+          : error && <p role="alert">{t(error === "join" ? "creationJoinFailed" : "creationFailed")}</p>}
       </div>
       <footer className="office-paper-actions">
         <button type="button" disabled={saving} onClick={close}>{t("creationClose")}</button>

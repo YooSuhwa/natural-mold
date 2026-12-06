@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { flushSync } from "react-dom";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 import { defaultAppearance } from "@moldy/room-client/appearance";
 import { representativeWork } from "./room-work";
@@ -24,6 +25,7 @@ import { dayparts, type Daypart } from "./scene/daypart";
 import { WorkDecision, type DecisionTarget } from "./office-work-actions";
 import { RoomConsole, RoomNews, type ConsoleTarget } from "./room-console";
 import type { ActiveAssignment } from "@moldy/room-client/room-active";
+import { readOfficeCreationAccess } from "@moldy/room-client/office-staff";
 import StaffEntry, { type StaffArrival } from "./office-staff-entry";
 import OfficeGreenhouseBuilder from "./office-greenhouse-builder";
 import "./real-room.css";
@@ -165,6 +167,14 @@ function RoomOffice({
   const canPost = verified && !readOnly && textCommandsAvailable && permissions.includes("can_post");
   const canRequest = canPost && permissions.includes("can_request");
   const canAdd = verified && !readOnly && permissions.includes("can_manage_agents");
+  const creationAccess = useQuery({
+    queryKey: ["office-agent-creation-access", identityKey],
+    queryFn: ({ signal }) => readOfficeCreationAccess(signal),
+    enabled: canAdd,
+    refetchInterval: 15000,
+    retry: false,
+  });
+  const canBuild = canAdd && creationAccess.data === true;
   const members = new Set(staff?.employees.map((employee) => employee.agentId));
   const hasScene = showScene && available === true;
   const welcomed = (!hasScene || reducedMotion || welcome !== previewingArrival)
@@ -463,7 +473,7 @@ function RoomOffice({
   }
 
   function openBuilder() {
-    if (!canAdd || joining || previewingArrival) return;
+    if (!canBuild || joining || previewingArrival) return;
     captureAction();
     setDrawer(null);
     select(null);
@@ -594,10 +604,8 @@ function RoomOffice({
           {!denied && available !== false && <a href={viewLink(!listOnly, reducedMotion)}>
             {rt(listOnly ? "showScene" : "showList")}
           </a>}
-          {canAdd && <>
-            <button type="button" disabled={!!(joining || previewingArrival)} onClick={openInvitation}>{rt("addExisting")}</button>
-            <button type="button" disabled={!!(joining || previewingArrival)} data-office-greenhouse-builder onClick={openBuilder}>{rt("greenhouseBuilder")}</button>
-          </>}
+          {canAdd && <button type="button" disabled={!!(joining || previewingArrival)} onClick={openInvitation}>{rt("addExisting")}</button>}
+          {canBuild && <button type="button" disabled={!!(joining || previewingArrival)} data-office-greenhouse-builder onClick={openBuilder}>{rt("greenhouseBuilder")}</button>}
         </div>
         {available && (
           <>
@@ -891,14 +899,19 @@ function RoomOffice({
             <button type="button" aria-label={t("realRoomPeople.close")} onClick={() => setGreenhouse(false)}>×</button>
           </header>
           <div className="office-paper-body">
-            <button type="button" onClick={openBuilder}>{rt("greenhouseBuilder")}</button>
+            {canBuild && <button type="button" onClick={openBuilder}>{rt("greenhouseBuilder")}</button>}
             <button autoFocus type="button" onClick={openInvitation}>{rt("addExisting")}</button>
           </div>
         </section>}
-      {building && canAdd && <OfficeGreenhouseBuilder roomId={roomId} close={() => {
+      {building && canAdd && <OfficeGreenhouseBuilder roomId={roomId} canCreate={canBuild} close={() => {
         setBuilding(false);
         requestAnimationFrame(() => menuButton.current?.focus());
-      }} onJoined={joined} />}
+      }} onJoined={(arrival) => {
+        if (arrival) { joined(arrival); return; }
+        setBuilding(false);
+        void reader.refresh();
+        requestAnimationFrame(() => menuButton.current?.focus());
+      }} onCreationDenied={() => void creationAccess.refetch()} />}
       {joining?.kind === "greenhouse" && !entry && <p className="office-greenhouse-status" role="status">{rt("creationJoining")}</p>}
       {entry && !denied && <StaffEntry roomId={roomId} created={entry.created} members={members} authorized={canAdd} waiting={!!joining}
         close={closeEntry} onInvited={(arrival) => {
