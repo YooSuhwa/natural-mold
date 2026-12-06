@@ -6,7 +6,8 @@ import { test } from 'node:test'
 import { scanChatContract } from './check-chat-contract.mjs'
 
 function scan(files) {
-  const root = mkdtempSync(join(tmpdir(), 'moldy-chat-contract-'))
+  const workspace = mkdtempSync(join(tmpdir(), 'moldy-chat-contract-'))
+  const root = join(workspace, 'frontend')
   try {
     for (const [path, contents] of Object.entries(files)) {
       const target = join(root, path)
@@ -17,7 +18,7 @@ function scan(files) {
       .map(({ id }) => id)
       .sort()
   } finally {
-    rmSync(root, { recursive: true, force: true })
+    rmSync(workspace, { recursive: true, force: true })
   }
 }
 
