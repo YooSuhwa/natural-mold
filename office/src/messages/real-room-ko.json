@@ -20,6 +20,13 @@
   "reduced": "모션 줄이기 설정에 따라 직원 명단을 표시합니다.",
   "localTime": "현재 시각",
   "environment": "사무실 환경",
+  "skins": {
+    "label": "스킨",
+    "default": "기본",
+    "christmas": "크리스마스",
+    "halloween": "할로윈",
+    "snowing": "눈"
+  },
   "readOnly": "읽기 전용",
   "requestAtReception": "업무 맡기기",
   "addExisting": "기존 에이전트 초대",

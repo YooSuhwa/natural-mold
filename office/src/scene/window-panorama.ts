@@ -1,5 +1,6 @@
 import type { Weather } from "./window-rain";
 import type { Daypart } from "./daypart";
+import type { OfficeSkin } from "./office-skin";
 
 const palettes = {
   morning: {
@@ -89,9 +90,30 @@ export function paintWindowPanorama(
   c: CanvasRenderingContext2D,
   period: Daypart,
   weather: Weather,
+  skin: OfficeSkin,
 ): void {
-  const p = palettes[period];
-  const wet = weather === "rain";
+  const base = palettes[period];
+  const dark = period === "night" || period === "evening";
+  const winter = skin === "christmas";
+  const autumn = skin === "halloween";
+  const p = winter ? {
+    ...base,
+    ridge: dark ? "#8793ae" : "#b2cbd4",
+    hill: dark ? "#9faabc" : "#cadbe2",
+    meadow: dark ? "#b5bfce" : "#ebf0ed",
+    haze: dark ? "#e6d0bd" : "#f7faf7",
+    roof: dark ? "#c8b9bb" : "#f4eee6",
+    roofShade: dark ? "#8e899f" : "#b0bac6",
+    shade: dark ? "#40546b" : "#647f8c",
+  } : autumn ? {
+    ...base,
+    meadow: dark ? "#977e65" : "#bd986e",
+    hill: dark ? "#88717b" : "#ad947e",
+    leaves: dark ? "#a66949" : "#c58c46",
+    shade: dark ? "#604955" : "#8e634d",
+    tips: dark ? "#ca9373" : "#e5ae57",
+  } : base;
+  const wet = weather === "rain" && !winter;
   const width = 1536;
   const height = 256;
   c.save();
@@ -238,6 +260,28 @@ export function paintWindowPanorama(
     c.moveTo(0, -15);
     c.lineTo(11, -37);
     c.stroke();
+    if (winter) {
+      c.lineWidth = 2.8;
+      for (const side of [-1, 1]) {
+        c.strokeStyle = p.shade;
+        c.beginPath();
+        c.moveTo(0, -21);
+        c.quadraticCurveTo(side * 13, -31, side * 23, -51);
+        c.moveTo(side * 10, -33);
+        c.lineTo(side * 7, -50);
+        c.moveTo(side * 16, -39);
+        c.lineTo(side * 27, -46);
+        c.stroke();
+        c.strokeStyle = p.meadow;
+        c.lineWidth = 2.05;
+        c.beginPath();
+        c.moveTo(side * 3, -26);
+        c.quadraticCurveTo(side * 14, -34, side * 22, -51);
+        c.stroke();
+      }
+      c.restore();
+      return;
+    }
     const crown = [
       [-12, -39, 15],
       [10, -37, 18],

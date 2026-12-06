@@ -169,6 +169,12 @@
 .real-office-environment [role="group"] > span {
   margin-inline-end: 0.25rem;
 }
+.real-office-skin {
+  padding-block: 0.35rem;
+}
+.real-office-skin [role="group"] {
+  margin-top: 0;
+}
 @media (max-width: 760px) {
   .real-office-heading {
     max-width: none;

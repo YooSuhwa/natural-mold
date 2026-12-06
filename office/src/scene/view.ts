@@ -24,6 +24,7 @@ import { reflectedInterior } from "./finishes";
 import { studioBackdrop } from "./interior";
 import type { Weather } from "./window-rain";
 import type { Daypart } from "./daypart";
+import type { OfficeSkin } from "./office-skin";
 import { officeFloor } from "./office-floor";
 import { OfficeTraffic } from "./traffic";
 import { trafficOverlay } from "./traffic-overlay";
@@ -422,13 +423,16 @@ export function mountOffice(
     },
   } as const;
   let weather: Weather = "clear";
+  let skin: OfficeSkin = "default";
   let daypart: Daypart = "noon";
   const backgroundWash = new T.Color();
   const cloudLight = new T.Color(0xc6d8e5);
+  const winterLight = new T.Color(0xdce8fa);
+  const autumnLight = new T.Color(0xf5c691);
   function illuminate(period: Daypart) {
     const light = lighting[period];
-    const wet = weather === "rain";
-    room.setSky(period, weather);
+    const wet = weather === "rain" && skin !== "christmas";
+    room.setSky(period, weather, skin);
     scene.environmentIntensity = period === "night" ? 0.13 : 0.4;
     readingLight.visible = period === "night" || period === "evening";
     readingLight.intensity = period === "night" ? 2.1 : 0.8;
@@ -436,6 +440,8 @@ export function mountOffice(
     sun.intensity = light.power * (wet ? 0.46 : 1);
     sun.position.fromArray(light.at);
     sky.color.set(light.sky).lerp(cloudLight, wet ? 0.28 : 0);
+    if (skin === "christmas") sky.color.lerp(winterLight, 0.24);
+    if (skin === "halloween") sky.color.lerp(autumnLight, 0.21);
     sky.groundColor.set(light.ground);
     sky.intensity = light.ambient * (wet ? 1.09 : 1);
     bounce.color.set(light.fill);
@@ -453,6 +459,15 @@ export function mountOffice(
   }
   function setWeather(next: Weather) {
     weather = next;
+    illuminate(daypart);
+  }
+  function setSkin(next: OfficeSkin) {
+    if (skin === next) return;
+    skin = next;
+    room.setSkin(skin);
+    for (const [index, actor] of cast.entries()) {
+      if ("setSantaHat" in actor) actor.setSantaHat(skin === "christmas" && index % 2 === 0);
+    }
     illuminate(daypart);
   }
   function localDaypart(): Daypart {
@@ -590,7 +605,7 @@ export function mountOffice(
           ancestor;
           ancestor = ancestor.parent
         )
-          if (!ancestor.visible) return false;
+          if (!ancestor.visible || ancestor.userData.officeDecoration) return false;
         return true;
       });
     let obj: T.Object3D | null = hit?.object ?? null;
@@ -737,6 +752,7 @@ export function mountOffice(
         canvas.dataset.officeArrivalDoor = "closed";
       }
       const actor = createEmployee(kit, room.root, id, look);
+      actor.setSantaHat(skin === "christmas" && i % 2 === 0);
       actor.root.position.copy(sim.members[i].position);
       actor.root.scale.set(
         dimensions.widthScale,
@@ -900,7 +916,7 @@ export function mountOffice(
       nextDaypartCheck = elapsed + 60;
       setDaypart(null);
     }
-    if (!reduced.matches) room.tickRain(dt);
+    if (!reduced.matches) room.tickWindow(dt);
     if (moving && traffic) {
       traffic.tick(dt);
       room.doors.entrance.setOpen(traffic.doors.entrance.openness);
@@ -1464,6 +1480,7 @@ export function mountOffice(
     },
     setDaypart,
     setWeather,
+    setSkin,
     night(enabled: boolean) {
       setDaypart(enabled ? "night" : "noon");
     },

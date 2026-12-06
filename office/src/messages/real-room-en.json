@@ -20,6 +20,13 @@
   "reduced": "The roster is shown because reduced motion is enabled.",
   "localTime": "Local time",
   "environment": "Office environment",
+  "skins": {
+    "label": "Skin",
+    "default": "Default",
+    "christmas": "Christmas",
+    "halloween": "Halloween",
+    "snowing": "Snow"
+  },
   "readOnly": "Read only",
   "requestAtReception": "Assign work",
   "addExisting": "Invite an agent",

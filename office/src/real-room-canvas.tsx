@@ -7,6 +7,7 @@ import {
 } from "./scene/view";
 import type { Daypart } from "./scene/daypart";
 import type { Weather } from "./scene/window-rain";
+import type { OfficeSkin } from "./scene/office-skin";
 import type { OfficeRoomObject } from "./room-collaboration";
 import { pickRoomObject } from "./scene/room-collaboration-scene";
 
@@ -33,6 +34,7 @@ export interface RealRoomCanvasProps {
   }[];
   daypart: Daypart | null;
   weather: Weather;
+  skin: OfficeSkin;
   dispatcherLabel: string;
   label: string;
   onAvailable(available: boolean): void;
@@ -181,6 +183,9 @@ export default function RealRoomCanvas(props: RealRoomCanvasProps) {
       return;
     }
     scene.current = current;
+    current.setDaypart(latest.current.daypart);
+    current.setWeather(latest.current.weather);
+    current.setSkin(latest.current.skin);
     finished.current = new Set(latest.current.endings?.map(({ key }) => key));
     function seatsChanged() {
       const seats = current.getSeats();
@@ -338,6 +343,9 @@ export default function RealRoomCanvas(props: RealRoomCanvasProps) {
   useLayoutEffect(() => {
     scene.current?.setWeather(props.weather);
   }, [props.weather]);
+  useLayoutEffect(() => {
+    scene.current?.setSkin(props.skin);
+  }, [props.skin]);
 
   return <div className="real-room-canvas" ref={host} />;
 }

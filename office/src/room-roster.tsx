@@ -19,6 +19,7 @@ import { useRoomObject } from "./use-room-object";
 import type { RealRoomCameraControls } from "./real-room-canvas";
 import type { RoomSceneEmployee, RoomSceneState } from "./scene/view";
 import type { Weather } from "./scene/window-rain";
+import { officeSkins, type OfficeSkin } from "./scene/office-skin";
 import { dayparts, type Daypart } from "./scene/daypart";
 import { WorkDecision, type DecisionTarget } from "./office-work-actions";
 import { RoomConsole, RoomNews, type ConsoleTarget } from "./room-console";
@@ -29,6 +30,7 @@ import "./real-room.css";
 const RealRoomCanvas = lazy(() => import("./real-room-canvas"));
 const AppearanceEditor = lazy(() => import("./appearance-editor"));
 const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+const skinStorageKey = "moldy.office.skin";
 function subscribeMotion(listener: () => void) {
   reduced.addEventListener("change", listener);
   return () => reduced.removeEventListener("change", listener);
@@ -103,6 +105,18 @@ function RoomOffice({
   const [available, setAvailable] = useState<boolean | null>(null);
   const [daypart, setDaypart] = useState<Daypart | null>(null);
   const [weather, setWeather] = useState<Weather>("clear");
+  const [skin, setSkin] = useState<OfficeSkin>(() => {
+    try {
+      const stored = localStorage.getItem(skinStorageKey);
+      return officeSkins.find((choice) => choice === stored) ?? "default";
+    } catch {
+      return "default";
+    }
+  });
+  function chooseSkin(next: OfficeSkin) {
+    setSkin(next);
+    try { localStorage.setItem(skinStorageKey, next); } catch { /* session state suffices */ }
+  }
   const [muted, setMuted] = useState(() => {
     try { return localStorage.getItem("moldy.office.mute-reception") === "yes"; }
     catch { return false; }
@@ -607,6 +621,21 @@ function RoomOffice({
                 </button>
               ))}
             </div>
+            <div className="real-office-skin real-office-environment">
+              <div role="group" aria-label={rt("skins.label")}>
+                <span>{rt("skins.label")}</span>
+                {officeSkins.map((choice) => (
+                  <button
+                    type="button"
+                    key={choice}
+                    aria-pressed={skin === choice}
+                    onClick={() => chooseSkin(choice)}
+                  >
+                    {rt("skins." + choice)}
+                  </button>
+                ))}
+              </div>
+            </div>
             <details className="real-office-environment">
               <summary>{rt("environment")}</summary>
               <div role="group" aria-label={t("dayparts.label")}>
@@ -631,7 +660,7 @@ function RoomOffice({
               </div>
               <div role="group" aria-label={t("weather.label")}>
                 <span>{t("weather.label")}</span>
-                {(["clear", "rain"] as const).map((value) => (
+                {skin === "christmas" ? <span>{rt("skins.snowing")}</span> : (["clear", "rain"] as const).map((value) => (
                   <button
                     type="button"
                     key={value}
@@ -669,6 +698,7 @@ function RoomOffice({
                 endings={endings}
                 daypart={daypart}
                 weather={weather}
+                skin={skin}
                 dispatcherLabel={t("dispatcher")}
                 label={t("scene")}
                 onSelect={choose}

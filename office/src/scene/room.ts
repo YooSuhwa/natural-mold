@@ -14,6 +14,8 @@ import type { Weather } from "./window-rain";
 import { officeDoor } from "./door-model";
 import type { DoorKind } from "./automatic-door";
 import type { Daypart } from "./daypart";
+import type { OfficeSkin } from "./office-skin";
+import { seasonalRoom } from "./seasonal-room";
 import { roomFinishes } from "./finishes";
 import { interiorSurfaces, wallClock } from "./interior";
 import { archive, books, drawers, jukebox } from "./office-props";
@@ -334,11 +336,12 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     walls,
     doors,
     tickClock: clock.tick,
-    tickRain: finishes.tickRain,
+    tickWindow: finishes.tickWindow,
     tickEquipment: hardware.tick,
-    setSky(period: Daypart, weather: Weather) {
-      finishes.setSky(period, weather);
-      surfaces.setDaylight(period, weather === "rain");
+    setSkin: seasonalRoom(k, root, walls[0]),
+    setSky(period: Daypart, weather: Weather, skin: OfficeSkin) {
+      finishes.setSky(period, weather, skin);
+      surfaces.setDaylight(period, weather === "rain" && skin !== "christmas");
     },
     setDaypart(period: Daypart, localTime = false) {
       for (const frame of windows) frame.setDaypart(period);

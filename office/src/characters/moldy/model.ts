@@ -45,6 +45,23 @@ export function createEmployee(
   });
   const wardrobe = createWardrobe(kit, body);
   wardrobe.apply(initial);
+  let head = initial.head;
+  let dressedForChristmas = false;
+  let santaHat: T.Group | undefined;
+  function updateSantaHat() {
+    const visible = dressedForChristmas && head === "none";
+    if (visible && !santaHat) {
+      santaHat = kit.group(body, -0.226, 0.921, 0);
+      santaHat.name = "office-santa-hat";
+      santaHat.userData.officeDecoration = true;
+      santaHat.rotation.z = 0.41;
+      kit.oval(santaHat, "#fff0d2", 0.189, 0.061, 0.182, 0, 0, 0);
+      kit.cylinder(santaHat, "#ac3645", 0.041, 0.158, 0.239, 0, 0.133, 0);
+      kit.oval(santaHat, "#af3847", 0.076, 0.069, 0.067, -0.035, 0.221, 0.019);
+      kit.oval(santaHat, "#fff0d2", 0.064, 0.058, 0.06, -0.086, 0.224, 0.023);
+    }
+    if (santaHat) santaHat.visible = visible;
+  }
   const band = kit.group(body);
   band.name = "room-team-lead-armband";
   band.visible = false;
@@ -71,12 +88,18 @@ export function createEmployee(
   }
   return {
     root,
+    setSantaHat(active: boolean) {
+      dressedForChristmas = active;
+      updateSantaHat();
+    },
     setTeamLead(active: boolean) {
       band.visible = active;
       root.userData.officeTeamLead = active;
     },
     setAppearance(appearance: Appearance) {
       wardrobe.apply(appearance);
+      head = appearance.head;
+      updateSantaHat();
       if (appearance.tint !== tint) {
         tint = appearance.tint;
         palm.color.set(tint);

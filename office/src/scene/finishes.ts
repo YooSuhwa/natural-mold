@@ -1,5 +1,6 @@
-import { windowRain, type Weather } from "./window-rain";
+import { windowWeather, type Weather } from "./window-rain";
 import type { Daypart } from "./daypart";
+import type { OfficeSkin } from "./office-skin";
 import { paintWindowPanorama } from "./window-panorama";
 import * as T from "three";
 
@@ -41,18 +42,20 @@ export function roomFinishes(dispatcherLabel: string) {
     map: landscape,
     toneMapped: false,
   });
-  const rain = windowRain(dayPane);
+  const effects = windowWeather(dayPane);
   let lastPeriod: Daypart | undefined;
   let lastWeather: Weather | undefined;
-  function setSky(period: Daypart, weather: Weather) {
-    if (lastPeriod === period && lastWeather === weather) return;
-    paintWindowPanorama(sky, period, weather);
-    rain.set(weather, period === "night");
+  let lastSkin: OfficeSkin | undefined;
+  function setSky(period: Daypart, weather: Weather, skin: OfficeSkin) {
+    if (lastPeriod === period && lastWeather === weather && lastSkin === skin) return;
+    paintWindowPanorama(sky, period, weather, skin);
+    effects.set(weather, skin === "christmas", period === "night");
     landscape.needsUpdate = true;
     lastPeriod = period;
     lastWeather = weather;
+    lastSkin = skin;
   }
-  setSky("noon", "clear");
+  setSky("noon", "clear", "default");
   const glass = new T.MeshStandardMaterial({
     color: "#acdbcd",
     transparent: true,
@@ -83,7 +86,7 @@ export function roomFinishes(dispatcherLabel: string) {
     glass,
     dayPane,
     setSky,
-    tickRain: rain.tick,
+    tickWindow: effects.tick,
     placard,
     dispose() {
       glass.dispose();
