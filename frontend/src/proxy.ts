@@ -33,6 +33,13 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(url)
   }
 
+  if (pathname === '/models') {
+    // Resolve the legacy alias before streaming the app layout and starting its room reads.
+    const url = request.nextUrl.clone()
+    url.pathname = '/settings/models'
+    return NextResponse.redirect(url)
+  }
+
   return NextResponse.next()
 }
 
