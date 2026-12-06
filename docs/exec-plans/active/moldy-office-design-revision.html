@@ -88,6 +88,13 @@
   .winter:has(input[value="winter"]:checked) :is(.holiday-label,.snow) { display:block }
   .winter:has(input[value="winter"]:checked) .lamps { display:flex }
   .winter:has(input[value="winter"]:checked) .base-label { display:none }
+  .autumn-label { display:none }
+  .winter:has(input[value="autumn"]:checked) .window-study { background:linear-gradient(#ac8a98 0 66%,#c29a70 66%) }
+  .winter:has(input[value="autumn"]:checked) .ridge { background:#9e715a }
+  .winter:has(input[value="autumn"]:checked) .autumn-label { display:block }
+  .winter:has(input[value="autumn"]:checked) .lamps { display:flex }
+  .winter:has(input[value="autumn"]:checked) .lamps i:nth-child(even) { background:#c683b4 }
+  .winter:has(input[value="autumn"]:checked) .base-label { display:none }
   .preferences { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem }
   .preferences > div { padding:.85rem 1rem; background:var(--card); border-top:2px solid var(--pine); display:grid; gap:.45rem }
   .compact-list { display:grid; gap:.35rem; padding-inline-start:1.2em; margin:0 }
@@ -207,22 +214,24 @@
   </section>
 
   <section id="skins" class="section" aria-labelledby="skins-title">
-    <h2 id="skins-title">기본 스킨과 크리스마스 스킨</h2>
-    <p class="lede">현재 사무실을 ‘기본’으로 두고 메뉴에서 ‘크리스마스’를 고른다. 전환은 조명·장식·창밖 풍경에만 적용하고 룸의 업무, 권한, 저장한 외형과 가구 배치는 유지한다.</p>
+    <h2 id="skins-title">기본·크리스마스·할로윈 스킨</h2>
+    <p class="lede">현재 사무실을 ‘기본’으로 두고 메뉴에서 ‘크리스마스’나 ‘할로윈’을 고른다. 전환은 조명·장식·창밖 풍경에만 적용하고 룸의 업무, 권한, 저장한 외형과 가구 배치는 유지한다. 선택은 현재 브라우저에 기억한다.</p>
     <div class="winter">
       <fieldset class="winter-form">
         <legend>창가 색과 소품 방향 비교</legend>
         <div class="switch">
           <label><input type="radio" name="skin" value="normal" checked> 기본</label>
           <label><input type="radio" name="skin" value="winter"> 크리스마스</label>
+          <label><input type="radio" name="skin" value="autumn"> 할로윈</label>
         </div>
-        <p>창틀 안의 배경색·눈과 전구 톤을 비교하는 도식. 실제 3D에서 창밖과 실내를 함께 검수한다.</p>
+        <p>창틀 안의 배경색·계절 풍경·전구 톤을 비교하는 도식. 실제 3D에서 창밖과 실내를 함께 검수한다.</p>
       </fieldset>
-      <div class="window-study" role="img" aria-label="기본의 녹색 풍경과 크리스마스의 쌓인 눈, 내리는 눈, 벽 전구를 비교하는 창가 도식">
+      <div class="window-study" role="img" aria-label="기본의 녹색 풍경, 크리스마스의 눈과 벽 전구, 할로윈의 단풍과 주황빛 전구를 비교하는 창가 도식">
         <div class="ridge"></div><div class="snow"></div>
         <div class="lamps" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <span class="window-label base-label" aria-hidden="true">맑은 날 · 기본 창밖</span>
         <span class="window-label holiday-label" aria-hidden="true">눈 쌓인 창밖 · 따뜻한 실내 전구</span>
+        <span class="window-label autumn-label" aria-hidden="true">단풍 든 창밖 · 주황빛 실내 전구</span>
       </div>
     </div>
     <div class="preferences">
@@ -230,7 +239,7 @@
         <h3>사무실 안</h3>
         <ul class="compact-list">
           <li>라운지 벽 쪽 빈 공간에 작은 트리 한 그루. 선물은 트리 바로 아래에 두고 보행로를 비운다.</li>
-          <li>기존 벽 전구 줄에는 따뜻한 금빛을 주로 쓰고, 소량의 차분한 녹색·적색을 섞는다. 문 옆에는 얇은 리스, 벽에는 짧은 가랜드나 작은 산타 장식을 둔다.</li>
+          <li>창가의 가랜드에 따뜻한 금빛 전구를 달고, 뒤쪽 벽에는 얇은 리스를 둔다.</li>
           <li>일부 몰디에게만 산타 모자를 임시로 씌운다. 사용자가 저장한 머리 장식이 있으면 그 장식을 우선한다.</li>
         </ul>
       </div>
@@ -243,7 +252,9 @@
         </ul>
       </div>
     </div>
-    <p class="check"><strong>통과</strong> 같은 룸에서 기본 → 크리스마스 → 기본을 바꿔 보며 낮·저녁 화면, 기존 착장 복원, 출입·취수·탁구·접수·결재 동선을 검수한다. 눈송이는 창밖에만 보이고, 장식이 문·카메라·업무 표시를 가리지 않는다.</p>
+    <h3>할로윈</h3>
+    <p>라운지 벽 쪽에 표정이 있는 호박등을 모아 두고, 창가에 주황색과 자주색 깃발과 전구를 단다. 창밖의 언덕과 나무에는 단풍색을 입힌다. 호박등과 전구는 일정한 밝기를 유지한다.</p>
+    <p class="check"><strong>통과</strong> 같은 룸과 구도로 기본·크리스마스·할로윈의 낮과 저녁을 비교한다. 390px 터치 화면에서도 스킨을 전환하고 기본으로 돌아온다. 계절 장식 해제와 기존 착장 복원, 출입·취수·탁구·접수·결재 동선을 검수한다. 눈송이는 창밖에만 보이고, 장식이 문·카메라·업무 표시·팀장 완장을 가리지 않는다.</p>
   </section>
 
   <section id="acceptance" class="section" aria-labelledby="acceptance-title">
@@ -252,8 +263,8 @@
       <li><strong>기본 조감과 가구 배치를 잡는다.</strong> 왼쪽 앞 모서리에 밀착한 곡면 접수대, 온실 문 앞 여유, 결재석 상판, 서버랙과 전체 조명을 한 화면에서 확인한다.</li>
       <li><strong>이동과 업무 동작을 연결한다.</strong> 접수·종·몰디별 편지함·순차 배달과 결재 알림·줄서기·도장을 실제 룸의 접수·배정·승인 상태에 연결한다. 대기와 처리 상태가 여러 탭에서도 일치하는지 검수한다.</li>
       <li><strong>제품 기본 화면을 정리한다.</strong> 장면의 가구와 몰디를 시작점으로 바꾸고, 패널을 눌러 열도록 한다. 팀장 지정·교체·해제에 맞춰 완장과 명단을 갱신한다. 데스크톱·좁은 화면·키보드·명단 모드에서 같은 업무 흐름을 확인한다.</li>
-      <li><strong>크리스마스 스킨을 덧입힌다.</strong> 동일한 가구 배치에 장식·외부 눈·조명을 적용한다. 양쪽 스킨에서 주요 동선과 업무 조작을 재검수한다.</li>
-      <li><strong>비교 자료로 마무리한다.</strong> 목업·수정 전·수정 후 실제 브라우저 조감을 같은 구도로 비교한다. 서버랙·온실 근접 장면, 접수부터 배달까지의 순서, 첫 승인 알림부터 결재 줄까지, 기본·크리스마스 낮과 저녁을 남긴다. 390px 터치 에뮬레이션에서는 손과 소품 접점, 문 통과, 패널 닫기와 초점 복귀를 확인한다.</li>
+      <li><strong>크리스마스와 할로윈 스킨을 덧입힌다.</strong> 동일한 가구 배치에 계절 장식과 창밖 풍경을 적용한다. 세 스킨에서 주요 동선과 업무 조작을 재검수한다.</li>
+      <li><strong>비교 자료로 마무리한다.</strong> 목업·수정 전·수정 후 실제 브라우저 조감을 같은 구도로 비교한다. 서버랙·온실 근접 장면, 접수부터 배달까지의 순서, 첫 승인 알림부터 결재 줄까지, 기본·크리스마스·할로윈의 낮과 저녁을 남긴다. 390px 터치 에뮬레이션에서는 손과 소품 접점, 문 통과, 패널 닫기와 초점 복귀, 스킨 전환을 확인한다.</li>
     </ol>
     <p class="support">이 문서는 디자인 수정과 그에 따른 화면·동작 검수를 다룬다. 근거는 원래 3D 목업의 서버랙·접수함·결재 처리와 기존 몰디 오피스의 실제 룸 검수 캡처다.</p>
   </section>
