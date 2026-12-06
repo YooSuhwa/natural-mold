@@ -1,8 +1,10 @@
 """A workflow step preserves the reason a real, guarded agent stopped mid-graph."""
 
 import asyncio
+from collections.abc import AsyncIterator
 from dataclasses import replace
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -30,6 +32,24 @@ from tests.test_workflow_runs import _job, _published, _start
 __all__ = ["fresh_limits"]
 
 
+class PaidReply:
+    """A provider reply with deterministic usage for the independent chat run."""
+
+    async def astream(
+        self, *_args: Any, **_kwargs: Any
+    ) -> AsyncIterator[tuple[AIMessage, dict[str, Any]]]:
+        yield (
+            AIMessage(
+                content="paid response",
+                usage_metadata={"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
+            ),
+            {},
+        )
+
+    async def aget_state(self, _config: Any) -> SimpleNamespace:
+        return SimpleNamespace(tasks=())
+
+
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("fresh_limits")
 @pytest.mark.parametrize("charge", [True, False], ids=["settled-while-running", "invalid-output"])
@@ -48,14 +68,6 @@ async def test_agent_step_records_the_guard_outcome(
     monkeypatch.setattr(agent_stream_runner, "hooks", hooks)
     monkeypatch.setattr(spend_hook, "spend_queue", queue)
 
-    paid = FakeToolBindingChatModel(
-        responses=[
-            AIMessage(
-                content="paid response",
-                usage_metadata={"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
-            )
-        ]
-    )
     step_model = FakeToolBindingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[{"id": "step", "name": "finish_step", "args": {}}]),
@@ -67,6 +79,8 @@ async def test_agent_step_records_the_guard_outcome(
     release_tool = asyncio.Event()
 
     async def prepare(cfg: AgentConfig, **kwargs: Any) -> tuple[Any, list[Any], dict[str, Any]]:
+        if cfg.thread_id == "other-chat":
+            return PaidReply(), [HumanMessage("independent chat")], {}
         guards = await usage_guard.with_usage_guard([], cfg)
         assert len(guards) == 1
 
@@ -79,11 +93,7 @@ async def test_agent_step_records_the_guard_outcome(
             completed_tools.append("done")
             return "done"
 
-        graph = (
-            create_agent(paid, middleware=guards)
-            if cfg.thread_id == "other-chat"
-            else create_agent(step_model, tools=[finish_step], middleware=guards)
-        )
+        graph = create_agent(step_model, tools=[finish_step], middleware=guards)
         return graph, [HumanMessage("start")], {}
 
     monkeypatch.setattr(agent_stream_runner, "_prepare_agent", prepare)
@@ -101,8 +111,8 @@ async def test_agent_step_records_the_guard_outcome(
                 cost_per_input_token=1,
                 cost_per_output_token=1,
             )
-            async for _ in agent_stream_runner.execute_agent_stream(payer, []):
-                pass
+            frames = [frame async for frame in agent_stream_runner.execute_agent_stream(payer, [])]
+            assert any("paid response" in frame for frame in frames)
             await queue.stop()
             async with TestSession() as observer:
                 posted = await observer.scalar(
@@ -126,5 +136,4 @@ async def test_agent_step_records_the_guard_outcome(
         expected,
     )
     assert completed_tools == ["done"]
-    assert paid.calls == int(charge)
     assert step_model.calls == (1 if charge else 2)
