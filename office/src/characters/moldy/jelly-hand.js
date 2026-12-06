@@ -104,7 +104,7 @@ export function createJellyHand(material, side, character) {
     // Bend across the chord only. A wrist folded close to the body must not
     // double back on its own cap and make a dimple in the outside silhouette.
     bow.addScaledVector(axis, -bow.dot(axis));
-    bow.clampLength(0, length * (.07 * THREE.MathUtils.smoothstep(length, .11, .23) + .19 * reach));
+    bow.clampLength(0, length * (.07 * THREE.MathUtils.smoothstep(length, .11, .23) + (raisedWrist ? .31 : .19) * reach));
     first.lerpVectors(root, tip, 1 / 3).addScaledVector(bow, 1.30);
     second.lerpVectors(root, tip, 2 / 3).addScaledVector(bow, 1.38);
     const arcLength = .5 * (length + root.distanceTo(first) + first.distanceTo(second) + second.distanceTo(tip));

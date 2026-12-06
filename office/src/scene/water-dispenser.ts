@@ -142,8 +142,9 @@ export function dispenser(k: ModelKit, g: Group, glass: MeshStandardMaterial) {
   nozzle.material.roughness = 0.3;
   nozzle.material.metalness = 0.36;
   k.cylinder(g, "#465b58", 0.032, 0.032, 0.003, 0, 1.042, 0.51);
-  k.oval(g, "#8a9d96", 0.098, 0.091, 0.033, 0.15, 1.3, 0.434);
-  const button = k.oval(g, "#579fb3", 0.075, 0.067, 0.047, 0.15, 1.3, 0.462);
+  k.box(g, enamel, 0.24, 0.24, 0.25, 0.33, 1.04, 0.49, 0.044);
+  k.oval(g, "#8a9d96", 0.097, 0.091, 0.036, 0.24, 1.04, 0.61);
+  const button = k.oval(g, "#579fb3", 0.074, 0.067, 0.031, 0.24, 1.04, 0.636);
   k.box(g, "#859387", 0.184, 0.076, 0.021, -0.148, 1.31, 0.435, 0.009);
   k.box(g, "#4f615b", 0.165, 0.057, 0.013, -0.148, 1.31, 0.447, 0.006);
   k.oval(g, "#c38d5c", 0.017, 0.016, 0.007, -0.193, 1.31, 0.454);
@@ -163,7 +164,7 @@ export function dispenser(k: ModelKit, g: Group, glass: MeshStandardMaterial) {
   }
   return Object.assign(
     (pressed: boolean) => {
-      button.position.z = pressed ? 0.438 : 0.462;
+      button.position.z = pressed ? 0.61 : 0.636;
       flowLight.material.emissive.setHex(pressed ? 0x418474 : 0x000000);
     },
     { dispose: releaseJug },

@@ -1,7 +1,7 @@
 import { type Group, TorusGeometry } from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { foliage } from "./houseplants";
-import { deskPedestal } from "./fixtures";
+import { deskPedestal, workKeyboard } from "./fixtures";
 import { books, deskLamp, drawers, letterTray } from "./office-props";
 import { readingVolume } from "./reading-volume";
 import { ModelKit } from "./model";
@@ -117,11 +117,12 @@ export function workstation(k: ModelKit, g: Group, station: number) {
   for (const y of [0.117, 0.157])
     k.box(display, "#414d4c", 0.36, 0.015, 0.009, 0, y, 0.082, 0);
   k.box(display, "#b3b6a7", 0.13, 0.034, 0.01, 0, -0.008, 0.083, 0);
-  k.box(g, "#506b62", 0.8, 0.022, 0.43, -0.45, 1.215, -0.24, 0.011);
-  k.box(g, "#ddd9bf", 0.56, 0.037, 0.21, -0.47, 1.241, -0.255, 0.015);
-  for (const z of [-0.3, -0.25, -0.2])
-    k.box(g, "#a5ab9d", 0.45, 0.008, 0.022, -0.47, 1.262, z, 0);
-  k.box(g, cream, 0.43, 0.03, 0.32, 0.05, 1.23, -0.28).rotation.y = -0.08;
+  const { x, z } = workKeyboard;
+  k.box(g, "#506b62", 0.8, 0.022, 0.33, x + 0.02, 1.215, z + 0.01, 0.011);
+  k.box(g, "#ddd9bf", 0.56, 0.037, 0.21, x, 1.241, z, 0.015);
+  for (const row of [-0.05, 0, 0.05])
+    k.box(g, "#a5ab9d", 0.45, 0.008, 0.022, x, 1.262, z + row, 0);
+  k.box(g, cream, 0.43, 0.03, 0.32, 0.64, 1.23, -0.28).rotation.y = -0.08;
   const mug = k.group(g, 0.96, 1.202, 0.02);
   mug.name = "desk-mug";
   k.cylinder(mug, "#efd8ad", 0.13, 0.106, 0.215, 0, 0.11, 0);
@@ -179,6 +180,10 @@ export function shelves(k: ModelKit, g: Group) {
       // The review station replaces these decorative volumes with published binders or incoming mail.
       if (row !== 1 || n >= 9) book.name = `bookcase-volume-${row}-${n}`;
       if (row === 1 && (n === 6 || n === 7)) {
+        // The spine faces the room when shelved. Reading art restores this dock pose.
+        book.rotation.x = -Math.PI / 2;
+        book.position.y += 0.215;
+        book.position.z = 0.236;
         readingVolume(
           k,
           book,
@@ -190,7 +195,6 @@ export function shelves(k: ModelKit, g: Group) {
         );
         continue;
       }
-      if (n === 5 || n === 10) book.rotation.z = -0.052;
       k.box(
         book,
         covers[(row + n * 5) % covers.length],

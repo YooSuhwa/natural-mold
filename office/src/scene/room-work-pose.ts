@@ -1,6 +1,6 @@
 import { Vector3 } from "three";
 import type { createEmployee } from "../characters/moldy/model";
-import type { deskFixture } from "./fixtures";
+import { workKeyboard, type deskFixture } from "./fixtures";
 
 type Employee = ReturnType<typeof createEmployee>;
 type Desk = ReturnType<typeof deskFixture>;
@@ -43,13 +43,14 @@ export function applyRoomWorkPose(
     const tap = Math.sin(seconds * 8);
     // The keycaps in workstation() face the chair on the left of the desktop.
     // The lower edge of the rounded hand, rather than the pole, taps a key.
-    actor.setLeisurePose(0.055, -0.012, 0, -0.19);
-    const keyHeight = 1.33;
+    actor.setLeisurePose(0.13, -0.012, 0, -0.09, 0.12);
+    const { x: width, y: height } = actor.root.scale;
+    const keyHeight = 1.347 + 0.107 * (width - 1.32) - 0.025 * (height - 1.32);
     desk.group.localToWorld(
-      left.set(-0.63, keyHeight + 0.07 * Math.max(0, tap), -0.25),
+      left.set(workKeyboard.x - 0.16, keyHeight + 0.06 * Math.max(0, tap), workKeyboard.z),
     );
     desk.group.localToWorld(
-      right.set(-0.31, keyHeight + 0.07 * Math.max(0, -tap), -0.29),
+      right.set(workKeyboard.x + 0.16, keyHeight + 0.06 * Math.max(0, -tap), workKeyboard.z - 0.024),
     );
     actor.reach(left, right, "keyboard");
   } else if (state === "queued") {

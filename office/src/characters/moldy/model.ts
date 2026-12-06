@@ -112,9 +112,10 @@ export function createEmployee(
         redraw(lastUpdate);
       }
     },
-    setLeisurePose(pitch: number, roll: number, bob: number, yaw: number) {
+    setLeisurePose(pitch: number, roll: number, bob: number, yaw: number, lean = 0) {
       posture.rotation.set(pitch, yaw, roll, "YXZ");
       posture.position.y = bob;
+      posture.position.z = lean;
     },
     bodyPoint(out: T.Vector3) {
       return body.localToWorld(out);

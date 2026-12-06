@@ -58,7 +58,7 @@ it("keeps typing hands above the desktop on all four seated bodies and releases 
         const points = arm.geometry.getAttribute("position");
         for (let i = 0; i < points.count; i++) {
           p.fromBufferAttribute(points, i).applyMatrix4(transform);
-          if (Math.abs(p.x + 0.47) < 0.28 && Math.abs(p.z + 0.255) < 0.105)
+          if (Math.abs(p.x + 0.08) < 0.28 && Math.abs(p.z + 0.41) < 0.105)
             key = Math.min(key, p.y);
           if (Math.abs(p.x) < 1.25 && Math.abs(p.z) < 0.59)
             minimum = Math.min(minimum, p.y);

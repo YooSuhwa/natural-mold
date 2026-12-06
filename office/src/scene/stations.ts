@@ -97,7 +97,7 @@ export function meetingTable(k: ModelKit, meeting: Group) {
     }
   for (const [x, z, angle] of [
     [-0.64, 0.36, -0.17],
-    [0.93, -0.24, 0.08],
+    [1.43, 0.21, 0.08],
   ]) {
     const notebook = k.group(meeting, x, 1.22, z);
     notebook.rotation.y = angle;
