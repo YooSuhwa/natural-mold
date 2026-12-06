@@ -12,8 +12,9 @@ RUN pnpm install --frozen-lockfile --filter @moldy/office...
 COPY packages/room-client/src ./packages/room-client/src
 COPY packages/design-tokens/tokens.css ./packages/design-tokens/
 COPY office/index.html office/tsconfig.json office/vite.config.ts ./office/
+COPY office/public ./office/public
 COPY office/src ./office/src
-RUN pnpm --dir office build
+RUN pnpm --dir office build && test -s office/dist/fonts/Jua-Regular.woff2
 
 FROM nginx:stable-alpine
 ENV MOLDY_LISTEN=8080 MOLDY_API_UPSTREAM=backend:8000 MOLDY_WEB_UPSTREAM=frontend:3000

@@ -328,6 +328,8 @@ jobs:
       - run: pnpm install --frozen-lockfile --filter @moldy/office...
       - run: pnpm --dir office build
       - run: pnpm --dir office test
+      - name: Build the Office gateway image
+        run: docker build -f office/gateway/Dockerfile .
 
   frontend:
     runs-on: ubuntu-latest

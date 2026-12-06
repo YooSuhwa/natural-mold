@@ -19,6 +19,9 @@ server {
         try_files $uri =404;
         add_header Cache-Control "public, max-age=31536000, immutable";
     }
+    location ^~ /office/fonts/ {
+        try_files $uri =404;
+    }
     location /office/ {
         try_files $uri /office/index.html;
         add_header Cache-Control "no-cache";

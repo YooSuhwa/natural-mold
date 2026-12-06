@@ -6,6 +6,12 @@ services:
       dockerfile: office/gateway/Dockerfile
     ports:
       - "${MOLDY_OFFICE_PORT:-8080}:8080"
+    environment:
+      MOLDY_API_UPSTREAM: office-api:8000
+    networks:
+      default: {}
+      office-proxy:
+        ipv4_address: ${MOLDY_OFFICE_PROXY_IP:-172.31.248.2}
     depends_on:
       frontend:
         condition: service_healthy
@@ -22,4 +28,18 @@ services:
 
   backend:
     environment:
+      PROJECTS_ROOMS_OFFICE_ENABLED: ${PROJECTS_ROOMS_OFFICE_ENABLED:-true}
+      FORWARDED_ALLOW_IPS: ${MOLDY_OFFICE_PROXY_IP:-172.31.248.2}
       CORS_ALLOWED_ORIGINS: ${MOLDY_OFFICE_ORIGIN:-http://localhost:${MOLDY_OFFICE_PORT:-8080}},${CORS_ALLOWED_ORIGINS:-http://localhost:${MOLDY_FRONTEND_PORT:-3000},http://127.0.0.1:${MOLDY_FRONTEND_PORT:-3000}}
+    networks:
+      default: {}
+      office-proxy:
+        aliases:
+          - office-api
+
+networks:
+  office-proxy:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${MOLDY_OFFICE_PROXY_SUBNET:-172.31.248.0/29}
