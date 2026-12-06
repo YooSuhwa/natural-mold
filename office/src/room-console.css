@@ -9,6 +9,7 @@
   font-family: inherit;
 }
 .office-room-console[hidden], .office-room-news[hidden], .office-room-counts[hidden] { display: none; }
+.office-room-console p, .office-room-news p { position: static; text-align: start; }
 .office-room-console {
   position: absolute;
   inset: auto 0 max(var(--office-edge), env(safe-area-inset-bottom));

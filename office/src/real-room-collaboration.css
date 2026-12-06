@@ -44,10 +44,30 @@
   font-size: 0.8rem;
 }
 .real-room-collaboration .office-collaboration-panel {
-  padding: 0.85rem;
-  border: 1px solid var(--moldy-border-mint);
-  border-radius: var(--moldy-radius-card);
-  background: var(--moldy-mint);
+  padding: 0.9rem;
+  color: #51382a;
+  background: #faf1db;
+  border: 2px solid #806749;
+  border-radius: 12px;
+  box-shadow: 4px 5px 0 #51382a3d;
+}
+.office-collaboration-panel .office-collaboration-heading {
+  padding-bottom: 0.45rem;
+  border-bottom: 1px dashed #b59b76;
+}
+[data-office-scene] .office-collaboration-panel {
+  position: fixed;
+  z-index: 23;
+  inset: clamp(4rem, 10dvh, 6rem) var(--office-edge) auto auto;
+  width: min(26rem, calc(100% - 2 * var(--office-edge)));
+  max-height: 68dvh;
+  overflow: auto;
+}
+@media (max-width: 600px) {
+  [data-office-scene] .office-collaboration-panel {
+    inset: auto var(--office-edge) max(var(--office-edge), env(safe-area-inset-bottom));
+    width: auto;
+  }
 }
 .office-collaboration-panel h2 {
   flex: 1 1 8rem;

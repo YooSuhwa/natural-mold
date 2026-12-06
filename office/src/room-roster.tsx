@@ -807,16 +807,12 @@ function RoomOffice({
           />
         </Suspense>
       )}
-      {staff && (
-        <>
-          <RoomNews activity={verified ? state.activity : undefined} collapsed={newsCollapsed}
-            toggle={() => { setNewsCollapsed(!newsCollapsed); if (newsCollapsed) setDrawer(null); }}
-            hidden={panelOpen || menuVisible || (hasScene && directoryVisible)} />
-          <RoomConsole roomId={roomId} authors={staff.authors} activity={verified ? state.activity : undefined}
-            target={consoleTarget} onTargetUsed={() => setConsoleTarget(null)} canPost={canPost} canRequest={canRequest} connected={verified}
-            hidden={!!(edited || deciding || entry || welcome || greenhouse)} loadOlder={reader.loadOlder} />
-        </>
-      )}
+      {staff && <RoomNews activity={verified ? state.activity : undefined} collapsed={newsCollapsed}
+        toggle={() => { setNewsCollapsed(!newsCollapsed); if (newsCollapsed) setDrawer(null); }}
+        hidden={panelOpen || menuVisible || (hasScene && directoryVisible)} />}
+      {!denied && <RoomConsole roomId={roomId} authors={staff?.authors ?? []} activity={verified ? state.activity : undefined}
+        target={consoleTarget} onTargetUsed={() => setConsoleTarget(null)} canPost={canPost} canRequest={canRequest} connected={verified}
+        hidden={!staff || !!(edited || deciding || entry || welcome || greenhouse)} loadOlder={reader.loadOlder} />}
       {deciding && decisionAllowed && <WorkDecision key={deciding.assignmentId + "/" + deciding.kind + "/" + (deciding.waitId ?? "")}
         roomId={roomId} target={deciding} onClose={() => decideWork(null)} onChanged={() => void reader.refresh()}
         onApprovalConfirmed={(id) => setConfirmedApprovals((ids) => ids.includes(id) ? ids : [...ids, id])} />}
