@@ -85,6 +85,29 @@ it('submits only a projected connection decision with its exact attempt', async 
   expect(p.onAnswer.mock.calls[0][1]).toEqual({ kind: 'connection', action: 'skip', attempt: 4 })
 })
 
+it('can send a written answer to the same prompt after selecting an option', async () => {
+  const p = props({
+    kind: 'option',
+    prompt: '어느 시간에 검토할까요?',
+    answerToken: token,
+    options: [
+      { index: 1, label: '오전' },
+      { index: 2, label: '오후' },
+    ],
+  })
+  render(<RoomWaitAnswerForm {...p} />)
+  const u = userEvent.setup()
+  const option = screen.getByRole('radio', { name: '오후' })
+  const send = screen.getByRole('button', { name: '응답 보내기' })
+  expect(send).toBeDisabled()
+  await u.click(option)
+  expect(option).toBeChecked()
+  await u.type(screen.getByRole('textbox', { name: '또는 직접 입력' }), '다음 주 화요일')
+  expect(option).not.toBeChecked()
+  await u.click(send)
+  expect(p.onAnswer.mock.calls[0][1]).toEqual({ kind: 'text', text: '다음 주 화요일' })
+})
+
 it('does not refresh the next assignment if a stale response arrives after closing', async () => {
   const p = props(textSlot)
   let fail!: (reason: Error) => void

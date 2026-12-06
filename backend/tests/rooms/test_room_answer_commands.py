@@ -313,6 +313,7 @@ async def _assert_current_question_resume(
     *,
     held: bool = False,
     choices: tuple[str, ...] = (),
+    custom_option_text: bool = False,
 ) -> None:
     from app.authz.room_execution_scope import room_context_for_run
     from app.conversation_gate.decisions import GateRejected
@@ -337,9 +338,10 @@ async def _assert_current_question_resume(
             await db.commit()
         token = await _answer_form(scene, target.assignment_id, target.wait_id)
         assert token == target.answer_token
-    answer = choices[1] if choices else "Continue with the revised schedule"
+    choose_option = bool(choices) and not custom_option_text
+    answer = choices[1] if choose_option else "Continue with the revised schedule"
     fields = target.fields(answer)
-    if choices:
+    if choose_option:
         fields["answer"] = {"kind": "option", "optionIndex": 1}
     submitted = await send(client, str(scene.room.id), "room_answer", **fields)
     _receipt(submitted, target, answer)
@@ -415,7 +417,7 @@ async def _assert_current_question_resume(
             org_context=context,
             conversation_gate=pin,
         )
-        if choices:
+        if choose_option:
             intent = opened.payload["room_answer_decision"]
             assert (intent["kind"], intent["optionIndex"], intent["text"]) == ("option", 1, answer)
             for change in (
@@ -431,6 +433,16 @@ async def _assert_current_question_resume(
                     await commands.prepare_command(
                         db, changed, conversation=conversation, context=context, cfg=cfg
                     )
+            # Identical text must not turn a choice receipt into a custom answer.
+            typed_intent = {**intent, "kind": "text"}
+            del typed_intent["optionIndex"]
+            converted = replace(
+                opened, payload={**opened.payload, "room_answer_decision": typed_intent}
+            )
+            with pytest.raises(GateRejected):
+                await commands.prepare_command(
+                    db, converted, conversation=conversation, context=context, cfg=cfg
+                )
         prepared = await commands.prepare_command(
             db, opened, conversation=conversation, context=context, cfg=cfg
         )

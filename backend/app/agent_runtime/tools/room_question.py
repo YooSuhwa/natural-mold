@@ -1,4 +1,4 @@
-"""Ask the original Room requester a text or single-choice question."""
+"""Ask the original Room requester a question, with optional suggested answers."""
 
 from typing import Annotated
 
@@ -21,13 +21,13 @@ class RoomQuestionInput(BaseModel):
     options: list[Annotated[str, Field(min_length=1, max_length=MAX_OPTION_CHARS)]] = Field(
         default_factory=list,
         max_length=MAX_OPTIONS,
-        description="Two or more distinct choices for a single selection; omit for free text.",
+        description="At least two distinct suggestions. The requester can choose or write a reply.",
     )
 
 
 @tool("ask_user", args_schema=RoomQuestionInput)
 def room_ask_user(question: str, options: list[str] | None = None) -> str:
-    """Ask the requester a clarifying question, optionally offering a list of single choices."""
+    """Ask the requester a clarifying question, optionally offering suggested answers."""
     fields = parse_room_question_args(
         {"question": question, **({"options": options} if options else {})}
     )
@@ -42,7 +42,6 @@ def room_ask_user(question: str, options: list[str] | None = None) -> str:
                 and entry["type"] == "respond"
                 and isinstance(entry["message"], str)
                 and 0 < len(entry["message"]) <= MAX_QUESTION_CHARS
-                and (not options or entry["message"] in options)
             ):
                 return entry["message"]
     raise GateRejected(GateReason.INVALID_ADMISSION)

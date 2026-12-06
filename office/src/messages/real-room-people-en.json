@@ -83,6 +83,7 @@
   "toolsTitle": "Connected tools",
   "noVisibleTools": "There are no connected tools you can view.",
   "decisionChoices": "Choose an answer",
+  "customAnswer": "Or write your own answer",
   "newQuestion": "This Moldy is waiting for your answer.",
   "newApproval": "Review the tool action below."
 }

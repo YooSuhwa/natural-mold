@@ -45,9 +45,8 @@ async def prepare_room_answer(
     command_digest: str,
 ) -> PreparedRoomAnswer:
     source = await answer_source(db, actor, authz, room_id, command.assignment_id, command.wait_id)
-    if (
-        not compare_digest(command.answer_token, source.slot.token)
-        or command.answer.kind != source.slot.kind
+    if not compare_digest(command.answer_token, source.slot.token) or not source.slot.accepts(
+        command.answer.kind
     ):
         raise stale_answer()
     target = source.target
@@ -64,16 +63,18 @@ async def prepare_room_answer(
         target.assignment.attempt_no,
         command.client_request_id,
         command_digest,
+        custom_option_text=source.slot.kind == "option" and command.answer.kind == "text",
     )
     secrets: tuple[str, ...] = ()
+    if source.slot.kind == "option":
+        secrets = await answer_secrets(db, target.assignment.agent_id, target.wait.conversation_id)
     if isinstance(command.answer, RoomOptionAnswer):
         text = option_label(source.slot, command.answer.option_index)
-        secrets = await answer_secrets(db, target.assignment.agent_id, target.wait.conversation_id)
     else:
         text = command.answer.text
     await db.rollback()
     await require_room_text_workers()
-    if isinstance(command.answer, RoomOptionAnswer):
+    if source.slot.kind == "option":
         await check_option_display(source.slot, source.policy, secrets)
     proof = await inspect_room_text(scope, source.policy, text)
     if isinstance(command.answer, RoomOptionAnswer) and proof.text != text:
@@ -95,13 +96,13 @@ async def apply_room_answer(
     if (
         not compare_digest(command.answer_token, source.slot.token)
         or prepared.policy.version != source.policy.version
-        or source.slot.kind != command.answer.kind
+        or not source.slot.accepts(command.answer.kind)
     ):
         raise stale_answer()
     await recheck_room_policy(db, actor.tenant_id, prepared.policy)
     fields: dict[str, object] = {
         "type": "room_answer",
-        "kind": source.slot.kind,
+        "kind": command.answer.kind,
         "receiptId": str(receipt.id),
         "policy": source.policy.version,
         "detector": source.policy.detector_version,
@@ -122,6 +123,7 @@ async def apply_room_answer(
             target.assignment.attempt_no,
             receipt.command_id,
             receipt.request_digest,
+            custom_option_text=source.slot.kind == "option" and command.answer.kind == "text",
         )
         fields["text"] = await admitted_room_text(db, scope, prepared.proof)
         fields["digest"] = admitted_room_text_digest(scope, prepared.proof)

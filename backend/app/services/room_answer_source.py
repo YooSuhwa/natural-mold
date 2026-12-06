@@ -67,6 +67,9 @@ class RoomAnswerSlot:
     options: tuple[tuple[int, str], ...] = ()
     attempt: int | None = None
 
+    def accepts(self, kind: object) -> bool:
+        return self.kind == kind or (self.kind == "option" and kind == "text")
+
 
 @dataclass(frozen=True, slots=True)
 class AnswerSource:

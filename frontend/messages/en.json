@@ -9377,6 +9377,7 @@
     },
     "answer": {
       "response": "Answer",
+      "customResponse": "Or write your own answer",
       "submit": "Send response",
       "connection": "Connection check · Attempt {attempt}",
       "actions": {

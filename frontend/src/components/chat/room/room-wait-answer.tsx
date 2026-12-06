@@ -41,7 +41,7 @@ export function RoomWaitAnswerForm({ item, slot, onAnswer, onRefresh }: Props) {
   const inFlight = useRef(false)
   const requestId = useRef<string | null>(null)
   const decision: RoomWaitDecision | null =
-    slot.kind === 'text' && text.trim() && [...text].length <= 8000
+    slot.kind !== 'connection' && text.trim() && [...text].length <= 8000
       ? { kind: 'text', text }
       : slot.kind === 'option' &&
           index !== null &&
@@ -106,18 +106,6 @@ export function RoomWaitAnswerForm({ item, slot, onAnswer, onRefresh }: Props) {
         <legend className="mb-2 text-sm font-medium whitespace-pre-wrap wrap-anywhere">
           {legend}
         </legend>
-        {slot.kind === 'text' && (
-          <label className="grid gap-1 text-sm">
-            {t('response')}
-            <Textarea
-              value={text}
-              onChange={(event) => {
-                edit()
-                setText(event.target.value)
-              }}
-            />
-          </label>
-        )}
         {slot.kind === 'option' &&
           slot.options.map((option) => (
             <label key={option.index} className="flex items-start gap-2 text-sm">
@@ -128,11 +116,25 @@ export function RoomWaitAnswerForm({ item, slot, onAnswer, onRefresh }: Props) {
                 onChange={() => {
                   edit()
                   setIndex(option.index)
+                  setText('')
                 }}
               />
               <span className="wrap-anywhere">{option.label}</span>
             </label>
           ))}
+        {slot.kind !== 'connection' && (
+          <label className="grid gap-1 text-sm">
+            {t(slot.kind === 'option' ? 'customResponse' : 'response')}
+            <Textarea
+              value={text}
+              onChange={(event) => {
+                edit()
+                setText(event.target.value)
+                setIndex(null)
+              }}
+            />
+          </label>
+        )}
         {slot.kind === 'connection' &&
           slot.actions.map((next) => (
             <label key={next} className="flex items-center gap-2 text-sm">

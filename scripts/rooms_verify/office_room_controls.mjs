@@ -9,9 +9,9 @@ import { chromium, enterOffice, expect, loginOfficeContext, openOfficeDrawer } f
 
 const [origin, fixturePath, output, mode = 'desktop'] = process.argv.slice(2)
 assert.equal(new URL(origin).hostname, '127.0.0.1')
-assert.ok(['desktop', 'touch', 'decisions', 'furniture', 'files', 'approval', 'access', 'roles'].includes(mode))
+assert.ok(['desktop', 'touch', 'decisions', 'decisions-touch', 'furniture', 'files', 'approval', 'access', 'roles'].includes(mode))
 const fixture = { ...JSON.parse(await readFile(fixturePath, 'utf8')), app_url: origin }
-const touch = mode === 'touch'
+const touch = mode === 'touch' || mode === 'decisions-touch'
 const viewport = touch ? { width: 390, height: 844 } : { width: 1440, height: 900 }
 const wait = { timeout: 60_000 }
 const browser = await chromium.launch({
@@ -39,7 +39,7 @@ try {
   const id = (await room.json()).id
   roomPath = '/api/rooms/' + id
   await expect.poll(async () => (await context.request.get(roomPath)).status(), wait).toBe(200)
-  if (mode === 'desktop' || touch) assert.equal((await context.request.patch(roomPath, {
+  if (mode === 'desktop' || mode === 'touch') assert.equal((await context.request.patch(roomPath, {
     headers, data: { response_mode: 'automatic' },
   })).status(), 200)
 
@@ -151,25 +151,32 @@ try {
 
   if (mode === 'decisions' || touch) {
     const writer = await createEmployee('초안 몰디', '문서에 쓸 표현을 확인해요.')
-    async function question(employee, marker, answer) {
+    const reviewer = await createEmployee('검토 몰디', '팀에서 공유할 자료를 검토해요.')
+    async function question(employee, marker, answer, { hasOptions = false } = {}) {
       await activate(actor(employee))
       await activate(button(card, '대화 열기'))
       await send(marker, { agent: employee })
       const badge = page.locator('[data-office-wait="question"]')
       await expect(badge).toBeVisible(wait)
-      await shot('question-bubble-' + answer)
+      const capture = hasOptions && answer === 'text' ? 'custom-option-text' : answer
+      await shot('question-bubble-' + capture)
       await activate(badge)
-      if (answer === 'option') {
+      if (hasOptions) {
         const radio = decision.getByRole('radio', { name: 'Private Room outline' })
         await expect(radio).toBeVisible(wait)
         await activate(radio)
-      } else {
-        await expect(decision.getByRole('textbox', { name: '답변' })).toBeEditable(wait)
-        await decision.getByRole('textbox', { name: '답변' }).fill('팀에게 공유할 수 있게 담백하게 써 주세요.')
+        await expect(radio).toBeChecked()
+      }
+      const customAnswer = '팀에게 공유할 수 있게 담백하게 써 주세요.'
+      if (answer === 'text') {
+        const textarea = decision.getByRole('textbox', { name: hasOptions ? '또는 직접 입력' : '답변', exact: true })
+        await expect(textarea).toBeEditable(wait)
+        await textarea.fill(customAnswer)
+        if (hasOptions) await expect(decision.getByRole('radio', { name: 'Private Room outline' })).not.toBeChecked()
       }
       const rect = await decision.boundingBox()
       assert.ok(Math.abs(rect.x + rect.width / 2 - viewport.width / 2) < 4)
-      await shot('question-' + answer)
+      await shot('question-' + capture)
       await expect(button(decision, '보내기')).toBeEnabled(wait)
       const [response] = await Promise.all([
         page.waitForResponse((row) => new URL(row.url()).pathname === roomPath + '/commands'
@@ -177,15 +184,25 @@ try {
         activate(button(decision, '보내기')),
       ])
       assert.equal(response.status(), 200)
-      assert.equal(response.request().postDataJSON().forwardedProps.moldy.answer.kind, answer)
+      const command = response.request().postDataJSON().forwardedProps.moldy
+      assert.deepEqual(command.answer, answer === 'text' ? { kind: 'text', text: customAnswer } : { kind: 'option', optionIndex: 0 })
       await expect(badge).toHaveCount(0, wait)
       await expect(decision).toHaveCount(0, wait)
+      if (hasOptions && answer === 'text') await expect.poll(async () => {
+        const snapshot = await context.request.get(`${roomPath}/assignments/${command.assignmentId}/snapshot`)
+        if ([429, 503].includes(snapshot.status())) return undefined
+        assert.equal(snapshot.status(), 200)
+        return (await snapshot.json()).assignments.find(row => row.id === command.assignmentId)?.status
+      }, wait).toBe('completed')
     }
-    await question(first, '자료 형식을 정해 주세요. E2E_ASK_USER_ROOM_OPTION', 'option')
+    await question(first, '자료 형식을 정해 주세요. E2E_ASK_USER_ROOM_OPTION', 'option', { hasOptions: true })
+    await question(reviewer, '자료 형식을 정해 주세요. E2E_ASK_USER_ROOM_OPTION', 'text', { hasOptions: true })
     await question(writer, '초안에 쓸 말투를 확인해 주세요. E2E_ASK_USER_TEXT', 'text')
-    assert.equal((await context.request.delete(roomPath + '/agents/' + writer, { headers })).status(), 204)
-    await expect(actor(writer)).toHaveCount(0, wait)
-    report.questions = ['option', 'text']
+    for (const employee of [writer, reviewer]) {
+      assert.equal((await context.request.delete(roomPath + '/agents/' + employee, { headers })).status(), 204)
+      await expect(actor(employee)).toHaveCount(0, wait)
+    }
+    report.questions = ['option', 'custom-option-text', 'text']
   }
 
   if (['furniture', 'files', 'approval'].includes(mode)) {
@@ -277,7 +294,7 @@ try {
     }
   }
 
-  if (mode === 'desktop' || touch) {
+  if (mode === 'desktop' || mode === 'touch') {
     await expect(page.locator('[data-office-status-counts]')).toContainText('일하는 중', wait)
     await shot('overview')
     await activate(actor(first))

@@ -83,6 +83,7 @@
   "toolsTitle": "연결된 도구",
   "noVisibleTools": "볼 수 있는 연결 도구가 없어요.",
   "decisionChoices": "답변 선택",
+  "customAnswer": "또는 직접 입력",
   "newQuestion": "몰디가 답변을 기다리고 있어요.",
   "newApproval": "아래 도구 사용을 검토해 주세요."
 }

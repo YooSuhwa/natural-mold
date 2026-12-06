@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { apiFetch, ApiError } from "@moldy/room-client/api-client";
 import { currentOrgScope, signalForOrgScope } from "@moldy/room-client/org-scope-signal";
+import { ROOM_POST_LIMITS } from "@moldy/room-client/room-command-limits";
 import {
   loadRoomInlineWait,
   readRoomAssignmentSnapshot,
@@ -45,6 +46,13 @@ export function WorkDecision({ roomId, target, onClose, onChanged, onApprovalCon
   const [choice, setChoice] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
+  const slot = wait?.answer;
+  const text = answer.trim();
+  const questionAnswer: Answer | null = slot?.kind === "option" && choice !== null
+    ? { kind: "option", optionIndex: choice }
+    : slot && slot.kind !== "connection" && text && [...text].length <= ROOM_POST_LIMITS.text
+      ? { kind: "text", text }
+      : null;
   useEffect(() => {
     const node = ref.current!;
     const opener = document.activeElement;
@@ -85,7 +93,8 @@ export function WorkDecision({ roomId, target, onClose, onChanged, onApprovalCon
             result.id === current.approval.approvalId && result.room_id === roomId &&
             result.assignment_id === target.assignmentId) onApprovalConfirmed?.(result.id);
       } else {
-        if (!current.answer || current.answer.kind !== decision.kind) { setWait(null); return; }
+        if (!current.answer || (current.answer.kind !== decision.kind &&
+          !(current.answer.kind === "option" && decision.kind === "text"))) { setWait(null); return; }
         const key = JSON.stringify(decision);
         if (!submission.current || submission.current.decision !== key)
           submission.current = { decision: key, key: crypto.randomUUID() };
@@ -134,21 +143,27 @@ export function WorkDecision({ roomId, target, onClose, onChanged, onApprovalCon
         <legend>{t("decisionChoices")}</legend>
         {wait.answer.options.map(({ index, label }) => (
           <label key={index}>
-            <input type="radio" name={title + "-choice"} checked={choice === index} onChange={() => setChoice(index)} />
+            <input type="radio" name={title + "-choice"} checked={choice === index} onChange={() => {
+              setChoice(index);
+              setAnswer("");
+            }} />
             <span>{label}</span>
           </label>
         ))}
       </fieldset>}
-      {wait?.answer?.kind === "text" && <label>{t("answer")}
-        <textarea id={title + "-answer"} rows={3} value={answer} disabled={saving} onChange={(event) => setAnswer(event.target.value)} />
+      {slot && slot.kind !== "connection" && <label>{t(slot.kind === "option" ? "customAnswer" : "answer")}
+        <textarea id={title + "-answer"} rows={slot.kind === "option" ? 2 : 3} value={answer} disabled={saving} onChange={(event) => {
+          setAnswer(event.target.value);
+          setChoice(null);
+        }} />
       </label>}
       {error && <p role="alert">{t("commandError")}</p>}
     </div>
     <footer className="office-paper-actions">
       {wait?.approval?.decisions.map((option) => <button key={option} type="button" disabled={saving}
         className={option === "approve" ? "office-primary" : undefined} onClick={() => void decide(option)}>{t(option)}</button>)}
-      {wait?.answer?.kind === "option" && <button type="button" className="office-primary"
-        disabled={saving || choice === null} onClick={() => { if (choice !== null) void decide({ kind: "option", optionIndex: choice }); }}>
+      {slot && slot.kind !== "connection" && <button type="button" className="office-primary"
+        disabled={saving || !questionAnswer} onClick={() => { if (questionAnswer) void decide(questionAnswer); }}>
         {t("send")}
       </button>}
       {wait?.answer?.kind === "connection" && wait.answer.actions.map((action) => {
@@ -157,8 +172,6 @@ export function WorkDecision({ roomId, target, onClose, onChanged, onApprovalCon
           if (model?.kind === "connection") void decide({ kind: "connection", action, attempt: model.attempt });
         }}>{t("connection." + action)}</button>;
       })}
-      {wait?.answer?.kind === "text" && <button type="button" className="office-primary" disabled={saving || !answer.trim()}
-        onClick={() => void decide({ kind: "text", text: answer.trim() })}>{t("send")}</button>}
     </footer>
   </dialog>;
 }
