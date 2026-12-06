@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bodyDimensions } from "../characters/moldy/shape";
 import { ModelKit } from "./model";
 import { clearPath } from "./navigation";
+import { liveReception } from "./live-reception";
 import { officeFloor, type Place } from "./office-floor";
 import { createRoom } from "./room";
 import { OfficeTraffic } from "./traffic";
@@ -16,6 +17,7 @@ beforeEach(() => {
   }, {
     get: (context, key) => Reflect.get(context, key) ?? (() => undefined),
   });
+  vi.stubGlobal("window", new EventTarget());
   vi.stubGlobal("document", {
     createElement() {
       const canvas = { width: 0, height: 0, getContext: () => paint };
@@ -28,6 +30,49 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("seasonal floor clearance", () => {
+  it("delivers again after authorization is rechecked only if the first flight did not reach the desk", () => {
+    const kit = new ModelKit();
+    const room = createRoom(kit, "Reception");
+    const canvas = { dataset: {} } as HTMLCanvasElement;
+    const agentId = "employee";
+    const employees = [{ id: agentId, name: "Employee", tint: "#74b8ca" }];
+    const state = {
+      deliveries: [{ key: "assignment", agentId, receivedAt: "2026-12-06", messageId: "message" }],
+      assigned: [], pending: [], receipts: [], label: "", sharedLabel: "", muted: true,
+    };
+    const reception = liveReception(canvas, room.reception, [agentId], () => new Vector3(4, 1.3, 2));
+    let elapsed = 0;
+    const advance = (seconds: number) => {
+      const until = elapsed + seconds;
+      while (elapsed < until) {
+        elapsed += 0.05;
+        reception.tick(elapsed, 0.05, false);
+      }
+    };
+    try {
+      reception.update(state, employees);
+      advance(3);
+      expect(canvas.dataset.officeCourierPhase).toBe("flying");
+      reception.update(null, []);
+      expect(room.reception.courierState().phase).toBe("idle");
+      advance(1);
+      expect(canvas.dataset.officeCourierDrops).toBe("0");
+      reception.update(state, employees);
+      advance(5);
+      expect(canvas.dataset.officeCourierDrops).toBe("1");
+      reception.update(null, []);
+      advance(1);
+      reception.update(state, employees);
+      advance(8);
+      expect(canvas.dataset.officeCourierDrops).toBe("1");
+      expect(canvas.dataset.officeCourierDeliveries).toBe("2");
+    } finally {
+      reception.dispose();
+      room.dispose();
+      kit.dispose();
+    }
+  });
+
   it.each(["christmas", "halloween"] as const)(
     "keeps %s decorations clear of the walking routes and lounge approaches",
     (skin) => {

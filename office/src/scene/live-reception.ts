@@ -85,11 +85,11 @@ export function liveReception(
     if (state) {
       for (const delivery of state.deliveries) {
         const { key, agentId } = delivery;
-        if (dispatched.has(key)) {
+        if (active?.delivery.key === key) {
           // During the dip the letter is still waiting in its compartment.
-          if (active?.delivery.key === key && desk.courierState().phase === "pickup")
+          if (desk.courierState().phase === "pickup")
             waiting.set(key, agentId);
-        } else {
+        } else if (!dispatched.has(key)) {
           waiting.set(key, agentId);
           if (seats.includes(agentId)) {
             if (!eligibleAt.has(key)) eligibleAt.set(key, elapsed + 0.75);
@@ -147,7 +147,6 @@ export function liveReception(
           const from = desk.mailboxes.pickupPoint(delivery.agentId);
           if (seat >= 0 && from) {
             active = { delivery, seat };
-            dispatched.add(delivery.key);
             desk.dispatch(delivery.key, destination(seat), from);
           }
         }
@@ -163,6 +162,8 @@ export function liveReception(
       desk.ringBell(reduced ? Infinity : elapsed - ringAt);
       desk.tick(reduced ? 0.5 : elapsed, reduced ? 0 : dt);
       flight = desk.courierState();
+      if (active && (flight.phase === "drop" || flight.phase === "returning"))
+        dispatched.add(active.delivery.key);
       const fields = {
         officeCourierDeliveries: String(flight.started),
         officeCourierAssignment: flight.active ?? "",
