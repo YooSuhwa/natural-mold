@@ -169,11 +169,11 @@ ENTRIES = {
     ),
     "services.room_followup_runtime.register_followup_runtime": (
         "dispatch",
-        "current_run_fence lock_run_fence _handler_marker ROOM_CONTROL_VERSION flush",
+        "current_run_fence lock_run_fence _handler_marker supports_room_controls flush",
     ),
     "services.room_followup_runtime.running_followup_handler": (
         "dispatch",
-        "ROOM_CONTROL_VERSION _handler_marker",
+        "supports_room_controls _handler_marker",
     ),
     "services.room_followup_review.mark_followup_review": (
         "terminal",

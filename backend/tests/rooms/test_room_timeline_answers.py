@@ -55,6 +55,7 @@ async def test_checked_option_and_connection_descriptor_are_exclusive_to_matchin
         == {
             "answerToken": token,
             "kind": "option",
+            "allowsCustomText": True,
             "prompt": "Which day?",
             "options": [{"index": 0, "label": "Monday"}, {"index": 2, "label": "Wednesday"}],
         }
