@@ -130,8 +130,12 @@ test.describe('Smoke Test - Static Pages', () => {
   })
 
   test('/usage - usage page loads', async ({ page, errors }) => {
-    await page.goto('/usage')
+    const navigation = await page.goto('/usage')
+    const original = navigation?.request().redirectedFrom()
+    expect(original && new URL(original.url()).pathname).toBe('/usage')
+    expect((await original?.response())?.status()).toBe(307)
     await page.waitForLoadState('domcontentloaded')
+    await expect(page).toHaveURL(/\/settings\/usage$/)
 
     await expect(page.getByRole('heading', { name: '사용량' })).toBeVisible()
 
