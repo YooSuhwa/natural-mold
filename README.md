@@ -16,7 +16,7 @@
 
 [한국어](README_KO.md) · English · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
-[Features](#features) · [Quick start](#quick-start) · [Local development](#local-development) · [Configuration](#configuration) · [Architecture](#architecture) · [Testing](#testing) · [Docs](#documentation)
+[Features](#features) · [Moldy Office](#moldy-office) · [Quick start](#quick-start) · [Local development](#local-development) · [Configuration](#configuration) · [Architecture](#architecture) · [Testing](#testing) · [Docs](#documentation)
 
 <!-- project-current-source: migration=i100_agent_office_appearance; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-06 -->
 
@@ -46,6 +46,21 @@ original owner checks to an OpenFGA model.
 | License | MIT |
 
 ## Features
+
+### Moldy Office
+
+Open a room in 3D to see what your agents are doing. Send a task and watch the
+courier bird carry an envelope to the assigned agent. When an agent raises a
+hand for approval, you can respond on the spot. Open the whiteboard to follow
+a collaboration or the bookshelf to read the version of a file the team produced.
+
+![Six agents at their desks in Moldy Office, with the greenhouse on the left and the lounge on the right](docs/images/moldy-office.webp)
+
+Your existing agents appear as soon as you enter. Select one to see its work
+or customize its appearance. Between tasks, agents can play table tennis, get
+coffee or take a break. The Office menu also has Christmas and Halloween skins.
+
+[Start Moldy Office](#start-moldy-office)
 
 ### Chat
 
@@ -219,6 +234,29 @@ to start over (`docker compose down -v` deletes the volumes). For production
 settings (secrets, secure cookies, TLS), read
 [docs/operator-setup.md](docs/operator-setup.md) and
 [docs/org-authz-operations.md](docs/org-authz-operations.md).
+
+### Start Moldy Office
+
+From the repository root, start the stack with the Office gateway:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.office.yml up -d --build
+```
+
+1. Open [Moldy on the gateway](http://localhost:8080) and sign in. On a fresh installation, [create your account](http://localhost:8080/register) and follow the model setup in [Quick start](#quick-start).
+2. Open [Projects](http://localhost:8080/projects) and select a room you can view. If you are starting with an empty workspace, choose **Create room** and add an agent.
+3. Select **View in 3D** in the room header. You can also open [Office home](http://localhost:8080/office/) directly. It opens your only active room or lets you choose when you have several.
+
+To explore the scene first, open the [six-agent demo](http://localhost:8080/office/studio). For a company workspace, an administrator can enable **Project rooms** and **Moldy Office** in the company or organization feature settings.
+
+To run just the demo locally, use Node.js 22 and pnpm from the repository root:
+
+```bash
+pnpm install --frozen-lockfile
+pnpm --dir office dev
+```
+
+Open `/office/studio` on the local address printed by Vite. See the [Office guide](office/README.md) to connect the dev server to your Moldy web app and API.
 
 ### Skill sandbox
 
