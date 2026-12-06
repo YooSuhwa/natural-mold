@@ -64,7 +64,7 @@ export default function EmployeeRecord({
             <label htmlFor={picker}>{t("chooseAssignment")}
               <select id={picker} value={selected.id} onChange={(event) => select(event.target.value)}>
                 {works.map((row) => <option key={row.id} value={row.id}>
-                  {[row.label, t("attempt", { number: row.attempt })].filter(Boolean).join(" · ")}
+                  {[t("attempt", { number: row.attempt }), row.label].filter(Boolean).join(" · ")}
                 </option>)}
               </select>
             </label>}
