@@ -22,7 +22,7 @@
   "employeeTabs": "사원 카드 보기",
   "now": "지금",
   "log": "일지",
-  "directRequest": "이 몰디에게 맡기기",
+  "directRequest": "대화 열기",
   "respond": "응답하기",
   "loading": "불러오는 중…",
   "decisionUnavailable": "현재 이 요청에 응답할 수 없어요.",
@@ -78,5 +78,10 @@
   "addToRoom": "룸에 추가",
   "noCandidates": "추가할 수 있는 에이전트가 없어요.",
   "inviteFailed": "직원을 추가하지 못했어요. 다시 시도해 주세요.",
-  "onlyCreate": "만든 에이전트만 보기"
+  "onlyCreate": "만든 에이전트만 보기",
+  "toolsTitle": "연결된 도구",
+  "noVisibleTools": "볼 수 있는 연결 도구가 없어요.",
+  "decisionChoices": "답변 선택",
+  "newQuestion": "몰디가 답변을 기다리고 있어요.",
+  "newApproval": "아래 도구 사용을 검토해 주세요."
 }

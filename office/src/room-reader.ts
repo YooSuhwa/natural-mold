@@ -6,8 +6,8 @@ import {
   type OfficeRoster,
 } from "@moldy/room-client/office-room";
 import type { ActiveAssignment } from "@moldy/room-client/room-active";
-import { observeRoom } from "@moldy/room-client/room-client";
-import { RoomTimelineStore } from "@moldy/room-client/room-store";
+import { loadOlderRoomMessages, observeRoom } from "@moldy/room-client/room-client";
+import { RoomTimelineStore, type RoomTimelineState } from "@moldy/room-client/room-store";
 
 import { readOfficeIdentity, type OfficeIdentity } from "./office-identity";
 import { LiveRoomCollaboration } from "./live-collaboration";
@@ -36,6 +36,7 @@ export interface OfficeRoomState {
   approvedIds?: readonly string[];
   endings: readonly Ending[];
   collaboration?: OfficeRoomCollaboration;
+  activity?: Pick<RoomTimelineState, "messages" | "assignments" | "items" | "nextCursor">;
 }
 
 const empty = (status: ReadStatus): OfficeRoomState => ({
@@ -73,19 +74,16 @@ export class OfficeRoomReader {
   };
   deny = () => this.revoke?.();
 
-  requestAssignments = (messageId: string) => {
-    const { status, staff } = this.state;
-    const snapshot = this.timeline?.getSnapshot();
-    if (status !== "ready" || !staff || snapshot?.status !== "ready" ||
-      !snapshot.messages.some((row) => row.id === messageId && row.author.isSelf &&
-        (row.state === "posted" || row.state === "edited"))) return [];
-    const people = new Set(staff.employees.map((employee) => employee.agentId));
-    const assignments = snapshot.assignments.filter((row) => row.messageId === messageId);
-    const latest = new Map<string, number>();
-    for (const row of assignments) latest.set(row.taskId, Math.max(latest.get(row.taskId) ?? 0, row.attemptNo));
-    return assignments.filter((row) => latest.get(row.taskId) === row.attemptNo &&
-      row.assignee.kind === "agent" && row.assignee.id && people.has(row.assignee.id))
-      .map(({ id, status, assignee }) => ({ id, status, assignee }));
+  loadOlder = async (signal: AbortSignal) => {
+    const timeline = this.timeline;
+    if (!timeline || this.state.status !== "ready") return;
+    const first = timeline.getSnapshot().messages[0]?.id;
+    await loadOlderRoomMessages(timeline, signal);
+    if (signal.aborted || this.timeline !== timeline || this.state.status !== "ready") return;
+    const messages = timeline.getSnapshot().messages;
+    const stop = first ? messages.findIndex(({ id }) => id === first) : messages.length;
+    if (stop > 0) return messages.slice(0, stop).reverse().find((row) =>
+      row.body && (row.state === "posted" || row.state === "edited"))?.id;
   };
   loadMoreApprovals = async () => {
     await this.sharedWork?.loadMore();
@@ -356,6 +354,7 @@ export class OfficeRoomReader {
             ...tracker.takeReceipts(visiblePosts),
           ],
           approvedIds: approved.size ? [...approved] : undefined,
+          activity: latest,
           endings,
           collaboration: collaboration.confirm(
             timeline.getSnapshot(),
@@ -472,12 +471,14 @@ export class OfficeRoomReader {
               state === "hidden" || state === "deleted").map(({ id }) => id));
             if (
               this.state.collaboration ||
+              next.messages !== last.messages || next.items !== last.items ||
               withdrawn.size > 0 ||
               rows.length !== staff.assignments.length ||
               rows.some((row, index) => row !== staff.assignments[index])
             ) {
               this.publish({
                 ...this.state,
+                activity: next,
                 deliveries: this.state.deliveries.filter(({ messageId }) => !withdrawn.has(messageId)),
                 receiptIds: this.state.receiptIds?.filter((id) => !withdrawn.has(id)),
                 staff: {

@@ -22,7 +22,7 @@
   "employeeTabs": "Employee card views",
   "now": "Now",
   "log": "Activity",
-  "directRequest": "Assign to this Moldy",
+  "directRequest": "Open conversation",
   "respond": "Respond",
   "loading": "Loading…",
   "decisionUnavailable": "This request is no longer available.",
@@ -78,5 +78,10 @@
   "addToRoom": "Add to room",
   "noCandidates": "No agents can be added.",
   "inviteFailed": "The agent could not be added. Try again.",
-  "onlyCreate": "View the created agent"
+  "onlyCreate": "View the created agent",
+  "toolsTitle": "Connected tools",
+  "noVisibleTools": "There are no connected tools you can view.",
+  "decisionChoices": "Choose an answer",
+  "newQuestion": "This Moldy is waiting for your answer.",
+  "newApproval": "Review the tool action below."
 }

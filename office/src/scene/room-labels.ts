@@ -21,7 +21,8 @@ interface Marker {
   appearance?: unknown;
   button: HTMLButtonElement;
   name: HTMLSpanElement;
-  approval: HTMLSpanElement;
+  activity: HTMLSpanElement;
+  decision: HTMLButtonElement;
   covered: boolean;
   left: number;
   top: number;
@@ -66,6 +67,7 @@ function furniture(root: Object3D): Mesh[] {
 export function createRoomLabels(
   parent: HTMLElement,
   onSelect: (id: string) => void,
+  onDecision?: (id: string, kind: "approval" | "question") => void,
 ) {
   const layer = document.createElement("div");
   layer.className = "office-room-labels";
@@ -90,6 +92,7 @@ export function createRoomLabels(
     for (const [id, marker] of markers) {
       if (!ids.has(id)) {
         observer.unobserve(marker.button);
+        marker.decision.remove();
         marker.button.remove();
         markers.delete(id);
       }
@@ -109,10 +112,18 @@ export function createRoomLabels(
         button.dataset.officeAgentId = id;
         button.style.visibility = "hidden";
         const name = document.createElement("span");
-        const approval = document.createElement("span");
-        approval.className = "office-room-approval-notice";
-        approval.hidden = true;
-        button.append(name, approval);
+        const activity = document.createElement("span");
+        activity.className = "office-room-activity";
+        activity.hidden = true;
+        button.append(name, activity);
+        const decision = document.createElement("button");
+        decision.type = "button";
+        decision.className = "office-room-decision-badge";
+        decision.hidden = true;
+        decision.addEventListener("click", () => {
+          const kind = decision.dataset.officeWait;
+          if (kind === "approval" || kind === "question") onDecision?.(id, kind);
+        });
         let press: { x: number; y: number } | undefined;
         button.addEventListener("pointerdown", (event) => {
           press = event.isPrimary
@@ -138,14 +149,15 @@ export function createRoomLabels(
             onSelect(id);
           press = undefined;
         });
-        layer.appendChild(button);
+        layer.append(button, decision);
         observer.observe(button);
         marker = {
           root,
           hand: root.getObjectByName("wardrobe-hand"),
           button,
           name,
-          approval,
+          activity,
+          decision,
           covered: false,
           left: 0,
           top: 0,
@@ -170,7 +182,10 @@ export function createRoomLabels(
     }
   }
 
-  function draw(camera: PerspectiveCamera, approvalLabel?: string) {
+  function draw(camera: PerspectiveCamera, labels?: {
+    approvalLabel?: string; questionLabel?: string; teamLeadLabel?: string;
+    activityLabels?: Readonly<Record<string, string>>;
+  }) {
     if (!markers.size) return;
     camera.updateWorldMatrix(true, false);
     camera.getWorldPosition(eye);
@@ -184,12 +199,31 @@ export function createRoomLabels(
       const data = button.dataset;
       const approval: unknown = root.userData.officeApprovalPose;
       const approvalPose = typeof approval === "string" ? approval : undefined;
-      if (approvalPose !== data.officeApprovalPose || marker.approval.textContent !== (approvalLabel ?? "")) {
-        if (approvalPose) data.officeApprovalPose = approvalPose;
-        else delete data.officeApprovalPose;
-        marker.approval.textContent = approvalLabel ?? "";
-        marker.approval.hidden = !(approvalPose === "raised" && approvalLabel);
+      if (approvalPose) data.officeApprovalPose = approvalPose;
+      else delete data.officeApprovalPose;
+      const active: unknown = root.userData.officeActivity;
+      const status = typeof active === "string" ? labels?.activityLabels?.[active] ?? labels?.activityLabels?.idle : undefined;
+      if (marker.activity.textContent !== (status ?? "")) {
+        marker.activity.textContent = status ?? "";
+        marker.activity.hidden = !status;
         sizesChanged = true;
+      }
+      const lead = root.userData.officeTeamLead === true;
+      if (lead) data.officeTeamLead = "true";
+      else delete data.officeTeamLead;
+      if (lead && labels?.teamLeadLabel) button.setAttribute("aria-label", marker.name.textContent + " · " + labels.teamLeadLabel);
+      else button.removeAttribute("aria-label");
+      const kind = approvalPose === "raised" ? "approval" : root.userData.officeQuestion === true ? "question" : undefined;
+      const decisionLabel = kind === "approval" ? labels?.approvalLabel : labels?.questionLabel;
+      if (kind && decisionLabel && onDecision) {
+        marker.decision.dataset.officeWait = kind;
+        const value = (kind === "approval" ? "! " : "? ") + decisionLabel;
+        if (marker.decision.textContent !== value) marker.decision.textContent = value;
+        const label = marker.name.textContent + " · " + decisionLabel;
+        if (marker.decision.getAttribute("aria-label") !== label) marker.decision.setAttribute("aria-label", label);
+      } else {
+        delete marker.decision.dataset.officeWait;
+        marker.decision.hidden = true;
       }
       const appearance: unknown = root.userData.officeAppearance;
       if (marker.appearance !== appearance) {
@@ -230,6 +264,7 @@ export function createRoomLabels(
         marker.height + 4 > height
       ) {
         button.style.visibility = "hidden";
+        marker.decision.hidden = true;
         continue;
       }
       marker.left = Math.round(
@@ -262,7 +297,7 @@ export function createRoomLabels(
           return hits.length > 0;
         });
       }
-      if (marker.covered) button.style.visibility = "hidden";
+      if (marker.covered) { button.style.visibility = "hidden"; marker.decision.hidden = true; }
       else candidates.push(marker);
     }
     sizesChanged = false;
@@ -284,11 +319,15 @@ export function createRoomLabels(
           marker.top < other.top + other.height + 2 &&
           other.top < marker.top + marker.height + 2,
       );
-      if (collides) marker.button.style.visibility = "hidden";
+      if (collides) { marker.button.style.visibility = "hidden"; marker.decision.hidden = true; }
       else {
         placed.push(marker);
         marker.button.style.transform = `translate(${marker.left}px, ${marker.top}px)`;
         marker.button.style.visibility = "visible";
+        if (marker.decision.dataset.officeWait) {
+          marker.decision.hidden = false;
+          marker.decision.style.transform = `translate(${marker.left + marker.width / 2}px, ${Math.max(0, marker.top - 31)}px) translateX(-50%)`;
+        }
       }
     }
   }

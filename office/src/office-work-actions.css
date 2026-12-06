@@ -141,3 +141,38 @@
 .office-staff-choices { display: grid; gap: 0.45rem; list-style: none; margin: 0; padding: 0; }
 .office-staff-choices li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .office-staff-choices button { flex: none; }
+
+.real-office .office-decision > .office-paper-heading {
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.75rem;
+  padding: 1rem 1.1rem;
+  border-bottom: 2px solid #6c827d;
+}
+.real-office .office-decision[data-office-decision="approval"] > .office-paper-heading { border-bottom-color: #b78347; }
+.office-decision .office-paper-heading > div { flex: 1; min-width: 0; }
+.office-decision-emblem {
+  flex: none; display: grid; place-items: center;
+  width: 2.45rem; height: 2.45rem; border-radius: .65rem;
+  background: #fffaf0; color: #245a6d; border: 1px solid currentColor;
+  font: 800 1.45rem/1 system-ui, sans-serif;
+}
+[data-office-decision="approval"] .office-decision-emblem { color: #8d531d; }
+.office-decision-hint { color: #625441; font-size: .78rem; }
+.office-decision-prompt {
+  background: #fffdf7; border: 1px solid #cabda2; border-radius: .55rem;
+  padding: .85rem .95rem; font-weight: 670; white-space: pre-wrap;
+}
+.office-decision-choices { margin: .25rem 0 0; padding: 0; border: 0; display: grid; gap: .36rem; }
+.office-decision-choices legend { margin-bottom: .42rem; font-size: .81rem; font-weight: 680; }
+.office-decision-choices label {
+  display: flex; align-items: center; gap: .6rem; min-height: 2.7rem;
+  padding: .35rem .65rem; border: 1px solid #b4bba6; border-radius: .42rem;
+  background: #fffdf7; cursor: pointer;
+}
+.office-decision-choices label:has(:checked) { background: #e7eedc; border-color: #759872; }
+.office-decision-choices input { accent-color: #285746; flex: none; }
+@media (max-width: 760px) {
+  .real-office:has(.office-staff-card:not([hidden]), .office-room-news .office-news-title[aria-expanded="true"]) .office-room-console { display: none; }
+  .office-decision textarea { font-size: 1rem; }
+}

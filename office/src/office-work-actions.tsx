@@ -7,105 +7,15 @@ import {
   readRoomAssignmentSnapshot,
   submitRoomCommand,
 } from "@moldy/room-client/room-client";
-import { ROOM_POST_LIMITS } from "@moldy/room-client/room-command-limits";
-import type { RoomCommandReceipt } from "@moldy/room-client/room-command";
-import type { RoomTimelineAssignment, RoomTimelineItem } from "@moldy/room-client/room-types";
+import type { RoomTimelineItem } from "@moldy/room-client/room-types";
 import "./office-work-actions.css";
 
-export type RequestTarget = { id: string; name: string } | "automatic";
 export type DecisionTarget = {
   kind: "question" | "approval" | "connection";
   assignmentId: string;
   waitId?: string;
   name: string;
 };
-
-export function WorkRequest({
-  roomId, target, verified, assignments, onClose,
-}: {
-  roomId: string;
-  target: RequestTarget;
-  verified: boolean;
-  assignments: (messageId: string) => readonly Pick<RoomTimelineAssignment, "id" | "status" | "assignee">[];
-  onClose: () => void;
-}) {
-  const t = useTranslations("realRoomPeople");
-  const heading = useId();
-  const controller = useRef<AbortController | null>(null);
-  const submitted = useRef<{ text: string; key: string }>(null);
-  const [body, setBody] = useState("");
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState(false);
-  const [receipt, setReceipt] = useState<RoomCommandReceipt | null>(null);
-  useEffect(() => () => controller.current?.abort(), []);
-  const progress = verified && receipt?.messageId ? assignments(receipt.messageId) : [];
-  const valid = body.trim().length > 0 && Array.from(body.trim()).length <= ROOM_POST_LIMITS.text;
-
-  async function submit() {
-    if (!verified || !valid || controller.current || receipt) return;
-    const text = body.trim();
-    if (!submitted.current || submitted.current.text !== text)
-      submitted.current = { text, key: crypto.randomUUID() };
-    const request = new AbortController();
-    controller.current = request;
-    setSending(true);
-    setError(false);
-    try {
-      const result = await submitRoomCommand(roomId, {
-        operation: "room_post",
-        text,
-        ...(target === "automatic" ? { requestAgent: true } :
-          { recipientIds: [{ kind: "agent", id: target.id }] }),
-      }, submitted.current.key, request.signal);
-      if (!request.signal.aborted) setReceipt(result);
-    } catch {
-      if (!request.signal.aborted) setError(true);
-    } finally {
-      if (controller.current === request) controller.current = null;
-      if (!request.signal.aborted) setSending(false);
-    }
-  }
-
-  return (
-    <section className="office-side-panel office-paper" data-office-panel="request" aria-labelledby={heading}
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && !event.defaultPrevented) {
-          event.preventDefault();
-          onClose();
-        }
-      }}>
-      <header className="office-paper-heading">
-        <div><h2 id={heading}>{t("requestWork")}</h2>
-          <p>{target === "automatic" ? t("automatic") : target.name}</p></div>
-        <button type="button" onClick={onClose} aria-label={t("close")}>×</button>
-      </header>
-      <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-        <div className="office-paper-body">
-          {receipt ? (
-            <div role="status" className="office-action-receipt">
-              <strong>{t("received")}</strong>
-              {progress.map((row) => <p key={row.id} data-office-request-assignment={row.id}>
-                {row.assignee.displayName} · {t("workStatus." + row.status)}
-              </p>)}
-              {target === "automatic" && progress.length === 0 && <a href={`/projects/${roomId}?panel=work`}>
-                {t("checkRouting")}
-              </a>}
-            </div>
-          ) : <label>{t("requestBody")}
-            <textarea autoFocus rows={6} value={body} disabled={sending} onChange={(event) => setBody(event.target.value)} />
-          </label>}
-          {error && <p role="alert">{t("commandError")}</p>}
-        </div>
-        <footer className="office-paper-actions">
-          <button type="button" onClick={onClose}>{t(receipt ? "close" : "cancel")}</button>
-          {!receipt && <button type="submit" className="office-primary" disabled={!verified || !valid || sending}>
-            {t(sending ? "sending" : "send")}
-          </button>}
-        </footer>
-      </form>
-    </section>
-  );
-}
 
 type Answer = Extract<import("@moldy/room-client/room-command").RoomCommand, { operation: "room_answer" }>["answer"];
 type Decision = Answer | "approve" | "reject";
@@ -132,6 +42,7 @@ export function WorkDecision({ roomId, target, onClose, onChanged, onApprovalCon
   const submission = useRef<{ decision: string; key: string }>(null);
   const [wait, setWait] = useState<RoomTimelineItem | null>();
   const [answer, setAnswer] = useState("");
+  const [choice, setChoice] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
   useEffect(() => {
@@ -201,6 +112,7 @@ export function WorkDecision({ roomId, target, onClose, onChanged, onApprovalCon
   return <dialog ref={ref} className="office-decision office-paper" data-office-decision={target.kind}
     aria-labelledby={title} onCancel={(event) => { event.preventDefault(); if (!saving) onClose(); }}>
     <header className="office-paper-heading">
+      <span className="office-decision-emblem" aria-hidden>{target.kind === "question" ? "?" : "!"}</span>
       <div><h2 id={title}>{t("decision." + target.kind)}</h2><p>{target.name}</p></div>
       <button type="button" disabled={saving} onClick={onClose} aria-label={t("close")}>×</button>
     </header>
@@ -208,10 +120,25 @@ export function WorkDecision({ roomId, target, onClose, onChanged, onApprovalCon
       {wait === undefined && <p role="status">{t("loading")}</p>}
       {wait === null && <p role="status">{t("decisionUnavailable")}</p>}
       {wait?.approval && <>
-        <strong>{t("tools." + wait.approval.tool)}</strong>
+        <p className="office-decision-hint">{t("newApproval")}</p>
+        <div className="office-decision-prompt">
+          <strong>{t.has("tools." + wait.approval.tool) ? t("tools." + wait.approval.tool) : wait.approval.tool}</strong>
+        </div>
         {wait.approval.peer && <><p>{wait.approval.peer.targetName}</p><p>{wait.approval.peer.question}</p></>}
       </>}
-      {wait?.answer && "prompt" in wait.answer && <p>{wait.answer.prompt}</p>}
+      {wait?.answer && "prompt" in wait.answer && <>
+        <p className="office-decision-hint">{t("newQuestion")}</p>
+        <p className="office-decision-prompt">{wait.answer.prompt}</p>
+      </>}
+      {wait?.answer?.kind === "option" && <fieldset className="office-decision-choices" disabled={saving}>
+        <legend>{t("decisionChoices")}</legend>
+        {wait.answer.options.map(({ index, label }) => (
+          <label key={index}>
+            <input type="radio" name={title + "-choice"} checked={choice === index} onChange={() => setChoice(index)} />
+            <span>{label}</span>
+          </label>
+        ))}
+      </fieldset>}
       {wait?.answer?.kind === "text" && <label>{t("answer")}
         <textarea id={title + "-answer"} rows={3} value={answer} disabled={saving} onChange={(event) => setAnswer(event.target.value)} />
       </label>}
@@ -220,8 +147,10 @@ export function WorkDecision({ roomId, target, onClose, onChanged, onApprovalCon
     <footer className="office-paper-actions">
       {wait?.approval?.decisions.map((option) => <button key={option} type="button" disabled={saving}
         className={option === "approve" ? "office-primary" : undefined} onClick={() => void decide(option)}>{t(option)}</button>)}
-      {wait?.answer?.kind === "option" && wait.answer.options.map(({ index, label }) =>
-        <button key={index} type="button" disabled={saving} onClick={() => void decide({ kind: "option", optionIndex: index })}>{label}</button>)}
+      {wait?.answer?.kind === "option" && <button type="button" className="office-primary"
+        disabled={saving || choice === null} onClick={() => { if (choice !== null) void decide({ kind: "option", optionIndex: choice }); }}>
+        {t("send")}
+      </button>}
       {wait?.answer?.kind === "connection" && wait.answer.actions.map((action) => {
         const model = wait.answer;
         return <button key={action} type="button" disabled={saving} onClick={() => {

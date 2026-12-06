@@ -36,11 +36,17 @@
 .office-room-label > [hidden] {
   display: none;
 }
-.office-room-label[data-office-approval-pose="raised"] {
+.office-room-decision-badge {
+  position: absolute; inset: 0 auto auto 0; min-height: 1.75rem; z-index: 2;
+  padding: 0.15rem 0.55rem; white-space: nowrap; pointer-events: auto;
+  font: 750 .72rem/1.25 system-ui, sans-serif;
   background: var(--moldy-approval-paper, #fff1cf);
   border-color: var(--moldy-approval-outline, #b9874a);
-}
-.office-room-approval-notice {
   color: var(--moldy-approval-text, #744818);
-  font-weight: 750;
 }
+.office-room-decision-badge[data-office-wait="question"] {
+  background: #deedf2; border-color: #769faf; color: #204f61;
+}
+.office-room-decision-badge[hidden] { display: none; }
+.office-room-activity { color: #35624e; font-size: .67rem; }
+.office-room-label[data-office-team-lead] { border-color: #607f47; }

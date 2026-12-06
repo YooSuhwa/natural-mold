@@ -1,5 +1,7 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslations } from "use-intl";
+import { apiFetch } from "@moldy/room-client/api-client";
+import { withOrgScopeSignal } from "@moldy/room-client/org-scope-signal";
 import type {
   OfficeEmployee,
   OfficeRoster,
@@ -119,6 +121,29 @@ function WorkList({
   );
 }
 
+function EmployeeTools({ id, visible }: { id: string; visible: boolean }) {
+  const p = useTranslations("realRoomPeople");
+  const [tools, setTools] = useState<readonly string[]>();
+  useEffect(() => {
+    if (!visible) return;
+    const session = new AbortController();
+    const path = "/api/agents/" + id;
+    const signal = withOrgScopeSignal(path, session.signal);
+    const names = (rows?: readonly { name?: string }[]) => Array.isArray(rows)
+      ? rows.flatMap((row) => typeof row?.name === "string" && row.name.trim() ? [row.name] : []) : [];
+    void apiFetch<{ tools?: { name?: string }[]; mcp_tools?: { name?: string }[] }>(path, { signal })
+      .then((agent) => { if (!signal?.aborted) setTools([...new Set([...names(agent.tools), ...names(agent.mcp_tools)])]); })
+      .catch(() => { if (!signal?.aborted) setTools([]); });
+    return () => session.abort();
+  }, [id, visible]);
+  if (!visible) return null;
+  return <section className="office-staff-tools">
+    <h3>{p("toolsTitle")}</h3>
+    {tools?.length ? <ul>{tools.map((name) => <li key={name}>{name}</li>)}</ul>
+      : <p>{p(tools ? "noVisibleTools" : "loading")}</p>}
+  </section>;
+}
+
 function EmployeeMeta({
   employee,
   seats,
@@ -132,10 +157,12 @@ function EmployeeMeta({
 }) {
   const t = useTranslations();
   const p = useTranslations("realRoomPeople");
+  const rt = useTranslations("realRoom");
   const seat = seats?.indexOf(employee.agentId);
   return (
     <span className="real-person-meta" id={id}>
       <span>{t(employee.role)}</span>
+      {employee.author.isTeamLead && <span data-office-role="lead" className="office-employee-role">{rt("teamLead")}</span>}
       <span>
         {t(employee.author.canRequest ? employee.availability : "unavailable")}
       </span>
@@ -219,6 +246,7 @@ export default function RealRoomPeople({
             <Avatar author={selected.author} />
             <div className="office-staff-identity">
               <h2 id={panelHeading} data-office-panel-title tabIndex={-1}>{selected.name}</h2>
+              {selected.author.description && <p className="office-staff-description">{selected.author.description}</p>}
               <EmployeeMeta employee={selected} seats={seats} work={representativeWork(rowsByAgent.get(selected.agentId)!, selected.agentId, workKnown)} />
             </div>
             <button type="button" onClick={onClose}>
@@ -242,6 +270,7 @@ export default function RealRoomPeople({
             {tab === "now" && <WorkList {...workProps} rows={rowsByAgent.get(selected.agentId)!} />}
             <EmployeeRecord key={selected.agentId + "/" + tab} roomId={roomId} employee={selected}
               active={rowsByAgent.get(selected.agentId)!} verified={verified} tab={tab} visible={!panelHidden} />
+            {tab === "now" && verified && <EmployeeTools key={selected.agentId} id={selected.agentId} visible={!panelHidden} />}
           </div>
           <div className="real-person-actions office-paper-actions">
             {selected.record.can_edit && !staff.readOnly && (
@@ -254,7 +283,7 @@ export default function RealRoomPeople({
               </button>
             )}
             {verified && canRequest && selected.author.canRequest && (
-              <button type="button" className="office-primary" data-office-person-request onClick={() => onRequest(selected)}>{p("directRequest")}</button>
+              <button type="button" className="office-primary" data-office-person-request data-office-open-conversation onClick={() => onRequest(selected)}>{p("directRequest")}</button>
             )}
             {verified && (
               <a

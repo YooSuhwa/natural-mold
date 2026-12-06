@@ -45,6 +45,21 @@ export function createEmployee(
   });
   const wardrobe = createWardrobe(kit, body);
   wardrobe.apply(initial);
+  const band = kit.group(body);
+  band.name = "room-team-lead-armband";
+  band.visible = false;
+  kit.cylinder(band, "#275c43", 0.124, 0.128, 0.12, 0, 0, 0);
+  for (const y of [-0.044, 0.044])
+    kit.cylinder(band, "#d2ad59", 0.130, 0.130, 0.021, 0, y, 0);
+  const shoulder = new T.Vector3(0.27, 0.32, 0.055);
+  const bandAxis = new T.Vector3();
+  const up = new T.Vector3(0, 1, 0);
+  function fitBand(tip: T.Vector3) {
+    band.position.lerpVectors(shoulder, tip, 0.68);
+    bandAxis.subVectors(tip, shoulder).normalize();
+    if (bandAxis.lengthSq()) band.quaternion.setFromUnitVectors(up, bandAxis);
+  }
+  fitBand(new T.Vector3(0.56, 0.24, 0.19));
   let blink = false;
   let lastUpdate = 0;
   let unwindSip = false;
@@ -56,6 +71,10 @@ export function createEmployee(
   }
   return {
     root,
+    setTeamLead(active: boolean) {
+      band.visible = active;
+      root.userData.officeTeamLead = active;
+    },
     setAppearance(appearance: Appearance) {
       wardrobe.apply(appearance);
       if (appearance.tint !== tint) {
@@ -103,7 +122,10 @@ export function createEmployee(
         const tip = target
           ? body.worldToLocal(target.clone())
           : new T.Vector3((i ? 1 : -1) * 0.56, 0.24, 0.19);
-        if (i === 1) wardrobe.moveHand(tip);
+        if (i === 1) {
+          wardrobe.moveHand(tip);
+          fitBand(tip);
+        }
         hands[i].update(tip, target ? 0.55 : 0, support === "keyboard");
       }
     },

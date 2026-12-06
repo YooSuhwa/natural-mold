@@ -42,6 +42,8 @@ import {
 export interface RoomSceneEmployee {
   id: string;
   name: string;
+  teamLead?: boolean;
+  question?: boolean;
   appearance: Appearance;
   work: "unknown" | "idle" | "queued" | "running" | "waiting";
   assignments?: readonly SceneAssignment[];
@@ -58,6 +60,9 @@ export interface RoomSceneState {
   readingApproval?: ApprovalReading;
   approvedIds?: readonly string[];
   approvalLabel?: string;
+  questionLabel?: string;
+  teamLeadLabel?: string;
+  activityLabels?: Readonly<Record<string, string>>;
 }
 export interface RoomCameraPose {
   position: [number, number, number];
@@ -88,6 +93,8 @@ export function mountRealRoomScene(
   dispatcherLabel: string,
   onSelectObject?: (target: OfficeRoomObject) => void,
   onSelectWorkplace?: (target: OfficeWorkplace) => void,
+  onDecision?: (id: string, kind: "approval" | "question") => void,
+  onLeisure?: (ids: readonly string[]) => void,
 ) {
   return mountOffice(
     canvas,
@@ -99,10 +106,12 @@ export function mountRealRoomScene(
     initial,
     onSelectObject,
     onSelectWorkplace,
+    onDecision,
+    onLeisure,
   );
 }
 
-export type OfficeWorkplace = "reception" | "greenhouse" | "approval";
+export type OfficeWorkplace = "reception" | "greenhouse" | "approval" | "board" | "shelf";
 
 export const staff = desks.map((_, index) =>
   index === 0 ? "studio-guide" : "studio-" + (index + 1),
@@ -129,6 +138,8 @@ export function mountOffice(
   initialRoom?: RoomSceneState,
   onSelectObject?: (target: OfficeRoomObject) => void,
   onSelectWorkplace?: (target: OfficeWorkplace) => void,
+  onDecision?: (id: string, kind: "approval" | "question") => void,
+  onLeisure?: (ids: readonly string[]) => void,
 ) {
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   const renderer = new T.WebGLRenderer({
@@ -606,6 +617,14 @@ export function mountOffice(
           onSelectWorkplace("greenhouse");
           break;
         }
+        if (obj === room.whiteboard.group) {
+          onSelectWorkplace("board");
+          break;
+        }
+        if (obj === room.bookcase.group) {
+          onSelectWorkplace("shelf");
+          break;
+        }
         if (obj === room.approvals.group) {
           onSelectWorkplace("approval");
           break;
@@ -625,8 +644,9 @@ export function mountOffice(
     last = 0;
   const labels =
     seats && canvas.parentElement
-      ? createRoomLabels(canvas.parentElement, onSelect)
+      ? createRoomLabels(canvas.parentElement, onSelect, onDecision)
       : null;
+  let leisureKey = "";
   let departure: RoomSeats["departure"] = null;
   const workingPose = new Set<number>();
   let autoEnabled = false;
@@ -750,6 +770,10 @@ export function mountOffice(
       }
       cast[i].root.userData.officeAppearance = fittedAppearances[i];
       cast[i].root.userData.officeSeat = i;
+      const staffActor = cast[i];
+      if ("setTeamLead" in staffActor) staffActor.setTeamLead(person.teamLead === true);
+      staffActor.root.userData.officeQuestion = person.question === true;
+
       if (
         endings.has(person.id) &&
         (!roomState.synchronized ||
@@ -1011,7 +1035,25 @@ export function mountOffice(
       wall.visible = normal.dot(camera.position) >= normal.dot(wall.position);
     });
     renderer.render(scene, camera);
-    labels?.draw(camera, roomState?.approvalLabel);
+    if (roomState && traffic) {
+      const hobbies = new Map<number, string>();
+      for (const activity of director?.views() ?? []) {
+        for (const slot of activity.actors) hobbies.set(slot, activity.key);
+      }
+      const leisure = [...hobbies.keys()].map((slot) => seatIds[slot]).filter(Boolean);
+      const key = leisure.join("/");
+      if (leisureKey !== key) {
+        leisureKey = key;
+        onLeisure?.(leisure);
+      }
+      for (const [slot, member] of traffic.members.entries()) {
+        const work = employees.get(seatIds[slot])?.work;
+        const action = member.phase !== "using" ? "moving" : hobbies.get(slot) ??
+          (work === "running" ? "thinking" : work === "queued" ? "working" : undefined);
+        cast[slot].root.userData.officeActivity = action;
+      }
+    }
+    labels?.draw(camera, roomState);
   };
   function visibility() {
     last = 0;
