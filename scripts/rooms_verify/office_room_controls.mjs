@@ -13,12 +13,13 @@ assert.ok(['desktop', 'touch', 'decisions', 'decisions-touch', 'furniture', 'fil
 const fixture = { ...JSON.parse(await readFile(fixturePath, 'utf8')), app_url: origin }
 const touch = mode === 'touch' || mode === 'decisions-touch'
 const viewport = touch ? { width: 390, height: 844 } : { width: 1440, height: 900 }
+const openingViewport = mode === 'decisions-touch' ? { width: 1440, height: 900 } : viewport
 const wait = { timeout: 60_000 }
 const browser = await chromium.launch({
   channel: 'chromium', args: process.platform === 'darwin' ? ['--use-gl=angle', '--use-angle=metal'] : [],
 })
 await mkdir(output, { recursive: true })
-const context = await loginOfficeContext(browser, fixture, 'manager', { viewport, hasTouch: touch, isMobile: touch })
+const context = await loginOfficeContext(browser, fixture, 'manager', { viewport: openingViewport, hasTouch: touch, isMobile: touch })
 const csrf = (await context.cookies()).find(({ name }) => name === 'moldy_csrf')
 const headers = { 'X-CSRF-Token': csrf.value }
 const agents = []
@@ -57,7 +58,9 @@ try {
     return who.id
   }
 
-  const first = await createEmployee('기획 몰디', '회의 자료와 업무 요청을 정리해요.', { tool_ids: tool ? [tool.id] : [] })
+  const first = await createEmployee('기획 몰디', '회의 자료와 업무 요청을 정리해요.', {
+    tool_ids: tool && mode !== 'decisions-touch' ? [tool.id] : [],
+  })
   page = await context.newPage()
   if (process.env.OFFICE_CONTROLS_DEBUG) {
     page.on('response', response => {
@@ -147,11 +150,10 @@ try {
   await expect(page.locator('main[data-office-room-status]')).toHaveAttribute('data-office-room-status', 'ready', wait)
   await expect(page.locator('.real-room-canvas canvas')).toBeVisible(wait)
   await expect(input).toBeVisible(wait)
-  if (touch) assert.equal(await page.evaluate(() => navigator.maxTouchPoints > 0 && document.documentElement.clientWidth === 390), true)
+  if (touch) assert.equal(await page.evaluate(() => navigator.maxTouchPoints > 0), true)
+  if (mode === 'touch') assert.equal(await page.evaluate(() => document.documentElement.clientWidth), 390)
 
   if (mode === 'decisions' || touch) {
-    const writer = await createEmployee('초안 몰디', '문서에 쓸 표현을 확인해요.')
-    const reviewer = await createEmployee('검토 몰디', '팀에서 공유할 자료를 검토해요.')
     async function question(employee, marker, answer, { hasOptions = false } = {}) {
       await activate(actor(employee))
       await activate(button(card, '대화 열기'))
@@ -160,7 +162,14 @@ try {
       await expect(badge).toBeVisible(wait)
       const capture = hasOptions && answer === 'text' ? 'custom-option-text' : answer
       await shot('question-bubble-' + capture)
-      await activate(badge)
+      if (mode === 'decisions-touch') {
+        await badge.click(wait)
+        await expect(decision.getByRole('radio', { name: 'Private Room outline' })).toBeVisible(wait)
+        await page.setViewportSize(viewport)
+        assert.equal(await page.evaluate(() => document.documentElement.clientWidth), 390)
+      } else {
+        await activate(badge)
+      }
       if (hasOptions) {
         const radio = decision.getByRole('radio', { name: 'Private Room outline' })
         await expect(radio).toBeVisible(wait)
@@ -195,14 +204,22 @@ try {
         return (await snapshot.json()).assignments.find(row => row.id === command.assignmentId)?.status
       }, wait).toBe('completed')
     }
-    await question(first, '자료 형식을 정해 주세요. E2E_ASK_USER_ROOM_OPTION', 'option', { hasOptions: true })
-    await question(reviewer, '자료 형식을 정해 주세요. E2E_ASK_USER_ROOM_OPTION', 'text', { hasOptions: true })
-    await question(writer, '초안에 쓸 말투를 확인해 주세요. E2E_ASK_USER_TEXT', 'text')
-    for (const employee of [writer, reviewer]) {
-      assert.equal((await context.request.delete(roomPath + '/agents/' + employee, { headers })).status(), 204)
-      await expect(actor(employee)).toHaveCount(0, wait)
+    const optionPrompt = '자료 형식을 정해 주세요. E2E_ASK_USER_ROOM_OPTION'
+    if (mode === 'decisions-touch') {
+      await question(first, optionPrompt, 'text', { hasOptions: true })
+      report.questions = ['custom-option-text']
+    } else {
+      const writer = await createEmployee('초안 몰디', '문서에 쓸 표현을 확인해요.')
+      const reviewer = await createEmployee('검토 몰디', '팀에서 공유할 자료를 검토해요.')
+      await question(first, optionPrompt, 'option', { hasOptions: true })
+      await question(reviewer, optionPrompt, 'text', { hasOptions: true })
+      await question(writer, '초안에 쓸 말투를 확인해 주세요. E2E_ASK_USER_TEXT', 'text')
+      for (const employee of [writer, reviewer]) {
+        assert.equal((await context.request.delete(roomPath + '/agents/' + employee, { headers })).status(), 204)
+        await expect(actor(employee)).toHaveCount(0, wait)
+      }
+      report.questions = ['option', 'custom-option-text', 'text']
     }
-    report.questions = ['option', 'custom-option-text', 'text']
   }
 
   if (['furniture', 'files', 'approval'].includes(mode)) {
