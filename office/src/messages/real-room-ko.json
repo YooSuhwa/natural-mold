@@ -79,5 +79,6 @@
   "newsMode": "소식 보기 방식",
   "newsEasy": "쉽게",
   "newsRaw": "원본",
-  "newsEmpty": "룸 소식이 여기에 쌓여요."
+  "newsEmpty": "룸 소식이 여기에 쌓여요.",
+  "newsAnonymous": "룸"
 }

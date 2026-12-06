@@ -79,5 +79,6 @@
   "newsMode": "News format",
   "newsEasy": "Simple",
   "newsRaw": "Original",
-  "newsEmpty": "Room updates appear here."
+  "newsEmpty": "Room updates appear here.",
+  "newsAnonymous": "Room"
 }

@@ -1,83 +1,205 @@
+/* Room overlays share the scene's warm paper, wood lines and mint controls. */
+.real-office {
+  --office-ui-ink: #302b20;
+  --office-ui-muted: #695a46;
+  --office-ui-paper: #fcf2da;
+  --office-ui-sheet: #fffbef;
+  --office-ui-line: #d8c6a2;
+  --office-ui-mint: #cae7d7;
+  --office-ui-forest: #23513e;
+  --office-ui-shadow: 4px 5px 0 rgb(49 34 21 / 73%), 0 10px 24px rgb(39 29 19 / 14%);
+}
+.office-ui-icon {
+  inline-size: 1rem;
+  block-size: 1rem;
+  flex: none;
+  display: inline-block;
+  vertical-align: middle;
+}
 .office-room-console,
 .office-room-news,
 .office-room-counts {
-  color: #2d392e;
-  background: #fffaf0;
-  border: 1px solid #bdab8d;
-  border-radius: 0.75rem;
-  box-shadow: 0 4px 16px #35221528;
-  font-family: inherit;
+  color: var(--office-ui-ink);
+  background: var(--office-ui-paper);
+  border: 2px solid var(--office-ui-ink);
+  border-radius: .8rem;
+  box-shadow: var(--office-ui-shadow);
 }
-.office-room-console[hidden], .office-room-news[hidden], .office-room-counts[hidden] { display: none; }
+.office-room-console[hidden], .office-room-news[hidden], .office-room-counts[hidden],
+.office-news-content[hidden] { display: none; }
 .office-room-console p, .office-room-news p { position: static; text-align: start; }
 .office-room-console {
   position: absolute;
   inset: auto 0 max(var(--office-edge), env(safe-area-inset-bottom));
   z-index: 22;
-  width: min(42rem, calc(100% - 2 * var(--office-edge)));
+  width: min(46rem, calc(100% - 2 * var(--office-edge) - 4px));
   margin: 0 auto;
-  padding: 0.45rem 0.55rem;
+  padding: .4rem;
 }
 .list-only ~ .office-room-console {
   position: sticky;
   bottom: max(var(--office-edge), env(safe-area-inset-bottom));
 }
-.office-room-console button, .office-room-news button { min-height: 2.1rem; font-size: .78rem; }
 .office-chat-toolbar, .office-chat-input, .office-chat-history header, .office-room-news header {
-  display: flex; justify-content: space-between; align-items: center; gap: 0.4rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .45rem;
 }
-.office-chat-toolbar { padding-bottom: .4rem; }
-.office-chat-routing, .office-chat-history-controls, .office-room-news header [role="group"] { display: flex; align-items: center; gap: .2rem; }
+.office-chat-toolbar { padding: 0 .1rem .34rem; }
+.office-chat-routing, .office-chat-history-controls, .office-room-news header [role="group"] {
+  display: flex;
+  align-items: center;
+  gap: .16rem;
+}
+.office-chat-routing, .office-room-news header [role="group"] {
+  border: 1px solid var(--office-ui-line);
+  border-radius: .49rem;
+  padding: .12rem;
+  background: #eddfbc;
+}
+.office-chat-toolbar button, .office-room-news button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .34rem;
+  min-height: 1.75rem;
+  padding: .1rem .45rem;
+  font-size: .75rem;
+  font-weight: 650;
+}
 .office-chat-routing button, .office-room-news header [role="group"] button {
+  background: transparent;
   border: 1px solid transparent;
-  padding: 0 .62rem;
+  border-radius: .35rem;
+  color: var(--office-ui-muted);
 }
-.office-chat-routing [aria-pressed="true"], .office-room-news [aria-pressed="true"] {
-  background: #e1ecd8; border-color: #b4c9ab; color: #254d37;
+.office-chat-routing button:is(:hover, [aria-pressed="true"]), .office-room-news header button[aria-pressed="true"] {
+  background: var(--office-ui-sheet);
+  border-color: var(--office-ui-line);
+  color: var(--office-ui-forest);
 }
+.office-chat-routing button:disabled { opacity: .5; cursor: default; }
+.office-chat-history-controls button {
+  width: 1.9rem;
+  background: var(--office-ui-sheet);
+  border-color: var(--office-ui-line);
+}
+.office-chat-history-controls button:disabled { opacity: .44; cursor: default; }
+.office-chat-input {
+  gap: .4rem;
+  border: 1px solid var(--office-ui-line);
+  border-radius: .55rem;
+  background: var(--office-ui-sheet);
+  padding: .24rem .26rem .24rem .52rem;
+}
+.office-chat-input:focus-within { outline: 2px solid var(--office-ui-forest); outline-offset: 1px; }
+.office-chat-input-mark { color: var(--office-ui-forest); display: flex; padding: .32rem .2rem; }
+.office-chat-input-mark svg { width: 1.2rem; height: 1.2rem; }
 .office-chat-input textarea {
   flex: 1;
   min-width: 0;
-  min-height: 2.55rem;
-  max-height: 6rem;
-  resize: vertical;
-  color: #213726;
-  background: #fffdf8;
-  border: 1px solid #a99d83;
-  border-radius: 0.45rem;
-  padding: .55rem .65rem;
+  min-height: 2.35rem;
+  max-height: 7rem;
+  field-sizing: content;
+  resize: none;
+  background: transparent;
+  color: var(--office-ui-ink);
+  padding: .42rem .2rem;
   font: inherit;
   font-size: 1rem;
+  border: 0;
+  outline: none;
 }
+.office-chat-input textarea::placeholder { color: var(--office-ui-muted); }
 .office-chat-input > button {
-  min-height: 2.55rem;
-  background: #285a45;
-  border: 1px solid #285a45;
-  color: #fffdf4;
+  display: inline-flex;
+  align-items: center;
+  gap: .36rem;
+  min-height: 2.42rem;
+  padding: 0 .78rem;
+  background: var(--office-ui-mint);
+  border: 1px solid var(--office-ui-forest);
+  color: #163a2c;
+  box-shadow: 0 2px 0 var(--office-ui-forest);
+  font-weight: 760;
   white-space: nowrap;
-  padding-inline: 0.9rem;
 }
-.office-chat-status { margin: .32rem .25rem 0; font-size: .75rem; }
+.office-chat-input > button:hover:not(:disabled) { background: #aee0c7; }
+.office-chat-input > button:disabled {
+  background: #ede7d6;
+  border-color: #c5ba9c;
+  color: #6f624b;
+  box-shadow: none;
+  cursor: default;
+}
+.office-chat-status { margin: .36rem .3rem .1rem; font-size: .76rem; color: var(--office-ui-muted); }
 .office-chat-picker, .office-chat-history {
-  border: 1px solid #bcac91;
-  border-radius: 0.5rem;
-  background: #fffdf4;
+  position: absolute;
+  bottom: calc(100% + .42rem);
+  inset-inline: 0;
+  border: 2px solid var(--office-ui-ink);
+  border-radius: .62rem;
+  background: var(--office-ui-sheet);
+  box-shadow: var(--office-ui-shadow);
 }
 .office-chat-picker {
-  position: absolute; bottom: 100%; inset-inline: 0; padding: .3rem; margin: 0 0 .3rem;
-  max-height: min(55vh, 18rem); overflow: auto; list-style: none;
+  padding: .35rem;
+  margin: 0;
+  max-height: min(40dvh, 16rem);
+  overflow: auto;
+  list-style: none;
 }
-.office-chat-picker button { display: block; width: 100%; text-align: start; }
-.office-chat-picker button[data-highlighted] { background: #e1ecd8; }
-.office-chat-mentions { display: flex; gap: .25rem; flex-wrap: wrap; padding-bottom: .45rem; }
-.office-chat-mentions > button { background: #e1ecd8; border-color: #b4c9ab; }
-.office-chat-history { margin-bottom: .45rem; padding: .55rem .65rem; }
-.office-chat-history p { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: .4rem; max-height: 27dvh; overflow: auto; }
-.office-chat-history :is(header span, time) { color: #635f51; font-size: .72rem; }
+.office-chat-picker button {
+  display: block;
+  width: 100%;
+  border: 0;
+  text-align: start;
+  background: transparent;
+}
+.office-chat-picker button[data-highlighted] { background: var(--office-ui-mint); }
+.office-chat-mentions { display: flex; gap: .26rem; flex-wrap: wrap; padding: 0 .12rem .35rem; }
+.office-chat-mentions > button {
+  min-height: 1.8rem;
+  color: var(--office-ui-forest);
+  background: var(--office-ui-mint);
+  border-color: #91b9a5;
+  font-weight: 650;
+  padding: .18rem .56rem;
+}
+.office-chat-mentions > button[aria-invalid="true"] { color: #862b21; background: #f9e3d7; border-color: #c17c69; }
+.office-chat-history { overflow: hidden; }
+.office-chat-history header {
+  justify-content: flex-start;
+  padding: .48rem .67rem;
+  border-bottom: 1px solid var(--office-ui-line);
+  background: #efe2c0;
+}
+.office-chat-history strong { font-size: .85rem; overflow-wrap: anywhere; }
+.office-chat-history time { margin-inline-start: auto; }
+.office-chat-history p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: .62rem .7rem;
+  padding: .52rem .68rem;
+  border: 1px solid var(--office-ui-line);
+  border-radius: .18rem .65rem .65rem;
+  max-height: 28dvh;
+  overflow: auto;
+  line-height: 1.5;
+}
+.office-chat-history[data-self="true"] p { background: #f7e8b6; }
+.office-chat-history :is(header span, time) { font-variant-numeric: tabular-nums; font-size: .73rem; color: var(--office-ui-muted); }
+.office-chat-history header span { background: var(--office-ui-sheet); padding: .12rem .37rem; border-radius: .33rem; }
 .office-room-news {
-  position: absolute; z-index: 22;
-  top: calc(2.9rem + var(--office-edge)); right: var(--office-edge);
-  width: min(18rem, calc(100% - 2 * var(--office-edge)));
+  display: grid;
+  align-items: stretch;
+  position: absolute;
+  z-index: 22;
+  top: calc(2.9rem + var(--office-edge));
+  right: var(--office-edge);
+  width: min(22rem, calc(100% - 2 * var(--office-edge) - 4px));
+  padding: 0;
 }
 .office-room-news:has(.office-news-title[aria-expanded="false"]) {
   width: auto;
@@ -86,23 +208,56 @@
   border: 0;
   box-shadow: none;
 }
-.office-room-news:has(.office-news-title[aria-expanded="false"]) header { padding: 0; background: transparent; }
+.office-room-news:has(.office-news-title[aria-expanded="false"]) header { padding: 0; background: transparent; border: 0; }
 .office-room-news:has(.office-news-title[aria-expanded="false"]) .office-news-title {
   color: #f7f5e9;
-  background: rgb(30 36 31 / 91%);
-  border: 1px solid rgb(255 255 255 / 18%);
-  border-radius: 0.65rem;
+  background: rgb(30 36 31 / 94%);
+  border: 1px solid rgb(255 255 255 / 20%);
+  border-radius: .65rem;
 }
 .real-office:not([data-office-scene]) .office-room-news { position: relative; inset: auto; justify-self: end; margin-inline: var(--office-edge); }
-.office-room-news header { padding: .35rem .45rem; }
-.office-news-title { display: inline-flex; align-items: center; gap: 0.4rem; white-space: nowrap; font-weight: 650; border: 0; }
-.office-news-title svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.55; stroke-linecap: round; stroke-linejoin: round; }
-.office-room-news ol { list-style: none; margin: 0; padding: 0 .55rem; max-height: min(48dvh, 25rem); overflow: auto; }
-.office-room-news li { border-top: 1px solid #e8ddc7; padding: .55rem .25rem; }
-.office-room-news li strong { display: block; font-size: .76rem; }
-.office-room-news li span { display: block; margin-top: .2rem; font-size: .81rem; overflow-wrap: anywhere; white-space: pre-wrap; }
-.office-room-news pre { margin: 0; font-size: .71rem; white-space: pre-wrap; overflow-wrap: anywhere; }
-.office-room-news p { padding: .5rem .65rem; margin: 0; font-size: .78rem; }
+.office-room-news header { padding: .42rem; background: #f6e8c7; border-bottom: 1px solid var(--office-ui-line); border-radius: .7rem .7rem 0 0; }
+.office-room-news .office-news-title { justify-content: flex-start; white-space: nowrap; font-weight: 760; border: 0; background: transparent; color: inherit; }
+.office-room-news .office-news-title > svg:last-child { width: .82rem; height: .82rem; }
+.office-room-news ol { list-style: none; margin: 0; padding: .45rem; max-height: min(51dvh, 26rem); overflow: auto; }
+.office-news-easy li + li, .office-news-raw li + li { margin-top: .32rem; }
+.office-news-easy li {
+  border: 1px solid var(--office-ui-line);
+  border-radius: .48rem;
+  padding: .46rem .52rem;
+  background: var(--office-ui-sheet);
+}
+.office-news-easy li[data-self="true"] { background: #f9edc9; }
+.office-news-easy li:not([data-event="message"]) { background: #e9eee0; border-color: #bdceb5; }
+.office-news-byline { display: flex; align-items: center; gap: .36rem; font-size: .76rem; }
+.office-news-byline svg { color: var(--office-ui-forest); }
+.office-news-byline strong { overflow-wrap: anywhere; }
+.office-room-news time { margin-inline-start: auto; white-space: nowrap; font-size: .69rem; color: var(--office-ui-muted); }
+.office-room-news .office-news-easy p { padding: 0; margin: .3rem 0 0; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.45; }
+.office-news-raw li { border: 1px solid #464b40; background: #252c27; color: #eae9db; border-radius: .44rem; }
+.office-news-raw summary {
+  display: flex;
+  list-style: none;
+  align-items: center;
+  gap: .36rem;
+  padding: .53rem .48rem;
+  cursor: pointer;
+}
+.office-news-raw summary::-webkit-details-marker { display: none; }
+.office-news-raw summary :is(code, time) { color: #c4e8d5; font-size: .72rem; }
+.office-news-raw details[open] summary > svg:last-child { transform: rotate(180deg); }
+.office-news-raw pre {
+  margin: 0;
+  border-top: 1px solid #565c52;
+  background: #1c241f;
+  padding: .62rem;
+  border-radius: 0 0 .4rem .4rem;
+  font-size: .72rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.office-room-news p { padding: .64rem .72rem; margin: 0; font-size: .82rem; }
 .office-room-counts {
   display: flex; align-items: center; gap: .72rem;
   justify-self: center; width: max-content; padding: .5rem .75rem;
@@ -117,6 +272,7 @@
 .office-staff-tools > h3 { font: inherit; font-weight: 700; margin: .7rem 0 .35rem; }
 .office-staff-tools ul { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: .28rem; }
 .office-staff-tools li { font-size: .74rem; padding: .2rem .4rem; background: #f0e5cd; border-radius: .35rem; }
+
 @media (max-width: 850px) {
   [data-office-scene] .office-room-counts { top: calc(2.75rem + var(--office-edge)); padding: .4rem .6rem; }
   .office-room-news { top: calc(5.13rem + var(--office-edge)); }
@@ -127,7 +283,8 @@
   [data-office-scene] .real-office-roster[data-directory-open] { top: calc(4.85rem + var(--office-edge)); }
   .office-room-news:has(.office-news-title[aria-expanded="true"]) { top: auto; bottom: var(--office-edge); z-index: 23; }
   .office-room-news ol { max-height: 54dvh; }
-  .office-room-console { padding: .38rem; }
-  .office-chat-toolbar { padding-bottom: .28rem; }
-  .office-chat-toolbar button { min-height: 2rem; }
+  .office-room-console { padding: .32rem; }
+  .office-chat-toolbar button, .office-chat-picker button, .office-room-news button, .office-news-raw summary { min-height: 2.75rem; }
+  .office-chat-history-controls button { width: 2.75rem; }
+  .office-chat-input > button { min-height: 2.75rem; }
 }

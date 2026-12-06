@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
+import { OfficeIcon } from "./office-icon";
 import { apiFetch, ApiError } from "@moldy/room-client/api-client";
 import { currentOrgScope, signalForOrgScope } from "@moldy/room-client/org-scope-signal";
 import { ROOM_POST_LIMITS } from "@moldy/room-client/room-command-limits";
@@ -121,9 +122,9 @@ export function WorkDecision({ roomId, target, onClose, onChanged, onApprovalCon
   return <dialog ref={ref} className="office-decision office-paper" data-office-decision={target.kind}
     aria-labelledby={title} onCancel={(event) => { event.preventDefault(); if (!saving) onClose(); }}>
     <header className="office-paper-heading">
-      <span className="office-decision-emblem" aria-hidden>{target.kind === "question" ? "?" : "!"}</span>
+      <span className="office-decision-emblem"><OfficeIcon name={target.kind === "question" ? "question" : "stamp"} /></span>
       <div><h2 id={title}>{t("decision." + target.kind)}</h2><p>{target.name}</p></div>
-      <button type="button" disabled={saving} onClick={onClose} aria-label={t("close")}>×</button>
+      <button type="button" className="office-paper-close" disabled={saving} onClick={onClose} aria-label={t("close")}><OfficeIcon name="close" /></button>
     </header>
     <div className="office-paper-body">
       {wait === undefined && <p role="status">{t("loading")}</p>}

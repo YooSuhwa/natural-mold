@@ -1,13 +1,13 @@
 .office-paper {
-  --office-paper-ground: #faf1db;
-  --office-paper-ink: #51382a;
-  --office-paper-rule: #b59b76;
+  --office-paper-ground: var(--office-ui-paper, #fcf2da);
+  --office-paper-ink: var(--office-ui-ink, #302b20);
+  --office-paper-rule: var(--office-ui-line, #d8c6a2);
   --office-panel-width: clamp(20rem, 28vw, 26rem);
   color: var(--office-paper-ink);
   background: var(--office-paper-ground);
   border: 2px solid var(--office-paper-ink);
-  border-radius: 12px;
-  box-shadow: 4px 5px 0 #51382a3d;
+  border-radius: .8rem;
+  box-shadow: var(--office-ui-shadow);
   overflow: hidden;
 }
 .office-paper p {
@@ -36,41 +36,61 @@
   justify-content: space-between;
   gap: 0.6rem;
   padding: 0.85rem 1rem;
-  border-bottom: 1px dashed var(--office-paper-rule);
+  border-bottom: 2px solid var(--office-paper-ink);
   color: inherit;
-  background: #f7ebce;
+  background: #f1e2ba;
 }
-.office-paper-heading h2 { margin: 0; font-size: 1.1rem; overflow-wrap: anywhere; }
-.office-paper-heading p { margin: 0.2rem 0 0; font-size: 0.83rem; }
+.office-paper-heading h2 { margin: 0; font-size: 1.2rem; font-weight: 760; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.office-paper-heading p { margin: 0.24rem 0 0; font-size: .86rem; color: var(--office-ui-muted); }
 .office-paper-heading > button { min-width: 2.15rem; min-height: 2.15rem; flex: none; }
+.office-paper .office-paper-close {
+  display: grid; place-items: center;
+  padding: 0;
+  border-color: rgb(46 36 26 / 22%);
+  background: rgb(255 251 239 / 73%);
+}
+.office-paper-close:hover { color: var(--office-ui-forest); }
 .office-paper-body {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
   padding: 1rem;
   display: grid;
-  gap: 0.6rem;
+  gap: .75rem;
 }
 .office-paper-body :is(p, label) { margin: 0; overflow-wrap: anywhere; }
 .office-paper-body label { display: grid; gap: 0.4rem; }
 .office-paper-body textarea {
   box-sizing: border-box;
   width: 100%;
-  padding: 0.55rem;
+  padding: .65rem .72rem;
   font: inherit;
+  color: var(--office-paper-ink);
   border: 1px solid var(--office-paper-rule);
   border-radius: 8px;
-  background: #fffaf0;
+  background: var(--office-ui-sheet);
+  resize: vertical;
 }
+.office-paper textarea:focus-visible { outline: 2px solid var(--office-ui-forest); outline-offset: 2px; }
 .office-paper-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
   justify-content: flex-end;
   padding: 0.7rem 1rem;
-  border-top: 1px solid var(--office-paper-rule);
+  border-top: 1px dashed var(--office-paper-rule);
 }
-.office-paper-actions .office-primary { background: #285746; border-color: #285746; color: white; }
+.office-paper-actions button {
+  background: var(--office-ui-sheet);
+  border-color: var(--office-paper-rule);
+  font-weight: 670;
+}
+.office-paper-actions .office-primary, .office-staff-card .office-paper-actions .office-primary {
+  background: var(--office-ui-mint);
+  border-color: var(--office-ui-forest);
+  color: var(--office-ui-forest);
+  box-shadow: 0 2px 0 var(--office-ui-forest);
+}
 .office-paper button:disabled { opacity: 0.55; cursor: default; }
 .office-decision {
   position: fixed;
@@ -81,9 +101,9 @@
   max-height: min(80dvh, calc(100dvh - 2rem));
 }
 .office-decision[open] { display: flex; flex-direction: column; }
-.real-office .office-decision > .office-paper-heading { background: #dbe8f5; }
-.real-office .office-decision[data-office-decision="approval"] > .office-paper-heading { background: #f6dab9; }
-.office-decision::backdrop { background: rgb(45 35 24 / 47%); }
+.office-decision { --decision-accent: #285771; --decision-pastel: #dbe8f0; }
+.office-decision[data-office-decision="approval"] { --decision-accent: #834a27; --decision-pastel: #f6dab9; }
+.office-decision::backdrop { background: rgb(34 27 21 / 47%); }
 .office-action-receipt { display: grid; gap: 0.4rem; }
 
 @media (max-width: 760px) {
@@ -92,7 +112,8 @@
     width: auto;
     max-height: 68dvh;
   }
-  .office-paper-actions button { min-height: 2.6rem; }
+  .office-paper-actions button, .office-paper-heading > button { min-height: 2.75rem; }
+  .office-paper-heading .office-paper-close { min-width: 2.75rem; }
 }
 .real-office .office-staff-card > .office-paper-heading { align-items: center; justify-content: initial; }
 .office-staff-card .office-paper-heading h2 { margin: 0 0 0.35rem; }
@@ -122,7 +143,6 @@
   background: #fffaf0;
 }
 .office-staff-card .office-paper-actions { justify-content: flex-start; }
-.office-staff-card .office-paper-actions .office-primary { background: #285746; color: white; }
 .office-employee-record { display: grid; gap: 0.5rem; }
 .office-employee-record h3 { font-size: 0.95rem; margin: 0; }
 .office-employee-record select {
@@ -147,21 +167,21 @@
   justify-content: flex-start;
   gap: 0.75rem;
   padding: 1rem 1.1rem;
-  border-bottom: 2px solid #6c827d;
+  background: var(--decision-pastel);
 }
-.real-office .office-decision[data-office-decision="approval"] > .office-paper-heading { border-bottom-color: #b78347; }
 .office-decision .office-paper-heading > div { flex: 1; min-width: 0; }
 .office-decision-emblem {
   flex: none; display: grid; place-items: center;
-  width: 2.45rem; height: 2.45rem; border-radius: .65rem;
-  background: #fffaf0; color: #245a6d; border: 1px solid currentColor;
-  font: 800 1.45rem/1 system-ui, sans-serif;
+  width: 2.6rem; height: 2.6rem; border-radius: .65rem;
+  background: var(--office-ui-sheet); color: var(--decision-accent); border: 1px solid currentColor;
+  box-shadow: 0 2px 0 var(--decision-accent);
 }
-[data-office-decision="approval"] .office-decision-emblem { color: #8d531d; }
-.office-decision-hint { color: #625441; font-size: .78rem; }
+.office-decision-emblem svg { width: 1.28rem; height: 1.28rem; }
+.office-decision-hint { color: var(--office-ui-muted); font-size: .81rem; }
 .office-decision-prompt {
-  background: #fffdf7; border: 1px solid #cabda2; border-radius: .55rem;
-  padding: .85rem .95rem; font-weight: 670; white-space: pre-wrap;
+  background: var(--office-ui-sheet); border: 1px solid var(--office-paper-rule);
+  border-inline-start: 3px solid var(--decision-accent); border-radius: .12rem .62rem .62rem;
+  padding: .85rem .95rem; font-weight: 670; line-height: 1.52; white-space: pre-wrap;
 }
 .office-decision-choices { margin: .25rem 0 0; padding: 0; border: 0; display: grid; gap: .36rem; }
 .office-decision-choices legend { margin-bottom: .42rem; font-size: .81rem; font-weight: 680; }

@@ -4,6 +4,7 @@ import { submitRoomCommand } from "@moldy/room-client/room-client";
 import { ROOM_POST_LIMITS } from "@moldy/room-client/room-command-limits";
 import type { RoomRosterEntry } from "@moldy/room-client/room-types";
 import type { OfficeRoomState } from "./room-reader";
+import { OfficeIcon } from "./office-icon";
 import "./room-console.css";
 
 export type ConsoleTarget = { kind: "auto" } | { kind: "agent"; id: string };
@@ -135,26 +136,29 @@ export function RoomConsole({ roomId, activity, authors, target, onTargetUsed, c
   return (
     <section className="office-room-console" aria-label={t("roomChat")} hidden={hidden}>
       {connected && currentMessage && (
-        <div className="office-chat-history" id={historyId} data-office-chat-history>
-          <header><strong>{currentMessage.author.displayName}</strong><span aria-label={t("historyPosition")}>{messageHistory.length - currentIndex}/{messageHistory.length}</span></header>
+        <div className="office-chat-history" id={historyId} data-office-chat-history data-self={currentMessage.author.isSelf}>
+          <header>
+            <OfficeIcon name="history" /><strong>{currentMessage.author.displayName ?? t("newsAnonymous")}</strong>
+            <time dateTime={currentMessage.createdAt}>{new Date(currentMessage.createdAt).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}</time>
+            <span aria-label={t("historyPosition")}>{messageHistory.length - currentIndex}/{messageHistory.length}</span>
+          </header>
           <p>{currentMessage.body}</p>
-          <time dateTime={currentMessage.createdAt}>{new Date(currentMessage.createdAt).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}</time>
         </div>
       )}
       <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
         <div className="office-chat-toolbar">
           {canRequest && connected ? (
             <div className="office-chat-routing" role="group" aria-label={t("chatRouting")}>
-              <button type="button" aria-pressed={mode === "room"} onClick={() => setMode("room")}>{t("chatPublic")}</button>
-              <button type="button" aria-pressed={mode === "auto"} disabled={mentions.length > 0} onClick={() => setMode("auto")}>{t("chatAuto")}</button>
+              <button type="button" aria-pressed={mode === "room"} onClick={() => setMode("room")}><OfficeIcon name="globe" />{t("chatPublic")}</button>
+              <button type="button" aria-pressed={mode === "auto"} disabled={mentions.length > 0} onClick={() => setMode("auto")}><OfficeIcon name="route" />{t("chatAuto")}</button>
             </div>
           ) : <span>{t("chatPublic")}</span>}
           <div className="office-chat-history-controls">
             <button type="button" aria-label={t("historyOlder")} aria-controls={currentMessage ? historyId : undefined}
               disabled={!connected || (!messageHistory.length && !activity?.nextCursor) || (currentIndex === 0 && !activity?.nextCursor)}
-              onClick={() => void previous()}>↑</button>
+              title={t("historyOlder")} onClick={() => void previous()}><OfficeIcon name="up" /></button>
             {currentMessage && <button type="button" aria-label={t("historyNewer")} onClick={() =>
-              setReading(messageHistory[currentIndex + 1]?.id ?? null)}>↓</button>}
+              setReading(messageHistory[currentIndex + 1]?.id ?? null)}><OfficeIcon name="down" /></button>}
           </div>
         </div>
         {connected && mentions.length > 0 && (
@@ -164,6 +168,7 @@ export function RoomConsole({ roomId, activity, authors, target, onTargetUsed, c
           ))}</div>
         )}
         <div className="office-chat-input">
+          <span className="office-chat-input-mark"><OfficeIcon name="chat" /></span>
           <textarea ref={input} rows={1} value={text} disabled={!connected || !canPost || feedback === "sending"}
             aria-label={t("chatInput")} aria-controls={matched.length ? mentionId : undefined}
             placeholder={t("chatPlaceholder")}
@@ -182,7 +187,7 @@ export function RoomConsole({ roomId, activity, authors, target, onTargetUsed, c
               } else if (event.key === "ArrowUp" && !text) { event.preventDefault(); void previous(); }
               else if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void submit(); }
             }} />
-          <button type="submit" disabled={!sendable}>{t("chatSend")}</button>
+          <button type="submit" disabled={!sendable}><OfficeIcon name="send" />{t("chatSend")}</button>
         </div>
         {!!matched.length && connected && <ul id={mentionId} className="office-chat-picker" aria-label={t("mentionOptions")}>
           {matched.map((person, i) => <li key={person.kind + person.id}><button type="button"
@@ -201,32 +206,50 @@ export function RoomNews({ activity, collapsed, toggle, hidden }: {
 }) {
   const t = useTranslations("realRoom");
   const p = useTranslations("realRoomPeople");
+  const locale = useLocale();
   const id = useId();
   const [raw, setRaw] = useState(false);
   const messages = activity?.messages.filter((msg) => msg.body && (msg.state === "posted" || msg.state === "edited")).slice(-20) ?? [];
   const messageTimes = new Map(activity?.messages.map((row) => [row.id, row.createdAt]));
   const events = [
-    ...messages.map((msg) => ({ at: msg.createdAt, key: msg.id, type: "message", name: msg.author.displayName, text: msg.body })),
+    ...messages.map((msg) => ({
+      at: msg.createdAt, key: msg.id, type: msg.state === "edited" ? "message.edited" : "message.posted",
+      status: null, name: msg.author.displayName, text: msg.body, isSelf: msg.author.isSelf,
+      original: { id: msg.id, version: msg.version, body: msg.body, replyToId: msg.replyToId, workRequest: msg.workRequest },
+    })),
     ...(activity?.assignments ?? []).filter((row) => row.status !== "queued").slice(-20)
-      .map((row) => ({ at: messageTimes.get(row.messageId) ?? "", key: row.id, type: row.status, name: row.assignee.displayName, text: null })),
+      .map((row) => ({
+        at: messageTimes.get(row.messageId) ?? "", key: row.id, type: "assignment." + row.status,
+        status: row.status, name: row.assignee.displayName, text: null, isSelf: false,
+        original: { id: row.id, messageId: row.messageId, status: row.status, attemptNo: row.attemptNo, version: row.version },
+      })),
   ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 20);
   return (
     <aside className="office-room-news" data-office-news aria-label={t("news")} hidden={hidden}>
       <header>
         <button type="button" className="office-news-title" aria-expanded={!collapsed} aria-controls={id} onClick={toggle}>
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 20H6a2 2 0 0 1-2-2V5h13v13a2 2 0 0 0 4 0V9h-4M8 9h5m-5 4h5m-5 3h3"/></svg>
-          {t("news")} <span aria-hidden>{collapsed ? "+" : "−"}</span>
+          <OfficeIcon name="news" />{t("news")} <OfficeIcon name={collapsed ? "down" : "up"} />
         </button>
         {!collapsed && <div role="group" aria-label={t("newsMode")}>
           <button type="button" aria-pressed={!raw} onClick={() => setRaw(false)}>{t("newsEasy")}</button>
           <button type="button" aria-pressed={raw} onClick={() => setRaw(true)}>{t("newsRaw")}</button>
         </div>}
       </header>
-      <div id={id} hidden={collapsed}>
+      <div id={id} className="office-news-content" hidden={collapsed}>
         {!events.length && <p>{t("newsEmpty")}</p>}
-        <ol>{events.map((entry) => <li key={entry.key}>
-          {raw ? <pre>{JSON.stringify({ type: entry.type, time: entry.at || undefined, name: entry.name, text: entry.text || undefined }, null, 2)}</pre>
-            : <><strong>{entry.name}</strong><span>{entry.text ?? p("workStatus." + entry.type)}</span></>}
+        <ol className={raw ? "office-news-raw" : "office-news-easy"}>{events.map((entry) => <li key={entry.key} data-event={entry.status ?? "message"} data-self={entry.isSelf}>
+          {raw ? <details>
+            <summary><OfficeIcon name="code" /><code>{entry.type}</code>{entry.at && <time dateTime={entry.at}>
+              {new Date(entry.at).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+            </time>}<OfficeIcon name="down" /></summary>
+            <pre>{JSON.stringify(entry.original, null, 2)}</pre>
+          </details> : <>
+            <div className="office-news-byline"><OfficeIcon name={entry.status ? "route" : "chat"} />
+              <strong>{entry.name ?? t("newsAnonymous")}</strong>
+              {entry.at && <time dateTime={entry.at}>{new Date(entry.at).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}</time>}
+            </div>
+            <p>{entry.status ? p("workStatus." + entry.status) : entry.text}</p>
+          </>}
         </li>)}</ol>
       </div>
     </aside>

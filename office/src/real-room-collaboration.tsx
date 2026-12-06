@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import { useLocale, useTranslations } from "use-intl";
+import { OfficeIcon } from "./office-icon";
 import type { OfficeEmployee } from "@moldy/room-client/office-room";
 import type {
   OfficeRoomCollaboration,
@@ -256,7 +257,7 @@ export default function RealRoomCollaboration({
           id={panelId}
           aria-labelledby={panelId + "-heading"}
           aria-describedby={current.note ? panelId + "-note" : undefined}
-          className="office-collaboration-panel"
+          className="office-collaboration-panel office-paper"
           onKeyDown={(event) => {
             if (
               event.key === "Escape" &&
@@ -268,7 +269,8 @@ export default function RealRoomCollaboration({
             }
           }}
         >
-          <div className="office-collaboration-heading">
+          <div className="office-collaboration-heading office-paper-heading">
+            <span className="office-collaboration-icon"><OfficeIcon name={current.item.kind === "approval" ? "stamp" : "chat"} /></span>
             <h2
               id={panelId + "-heading"}
               aria-describedby={current.note ? panelId + "-note" : undefined}
@@ -277,11 +279,11 @@ export default function RealRoomCollaboration({
             >
               {current.title}
             </h2>
-            <button type="button" onClick={onClose}>
-              {t("close")}
+            <button type="button" className="office-paper-close" onClick={onClose} aria-label={t("close")}>
+              <OfficeIcon name="close" />
             </button>
           </div>
-          {current.note && <div id={panelId + "-note"}>{current.note}</div>}
+          {current.note && <p className="office-collaboration-note" id={panelId + "-note"}>{current.note}</p>}
           {current.canOpen && (
             <div className="office-collaboration-actions">
               {current.item.kind === "approval" && onDecideApproval && (

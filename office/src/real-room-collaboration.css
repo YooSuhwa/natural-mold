@@ -44,16 +44,40 @@
   font-size: 0.8rem;
 }
 .real-room-collaboration .office-collaboration-panel {
-  padding: 0.9rem;
-  color: #51382a;
-  background: #faf1db;
-  border: 2px solid #806749;
-  border-radius: 12px;
-  box-shadow: 4px 5px 0 #51382a3d;
+  padding: 0 0 .72rem;
+  border: 2px solid var(--office-ui-ink);
+  gap: .65rem;
 }
-.office-collaboration-panel .office-collaboration-heading {
-  padding-bottom: 0.45rem;
-  border-bottom: 1px dashed #b59b76;
+.real-office .office-collaboration-panel > .office-collaboration-heading {
+  align-items: center;
+}
+.office-collaboration-icon {
+  display: grid; place-items: center;
+  width: 2.1rem; height: 2.1rem; flex: none;
+  background: var(--office-ui-sheet);
+  color: var(--office-ui-forest);
+  border: 1px solid var(--office-ui-line);
+  border-radius: .45rem;
+}
+.office-collaboration-panel :is(.office-collaboration-note, .office-collaboration-actions, [role="status"], [role="alert"]) {
+  margin: 0 .85rem;
+}
+.office-collaboration-note {
+  padding: .6rem .7rem;
+  line-height: 1.45;
+  border-inline-start: 3px solid #92a991;
+  background: var(--office-ui-sheet);
+  border-radius: 0 .45rem .45rem 0;
+}
+.office-collaboration-panel .office-collaboration-actions button {
+  background: var(--office-ui-sheet);
+  border-color: var(--office-ui-line);
+}
+.office-collaboration-panel .office-collaboration-actions button[data-office-collaboration-open] {
+  background: var(--office-ui-mint);
+  border-color: var(--office-ui-forest);
+  color: var(--office-ui-forest);
+  font-weight: 680;
 }
 [data-office-scene] .office-collaboration-panel {
   position: fixed;
