@@ -30,11 +30,24 @@ async function observeScene(page) {
         window.officeSeasonalCheck = () => {
           const decorations = []
           const actors = {}
+          const canvas = document.querySelector('.real-room-canvas canvas')
+          const bounds = canvas.getBoundingClientRect()
+          const screenPoint = position => {
+            position.project(camera)
+            return {
+              x: Math.round(bounds.left + (position.x + 1) * bounds.width / 2),
+              y: Math.round(bounds.top + (1 - position.y) * bounds.height / 2),
+            }
+          }
+          let showcaseVisible = false
           let weather
           let windowPoint
           scene.traverseVisible(object => {
-            if (object.userData.officeDecoration && object.name.endsWith('-lounge'))
+            if (object.userData.officeDecoration && object.name.endsWith('-lounge')) {
               decorations.push(object.name)
+              const { x, y } = screenPoint(object.localToWorld(object.position.clone().set(0, 0.13, 0)))
+              showcaseVisible = document.elementFromPoint(x, y) === canvas
+            }
             if (object.userData.officeSeat !== undefined) {
               const { officeSeat: seat, officeAppearance: appearance } = object.userData
               actors[object.userData.employeeId] = {
@@ -50,15 +63,10 @@ async function observeScene(page) {
                 snow: uniforms.snowEnabled.value, rain: uniforms.rainEnabled.value,
                 time: uniforms.weatherSeconds.value,
               }
-              const position = object.getWorldPosition(camera.position.clone()).project(camera)
-              const bounds = document.querySelector('.real-room-canvas canvas').getBoundingClientRect()
-              windowPoint = {
-                x: Math.round(bounds.left + (position.x + 1) * bounds.width / 2),
-                y: Math.round(bounds.top + (1 - position.y) * bounds.height / 2),
-              }
+              windowPoint = screenPoint(object.getWorldPosition(camera.position.clone()))
             }
           })
-          return { decorations, actors, weather, windowPoint, camera: camera.position.toArray() }
+          return { decorations, actors, weather, windowPoint, showcaseVisible, camera: camera.position.toArray() }
         }
       }
     })
@@ -82,6 +90,7 @@ async function choose(page, skin, activate = target => target.click(), after) {
   await closeMenu(page, activate)
   await expect.poll(async () => (await check(page))?.decorations, wait)
     .toEqual(skin === 'default' ? [] : ['office-' + skin + '-lounge'])
+  if (skin !== 'default') await expect.poll(async () => (await check(page))?.showcaseVisible, wait).toBe(true)
 }
 async function setTime(page, name) {
   await openOfficeDrawer(page, 'menu')

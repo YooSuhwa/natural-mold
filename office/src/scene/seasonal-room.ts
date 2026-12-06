@@ -160,7 +160,8 @@ export function seasonalRoom(k: ModelKit, root: T.Group, backWall: T.Group) {
     if (skin === "default") return;
     let groups = decorations.get(skin);
     if (!groups) {
-      const showcase = k.group(root, 10.75, 0, 7.96);
+      const showcase = k.group(root, 13.18, 0, 6.43);
+      showcase.scale.set(0.68, 0.9, 0.72);
       const wall = k.group(backWall);
       for (const group of [showcase, wall]) group.userData.officeDecoration = true;
       showcase.name = "office-" + skin + "-lounge";
