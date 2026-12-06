@@ -301,7 +301,7 @@ FORWARDED = {
         "answer_source(db, actor, authz, room_id, command.assignment_id, command.wait_id)",
         "answer_text_scope(target.wait, target.period_id, target.assignment.attempt_no, "
         "receipt.command_id, receipt.request_digest, "
-        "custom_option_text=source.slot.kind == 'option' and command.answer.kind == 'text')",
+        "custom_option_text=source.slot.kind in ('option', 'options') and command.answer.kind == 'text')",
         "admitted_room_text(db, scope, prepared.proof)",
     ),
     "services.room_commands._prepare.write_answer": (
@@ -320,7 +320,7 @@ FORWARDED = {
         "RoomAssignment.id == wait.assignment_id",
         "RoomAssignment.task_id == wait.task_id",
         "answer_text_scope(wait, period, attempt, receipt.command_id, receipt.request_digest, "
-        "custom_option_text=shape.kind == 'option' and kind == 'text')",
+        "custom_option_text=shape.kind in ('option', 'options') and kind == 'text')",
         "verify_option_receipt(wait, shape, receipt, period, decision)",
     ),
     "services.room_answer_options.verify_option_receipt": (
