@@ -152,14 +152,16 @@ async function openApproval(page, { agent, assignment }) {
 
 async function verifyDecisions(owner) {
   const requester = await loginOfficeContext(browser, fixture, 'requester')
+  const otherSession = await loginOfficeContext(browser, fixture, 'requester')
   const page = await requester.newPage()
   const ready = await pendingApproval(requester)
   await enterOffice(page, room, origin)
   let modal = await openApproval(page, ready)
   const path = `/api/approvals/${ready.approvalId}/decision`
-  const settled = await write(requester, 'POST', path, { decisions: [{ type: 'reject' }] })
+  const settled = await write(otherSession, 'POST', path, { decisions: [{ type: 'reject' }] })
   assert.equal(settled.status(), 200)
   assert.equal((await settled.json()).status, 'rejected')
+  await otherSession.close()
   const late = await write(requester, 'POST', path, { decisions: [{ type: 'approve' }] })
   assert.ok([404, 409, 410].includes(late.status()), `Unexpected late decision status ${late.status()}`)
   await expect(modal.getByRole('button', { name: '승인', exact: true })).toHaveCount(0, wait)
@@ -228,7 +230,11 @@ async function verifyStaff(context) {
   const duplicate = await write(context, 'POST', `${roomPath}/agents`, { agent_id: agent, role: 'member' })
   assert.equal(duplicate.status(), 200)
   assert.equal((await duplicate.json()).agent_id, agent)
+  const invalidAgent = randomUUID()
+  const rejected = await write(context, 'POST', `${roomPath}/agents`, { agent_id: invalidAgent, role: 'member' })
+  assert.equal(rejected.status(), 404)
   await expect(roster(page, agent)).toHaveCount(1)
+  await expect(roster(page, invalidAgent)).toHaveCount(0)
   await expect(welcome).toHaveCount(0)
   await page.reload()
   await expect(roster(page, agent)).toBeVisible(wait)
@@ -238,6 +244,7 @@ async function verifyStaff(context) {
   await expect(welcome).toHaveCount(0)
   await shot(page, 'single-employee-after-reconnect')
   result.duplicateInvitation = duplicate.status()
+  result.failedInvitation = rejected.status()
   result.reconnect = { employeesWithId: 1, replayedArrival: false }
 }
 
