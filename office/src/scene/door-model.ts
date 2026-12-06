@@ -128,18 +128,6 @@ export function officeDoor(
     }
     if (timber) {
       k.box(leaf, brass, 0.7, 0.135, 0.014, 0, 0.12, 0.079, 0.006);
-    } else {
-      k.box(
-        leaf,
-        finish,
-        leafWidth - 0.09,
-        0.027,
-        0.045,
-        0,
-        1.84,
-        0.046,
-        0.007,
-      );
     }
     return leaf;
   });

@@ -30,36 +30,49 @@ export function printerBench(k: ModelKit, g: Group) {
 }
 
 export function serverRack(k: ModelKit, g: Group) {
-  // The steel plinth bears the case directly on the finished floor.
-  k.box(g, "#263037", 1.16, 0.12, 0.96, 0, 0.06, 0, 0.025);
-  k.box(g, "#364047", 1.12, 1.92, 0.87, 0, 1.08, 0, 0.065);
-  k.box(g, "#273439", 0.96, 1.71, 0.04, 0, 1.08, 0.44);
-  for (let i = 0; i < 6; i++) {
-    const y = 0.39 + i * 0.265;
-    k.box(g, "#536064", 0.87, 0.18, 0.048, 0, y, 0.46);
-    for (let n = 0; n < 4; n++)
-      k.box(
-        g,
-        "#2d3b3f",
-        0.34,
-        0.017,
-        0.02,
-        -0.1,
-        y - 0.045 + n * 0.03,
-        0.488,
-        0,
-      );
-    k.oval(
-      g,
-      i % 3 ? "#97cf93" : "#d4b566",
-      0.028,
-      0.028,
-      0.014,
-      0.3,
-      y,
-      0.496,
-    );
+  const shell = "#394249";
+  const steel = k.surface("server-brushed-steel", () => new MeshStandardMaterial({
+    color: "#626f75", metalness: 0.46, roughness: 0.53,
+  }));
+  const bezel = k.surface("server-bezel", () => new MeshStandardMaterial({
+    color: "#535e67", metalness: 0.23, roughness: 0.47,
+  }));
+  g.name = "office-server-rack";
+  k.box(g, "#263037", 1.4, 0.15, 1.11, 0, 0.075, 0, 0.042);
+  k.box(g, shell, 1.31, 2.66, 1.0, 0, 1.48, 0, 0.06);
+  k.box(g, "#738087", 1.31, 0.072, 1.0, 0, 2.79, 0.02, 0.027).material = steel;
+  k.box(g, "#252c33", 1.14, 2.38, 0.043, 0, 1.48, 0.516, 0.008);
+  for (const x of [-0.55, 0.55])
+    k.box(g, "#6f7c81", 0.055, 2.35, 0.055, x, 1.46, 0.55, 0.009).material = steel;
+  const lamps: Array<{ paint: MeshStandardMaterial; offset: number }> = [];
+  for (let row = 0; row < 7; row++) {
+    const y = 0.49 + row * 0.314;
+    k.box(g, "#535e67", 0.97, 0.258, 0.072, 0, y, 0.535, 0.023).material = bezel;
+    k.box(g, "#2d373e", 0.415, 0.134, 0.015, -0.16, y, 0.581, 0.018);
+    for (const z of [-0.043, 0, 0.043])
+      k.box(g, "#778389", 0.37, 0.01, 0.016, -0.16, y + z, 0.591, 0.002);
+    k.box(g, "#a1abad", 0.06, 0.13, 0.055, 0.413, y, 0.605, 0.01).material = steel;
+    k.box(g, "#29363d", 0.248, 0.089, 0.024, 0.217, y, 0.586, 0.017);
+    for (let led = 0; led < 2; led++) {
+      const color = led === 0 ? "#91db96" : "#65cddd";
+      const paint = k.surface(`server-led-${row}-${led}`, () => new MeshStandardMaterial({
+        color, emissive: color, emissiveIntensity: 0.38, roughness: 0.48,
+      }));
+      const light = k.box(g, color, 0.064, 0.037, 0.012, 0.156 + led * 0.12, y, 0.603, 0.007);
+      light.material = paint;
+      light.castShadow = false;
+      lamps.push({ paint, offset: led === 0 && row % 2 === 0 ? 0 : 1 + row * 0.57 + led * 0.23 });
+    }
   }
+  // The rack is scenery. These small lenses never report room or server health.
+  return {
+    tick(time: number, reducedMotion: boolean) {
+      for (const { paint, offset } of lamps) {
+        const pulse = !reducedMotion && offset ? Math.max(0, Math.sin(time / offset + offset * 3)) : 0;
+        paint.emissiveIntensity = 0.38 + 0.25 * pulse ** 5;
+      }
+    },
+  };
 }
 
 export function boardNotes(k: ModelKit, board: Group) {

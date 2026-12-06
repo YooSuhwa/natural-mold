@@ -28,7 +28,7 @@ export function reflectedInterior() {
   return reflection;
 }
 
-/** The same glazing on both greenhouse roof panels and in the aquarium. */
+/** Shared room textures and the tinted water-case glazing. */
 export function roomFinishes(dispatcherLabel: string) {
   const outside = document.createElement("canvas");
   outside.width = 1536;

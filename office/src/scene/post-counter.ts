@@ -1,10 +1,45 @@
-import type { Group } from "three";
+import { ExtrudeGeometry, Shape, type Group } from "three";
 import { courierDelivery } from "./courier-delivery";
 import { pigeon, sealedEnvelope } from "./courier";
 import type { roomFinishes } from "./finishes";
 import { fixture } from "./fixtures";
 import { honey, oak, plant } from "./furniture";
 import type { ModelKit } from "./model";
+
+const span = 3.53;
+const depth = 2.05;
+
+function quarterCounter(w: number, d: number, h: number) {
+  const shape = new Shape();
+  shape.moveTo(0, 0);
+  shape.lineTo(w, 0);
+  shape.absellipse(0, 0, w, d, 0, Math.PI / 2, false);
+  shape.lineTo(0, 0);
+  const geometry = new ExtrudeGeometry(shape, {
+    depth: h,
+    steps: 1,
+    curveSegments: 18,
+    bevelSegments: 2,
+    bevelSize: 0.025,
+    bevelThickness: 0.025,
+  });
+  const position = geometry.getAttribute("position");
+  const uv = geometry.getAttribute("uv");
+  for (const { start, count, materialIndex } of geometry.groups)
+    for (let i = start; i < start + count; i++) {
+      const x = position.getX(i), d = position.getY(i);
+      // Keep the wood grain on the veneer and the rounded face.
+      uv.setXY(i, materialIndex === 0 ? x / w : (x - d + depth) / (span + depth),
+        materialIndex === 0 ? d / depth : position.getZ(i) / h);
+    }
+  return geometry;
+}
+
+function counterSurface(k: ModelKit, g: Group, color: string, w: number, d: number, h: number, y: number) {
+  const mesh = k.shape(g, `reception:${w}/${d}/${h}`, () => quarterCounter(w, d, h), color, 0.025, y, -0.025);
+  mesh.rotation.x = -Math.PI / 2;
+  return mesh;
+}
 
 export function receptionDesk(
   k: ModelKit,
@@ -13,71 +48,31 @@ export function receptionDesk(
 ) {
   const walnut = "#815631";
   const brass = "#b89453";
-  k.box(g, walnut, 3.54, 0.12, 1.53, 0, 0.08, 0, 0.057);
-  // A short solid carcass leaves two actual sorting slots open at the right end.
-  k.box(g, oak, 2.47, 0.99, 1.46, -0.51, 0.609, 0, 0.12);
-  for (const z of [-0.67, 0.67]) {
-    k.box(g, oak, 1.13, 0.99, 0.153, 1.175, 0.61, z, 0.065);
-  }
-  k.box(g, walnut, 0.067, 0.96, 1.37, 0.76, 0.61, 0);
-  for (const [y, seal] of [
-    [0.2, "#ae6346"],
-    [0.642, brass],
-  ] as const) {
-    k.box(g, walnut, 1.02, 0.075, 1.35, 1.23, y, 0, 0.032);
-    const pile = k.group(g, 1.41, y + 0.04, 0.02);
-    for (const [i, shade] of [
-      "#d7b68b",
-      "#f0d9b1",
-      "#dec59d",
-      "#f8e3ba",
-    ].entries()) {
-      const sheet = k.box(
-        pile,
-        shade,
-        0.57,
-        0.027,
-        0.94,
-        0.014 * (i % 2),
-        0.014 + i * 0.027,
-        0,
-        0.012,
-      );
-      sheet.rotation.y = 0.018 * (i - 1);
-    }
-    // The parcel flap hangs toward the open end of the cubby.
-    const parcel = k.group(pile, 0.026, 0.17, 0);
-    k.box(parcel, "#ddbd91", 0.54, 0.125, 0.87, 0, 0, 0, 0.027);
-    for (const sign of [-1, 1]) {
-      const fold = k.box(
-        parcel,
-        "#a37c52",
-        0.009,
-        0.012,
-        0.395,
-        0.271,
-        0.014,
-        sign * 0.195,
-        0.004,
-      );
-      fold.rotation.x = -sign * 0.18;
-    }
-    k.oval(parcel, seal, 0.017, 0.045, 0.055, 0.275, -0.014, 0);
-  }
-  k.box(g, walnut, 3.61, 0.083, 1.59, 0, 1.103, 0, 0.039);
-  k.box(g, honey, 3.7, 0.173, 1.67, 0, 1.191, 0, 0.085);
-  k.box(g, "#715338", 1.77, 0.446, 0.044, -0.32, 0.695, 0.75, 0.021);
-  finishes.placard.position.set(-0.32, 0.695, 0.773);
-  g.add(finishes.placard);
-  for (const x of [-1.116, 0.476]) {
-    for (const y of [0.561, 0.829])
-      k.oval(g, brass, 0.018, 0.018, 0.009, x, y, 0.777);
-  }
-  for (const x of [-1.42, -1.28, 0.83, 0.97, 1.11]) {
-    k.box(g, "#ad7041", 0.026, 0.72, 0.025, x, 0.61, 0.741, 0.009);
-  }
-  const perch = k.group(g, 0.11, 1.28, -0.07);
-  perch.rotation.y = 0.87;
+  counterSurface(k, g, walnut, span - 0.04, depth - 0.04, 0.115, 0.04);
+  counterSurface(k, g, oak, span - 0.15, depth - 0.1, 0.97, 0.145);
+  counterSurface(k, g, walnut, span - 0.055, depth - 0.015, 0.068, 1.099);
+  counterSurface(k, g, honey, span, depth, 0.12, 1.159);
+
+  // Mount the plaque on the tangent of the curve, facing the office aisle.
+  const sign = k.group(g, 2.19, 0.69, -1.70);
+  sign.rotation.y = 2.7;
+  k.box(sign, walnut, 1.21, 0.35, 0.074, 0, 0, 0, 0.034);
+  finishes.placard.position.set(0, 0, 0.042);
+  finishes.placard.scale.setScalar(0.66);
+  sign.add(finishes.placard);
+
+  // Open-front sorting shelf. The next work package will bind slots to the room roster.
+  const sorter = k.group(g, 0.64, 1.306, -1.02);
+  sorter.rotation.y = 2.88;
+  for (const x of [-0.56, 0, 0.56])
+    k.box(sorter, oak, 0.075, 0.34, 0.58, x, 0.17, 0, 0.025);
+  for (const y of [0.035, 0.345])
+    k.box(sorter, honey, 1.22, 0.07, 0.62, 0, y, 0, 0.027);
+  k.box(sorter, walnut, 1.2, 0.3, 0.07, 0, 0.16, -0.28);
+  for (const x of [-0.29, 0.29])
+    k.box(sorter, brass, 0.17, 0.042, 0.028, x, 0.038, 0.323, 0.011);
+  const perch = k.group(g, 1.93, 1.306, -0.5);
+  perch.rotation.y = 1.94;
   k.box(perch, walnut, 0.59, 0.077, 0.37, 0, 0.042, 0, 0.034);
   for (const x of [-0.21, 0.21])
     k.oval(perch, brass, 0.022, 0.009, 0.022, x, 0.082, 0.107);
@@ -86,17 +81,17 @@ export function receptionDesk(
     Math.PI / 2;
   const bird = pigeon(k, k.group(perch, 0, 0.348, 0));
 
-  const bell = k.group(g, -0.81, 1.279, 0.405);
+  const bell = k.group(g, 2.77, 1.306, -0.42);
   k.cylinder(bell, "#483d34", 0.231, 0.25, 0.058, 0, 0.029, 0);
   k.cylinder(bell, brass, 0.211, 0.229, 0.029, 0, 0.071, 0);
   k.cylinder(bell, "#6d573b", 0.186, 0.201, 0.016, 0, 0.093, 0);
   k.oval(bell, brass, 0.186, 0.151, 0.186, 0, 0.109, 0);
   k.cylinder(bell, "#8c6b39", 0.026, 0.028, 0.06, 0, 0.266, 0);
   k.oval(bell, brass, 0.054, 0.031, 0.054, 0, 0.304, 0);
-  const succulent = k.group(g, -1.415, 1.279, -0.205);
+  const succulent = k.group(g, 0.51, 1.306, -0.36);
   succulent.scale.setScalar(0.59);
   plant(k, succulent, true);
-  const cup = k.group(g, -0.86, 1.279, -0.31);
+  const cup = k.group(g, 1.05, 1.306, -0.41);
   k.cylinder(cup, "#dbba80", 0.153, 0.126, 0.255, 0, 0.128, 0);
   k.cylinder(cup, "#70533b", 0.129, 0.128, 0.018, 0, 0.255, 0);
   for (const [offset, color] of [
@@ -108,14 +103,14 @@ export function receptionDesk(
     k.cylinder(pen, color, 0.026, 0.026, 0.285, 0, 0.121, 0);
     k.cylinder(pen, "#c3a97b", 0.015, 0.027, 0.034, 0, 0.28, 0);
   }
-  const mail = k.group(g, 0.93, 1.301, 0.52);
+  const mail = k.group(g, 2.29, 1.328, -0.98);
   mail.name = "dispatch-envelope";
   mail.rotation.set(-Math.PI / 2, 0, -0.09);
   sealedEnvelope(k, mail);
-  const counter = fixture(g, [[0, 0, 3.7, 1.67]], {
-    closeup: [1.06, 1.2, 0.18],
-    visitor: [2.75, 0.02, 0.33],
-    envelope: [0.93, 1.33, 0.52],
+  const counter = fixture(g, [[1.77, -0.59, 3.54, 1.18], [1.27, -1.61, 2.54, 0.87]], {
+    closeup: [1.77, 1.2, -0.86],
+    visitor: [3.45, 0.02, -2.2],
+    envelope: [2.29, 1.35, -0.98],
   });
   return { ...counter, ...courierDelivery(bird, mail) };
 }

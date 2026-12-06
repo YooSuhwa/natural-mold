@@ -126,6 +126,7 @@ export function mountOffice(
   onSelectObject?: (target: OfficeRoomObject) => void,
   onSelectWorkplace?: (target: OfficeWorkplace) => void,
 ) {
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   const renderer = new T.WebGLRenderer({
     canvas,
     antialias: true,
@@ -465,7 +466,7 @@ export function mountOffice(
   const camera = new T.PerspectiveCamera(31, 1, 0.1, 130);
   const controls = new OrbitControls(camera, canvas);
   controls.enablePan = false;
-  controls.enableDamping = true;
+  controls.enableDamping = !reduced.matches;
   controls.minDistance = 2.6;
   controls.maxDistance = 72;
   controls.minPolarAngle = 0.16;
@@ -474,9 +475,13 @@ export function mountOffice(
     new T.Vector3(0, 0, 1).applyQuaternion(w.quaternion),
   );
   let overview = true;
+  let arrivalCamera: string | null = null;
   function home() {
+    arrivalCamera = null;
     overview = true;
-    const direction = new T.Vector3(0.74, 0.9, 1).normalize();
+    const direction = (camera.aspect < 0.82
+      ? new T.Vector3(1, 1.26, 0.35)
+      : new T.Vector3(0.74, 0.9, 1)).normalize();
     const right = new T.Vector3(direction.z, 0, -direction.x).normalize();
     const up = direction.clone().cross(right);
     const corners = [
@@ -528,6 +533,7 @@ export function mountOffice(
   });
   resize.observe(canvas);
   const moved = () => {
+    arrivalCamera = null;
     overview = false;
   };
   controls.addEventListener("start", moved);
@@ -609,7 +615,6 @@ export function mountOffice(
   canvas.addEventListener("pointercancel", cancel);
   let elapsed = 0,
     last = 0;
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   const labels =
     seats && canvas.parentElement
       ? createRoomLabels(canvas.parentElement, onSelect)
@@ -687,8 +692,13 @@ export function mountOffice(
       const look = person.appearance;
       const dimensions = bodyDimensions(look.shape);
       sim.setOccupant(i, { id, radius: dimensions.radius }, arrival ? sim.floor.visits[arrival.kind] : undefined);
-      if (arrival?.kind === "greenhouse") growing.set(id, elapsed);
-      else if (arrival) sim.send(i, sim.floor.desks[i]);
+      if (arrival?.kind === "greenhouse") {
+        growing.set(id, elapsed);
+        if (overview) {
+          focusGreenhouse(true);
+          arrivalCamera = id;
+        }
+      } else if (arrival) sim.send(i, sim.floor.desks[i]);
       if (arrival) {
         arriving.set(id, arrival.kind);
         canvas.dataset.officeArrivalId = id;
@@ -814,6 +824,7 @@ export function mountOffice(
       canvas.dataset.officeCourierDrops = String(delivery.drops);
   }
   function motionChanged() {
+    controls.enableDamping = !reduced.matches;
     if (!roomState) return;
     if (reduced.matches) {
       room.reception.retainDeliveries(new Set());
@@ -864,6 +875,7 @@ export function mountOffice(
     last = ms;
     elapsed += dt;
     room.tickClock(ms);
+    room.tickEquipment(elapsed, reduced.matches);
     room.reception.tick(
       reduced.matches ? 0.5 : elapsed,
       reduced.matches ? 0 : dt,
@@ -896,8 +908,10 @@ export function mountOffice(
           const progress = Math.min((elapsed - since) / 1.3, 1);
           const scale = 0.08 + 0.92 * Math.sin(progress * Math.PI / 2);
           const shape = bodyDimensions(fittedShapes[i]);
-          cast[i].root.position.lerpVectors(pot, m.position, Math.max(0, progress * 2 - 1));
-          cast[i].root.scale.set(shape.widthScale * scale, shape.heightScale * scale, shape.widthScale * scale);
+          const actor = cast[i].root;
+          actor.position.lerpVectors(pot, m.position, Math.max(0, progress * 2 - 1));
+          actor.rotation.y = Math.atan2(camera.position.x - actor.position.x, camera.position.z - actor.position.z);
+          actor.scale.set(shape.widthScale * scale, shape.heightScale * scale, shape.widthScale * scale);
           if (progress >= 1) {
             growing.delete(seatIds[i]);
             traffic?.send(i, traffic.floor.desks[i]);
@@ -915,6 +929,10 @@ export function mountOffice(
           arriving.delete(seatIds[i]);
           seenArrivals.add(seatIds[i]);
           if (currentArrival) canvas.dataset.officeArrivalPhase = "seated";
+          if (arrivalCamera === seatIds[i]) {
+            saved = null;
+            home();
+          }
         }
       });
     }
@@ -1001,6 +1019,7 @@ export function mountOffice(
   document.addEventListener("visibilitychange", visibility);
   let saved: { position: T.Vector3; target: T.Vector3 } | null = null;
   function focus(point: T.Vector3, direction = new T.Vector3(0.9, 2, 5.6)) {
+    arrivalCamera = null;
     saved ??= {
       position: camera.position.clone(),
       target: controls.target.clone(),
@@ -1011,6 +1030,12 @@ export function mountOffice(
       .copy(point)
       .addScaledVector(direction, Math.max(1, 1 / camera.aspect));
     controls.update();
+  }
+  function focusGreenhouse(arrival = false) {
+    const direction = arrival
+      ? new T.Vector3(9, 2.1, 2.6)
+      : new T.Vector3(-2.15, 4.0, 9.3);
+    focus(room.glasshouse.point("closeup"), direction);
   }
   function focusDispenser(side: boolean) {
     const offset = side
@@ -1375,9 +1400,14 @@ export function mountOffice(
     },
     dispenser: focusDispenser,
     reception() {
-      focus(room.reception.point("closeup"), new T.Vector3(4.35, 2.75, 6.7));
+      focus(room.reception.point("closeup"), new T.Vector3(4.45, 3.65, -5.2));
+    },
+    greenhouse() { focusGreenhouse(); },
+    server() {
+      focus(room.server.point("closeup"), new T.Vector3(1.9, 1.35, 5.4));
     },
     restore() {
+      arrivalCamera = null;
       if (!saved) {
         home();
         return;
@@ -1388,6 +1418,7 @@ export function mountOffice(
       saved = null;
     },
     orbit(angle: number, scale: number) {
+      arrivalCamera = null;
       overview = false;
       const offset = camera.position.clone().sub(controls.target);
       offset

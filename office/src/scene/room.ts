@@ -124,7 +124,7 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     return group;
   });
   const clock = wallClock(k, walls[0]);
-  surfaces.framedPrint(k, walls[0], 0.25, 2.37, true);
+  surfaces.framedPrint(k, walls[0], -5.34, 2.51, true);
   surfaces.framedPrint(k, walls[0], 9.48, 2.32, false);
   const windowShelf = k.group(root, -13.46, 0, -4.7);
   windowShelf.rotation.y = Math.PI / 2;
@@ -206,14 +206,14 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     workstation(k, group, station);
     return deskFixture(group);
   });
-  const receptionGroup = k.group(root, -8.55, 0, 7.47);
+  const receptionGroup = k.group(root, -14, floor.mesh.position.y, 9);
   const reception = receptionDesk(k, receptionGroup, finishes);
   surfaces.contact(
     root,
-    receptionGroup.position.x,
-    receptionGroup.position.z,
-    4.65,
-    2.53,
+    -12.3,
+    8.0,
+    3.84,
+    2.34,
   );
   const approvals = approvalDesk(k, k.group(root, -2.7, 0, 6.8));
   const shelvesGroup = k.group(root, -2, 0, -8.2);
@@ -275,9 +275,9 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
   const printer = k.group(root, -11.8, 0, -8.15);
   printerBench(k, printer);
   obstacles.push(fixture(printer, [[0, 0, 2.7, 1.12]], {}));
-  const rack = k.group(root, -9.66, floor.mesh.position.y, -8.15);
-  serverRack(k, rack);
-  const server = fixture(rack, [[0, 0.015, 1.16, 0.99]], {});
+  const rack = k.group(root, 0.55, floor.mesh.position.y, -8.23);
+  const hardware = serverRack(k, rack);
+  const server = fixture(rack, [[0, 0.025, 1.4, 1.15]], { closeup: [0, 1.43, 0.33] });
   obstacles.push(server);
   surfaces.contact(root, rack.position.x, rack.position.z, 1.85, 1.42);
   const pingPongGroup = k.group(root, 7.75, 0, 1.62);
@@ -328,13 +328,14 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     [water.position.x, water.position.z, 1.8, 1.45],
   ])
     surfaces.contact(root, x, z, w, d);
-  const glasshouse = greenhouse(k, k.group(root, -15.8, 0, 5.5), finishes);
+  const glasshouse = greenhouse(k, k.group(root, -15.8, 0, 5.5));
   return {
     root,
     walls,
     doors,
     tickClock: clock.tick,
     tickRain: finishes.tickRain,
+    tickEquipment: hardware.tick,
     setSky(period: Daypart, weather: Weather) {
       finishes.setSky(period, weather);
       surfaces.setDaylight(period, weather === "rain");
@@ -342,6 +343,7 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     setDaypart(period: Daypart, localTime = false) {
       for (const frame of windows) frame.setDaypart(period);
       clock.setDaypart(period, localTime);
+      glasshouse.setDaypart(period);
     },
     obstacles,
     workstations,

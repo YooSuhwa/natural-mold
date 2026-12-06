@@ -33,7 +33,13 @@ export function approvalDesk(k: ModelKit, approvals: Group) {
   approvalSeat.rotation.y = Math.PI;
   chair(k, approvalSeat, "#ad845b");
   k.box(approvals, "#f6edda", 0.8, 0.05, 0.58, 0.9, 1.23, 0);
-  k.cylinder(approvals, "#a65044", 0.13, 0.16, 0.28, 0, 1.34, 0);
+  for (const z of [-0.14, -0.04, 0.06])
+    k.box(approvals, "#a39f91", 0.48, 0.006, 0.015, 0.9, 1.256, z, 0);
+  k.cylinder(approvals, "#a65044", 0.154, 0.182, 0.065, 0, 1.26, 0);
+  k.cylinder(approvals, "#815631", 0.086, 0.105, 0.175, 0, 1.363, 0);
+  k.oval(approvals, "#ab5844", 0.139, 0.094, 0.139, 0, 1.459, 0);
+  k.box(approvals, "#6d4b42", 0.36, 0.079, 0.32, 0.1, 1.244, 0.282, 0.041);
+  k.box(approvals, "#9b4b49", 0.299, 0.012, 0.259, 0.1, 1.285, 0.282, 0.021);
   return fixture(
     approvals,
     [

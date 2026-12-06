@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { chromium, enterOffice, expect, loginOfficeContext } from './office_live_session.mjs'
+import { chromium, enterOffice, expect, loginOfficeContext, openOfficeDrawer } from './office_live_session.mjs'
 
 const [origin, fixtureDir, output, mode, staffFixture = 'private-fixture.json'] = process.argv.slice(2)
 assert.equal(new URL(origin).hostname, '127.0.0.1')
@@ -49,9 +49,11 @@ try {
     const path = `/api/rooms/${roomId}/commands`
     for (const request of ['direct', 'automatic']) {
       if (request === 'direct') {
+        await openOfficeDrawer(page, 'roster')
         await person(page, employee).click(wait)
         await panel(page, 'person').locator('[data-office-person-request]').click(wait)
       } else {
+        await openOfficeDrawer(page, 'menu')
         await page.locator('[data-office-reception-request]').click(wait)
       }
       const form = panel(page, 'request')
@@ -86,6 +88,7 @@ try {
       const requester = await loginOfficeContext(browser, continuity, 'requester')
       const decisions = await requester.newPage()
       await enterOffice(decisions, continuity.room_id, origin)
+      await openOfficeDrawer(decisions, 'roster')
       for (const decision of ['question', 'approval']) {
         const isQuestion = decision === 'question'
         const target = isQuestion ? continuity.scripted_recipient_agent_id : continuity.approval_agent_id
@@ -105,7 +108,10 @@ try {
       }
     }
   } else {
-    const context = await loginOfficeContext(browser, staff, 'manager')
+    const context = await loginOfficeContext(browser, staff, 'manager', process.env.RECORD_OFFICE_ARRIVAL
+      ? { recordVideo: { dir: output, size: { width: 1440, height: 900 } } }
+      : {})
+    const recording = !!process.env.RECORD_OFFICE_ARRIVAL
     const csrf = (await context.cookies()).find((cookie) => cookie.name === 'moldy_csrf')
     const room = await context.request.post('/api/rooms', {
       headers: { 'X-CSRF-Token': csrf.value }, data: {},
@@ -115,20 +121,33 @@ try {
     assert.ok(staff.room_id)
     await expect.poll(async () => (await context.request.get(`/api/rooms/${staff.room_id}`)).status(), wait).toBe(200)
     const page = await context.newPage()
+
     await enterOffice(page, staff.room_id, origin)
-    const openStaff = () => byName(page, '기존 에이전트 초대').click(wait)
+    const openStaff = async () => {
+      await openOfficeDrawer(page, 'menu')
+      await byName(page, '기존 에이전트 초대').click(wait)
+    }
     const add = (id) => panel(page, 'add-staff').locator(`[data-office-invite-id="${id}"]`)
     const invite = async (id, kind) => {
       const [response] = await Promise.all([
         writeResponse(page, `/api/rooms/${staff.room_id}/agents`), add(id).click(wait),
       ])
       assert.equal(response.status(), 201)
-      await expect(person(page, id)).toBeVisible(wait)
+      await expect(person(page, id)).toHaveCount(1, wait)
       await expect(panel(page, 'new-employee')).toBeVisible(wait)
       const canvas = page.locator('canvas[data-office-arrival-id]')
       await expect(canvas).toHaveAttribute('data-office-arrival-id', id, wait)
       await expect(canvas).toHaveAttribute('data-office-arrival-kind', kind, wait)
+      if (kind === 'greenhouse') {
+        await expect(canvas).toHaveAttribute('data-office-arrival-phase', 'growing', wait)
+        await shot(page, 'greenhouse-emerging')
+        // Capture a second frame after the face and sprout grow above the pot.
+        await page.waitForTimeout(410)
+        await expect(canvas).toHaveAttribute('data-office-arrival-phase', 'growing', { timeout: 250 })
+        await shot(page, 'greenhouse-growing')
+      }
       await expect(canvas).toHaveAttribute('data-office-arrival-door', 'open', wait)
+      if (kind === 'greenhouse') await shot(page, 'greenhouse-door-open')
       await expect(canvas).toHaveAttribute('data-office-arrival-phase', 'seated', wait)
     }
     const decorate = async (id) => {
@@ -137,9 +156,11 @@ try {
       await expect(person(page, id)).toHaveAttribute('aria-expanded', 'true')
       await expect(panel(page, 'wardrobe')).toContainText(await person(page, id).getAttribute('aria-label'))
     }
-    const saveAppearance = async (id, shape) => {
+    const saveAppearance = async (id, preferredShape) => {
       const editor = panel(page, 'wardrobe')
-      await editor.getByRole('combobox', { name: '체형', exact: true }).selectOption(shape, wait)
+      const body = editor.getByRole('combobox', { name: '체형', exact: true })
+      const shape = await body.inputValue() === preferredShape ? 'mini' : preferredShape
+      await body.selectOption(shape, wait)
       const path = `/api/rooms/${staff.room_id}/agents/${id}/appearance`
       const [response] = await Promise.all([
         page.waitForResponse((item) => new URL(item.url()).pathname === path && item.request().method() === 'PUT', wait),
@@ -158,6 +179,7 @@ try {
     await saveAppearance(staff.invite_candidate, 'tall')
     await byName(panel(page, 'wardrobe'), '닫기').click(wait)
     results.invite = true
+    await openOfficeDrawer(page, 'menu')
     await page.locator('[data-office-greenhouse-builder]').click(wait)
     await page.locator('a[href*="/agents/new/manual"]').click(wait)
     const name = '오피스 온실 검수 ' + Date.now()
@@ -175,12 +197,16 @@ try {
     await byName(panel(page, 'new-employee'), '나중에').click(wait)
     await expect(panel(page, 'new-employee')).toHaveCount(0)
     if (await panel(page, 'person').count()) await byName(panel(page, 'person'), '패널 닫기').click(wait)
+    await openOfficeDrawer(page, 'roster')
     await person(page, id).click(wait)
     await panel(page, 'person').locator('[data-office-person-edit]').click(wait)
     await expect(panel(page, 'wardrobe')).toContainText(name, wait)
     await saveAppearance(id, 'chubby')
     await shot(page, 'created-wardrobe')
     results.builder = true
+    const video = page.video()
+    await context.close()
+    if (recording && video) await video.saveAs(join(output, 'staff-arrival.webm'))
   }
 } finally {
   await writeFile(join(output, 'actions.json'), JSON.stringify(results, null, 2))

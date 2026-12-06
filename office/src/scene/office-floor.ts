@@ -57,10 +57,12 @@ export function officeFloor(room: ReturnType<typeof createRoom>) {
   function standing(id: string, use: Vector3): Place {
     return { id, use, approach: use };
   }
-  const meetingWait = [-5.35, -3.35].map((x, i) =>
+  // Leave room for a large employee between the bookcase-side waiting place
+  // and the server rack directly behind it.
+  const meetingWait = [[-5.35, -2.65], [-3.35, -3.85]].map(([x, z], i) =>
     standing(
       "meeting-wait-" + i,
-      room.meeting.group.localToWorld(new Vector3(x, 0, -3.85)),
+      room.meeting.group.localToWorld(new Vector3(x, 0, z)),
     ),
   );
   const approval = Array.from({ length: 6 }, (_, i) => {
