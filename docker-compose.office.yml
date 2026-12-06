@@ -34,6 +34,7 @@ services:
     networks:
       default: {}
       office-proxy:
+        ipv4_address: ${MOLDY_OFFICE_PROXY_API_IP:-172.31.248.3}
         aliases:
           - office-api
 

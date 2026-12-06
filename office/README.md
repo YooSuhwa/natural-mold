@@ -38,7 +38,7 @@ docker compose -f docker-compose.yml -f docker-compose.office.yml up -d --build
 
 기본 주소는 `http://localhost:8080`이다. 게이트웨이는 기존 몰디 화면을 `/`, 오피스 정적 파일을 `/office/`, 백엔드를 `/api/`에서 제공한다. `/auth/callback/`, `/.well-known/`, `/v1/`도 백엔드로 전달한다. 공개 주소가 다르면 빌드 전에 `MOLDY_OFFICE_ORIGIN`으로 지정한다. 로컬 포트는 `MOLDY_OFFICE_PORT`로 바꾼다.
 
-기본 Compose는 ‘3D로 보기’를 숨긴다. 오피스 오버레이를 추가하면 접근 플래그가 켜지고, 조직별 사용 범위는 기존 기능 설정을 따른다. 백엔드는 전용 내부 네트워크에서 게이트웨이 IP 하나의 전달 헤더를 신뢰한다. 기본 서브넷이 다른 Docker 네트워크와 겹치면 `MOLDY_OFFICE_PROXY_SUBNET`과 그 안의 `MOLDY_OFFICE_PROXY_IP`를 함께 지정한다.
+기본 Compose는 ‘3D로 보기’를 숨긴다. 오피스 오버레이를 추가하면 접근 플래그가 켜지고, 조직별 사용 범위는 기존 기능 설정을 따른다. 백엔드는 전용 내부 네트워크에서 게이트웨이 IP 하나의 전달 헤더를 신뢰한다. 기본 서브넷이 다른 Docker 네트워크와 겹치면 `MOLDY_OFFICE_PROXY_SUBNET`과 그 안의 서로 다른 `MOLDY_OFFICE_PROXY_IP`, `MOLDY_OFFICE_PROXY_API_IP`를 지정한다.
 
 새 룸의 업무는 `conversation.room.run@v6` 워커가 처리한다. 새 API와 워커를 함께 올리고 구버전 워커가 준비 상태에서 빠졌는지 확인한 뒤 새 업무를 받는다. 업그레이드 전에 대기 중이던 v5 업무는 기존 규약으로 재개된다. v5로 되돌리기 전에는 v6으로 시작한 업무와 질문·결재 대기를 정리한다.
 
