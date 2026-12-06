@@ -86,6 +86,7 @@ function RoomOffice({
   const [editing, edit] = useState<string | null>(null);
   const [requesting, requestWork] = useState<RequestTarget | null>(null);
   const [deciding, decideWork] = useState<DecisionTarget | null>(null);
+  const [confirmedApprovals, setConfirmedApprovals] = useState<readonly string[]>([]);
   const [entry, setEntry] = useState<{ created: string | null } | null>(() => {
     const created = createdEmployee();
     return created ? { created } : null;
@@ -215,7 +216,7 @@ function RoomOffice({
       collaboration: roomObject.projection,
       approvalLabel,
       readingApproval: decisionAllowed && deciding?.kind === "approval" ? deciding : undefined,
-      approvedIds: verified && !readOnly ? approvedIds : undefined,
+      approvedIds: verified && !readOnly ? [...(approvedIds ?? []), ...confirmedApprovals] : undefined,
       reception: {
         pending: (staff?.pendingRequests ?? []).filter(({ message_id }) =>
           !active.some((row) => row.message_id === message_id)).map(({ message_id }) => message_id),
@@ -230,7 +231,7 @@ function RoomOffice({
         muted,
       },
     };
-  }, [staff, verified, workKnown, rosterPending, roomObject.projection, accessSuspended, departed, state.replacingRoster, arrivals, joining, deliveries, receiptIds, mailboxLabel, sharedMailboxLabel, muted, approvalLabel, decisionAllowed, deciding, approvedIds, readOnly]);
+  }, [staff, verified, workKnown, rosterPending, roomObject.projection, accessSuspended, departed, state.replacingRoster, arrivals, joining, deliveries, receiptIds, mailboxLabel, sharedMailboxLabel, muted, approvalLabel, decisionAllowed, deciding, approvedIds, confirmedApprovals, readOnly]);
 
   useLayoutEffect(() => {
     // The reader clears its projection on pagehide. Keep this entry's selection
@@ -249,6 +250,7 @@ function RoomOffice({
         edit(null);
         requestWork(null);
         decideWork(null);
+        setConfirmedApprovals([]);
         setEntry(null);
         setJoining(null);
         setWelcome(null);
@@ -272,6 +274,7 @@ function RoomOffice({
     }
   }, [staff, denied, status]);
   useLayoutEffect(() => {
+    if (denied || readOnly) setConfirmedApprovals([]);
     if (requesting && !requestTarget) requestWork(null);
     if (deciding && !decisionAllowed) decideWork(null);
     if (!editing && !requesting && actionOpener.current) {
@@ -279,7 +282,7 @@ function RoomOffice({
         actionOpener.current.focus({ preventScroll: true });
       actionOpener.current = null;
     }
-  }, [editing, requesting, requestTarget, deciding, decisionAllowed]);
+  }, [editing, requesting, requestTarget, deciding, decisionAllowed, denied, readOnly]);
   useEffect(() => {
     if (!joining) return;
     const timer = window.setInterval(() => void reader.refresh(), 1500);
@@ -762,7 +765,8 @@ function RoomOffice({
         roomId={roomId} target={requestTarget} verified={canRequest} assignments={reader.requestAssignments}
         onClose={() => requestWork(null)} />}
       {deciding && decisionAllowed && <WorkDecision key={deciding.assignmentId + "/" + deciding.kind + "/" + (deciding.waitId ?? "")}
-        roomId={roomId} target={deciding} onClose={() => decideWork(null)} onChanged={() => void reader.refresh()} />}
+        roomId={roomId} target={deciding} onClose={() => decideWork(null)} onChanged={() => void reader.refresh()}
+        onApprovalConfirmed={(id) => setConfirmedApprovals((ids) => ids.includes(id) ? ids : [...ids, id])} />}
       {greenhouse && canAdd && !requestTarget && !edited && !entry && !welcome &&
         <section className="office-side-panel office-paper" data-office-panel="greenhouse" aria-label={t("visits.greenhouse")}
           onKeyDown={(event) => { if (event.key === "Escape") setGreenhouse(false); }}>

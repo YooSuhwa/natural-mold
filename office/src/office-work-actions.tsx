@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { apiFetch, ApiError } from "@moldy/room-client/api-client";
+import { currentOrgScope, signalForOrgScope } from "@moldy/room-client/org-scope-signal";
 import {
   loadRoomInlineWait,
   readRoomAssignmentSnapshot,
@@ -116,11 +117,12 @@ function findWait(items: readonly RoomTimelineItem[], target: DecisionTarget) {
     (!target.waitId || item.id === target.waitId) && (item.answer || item.approval));
 }
 
-export function WorkDecision({ roomId, target, onClose, onChanged }: {
+export function WorkDecision({ roomId, target, onClose, onChanged, onApprovalConfirmed }: {
   roomId: string;
   target: DecisionTarget;
   onClose: () => void;
   onChanged: () => void;
+  onApprovalConfirmed?: (id: string) => void;
 }) {
   const t = useTranslations("realRoomPeople");
   const ref = useRef<HTMLDialogElement>(null);
@@ -161,9 +163,16 @@ export function WorkDecision({ roomId, target, onClose, onChanged }: {
       if (!current) { setWait(null); return; }
       if (typeof decision === "string") {
         if (!current.approval?.decisions.includes(decision)) { setWait(null); return; }
-        await apiFetch("/api/approvals/" + current.approval.approvalId + "/decision", {
-          method: "POST", body: JSON.stringify({ decisions: [{ type: decision }] }), signal,
+        signal.throwIfAborted();
+        const endpoint = "/api/approvals/" + current.approval.approvalId + "/decision";
+        // Once sent, the command may commit even if the stream closes the dialog first.
+        const result = await apiFetch<{ id: string; room_id: string; assignment_id: string; status: string }>(endpoint, {
+          method: "POST", body: JSON.stringify({ decisions: [{ type: decision }] }),
+          signal: signalForOrgScope(currentOrgScope(), endpoint),
         });
+        if (decision === "approve" && result?.status === "approved" &&
+            result.id === current.approval.approvalId && result.room_id === roomId &&
+            result.assignment_id === target.assignmentId) onApprovalConfirmed?.(result.id);
       } else {
         if (!current.answer || current.answer.kind !== decision.kind) { setWait(null); return; }
         const key = JSON.stringify(decision);

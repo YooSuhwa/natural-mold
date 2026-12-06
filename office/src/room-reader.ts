@@ -134,9 +134,9 @@ export class OfficeRoomReader {
     );
     this.sharedWork = collaboration;
     const approved = new Set<string>();
+    const approvalWaits = new Map<string, string>();
     const resetWork = (preserveLiveReplies = false) => {
       tracker.reset();
-      approved.clear();
       collaboration.reset(preserveLiveReplies);
     };
     let suspendedDeliveries: readonly Delivery[] = [];
@@ -162,6 +162,8 @@ export class OfficeRoomReader {
       request = undefined;
     };
     const disconnect = () => {
+      approved.clear();
+      approvalWaits.clear();
       suspendedDeliveries = [];
       cancelRead();
       visibleIdentityCheck?.abort();
@@ -405,13 +407,6 @@ export class OfficeRoomReader {
           onLiveCommit: (prev, changes) => {
             tracker.record(prev, changes);
             collaboration.record(prev, changes);
-            for (const change of changes) {
-              if (change.kind !== "item") continue;
-              const row = change.data;
-              if (row.kind === "wait" && row.waitReason === "approval" && row.status === "approved" &&
-                  prev.items.some((item) => item.id === row.id && item.status === "pending" && item.canDecide === true))
-                approved.add(row.id);
-            }
           },
         });
         if (current.signal.aborted) return;
@@ -432,6 +427,8 @@ export class OfficeRoomReader {
       previous = next;
       if (closed || !connection || recovering) return;
       if (!next.cursor) {
+        approved.clear();
+        approvalWaits.clear();
         cancelRead();
         liveReady = false;
         const replacingRoster = next.resetReason === "snapshot-required";
@@ -447,7 +444,20 @@ export class OfficeRoomReader {
         cancelRead();
         liveReady = false;
         stale();
-      } else if (liveReady && next.status === "ready") {
+      } else if (next.status === "ready") {
+        if (next.items !== last.items) {
+          // A replay can complete a wait this viewer already saw on the same cursor.
+          for (const item of next.items) {
+            if (item.kind !== "wait" || item.waitReason !== "approval" || !item.assignmentId) continue;
+            if (item.status === "pending" && item.canDecide === true) {
+              approvalWaits.set(item.id, item.assignmentId);
+            } else if (approvalWaits.get(item.id) === item.assignmentId) {
+              approvalWaits.delete(item.id);
+              if (item.status === "approved") approved.add(item.id);
+            }
+          }
+        }
+        if (!liveReady) return;
         if (
           next.messages !== last.messages ||
           next.assignments !== last.assignments ||
