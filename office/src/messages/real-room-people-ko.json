@@ -30,8 +30,8 @@
   "approve": "승인",
   "reject": "거부",
   "decision": {
-    "question": "질문에 답하기",
-    "approval": "도구 사용 결재",
+    "question": "질문",
+    "approval": "결재 요청",
     "connection": "연결 확인"
   },
   "tools": {
@@ -84,6 +84,7 @@
   "noVisibleTools": "볼 수 있는 연결 도구가 없어요.",
   "decisionChoices": "답변 선택",
   "customAnswer": "또는 직접 입력",
-  "newQuestion": "몰디가 답변을 기다리고 있어요.",
-  "newApproval": "아래 도구 사용을 검토해 주세요."
+  "answerPlaceholder": "직접 답하기…",
+  "approvalRecipient": "받는 몰디",
+  "newApproval": "도구 사용 내용을 확인한 뒤 승인해 주세요."
 }

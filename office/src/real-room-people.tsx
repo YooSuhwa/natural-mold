@@ -9,6 +9,7 @@ import type {
 import type { ActiveAssignment } from "@moldy/room-client/room-active";
 import type { RoomRosterEntry } from "@moldy/room-client/room-types";
 import EmployeeRecord from "./employee-record";
+import { OfficeIcon } from "./office-icon";
 import { representativeWork } from "./room-work";
 import "./real-room-people.css";
 
@@ -216,6 +217,7 @@ export default function RealRoomPeople({
   const selected = staff.employees.find(
     (agent) => agent.agentId === selectedId,
   );
+  const selectedWork = selected ? rowsByAgent.get(selected.agentId) ?? [] : [];
   const members = staff.authors.filter((author) => author.kind === "user");
   const workProps = { roomId, workKnown, verified, onDecide };
   const tab = selected ? tabs[selected.agentId] ?? "now" : "now";
@@ -247,10 +249,10 @@ export default function RealRoomPeople({
             <div className="office-staff-identity">
               <h2 id={panelHeading} data-office-panel-title tabIndex={-1}>{selected.name}</h2>
               {selected.author.description && <p className="office-staff-description">{selected.author.description}</p>}
-              <EmployeeMeta employee={selected} seats={seats} work={representativeWork(rowsByAgent.get(selected.agentId)!, selected.agentId, workKnown)} />
+              <EmployeeMeta employee={selected} seats={seats} work={representativeWork(selectedWork, selected.agentId, workKnown)} />
             </div>
-            <button type="button" onClick={onClose}>
-              {p("close")}
+            <button type="button" className="office-paper-close" onClick={onClose} aria-label={p("close")}>
+              <OfficeIcon name="close" />
             </button>
           </div>
           <div className="office-staff-tabs" role="tablist" aria-label={p("employeeTabs")}>
@@ -267,9 +269,9 @@ export default function RealRoomPeople({
             ))}
           </div>
           <div className="office-paper-body" id={panelId + "-contents"} role="tabpanel" aria-labelledby={panelId + "-" + tab}>
-            {tab === "now" && <WorkList {...workProps} rows={rowsByAgent.get(selected.agentId)!} />}
+            {tab === "now" && selectedWork.length > 0 && <WorkList {...workProps} rows={selectedWork} />}
             <EmployeeRecord key={selected.agentId + "/" + tab} roomId={roomId} employee={selected}
-              active={rowsByAgent.get(selected.agentId)!} verified={verified} tab={tab} visible={!panelHidden} />
+              active={selectedWork} verified={verified} tab={tab} visible={!panelHidden} />
             {tab === "now" && verified && <EmployeeTools key={selected.agentId} id={selected.agentId} visible={!panelHidden} />}
           </div>
           <div className="real-person-actions office-paper-actions">
@@ -283,7 +285,7 @@ export default function RealRoomPeople({
               </button>
             )}
             {verified && canRequest && selected.author.canRequest && (
-              <button type="button" className="office-primary" data-office-person-request data-office-open-conversation onClick={() => onRequest(selected)}>{p("directRequest")}</button>
+              <button type="button" data-office-person-request data-office-open-conversation onClick={() => onRequest(selected)}><OfficeIcon name="chat" />{p("directRequest")}</button>
             )}
             {verified && (
               <a

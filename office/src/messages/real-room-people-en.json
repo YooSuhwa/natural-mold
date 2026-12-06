@@ -30,8 +30,8 @@
   "approve": "Approve",
   "reject": "Reject",
   "decision": {
-    "question": "Answer a question",
-    "approval": "Approve tool use",
+    "question": "Question",
+    "approval": "Approval request",
     "connection": "Check connection"
   },
   "tools": {
@@ -84,6 +84,7 @@
   "noVisibleTools": "There are no connected tools you can view.",
   "decisionChoices": "Choose an answer",
   "customAnswer": "Or write your own answer",
-  "newQuestion": "This Moldy is waiting for your answer.",
-  "newApproval": "Review the tool action below."
+  "answerPlaceholder": "Write your own reply…",
+  "approvalRecipient": "Recipient",
+  "newApproval": "Review this tool action before approving."
 }

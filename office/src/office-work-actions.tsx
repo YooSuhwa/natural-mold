@@ -122,24 +122,25 @@ export function WorkDecision({ roomId, target, onClose, onChanged, onApprovalCon
   return <dialog ref={ref} className="office-decision office-paper" data-office-decision={target.kind}
     aria-labelledby={title} onCancel={(event) => { event.preventDefault(); if (!saving) onClose(); }}>
     <header className="office-paper-heading">
-      <span className="office-decision-emblem"><OfficeIcon name={target.kind === "question" ? "question" : "stamp"} /></span>
-      <div><h2 id={title}>{t("decision." + target.kind)}</h2><p>{target.name}</p></div>
+      <span className="office-decision-emblem" aria-hidden="true">{target.kind === "approval" ? "!" : "?"}</span>
+      <div className="office-decision-title"><h2 id={title}>{t("decision." + target.kind)}</h2><p>{target.name}</p></div>
       <button type="button" className="office-paper-close" disabled={saving} onClick={onClose} aria-label={t("close")}><OfficeIcon name="close" /></button>
     </header>
     <div className="office-paper-body">
       {wait === undefined && <p role="status">{t("loading")}</p>}
       {wait === null && <p role="status">{t("decisionUnavailable")}</p>}
       {wait?.approval && <>
-        <p className="office-decision-hint">{t("newApproval")}</p>
-        <div className="office-decision-prompt">
+        <div className="office-decision-tool">
+          <OfficeIcon name="stamp" />
           <strong>{t.has("tools." + wait.approval.tool) ? t("tools." + wait.approval.tool) : wait.approval.tool}</strong>
         </div>
-        {wait.approval.peer && <><p>{wait.approval.peer.targetName}</p><p>{wait.approval.peer.question}</p></>}
+        {wait.approval.peer && <dl className="office-decision-details">
+          <dt>{t("approvalRecipient")}</dt><dd>{wait.approval.peer.targetName}</dd>
+          <dt>{t("decision.question")}</dt><dd>{wait.approval.peer.question}</dd>
+        </dl>}
+        <p className="office-decision-hint">{t("newApproval")}</p>
       </>}
-      {wait?.answer && "prompt" in wait.answer && <>
-        <p className="office-decision-hint">{t("newQuestion")}</p>
-        <p className="office-decision-prompt">{wait.answer.prompt}</p>
-      </>}
+      {wait?.answer && "prompt" in wait.answer && <p className="office-decision-prompt">{wait.answer.prompt}</p>}
       {wait?.answer?.kind === "option" && <fieldset className="office-decision-choices" disabled={saving}>
         <legend>{t("decisionChoices")}</legend>
         {wait.answer.options.map(({ index, label }) => (
@@ -152,27 +153,30 @@ export function WorkDecision({ roomId, target, onClose, onChanged, onApprovalCon
           </label>
         ))}
       </fieldset>}
-      {slot && slot.kind !== "connection" && <label>{t(slot.kind === "option" ? "customAnswer" : "answer")}
-        <textarea id={title + "-answer"} rows={slot.kind === "option" ? 2 : 3} value={answer} disabled={saving} onChange={(event) => {
+      {slot && slot.kind !== "connection" && <div className="office-decision-compose">
+        <textarea aria-label={t(slot.kind === "option" ? "customAnswer" : "answer")}
+          placeholder={t("answerPlaceholder")} rows={slot.kind === "option" ? 1 : 2} value={answer} disabled={saving} onChange={(event) => {
           setAnswer(event.target.value);
           setChoice(null);
         }} />
-      </label>}
+        <button type="button" className="office-decision-send" disabled={saving || !questionAnswer}
+          onClick={() => { if (questionAnswer) void decide(questionAnswer); }}>
+          {t("send")}
+        </button>
+      </div>}
       {error && <p role="alert">{t("commandError")}</p>}
     </div>
-    <footer className="office-paper-actions">
+    {(wait?.approval || slot?.kind === "connection") && <footer className="office-paper-actions">
       {wait?.approval?.decisions.map((option) => <button key={option} type="button" disabled={saving}
-        className={option === "approve" ? "office-primary" : undefined} onClick={() => void decide(option)}>{t(option)}</button>)}
-      {slot && slot.kind !== "connection" && <button type="button" className="office-primary"
-        disabled={saving || !questionAnswer} onClick={() => { if (questionAnswer) void decide(questionAnswer); }}>
-        {t("send")}
-      </button>}
+        data-choice={option} onClick={() => void decide(option)}>
+        <OfficeIcon name={option === "approve" ? "stamp" : "close"} />{t(option)}
+      </button>)}
       {wait?.answer?.kind === "connection" && wait.answer.actions.map((action) => {
         const model = wait.answer;
         return <button key={action} type="button" disabled={saving} onClick={() => {
           if (model?.kind === "connection") void decide({ kind: "connection", action, attempt: model.attempt });
         }}>{t("connection." + action)}</button>;
       })}
-    </footer>
+    </footer>}
   </dialog>;
 }

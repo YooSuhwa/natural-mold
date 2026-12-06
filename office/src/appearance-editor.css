@@ -56,6 +56,11 @@
 .appearance-dialog.appearance-side {
   margin: 0;
   padding: 0;
+  color: var(--office-window-ink);
+  background: var(--office-window-paper);
+  border: 3px solid var(--office-window-ink);
+  border-radius: 10px;
+  box-shadow: 4px 4px 0 var(--office-window-shadow);
   inline-size: min(var(--office-panel-width), calc(100vw - 2rem));
   max-block-size: min(79dvh, calc(100dvh - 7rem));
 }
@@ -67,7 +72,11 @@
   padding: 0.9rem;
 }
 .appearance-side .appearance-stage { grid-template-columns: minmax(0, 9rem) minmax(0, 1fr); align-items: end; }
-.appearance-side .appearance-heading { border-bottom: 1px dashed var(--office-paper-rule); }
+.appearance-side .appearance-heading {
+  background: var(--office-window-paper);
+  border-bottom: 2px dashed var(--office-paper-rule);
+}
+.appearance-side .appearance-heading h2 { font-family: var(--office-window-font); font-weight: 400; }
 .appearance-side .appearance-footer { padding: 0.65rem 0.85rem; }
 .appearance-side .appearance-actions { flex-wrap: wrap; }
 

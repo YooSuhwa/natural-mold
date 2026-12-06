@@ -35,6 +35,11 @@
   width: min(46rem, calc(100% - 2 * var(--office-edge) - 4px));
   margin: 0 auto;
   padding: .4rem;
+  font-family: var(--office-window-font);
+  background: var(--office-window-paper);
+  border: 3px solid var(--office-window-ink);
+  border-radius: 8px;
+  box-shadow: 3px 3px 0 var(--office-window-shadow);
 }
 .list-only ~ .office-room-console {
   position: sticky;
@@ -88,9 +93,8 @@
 .office-chat-history-controls button:disabled { opacity: .44; cursor: default; }
 .office-chat-input {
   gap: .4rem;
-  border: 1px solid var(--office-ui-line);
-  border-radius: .55rem;
-  background: var(--office-ui-sheet);
+  border-top: 1px solid var(--office-ui-line);
+  background: transparent;
   padding: .24rem .26rem .24rem .52rem;
 }
 .office-chat-input:focus-within { outline: 2px solid var(--office-ui-forest); outline-offset: 1px; }
@@ -118,11 +122,11 @@
   gap: .36rem;
   min-height: 2.42rem;
   padding: 0 .78rem;
-  background: var(--office-ui-mint);
-  border: 1px solid var(--office-ui-forest);
-  color: #163a2c;
-  box-shadow: 0 2px 0 var(--office-ui-forest);
-  font-weight: 760;
+  background: #5fd6b4;
+  border: 2px solid var(--office-window-ink);
+  border-radius: 6px;
+  color: var(--office-window-ink);
+  font-weight: 400;
   white-space: nowrap;
 }
 .office-chat-input > button:hover:not(:disabled) { background: #aee0c7; }

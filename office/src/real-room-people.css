@@ -11,6 +11,8 @@
 .real-room-people > section {
   margin: 0;
   padding: 0;
+}
+.real-room-people > section:not(.office-paper) {
   border: 0;
 }
 .real-room-people h2,

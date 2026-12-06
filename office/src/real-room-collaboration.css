@@ -45,7 +45,7 @@
 }
 .real-room-collaboration .office-collaboration-panel {
   padding: 0 0 .72rem;
-  border: 2px solid var(--office-ui-ink);
+  border: 3px solid var(--office-window-ink);
   gap: .65rem;
 }
 .real-office .office-collaboration-panel > .office-collaboration-heading {
@@ -70,14 +70,14 @@
   border-radius: 0 .45rem .45rem 0;
 }
 .office-collaboration-panel .office-collaboration-actions button {
-  background: var(--office-ui-sheet);
-  border-color: var(--office-ui-line);
+  background: #fff;
+  border: 2px solid var(--office-window-ink);
+  border-radius: 6px;
+  box-shadow: 2px 2px 0 var(--office-window-shadow);
+  font-family: var(--office-window-font);
 }
 .office-collaboration-panel .office-collaboration-actions button[data-office-collaboration-open] {
-  background: var(--office-ui-mint);
-  border-color: var(--office-ui-forest);
-  color: var(--office-ui-forest);
-  font-weight: 680;
+  background: #8fe3a5;
 }
 [data-office-scene] .office-collaboration-panel {
   position: fixed;

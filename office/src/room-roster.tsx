@@ -879,7 +879,7 @@ function RoomOffice({
         hidden={panelOpen || menuVisible || (hasScene && directoryVisible)} />}
       {!denied && <RoomConsole roomId={roomId} authors={staff?.authors ?? []} activity={verified ? state.activity : undefined}
         target={consoleTarget} onTargetUsed={() => setConsoleTarget(null)} canPost={canPost} canRequest={canRequest} connected={verified}
-        hidden={!staff || !!(edited || deciding || entry || welcomed || greenhouse || building)} loadOlder={reader.loadOlder} />}
+        hidden={!staff || !!(edited || entry || welcomed || greenhouse || building)} loadOlder={reader.loadOlder} />}
       {deciding && decisionAllowed && <WorkDecision key={deciding.assignmentId + "/" + deciding.kind + "/" + (deciding.waitId ?? "")}
         roomId={roomId} target={deciding} onClose={() => decideWork(null)} onChanged={() => void reader.refresh()}
         onApprovalConfirmed={(id) => setConfirmedApprovals((ids) => ids.includes(id) ? ids : [...ids, id])} />}
