@@ -1,4 +1,8 @@
 {
+  "roster": "Staff",
+  "menu": "Menu",
+  "server": "View server rack",
+  "greenhouse": "View greenhouse",
   "change": "Switch room",
   "roomDetails": "Room details",
   "manage": "Manage room",

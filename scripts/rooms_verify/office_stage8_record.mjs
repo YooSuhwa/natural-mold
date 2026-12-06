@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { chromium, enterOffice, expect, loginOfficeContext } from './office_live_session.mjs'
+import { chromium, enterOffice, expect, loginOfficeContext, openOfficeDrawer } from './office_live_session.mjs'
 
 const [origin, fixtureFile, output] = process.argv.slice(2)
 assert.equal(new URL(origin).hostname, '127.0.0.1')
@@ -61,6 +61,7 @@ try {
   const page = await context.newPage()
   const timeout = { timeout: 15_000 }
   await enterOffice(page, fixture.room_id, origin)
+  await openOfficeDrawer(page, 'roster')
   await page.locator(`[data-office-roster-id="${employee}"]`).click(timeout)
   await page.getByRole('tab', { name: '일지', exact: true }).click(timeout)
   const panel = page.locator('[data-office-panel="person"]')

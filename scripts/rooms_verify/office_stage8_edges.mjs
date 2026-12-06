@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { chromium, enterOffice, expect, loginOfficeContext } from './office_live_session.mjs'
+import { chromium, enterOffice, expect, loginOfficeContext, openOfficeDrawer } from './office_live_session.mjs'
 
 const [origin, fixtureFile, output, mode] = process.argv.slice(2)
 assert.equal(new URL(origin).hostname, '127.0.0.1')
@@ -98,6 +98,7 @@ async function verifyRetry(context) {
 
   const page = await context.newPage()
   await enterOffice(page, room, origin)
+  await openOfficeDrawer(page, 'roster')
   await roster(page, agent).click(wait)
   await card(page).getByRole('tab', { name: '일지', exact: true }).click(wait)
   const select = card(page).getByLabel('업무 고르기')
@@ -156,6 +157,7 @@ async function verifyDecisions(owner) {
   const page = await requester.newPage()
   const ready = await pendingApproval(requester)
   await enterOffice(page, room, origin)
+  await openOfficeDrawer(page, 'roster')
   let modal = await openApproval(page, ready)
   const path = `/api/approvals/${ready.approvalId}/decision`
   const settled = await write(otherSession, 'POST', path, { decisions: [{ type: 'reject' }] })
@@ -213,6 +215,7 @@ async function verifyStaff(context) {
   await expect.poll(async () => (await context.request.get(roomPath)).status(), wait).toBe(200)
   const page = await context.newPage()
   await enterOffice(page, testRoom, origin)
+  await openOfficeDrawer(page, 'menu')
   await page.getByRole('button', { name: '기존 에이전트 초대', exact: true }).click(wait)
   const chooser = page.locator('[data-office-panel="add-staff"]')
   const invite = chooser.locator(`[data-office-invite-id="${agent}"]`)
@@ -237,6 +240,7 @@ async function verifyStaff(context) {
   await expect(roster(page, invalidAgent)).toHaveCount(0)
   await expect(welcome).toHaveCount(0)
   await page.reload()
+  await openOfficeDrawer(page, 'roster')
   await expect(roster(page, agent)).toBeVisible(wait)
   await expect(roster(page, agent)).toHaveCount(1)
   await expect(page.locator('canvas[data-engine]')).toBeVisible(wait)

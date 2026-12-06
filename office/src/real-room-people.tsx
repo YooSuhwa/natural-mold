@@ -20,6 +20,7 @@ interface PeopleProps {
   workKnown: boolean;
   verified: boolean;
   panelHidden: boolean;
+  directoryVisible: boolean;
   canRequest: boolean;
   onSelect: (id: string, opener: HTMLButtonElement) => void;
   onClose: () => void;
@@ -162,6 +163,7 @@ export default function RealRoomPeople({
   workKnown,
   verified,
   panelHidden,
+  directoryVisible,
   canRequest,
   onSelect,
   onEdit,
@@ -264,7 +266,7 @@ export default function RealRoomPeople({
           </div>
         </section>
       )}
-      <section className="real-people-directory" aria-labelledby={listHeading}>
+      <section className="real-people-directory" aria-labelledby={listHeading} hidden={!directoryVisible}>
         <h2 id={listHeading}>{t("people")}</h2>
         {staff.employees.length === 0 && (
           <div className="real-work-empty">{t("noStaff")}</div>
@@ -314,13 +316,13 @@ export default function RealRoomPeople({
         </ul>
       </section>
       {!selected && workKnown && unlinked.length > 0 && (
-        <section className="real-people-other">
+        <section className="real-people-other" hidden={!directoryVisible}>
           <h3>{t("unlinkedWork")}</h3>
           <WorkList {...workProps} rows={unlinked} />
         </section>
       )}
       {members.length > 0 && (
-        <section className="real-people-other">
+        <section className="real-people-other" hidden={!directoryVisible}>
           <h3>{t("roomMembers")}</h3>
           <ul className="real-room-members">
             {members.map((member) => (

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { chromium, enterOffice, expect, loginOfficeContext } from './office_live_session.mjs'
+import { chromium, enterOffice, expect, loginOfficeContext, openOfficeDrawer } from './office_live_session.mjs'
 
 const [origin, fixtureFile, output] = process.argv.slice(2)
 if (!origin || !fixtureFile || !output) throw Error('Expected local origin, pending Room fixture and output directory')
@@ -44,6 +44,7 @@ try {
     }
     try {
       await enterOffice(page, fixture.room_id, origin, activate)
+      await openOfficeDrawer(page, 'roster', activate)
       await expect(page.locator('main[data-office-room-status]')).toHaveAttribute('data-office-room-status', 'ready', timeout)
       const employee = page.locator('[data-office-roster-id="' + fixture.agent_with_appearance + '"]')
       await activate(employee)
@@ -85,6 +86,7 @@ try {
       await expect(history).toHaveAttribute('aria-selected', 'true')
       await expect(request).toBeFocused()
       await activate(card.getByRole('button', { name: '패널 닫기', exact: true }))
+      await openOfficeDrawer(page, 'menu', activate)
       await activate(page.locator('[data-office-reception-request]'))
       await expect(page.locator('[data-office-panel="request"]')).toContainText('담당자는 룸이 정해요')
       await activate(page.locator('[data-office-panel="request"]').getByRole('button', { name: '취소', exact: true }))
@@ -92,6 +94,7 @@ try {
       requester = await loginOfficeContext(browser, fixture, 'requester', options)
       page = await requester.newPage()
       await enterOffice(page, fixture.room_id, origin, activate)
+      await openOfficeDrawer(page, 'roster', activate)
       await expect(page.locator('main[data-office-room-status]')).toHaveAttribute('data-office-room-status', 'ready', timeout)
       for (const [key, assignmentId] of [
         ['question', fixture.assignment], ['approval', fixture.approval_assignment_id],

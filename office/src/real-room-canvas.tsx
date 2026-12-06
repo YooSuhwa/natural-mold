@@ -15,7 +15,7 @@ export interface RealRoomCameraControls {
   restore(): void;
   orbit(angle: number, scale: number): void;
   focus(id: string): void;
-  focusLocation(location: "reception" | "board" | "approvals" | "shelf"): void;
+  focusLocation(location: "reception" | "board" | "approvals" | "shelf" | "server" | "greenhouse"): void;
 }
 
 export interface RealRoomCanvasProps {

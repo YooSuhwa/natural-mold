@@ -40,9 +40,10 @@ interface RoomProps {
   textCommandsAvailable?: boolean;
   onAccessRetry?: () => void;
 }
-function viewLink(list: boolean) {
+function viewLink(list: boolean, reducedMotion: boolean) {
   const url = new URL(location.href);
   if (list) url.searchParams.set("view", "list");
+  else if (reducedMotion) url.searchParams.set("view", "scene");
   else url.searchParams.delete("view");
   return url.pathname + url.search + url.hash;
 }
@@ -73,6 +74,9 @@ function RoomOffice({
   }, [reader, accessSuspended]);
   const { staff, workKnown, deliveries, endings } = state;
   const status = accessSuspended ? "retrying" : state.status;
+  const [drawer, setDrawer] = useState<"roster" | "menu" | null>(null);
+  const rosterButton = useRef<HTMLButtonElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const [selected, select] = useState<string | null>(() => {
     const prior = history.state?.officeSelection;
     return prior?.scope === scope && typeof prior.id === "string"
@@ -113,10 +117,11 @@ function RoomOffice({
     subscribeMotion,
     () => reduced.matches,
   );
-  const listOnly = new URLSearchParams(location.search).get("view") === "list";
+  const view = new URLSearchParams(location.search).get("view");
+  const listOnly = view === "list" || (reducedMotion && view !== "scene");
   const denied = status === "denied" || status === "error";
   const useScene =
-    !denied && !listOnly && !reducedMotion && available !== false;
+    !denied && !listOnly && available !== false;
   const showScene = !departed && useScene && (opened || !!staff);
   const verified = status === "ready";
   const rosterPending =
@@ -139,6 +144,10 @@ function RoomOffice({
   const welcomed = staff?.employees.find((employee) => employee.agentId === welcome);
   const requestTarget = canRequest && requesting && (requesting === "automatic" ||
     staff?.employees.some((employee) => employee.agentId === requesting.id && employee.author.canRequest)) ? requesting : null;
+  const panelOpen = !!(current || roomObject.selected || edited || requestTarget || deciding || entry || welcome || greenhouse);
+  const hasScene = showScene && available === true;
+  const directoryVisible = !hasScene || (drawer === "roster" && !panelOpen);
+  const menuVisible = drawer === "menu" && !panelOpen;
   const decisionAllowed = verified && !readOnly && deciding && staff?.assignments.some((row) =>
     row.assignment_id === deciding.assignmentId && row.detail_allowed && row.status === "waiting" && row.can_decide);
   const manages = [
@@ -220,6 +229,7 @@ function RoomOffice({
       // it freezes, and keep the personal projection off the cached screen.
       flushSync(() => {
         setDeparted(true);
+        setDrawer(null);
         setSeats(null);
         setAvailable(null);
         edit(null);
@@ -379,6 +389,10 @@ function RoomOffice({
   function openReception(focus: boolean) {
     if (!canRequest || entry || welcome) return;
     captureAction();
+    if (actionOpener.current?.closest("#office-room-menu")) actionOpener.current = menuButton.current;
+    setDrawer(null);
+    select(null);
+    roomObject.clear();
     edit(null);
     setGreenhouse(false);
     if (focus) camera.current?.focusLocation("reception");
@@ -412,42 +426,161 @@ function RoomOffice({
     decideWork({ kind, assignmentId: row.assignment_id, name: row.assignee.displayName ?? "" });
   }
 
+  function toggleDrawer(next: "roster" | "menu") {
+    if (drawer === next && !panelOpen) {
+      setDrawer(null);
+      return;
+    }
+    select(null);
+    roomObject.clear();
+    edit(null);
+    requestWork(null);
+    setGreenhouse(false);
+    setDrawer(next);
+  }
+
+  function closeDrawer() {
+    (drawer === "roster" ? rosterButton : menuButton).current?.focus();
+    setDrawer(null);
+  }
+
+  function showOverview() {
+    select(null);
+    roomObject.clear();
+    setDrawer(null);
+    camera.current?.home();
+  }
+
   if (departed) return <main className="real-office" aria-busy="true" />;
   return (
-    <main ref={root} className="real-office" data-office-room-status={status}>
+    <main ref={root} className="real-office" data-office-room-status={status} data-office-scene={hasScene ? "on" : undefined}>
       <header className="real-office-header">
         <div className="real-office-heading">
-          {!denied && staff && (
-            <p>
-              {t("title")}
-              {readOnly ? ` · ${rt(archived ? "archived" : "readOnly")}` : ""}
-            </p>
-          )}
           <h1>{denied ? t("title") : name}</h1>
+          {!denied && staff && readOnly && <span>{rt(archived ? "archived" : "readOnly")}</span>}
         </div>
+        <div className="real-office-tools">
+          {hasScene && (
+            <button type="button" onClick={showOverview}>{t("home")}</button>
+          )}
+          {hasScene && (
+            <button type="button" ref={rosterButton} data-office-directory-toggle
+              aria-controls="office-room-roster" aria-expanded={directoryVisible}
+              onClick={() => toggleDrawer("roster")}>{rt("roster")}</button>
+          )}
+          <button type="button" ref={menuButton} data-office-menu-toggle
+            aria-controls="office-room-menu" aria-expanded={menuVisible}
+            onClick={() => toggleDrawer("menu")}>{rt("menu")}</button>
+        </div>
+      </header>
+      <section id="office-room-menu" className="real-office-menu" aria-label={rt("menu")}
+        hidden={!menuVisible} onKeyDown={(event) => { if (event.key === "Escape") closeDrawer(); }}>
         <div className="real-office-links">
+          <a href="/office/rooms">{rt("change")}</a>
+          {verified && staff && <a href={`/projects/${roomId}`}>{rt(manages ? "manage" : "roomDetails")}</a>}
+          {!denied && available !== false && <a href={viewLink(!listOnly, reducedMotion)}>
+            {rt(listOnly ? "showScene" : "showList")}
+          </a>}
           {canAdd && <>
             <button type="button" onClick={openInvitation}>{rt("addExisting")}</button>
             <a href={builder} data-office-greenhouse-builder>{rt("greenhouseBuilder")}</a>
           </>}
-          <a href="/office/rooms">{rt("change")}</a>
-          {verified && staff && (
-            <a href={`/projects/${roomId}`}>
-              {rt(manages ? "manage" : "roomDetails")}
-            </a>
-          )}
-          {!denied && !reducedMotion && available !== false && (
-            <a href={viewLink(!listOnly)}>
-              {rt(listOnly ? "showScene" : "showList")}
-            </a>
-          )}
         </div>
-      </header>
-      <div
-        className={
-          showScene ? "real-office-body" : "real-office-body list-only"
-        }
-      >
+        {available && (
+          <>
+            <div
+              className="real-office-view-controls"
+              role="group"
+              aria-label={rt("viewControls")}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  select(null);
+                  camera.current?.restore();
+                }}
+              >
+                {t("back")}
+              </button>
+              {(["reception", "board", "approvals", "shelf", "server", "greenhouse"] as const).map(
+                (place) => (
+                  <button
+                    type="button"
+                    key={place}
+                    onClick={() => {
+                      select(null);
+                      camera.current?.focusLocation(place);
+                    }}
+                  >
+                    {place === "server" || place === "greenhouse" ? rt(place) : t(
+                      place === "approvals"
+                        ? "collaboration.viewApprovals"
+                        : place === "shelf"
+                          ? "collaboration.viewShelf"
+                          : place,
+                    )}
+                  </button>
+                ),
+              )}
+              {canRequest && <button type="button" data-office-reception-request onClick={() => openReception(false)}>{rt("requestAtReception")}</button>}
+              {(
+                [
+                  ["left", "↶", -0.32, 1],
+                  ["right", "↷", 0.32, 1],
+                  ["in", "＋", 0, 0.78],
+                  ["out", "−", 0, 1.28],
+                ] as const
+              ).map(([key, label, angle, scale]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-label={t(key)}
+                  onClick={() => camera.current?.orbit(angle, scale)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <details className="real-office-environment">
+              <summary>{rt("environment")}</summary>
+              <div role="group" aria-label={t("dayparts.label")}>
+                <span>{t("dayparts.label")}</span>
+                <button
+                  type="button"
+                  aria-pressed={!daypart}
+                  onClick={() => setDaypart(null)}
+                >
+                  {rt("localTime")}
+                </button>
+                {dayparts.map((part) => (
+                  <button
+                    type="button"
+                    key={part}
+                    aria-pressed={daypart === part}
+                    onClick={() => setDaypart(part)}
+                  >
+                    {t("dayparts." + part)}
+                  </button>
+                ))}
+              </div>
+              <div role="group" aria-label={t("weather.label")}>
+                <span>{t("weather.label")}</span>
+                {(["clear", "rain"] as const).map((value) => (
+                  <button
+                    type="button"
+                    key={value}
+                    aria-pressed={value === weather}
+                    onClick={() => setWeather(value)}
+                  >
+                    {t("weather." + value)}
+                  </button>
+                ))}
+              </div>
+            </details>
+          </>
+        )}
+      </section>
+      <div className={showScene ? "real-office-body" : "real-office-body list-only"}>
         {showScene && (
           <section className="real-office-room" aria-label={rt("overview")}>
             <Suspense>
@@ -466,7 +599,10 @@ function RoomOffice({
                 dispatcherLabel={t("dispatcher")}
                 label={t("scene")}
                 onSelect={choose}
-                onSelectObject={roomObject.choose}
+                onSelectObject={(item) => {
+                  setDrawer(null);
+                  roomObject.choose(item);
+                }}
                 onSelectWorkplace={(place) => {
                   if (place === "reception") openReception(true);
                   if (place === "greenhouse" && canAdd && !entry && !welcome && !edited && !requestTarget) {
@@ -477,118 +613,20 @@ function RoomOffice({
                 onAvailable={setAvailable}
               />
             </Suspense>
-            {available && (
-              <>
-                <div
-                  className="real-office-view-controls"
-                  role="group"
-                  aria-label={rt("viewControls")}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      select(null);
-                      camera.current?.home();
-                    }}
-                  >
-                    {t("home")}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      select(null);
-                      camera.current?.restore();
-                    }}
-                  >
-                    {t("back")}
-                  </button>
-                  {(["reception", "board", "approvals", "shelf"] as const).map(
-                    (place) => (
-                      <button
-                        type="button"
-                        key={place}
-                        onClick={() => {
-                          select(null);
-                          camera.current?.focusLocation(place);
-                        }}
-                      >
-                        {t(
-                          place === "approvals"
-                            ? "collaboration.viewApprovals"
-                            : place === "shelf"
-                              ? "collaboration.viewShelf"
-                              : place,
-                        )}
-                      </button>
-                    ),
-                  )}
-                  {canRequest && <button type="button" data-office-reception-request onClick={() => openReception(true)}>{rt("requestAtReception")}</button>}
-                  {(
-                    [
-                      ["left", "↶", -0.32, 1],
-                      ["right", "↷", 0.32, 1],
-                      ["in", "＋", 0, 0.78],
-                      ["out", "−", 0, 1.28],
-                    ] as const
-                  ).map(([key, label, angle, scale]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      aria-label={t(key)}
-                      onClick={() => camera.current?.orbit(angle, scale)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <details className="real-office-environment">
-                  <summary>{rt("environment")}</summary>
-                  <div role="group" aria-label={t("dayparts.label")}>
-                    <span>{t("dayparts.label")}</span>
-                    <button
-                      type="button"
-                      aria-pressed={!daypart}
-                      onClick={() => setDaypart(null)}
-                    >
-                      {rt("localTime")}
-                    </button>
-                    {dayparts.map((part) => (
-                      <button
-                        type="button"
-                        key={part}
-                        aria-pressed={daypart === part}
-                        onClick={() => setDaypart(part)}
-                      >
-                        {t("dayparts." + part)}
-                      </button>
-                    ))}
-                  </div>
-                  <div role="group" aria-label={t("weather.label")}>
-                    <span>{t("weather.label")}</span>
-                    {(["clear", "rain"] as const).map((value) => (
-                      <button
-                        type="button"
-                        key={value}
-                        aria-pressed={value === weather}
-                        onClick={() => setWeather(value)}
-                      >
-                        {t("weather." + value)}
-                      </button>
-                    ))}
-                  </div>
-                </details>
-              </>
-            )}
           </section>
         )}
-        <div className="real-office-roster" aria-busy={status === "loading"}>
+        <div id="office-room-roster" className="real-office-roster"
+          data-directory-open={directoryVisible || undefined}
+          aria-busy={status === "loading"} onKeyDown={(event) => {
+            if (hasScene && directoryVisible && event.key === "Escape" && !event.defaultPrevented) closeDrawer();
+          }}>
           {available === false ? (
             <p className="real-office-notice" role="status">
               {t("failed")}
             </p>
           ) : (
-            reducedMotion &&
-            !listOnly && <p className="real-office-notice">{rt("reduced")}</p>
+            reducedMotion && view !== "list" && view !== "scene" &&
+            <p className="real-office-notice">{rt("reduced")}</p>
           )}
           {status !== "ready" && (
             <div className="real-office-notice" role="status">
@@ -624,6 +662,7 @@ function RoomOffice({
               verified={verified}
               panelHidden={!!edited || !!requestTarget || (!!entry && canAdd) || !!welcomed || greenhouse}
               canRequest={canRequest}
+              directoryVisible={directoryVisible}
               onSelect={choose}
               onClose={closePanel}
               onEdit={(id) => {
@@ -639,6 +678,7 @@ function RoomOffice({
             <RealRoomCollaboration
               collaboration={roomObject.projection}
               employees={staff.employees}
+              directoryVisible={directoryVisible}
               verified={roomObject.ready}
               selected={roomObject.selected}
               onSelect={roomObject.choose}

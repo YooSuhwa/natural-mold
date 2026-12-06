@@ -28,6 +28,7 @@ interface CollaborationProps {
   onLoadMore: () => void;
   onDecideApproval?: (id: string) => void;
   onBoardFocus?: () => void;
+  directoryVisible?: boolean;
   opening: boolean;
   openError: boolean;
 }
@@ -59,6 +60,7 @@ export default function RealRoomCollaboration({
   onLoadMore,
   onDecideApproval,
   onBoardFocus,
+  directoryVisible = true,
   opening,
   openError,
 }: CollaborationProps) {
@@ -319,6 +321,7 @@ export default function RealRoomCollaboration({
       {groups.size > 0 && (
         <section
           className="office-collaboration-group"
+          hidden={!directoryVisible}
           aria-label={boardVisible ? t("board") : t("plan")}
         >
           <div className="office-collaboration-heading">
@@ -360,6 +363,7 @@ export default function RealRoomCollaboration({
       {handoffs.length > 0 && (
         <section
           className="office-collaboration-group"
+          hidden={!directoryVisible}
           aria-label={t("handoff")}
         >
           <h2>{t("handoff")}</h2>
@@ -369,6 +373,7 @@ export default function RealRoomCollaboration({
       {publications.length > 0 && (
         <section
           className="office-collaboration-group"
+          hidden={!directoryVisible}
           aria-label={t("published")}
         >
           <h2>{t("published")}</h2>
@@ -377,6 +382,7 @@ export default function RealRoomCollaboration({
       )}
       <section
         className="office-collaboration-group"
+        hidden={!directoryVisible}
         aria-label={t("approval")}
         ref={queue}
         data-office-approval-total={complete ? total : undefined}

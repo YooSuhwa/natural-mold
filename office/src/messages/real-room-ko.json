@@ -1,4 +1,8 @@
 {
+  "roster": "명단",
+  "menu": "메뉴",
+  "server": "서버랙 보기",
+  "greenhouse": "온실 보기",
   "change": "룸 바꾸기",
   "roomDetails": "룸 상세",
   "manage": "룸 관리",

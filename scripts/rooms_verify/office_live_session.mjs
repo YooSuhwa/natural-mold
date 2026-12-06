@@ -48,3 +48,16 @@ export async function enterOffice(page, roomId, origin, activate = target => tar
     activate(link),
   ])
 }
+
+export async function openOfficeDrawer(page, kind, activate = target => target.click()) {
+  const selector = kind === 'roster' ? '[data-office-directory-toggle]' : '[data-office-menu-toggle]'
+  const toggle = page.locator(selector)
+  if (kind === 'roster') {
+    await expect(page.locator('main[data-office-room-status]')).toHaveAttribute('data-office-room-status', 'ready', { timeout: 45_000 })
+    // The fallback already displays the directory without a toggle.
+    if (!(await page.locator('.real-office-room').count())) return
+  }
+  await expect(toggle).toBeVisible({ timeout: 45_000 })
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await activate(toggle)
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+}
