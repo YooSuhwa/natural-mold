@@ -42,7 +42,7 @@ from app.conversation_gate.policy import read_room_publication_policy
 from app.conversation_gate.room_delivery import room_policy_semantic_digest
 from app.conversation_gate.room_question_fields import room_question_runtime_enabled
 from app.conversation_gate.room_text import read_room_text_policy
-from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION
+from app.conversation_runs.room_controls import supports_room_controls
 from app.credentials.run_resolution import RunCredentialResolver
 from app.credentials.run_subject import subject_for_caller
 from app.guardrails.policy import tool_risk_from_settings
@@ -65,7 +65,7 @@ _POLICY_IDENTITY = "room_news_policy"
 def _personal_context(context: RoomExecutionContext) -> bool:
     return (
         isinstance(context, RoomExecutionContext)
-        and context.control_version == ROOM_CONTROL_VERSION
+        and supports_room_controls(context.control_version)
         and context.identity_mode == "per_user"
         and context.credential_subject_user_id == context.user_id
         and context.run_id is not None

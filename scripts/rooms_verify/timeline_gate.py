@@ -65,6 +65,9 @@ SCENARIOS = (
     "builder_scope",
     "work_browser",
     "agent_history",
+    "office_roster",
+    "office_appearance",
+    "office_live",
     "mentions",
     "activity",
     "work_notices",
@@ -94,7 +97,12 @@ def _check_removed(path: Path, receipt: dict[str, Any], field: str) -> None:
 
 
 def provision(
-    repo: Path, root: Path, output: Path, case: str, policy: str, receipt: dict[str, Any]
+    repo: Path,
+    root: Path,
+    output: Path,
+    case: str,
+    policy: str,
+    receipt: dict[str, Any],
 ) -> None:
     backend = repo / "backend"
     probes = repo / "scripts/rooms_verify"
@@ -147,6 +155,21 @@ def provision(
             ROOMS_WORK_OBSERVATIONS=str(readings),
             ROOMS_BROWSER_FRONTEND=str(root / "frontend"),
         )
+        if case.startswith("office_"):
+            gateway_port, *secondary_ports = ports(2 if case == "office_live" else 1)
+            gateway = f"http://127.0.0.1:{gateway_port}"
+            env.update(
+                ROOMS_OFFICE_PORT=str(gateway_port),
+                NEXT_PUBLIC_API_BASE_URL=gateway,
+                CORS_ALLOWED_ORIGINS=gateway,
+            )
+            if case == "office_live":
+                (stopped_port,) = secondary_ports
+                env.update(
+                    ROOMS_OFFICE_STOPPED_PORT=str(stopped_port),
+                    NEXT_PUBLIC_API_BASE_URL="/",
+                    CORS_ALLOWED_ORIGINS=f"{gateway},http://127.0.0.1:{stopped_port}",
+                )
         migration = {**env, "MIGRATION_DATABASE_URL": pg.migration_database_url}
         if measure_sql:
             env["ROOMS_TEST_PG_PID"] = (pg.data_dir / "postmaster.pid").read_text().splitlines()[0]
@@ -167,7 +190,12 @@ def provision(
         )
         command(
             "rls",
-            [sys.executable, "-m", "app.migrations.org_authz_v1.rls_activation", "enable"],
+            [
+                sys.executable,
+                "-m",
+                "app.migrations.org_authz_v1.rls_activation",
+                "enable",
+            ],
             backend,
             migration,
             logs,
@@ -175,7 +203,11 @@ def provision(
         pg.assert_application_access()
         receipt["rls_application_role_checked"] = True
         if case in {"company_route", "company_collaboration"}:
-            from e2e_runner_proxy import read_proxy_receipt, start_live_proxy_at, stop_live_proxy
+            from e2e_runner_proxy import (
+                read_proxy_receipt,
+                start_live_proxy_at,
+                stop_live_proxy,
+            )
 
             proxy = start_live_proxy_at(logs, dict(os.environ))
 
@@ -195,11 +227,17 @@ def provision(
         try:
             command(
                 "timeline",
-                [sys.executable, str(probes / "timeline_suite.py"), str(output), case, policy],
+                [
+                    sys.executable,
+                    str(probes / "timeline_suite.py"),
+                    str(output),
+                    case,
+                    policy,
+                ],
                 backend,
                 {**env, "ROOMS_FIXTURE_ADMIN_URL": pg.admin_database_url},
                 logs,
-                timeout=7200 if measure_sql or case == "restore_long" else 1800,
+                timeout=7200 if measure_sql or case in {"restore_long", "office_live"} else 1800,
             )
         finally:
             if result_path.exists():
@@ -246,7 +284,7 @@ def run(args: argparse.Namespace) -> None:
             )
             probes = repo / "scripts/rooms_verify"
             if args.working_probes:
-                for pattern in ("timeline_*.py", "timeline_*.mjs"):
+                for pattern in ("timeline_*.py", "timeline_*.mjs", "office_*.mjs"):
                     for source in HERE.glob(pattern):
                         shutil.copy2(source, probes / source.name)
             receipt["probes_sha256"] = {

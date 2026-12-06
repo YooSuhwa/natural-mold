@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 
+import { finishOfficeLogin } from '@/lib/auth/office-return'
 import { ssoApi } from '@/lib/api/sso'
 import { isSafeCallback, persistAuth } from '@/lib/hooks/useAuth'
 
@@ -27,6 +28,7 @@ export function useLdapLogin() {
       ssoApi.ldapLogin(input.connectionId, input.username, input.password, input.loginCsrf),
     onSuccess: (res) => {
       persistAuth(res, queryClient)
+      if (finishOfficeLogin()) return
       const params =
         typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
       const callback = params?.get('callbackUrl')

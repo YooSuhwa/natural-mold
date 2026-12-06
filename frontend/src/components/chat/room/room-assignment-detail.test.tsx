@@ -57,6 +57,15 @@ function baseProps() {
   }
 }
 
+it('identifies the immutable published result even when the publication journal has advanced', () => {
+  const published = { ...result, status: 'published', version: 2, resultVersion: 1 } as const
+  render(<RoomAssignmentDetail {...baseProps()} state={{ ...state, items: [published] }} />)
+  expect(screen.getByText(result.body).closest('[data-room-result-id]')).toHaveAttribute(
+    'data-room-result-version',
+    '1',
+  )
+})
+
 it('confirms and retries exactly the reviewed version and command identity', async () => {
   const props = baseProps()
   props.onPublish.mockRejectedValueOnce(new Error('internal detail')).mockResolvedValue(undefined)

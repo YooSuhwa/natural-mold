@@ -18,6 +18,7 @@ from app.schemas.room_timeline import (
     RoomTimelineApproval,
     RoomTimelineChoice,
     RoomTimelineConnectionAnswer,
+    RoomTimelineMultipleOptionsAnswer,
     RoomTimelineOptionAnswer,
     RoomTimelineTextAnswer,
 )
@@ -39,10 +40,21 @@ def _display(slot: RoomAnswerSlot) -> RoomTimelineAnswer | None:
         return RoomTimelineTextAnswer(prompt=slot.prompt, answer_token=slot.token)
     if any(len(label) > MAX_OPTION_CHARS for _, label in slot.options):
         return None
+    choices = [RoomTimelineChoice(index=i, label=label) for i, label in slot.options]
+    if slot.kind == "options" and slot.selection_range:
+        minimum, maximum = slot.selection_range
+        return RoomTimelineMultipleOptionsAnswer(
+            prompt=slot.prompt,
+            options=choices,
+            answer_token=slot.token,
+            min_selections=minimum,
+            max_selections=maximum,
+        )
     return RoomTimelineOptionAnswer(
         prompt=slot.prompt,
-        options=[RoomTimelineChoice(index=i, label=label) for i, label in slot.options],
+        options=choices,
         answer_token=slot.token,
+        allows_custom_text=True if slot.custom_text else None,
     )
 
 

@@ -43,7 +43,7 @@ from app.conversation_gate.room_model_tools import (
     room_history_tool_texts,
 )
 from app.conversation_gate.runtime_ids import new_model_call_id
-from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION
+from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION, supports_room_controls
 from app.database import tenant_session
 from app.guardrails.history import current_inputs, model_copy
 from app.guardrails.middleware import SUMMARIZATION_MIDDLEWARE_NAME, Guard, middleware_name
@@ -144,6 +144,7 @@ async def _response(
     *,
     server_metadata: bool,
     offered: set[str],
+    extended_room_controls: bool = False,
 ) -> ModelResponse:
     if response.structured_response is not None or len(response.result) != 1:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
@@ -152,7 +153,14 @@ async def _response(
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     if policy.surface == "room_text" and reply.tool_calls:
         require_offered_call(reply, offered)
-        fields = room_call_text_fields(reply.tool_calls[0])
+        call = reply.tool_calls[0]
+        if (
+            call["name"] == "ask_user"
+            and not extended_room_controls
+            and set(call["args"]) - {"question", "options"}
+        ):
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        fields = room_call_text_fields(call)
         await _check_blocks(blocks, fields, "tool_args")
         await _check_blocks(blocks, [tool_history_text(reply), *fields], "output")
     else:
@@ -200,7 +208,14 @@ class _TextHistory(AgentMiddleware):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
         # Legacy pseudonym restoration and fallback middleware may modify the inner reply.
         return await _response(
-            self.policy, response, self.blocks, server_metadata=True, offered=offered
+            self.policy,
+            response,
+            self.blocks,
+            server_metadata=True,
+            offered=offered,
+            extended_room_controls=(
+                self.room is not None and self.room.control_version == ROOM_CONTROL_VERSION
+            ),
         )
 
     def wrap_tool_call(self, request: Any, handler: Any) -> Any:
@@ -354,6 +369,9 @@ class _TextProvider(ModelRefusalMiddleware):
             self.blocks,
             server_metadata=False,
             offered={tool.name for tool in checked.tools if isinstance(tool, BaseTool)},
+            extended_room_controls=(
+                self.room is not None and self.room.control_version == ROOM_CONTROL_VERSION
+            ),
         )
 
 
@@ -441,7 +459,7 @@ def text_model_stack(
         _RoomTextProvider
         if room is not None
         and policy.surface == "room_text"
-        and room.control_version == ROOM_CONTROL_VERSION
+        and supports_room_controls(room.control_version)
         else _TextProvider
     )
     return [

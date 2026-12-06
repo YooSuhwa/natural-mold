@@ -1,0 +1,38 @@
+.portrait {
+  display: block;
+  width: min(100%, 9rem);
+  height: auto;
+  margin-inline: auto;
+  pointer-events: none;
+  user-select: none;
+}
+
+.jelly,
+.sprout,
+.face,
+.eyes {
+  transition: transform 180ms ease-out;
+}
+
+.arm {
+  transition:
+    d 245ms cubic-bezier(0.22, 0.8, 0.25, 1),
+    opacity 160ms ease-out;
+}
+
+.glint {
+  transition:
+    cx 245ms cubic-bezier(0.22, 0.8, 0.25, 1),
+    cy 245ms cubic-bezier(0.22, 0.8, 0.25, 1);
+}
+
+.eyes g,
+.eyes path {
+  transition: opacity 100ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .portrait[data-pose] * {
+    transition: none;
+  }
+}

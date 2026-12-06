@@ -187,6 +187,76 @@ async def test_idle_client_disconnect_closes_before_next_heartbeat(
     assert transport.hub.stats().active_rooms == 0
 
 
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
+async def test_office_live_boundary_excludes_replayed_groups_after_each_open(
+    raw_test_app: FastAPI, db: AsyncSession, writer: RoomWriter
+) -> None:
+    actor, _ = await _viewer(db, writer)
+    await db.rollback()
+    room = UUID(writer.room)
+    transport: RoomTimelineTransport = raw_test_app.state.room_timeline
+    expires = int(time.time()) + 60
+    await writer.accept("room_post", text="Present in the initial snapshot")
+    snapshot = await transport.snapshot(actor, expires, room, None, limit=10)
+
+    async def consume(response: StreamingResponse, groups: int) -> list[str]:
+        events: list[str] = []
+        cursors = 0
+
+        async def receive() -> Message:
+            await asyncio.Event().wait()
+            raise AssertionError("unexpected disconnect")
+
+        async def send(part: Message) -> None:
+            nonlocal cursors
+            for line in part.get("body", b"").split(b"\n\n"):
+                if not line.startswith(b"data: "):
+                    continue
+                frame = json.loads(line.removeprefix(b"data: "))
+                name = frame.get("name")
+                if name == "moldy.room.live":
+                    assert frame == {
+                        "type": "CUSTOM",
+                        "name": name,
+                        "value": {"version": 1, "roomId": writer.room, "assignmentId": None},
+                    }
+                    events.append("live")
+                elif name == "moldy.room.message":
+                    events.append(frame["value"]["message"]["body"])
+                elif name == "moldy.room.cursor":
+                    cursors += 1
+                    if cursors == groups:
+                        raise OSError("all expected groups received")
+
+        async with asyncio.timeout(6):
+            with pytest.raises(ClientDisconnect):
+                await response({"type": "http", "asgi": {"spec_version": "2.4"}}, receive, send)
+        return events
+
+    first = await transport.observe(
+        actor, expires, room, None, after=snapshot.cursor, live_provenance=True
+    )
+    await writer.accept("room_post", text="First live post")
+    assert await consume(first, 1) == ["live", "First live post"]
+
+    # The first connection's live post and the offline post precede the new subscription's
+    # watermark. Both must replay without arming a second notification.
+    await writer.accept("room_post", text="While disconnected")
+    resumed = await transport.observe(
+        actor, expires, room, None, after=snapshot.cursor, live_provenance=True
+    )
+    await writer.accept("room_post", text="After reconnect")
+    await writer.accept("room_post", text="Still connected")
+    assert await consume(resumed, 4) == [
+        "First live post",
+        "While disconnected",
+        "live",
+        "After reconnect",
+        "Still connected",
+    ]
+    assert transport.hub.stats().subscribers == 0
+
+
 async def test_application_headers_preserve_authorization_order_at_the_asgi_send_boundary(
     raw_test_app: FastAPI,
 ) -> None:

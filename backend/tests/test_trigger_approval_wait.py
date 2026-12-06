@@ -21,6 +21,9 @@ from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.test_trigger_executor import _seed_full_setup
 
+# The heartbeat and approval writer must not share a SQLite transaction.
+pytestmark = pytest.mark.usefixtures("concurrent_sqlite_sessions")
+
 CONTEXT = OrgContext(org_id=TEST_ORG_ID, tenant_id=TEST_TENANT_ID, user_id=TEST_USER_ID)
 
 

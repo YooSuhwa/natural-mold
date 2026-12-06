@@ -1,5 +1,6 @@
 'use client'
 
+import { returnNewAgentToOffice } from '@/lib/office-builder-return'
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
@@ -217,7 +218,7 @@ export default function ManualCreationPage() {
     try {
       const created = await createAgent.mutateAsync(buildCreateRequest())
       toast.success(t('toast.saved'))
-      router.replace(`/agents/${created.id}/settings`)
+      if (!returnNewAgentToOffice(created.id)) router.replace(`/agents/${created.id}/settings`)
     } catch {
       toast.error(t('toast.saveFailed'))
     }

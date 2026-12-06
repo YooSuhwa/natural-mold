@@ -1650,6 +1650,20 @@
         ]
       }
     },
+    "/api/agents/creation-access": {
+      "get": {
+        "operationId": "agent_creation_access_api_agents_creation_access_get",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Agent Creation Access",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
     "/api/agents/manual-handoff": {
       "post": {
         "operationId": "start_manual_handoff_api_agents_manual_handoff_post",
@@ -20244,6 +20258,16 @@
               ],
               "title": "After"
             }
+          },
+          {
+            "in": "query",
+            "name": "live_provenance",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Live Provenance",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -20311,6 +20335,23 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "agent_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Agent Id"
             }
           }
         ],
@@ -20512,6 +20553,120 @@
         ]
       }
     },
+    "/api/rooms/{room_id}/agents/{agent_id}/appearance": {
+      "get": {
+        "operationId": "read_office_appearance_api_rooms__room_id__agents__agent_id__appearance_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentOfficeAppearance"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Office Appearance",
+        "tags": [
+          "rooms"
+        ]
+      },
+      "put": {
+        "operationId": "save_office_appearance_api_rooms__room_id__agents__agent_id__appearance_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveOfficeAppearance"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentOfficeAppearance"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Office Appearance",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
     "/api/rooms/{room_id}/agents/{agent_id}/assignments": {
       "get": {
         "operationId": "agent_work_history_api_rooms__room_id__agents__agent_id__assignments_get",
@@ -20658,6 +20813,80 @@
         ]
       }
     },
+    "/api/rooms/{room_id}/assignments": {
+      "get": {
+        "operationId": "room_active_assignments_api_rooms__room_id__assignments_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "active",
+            "required": false,
+            "schema": {
+              "const": "true",
+              "default": "true",
+              "title": "Active",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_decisions",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Decisions",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_collaboration",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Collaboration",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomActiveAssignments"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Room Active Assignments",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
     "/api/rooms/{room_id}/assignments/{assignment_id}/ag-ui": {
       "get": {
         "operationId": "assignment_observation_api_rooms__room_id__assignments__assignment_id__ag_ui_get",
@@ -20718,6 +20947,69 @@
           }
         },
         "summary": "Assignment Observation",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/rooms/{room_id}/assignments/{assignment_id}/office-record": {
+      "get": {
+        "operationId": "office_work_record_api_rooms__room_id__assignments__assignment_id__office_record_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assignment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Assignment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "attempt_no",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Attempt No",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfficeWorkRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Office Work Record",
         "tags": [
           "rooms"
         ]
@@ -22141,6 +22433,104 @@
         ]
       }
     },
+    "/api/rooms/{room_id}/office-collaboration": {
+      "get": {
+        "operationId": "office_collaboration_api_rooms__room_id__office_collaboration_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "assignment_ids",
+            "required": true,
+            "schema": {
+              "maxLength": 1849,
+              "minLength": 36,
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(,[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})*$",
+              "title": "Assignment Ids",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfficeCollaborationAssignments"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Office Collaboration",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/rooms/{room_id}/office-roster": {
+      "get": {
+        "operationId": "read_office_roster_api_rooms__room_id__office_roster_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfficeRoomRoster"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Office Roster",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
     "/api/rooms/{room_id}/participants": {
       "get": {
         "operationId": "room_participants_api_rooms__room_id__participants_get",
@@ -22455,6 +22845,23 @@
                 }
               ],
               "title": "Proposal"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "approval",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
             }
           }
         ],
@@ -36402,6 +36809,41 @@
         }
       },
       "title": "AgentMemorySettingsUpdate",
+      "type": "object"
+    },
+    "AgentOfficeAppearance": {
+      "properties": {
+        "agent_id": {
+          "format": "uuid",
+          "title": "Agent Id",
+          "type": "string"
+        },
+        "appearance": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SavedOfficeAppearance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "can_edit": {
+          "title": "Can Edit",
+          "type": "boolean"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "agent_id",
+        "version",
+        "appearance",
+        "can_edit"
+      ],
+      "title": "AgentOfficeAppearance",
       "type": "object"
     },
     "AgentPurgeReceiptResponse": {
@@ -55009,6 +55451,382 @@
       "title": "OAuth2AuthStartResponse",
       "type": "object"
     },
+    "OfficeAgentMember": {
+      "properties": {
+        "agent_id": {
+          "format": "uuid",
+          "title": "Agent Id",
+          "type": "string"
+        },
+        "availability": {
+          "enum": [
+            "available",
+            "unavailable"
+          ],
+          "title": "Availability",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "member",
+            "researcher",
+            "writer",
+            "reviewer"
+          ],
+          "title": "Role",
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent_id",
+        "role",
+        "availability"
+      ],
+      "title": "OfficeAgentMember",
+      "type": "object"
+    },
+    "OfficeAppearance": {
+      "additionalProperties": false,
+      "properties": {
+        "face": {
+          "enum": [
+            "none",
+            "glasses",
+            "sunglasses",
+            "monocle",
+            "heart"
+          ],
+          "title": "Face",
+          "type": "string"
+        },
+        "hand": {
+          "enum": [
+            "none",
+            "book",
+            "mug",
+            "wrench",
+            "magnifier",
+            "pencil",
+            "pea-pod-cushion",
+            "leaf-coaster"
+          ],
+          "title": "Hand",
+          "type": "string"
+        },
+        "head": {
+          "enum": [
+            "none",
+            "mailcap",
+            "headphones",
+            "hardhat",
+            "beret",
+            "crown",
+            "ribbon",
+            "beanie",
+            "party",
+            "chef"
+          ],
+          "title": "Head",
+          "type": "string"
+        },
+        "neck": {
+          "enum": [
+            "none",
+            "bowtie",
+            "scarf",
+            "tie",
+            "bell"
+          ],
+          "title": "Neck",
+          "type": "string"
+        },
+        "shape": {
+          "enum": [
+            "normal",
+            "tall",
+            "chubby",
+            "mini"
+          ],
+          "title": "Shape",
+          "type": "string"
+        },
+        "tint": {
+          "maxLength": 7,
+          "minLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "Tint",
+          "type": "string"
+        },
+        "top": {
+          "enum": [
+            "sprout",
+            "flower",
+            "antenna",
+            "none"
+          ],
+          "title": "Top",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tint",
+        "shape",
+        "top",
+        "head",
+        "face",
+        "neck",
+        "hand"
+      ],
+      "title": "OfficeAppearance",
+      "type": "object"
+    },
+    "OfficeCollaborationAssignments": {
+      "properties": {
+        "assignments": {
+          "items": {
+            "$ref": "#/components/schemas/RoomTimelineAssignment"
+          },
+          "title": "Assignments",
+          "type": "array"
+        }
+      },
+      "required": [
+        "assignments"
+      ],
+      "title": "OfficeCollaborationAssignments",
+      "type": "object"
+    },
+    "OfficePendingRequest": {
+      "properties": {
+        "message_id": {
+          "format": "uuid",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "received_at": {
+          "format": "date-time",
+          "title": "Received At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message_id",
+        "received_at"
+      ],
+      "title": "OfficePendingRequest",
+      "type": "object"
+    },
+    "OfficePlanItem": {
+      "properties": {
+        "content": {
+          "title": "Content",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "in_progress",
+            "completed"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "content",
+        "status"
+      ],
+      "title": "OfficePlanItem",
+      "type": "object"
+    },
+    "OfficeRoomRoster": {
+      "properties": {
+        "agents": {
+          "items": {
+            "$ref": "#/components/schemas/OfficeAgentMember"
+          },
+          "title": "Agents",
+          "type": "array"
+        },
+        "appearances": {
+          "items": {
+            "$ref": "#/components/schemas/AgentOfficeAppearance"
+          },
+          "title": "Appearances",
+          "type": "array"
+        },
+        "participants": {
+          "items": {
+            "$ref": "#/components/schemas/RoomRosterEntry"
+          },
+          "title": "Participants",
+          "type": "array"
+        },
+        "pending_requests": {
+          "items": {
+            "$ref": "#/components/schemas/OfficePendingRequest"
+          },
+          "title": "Pending Requests",
+          "type": "array"
+        },
+        "permissions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Permissions",
+          "type": "array"
+        },
+        "read_only": {
+          "title": "Read Only",
+          "type": "boolean"
+        },
+        "room_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Room Name"
+        }
+      },
+      "required": [
+        "room_name",
+        "participants",
+        "agents",
+        "appearances",
+        "permissions",
+        "read_only"
+      ],
+      "title": "OfficeRoomRoster",
+      "type": "object"
+    },
+    "OfficeToolStep": {
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "running",
+            "completed",
+            "failed"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "status",
+        "at"
+      ],
+      "title": "OfficeToolStep",
+      "type": "object"
+    },
+    "OfficeWorkMoment": {
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "state": {
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "at"
+      ],
+      "title": "OfficeWorkMoment",
+      "type": "object"
+    },
+    "OfficeWorkRecord": {
+      "properties": {
+        "assignment_id": {
+          "format": "uuid",
+          "title": "Assignment Id",
+          "type": "string"
+        },
+        "attempt_no": {
+          "title": "Attempt No",
+          "type": "integer"
+        },
+        "moments": {
+          "items": {
+            "$ref": "#/components/schemas/OfficeWorkMoment"
+          },
+          "title": "Moments",
+          "type": "array"
+        },
+        "runs": {
+          "items": {
+            "$ref": "#/components/schemas/OfficeWorkRun"
+          },
+          "title": "Runs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "assignment_id",
+        "attempt_no",
+        "moments",
+        "runs"
+      ],
+      "title": "OfficeWorkRecord",
+      "type": "object"
+    },
+    "OfficeWorkRun": {
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "plan": {
+          "items": {
+            "$ref": "#/components/schemas/OfficePlanItem"
+          },
+          "title": "Plan",
+          "type": "array"
+        },
+        "started_at": {
+          "format": "date-time",
+          "title": "Started At",
+          "type": "string"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "tools": {
+          "items": {
+            "$ref": "#/components/schemas/OfficeToolStep"
+          },
+          "title": "Tools",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "started_at",
+        "plan",
+        "tools"
+      ],
+      "title": "OfficeWorkRun",
+      "type": "object"
+    },
     "OidcConnectionCreate": {
       "additionalProperties": false,
       "properties": {
@@ -59138,6 +59956,174 @@
       "title": "RoleGrantView",
       "type": "object"
     },
+    "RoomActiveAssignment": {
+      "properties": {
+        "assignee": {
+          "$ref": "#/components/schemas/RoomTimelineAuthor"
+        },
+        "assignment_id": {
+          "format": "uuid",
+          "title": "Assignment Id",
+          "type": "string"
+        },
+        "attempt_no": {
+          "title": "Attempt No",
+          "type": "integer"
+        },
+        "can_decide": {
+          "anyOf": [
+            {
+              "const": true,
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Can Decide"
+        },
+        "collaboration": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/RoomActiveCollaboration"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "detail_allowed": {
+          "title": "Detail Allowed",
+          "type": "boolean"
+        },
+        "message_id": {
+          "format": "uuid",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "message_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Message Label"
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "running",
+            "waiting"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "task_id": {
+          "format": "uuid",
+          "title": "Task Id",
+          "type": "string"
+        },
+        "thread_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Thread Id"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        },
+        "wait_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Wait Reason"
+        }
+      },
+      "required": [
+        "assignment_id",
+        "task_id",
+        "message_id",
+        "attempt_no",
+        "version",
+        "status",
+        "assignee",
+        "detail_allowed"
+      ],
+      "title": "RoomActiveAssignment",
+      "type": "object"
+    },
+    "RoomActiveAssignments": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/RoomActiveAssignment"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "RoomActiveAssignments",
+      "type": "object"
+    },
+    "RoomActiveCollaboration": {
+      "properties": {
+        "handoff": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/RoomHandoff"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "peerExchanges": {
+          "items": {
+            "$ref": "#/components/schemas/RoomPeerExchange"
+          },
+          "title": "Peerexchanges",
+          "type": "array"
+        },
+        "planStep": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/RoomPlanProgress"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "requestId": {
+          "format": "uuid",
+          "title": "Requestid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "requestId"
+      ],
+      "title": "RoomActiveCollaboration",
+      "type": "object"
+    },
     "RoomActivity": {
       "properties": {
         "badge_count": {
@@ -61325,6 +62311,7 @@
         "mapping": {
           "connection": "#/components/schemas/RoomTimelineConnectionAnswer",
           "option": "#/components/schemas/RoomTimelineOptionAnswer",
+          "options": "#/components/schemas/RoomTimelineMultipleOptionsAnswer",
           "text": "#/components/schemas/RoomTimelineTextAnswer"
         },
         "propertyName": "kind"
@@ -61335,6 +62322,9 @@
         },
         {
           "$ref": "#/components/schemas/RoomTimelineOptionAnswer"
+        },
+        {
+          "$ref": "#/components/schemas/RoomTimelineMultipleOptionsAnswer"
         },
         {
           "$ref": "#/components/schemas/RoomTimelineConnectionAnswer"
@@ -62044,6 +63034,18 @@
           "minimum": 1.0,
           "title": "Version",
           "type": "integer"
+        },
+        "workRequest": {
+          "anyOf": [
+            {
+              "const": true,
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Workrequest"
         }
       },
       "required": [
@@ -62057,9 +63059,74 @@
       "title": "RoomTimelineMessage",
       "type": "object"
     },
+    "RoomTimelineMultipleOptionsAnswer": {
+      "additionalProperties": false,
+      "properties": {
+        "answerToken": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Answertoken",
+          "type": "string"
+        },
+        "kind": {
+          "const": "options",
+          "default": "options",
+          "title": "Kind",
+          "type": "string"
+        },
+        "maxSelections": {
+          "maximum": 32.0,
+          "minimum": 2.0,
+          "title": "Maxselections",
+          "type": "integer"
+        },
+        "minSelections": {
+          "maximum": 32.0,
+          "minimum": 1.0,
+          "title": "Minselections",
+          "type": "integer"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/components/schemas/RoomTimelineChoice"
+          },
+          "maxItems": 32,
+          "minItems": 2,
+          "title": "Options",
+          "type": "array"
+        },
+        "prompt": {
+          "maxLength": 8000,
+          "minLength": 1,
+          "title": "Prompt",
+          "type": "string"
+        }
+      },
+      "required": [
+        "answerToken",
+        "kind",
+        "prompt",
+        "options",
+        "minSelections",
+        "maxSelections"
+      ],
+      "title": "RoomTimelineMultipleOptionsAnswer",
+      "type": "object"
+    },
     "RoomTimelineOptionAnswer": {
       "additionalProperties": false,
       "properties": {
+        "allowsCustomText": {
+          "anyOf": [
+            {
+              "const": true,
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Allowscustomtext"
+        },
         "answerToken": {
           "pattern": "^[0-9a-f]{64}$",
           "title": "Answertoken",
@@ -62091,7 +63158,8 @@
         "answerToken",
         "kind",
         "prompt",
-        "options"
+        "options",
+        "allowsCustomText"
       ],
       "title": "RoomTimelineOptionAnswer",
       "type": "object"
@@ -62925,6 +63993,117 @@
         "version"
       ],
       "title": "RuntimePolicyV1",
+      "type": "object"
+    },
+    "SaveOfficeAppearance": {
+      "additionalProperties": false,
+      "properties": {
+        "appearance": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/OfficeAppearance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expected_version": {
+          "exclusiveMaximum": 2147483647.0,
+          "minimum": 0.0,
+          "title": "Expected Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "expected_version",
+        "appearance"
+      ],
+      "title": "SaveOfficeAppearance",
+      "type": "object"
+    },
+    "SavedOfficeAppearance": {
+      "description": "The client resolves missing or retired items against its own catalog and ID defaults.",
+      "properties": {
+        "face": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Face"
+        },
+        "hand": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Hand"
+        },
+        "head": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Head"
+        },
+        "neck": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Neck"
+        },
+        "shape": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Shape"
+        },
+        "tint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tint"
+        },
+        "top": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Top"
+        }
+      },
+      "title": "SavedOfficeAppearance",
       "type": "object"
     },
     "SettingsTestConversationCreate": {

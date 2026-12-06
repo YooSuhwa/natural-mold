@@ -101,6 +101,28 @@ describe('room detail', () => {
     expect(hooks.surface).toHaveBeenLastCalledWith({ preset: 'room', surface: 'files', room })
   })
 
+  it('opens a retained room in the separate office app only when Office is enabled', () => {
+    const { rerender } = render(<RoomDetailContent roomId={room.id} />)
+    expect(screen.queryByRole('link', { name: '3D로 보기' })).not.toBeInTheDocument()
+    hooks.useRoomsAvailability.mockReturnValue({
+      canRead: true,
+      canCreate: false,
+      officeEnabled: true,
+    })
+    rerender(<RoomDetailContent roomId={room.id} />)
+    expect(screen.getByRole('link', { name: '3D로 보기' })).toHaveAttribute(
+      'href',
+      '/office/rooms/' + room.id,
+    )
+    hooks.useRoom.mockReturnValue({
+      isError: true,
+      error: new ApiError(404, 'not_found', 'missing'),
+    })
+    hooks.useRoomGovernance.mockReturnValue({ data: { ...room, permissions: ['can_revoke'] } })
+    rerender(<RoomDetailContent roomId={room.id} />)
+    expect(screen.queryByRole('link', { name: '3D로 보기' })).not.toBeInTheDocument()
+  })
+
   it('keeps the archived room readable and removes edit and invitation controls', async () => {
     hooks.useRoom.mockReturnValue({
       data: { ...room, archived_at: '2026-12-02', permissions: ownerPermissions },

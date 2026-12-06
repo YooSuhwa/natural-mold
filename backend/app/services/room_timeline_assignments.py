@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import Literal, cast
+from uuid import UUID
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
@@ -67,6 +68,8 @@ async def project_assignment(
     actor: OrgContext,
     scope: RoomTimelineScope,
     event: RoomEvent,
+    *,
+    surface: Literal["timeline", "active", "active_collaboration"] = "timeline",
 ) -> RoomTimelineAssignment | None:
     if not (
         _recipient(actor, scope, event)
@@ -126,8 +129,10 @@ async def project_assignment(
         and event.status == attempt.status
     )
     message = work.message
+    controls = surface == "timeline"
     can_retry = bool(
-        not request.automation_event_id
+        controls
+        and not request.automation_event_id
         and live
         and room_text_commands_available()
         and detail
@@ -147,7 +152,8 @@ async def project_assignment(
         )
     )
     can_publish = bool(
-        scope.writable
+        controls
+        and scope.writable
         and room_text_commands_available()
         and detail
         and (
@@ -163,7 +169,8 @@ async def project_assignment(
         )
     )
     can_followup = bool(
-        live
+        controls
+        and live
         and detail
         and message.author_user_id == actor.user_id
         and "can_request" in scope.permissions
@@ -171,7 +178,8 @@ async def project_assignment(
         and await followup_placement(db, actor, attempt, authz=scope.authz) is not None
     )
     can_cancel = (
-        live
+        controls
+        and live
         and attempt.status not in TERMINAL
         and (
             (requester and "can_request" in scope.permissions)
@@ -185,14 +193,20 @@ async def project_assignment(
     from app.services.room_handoffs import visible_handoff
     from app.services.room_peer_summary import peer_exchanges
 
-    exchanges = await peer_exchanges(db, actor, scope, attempt, request) if work.has_text else []
+    collaboration = surface != "active"
+    peer_wait = live and event.status == "waiting" and attempt.wait_reason == "peer_reply"
+    exchanges = (
+        await peer_exchanges(db, actor, scope, attempt, request)
+        if work.has_text and (collaboration or peer_wait)
+        else []
+    )
     reason = (
         event.wait_reason
         if detail and event.audience == "requester" and event.wait_reason in _REASONS
         else None
     )
     if live and event.status == "waiting":
-        if attempt.wait_reason == "peer_reply" and exchanges:
+        if peer_wait and exchanges:
             reason = "peer_reply"
         elif attempt.wait_reason == "peer_approval" and detail:
             reason = "peer_approval"
@@ -207,15 +221,20 @@ async def project_assignment(
         wait_reason=reason,
         assignee=scope.directory.author("agent", attempt.agent_id),
         peer_exchanges=exchanges,
-        plan_step=await plan_progress(db, request, attempt.id) if detail else None,
-        handoff=await visible_handoff(db, actor, attempt, scope.authz) if detail else None,
+        plan_step=await plan_progress(db, request, attempt.id)
+        if collaboration and detail
+        else None,
+        handoff=await visible_handoff(db, actor, attempt, scope.authz)
+        if collaboration and detail
+        else None,
         detail_allowed=detail,
         can_cancel=can_cancel,
         can_retry=can_retry,
         can_publish=can_publish,
         can_followup=can_followup,
         can_handoff=bool(
-            live
+            controls
+            and live
             and detail
             and requester
             and attempt.status == "completed"
@@ -319,13 +338,9 @@ async def _wait_item(
     )
 
 
-async def project_current_wait(
-    db: AsyncSession, actor: OrgContext, scope: RoomTimelineScope, *, through: int
-) -> RoomTimelineItem | None:
-    """Keep the sole current decision reachable even when its journal entry paged out."""
-    scope.require_actor(actor)
-    if scope.assignment_id is None or scope.archived:
-        return None
+def current_wait_candidates(
+    actor: OrgContext, scope: RoomTimelineScope
+) -> Select[tuple[RoomEvent]]:
     event, approval, wait = RoomEvent, ApprovalRequest, RoomQuestionWait
     now = datetime.now(UTC)
     live_approval = select(approval.id).where(
@@ -339,6 +354,7 @@ async def project_current_wait(
         approval.kind == "tool",
         approval.source == "room",
         approval.status == "pending",
+        approval.decided_at.is_(None),
         approval.expires_at > now,
     )
     live_wait = select(wait.id).where(
@@ -353,33 +369,39 @@ async def project_current_wait(
         wait.status == "pending",
         wait.expires_at > now,
     )
+    return select(event).where(
+        event.room_id == scope.room_id,
+        event.tenant_id == actor.tenant_id,
+        event.org_id == actor.org_id,
+        event.audience == "requester",
+        event.recipient_user_id == actor.user_id,
+        event.status == "pending",
+        event.object_version == 1,
+        event.ordinal == 1,
+        event.frame == 0,
+        or_(
+            and_(event.kind == "wait.status", event.origin_kind == "wait", live_wait.exists()),
+            and_(
+                event.kind == "approval.status",
+                event.origin_kind == "approval",
+                event.wait_reason == "approval",
+                live_approval.exists(),
+            ),
+        ),
+    )
+
+
+async def project_current_wait(
+    db: AsyncSession, actor: OrgContext, scope: RoomTimelineScope, *, through: int
+) -> RoomTimelineItem | None:
+    """Keep the sole current decision reachable even when its journal entry paged out."""
+    scope.require_actor(actor)
+    if scope.assignment_id is None or scope.archived:
+        return None
     candidates = (
         await db.scalars(
-            select(event)
-            .where(
-                event.room_id == scope.room_id,
-                event.tenant_id == actor.tenant_id,
-                event.org_id == actor.org_id,
-                event.assignment_id == scope.assignment_id,
-                event.audience == "requester",
-                event.recipient_user_id == actor.user_id,
-                event.status == "pending",
-                event.object_version == 1,
-                event.ordinal == 1,
-                event.frame == 0,
-                event.seq <= through,
-                or_(
-                    and_(
-                        event.kind == "wait.status", event.origin_kind == "wait", live_wait.exists()
-                    ),
-                    and_(
-                        event.kind == "approval.status",
-                        event.origin_kind == "approval",
-                        event.wait_reason == "approval",
-                        live_approval.exists(),
-                    ),
-                ),
-            )
+            current_wait_candidates(actor, scope)
+            .where(RoomEvent.assignment_id == scope.assignment_id, RoomEvent.seq <= through)
             .limit(2)
         )
     ).all()
@@ -387,6 +409,36 @@ async def project_current_wait(
         return None
     item = await _wait_item(db, actor, scope, candidates[0])
     return item if item is not None and item.can_decide else None
+
+
+async def current_approval_for_work(
+    db: AsyncSession,
+    actor: OrgContext,
+    scope: RoomTimelineScope,
+    *,
+    assignment_id: UUID,
+    request_id: UUID,
+    through: int,
+) -> UUID | None:
+    """Check the sole pending slot with its native issuer for an already authorized work row."""
+    scope.require_actor(actor)
+    if scope.archived or scope.assignment_id not in (None, assignment_id):
+        return None
+    candidates = (
+        await db.scalars(
+            current_wait_candidates(actor, scope)
+            .where(RoomEvent.assignment_id == assignment_id, RoomEvent.seq <= through)
+            .limit(2)
+        )
+    ).all()
+    if len(candidates) != 1:
+        return None
+    event = candidates[0]
+    if event.kind != "approval.status" or event.request_id != request_id:
+        return None
+    target = RoomWaitAudience(request_id, assignment_id, event.origin_id, "approval")
+    controls = await pending_wait_controls(db, actor, scope, target)
+    return event.origin_id if controls.can_decide else None
 
 
 async def project_result(

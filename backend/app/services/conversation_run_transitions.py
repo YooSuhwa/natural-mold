@@ -26,7 +26,7 @@ from app.authz.worker_conversation_scope import WorkerConversationTarget, load_w
 from app.chat_recovery.identity import ATTACHMENT_LOADER, recovery_runtime_digest
 from app.chat_recovery.model_attempts import new_model_attempt_budget
 from app.config import settings
-from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION
+from app.conversation_runs.room_controls import supports_room_controls
 from app.database import TenantScoped
 from app.error_codes import conversation_not_found
 from app.exceptions import AppError
@@ -276,9 +276,8 @@ async def _transition_to_running(
 
         if not await automatic_run_can_start(session, run, target.conversation.context):
             return run, False
-        if (
-            isinstance(target.conversation.context, RoomExecutionContext)
-            and target.conversation.context.control_version == ROOM_CONTROL_VERSION
+        if isinstance(target.conversation.context, RoomExecutionContext) and supports_room_controls(
+            target.conversation.context.control_version
         ):
             from app.agent_runtime.room_clock_approval import bind_run_clock
             from app.agent_runtime.room_peer_tool import bind_run_peers

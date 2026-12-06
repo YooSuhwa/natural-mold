@@ -28,6 +28,7 @@ class RoomTimelineMessage(_TimelineModel):
     automation_kind: Literal["schedule", "webhook"] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    work_request: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     mentions: list[RoomTimelineAuthor] = Field(default_factory=list)
     can_edit: bool = False
     can_delete: bool = False
@@ -103,6 +104,15 @@ class RoomTimelineOptionAnswer(_RoomTimelineAnswer):
     kind: Literal["option"] = "option"
     prompt: str = Field(min_length=1, max_length=8000)
     options: list[RoomTimelineChoice] = Field(min_length=1, max_length=32)
+    allows_custom_text: Literal[True] | None = None
+
+
+class RoomTimelineMultipleOptionsAnswer(_RoomTimelineAnswer):
+    kind: Literal["options"] = "options"
+    prompt: str = Field(min_length=1, max_length=8000)
+    options: list[RoomTimelineChoice] = Field(min_length=2, max_length=32)
+    min_selections: int = Field(ge=1, le=32)
+    max_selections: int = Field(ge=2, le=32)
 
 
 class RoomTimelineConnectionAnswer(_RoomTimelineAnswer):
@@ -112,7 +122,10 @@ class RoomTimelineConnectionAnswer(_RoomTimelineAnswer):
 
 
 type RoomTimelineAnswer = Annotated[
-    RoomTimelineTextAnswer | RoomTimelineOptionAnswer | RoomTimelineConnectionAnswer,
+    RoomTimelineTextAnswer
+    | RoomTimelineOptionAnswer
+    | RoomTimelineMultipleOptionsAnswer
+    | RoomTimelineConnectionAnswer,
     Field(discriminator="kind"),
 ]
 

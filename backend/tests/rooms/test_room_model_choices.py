@@ -54,7 +54,7 @@ def run_secret() -> Iterator[str]:
         ("Revised", "llm_send"),
     ],
 )
-async def test_native_single_choice_obeys_option_and_policy_at_each_boundary(
+async def test_native_suggested_answers_obey_policy_at_each_boundary(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
     selected: str,
@@ -89,7 +89,6 @@ async def test_native_single_choice_obeys_option_and_policy_at_each_boundary(
             "choice-email", ("common",), frozenset([block_at]), "block", frozenset(["EMAIL"])
         )
         guard = Guard(RuleSet("room-choice", 1, (rule,)), room.tenant_id)
-    chosen = "Revised"
     requests: list[dict] = []
 
     def provider(request: httpx.Request) -> httpx.Response:
@@ -117,7 +116,7 @@ async def test_native_single_choice_obeys_option_and_policy_at_each_boundary(
             assert json.loads(original_call["function"]["arguments"]) == inspected
             assert body["messages"][-1] == {
                 "role": "tool",
-                "content": chosen,
+                "content": selected,
                 "tool_call_id": original_call["id"],
             }
             message = {"role": "assistant", "content": "Summary ready"}
@@ -171,12 +170,11 @@ async def test_native_single_choice_obeys_option_and_policy_at_each_boundary(
             decision = Command(
                 resume={slot.id: {"decisions": [{"type": "respond", "message": selected}]}}
             )
-            if selected != chosen or block_at == "llm_send":
+            if block_at == "llm_send":
                 with pytest.raises(GateRejected) as denied:
                     await graph.ainvoke(decision, config)
                 assert len(requests) == 1
-                if block_at == "llm_send":
-                    assert denied.value.reason == GateReason.POLICY_BLOCKED
+                assert denied.value.reason == GateReason.POLICY_BLOCKED
                 return
             actual = await graph.ainvoke(decision, config)
     assert len(requests) == 2 and actual["messages"][-1].content == "Summary ready"
@@ -184,7 +182,7 @@ async def test_native_single_choice_obeys_option_and_policy_at_each_boundary(
     assert (returned.name, returned.tool_call_id, returned.content) == (
         "ask_user",
         "call_summary_format",
-        chosen,
+        selected,
     )
 
 

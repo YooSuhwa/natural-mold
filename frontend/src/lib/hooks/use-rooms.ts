@@ -10,6 +10,8 @@ import {
   type QueryClient,
 } from '@tanstack/react-query'
 
+import { officeAccess } from '@moldy/room-client/office-access'
+
 import { ApiError } from '@/lib/api/errors'
 import { roomsApi } from '@/lib/api/rooms'
 import { SESSION_QUERY_KEY, useSession } from '@/lib/auth/session'
@@ -69,6 +71,7 @@ export function useRoomsAvailability() {
     orgId: org?.id,
     canRead,
     canCreate,
+    officeEnabled: canRead && officeAccess(settings.data?.settings).canRead,
     readError,
     readPending,
     enabled: canCreate || (checkHistory && !history.isError && history.data === true),

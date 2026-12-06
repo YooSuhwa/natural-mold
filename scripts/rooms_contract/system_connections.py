@@ -28,7 +28,7 @@ ENTRIES = {
     ),
     "services.conversation_run_transitions._transition_to_running": (
         "assignment",
-        "lock_executable_run automatic_run_can_start ROOM_CONTROL_VERSION "
+        "lock_executable_run automatic_run_can_start supports_room_controls "
         "bind_configured_room_news transition_run",
     ),
     "approvals.room_news_dispatch.check_news_approval_pin": (

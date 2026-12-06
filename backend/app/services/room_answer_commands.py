@@ -22,7 +22,7 @@ from app.conversation_gate.room_text import (
     require_room_text_workers,
 )
 from app.models.room_journal import RoomCommandReceipt
-from app.schemas.room_answer_command import RoomAnswer, RoomOptionAnswer
+from app.schemas.room_answer_command import RoomAnswer, RoomMultipleOptionsAnswer, RoomOptionAnswer
 from app.schemas.room_connection_answer import RoomConnectionAnswer
 from app.services.room_answer_options import check_option_display, option_label
 from app.services.room_answer_proof import answer_text_scope
@@ -45,9 +45,8 @@ async def prepare_room_answer(
     command_digest: str,
 ) -> PreparedRoomAnswer:
     source = await answer_source(db, actor, authz, room_id, command.assignment_id, command.wait_id)
-    if (
-        not compare_digest(command.answer_token, source.slot.token)
-        or command.answer.kind != source.slot.kind
+    if not compare_digest(command.answer_token, source.slot.token) or not source.slot.accepts(
+        command.answer.kind
     ):
         raise stale_answer()
     target = source.target
@@ -64,19 +63,26 @@ async def prepare_room_answer(
         target.assignment.attempt_no,
         command.client_request_id,
         command_digest,
+        custom_option_text=source.slot.kind in ("option", "options")
+        and command.answer.kind == "text",
     )
     secrets: tuple[str, ...] = ()
+    if source.slot.kind in ("option", "options"):
+        secrets = await answer_secrets(db, target.assignment.agent_id, target.wait.conversation_id)
     if isinstance(command.answer, RoomOptionAnswer):
         text = option_label(source.slot, command.answer.option_index)
-        secrets = await answer_secrets(db, target.assignment.agent_id, target.wait.conversation_id)
+    elif isinstance(command.answer, RoomMultipleOptionsAnswer):
+        from app.services.room_answer_options import selected_labels
+
+        text = selected_labels(source.slot, command.answer.option_indices)
     else:
         text = command.answer.text
     await db.rollback()
     await require_room_text_workers()
-    if isinstance(command.answer, RoomOptionAnswer):
+    if source.slot.kind in ("option", "options"):
         await check_option_display(source.slot, source.policy, secrets)
     proof = await inspect_room_text(scope, source.policy, text)
-    if isinstance(command.answer, RoomOptionAnswer) and proof.text != text:
+    if command.answer.kind in ("option", "options") and proof.text != text:
         raise GateRejected(GateReason.POLICY_BLOCKED)
     return PreparedRoomAnswer(source.policy, proof)
 
@@ -95,13 +101,13 @@ async def apply_room_answer(
     if (
         not compare_digest(command.answer_token, source.slot.token)
         or prepared.policy.version != source.policy.version
-        or source.slot.kind != command.answer.kind
+        or not source.slot.accepts(command.answer.kind)
     ):
         raise stale_answer()
     await recheck_room_policy(db, actor.tenant_id, prepared.policy)
     fields: dict[str, object] = {
         "type": "room_answer",
-        "kind": source.slot.kind,
+        "kind": command.answer.kind,
         "receiptId": str(receipt.id),
         "policy": source.policy.version,
         "detector": source.policy.detector_version,
@@ -122,11 +128,15 @@ async def apply_room_answer(
             target.assignment.attempt_no,
             receipt.command_id,
             receipt.request_digest,
+            custom_option_text=source.slot.kind in ("option", "options")
+            and command.answer.kind == "text",
         )
         fields["text"] = await admitted_room_text(db, scope, prepared.proof)
         fields["digest"] = admitted_room_text_digest(scope, prepared.proof)
         if isinstance(command.answer, RoomOptionAnswer):
             fields["optionIndex"] = command.answer.option_index
+        elif isinstance(command.answer, RoomMultipleOptionsAnswer):
+            fields["optionIndices"] = command.answer.option_indices
     try:
         await _answer(
             db,

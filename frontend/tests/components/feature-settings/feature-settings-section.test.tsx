@@ -46,6 +46,7 @@ const ASYNC = 'agents.async_subagents'
 const USER_STARTED = 'agents.async_subagents.user_started'
 const NOTICES = 'chat.work_notifications'
 const MAX_CONCURRENT = 'agents.async_subagents.max_concurrent'
+const ROOM_OFFICE = 'projects.rooms.office'
 const ROOM_PHOTOS = 'projects.rooms.profile_photos'
 
 function feature(row: Partial<FeatureRow> & { key: string }): FeatureRow {
@@ -100,6 +101,36 @@ describe('feature settings sections', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     api.mine.mockResolvedValue({ settings: [] })
+  })
+
+  it('lets a company admin enable the named 3D office feature in English', async () => {
+    api.company.mockResolvedValue(screenOf([offHere(ROOM_OFFICE, 'company')]))
+    api.putCompany.mockResolvedValue(screenOf([feature({ key: ROOM_OFFICE })]))
+    render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <CompanyFeaturesSection tenantId="tenant-1" canEdit />
+      </NextIntlClientProvider>,
+    )
+
+    const toggle = await screen.findByRole('switch', { name: 'Moldy Office' })
+    expect(toggle).not.toBeChecked()
+    expect(screen.getByText(/in the 3D office/)).toBeInTheDocument()
+    await userEvent.click(toggle)
+    expect(api.putCompany).toHaveBeenCalledWith('tenant-1', ROOM_OFFICE, true, VERSION)
+  })
+
+  it('lets an organization admin disable just Moldy Office in Korean', async () => {
+    const rooms = feature({ key: 'projects.rooms' })
+    api.organization.mockResolvedValue(screenOf([rooms, feature({ key: ROOM_OFFICE })]))
+    api.putOrganization.mockResolvedValue(screenOf([rooms, offHere(ROOM_OFFICE, 'organization')]))
+    render(<OrganizationFeaturesSection orgId="org-1" canEdit />)
+
+    const toggle = await screen.findByRole('switch', { name: '몰디 오피스' })
+    expect(toggle).toBeChecked()
+    expect(screen.getByText(/3D 오피스에서/)).toBeInTheDocument()
+    await userEvent.click(toggle)
+    expect(api.putOrganization).toHaveBeenCalledWith('org-1', ROOM_OFFICE, false, VERSION)
+    expect(screen.getByTestId('feature-projects.rooms')).toBeChecked()
   })
 
   it('lets the organization use initials in existing rooms while new rooms are disabled', async () => {

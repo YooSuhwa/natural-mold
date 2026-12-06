@@ -23,6 +23,7 @@ from app.models.conversation_run import ConversationRun
 from app.models.room_journal import RoomCommandReceipt, RoomEvent
 from app.models.room_work_wait import RoomQuestionWait
 from app.services.conversation_run_state import transition_run
+from app.services.room_active_assignments import active_assignments
 from app.services.room_assignment_status_journal import project_room_statuses
 from app.services.room_timeline_assignments import project_current_wait, project_item
 from app.services.room_timeline_scope import timeline_scope
@@ -41,11 +42,20 @@ __all__ = ["scene"]
 _QUESTION = {"type": "ask_user", "question": "Which day works?"}
 
 
-def _choice_node(choices: tuple[str, ...]) -> QuestionNode:
-    from app.agent_runtime.tools.room_question import room_ask_user
+def _choice_node(choices: tuple[str, ...], *, multiple: bool = False) -> QuestionNode:
+    from app.agent_runtime.tools.room_question import (
+        room_ask_user,
+        room_ask_user_with_multiple_choices,
+    )
 
     def node(state: Answers) -> Answers:
-        label = room_ask_user.invoke({"question": _QUESTION["question"], "options": list(choices)})
+        args = {"question": _QUESTION["question"], "options": list(choices)}
+        if multiple:
+            label = room_ask_user_with_multiple_choices.invoke(
+                {**args, "mode": "multi_select", "min_selections": 2, "max_selections": 2}
+            )
+        else:
+            label = room_ask_user.invoke(args)
         return {"answers": [label]}
 
     return node
@@ -85,6 +95,7 @@ async def _pause(
     *,
     before_question: Callable[[UUID], Awaitable[None]] | None = None,
     choices: tuple[str, ...] = (),
+    multiple: bool = False,
 ) -> PausedQuestion:
     saver = InMemorySaver()
     monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", lambda: saver)
@@ -106,7 +117,9 @@ async def _pause(
         run = await db.get_one(ConversationRun, run_id)
         conversation = await db.get_one(Conversation, run.conversation_id)
         paused = PausedChat(db, run, conversation, scene.actor, saver)
-        graph = paused.graph(wait=_choice_node(choices) if choices else ask(_QUESTION))
+        graph = paused.graph(
+            wait=_choice_node(choices, multiple=multiple) if choices else ask(_QUESTION)
+        )
         result = await graph.ainvoke({"answers": []}, paused.config())
         [interrupt] = result["__interrupt__"]
         await transition_run(db, run, "interrupted", interrupt_id=interrupt.id)
@@ -123,7 +136,7 @@ async def _pause(
     async with TestSession() as db:
         assert await project_room_statuses(db, scene.actor, scene.room.id) >= 1
         await db.commit()
-    token = await _answer_form(scene, assignment, ident, choices=choices)
+    token = await _answer_form(scene, assignment, ident, choices=choices, multiple=multiple)
     assert token is not None
     return PausedQuestion(
         UUID(str(posted["messageId"])),
@@ -138,7 +151,12 @@ async def _pause(
 
 
 async def _answer_form(
-    scene: DirectWork, assignment: UUID, ident: UUID, *, choices: tuple[str, ...] = ()
+    scene: DirectWork,
+    assignment: UUID,
+    ident: UUID,
+    *,
+    choices: tuple[str, ...] = (),
+    multiple: bool = False,
 ) -> str | None:
     async with TestSession() as db:
         scope = await timeline_scope(
@@ -165,7 +183,11 @@ async def _answer_form(
             return None
         assert summary is not None and summary.can_decide is True
         assert current == descriptor
-        if choices:
+        if multiple:
+            assert descriptor.answer.kind == "options"
+            assert (descriptor.answer.min_selections, descriptor.answer.max_selections) == (2, 2)
+            assert [o.label for o in descriptor.answer.options] == list(choices)
+        elif choices:
             assert descriptor.answer.kind == "option"
             assert [(o.index, o.label) for o in descriptor.answer.options] == list(
                 enumerate(choices)
@@ -209,6 +231,14 @@ async def test_public_answer_records_only_the_requesters_exact_question_once(
     scene: DirectWork, client: AsyncClient, test_app: FastAPI, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     question = await _pause(client, scene, monkeypatch)
+    async with TestSession() as db:
+        scope = await timeline_scope(db, scene.actor, room_id=scene.room.id, authz=scene.authz)
+        [active] = (await active_assignments(db, scene.actor, scope, include_decisions=True)).items
+        assert (active.assignment_id, active.wait_reason, active.can_decide) == (
+            question.assignment_id,
+            "question",
+            True,
+        )
     key = str(uuid4())
     text = "Friday afternoon"
     payload = question.fields(text)
@@ -297,6 +327,23 @@ async def test_accepted_text_answer_resumes_only_its_named_parent(
     await _assert_current_question_resume(scene, client, monkeypatch, held=held)
 
 
+@pytest.mark.parametrize("custom_text", [False, True], ids=["checkboxes", "custom-text"])
+async def test_multiple_choices_or_custom_text_resume_the_original_question(
+    scene: DirectWork,
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    custom_text: bool,
+) -> None:
+    await _assert_current_question_resume(
+        scene,
+        client,
+        monkeypatch,
+        choices=("Monday", "Tuesday", "Friday"),
+        custom_option_text=custom_text,
+        multiple=True,
+    )
+
+
 async def _assert_current_question_resume(
     scene: DirectWork,
     client: AsyncClient,
@@ -304,6 +351,8 @@ async def _assert_current_question_resume(
     *,
     held: bool = False,
     choices: tuple[str, ...] = (),
+    custom_option_text: bool = False,
+    multiple: bool = False,
 ) -> None:
     from app.authz.room_execution_scope import room_context_for_run
     from app.conversation_gate.decisions import GateRejected
@@ -320,7 +369,7 @@ async def _assert_current_question_resume(
     from app.services.room_work_lifecycle import reconcile_room_assignment_lifecycle
     from app.services.room_work_resume import verify_room_resume_input
 
-    target = await _pause(client, scene, monkeypatch, choices=choices)
+    target = await _pause(client, scene, monkeypatch, choices=choices, multiple=multiple)
     if held:
         async with TestSession() as db:
             company = await db.get_one(Tenant, scene.actor.tenant_id)
@@ -328,10 +377,19 @@ async def _assert_current_question_resume(
             await db.commit()
         token = await _answer_form(scene, target.assignment_id, target.wait_id)
         assert token == target.answer_token
-    answer = choices[1] if choices else "Continue with the revised schedule"
+    choose_option = bool(choices) and not custom_option_text and not multiple
+    answer = choices[1] if choose_option else "Continue with the revised schedule"
     fields = target.fields(answer)
-    if choices:
+    if choose_option:
         fields["answer"] = {"kind": "option", "optionIndex": 1}
+    if multiple:
+        for invalid in ([0], [0, 0], [0, 1, 2], [1, 4]):
+            malformed = {**fields, "answer": {"kind": "options", "optionIndices": invalid}}
+            rejected = await send(client, str(scene.room.id), "room_answer", **malformed)
+            assert rejected.status_code == 422
+        if not custom_option_text:
+            answer = "\n".join((choices[0], choices[2]))
+            fields["answer"] = {"kind": "options", "optionIndices": [2, 0]}
     submitted = await send(client, str(scene.room.id), "room_answer", **fields)
     _receipt(submitted, target, answer)
     model_use = tuples(scene.actor.user_id, ("can_use", f"llm_model:{scene.agents[0].model_id}"))
@@ -406,7 +464,7 @@ async def _assert_current_question_resume(
             org_context=context,
             conversation_gate=pin,
         )
-        if choices:
+        if choose_option:
             intent = opened.payload["room_answer_decision"]
             assert (intent["kind"], intent["optionIndex"], intent["text"]) == ("option", 1, answer)
             for change in (
@@ -422,6 +480,16 @@ async def _assert_current_question_resume(
                     await commands.prepare_command(
                         db, changed, conversation=conversation, context=context, cfg=cfg
                     )
+            # Identical text must not turn a choice receipt into a custom answer.
+            typed_intent = {**intent, "kind": "text"}
+            del typed_intent["optionIndex"]
+            converted = replace(
+                opened, payload={**opened.payload, "room_answer_decision": typed_intent}
+            )
+            with pytest.raises(GateRejected):
+                await commands.prepare_command(
+                    db, converted, conversation=conversation, context=context, cfg=cfg
+                )
         prepared = await commands.prepare_command(
             db, opened, conversation=conversation, context=context, cfg=cfg
         )
@@ -446,7 +514,9 @@ async def _assert_current_question_resume(
                 Command(resume=prepared.input_payload, update={"messages": []}),
             )
         chat = PausedChat(db, child, conversation, context, target.saver)
-        graph = chat.graph(wait=_choice_node(choices) if choices else ask(_QUESTION))
+        graph = chat.graph(
+            wait=_choice_node(choices, multiple=multiple) if choices else ask(_QUESTION)
+        )
         result = await graph.ainvoke(resume, chat.config())
         expected = answer if choices else prepared.input_payload[target.interrupt_id]
         assert result["answers"] == [expected]

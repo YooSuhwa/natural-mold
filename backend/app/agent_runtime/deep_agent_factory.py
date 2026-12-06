@@ -489,11 +489,23 @@ def build_agent_impl(
     from app.agent_runtime.room_clock_approval import settle_room_clock
     from app.agent_runtime.tools.room_question import is_room_question_tool
     from app.conversation_gate.room_news_approval import settle_room_news
+    from app.conversation_gate.room_plan import ROOM_PLAN_TOOL, room_write_todos
 
     # Preserve a configured approval requirement. Such a tool cannot produce the
     # protected Room question that its requester is authorized to answer.
     if interrupt_on is True or isinstance(interrupt_on, dict) and interrupt_on.get("ask_user"):
         tools = [tool for tool in tools if not is_room_question_tool(tool)]
+    if any(tool is room_write_todos for tool in tools):
+        if (
+            interrupt_on is True
+            or isinstance(interrupt_on, dict)
+            and interrupt_on.get(ROOM_PLAN_TOOL)
+        ):
+            tools = [tool for tool in tools if tool is not room_write_todos]
+        else:
+            compatible_middleware = [
+                item for item in compatible_middleware if item.name != "TodoListMiddleware"
+            ]
     tools, interrupt_on, room_clock_approved = settle_room_clock(
         conversation_gate, tools, interrupt_on
     )

@@ -235,11 +235,14 @@ async def agent_candidates(
     search: str | None,
     limit: int,
     standalone: bool = False,
+    candidate_id: UUID | None = None,
 ) -> RoomAgentCandidates:
     room_id = room.id
     period = await _period(db, context, room_id, authz) if standalone else None
     existing = select(RoomAgent.agent_id_snapshot).where(_member_scope(room, context))
     query = _invitees(context, authz).where(Agent.id.not_in(existing))
+    if candidate_id is not None:
+        query = query.where(Agent.id == candidate_id)
     policy = await read_room_publication_policy(db, context.tenant_id)
     term = search.strip().casefold() if search else ""
     if term and policy.mode == "off":

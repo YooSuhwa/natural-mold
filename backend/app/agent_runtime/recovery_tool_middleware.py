@@ -139,14 +139,14 @@ class RecoveryToolMiddleware(AgentMiddleware):
                     )
                     from app.conversation_runs.room_controls import (
                         ROOM_CONTROL_METADATA_KEY,
-                        ROOM_CONTROL_VERSION,
+                        supports_room_controls,
                     )
                     from app.guardrails.pinning import admission_policy_for_run
 
                     metadata = run.metadata_json or {}
                     if (
                         room_run is None
-                        or metadata.get(ROOM_CONTROL_METADATA_KEY) != ROOM_CONTROL_VERSION
+                        or not supports_room_controls(metadata.get(ROOM_CONTROL_METADATA_KEY))
                         or not room_question_runtime_enabled(
                             admission_policy_for_run(metadata, fence.tenant.tenant_id)
                         )

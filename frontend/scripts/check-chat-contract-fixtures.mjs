@@ -6,7 +6,8 @@ import { test } from 'node:test'
 import { scanChatContract } from './check-chat-contract.mjs'
 
 function scan(files) {
-  const root = mkdtempSync(join(tmpdir(), 'moldy-chat-contract-'))
+  const workspace = mkdtempSync(join(tmpdir(), 'moldy-chat-contract-'))
+  const root = join(workspace, 'frontend')
   try {
     for (const [path, contents] of Object.entries(files)) {
       const target = join(root, path)
@@ -17,7 +18,7 @@ function scan(files) {
       .map(({ id }) => id)
       .sort()
   } finally {
-    rmSync(root, { recursive: true, force: true })
+    rmSync(workspace, { recursive: true, force: true })
   }
 }
 
@@ -232,4 +233,38 @@ test('restricts the room read adapter to history windows and read receipts', () 
       "export { reportRoomRead } from '@/lib/ag-ui/room-client'",
     ].join('\n'),
   }), Array(3).fill(`room-chat-boundary:${adapter}:${client}`))
+})
+
+test('limits office work actions to the protected command, snapshot and wait client', () => {
+  const specifier = '@moldy/room-client/room-client'
+  const shared = '../packages/room-client/src/room-client.ts'
+  const adapter = '../office/src/office-work-actions.tsx'
+  const imports = `import { loadRoomInlineWait, readRoomAssignmentSnapshot, submitRoomCommand as submit } from '${specifier}'`
+  const code = { [shared]: 'export const submitRoomCommand = () => {}', [adapter]: imports }
+  assert.deepEqual(scan(code), [])
+  assert.deepEqual(scan({
+    ...code,
+    [adapter]: `${imports}\nexport { submit }\nimport { observeRoom } from '${specifier}'`,
+  }), Array(2).fill(`room-chat-boundary:${adapter}:src/lib/ag-ui/room-client.ts`))
+})
+
+test('keeps the office composer and room reader on their own client bindings', () => {
+  const specifier = '@moldy/room-client/room-client'
+  const shared = '../packages/room-client/src/room-client.ts'
+  const reader = '../office/src/room-reader.ts'
+  const console = '../office/src/room-console.tsx'
+  const code = {
+    [shared]: 'export const submitRoomCommand = () => {}',
+    [reader]: `import { observeRoom, loadOlderRoomMessages } from '${specifier}'`,
+    [console]: `import { submitRoomCommand as submit } from '${specifier}'`,
+  }
+  assert.deepEqual(scan(code), [])
+  assert.deepEqual(scan({
+    ...code,
+    [reader]: `${code[reader]}\nimport { submitRoomCommand } from '${specifier}'`,
+    [console]: `${code[console]}\nexport { submit }\nimport * as client from '${specifier}'`,
+  }), [
+    ...Array(2).fill(`room-chat-boundary:${console}:src/lib/ag-ui/room-client.ts`),
+    `room-chat-boundary:${reader}:src/lib/ag-ui/room-client.ts`,
+  ])
 })

@@ -59,6 +59,7 @@ def test_system_entries_have_explicit_room_decisions(observed: dict[str, set[str
         "conversation.room.run@v3",
         "conversation.room.run@v4",
         "conversation.room.run@v5",
+        "conversation.room.run@v6",
     )
 
 

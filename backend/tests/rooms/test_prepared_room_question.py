@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, ToolMessage
 from sqlalchemy import select
 
 from app.agent_runtime.credential_resolution import resolve_llm_api_key_for_agent
@@ -17,6 +17,7 @@ from app.authz.conversation_agent_checks import bind_request_authz
 from app.authz.room_execution_scope import room_context_for_input, room_context_for_run
 from app.authz.runtime import get_authz
 from app.chat_recovery.fence import fence_for_run, run_fence_scope
+from app.conversation_gate.room_plan import ROOM_PLAN_SAVED, ROOM_PLAN_TOOL
 from app.dependencies import CurrentUser
 from app.guardrails.pinning import pin_run_guardrails
 from app.models.conversation_run import ConversationRun, ConversationRunToolReceipt
@@ -45,9 +46,9 @@ from tests.rooms.test_room_retry_versions import _send, scene
 __all__ = ["scene"]
 
 
-@pytest.mark.parametrize("peer_question", [False, True])
-async def test_worker_prepares_a_native_question_from_a_direct_room_post(
-    peer_question: bool,
+@pytest.mark.parametrize("control", ["question", "peer_question", "plan"])
+async def test_worker_prepares_a_native_control_from_a_direct_room_post(
+    control: str,
     client: AsyncClient,
     scene: DirectWork,
     test_app: FastAPI,
@@ -131,7 +132,7 @@ async def test_worker_prepares_a_native_question_from_a_direct_room_post(
     call = AIMessage(
         "", tool_calls=[{"name": "ask_user", "args": {"question": question}, "id": "call_question"}]
     )
-    if peer_question:
+    if control == "peer_question":
         call = AIMessage(
             "",
             tool_calls=[
@@ -142,7 +143,24 @@ async def test_worker_prepares_a_native_question_from_a_direct_room_post(
                 }
             ],
         )
-    provider = kit.ScriptedFactory({model.model_name: [call]})
+    replies = [call]
+    if control == "plan":
+        replies = [
+            AIMessage(
+                "",
+                tool_calls=[
+                    {
+                        "name": ROOM_PLAN_TOOL,
+                        "id": "call_plan",
+                        "args": {
+                            "todos": [{"content": "Review the draft", "status": "in_progress"}]
+                        },
+                    }
+                ],
+            ),
+            AIMessage("The draft is ready for review."),
+        ]
+    provider = kit.ScriptedFactory({model.model_name: replies})
     lease = await materialize_prepared_execution(
         RuntimeOwnershipRequest(run_id, room.conversation_id, room.agent_id, room),
         prepare_inputs=resolver,
@@ -157,8 +175,18 @@ async def test_worker_prepares_a_native_question_from_a_direct_room_post(
                 state = await lease.runnable.ainvoke(
                     {"messages": list(lease.messages)}, dict(lease.config)
                 )
+            if control == "plan":
+                assert "__interrupt__" not in state
+                [message] = [item for item in state["messages"] if isinstance(item, ToolMessage)]
+                assert (message.name, message.tool_call_id, message.content) == (
+                    ROOM_PLAN_TOOL,
+                    "call_plan",
+                    ROOM_PLAN_SAVED,
+                )
+                assert [model.model_name, model.model_name] == kit.SENDS
+                return
             [native] = state["__interrupt__"]
-            if peer_question:
+            if control == "peer_question":
                 from app.models.room_peer_delegation import RoomPeerDelegation
                 from app.models.room_work import RoomAssignment
 

@@ -32,7 +32,7 @@ from app.conversation_runs import commands
 from app.conversation_runs.jobs import enqueue_run
 from app.conversation_runs.room_controls import (
     ROOM_CONTROL_METADATA_KEY,
-    ROOM_CONTROL_VERSION,
+    supports_room_controls,
     verified_control_version,
 )
 from app.exceptions import ConflictError
@@ -132,7 +132,7 @@ async def room_parent_admission_policy(
             metadata.get(ROOM_CONTROL_METADATA_KEY), present=ROOM_CONTROL_METADATA_KEY in metadata
         )
         if (
-            version != ROOM_CONTROL_VERSION
+            not supports_room_controls(version)
             or commands.is_legacy(metadata)
             or not room_question_runtime_enabled(policy)
         ):
@@ -242,7 +242,7 @@ async def admit_room_resume(
         "room_slot_digest": service.digest([slot.interrupt_id, list(slot.namespace), slot.payload]),
     }
     if policy.surface == "room_text":
-        if len(pending) != 1 or target.control_version != ROOM_CONTROL_VERSION:
+        if len(pending) != 1 or not supports_room_controls(target.control_version):
             raise _stale()
         if isinstance(intent, ApprovalRequest):
             from app.approvals.room_product_tool_resume import check_tool_resume_admission
@@ -404,7 +404,7 @@ async def verify_room_resume_input(
     ):
         raise GateRejected(GateReason.INVALID_ADMISSION)
     if policy.surface == "room_text" and (
-        context.control_version != ROOM_CONTROL_VERSION or commands.is_legacy(run.metadata_json)
+        not supports_room_controls(context.control_version) or commands.is_legacy(run.metadata_json)
     ):
         raise GateRejected(GateReason.INVALID_ADMISSION)
     return policy
@@ -461,7 +461,7 @@ async def prepare_room_resume_answer(
         if set(command) != fields:
             raise _stale()
         return resume.input_payload
-    if len(pending) != 1 or context.control_version != ROOM_CONTROL_VERSION:
+    if len(pending) != 1 or not supports_room_controls(context.control_version):
         raise _stale()
 
     return await CheckedRoomResume.from_checkpoint(

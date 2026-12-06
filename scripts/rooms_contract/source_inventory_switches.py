@@ -6,6 +6,11 @@ Values specify the required behavior when a room assignment reaches the boundary
 """
 
 SWITCHES: dict[tuple[str, str], dict[str, str]] = {
+    ("authz/office_access.py", "office_writable"): {
+        "rooms.reason == 'operator_stop' or decide(ROOM_OFFICE, stored).value is not True": (
+            "Hide office reads and writes when Rooms is stopped or the office switch is off."
+        ),
+    },
     ("services/room_authors.py", "_roster_source"): {
         "authz.filter_visible(Principal.for_user(actor), 'can_run', candidates, "
         "legacy=[agent_object(row[0]) for row in agents if row[2] == actor.user_id], "
@@ -156,8 +161,9 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
         ),
     },
     ("routers/room_timeline.py", "room_work_items"): {
-        "opened.reader.work_items(opened.actor, opened.expires, room_id, group, offset, limit, proposal)": (
-            "Count and page only authorized work, including a notification targeting one proposal."
+        "opened.reader.work_items(opened.actor, opened.expires, room_id, group, offset, "
+        "limit, proposal, kind=kind)": (
+            "Count and page the viewer's authorized work using the requested proposal or approval filter."
         ),
     },
     ("routers/room_timeline.py", "room_history"): {
@@ -175,8 +181,10 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
         ),
     },
     ("routers/room_timeline.py", "room_observation"): {
-        "opened.reader.observe(opened.actor, opened.expires, room_id, None, after=after)": (
-            "Scope public observation and resume to the current user, room and session."
+        "opened.reader.observe(opened.actor, opened.expires, room_id, None, after=after, "
+        "live_provenance=live_provenance)": (
+            "Scope room observation to the current viewer and session. Only subscribers that "
+            "opt in receive the distinction between live activity and replay."
         ),
     },
     ("routers/room_timeline.py", "assignment_observation"): {
@@ -236,6 +244,9 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
         ),
     },
     ("services/room_timeline_transport.py", "RoomTimelineTransport._stream"): {
+        "live_provenance and group.seq > opened_through": (
+            "Mark a visible room event as live only after the subscriber's opening watermark."
+        ),
         "self.audience.for_frame(key, sub.member)": (
             "Reauthorize the subscriber immediately before each content frame."
         ),
@@ -350,7 +361,7 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
         "ROOM_CONTROL_METADATA_KEY: Final = 'room_control_version'": (
             "Preserve the persisted physical control marker across worker upgrades."
         ),
-        "ROOM_CONTROL_VERSION: Final = 5": "Use the verified v5 control protocol.",
+        "ROOM_CONTROL_VERSION: Final = 6": "Stamp the verified v6 protocol on new Room runs.",
     },
     ("services/conversation_agent_context.py", "resolve_agent_context"): {
         "stream_attr('with_user_display_name_context')(effective_prompt, user)": (

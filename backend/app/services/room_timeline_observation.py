@@ -34,6 +34,7 @@ def encode_frame(frame: Frame) -> bytes:
 @dataclass(frozen=True, slots=True)
 class OutgoingGroup:
     event_id: UUID
+    seq: int
     frames: tuple[bytes, ...]
     private: bool
     intermediate: UUID | None
@@ -83,6 +84,7 @@ def encode_group(
                 break
     return OutgoingGroup(
         event.id,
+        event.seq,
         (*map(encode_frame, projected), marker),
         linked_message
         or scope.assignment_id is not None

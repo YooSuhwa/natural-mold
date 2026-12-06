@@ -12,6 +12,11 @@ from app.authz.room_access import authorize_room
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
 from app.dependencies import get_db, get_org_context, verify_csrf
+from app.schemas.office_appearance import (
+    AgentOfficeAppearance,
+    OfficeRoomRoster,
+    SaveOfficeAppearance,
+)
 from app.schemas.room import (
     RoomAgentCandidates,
     RoomAgentInvite,
@@ -28,7 +33,14 @@ from app.schemas.room import (
     RoomUpdate,
 )
 from app.schemas.room_authors import ParticipantKind, RoomAuthorRoster
-from app.services import room_author_avatars, room_authors, rooms, rooms_participants
+from app.services import (
+    office_appearance,
+    office_roster,
+    room_author_avatars,
+    room_authors,
+    rooms,
+    rooms_participants,
+)
 
 router = APIRouter(prefix="/api/rooms", tags=["rooms"])
 DB = Annotated[AsyncSession, Depends(get_db)]
@@ -220,13 +232,48 @@ async def room_agent_candidates(
     response: Response,
     search: Search = None,
     limit: PageSize = 50,
+    agent_id: UUID | None = None,
 ) -> RoomAgentCandidates:
     room = await authorize_room(db, context, room_id, "can_manage_agents", authz=authz)
     rooms.require_writable(room)
     response.headers["Cache-Control"] = "private, no-store"
     return await rooms_participants.agent_candidates(
-        db, context, room, authz, search=search, limit=limit, standalone=True
+        db, context, room, authz, search=search, limit=limit, standalone=True, candidate_id=agent_id
     )
+
+
+@router.get("/{room_id}/agents/{agent_id}/appearance")
+@authz_policy(_room("can_view"))
+async def read_office_appearance(
+    room_id: UUID, agent_id: UUID, response: Response, db: DB, context: Context, authz: Authz
+) -> AgentOfficeAppearance:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await office_appearance.read(db, context, authz, room_id, agent_id)
+
+
+@router.get("/{room_id}/office-roster")
+@authz_policy(_room("can_view"))
+async def read_office_roster(
+    room_id: UUID, response: Response, db: DB, context: Context, authz: Authz
+) -> OfficeRoomRoster:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await office_roster.read(db, context, authz, room_id)
+
+
+@router.put("/{room_id}/agents/{agent_id}/appearance")
+@authz_policy(_room("can_view"))
+async def save_office_appearance(
+    room_id: UUID,
+    agent_id: UUID,
+    body: SaveOfficeAppearance,
+    response: Response,
+    db: DB,
+    context: Context,
+    authz: Authz,
+    _csrf: CSRF,
+) -> AgentOfficeAppearance:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await office_appearance.save(db, context, authz, room_id, agent_id, body)
 
 
 @router.post("/{room_id}/agents", status_code=201, responses={200: {"model": RoomAgentOut}})

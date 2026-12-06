@@ -5,9 +5,15 @@ import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { ApiError } from '@/lib/api/client'
-import type { RoomCommand, RoomTimelineItem, RoomWaitAnswer } from '@/lib/ag-ui/room-types'
+import {
+  canWriteRoomAnswer,
+  pickRoomChoice,
+  roomQuestionDecision,
+  type RoomAnswerDecision,
+} from '@moldy/room-client/room-command'
+import type { RoomTimelineItem, RoomWaitAnswer } from '@/lib/ag-ui/room-types'
 
-export type RoomWaitDecision = Extract<RoomCommand, { operation: 'room_answer' }>['answer']
+export type RoomWaitDecision = RoomAnswerDecision
 
 export type RoomAnswerHandler = (
   item: RoomTimelineItem,
@@ -26,7 +32,7 @@ export function RoomWaitAnswerForm({ item, slot, onAnswer, onRefresh }: Props) {
   const t = useTranslations('roomTimeline.answer')
   const choiceName = useId()
   const [text, setText] = useState('')
-  const [index, setIndex] = useState<number | null>(null)
+  const [choices, setChoices] = useState<number[]>([])
   const [action, setAction] = useState<'retry' | 'skip' | 'cancel' | null>(null)
   const [status, setStatus] = useState<
     'idle' | 'sending' | 'accepted' | 'stale' | 'blocked' | 'error'
@@ -41,15 +47,11 @@ export function RoomWaitAnswerForm({ item, slot, onAnswer, onRefresh }: Props) {
   const inFlight = useRef(false)
   const requestId = useRef<string | null>(null)
   const decision: RoomWaitDecision | null =
-    slot.kind === 'text' && text.trim() && [...text].length <= 8000
-      ? { kind: 'text', text }
-      : slot.kind === 'option' &&
-          index !== null &&
-          slot.options.some((option) => option.index === index)
-        ? { kind: 'option', optionIndex: index }
-        : slot.kind === 'connection' && action && slot.actions.includes(action)
-          ? { kind: 'connection', action, attempt: slot.attempt }
-          : null
+    slot.kind === 'connection'
+      ? action && slot.actions.includes(action)
+        ? { kind: 'connection', action, attempt: slot.attempt }
+        : null
+      : roomQuestionDecision(slot, text, choices)
 
   function edit() {
     requestId.current = null
@@ -66,7 +68,7 @@ export function RoomWaitAnswerForm({ item, slot, onAnswer, onRefresh }: Props) {
       await onAnswer(item, decision, requestId.current)
       if (!mounted.current) return
       setText('')
-      setIndex(null)
+      setChoices([])
       setAction(null)
       requestId.current = null
       setStatus('accepted')
@@ -75,7 +77,7 @@ export function RoomWaitAnswerForm({ item, slot, onAnswer, onRefresh }: Props) {
       inFlight.current = false
       if (error instanceof ApiError && [401, 403, 404, 409].includes(error.status)) {
         setText('')
-        setIndex(null)
+        setChoices([])
         setAction(null)
         requestId.current = null
         setStatus('stale')
@@ -106,33 +108,47 @@ export function RoomWaitAnswerForm({ item, slot, onAnswer, onRefresh }: Props) {
         <legend className="mb-2 text-sm font-medium whitespace-pre-wrap wrap-anywhere">
           {legend}
         </legend>
-        {slot.kind === 'text' && (
-          <label className="grid gap-1 text-sm">
-            {t('response')}
-            <Textarea
-              value={text}
-              onChange={(event) => {
-                edit()
-                setText(event.target.value)
-              }}
-            />
-          </label>
+        {slot.kind === 'options' && (
+          <p className="text-sm text-muted-foreground">
+            {t('multiChoices', { min: slot.minSelections, max: slot.maxSelections })}
+          </p>
         )}
-        {slot.kind === 'option' &&
+        {(slot.kind === 'option' || slot.kind === 'options') &&
           slot.options.map((option) => (
             <label key={option.index} className="flex items-start gap-2 text-sm">
               <input
-                type="radio"
+                type={slot.kind === 'options' ? 'checkbox' : 'radio'}
                 name={choiceName}
-                checked={index === option.index}
+                checked={choices.includes(option.index)}
+                disabled={
+                  slot.kind === 'options' &&
+                  choices.length >= slot.maxSelections &&
+                  !choices.includes(option.index)
+                }
                 onChange={() => {
                   edit()
-                  setIndex(option.index)
+                  setChoices((current) =>
+                    pickRoomChoice(current, option.index, slot.kind === 'options'),
+                  )
+                  setText('')
                 }}
               />
               <span className="wrap-anywhere">{option.label}</span>
             </label>
           ))}
+        {canWriteRoomAnswer(slot) && (
+          <label className="grid gap-1 text-sm">
+            {t(slot.kind === 'text' ? 'response' : 'customResponse')}
+            <Textarea
+              value={text}
+              onChange={(event) => {
+                edit()
+                setText(event.target.value)
+                setChoices([])
+              }}
+            />
+          </label>
+        )}
         {slot.kind === 'connection' &&
           slot.actions.map((next) => (
             <label key={next} className="flex items-center gap-2 text-sm">

@@ -41,6 +41,7 @@
 @room-audit	Correlate a recorded decision by its approval, requester, period, organization and decision number. Keep hidden run, interrupt, tool names and private arguments out of personal audit responses.
 @room-audit-feed	Classify internal audit events by the persisted hidden conversation or its physical run before writing. Exclude those events before paginating account activity and retain safe requester approval receipts.
 @room-controls	Bind the actual checked tool to the verified control-enabled Room run and its current policy. Validate the question or approval before stream, checkpoint or resume.
+@office-plan	Bind the native checklist tool to the checked Room graph. Admit bounded labels and statuses through the same policy and accept only its fixed acknowledgement.
 @room-cost	Charge the root request's shared attempt, time, token and spend limits using the persisted input origin. Preserve unmeasured and pending spend, and prevent duplicate charges and automatic-turn resets on replay.
 @room-file-publication	Publish only the reviewed filename, version, bytes and hash after rechecking the original requester, period, room and disclosure policy around durable copy. Read only a current room-owned version.
 @room-instructions	Apply only the reviewed room instruction version pinned to the authenticated assignment. A personal memory or skill prompt cannot substitute for it.
@@ -140,7 +141,8 @@ agent_runtime/recovery_tool_middleware.py	RecoveryToolMiddleware.awrap_tool_call
 agent_runtime/recovery_tool_middleware.py	RecoveryToolMiddleware.awrap_tool_call	RoomAssignmentRun.conversation_id == fence.conversation_id	switch
 agent_runtime/recovery_tool_middleware.py	RecoveryToolMiddleware.awrap_tool_call	RoomAssignmentRun.run_id == fence.run_id	switch
 agent_runtime/recovery_tool_middleware.py	RecoveryToolMiddleware.awrap_tool_call	room_question_runtime_enabled(admission_policy_for_run(metadata, fence.tenant.tenant_id))	room-controls
-agent_runtime/recovery_tool_middleware.py	RecoveryToolMiddleware.awrap_tool_call	room_run is None or metadata.get(ROOM_CONTROL_METADATA_KEY) != ROOM_CONTROL_VERSION or (not room_question_runtime_enabled(admission_policy_for_run(metadata, fence.tenant.tenant_id)))	room-controls
+agent_runtime/recovery_tool_middleware.py	RecoveryToolMiddleware.awrap_tool_call	room_run is None or not supports_room_controls(metadata.get(ROOM_CONTROL_METADATA_KEY)) or (not room_question_runtime_enabled(admission_policy_for_run(metadata, fence.tenant.tenant_id)))	room-question
+agent_runtime/recovery_tool_middleware.py	RecoveryToolMiddleware.awrap_tool_call	supports_room_controls(metadata.get(ROOM_CONTROL_METADATA_KEY))	room-question
 agent_runtime/recovery_tool_middleware.py	RecoveryToolMiddleware.awrap_tool_call	room_run is not None	switch
 agent_runtime/room_call_guard.py	RoomCallGuard.for_config	room is None	room-actor
 agent_runtime/room_call_guard.py	RoomCallGuard.verify	recheck_locked_clock(db, self.context, self.policy.tools)	room-actor
@@ -229,7 +231,8 @@ agent_runtime/room_news_access.py	_locked_resource	where: ConversationRun.id == 
 agent_runtime/room_news_access.py	_locked_resource	where: ConversationRun.is_active.is_(True)	room-actor
 agent_runtime/room_news_access.py	_locked_resource	where: ConversationRun.status == 'running'	room-actor
 agent_runtime/room_news_access.py	_locked_resource	where: private_scope_predicate(ConversationRun, context)	room-actor
-agent_runtime/room_news_access.py	_personal_context	isinstance(context, RoomExecutionContext) and context.control_version == ROOM_CONTROL_VERSION and (context.identity_mode == 'per_user') and (context.credential_subject_user_id == context.user_id) and (context.run_id is not None)	credential
+agent_runtime/room_news_access.py	_personal_context	isinstance(context, RoomExecutionContext) and supports_room_controls(context.control_version) and (context.identity_mode == 'per_user') and (context.credential_subject_user_id == context.user_id) and (context.run_id is not None)	room-controls
+agent_runtime/room_news_access.py	_personal_context	supports_room_controls(context.control_version)	room-controls
 agent_runtime/room_news_access.py	_plan_tools	link.link_status == 'active' and link.tool is not None and (link.tool.definition_key == news_definition.key)	credential
 agent_runtime/room_news_access.py	_plan_tools	not _personal_context(context) or plan.agent.id != context.agent_id or plan.subject.context != context or (plan.subject.principal != Principal.for_user(context)) or (plan.subject.account_user_id != context.user_id) or plan.subject.read_only	credential
 agent_runtime/room_news_access.py	_require_resource	require_room_revocations_clear(db, context, (obj, f'credential:{selection.credential_id}'))	credential
@@ -326,7 +329,8 @@ agent_runtime/runtime_agent_preparation.py	_prepare_agent	room is not None and (
 agent_runtime/runtime_agent_preparation.py	_prepare_agent	room=cfg.room_execution	room-instructions
 agent_runtime/runtime_config.py	AgentConfig	run_path: str = field(default='chat', kw_only=True)	local-origin
 agent_runtime/runtime_config.py	AgentConfig.__post_init__	room is not None and self.thread_id != str(room.conversation_id)	room-proof
-agent_runtime/runtime_config.py	AgentConfig.room_controls_enabled	self.room_text_only and room is not None and (room.control_version == ROOM_CONTROL_VERSION)	room-runtime
+agent_runtime/runtime_config.py	AgentConfig.room_controls_enabled	self.room_text_only and room is not None and supports_room_controls(room.control_version)	room-controls
+agent_runtime/runtime_config.py	AgentConfig.room_controls_enabled	supports_room_controls(room.control_version)	room-controls
 agent_runtime/runtime_config.py	AgentConfig.room_execution	self.org_context if isinstance(self.org_context, RoomExecutionContext) else None	room-proof
 agent_runtime/runtime_config.py	AgentConfig.room_text_only	self.conversation_gate is not None and self.conversation_gate.surface == 'room_text'	room-runtime
 agent_runtime/runtime_config.py	AgentConfig.stream_token_rates	self.room_execution is not None	billing
@@ -394,14 +398,16 @@ approvals/recording.py	record_interrupted_run	target.source == ROOM_SOURCE	appro
 approvals/room_native_connection.py	require_product_connection	not room_execution_preflight_current(db, context) or policy.tenant_id != context.tenant_id or (run.tenant_id, run.org_id, run.agent_id, run.user_id, run.conversation_id) != (context.tenant_id, context.org_id, context.agent_id, context.user_id, context.conversation_id)	credential
 approvals/room_native_connection.py	require_product_connection	require_run_news_connection(db, context, run, cell.credential_id)	credential
 approvals/room_native_connection.py	require_product_connection	room_execution_preflight_current(db, context)	credential
-approvals/room_native_peer.py	peer_wait_reason	context.control_version != ROOM_CONTROL_VERSION or context.run_id is None	room-resume
+approvals/room_native_peer.py	peer_wait_reason	not supports_room_controls(context.control_version) or context.run_id is None	room-peer
+approvals/room_native_peer.py	peer_wait_reason	supports_room_controls(context.control_version)	room-peer
 approvals/room_native_peer.py	pending_peer_review	room_context_for_approval(db, row.id, actor=actor, authz=authz)	room-resume
 approvals/room_native_peer.py	requester_approved_peer	ApprovalRequest.source == 'room'	room-resume
 approvals/room_news_dispatch.py	check_news_approval_pin	await _write_once(db, run.id, _APPROVAL, digest)	room-audit
 approvals/room_news_dispatch.py	check_news_approval_pin	hmac.compare_digest(candidate, stored)	room-audit
 approvals/room_news_dispatch.py	check_news_approval_pin	issue	room-audit
 approvals/room_news_dispatch.py	check_news_approval_pin	not isinstance(stored, str) or not re.fullmatch('[0-9a-f]{64}', stored) or (not any((version != SHA256_VERSION and hmac.compare_digest(candidate, stored) for version, candidate in digests.values.items())))	room-audit
-approvals/room_news_dispatch.py	check_news_approval_pin	not room_execution_preflight_current(db, context) or context.control_version != ROOM_CONTROL_VERSION or context.identity_mode != 'per_user' or (context.credential_subject_user_id != context.user_id) or (selection is None) or (run.status != 'interrupted') or (run.cancel_requested_at is not None) or (run.interrupt_id != slot_id) or (not re.fullmatch('[0-9a-f]{32}', slot_id)) or ((run.user_id, run.conversation_id, run.agent_id, run.org_id, run.tenant_id) != (context.user_id, context.conversation_id, context.agent_id, context.org_id, context.tenant_id)) or (issue and (context.run_id != run.id or context.access != 'execute')) or (set(call) != {'name', 'args', 'id', 'type'}) or (call.get('type') != 'tool_call') or (call.get('name') != ROOM_NEWS_TOOL) or (not isinstance((call_id := call.get('id')), str)) or (not re.fullmatch('[A-Za-z0-9_][A-Za-z0-9_.:-]{0,199}', call_id))	room-audit
+approvals/room_news_dispatch.py	check_news_approval_pin	not room_execution_preflight_current(db, context) or not supports_room_controls(context.control_version) or context.identity_mode != 'per_user' or (context.credential_subject_user_id != context.user_id) or (selection is None) or (run.status != 'interrupted') or (run.cancel_requested_at is not None) or (run.interrupt_id != slot_id) or (not re.fullmatch('[0-9a-f]{32}', slot_id)) or ((run.user_id, run.conversation_id, run.agent_id, run.org_id, run.tenant_id) != (context.user_id, context.conversation_id, context.agent_id, context.org_id, context.tenant_id)) or (issue and (context.run_id != run.id or context.access != 'execute')) or (set(call) != {'name', 'args', 'id', 'type'}) or (call.get('type') != 'tool_call') or (call.get('name') != ROOM_NEWS_TOOL) or (not isinstance((call_id := call.get('id')), str)) or (not re.fullmatch('[A-Za-z0-9_][A-Za-z0-9_.:-]{0,199}', call_id))	room-controls
+approvals/room_news_dispatch.py	check_news_approval_pin	supports_room_controls(context.control_version)	room-controls
 approvals/room_news_dispatch.py	check_news_approval_pin	room_execution_preflight_current(db, context)	room-audit
 approvals/room_news_dispatch.py	check_news_approval_pin	version != SHA256_VERSION and hmac.compare_digest(candidate, stored)	room-audit
 approvals/room_news_dispatch.py	check_news_approval_pin	where: ConversationRun.id == run.id	room-audit
@@ -558,6 +564,7 @@ authz/independent_job_history.py	readable_job_conversations	Principal('agent', p
 authz/memory_scope.py	private_memory_source_conversation_predicate	and_(private_scope_predicate(Conversation, context), Conversation.source != ROOM_SOURCE, _agent_parent(Conversation.agent_id, Conversation, context, shared))	no-personal
 authz/notifications.py	notify	source == INDEPENDENT_JOB_SOURCE	notification
 authz/notifications.py	notify	source == ROOM_SOURCE or row.source == ROOM_SOURCE or row.room_assignment_id is not None	notification
+authz/office_access.py	office_writable	rooms.reason == 'operator_stop' or decide(ROOM_OFFICE, stored).value is not True	switch
 authz/organization_execution_gateway.py	_acquire	archived_bypass=archived_bypass	room-proof
 authz/organization_execution_gateway.py	_acquire	isinstance(context, RoomExecutionContext)	room-proof
 authz/organization_execution_gateway.py	_acquire	isinstance(context, RoomExecutionContext)	room-proof
@@ -863,7 +870,7 @@ authz/room_execution_wait.py	require_room_answer_receipt	where: receipt.result['
 authz/room_execution_wait.py	require_room_answer_receipt	where: receipt.room_id == wait.room_id	room-audit
 authz/room_execution_wait.py	require_room_answer_receipt	where: receipt.tenant_id == wait.tenant_id	room-audit
 authz/room_execution_wait.py	require_room_answer_receipt	where: stamp[ADMISSION_METADATA_KEY]['surface'].as_string() == 'room_text'	room-audit
-authz/room_execution_wait.py	require_room_answer_receipt	where: stamp[ROOM_CONTROL_METADATA_KEY].as_integer() == ROOM_CONTROL_VERSION	room-audit
+authz/room_execution_wait.py	require_room_answer_receipt	where: stamp[ROOM_CONTROL_METADATA_KEY].as_integer().in_(SUPPORTED_ROOM_CONTROL_VERSIONS)	room-question
 authz/room_execution_wait.py	room_approval_decision_audited	approval.status == 'expired'	room-audit
 authz/room_execution_wait.py	room_approval_decision_audited	approval.status.in_(('approved', 'rejected')) & (approval.channel == 'inbox') & (approval.decided_by == context.user_id) & (event.actor_type == 'user') & (event.actor_user_id == context.user_id) & (event.action == APPROVAL_DECIDED)	room-audit
 authz/room_execution_wait.py	room_approval_decision_audited	approval_id is None or parent_id is None	room-audit
@@ -1043,10 +1050,12 @@ conversation_gate/checkpoint.py	ProtectedCheckpointSaver._messages	self.policy.s
 conversation_gate/checkpoint.py	ProtectedCheckpointSaver._value	self.policy.surface == 'room_text' and clock_channel_kind(key, value)	privacy
 conversation_gate/checkpoint.py	ProtectedCheckpointSaver._value	self.policy.surface == 'room_text' and news_channel_kind(key, value)	privacy
 conversation_gate/checkpoint.py	ProtectedCheckpointSaver._value	self.policy.surface == 'room_text' and peer_channel(key, value)	room-peer
+conversation_gate/checkpoint.py	ProtectedCheckpointSaver._value	self.policy.surface == 'room_text' and plan_channel(key, value)	office-plan
 conversation_gate/checkpoint.py	ProtectedCheckpointSaver.aput_writes	self.policy.surface == 'room_text'	privacy
 conversation_gate/checkpoint.py	ProtectedCheckpointSaver.aput_writes	self.policy.surface == 'room_text' and clock_channel_kind(key, value)	privacy
 conversation_gate/checkpoint.py	ProtectedCheckpointSaver.aput_writes	self.policy.surface == 'room_text' and peer_channel(key, value)	room-peer
-conversation_gate/checkpoint.py	ProtectedCheckpointSaver.bind_graph	room_question_runtime_enabled(self.policy)	room-peer
+conversation_gate/checkpoint.py	ProtectedCheckpointSaver.bind_graph	room_question_runtime_enabled(self.policy)	room-question
+conversation_gate/checkpoint.py	ProtectedCheckpointSaver.bind_graph	room_question_runtime_enabled(self.policy)	room-question
 conversation_gate/checkpoint.py	ProtectedCheckpointSaver.bind_graph	room_question_runtime_enabled(self.policy)	room-question
 conversation_gate/checkpoint.py	ProtectedCheckpointSaver.bind_graph	room_question_runtime_enabled(self.policy)	room-question
 conversation_gate/checkpoint.py	protect_checkpointer	policy is None or (policy.surface != 'room_text' and (not (policy.mode == 'enforce' and policy.prohibit_original)))	privacy
@@ -1072,7 +1081,8 @@ conversation_gate/model_middleware.py	_request	request.override(messages=message
 conversation_gate/model_middleware.py	_request	tools = allowed_room_tools(policy, room, request.tools)	switch
 conversation_gate/model_middleware.py	_response	policy.surface == 'room_text' and reply.tool_calls	privacy
 conversation_gate/model_middleware.py	text_model_stack	middleware_name(item) != SUMMARIZATION_MIDDLEWARE_NAME	switch
-conversation_gate/model_middleware.py	text_model_stack	room is not None and policy.surface == 'room_text' and (room.control_version == ROOM_CONTROL_VERSION)	privacy
+conversation_gate/model_middleware.py	text_model_stack	room is not None and policy.surface == 'room_text' and supports_room_controls(room.control_version)	privacy
+conversation_gate/model_middleware.py	text_model_stack	supports_room_controls(room.control_version)	privacy
 conversation_gate/native_fields.py	_project	method == 'input.requested' and policy.surface == 'room_text'	privacy
 conversation_gate/native_fields.py	_project	policy.surface == 'room_text'	privacy
 conversation_gate/native_fields.py	_state_message	policy.surface == 'room_text'	privacy
@@ -1123,11 +1133,13 @@ conversation_gate/room_model_supplements.py	lock_room_dispatch_owner	proof.requi
 conversation_gate/room_model_supplements.py	lock_room_dispatch_owner	run is None or (run.worker_instance_id, run.owner_generation, run.owner_token) != (fence.worker_instance_id, fence.generation, fence.owner_token) or run.status != 'running' or (not run.is_active)	room-lineage
 conversation_gate/room_model_supplements.py	room_supplements	recheck_room_execution(db, room)	room-supplement
 conversation_gate/room_model_supplements.py	room_supplements	room.run_id is None or room.access != 'execute' or policy.surface != 'room_text'	room-supplement
-conversation_gate/room_model_tools.py	allowed_room_tools	room is None or room.control_version != ROOM_CONTROL_VERSION or (not room_question_runtime_enabled(policy))	room-controls
+conversation_gate/room_model_tools.py	allowed_room_tools	room is None or not supports_room_controls(room.control_version) or (not room_question_runtime_enabled(policy))	room-controls
+conversation_gate/room_model_tools.py	allowed_room_tools	room.control_version == ROOM_CONTROL_VERSION	room-controls
+conversation_gate/room_model_tools.py	allowed_room_tools	supports_room_controls(room.control_version)	room-controls
 conversation_gate/room_model_tools.py	allowed_room_tools	room_question_runtime_enabled(policy)	room-controls
 conversation_gate/room_model_tools.py	checked_room_call	checked_room_news_call(policy, call, direction=direction)	room-controls
 conversation_gate/room_model_tools.py	checked_room_call	checked_room_question_call(policy, call, direction=direction)	room-controls
-conversation_gate/room_model_tools.py	checked_room_tool_message	not room_question_runtime_enabled(policy) or type(message.content) is not str or (message.artifact is not None and message.name != ROOM_NEWS_TOOL) or (message.name not in ('ask_user', 'current_datetime', ROOM_NEWS_TOOL, ROOM_PEER_TOOL))	room-peer
+conversation_gate/room_model_tools.py	checked_room_tool_message	not room_question_runtime_enabled(policy) or type(message.content) is not str or (message.artifact is not None and message.name != ROOM_NEWS_TOOL) or (message.name not in ('ask_user', 'current_datetime', ROOM_NEWS_TOOL, ROOM_PEER_TOOL, ROOM_PLAN_TOOL))	room-controls
 conversation_gate/room_model_tools.py	checked_room_tool_message	room_question_runtime_enabled(policy)	room-controls
 conversation_gate/room_news_approval.py	news_approval_call	checked_room_news_call(policy, call, direction='egress')	room-controls
 conversation_gate/room_news_approval.py	news_approval_checkpoint_enabled	not room_question_runtime_enabled(policy) or getattr(graph, '_moldy_room_news_approval', False) is not True or (not isinstance(getattr(graph, 'nodes', None), Mapping)) or (room_news_bound(graph, policy) is None)	room-question
@@ -1140,6 +1152,8 @@ conversation_gate/room_news_approval.py	settle_room_news	tool.name == ROOM_NEWS_
 conversation_gate/room_news_fields.py	checked_room_news_call	not room_question_runtime_enabled(policy) or not isinstance(call, Mapping) or set(call) - {'name', 'args', 'id', 'type'} or (call.get('name') != ROOM_NEWS_TOOL) or (call.get('type', 'tool_call') != 'tool_call') or (not isinstance((ident := call.get('id')), str)) or (not _CALL_ID.fullmatch(ident))	room-question
 conversation_gate/room_news_fields.py	checked_room_news_call	room_question_runtime_enabled(policy)	room-question
 conversation_gate/room_peer_fields.py	checked_peer_call	checked_room_question_call(policy, {**raw, 'name': 'ask_user', 'args': {'question': question}}, direction=direction)	room-peer
+conversation_gate/room_plan.py	checked_plan_call	not room_question_runtime_enabled(policy) or not isinstance(raw, Mapping) or raw.keys() - {'name', 'id', 'args', 'type'} or (raw.get('name') != ROOM_PLAN_TOOL) or (raw.get('type', 'tool_call') != 'tool_call') or (not isinstance((ident := raw.get('id')), str)) or (not re.fullmatch('[A-Za-z0-9_][A-Za-z0-9_.:-]{0,199}', ident))	office-plan
+conversation_gate/room_plan.py	checked_plan_call	room_question_runtime_enabled(policy)	office-plan
 conversation_gate/room_question_checkpoint.py	_send	checked_room_question_call(policy, value.arg[0], direction='egress')	room-question
 conversation_gate/room_question_checkpoint.py	checked_question_channel	not room_question_runtime_enabled(policy)	room-question
 conversation_gate/room_question_checkpoint.py	checked_question_channel	room_question_runtime_enabled(policy)	room-question
@@ -1148,10 +1162,12 @@ conversation_gate/room_question_fields.py	checked_room_question_args	room_questi
 conversation_gate/room_question_fields.py	room_question_runtime_enabled	policy is not None and policy.surface == 'room_text' and (policy.mode in ('off', 'observe')) and (not policy.minimums) and (not policy.prohibit_original) and (policy.required_detector == 'common')	room-question
 conversation_gate/room_resume.py	CheckedRoomResume.from_checkpoint	not room_execution_preflight_current(db, context) or context.run_id != child.id or child.parent_run_id != parent.id or (child.source != 'resume') or (child.conversation_id != context.conversation_id)	room-controls
 conversation_gate/room_resume.py	CheckedRoomResume.from_checkpoint	room_execution_preflight_current(db, context)	room-controls
-conversation_gate/room_resume.py	_signature	context.access != 'execute' or context.run_id is None or context.input_id is None or (context.control_version != ROOM_CONTROL_VERSION) or (context.tenant_id != policy.tenant_id) or (not room_question_runtime_enabled(policy))	room-question
+conversation_gate/room_resume.py	_signature	context.access != 'execute' or context.run_id is None or context.input_id is None or (not supports_room_controls(context.control_version)) or (context.tenant_id != policy.tenant_id) or (not room_question_runtime_enabled(policy))	room-lineage
+conversation_gate/room_resume.py	_signature	supports_room_controls(context.control_version)	room-lineage
 conversation_gate/room_resume.py	_signature	room_question_runtime_enabled(policy)	room-question
 conversation_gate/room_resume.py	require_room_resume	context is None or policy is None or str(context.run_id) != str(run_id) or (not isinstance(cfg.room_resume_signature, bytes)) or (not hmac.compare_digest(cfg.room_resume_signature, _signature(context, policy, payload)))	room-controls
-conversation_gate/room_resume.py	verify_room_graph_command	cfg.room_resume_signature is not None or (context is not None and context.control_version == ROOM_CONTROL_VERSION)	room-controls
+conversation_gate/room_resume.py	verify_room_graph_command	cfg.room_resume_signature is not None or (context is not None and supports_room_controls(context.control_version))	room-lineage
+conversation_gate/room_resume.py	verify_room_graph_command	supports_room_controls(context.control_version)	room-lineage
 conversation_gate/room_resume.py	verify_room_graph_command	not cfg.room_text_only	room-controls
 conversation_gate/room_resume.py	verify_room_graph_command	source == 'resume'	room-controls
 conversation_gate/room_run_files.py	read_room_run_file	recheck_room_execution(db, ctx, before_tool=True)	room-sandbox
@@ -1229,15 +1245,16 @@ conversation_runs/jobs.py	room_job_type	return ROOM_TEXT_CONTROL_JOB	capable-wor
 conversation_runs/jobs.py	room_job_type	return ROOM_TEXT_RUN_JOB	capable-worker
 conversation_runs/jobs.py	room_job_type	verified_control_version(control_version, present=True, room_text=room_text)	capable-worker
 conversation_runs/room_controls.py	<module>	ROOM_CONTROL_METADATA_KEY: Final = 'room_control_version'	switch
-conversation_runs/room_controls.py	<module>	ROOM_CONTROL_VERSION: Final = 5	switch
 conversation_runs/room_controls.py	verified_control_version	not present	capable-worker
-conversation_runs/room_controls.py	verified_control_version	not room_text or type(value) is not int or value != ROOM_CONTROL_VERSION	capable-worker
+conversation_runs/room_controls.py	verified_control_version	not room_text or not isinstance(value, int) or (not supports_room_controls(value))	capable-worker
+conversation_runs/room_controls.py	verified_control_version	supports_room_controls(value)	capable-worker
 conversation_runs/site.py	<module>	CHAT_JOBS: Final = (RUN_JOB, LEGACY_GATED_RUN_JOB, GATED_RUN_JOB, *ROOM_JOBS)	capable-worker
 conversation_runs/site.py	<module>	GATED_ROOM_RUN_JOB: Final = 'conversation.room.run@v3'	capable-worker
 conversation_runs/site.py	<module>	LEGACY_GATED_ROOM_RUN_JOB: Final = 'conversation.room.run@v2'	capable-worker
-conversation_runs/site.py	<module>	ROOM_JOBS: Final = (ROOM_RUN_JOB, LEGACY_GATED_ROOM_RUN_JOB, GATED_ROOM_RUN_JOB, ROOM_TEXT_RUN_JOB, ROOM_TEXT_CONTROL_JOB)	capable-worker
+conversation_runs/site.py	<module>	LEGACY_ROOM_TEXT_CONTROL_JOB: Final = 'conversation.room.run@v5'	capable-worker
+conversation_runs/site.py	<module>	ROOM_JOBS: Final = (ROOM_RUN_JOB, LEGACY_GATED_ROOM_RUN_JOB, GATED_ROOM_RUN_JOB, ROOM_TEXT_RUN_JOB, LEGACY_ROOM_TEXT_CONTROL_JOB, ROOM_TEXT_CONTROL_JOB)	capable-worker
+conversation_runs/site.py	<module>	ROOM_TEXT_CONTROL_JOB: Final = 'conversation.room.run@v6'	capable-worker
 conversation_runs/site.py	<module>	ROOM_RUN_JOB: Final = 'conversation.room.run@v1'	capable-worker
-conversation_runs/site.py	<module>	ROOM_TEXT_CONTROL_JOB: Final = 'conversation.room.run@v5'	capable-worker
 conversation_runs/site.py	<module>	ROOM_TEXT_RUN_JOB: Final = 'conversation.room.run@v4'	capable-worker
 conversation_runs/site.py	_require_room_workers	any((required not in types and (not set(CHAT_JOBS).isdisjoint(types)) for types in fleet))	capable-worker
 conversation_runs/site.py	requires_task_worker	source != INDEPENDENT_JOB_SOURCE	room-worker
@@ -1336,9 +1353,9 @@ routers/room_timeline.py	assignment_observation	opened.reader.observe(opened.act
 routers/room_timeline.py	assignment_snapshot	opened.reader.snapshot(opened.actor, opened.expires, room_id, assignment_id, limit=limit)	switch
 routers/room_timeline.py	report_room_read	record_room_read(db, actor, room_id, report)	switch
 routers/room_timeline.py	room_history	opened.reader.snapshot(opened.actor, opened.expires, room_id, None, before=before, thread_id=thread, first_unread=first_unread, read_evidence=read_evidence, viewer_cursor=viewer_cursor, bidirectional=bidirectional or thread is not None or after is not None, around=around, after=after, limit=limit)	switch
-routers/room_timeline.py	room_observation	opened.reader.observe(opened.actor, opened.expires, room_id, None, after=after)	switch
+routers/room_timeline.py	room_observation	opened.reader.observe(opened.actor, opened.expires, room_id, None, after=after, live_provenance=live_provenance)	switch
 routers/room_timeline.py	room_snapshot	opened.reader.snapshot(opened.actor, opened.expires, room_id, None, limit=limit)	switch
-routers/room_timeline.py	room_work_items	opened.reader.work_items(opened.actor, opened.expires, room_id, group, offset, limit, proposal)	switch
+routers/room_timeline.py	room_work_items	opened.reader.work_items(opened.actor, opened.expires, room_id, group, offset, limit, proposal, kind=kind)	switch
 routers/shares.py	revoke_share	conv.source == INDEPENDENT_JOB_SOURCE	no-share
 routers/skill_builder.py	start_skill_builder	source='draft'	panel
 routers/tool_approval.py	create_tool_grant	tool_grants.grant(db, context, conversation, body.tool, agent=agent, company=company)	switch
@@ -1679,7 +1696,8 @@ services/conversation_run_steers.py	lock_steer_conversation	conversation.source 
 services/conversation_run_transitions.py	_transition_to_running	bind_configured_room_news(session, run, target.conversation.context, room_news)	room-controls
 services/conversation_run_transitions.py	_transition_to_running	bind_run_clock(run, room_clock_id)	room-controls
 services/conversation_run_transitions.py	_transition_to_running	isinstance(target.conversation.context, RoomExecutionContext)	room-worker
-services/conversation_run_transitions.py	_transition_to_running	isinstance(target.conversation.context, RoomExecutionContext) and target.conversation.context.control_version == ROOM_CONTROL_VERSION	room-controls
+services/conversation_run_transitions.py	_transition_to_running	isinstance(target.conversation.context, RoomExecutionContext) and supports_room_controls(target.conversation.context.control_version)	room-controls
+services/conversation_run_transitions.py	_transition_to_running	supports_room_controls(target.conversation.context.control_version)	room-controls
 services/conversation_run_transitions.py	_transition_to_running	recovery_config is not None and run.source in {'chat', 'start'} and (run.runtime_materialized_at is None) and run.org_id and run.tenant_id	room-recovery
 services/conversation_run_transitions.py	_transition_to_running	require_owner_fence or isinstance(target.conversation.context, RoomExecutionContext)	room-worker
 services/conversation_run_worker.py	start_conversation_run	cfg.room_execution is not None or error.code == 'AGENT_ARCHIVED'	room-worker
@@ -1734,6 +1752,7 @@ services/memory_writes.py	MemoryWrite	run_path: str = 'chat'	no-personal
 services/memory_writes.py	write_memory	isinstance(context, RoomExecutionContext) or not attached	no-personal
 services/memory_writes.py	write_memory	run_path=write.run_path	no-personal
 services/memory_writes.py	write_memory	run_path=write.run_path	no-personal
+services/office_appearance.py	editable_agents	require_room_revocations_clear(db, actor, (f'room:{room_id}', *objects))	room-actor
 services/platform/tenant_export_archive.py	_write	Conversation.source == 'room'	privacy
 services/platform/tenant_export_archive.py	_write	sources = safe_sources(sources, rooms, retain_room_records=True)	switch
 services/prepared_conversation_start.py	start_owned_run	inputs.cfg.room_execution is not None	room-proof
@@ -1764,7 +1783,9 @@ services/retention/conversations.py	delete_conversation_row	Conversation.source 
 services/retention/conversations.py	delete_conversation_row	source='ui'	retain
 services/room_answer_source.py	answer_source	room_context_for_question(db, wait.id, actor=actor, stage='decision', authz=authz)	room-question
 services/room_answer_source.py	answer_source	room_question_runtime_enabled(stamped)	room-question
-services/room_answer_source.py	answer_source	stamped is None or context.control_version != ROOM_CONTROL_VERSION or (not room_question_runtime_enabled(stamped)) or (stamped != admission_policy_for_run(run.metadata_json, actor.tenant_id)) or (room_policy_semantic_digest(policy) != room_policy_semantic_digest(stamped)) or (not room_text_commands_available())	room-question
+services/room_answer_source.py	answer_source	context.control_version != ROOM_CONTROL_VERSION	room-question
+services/room_answer_source.py	answer_source	stamped is None or not supports_room_controls(context.control_version) or (not room_question_runtime_enabled(stamped)) or (stamped != admission_policy_for_run(run.metadata_json, actor.tenant_id)) or (room_policy_semantic_digest(policy) != room_policy_semantic_digest(stamped)) or (not room_text_commands_available())	room-question
+services/room_answer_source.py	answer_source	supports_room_controls(context.control_version)	room-question
 services/room_answer_source.py	answer_target	require_room_work_actor(db, actor, room_id, assignment.agent_id, retained=True, authz=authz)	room-question
 services/room_assignment_inbox.py	_bind_attempt	source=ROOM_SOURCE	room-lineage
 services/room_assignment_inbox.py	_can_reuse	Conversation.source == ROOM_SOURCE	room-lineage
@@ -1918,10 +1939,13 @@ services/room_followup_held.py	held_followup_pin	row.source == 'room'	room-suppl
 services/room_followup_held.py	held_supplement_ids	child is None or child.source != 'resume' or child.status != 'running' or (child.parent_run_id is None)	room-supplement
 services/room_followup_held.py	held_supplement_ids	not isinstance(room, RoomExecutionContext) or room.access != 'execute' or room.run_id is None	room-supplement
 services/room_followup_held.py	held_supplement_ids	require_run_news_connection(db, room, parent, selection.credential_id)	room-supplement
-services/room_followup_runtime.py	register_followup_runtime	context.control_version != ROOM_CONTROL_VERSION	room-supplement
-services/room_followup_runtime.py	register_followup_runtime	marker is None or metadata.get(ROOM_CONTROL_METADATA_KEY) != ROOM_CONTROL_VERSION	room-supplement
-services/room_followup_runtime.py	running_followup_handler	metadata.get(ROOM_CONTROL_METADATA_KEY) == ROOM_CONTROL_VERSION and marker is not None and (metadata.get(_HANDLER_KEY) == marker)	room-supplement
-services/room_followup_steer.py	room_steer_target	context.control_version != ROOM_CONTROL_VERSION	room-supplement
+services/room_followup_runtime.py	register_followup_runtime	marker is None or not supports_room_controls(metadata.get(ROOM_CONTROL_METADATA_KEY))	room-controls
+services/room_followup_runtime.py	register_followup_runtime	not supports_room_controls(context.control_version)	room-controls
+services/room_followup_runtime.py	register_followup_runtime	supports_room_controls(context.control_version)	room-controls
+services/room_followup_runtime.py	register_followup_runtime	supports_room_controls(metadata.get(ROOM_CONTROL_METADATA_KEY))	room-controls
+services/room_followup_runtime.py	running_followup_handler	supports_room_controls(metadata.get(ROOM_CONTROL_METADATA_KEY))	room-controls
+services/room_followup_steer.py	room_steer_target	not supports_room_controls(context.control_version)	room-controls
+services/room_followup_steer.py	room_steer_target	supports_room_controls(context.control_version)	room-controls
 services/room_followup_steer.py	room_steer_target	origin is None or origin.run_source != 'CHAT' or origin.user_id != actor.user_id or (origin.conversation_id != current.conversation_id) or (origin.source not in {'chat', 'start', 'edit', 'regenerate'})	room-supplement
 services/room_followup_steer.py	room_steer_target	policy is None or policy.surface != 'room_text' or policy != admission_policy_for_run(current.metadata_json, actor.tenant_id) or (policy != await read_room_text_policy(db, actor.tenant_id))	room-supplement
 services/room_followup_steer.py	room_steer_target	room_context_for_run(db, current.id, actor=actor, conversation_id=current.conversation_id, input_id=row.id, authz=authz)	room-supplement
@@ -2284,7 +2308,7 @@ services/room_timeline_answers.py	pending_wait_controls	ApprovalRequest.source =
 services/room_timeline_assignments.py	_recipient	(event.tenant_id, event.org_id, event.room_id) == (actor.tenant_id, actor.org_id, scope.room_id) and (scope.assignment_id is None or scope.assignment_id == event.assignment_id) and (event.audience == 'room' and event.recipient_user_id is None or (event.audience == 'requester' and event.recipient_user_id == actor.user_id))	room-audience
 services/room_timeline_assignments.py	_recipient	scope.require_actor(actor)	room-audience
 services/room_timeline_assignments.py	_wait_item	resolver(db, event.origin_id, actor=actor, stage='history', authz=scope.authz)	room-audience
-services/room_timeline_assignments.py	project_current_wait	approval.source == 'room'	room-audience
+services/room_timeline_assignments.py	current_wait_candidates	approval.source == 'room'	room-audience
 services/room_timeline_audience.py	RoomTimelineAudience.batch	(p, 'can_view', obj) not in rights	switch
 services/room_timeline_audience.py	RoomTimelineAudience.batch	checks = {(p, permission, obj) for p in principals.values() for permission in ('can_view', 'can_post')}	switch
 services/room_timeline_audience.py	RoomTimelineAudience.batch	policy_identity = (policy.version, room_policy_semantic_digest(policy))	switch
@@ -2300,6 +2324,7 @@ services/room_timeline_messages.py	_verified_tombstone	revision.state == 'hidden
 services/room_timeline_messages.py	project_message	(event.tenant_id, event.org_id, event.room_id) != (actor.tenant_id, actor.org_id, scope.room_id) or event.kind not in {'message.posted', 'message.edited', 'message.deleted', 'message.hidden'} or event.origin_kind != 'command' or (event.audience != 'room') or (event.recipient_user_id is not None) or (event.message_id is None) or (event.message_version is None)	room-projection
 services/room_timeline_messages.py	project_message	_current(db, scope, event.message_id, event=event)	room-projection
 services/room_timeline_messages.py	project_message	directory.get(kind, member_id) is not None	room-projection
+services/room_timeline_messages.py	project_message	event.request_id == uuid5(message.id, 'request')	room-projection
 services/room_timeline_messages.py	project_message	scope.require_actor(actor)	room-projection
 services/room_timeline_messages.py	project_message	visible is None	room-projection
 services/room_timeline_messages.py	project_message	visible.state in ('deleted', 'hidden')	room-projection
@@ -2385,6 +2410,7 @@ services/room_timeline_stream_db.py	journal_watermarks	where: tuple_(Room.org_id
 services/room_timeline_transport.py	RoomTimelineTransport._guard_private	tuple(map(encode_frame, frames)) != group.frames[:-1]	switch
 services/room_timeline_transport.py	RoomTimelineTransport._project_batch	project_room_event(db, actor, scope, event)	switch
 services/room_timeline_transport.py	RoomTimelineTransport._project_batch	self.audience.for_frame(key, sub.member)	switch
+services/room_timeline_transport.py	RoomTimelineTransport._stream	live_provenance and group.seq > opened_through	switch
 services/room_timeline_transport.py	RoomTimelineTransport._stream	self._guard_private(actor, scope, group)	switch
 services/room_timeline_transport.py	RoomTimelineTransport._stream	self.audience.for_frame(key, sub.member)	switch
 services/room_timeline_transport.py	RoomTimelineTransport.observe	RoomStreamKey(actor.tenant_id, actor.org_id, room_id)	switch
@@ -2407,7 +2433,7 @@ services/room_work_budget.py	_dispatch_budget	'resume' if assignment.queue_prior
 services/room_work_budget.py	_dispatch_budget	input_source is None and source == 'chat' and (assignment.input_version is None)	room-peer
 services/room_work_budget.py	_turn_kind	'continuation' if request.initial_input_consumed else 'requester'	switch
 services/room_work_budget.py	_turn_kind	assignment.attempt_no > 1	switch
-services/room_work_budget.py	_turn_kind	return 'automatic'	room-handoff
+services/room_work_budget.py	_turn_kind	return 'automatic'	switch
 services/room_work_budget.py	_turn_kind	return 'automatic'	switch
 services/room_work_budget.py	_turn_kind	return 'automatic'	switch
 services/room_work_budget.py	_turn_kind	return 'resume'	switch
@@ -2438,7 +2464,8 @@ services/room_work_resume.py	_resume_pair	where: parent.agent_id == context.agen
 services/room_work_resume.py	_resume_pair	where: parent.conversation_id == context.conversation_id	room-resume
 services/room_work_resume.py	_resume_pair	where: private_scope_predicate(ConversationRun, context)	room-resume
 services/room_work_resume.py	_resume_pair	where: private_scope_predicate(parent, context)	room-resume
-services/room_work_resume.py	admit_room_resume	len(pending) != 1 or target.control_version != ROOM_CONTROL_VERSION	room-lineage
+services/room_work_resume.py	admit_room_resume	len(pending) != 1 or not supports_room_controls(target.control_version)	room-lineage
+services/room_work_resume.py	admit_room_resume	supports_room_controls(target.control_version)	room-lineage
 services/room_work_resume.py	admit_room_resume	not isinstance(context, RoomExecutionContext) or not room_execution_preflight_current(db, context) or context.access != 'execute' or (context.assignment_id != assignment_id) or (conversation.source != ROOM_SOURCE) or (context.conversation_id != conversation.id)	room-resume
 services/room_work_resume.py	admit_room_resume	policy.surface == 'room_text'	room-lineage
 services/room_work_resume.py	admit_room_resume	policy.surface == 'room_text'	room-lineage
@@ -2447,7 +2474,8 @@ services/room_work_resume.py	admit_room_resume	room_context_for_approval(db, int
 services/room_work_resume.py	admit_room_resume	room_context_for_question(db, intent.id, actor=context, stage='resume')	room-resume
 services/room_work_resume.py	admit_room_resume	room_context_for_run(db, run.id, actor=context, input_id=queued.id)	room-resume
 services/room_work_resume.py	admit_room_resume	room_execution_preflight_current(db, context)	room-resume
-services/room_work_resume.py	prepare_room_resume_answer	len(pending) != 1 or context.control_version != ROOM_CONTROL_VERSION	room-lineage
+services/room_work_resume.py	prepare_room_resume_answer	len(pending) != 1 or not supports_room_controls(context.control_version)	room-lineage
+services/room_work_resume.py	prepare_room_resume_answer	supports_room_controls(context.control_version)	room-lineage
 services/room_work_resume.py	prepare_room_resume_answer	policy.surface != 'room_text'	room-lineage
 services/room_work_resume.py	record_room_resume_input	context.run_id is None or run.parent_run_id != context.run_id or run.conversation_id != context.conversation_id or ((run.agent_id, run.user_id, run.org_id, run.tenant_id) != (context.agent_id, context.user_id, context.org_id, context.tenant_id)) or (run.source != 'resume') or (run.status != 'queued') or (run.interrupt_id != interrupt_id) or ((run.metadata_json or {}).get('resumed_interrupt_ids') != [interrupt_id])	room-resume
 services/room_work_resume.py	record_room_resume_input	not isinstance(context, RoomExecutionContext) or not room_execution_preflight_current(db, context) or context.access != 'execute' or ((context.approval_id or context.question_id) != post.intent_id) or (not inserted_in_transaction(db, ConversationRun.__tablename__, post.run_id))	room-resume
@@ -2456,9 +2484,11 @@ services/room_work_resume.py	room_parent_admission_policy	ROOM_CONTROL_METADATA_
 services/room_work_resume.py	room_parent_admission_policy	policy.surface == 'room_text'	room-lineage
 services/room_work_resume.py	room_parent_admission_policy	room_question_runtime_enabled(policy)	room-question
 services/room_work_resume.py	room_parent_admission_policy	verified_control_version(metadata.get(ROOM_CONTROL_METADATA_KEY), present=ROOM_CONTROL_METADATA_KEY in metadata)	room-lineage
-services/room_work_resume.py	room_parent_admission_policy	version != ROOM_CONTROL_VERSION or commands.is_legacy(metadata) or (not room_question_runtime_enabled(policy))	room-question
+services/room_work_resume.py	room_parent_admission_policy	not supports_room_controls(version) or commands.is_legacy(metadata) or (not room_question_runtime_enabled(policy))	room-question
+services/room_work_resume.py	room_parent_admission_policy	supports_room_controls(version)	room-lineage
 services/room_work_resume.py	verify_room_resume_input	not isinstance(context, RoomExecutionContext) or not room_execution_preflight_current(db, context) or context.access != 'execute' or (row.source != 'resume') or (row.status != 'claimed') or ((context.run_id, context.input_id, context.conversation_id) != (row.run_id, row.id, row.conversation_id)) or (row.run_id is None) or (row.user_id != context.user_id) or (row.agent_id != context.agent_id) or (row.client_request_id != f'command:{row.run_id}') or (row.attachment_ids != []) or (row.checkpoint_id is not None) or (row.delivery_key is not None) or (row.sender_task_id is not None) or (row.sender_run_id is not None) or (row.sender_conversation_id is not None) or (not isinstance(row.input_payload, dict)) or (set(row.input_payload) != {'sealed'}) or (not isinstance(row.input_payload['sealed'], str)) or (not row.input_payload['sealed'])	room-resume
-services/room_work_resume.py	verify_room_resume_input	policy.surface == 'room_text' and (context.control_version != ROOM_CONTROL_VERSION or commands.is_legacy(run.metadata_json))	room-lineage
+services/room_work_resume.py	verify_room_resume_input	policy.surface == 'room_text' and (not supports_room_controls(context.control_version) or commands.is_legacy(run.metadata_json))	room-lineage
+services/room_work_resume.py	verify_room_resume_input	supports_room_controls(context.control_version)	room-lineage
 services/room_work_resume.py	verify_room_resume_input	room_execution_preflight_current(db, context)	room-resume
 services/room_work_resume.py	waiting_room_answer	room_questions.load_room_answer(db, assignment_id)	room-resume
 services/room_work_resume.py	waiting_room_answer	room_waits.load_room_resume(db, assignment_id)	room-resume
@@ -2520,7 +2550,8 @@ services/prepared_conversation_start.py	_start_prepared	context.human_caller if 
 services/prepared_conversation_start.py	_start_prepared	context.root_source if isinstance(context, RoomExecutionContext) else AgentRunSource.CHAT	room-automation
 services/room_automation_grants.py	_connection_terms	load_room_work_actor(db, actor, room_id, agent_id, authz)	room-automation
 services/room_automation_grants.py	_connection_terms	require_room_writable(state)	room-automation
-services/room_peer_delegations.py	admit_peer_question	room.automation_event_id is not None or room.access != 'execute' or room.run_id is None or (room.control_version != ROOM_CONTROL_VERSION) or (plan.path != 'chat') or (audit is None) or ((audit.tenant_id, audit.org_id, audit.user_id, audit.agent_id) != (room.tenant_id, room.org_id, room.user_id, str(room.agent_id))) or (audit.thread_id != str(room.conversation_id)) or (not room_question_runtime_enabled(policy)) or (policy.tenant_id != room.tenant_id) or (not _CALL_ID.fullmatch(call_id)) or is_private_egress_identifier(call_id) or (not question.strip()) or (len(question) > MAX_QUESTION_CHARS) or ('\x00' in question)	room-automation
+services/room_peer_delegations.py	admit_peer_question	room.automation_event_id is not None or room.access != 'execute' or room.run_id is None or (not supports_room_controls(room.control_version)) or (plan.path != 'chat') or (audit is None) or ((audit.tenant_id, audit.org_id, audit.user_id, audit.agent_id) != (room.tenant_id, room.org_id, room.user_id, str(room.agent_id))) or (audit.thread_id != str(room.conversation_id)) or (not room_question_runtime_enabled(policy)) or (policy.tenant_id != room.tenant_id) or (not _CALL_ID.fullmatch(call_id)) or is_private_egress_identifier(call_id) or (not question.strip()) or (len(question) > MAX_QUESTION_CHARS) or ('\x00' in question)	room-peer
+services/room_peer_delegations.py	admit_peer_question	supports_room_controls(room.control_version)	room-peer
 services/room_progress_recovery.py	_owner_is_running	join: RoomRequest.id == RoomAssignmentRun.request_id	room-automation
 services/room_progress_recovery.py	_owner_is_running	where: RoomRequest.room_id == RoomAssignmentRun.room_id	room-automation
 services/room_run_admission.py	require_room_run_admission	not isinstance(admission, RoomRunAdmission) or not isinstance(context, RoomExecutionContext) or admission.proof is not proof or (admission.context != context) or ((conversation_id, agent_id) != (context.conversation_id, context.agent_id)) or ((source, parent_run_id, interrupt_id) != (admission.operation, context.run_id, admission.interrupt_id)) or (input_preview is not None) or (metadata != admission.metadata) or allow_legacy_resume or (attribution != RunAttribution(org_id=context.org_id, tenant_id=context.tenant_id, run_source=context.attribution_source, invoker_type=context.invoker, caller_user_id=context.user_id, actor_agent_id=context.agent_id, resource_owner_user_id=context.agent_owner_user_id, on_behalf_of_user_id=context.credential_subject_user_id, credential_subject_user_id=context.credential_subject_user_id))	room-automation
@@ -2533,3 +2564,13 @@ authz/room_execution_scope.py	_resolve	automation	room-automation
 authz/room_execution_scope.py	_resolve	automation	room-automation
 authz/room_execution_scope.py	_resolve	automation	room-automation
 authz/room_work_audience.py	_require_run_detail	automation_id	room-automation
+agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	room_ask_user_with_multiple_choices if cfg.extended_room_controls else room_ask_user	room-controls
+agent_runtime/runtime_config.py	AgentConfig.extended_room_controls	self.room_text_only and room is not None and (room.control_version == ROOM_CONTROL_VERSION)	room-controls
+agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.extended_room_controls	room-controls
+conversation_gate/model_middleware.py	_TextHistory.awrap_model_call	self.room is not None and self.room.control_version == ROOM_CONTROL_VERSION	room-controls
+conversation_gate/model_middleware.py	_TextProvider._send	self.room is not None and self.room.control_version == ROOM_CONTROL_VERSION	room-controls
+conversation_gate/model_middleware.py	_response	call['name'] == 'ask_user' and (not extended_room_controls) and set(call['args']) - {'question', 'options'}	room-controls
+conversation_runs/jobs.py	room_job_type	return site.LEGACY_ROOM_TEXT_CONTROL_JOB	capable-worker
+conversation_runs/jobs.py	room_job_type	version == LEGACY_ROOM_CONTROL_VERSION	capable-worker
+conversation_runs/room_controls.py	supports_room_controls	type(value) is int and value in SUPPORTED_ROOM_CONTROL_VERSIONS	capable-worker
+conversation_runs/room_controls.py	<module>	ROOM_CONTROL_VERSION: Final = 6	switch

@@ -261,6 +261,16 @@ async def create_agent(
     return await _present(db, authz, context, agent.id)
 
 
+@router.get("/creation-access", status_code=204)
+@authz_policy(CAP("cap_create_agent"))
+async def agent_creation_access(
+    context: OrgContext = Depends(get_org_context),
+    authz: AuthzService = Depends(get_authz),
+) -> Response:
+    await authz.require_cap(context, "cap_create_agent", legacy=True)
+    return Response(status_code=204, headers={"Cache-Control": "private, no-store"})
+
+
 @router.get("/{agent_id}", response_model=AgentDetail)
 @authz_policy(RES("agent", "can_run", param="agent_id", min_visible="can_run"))
 async def get_agent(

@@ -62,6 +62,7 @@ it('preserves original option indexes and gates a stale generation before refres
   p.onAnswer.mockRejectedValueOnce(new ApiError(409, 'ROOM_WAIT_STALE', 'hidden'))
   render(<RoomWaitAnswerForm {...p} />)
   const u = userEvent.setup()
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
   await u.click(screen.getByRole('radio', { name: '다음 검토' }))
   await u.click(screen.getByRole('button', { name: '응답 보내기' }))
   expect(p.onAnswer.mock.calls[0][1]).toEqual({ kind: 'option', optionIndex: 21 })
@@ -83,6 +84,54 @@ it('submits only a projected connection decision with its exact attempt', async 
   await u.click(screen.getByRole('radio', { name: '건너뛰기' }))
   await u.click(screen.getByRole('button', { name: '응답 보내기' }))
   expect(p.onAnswer.mock.calls[0][1]).toEqual({ kind: 'connection', action: 'skip', attempt: 4 })
+})
+
+it('can send a written answer to the same prompt after selecting an option', async () => {
+  const p = props({
+    kind: 'option',
+    prompt: '어느 시간에 검토할까요?',
+    answerToken: token,
+    allowsCustomText: true,
+    options: [
+      { index: 1, label: '오전' },
+      { index: 2, label: '오후' },
+    ],
+  })
+  render(<RoomWaitAnswerForm {...p} />)
+  const u = userEvent.setup()
+  const option = screen.getByRole('radio', { name: '오후' })
+  const send = screen.getByRole('button', { name: '응답 보내기' })
+  expect(send).toBeDisabled()
+  await u.click(option)
+  expect(option).toBeChecked()
+  await u.type(screen.getByRole('textbox', { name: '또는 직접 입력' }), '다음 주 화요일')
+  expect(option).not.toBeChecked()
+  await u.click(send)
+  expect(p.onAnswer.mock.calls[0][1]).toEqual({ kind: 'text', text: '다음 주 화요일' })
+})
+
+it('requires the projected selection count and sends the original indexes in order', async () => {
+  const p = props({
+    kind: 'options',
+    prompt: '포함할 항목을 골라 주세요.',
+    answerToken: token,
+    minSelections: 2,
+    maxSelections: 2,
+    options: [
+      { index: 1, label: '요약' },
+      { index: 7, label: '근거' },
+      { index: 9, label: '다음 단계' },
+    ],
+  })
+  render(<RoomWaitAnswerForm {...p} />)
+  const u = userEvent.setup()
+  const send = screen.getByRole('button', { name: '응답 보내기' })
+  await u.click(screen.getByRole('checkbox', { name: '다음 단계' }))
+  expect(send).toBeDisabled()
+  await u.click(screen.getByRole('checkbox', { name: '요약' }))
+  expect(screen.getByRole('checkbox', { name: '근거' })).toBeDisabled()
+  await u.click(send)
+  expect(p.onAnswer.mock.calls[0][1]).toEqual({ kind: 'options', optionIndices: [1, 9] })
 })
 
 it('does not refresh the next assignment if a stale response arrives after closing', async () => {

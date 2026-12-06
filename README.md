@@ -16,9 +16,9 @@
 
 [한국어](README_KO.md) · English · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
-[Features](#features) · [Quick start](#quick-start) · [Local development](#local-development) · [Configuration](#configuration) · [Architecture](#architecture) · [Testing](#testing) · [Docs](#documentation)
+[Features](#features) · [Moldy Office](#moldy-office) · [Quick start](#quick-start) · [Local development](#local-development) · [Configuration](#configuration) · [Architecture](#architecture) · [Testing](#testing) · [Docs](#documentation)
 
-<!-- project-current-source: migration=i99_member_weekly_limit; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-04 -->
+<!-- project-current-source: migration=i100_agent_office_appearance; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-06 -->
 
 </div>
 
@@ -41,11 +41,26 @@ original owner checks to an OpenFGA model.
 | Frontend | Next.js 16 (App Router), React 19, TailwindCSS v4, shadcn/ui, assistant-ui, TanStack Query, Jotai, next-intl |
 | Backend | FastAPI, SQLAlchemy 2.0 async, Alembic, APScheduler, Python 3.12 |
 | Agent runtime | LangChain 1.x, LangGraph 1.2.24, `deepagents` 0.7.43 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
-| Data | PostgreSQL 16, Alembic head `i99_member_weekly_limit` |
+| Data | PostgreSQL 16, Alembic head `i100_agent_office_appearance` |
 | Authorization | Owner checks (legacy) or OpenFGA (shadow / enforce), optional PostgreSQL row-level security |
 | License | MIT |
 
 ## Features
+
+### Moldy Office
+
+Open a room in 3D to see what your agents are doing. Send a task and watch the
+courier bird carry an envelope to the assigned agent. When an agent raises a
+hand for approval, you can respond on the spot. Open the whiteboard to follow
+a collaboration or the bookshelf to read the version of a file the team produced.
+
+![Six agents at their desks in Moldy Office, with the greenhouse on the left and the lounge on the right](docs/images/moldy-office.webp)
+
+Your existing agents appear as soon as you enter. Select one to see its work
+or customize its appearance. Between tasks, agents can play table tennis, get
+coffee or take a break. The Office menu also has Christmas and Halloween skins.
+
+[Start Moldy Office](#start-moldy-office)
 
 ### Chat
 
@@ -220,6 +235,29 @@ settings (secrets, secure cookies, TLS), read
 [docs/operator-setup.md](docs/operator-setup.md) and
 [docs/org-authz-operations.md](docs/org-authz-operations.md).
 
+### Start Moldy Office
+
+From the repository root, start the stack with the Office gateway:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.office.yml up -d --build
+```
+
+1. Open [Moldy on the gateway](http://localhost:8080) and sign in. On a fresh installation, [create your account](http://localhost:8080/register) and follow the model setup in [Quick start](#quick-start).
+2. Open [Projects](http://localhost:8080/projects) and select a room you can view. If you are starting with an empty workspace, choose **Create room** and add an agent.
+3. Select **View in 3D** in the room header. You can also open [Office home](http://localhost:8080/office/) directly. It opens your only active room or lets you choose when you have several.
+
+To explore the scene first, open the [six-agent demo](http://localhost:8080/office/studio). For a company workspace, an administrator can enable **Project rooms** and **Moldy Office** in the company or organization feature settings.
+
+To run just the demo locally, use Node.js 22 and pnpm from the repository root:
+
+```bash
+pnpm install --frozen-lockfile
+pnpm --dir office dev
+```
+
+Open `/office/studio` on the local address printed by Vite. See the [Office guide](office/README.md) to connect the dev server to your Moldy web app and API.
+
 ### Skill sandbox
 
 In the Docker stack every `execute_in_skill` call runs in a new container that
@@ -320,12 +358,12 @@ docker compose up -d postgres
 cd backend
 cp .env.example .env            # set ENCRYPTION_KEYS and JWT_SECRET
 uv sync
-uv run alembic upgrade head     # head: i99_member_weekly_limit
+uv run alembic upgrade head     # head: i100_agent_office_appearance
 uv run uvicorn app.main:app --reload --reload-dir app --port 8001
 
 # Run worker, in another terminal from the repository root
 cd backend
-uv run python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,trigger.run,agent_api.run
+uv run python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,conversation.room.run@v6,trigger.run,agent_api.run
 
 # Frontend (http://localhost:3000), in another terminal
 cd frontend
@@ -350,7 +388,7 @@ jobs twice.
 ### Chat transport and rollback
 
 Browser chats use AG-UI. Apply backend migrations through
-`i99_member_weekly_limit` when upgrading an existing installation. Test
+`i100_agent_office_appearance` when upgrading an existing installation. Test
 rollback with the previous compatible server and frontend image pair on a copy
 of the database at the current schema before rolling back a deployment.
 

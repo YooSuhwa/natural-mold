@@ -246,7 +246,14 @@ def build_agent(
         normalize_subagents=runtime_attr("_normalize_declarative_subagents"),
     )
     if runtime_policy is not None and runtime_policy.source == "stored":
-        effective_tools = [tool for tool in tools if tool.name not in STORED_RESERVED_TOOL_NAMES]
+        from app.conversation_gate.room_plan import room_write_todos
+
+        effective_tools = [
+            tool
+            for tool in tools
+            if tool.name not in STORED_RESERVED_TOOL_NAMES
+            or (tool is room_write_todos and runtime_policy.effective.todo.enabled)
+        ]
         effective_permissions = canonicalize_stored_parent_permissions(
             permissions,
             mode=runtime_policy.effective.filesystem.mode,

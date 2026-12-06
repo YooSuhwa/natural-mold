@@ -17,6 +17,9 @@ HANDOFFS = frozenset(
         "answer_source",
         "read_room_answer_slot",
         "pending_wait_controls",
+        "current_wait_candidates",
+        "current_approval_for_work",
+        "read_office_collaboration",
         "project_current_wait",
         "project_supplement_review",
         "room_detail_hints",
@@ -50,9 +53,37 @@ ENTRIES = {
         "journal",
         "timeline_scope",
     ),
+    "services.room_timeline_transport.RoomTimelineTransport.office_collaboration": (
+        "journal",
+        "_work_reader office_writable read_office_collaboration _section authorize_room _live_session",
+    ),
+    "services.room_timeline_transport.RoomTimelineTransport.office_record": (
+        "journal",
+        "_work_reader office_writable read_office_work_record _section verify_office_record_audience _live_session",
+        "Verify the office feature, session and assignment audience again after reading the exact run.",
+    ),
+    "services.office_work_record.read_office_work_record": (
+        "journal",
+        "timeline_work_source assignment_detail_authority RoomRunDetailAudience require_room_work_audience",
+        "A room viewer may read public state changes. Every private trace requires authority over its exact physical run.",
+    ),
+    "services.office_work_record.verify_office_record_audience": (
+        "journal",
+        "timeline_work_source assignment_detail_authority",
+        "Recheck the matching attempt and audience in a fresh transaction before delivery.",
+    ),
+    "services.room_active_assignments.read_office_collaboration": (
+        "journal",
+        "require_actor _latest_assignment_events project_assignment from_assignment",
+    ),
+    "services.room_work_items.work_items": (
+        "approval",
+        "require_actor current_wait_candidates _task_items",
+    ),
     "services.room_work_items._task_items": (
         "journal",
-        "assignment_detail_authority project_current_wait timeline_scope timeline_work_source",
+        "assignment_detail_authority current_approval_for_work project_current_wait "
+        "timeline_scope timeline_work_source",
     ),
     "services.room_timeline_stream_db.create_room_timeline_hub": (
         "journal",
@@ -127,6 +158,20 @@ ENTRIES = {
         "journal",
         "room_execution_period _roster_source authorize_room inspect_display_names "
         "recheck_display_policy",
+    ),
+    "services.office_appearance._target": (
+        "journal",
+        "office_writable authorize_room load_room_authors lock_execution_prefix "
+        "room_execution_period live_room_agent_predicate read_room_publication_policy editable_agents",
+    ),
+    "services.office_appearance.editable_agents": (
+        "journal",
+        "require_room_revocations_clear filter_visible",
+    ),
+    "services.office_roster.read": (
+        "journal",
+        "office_writable authorize_room load_room_authors live_room_agent_predicate "
+        "owned_room_agent_predicate editable_agents room_permissions",
     ),
     "services.rooms_participants._period": (
         "journal",
@@ -258,9 +303,21 @@ ENTRIES = {
         "require_room_work_audience RoomWaitAudience room_context_for_approval "
         "room_context_for_question timeline_work_source pending_wait_controls",
     ),
+    "services.room_timeline_assignments.current_wait_candidates": (
+        "approval",
+        "ApprovalRequest RoomQuestionWait RoomEvent",
+    ),
+    "services.room_timeline_assignments.current_approval_for_work": (
+        "approval",
+        "require_actor current_wait_candidates RoomWaitAudience pending_wait_controls",
+    ),
     "services.room_timeline_assignments.project_current_wait": (
         "approval",
-        "require_actor ApprovalRequest RoomQuestionWait _wait_item",
+        "require_actor current_wait_candidates _wait_item",
+    ),
+    "services.room_active_assignments.active_assignments": (
+        "approval",
+        "require_actor project_assignment current_wait_candidates project_item",
     ),
     "services.room_timeline_projection.project_timeline_page": (
         "journal",
@@ -406,10 +463,18 @@ FORWARDED = {
         "RoomRunDetailAudience(request.id, attempt.id, run_id)",
     ),
     "services.room_timeline_assignments.project_assignment": (
-        "bool(live and detail and message.author_user_id == actor.user_id "
+        "(event.request_id, event.attempt_no, scope.period_id) != "
+        "(request.id, attempt.attempt_no, work.period_id)",
+        "event.audience == 'requester' and (not detail)",
+        "surface == 'timeline'",
+        "bool(controls and live and detail and message.author_user_id == actor.user_id "
         "and 'can_request' in scope.permissions "
         "and room_text_commands_available() "
         "and await followup_placement(db, actor, attempt, authz=scope.authz) is not None)",
+        "await peer_exchanges(db, actor, scope, attempt, request) "
+        "if work.has_text and (collaboration or peer_wait) else []",
+        "await plan_progress(db, request, attempt.id) if collaboration and detail else None",
+        "await visible_handoff(db, actor, attempt, scope.authz) if collaboration and detail else None",
     ),
     "services.room_timeline_supplements.project_supplement_review": (
         "source.member_period_id == scope.period_id",
@@ -425,10 +490,41 @@ FORWARDED = {
         "(scope.room_id, event.request_id, event.assignment_id, scope.period_id)",
         "pending_wait_controls(db, actor, scope, target)",
     ),
-    "services.room_timeline_assignments.project_current_wait": (
-        "event.seq <= through",
+    "services.room_timeline_assignments.current_wait_candidates": (
         "event.recipient_user_id == actor.user_id",
+    ),
+    "services.room_timeline_assignments.current_approval_for_work": (
+        "scope.archived or scope.assignment_id not in (None, assignment_id)",
+        "RoomEvent.assignment_id == assignment_id",
+        "RoomEvent.seq <= through",
+        "len(candidates) != 1",
+        "event.kind != 'approval.status' or event.request_id != request_id",
+        "RoomWaitAudience(request_id, assignment_id, event.origin_id, 'approval')",
+        "pending_wait_controls(db, actor, scope, target)",
+        "event.origin_id if controls.can_decide else None",
+    ),
+    "services.room_work_items._task_items": (
+        "not detail or attempt is None or attempt.request_id != request.id",
+        "current_approval_for_work(db, actor, scope, assignment_id=attempt.id, "
+        "request_id=request.id, through=through)",
+    ),
+    "services.room_timeline_assignments.project_current_wait": (
+        "RoomEvent.seq <= through",
+        "RoomEvent.assignment_id == scope.assignment_id",
         "_wait_item(db, actor, scope, candidates[0])",
+    ),
+    "services.room_active_assignments.active_assignments": (
+        "project_assignment(db, actor, scope, event, "
+        "surface='active_collaboration' if include_collaboration else 'active')",
+        "include_decisions and scope.writable",
+        "rows[assignment_id].attempt_no != event.attempt_no",
+        "project_item(db, actor, scope, event)",
+        "item is not None and item.can_decide",
+    ),
+    "services.room_active_assignments.read_office_collaboration": (
+        "_latest_assignment_events(actor, scope).where(RoomAssignment.id.in_(assignment_ids))",
+        "project_assignment(db, actor, scope, event)",
+        "RoomActiveCollaboration.from_assignment(entry)",
     ),
     "services.room_timeline_projection.project_timeline_page": (
         "project_current_wait(db, actor, scope, through=through)",

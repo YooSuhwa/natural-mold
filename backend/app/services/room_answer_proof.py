@@ -17,12 +17,22 @@ from app.models.room_journal import RoomCommandReceipt
 from app.models.room_work import RoomAssignment, RoomRequest
 from app.models.room_work_wait import RoomQuestionWait
 from app.schemas.conversation_resume import InputRespondEntry
+from app.services.ag_ui_request_digest import ag_ui_request_digest
 from app.services.conversation_resume_decisions import decision_problem
 
 
 def answer_text_scope(
-    wait: RoomQuestionWait, period_id: UUID, attempt: int, command_id: UUID, command_digest: str
+    wait: RoomQuestionWait,
+    period_id: UUID,
+    attempt: int,
+    command_id: UUID,
+    command_digest: str,
+    *,
+    custom_option_text: bool = False,
 ) -> RoomTextScope:
+    # Distinguish typed answers on a choice prompt from its existing choice receipts.
+    if custom_option_text:
+        command_digest = ag_ui_request_digest(["room.answer.option-text.v1", command_digest])
     return RoomTextScope(
         tenant_id=wait.tenant_id,
         org_id=wait.org_id,
@@ -113,7 +123,7 @@ async def verify_room_answer_decision(
     live = await read_room_publication_policy(db, wait.tenant_id)
     semantics = room_policy_semantic_digest(live)
     if (
-        kind != shape.kind
+        not shape.accepts(kind)
         or live.mode == "enforce"
         or (live.mode == "observe" and live.minimums)
         or decision.get("semantics") != semantics
@@ -130,20 +140,28 @@ async def verify_room_answer_decision(
             db, wait, interrupt, receipt, period, decision, context=context
         )
     expected = common | {"text", "digest"}
-    if kind == "option":
-        from app.services.room_answer_options import require_visible_options, verify_option_receipt
+    if shape.kind in ("option", "options"):
+        from app.services.room_answer_options import require_visible_options
 
-        expected.add("optionIndex")
-        verify_option_receipt(wait, shape, receipt, period, decision)
-        # Current credential changes can additionally mask an earlier choice.
-        # This comparison is local and never invokes a detector under the worker lock.
         require_visible_options(shape, await answer_secrets(db, agent_id, wait.conversation_id))
+    if kind in ("option", "options"):
+        from app.services.room_answer_options import verify_option_receipt
+
+        expected.add("optionIndex" if kind == "option" else "optionIndices")
+        verify_option_receipt(wait, shape, receipt, period, decision)
     elif kind != "text":
         raise _invalid()
     text, digest = decision.get("text"), decision.get("digest")
     if decision.keys() != expected or not isinstance(text, str) or not isinstance(digest, str):
         raise _invalid()
-    scope = answer_text_scope(wait, period, attempt, receipt.command_id, receipt.request_digest)
+    scope = answer_text_scope(
+        wait,
+        period,
+        attempt,
+        receipt.command_id,
+        receipt.request_digest,
+        custom_option_text=shape.kind in ("option", "options") and kind == "text",
+    )
     verify_room_text_digest(
         scope,
         text=text,

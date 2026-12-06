@@ -17,6 +17,7 @@ from app.conversation_gate.room_approval_checkpoint import (
 )
 from app.conversation_gate.room_model_tools import checked_room_call, checked_room_tool_message
 from app.conversation_gate.room_news_fields import ROOM_NEWS_TOOL, is_room_news_rejection
+from app.conversation_gate.room_plan import ROOM_PLAN_TOOL, room_plan_bound
 from app.conversation_gate.room_question_checkpoint import room_question_bound
 from app.conversation_gate.room_question_fields import (
     checked_room_question_args,
@@ -48,6 +49,8 @@ def bound_room_controls(graph: Any, policy: GatePolicy | None, enabled: bool) ->
         names.add(ROOM_PEER_TOOL)
     if room_question_bound(graph):
         names.add("ask_user")
+    if room_plan_bound(graph):
+        names.add(ROOM_PLAN_TOOL)
     if clock_checkpoint_enabled(graph, policy):
         names.add("current_datetime")
     from app.conversation_gate.room_connection_checkpoint import room_news_bound
@@ -212,7 +215,7 @@ async def control_requested(
     _require(set(call) == {"id", "type", "name", "args"})
     _require(call["id"] == ident and call["name"] == "ask_user" and call["type"] == "tool_call")
     args = call["args"]
-    _require(isinstance(args, Mapping) and set(args) == {"question", "options"})
+    _require(isinstance(args, Mapping) and {"question", "options"} <= set(args))
     await checked_room_question_args(policy, args, direction="egress")
     return {"interrupt_id": ident, "payload": {"type": "ask_user"}, "namespace": []}
 

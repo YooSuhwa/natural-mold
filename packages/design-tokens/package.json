@@ -1,0 +1,7 @@
+{
+  "name": "@moldy/design-tokens",
+  "private": true,
+  "exports": {
+    "./tokens.css": "./tokens.css"
+  }
+}

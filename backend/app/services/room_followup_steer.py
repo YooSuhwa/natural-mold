@@ -15,7 +15,7 @@ from app.authz.org_context import OrgContext
 from app.authz.room_execution_scope import room_context_for_run
 from app.authz.service import AuthzService
 from app.conversation_gate.room_text import read_room_text_policy, room_text_commands_available
-from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION
+from app.conversation_runs.room_controls import supports_room_controls
 from app.feature_settings import CHAT_STEER, effective_setting
 from app.guardrails.pinning import admission_policy_for_input, admission_policy_for_run
 from app.models.agent import Agent
@@ -183,7 +183,7 @@ async def room_steer_target(
             input_id=row.id,
             authz=authz,
         )
-        if context.control_version != ROOM_CONTROL_VERSION:
+        if not supports_room_controls(context.control_version):
             return None
         return RoomSteerTarget("running", current.id, row.id)
 

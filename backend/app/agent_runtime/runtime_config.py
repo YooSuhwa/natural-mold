@@ -14,7 +14,7 @@ from app.agent_runtime.runtime_policy import LEGACY_RUNTIME_POLICY, ResolvedRunt
 from app.authz.org_context import OrgContext
 from app.authz.room_execution_context import RoomExecutionContext
 from app.config import settings
-from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION
+from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION, supports_room_controls
 
 if TYPE_CHECKING:
     from app.agent_runtime.attachment_inputs import AttachmentInputs
@@ -235,6 +235,15 @@ class AgentConfig:
 
     @property
     def room_controls_enabled(self) -> bool:
+        room = self.room_execution
+        return (
+            self.room_text_only
+            and room is not None
+            and supports_room_controls(room.control_version)
+        )
+
+    @property
+    def extended_room_controls(self) -> bool:
         room = self.room_execution
         return (
             self.room_text_only

@@ -74,6 +74,7 @@
     "open": "룸에서 요청 열기"
   },
   "roomDetail": {
+    "viewInOffice": "3D로 보기",
     "back": "룸 목록으로",
     "unavailable": "룸을 열 수 없습니다",
     "governance": "룸 관리",
@@ -9079,6 +9080,10 @@
         "rooms": {
           "label": "프로젝트 룸",
           "description": "Projects에서 업무별 룸을 만들고 참여자와 에이전트를 관리합니다.",
+          "office": {
+            "label": "몰디 오피스",
+            "description": "참여자가 열람할 수 있는 룸을 3D 오피스에서 열고 에이전트의 업무 상태를 볼 수 있습니다. 이 설정을 꺼도 기존 룸 화면은 계속 사용할 수 있습니다."
+          },
           "profile_photos": {
             "label": "룸 참여자 프로필 사진",
             "description": "같은 룸의 참여자에게 프로필 사진을 보여줍니다. 끄면 사진 대신 이니셜과 색상을 표시합니다."
@@ -9372,6 +9377,8 @@
     },
     "answer": {
       "response": "답변",
+      "customResponse": "또는 직접 입력",
+      "multiChoices": "{min, number}~{max, number}개 선택",
       "submit": "응답 보내기",
       "connection": "연결 확인 · {attempt}차",
       "actions": {
@@ -9655,6 +9662,7 @@
     "next": "다음 목록"
   },
   "roomThread": {
+    "retrying": "잠시 후 스레드를 다시 불러옵니다.",
     "missingMessage": "이 글을 열 수 없어 다른 읽기 위치로 이동했습니다.",
     "firstUnread": "여기부터 안 읽은 글",
     "title": "스레드",

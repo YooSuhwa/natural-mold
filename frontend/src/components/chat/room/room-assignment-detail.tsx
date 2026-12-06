@@ -55,7 +55,7 @@ function DetailResult({
     <section
       className="space-y-2"
       data-room-result-id={item.id}
-      data-room-result-version={item.version}
+      data-room-result-version={item.resultVersion ?? (preview ? item.version : undefined)}
     >
       <h3 className="text-sm font-medium">{t(preview ? 'preview' : 'published')}</h3>
       <p className="whitespace-pre-wrap text-sm wrap-anywhere">{item.body}</p>

@@ -40,12 +40,15 @@ ROOM_JOB_TYPES = {
     "LEGACY_GATED_ROOM_RUN_JOB",
     "GATED_ROOM_RUN_JOB",
     "ROOM_TEXT_RUN_JOB",
+    "LEGACY_ROOM_TEXT_CONTROL_JOB",
     "ROOM_TEXT_CONTROL_JOB",
     "ROOM_JOBS",
 }
 PROVENANCE_NAMES = ROOM_JOB_TYPES | {
     "ROOM_CONTROL_METADATA_KEY",
     "ROOM_CONTROL_VERSION",
+    "LEGACY_ROOM_CONTROL_VERSION",
+    "SUPPORTED_ROOM_CONTROL_VERSIONS",
     "run_source",
     "run_path",
     "conversation_source",
@@ -61,6 +64,7 @@ ROOM_CONTEXT_MARKERS = {
     "room_admission",
     "room_context",
     "room_controls_enabled",
+    "extended_room_controls",
     "room_execution",
     "room_text_only",
     "room_work",
@@ -110,6 +114,7 @@ ROOM_AUTHORITY_CALLS = {
     "settle_room_clock",
     "settle_room_news",
     "selected_room_news",
+    "supports_room_controls",
     "verified_control_version",
 }
 ROOM_AUTHORITY_MODULES = {

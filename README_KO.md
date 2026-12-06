@@ -16,9 +16,9 @@
 
 한국어 · [English](README.md) · [기여 가이드](CONTRIBUTING.md) · [보안](SECURITY.md)
 
-[기능](#기능) · [빠른 시작](#빠른-시작) · [로컬 개발](#로컬-개발) · [설정](#설정) · [아키텍처](#아키텍처) · [테스트](#테스트) · [문서](#문서)
+[기능](#기능) · [몰디 오피스](#몰디-오피스) · [빠른 시작](#빠른-시작) · [로컬 개발](#로컬-개발) · [설정](#설정) · [아키텍처](#아키텍처) · [테스트](#테스트) · [문서](#문서)
 
-<!-- project-current-source: migration=i99_member_weekly_limit; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-04 -->
+<!-- project-current-source: migration=i100_agent_office_appearance; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-06 -->
 
 </div>
 
@@ -39,11 +39,21 @@ OpenFGA 모델로 단계적으로 옮길 수 있습니다.
 | 프론트엔드 | Next.js 16 (App Router), React 19, TailwindCSS v4, shadcn/ui, assistant-ui, TanStack Query, Jotai, next-intl |
 | 백엔드 | FastAPI, SQLAlchemy 2.0 async, Alembic, APScheduler, Python 3.12 |
 | 에이전트 런타임 | LangChain 1.x, LangGraph 1.2.24, `deepagents` 0.7.43 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
-| 데이터 | PostgreSQL 16, Alembic head `i99_member_weekly_limit` |
+| 데이터 | PostgreSQL 16, Alembic head `i100_agent_office_appearance` |
 | 권한 | 소유자 판정(legacy) 또는 OpenFGA(shadow / enforce), 선택적 PostgreSQL 행 단위 보안(RLS) |
 | 라이선스 | MIT |
 
 ## 기능
+
+### 몰디 오피스
+
+룸을 3D로 열면 에이전트들이 어디서 무슨 일을 하는지 볼 수 있습니다. 업무를 맡기면 전서구가 담당 몰디의 책상으로 봉투를 배달합니다. 결재가 필요한 몰디는 그 자리에서 손을 들고, 사용자는 바로 승인할 수 있습니다. 화이트보드에서는 동료와 주고받은 대화를, 서가에서는 작업으로 남긴 파일의 해당 버전을 열 수 있습니다.
+
+![여섯 몰디가 책상에 앉아 있고 왼쪽에 온실, 오른쪽에 라운지가 보이는 실제 룸 화면](docs/images/moldy-office.webp)
+
+기존 룸의 에이전트는 입장과 동시에 몰디로 나타납니다. 몰디를 누르면 사원 카드에서 업무를 확인하거나 외형을 꾸밀 수 있습니다. 쉬는 동안에는 탁구를 치거나 커피를 마시고, 메뉴에서 크리스마스·할로윈 스킨을 고르면 사무실 분위기도 달라집니다.
+
+[몰디 오피스 시작하기](#몰디-오피스-시작하기)
 
 ### 채팅
 
@@ -188,6 +198,29 @@ docker compose up -d --build
 보안 쿠키, TLS)은 [docs/operator-setup.md](docs/operator-setup.md)와
 [docs/org-authz-operations.md](docs/org-authz-operations.md)를 봅니다.
 
+### 몰디 오피스 시작하기
+
+저장소 루트에서 오피스 게이트웨이를 함께 실행합니다.
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.office.yml up -d --build
+```
+
+1. [몰디 게이트웨이](http://localhost:8080)에서 로그인합니다. 처음 설치했다면 [회원가입](http://localhost:8080/register) 후 [빠른 시작](#빠른-시작)에 따라 모델을 설정합니다.
+2. [Projects](http://localhost:8080/projects)에서 볼 수 있는 룸을 엽니다. 처음이라면 **룸 만들기**를 누르고 에이전트를 추가합니다.
+3. 룸 상단에서 **3D로 보기**를 누릅니다. [오피스 홈](http://localhost:8080/office/)으로 바로 들어가도 됩니다. 볼 수 있는 활성 룸이 하나면 그 룸이 열리고, 여러 개면 목록에서 고릅니다.
+
+사무실을 먼저 둘러보려면 [몰디 여섯 명이 있는 시연 룸](http://localhost:8080/office/studio)을 여세요. 회사 워크스페이스에서는 관리자가 회사·조직의 기능 설정에서 **프로젝트 룸**과 **몰디 오피스**를 켤 수 있습니다.
+
+시연 룸만 로컬에서 띄우려면 Node.js 22와 pnpm을 준비한 뒤 저장소 루트에서 실행합니다.
+
+```bash
+pnpm install --frozen-lockfile
+pnpm --dir office dev
+```
+
+Vite가 출력한 로컬 주소에서 `/office/studio`를 여세요. 개발 서버를 기존 몰디 웹과 API에 연결하는 방법은 [오피스 가이드](office/README.md)에 있습니다.
+
 ### 스킬 샌드박스
 
 Docker 스택에서는 `execute_in_skill`을 호출할 때마다 새 컨테이너에서 실행하고, 호출이 끝나면
@@ -240,12 +273,12 @@ docker compose up -d postgres
 cd backend
 cp .env.example .env            # ENCRYPTION_KEYS, JWT_SECRET 설정
 uv sync
-uv run alembic upgrade head     # head: i99_member_weekly_limit
+uv run alembic upgrade head     # head: i100_agent_office_appearance
 uv run uvicorn app.main:app --reload --reload-dir app --port 8001
 
 # 런 워커, 새 터미널에서 저장소 루트 기준
 cd backend
-uv run python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,trigger.run,agent_api.run
+uv run python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,conversation.room.run@v6,trigger.run,agent_api.run
 
 # 프론트엔드 (http://localhost:3000), 다른 터미널에서
 cd frontend
@@ -269,7 +302,7 @@ pnpm dev
 ### 채팅 통신과 원복
 
 브라우저 채팅에는 AG-UI를 사용합니다. 기존 설치를 갱신할 때는 백엔드
-마이그레이션을 `i99_member_weekly_limit`까지 적용합니다. 배포를
+마이그레이션을 `i100_agent_office_appearance`까지 적용합니다. 배포를
 원복하기 전에 현재 스키마를 적용한 복제 DB에서 직전 호환 서버와 프런트엔드
 이미지 조합을 검증합니다.
 

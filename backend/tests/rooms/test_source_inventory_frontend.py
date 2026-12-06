@@ -36,7 +36,7 @@ def test_each_reviewed_expression_detects_a_changed_origin(row: dict) -> None:
             r"|isRoomApprovalNotification|projects|mroom1|mctl1|threadId|roomId|runId|assignmentId"
             r"|avatarRef|isRoomAuthorAvatarRef|ref\.startsWith|\bref\b|checkScope|checkItem"
             r"|subagentRunId|this\.store\.apply|item\.answer|approval\.approvalId|\bapprovalId\b"
-            r"|receipt\.operation|clientRequestId"
+            r"|receipt\.operation|clientRequestId|\borigin\b"
             r"|checkedGet|roomPath|readRoomPage|signalForOrgScope|store\.clear|resetGeneration|nextCursor|\[cursor\]",
             "mutatedOrigin",
             match[0],

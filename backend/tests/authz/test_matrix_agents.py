@@ -83,6 +83,8 @@ async def test_create_requires_cap_create_agent(
         assert agent is not None
         body = {"name": "n", "system_prompt": "p", "model_id": str(agent.model_id)}
     matrix.use(mode)  # enforce: the capability is not held
+    access = await matrix.call(client, Probe("GET /api/agents/creation-access"))
+    assert_contract(access, {"legacy": 204, "enforce": 403, "down": 503}[mode])
     response = await matrix.call(client, Probe("POST /api/agents", body))
     status = {"legacy": 201, "enforce": 403, "down": 503}[mode]
     assert_contract(response, status)
@@ -95,6 +97,8 @@ async def test_capability_tuple_unlocks_create(
     client: AsyncClient, matrix: Matrix, held: bool
 ) -> None:
     matrix.use("enforce", {(f"user:{TEST_USER_ID}", "cap_create_agent", ORG)} if held else None)
+    access = await matrix.call(client, Probe("GET /api/agents/creation-access"))
+    assert_contract(access, 204 if held else 403)
     body = {"name": "n", "system_prompt": "p", "model_id": str(uuid.uuid4())}
     response = await matrix.call(client, Probe("POST /api/agents", body))
     # held: past the capability gate, the unknown model is the next refusal

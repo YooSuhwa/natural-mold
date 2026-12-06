@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { beginOrgSwitch, finishOrgSwitch } from '@/lib/org-scope/org-scope-signal'
 import {
   loadOlderRoomMessages,
@@ -6,7 +6,7 @@ import {
   readRoomHistory,
   submitRoomCommand,
 } from '../room-client'
-import { readRoomPage } from '../room-observation'
+import { readRoomPage, RoomReadDenied } from '../room-observation'
 import { RoomTimelineStore } from '../room-store'
 
 const roomId = 'af17af43-5337-41c0-a578-e541b1eca95b'
@@ -73,6 +73,7 @@ function source() {
         ),
       ),
     end: () => writer.close(),
+    interrupt: (error: Error | DOMException) => writer.error(error),
   }
 }
 
@@ -82,6 +83,61 @@ afterEach(() => {
 })
 
 describe('room observation HTTP client', () => {
+  it.each([
+    new DOMException('The response body was aborted', 'AbortError'),
+    new TypeError('Network connection interrupted'),
+  ])('keeps committed live groups across a transport interruption and 429 (%s)', async (error) => {
+    const first = source()
+    const second = source()
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(snapshot))
+      .mockResolvedValueOnce(first.response)
+      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '0' } }))
+      .mockResolvedValueOnce(second.response)
+    vi.stubGlobal('fetch', fetch)
+    const store = new RoomTimelineStore(roomId)
+    const controller = new AbortController()
+    const onLiveCommit = vi.fn()
+    const onLiveReady = vi.fn()
+    const done = observeRoom(store, controller.signal, undefined, { onLiveReady, onLiveCommit })
+    const live = custom('moldy.room.live', scope)
+    const post = (id: string) =>
+      custom('moldy.room.message', { ...scope, message: { ...message, id, body: null } })
+    try {
+      await vi.waitFor(() => expect(store.getSnapshot().cursor).toBe(snapshot.cursor))
+      expect(onLiveReady).not.toHaveBeenCalled()
+      first.send(open())
+      await vi.waitFor(() => expect(onLiveReady).toHaveBeenCalledTimes(1))
+      expect(onLiveCommit).not.toHaveBeenCalled()
+      first.send(post(messageId), commit('caught-up'), live, post(member))
+      await vi.waitFor(() => expect(store.getSnapshot().cursor).toBe('caught-up'))
+      expect(onLiveCommit).not.toHaveBeenCalled()
+      first.send(commit('first-live'))
+      await vi.waitFor(() => expect(onLiveCommit).toHaveBeenCalledTimes(1))
+      expect(onLiveCommit.mock.calls[0][0].cursor).toBe('caught-up')
+      expect(onLiveCommit.mock.calls[0][1]).toMatchObject([
+        { kind: 'message', data: { id: member } },
+      ])
+      first.interrupt(error)
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3))
+      expect(onLiveReady).toHaveBeenCalledTimes(1)
+      expect(store.getSnapshot()).toMatchObject({ status: 'retrying', cursor: 'first-live' })
+      expect(store.getSnapshot().messages.map((post) => post.id)).toEqual([messageId, member])
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(4), { timeout: 5000 })
+      expect(fetch.mock.calls[3][0]).toContain('after=first-live&live_provenance=true')
+      second.send(open(), post(another), commit('reconnected'))
+      await vi.waitFor(() => expect(store.getSnapshot().cursor).toBe('reconnected'))
+      expect(onLiveReady).toHaveBeenCalledTimes(2)
+      expect(onLiveCommit).toHaveBeenCalledTimes(1)
+      second.send(live, post(crypto.randomUUID()), commit('second-live'))
+      await vi.waitFor(() => expect(onLiveCommit).toHaveBeenCalledTimes(2))
+    } finally {
+      controller.abort()
+      await done
+    }
+  })
+
   it('resumes from the applied cursor, discards a partial bundle and preserves author and versions', async () => {
     const first = source()
     const second = source()
@@ -143,6 +199,12 @@ describe('room observation HTTP client', () => {
   })
 
   it.each([
+    [
+      'an abort reported by the server rather than the local response body',
+      () => [
+        { type: 'RUN_ERROR', code: 'abort', message: 'aborted', rawEvent: { name: 'AbortError' } },
+      ],
+    ],
     [
       'a different room',
       () => [custom('moldy.room.cursor', { ...scope, roomId: another, cursor: 'unsafe' })],
@@ -255,6 +317,134 @@ describe('room observation HTTP client', () => {
     await done
     expect(fetch).toHaveBeenCalledTimes(3)
   })
+
+  it.each(['sse', 'http'])(
+    'keeps an explicit %s reset through read throttling until the next snapshot',
+    async (sourceKind) => {
+      const stream = source()
+      const final = source()
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(Response.json({ ...snapshot, messages: [message] }))
+        .mockResolvedValueOnce(
+          sourceKind === 'sse'
+            ? stream.response
+            : Response.json(
+                {
+                  error: { code: 'AG_UI_SNAPSHOT_REQUIRED' },
+                },
+                { status: 409 },
+              ),
+        )
+        .mockResolvedValueOnce(new Response(null, { status: 429 }))
+        .mockResolvedValueOnce(Response.json({ ...snapshot, cursor: 'fresh' }))
+        .mockResolvedValueOnce(final.response)
+      vi.stubGlobal('fetch', fetch)
+      const store = new RoomTimelineStore(roomId)
+      const close = new AbortController()
+      const done = observeRoom(store, close.signal)
+      try {
+        if (sourceKind === 'sse') {
+          stream.send(open(), {
+            type: 'RUN_ERROR',
+            code: 'AG_UI_SNAPSHOT_REQUIRED',
+            message: 'Reload',
+          })
+          stream.end()
+        }
+        await vi.waitFor(() =>
+          expect(store.getSnapshot()).toMatchObject({
+            resetReason: 'snapshot-required',
+            cursor: null,
+            messages: [],
+            status: 'retrying',
+          }),
+        )
+        await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3))
+        expect(store.getSnapshot()).toMatchObject({
+          resetReason: 'snapshot-required',
+          cursor: null,
+        })
+        await vi.waitFor(() => expect(store.getSnapshot().cursor).toBe('fresh'), { timeout: 2000 })
+        expect(store.getSnapshot()).not.toHaveProperty('resetReason')
+      } finally {
+        close.abort()
+        await done
+      }
+    },
+  )
+
+  it.each(['503', 'transport', 'malformed snapshot', 'unsupported content', 'denied'])(
+    'removes the explicit reset marker when recovery encounters %s without a cursor',
+    async (failure) => {
+      const store = new RoomTimelineStore(roomId)
+      store.clear('retrying', 'snapshot-required')
+      const fetch = vi.fn()
+      if (failure === 'transport') fetch.mockRejectedValue(new TypeError('Disconnected'))
+      else if (failure === 'malformed snapshot') fetch.mockResolvedValue(Response.json({}))
+      else if (failure === 'unsupported content')
+        fetch.mockResolvedValue(new Response('Unsupported'))
+      else fetch.mockResolvedValue(new Response(null, { status: failure === '503' ? 503 : 403 }))
+      vi.stubGlobal('fetch', fetch)
+      const close = new AbortController()
+      const done = observeRoom(store, close.signal)
+      try {
+        await vi.waitFor(() => expect(store.getSnapshot()).not.toHaveProperty('resetReason'))
+        expect(store.getSnapshot().cursor).toBeNull()
+        expect(store.getSnapshot().status).toBe(failure === 'denied' ? 'denied' : 'retrying')
+      } finally {
+        close.abort()
+        await done
+      }
+    },
+  )
+
+  it('clears a pending reset when a closed lifetime is observed', async () => {
+    const store = new RoomTimelineStore(roomId)
+    store.clear('retrying', 'snapshot-required')
+    await observeRoom(store, AbortSignal.abort())
+    expect(store.getSnapshot()).not.toHaveProperty('resetReason')
+    expect(store.getSnapshot().status).toBe('connecting')
+  })
+
+  it.each(['unrelated conflict', 'malformed stream', 'unknown stream error'])(
+    'does not report a server-requested reset for %s',
+    async (failure) => {
+      const stream = source()
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(Response.json(snapshot))
+        .mockResolvedValueOnce(
+          failure === 'unrelated conflict'
+            ? Response.json({ error: { code: 'ROOM_PAGE_CONFLICT' } }, { status: 409 })
+            : stream.response,
+        )
+      vi.stubGlobal('fetch', fetch)
+      const store = new RoomTimelineStore(roomId)
+      const close = new AbortController()
+      const done = observeRoom(store, close.signal)
+      try {
+        if (failure !== 'unrelated conflict') {
+          stream.send(
+            open(),
+            failure === 'malformed stream'
+              ? custom('moldy.room.cursor', {})
+              : {
+                  type: 'RUN_ERROR',
+                  code: 'OTHER',
+                  message: 'Invalid',
+                },
+          )
+          stream.end()
+        }
+        await vi.waitFor(() => expect(store.getSnapshot().resetGeneration).toBeGreaterThan(0))
+        expect(store.getSnapshot()).not.toHaveProperty('resetReason')
+      } finally {
+        close.abort()
+        await done
+      }
+    },
+  )
 
   it('uses the applied cursor after a normal observation close with no explicit outcome', async () => {
     const stream = source()
@@ -689,4 +879,103 @@ it('reads the requested thread page and rejects a reply attributed to another th
   )
   await expect(readRoomHistory(thread, at, signal)).rejects.toThrow()
   await expect(readRoomHistory({ roomId, assignmentId: null }, at, signal)).rejects.toThrow()
+})
+
+describe('room history admission retries', () => {
+  const thread = { roomId, assignmentId: null, threadId: messageId }
+  const at = { direction: 'around' as const, value: another }
+  const reply = { ...message, id: another }
+  const payload = { ...snapshot, threadId: messageId, messages: [reply], afterCursor: 'forward' }
+  function unavailable(status: 429 | 503, seconds: number) {
+    return new Response(null, { status, headers: { 'Retry-After': String(seconds) } })
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('honors each Retry-After and reads the same anchored thread page on admission', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(unavailable(429, 1))
+      .mockResolvedValueOnce(unavailable(503, 2))
+      .mockResolvedValueOnce(Response.json(payload))
+    vi.stubGlobal('fetch', fetch)
+    const close = new AbortController()
+    const onAdmissionWait = vi.fn()
+    const page = readRoomHistory(thread, at, close.signal, { onAdmissionWait, limit: 17 })
+    await vi.advanceTimersByTimeAsync(999)
+    expect(onAdmissionWait).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersToNextTimerAsync()
+    expect(fetch).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1999)
+    expect(onAdmissionWait).toHaveBeenCalledTimes(2)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersToNextTimerAsync()
+    expect(await page).toMatchObject({ ...thread, messages: [reply], afterCursor: 'forward' })
+    expect(fetch).toHaveBeenCalledTimes(3)
+    const url = new URL(fetch.mock.calls[0][0])
+    expect(url.pathname).toBe(`${base}/history`)
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      around: another,
+      thread: messageId,
+      bidirectional: 'true',
+      limit: '17',
+    })
+    close.abort()
+    for (const [path, init] of fetch.mock.calls) {
+      expect(path).toBe(url.href)
+      expect(init).toMatchObject({ method: 'GET', credentials: 'include', cache: 'no-store' })
+      expect(init.signal.aborted).toBe(true)
+    }
+  })
+
+  it.each([403, 404])('ends the read immediately on a %s access decision', async (status) => {
+    const fetch = vi.fn().mockResolvedValueOnce(new Response(null, { status }))
+    vi.stubGlobal('fetch', fetch)
+    const onAdmissionWait = vi.fn()
+    await expect(
+      readRoomHistory(thread, at, new AbortController().signal, { onAdmissionWait }),
+    ).rejects.toBeInstanceOf(RoomReadDenied)
+    expect(onAdmissionWait).not.toHaveBeenCalled()
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['panel close', 'organization switch'])(
+    'cancels the waiting read on %s',
+    async (event) => {
+      const fetch = vi.fn().mockResolvedValueOnce(unavailable(503, 60))
+      vi.stubGlobal('fetch', fetch)
+      const close = new AbortController()
+      const onAdmissionWait = vi.fn()
+      const page = readRoomHistory(thread, at, close.signal, { onAdmissionWait })
+      await vi.advanceTimersByTimeAsync(1)
+      expect(onAdmissionWait).toHaveBeenCalledTimes(1)
+      try {
+        if (event === 'panel close') close.abort()
+        else beginOrgSwitch()
+        await expect(page).rejects.toMatchObject({ name: 'AbortError' })
+        expect(fetch.mock.calls[0][1].signal.aborted).toBe(true)
+        await vi.advanceTimersByTimeAsync(65_000)
+        expect(fetch).toHaveBeenCalledTimes(1)
+      } finally {
+        if (event === 'organization switch') finishOrgSwitch()
+      }
+    },
+  )
+
+  it.each([429, 503] as const)(
+    'keeps one-shot reads on %s when retry is omitted',
+    async (status) => {
+      const fetch = vi.fn().mockResolvedValueOnce(unavailable(status, 1))
+      vi.stubGlobal('fetch', fetch)
+      await expect(readRoomHistory(thread, at, new AbortController().signal)).rejects.toThrow()
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(fetch).toHaveBeenCalledTimes(1)
+    },
+  )
 })

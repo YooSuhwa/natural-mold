@@ -1,0 +1,425 @@
+import { MathUtils, Vector3 } from "three";
+import type { createEmployee } from "../characters/moldy/model";
+import type {
+  OfficeBoardExchange,
+  OfficeCollaborationCue,
+} from "../room-collaboration";
+import type { ModelKit } from "./model";
+import type { Place } from "./office-floor";
+import { createPeerBoard } from "./peer-board";
+import type { createRoom } from "./room";
+import type { OfficeTraffic } from "./traffic";
+
+type Employee = ReturnType<typeof createEmployee>;
+type Cue = Extract<OfficeCollaborationCue, { kind: "asked" | "replied" }>;
+type Phase = "walking" | "asking" | "writing";
+type Participant = {
+  id: string;
+  slot: number;
+  place: Place;
+  actor: Employee;
+  facing: number;
+};
+type Exchange = {
+  row: OfficeBoardExchange;
+  cue: Cue;
+  kind: Cue["kind"];
+  phase: Phase;
+  asker: Participant;
+  presenter: Participant;
+  seconds: number;
+  replyPending: boolean;
+};
+
+const askDuration = 3.2;
+const replyDuration = 3.0;
+const joinWindow = 12;
+
+function canAct(
+  row: OfficeBoardExchange | undefined,
+): row is OfficeBoardExchange {
+  return (
+    !!row &&
+    row.state !== "late" &&
+    row.state !== "canceled" &&
+    row.status !== "canceled" &&
+    row.status !== "rejected" &&
+    row.status !== "failed"
+  );
+}
+
+export function createPeerMeeting(
+  kit: ModelKit,
+  room: ReturnType<typeof createRoom>,
+  traffic: OfficeTraffic,
+  actorAt: (slot: number) => Employee | null,
+  canJoin: (slot: number, row: OfficeBoardExchange) => boolean,
+  prepare?: (row: OfficeBoardExchange, cue: Cue) => void,
+) {
+  const board = createPeerBoard(kit, room.whiteboard);
+  const seen = new Set<string>();
+  const begun = new Set<string>();
+  const pen = room.whiteboard.point("marker");
+  const left = new Vector3(),
+    right = new Vector3();
+  let current: Exchange | null = null;
+  let returning: { exchange: Exchange; reply: Cue | null } | null = null;
+  let pending: { row: OfficeBoardExchange | null; cue: Cue; seconds: number } | null = null;
+  let started = 0;
+
+  function owns(slot: number) {
+    return current?.asker.slot === slot || current?.presenter.slot === slot;
+  }
+
+  function reservesTime(slot: number) {
+    const id = traffic.members[slot]?.id;
+    const pair = (pending?.row ? pending.cue : null) ?? returning?.reply;
+    return owns(slot) || (!!pair && (pair.senderId === id || pair.recipientId === id));
+  }
+
+  function state() {
+    return {
+      started,
+      active: current && {
+        id: current.row.id,
+        kind: current.kind,
+        phase: current.phase,
+        senderSlot: current.asker.slot,
+        recipientSlot: current.presenter.slot,
+        seconds: current.seconds,
+      },
+    };
+  }
+
+  function available(place: Place) {
+    return !traffic.members.some(
+      (m) => m.active && (m.target === place || m.occupied === place),
+    );
+  }
+
+  function participant(
+    id: string,
+    place: Place,
+    row: OfficeBoardExchange,
+  ): Participant | null {
+    const slot = traffic.members.findIndex((m) => m.active && m.id === id);
+    if (slot < 0 || !canJoin(slot, row)) return null;
+    const member = traffic.members[slot],
+      desk = traffic.floor.desks[slot];
+    if (
+      member.target !== desk ||
+      member.occupied !== desk ||
+      member.phase !== "using"
+    )
+      return null;
+    const actor = actorAt(slot);
+    return actor && { id, slot, place, actor, facing: member.heading };
+  }
+
+  function stillAssigned(p: Participant) {
+    return traffic.members[p.slot]?.id === p.id && actorAt(p.slot) === p.actor;
+  }
+
+  function release(p: Participant) {
+    if (!stillAssigned(p)) return;
+    p.actor.setHandOccupied(false);
+    p.actor.setExpression("neutral");
+    p.actor.setLeisurePose(0, 0, 0, 0);
+    p.actor.reach(null, null);
+    const m = traffic.members[p.slot];
+    // A more recent door, seat exchange or assignment owns its new destination.
+    if (m.target === p.place) traffic.send(p.slot, traffic.floor.desks[p.slot]);
+  }
+
+  function close(awaitReply = false) {
+    if (!current) return;
+    const ended = current;
+    current = null;
+    board.rest();
+    release(ended.asker);
+    release(ended.presenter);
+    returning = awaitReply ? { exchange: ended, reply: null } : null;
+  }
+
+  function allowed(p: Participant, row: OfficeBoardExchange) {
+    return (
+      stillAssigned(p) &&
+      traffic.members[p.slot].target === p.place &&
+      canJoin(p.slot, row)
+    );
+  }
+
+  function begin(row: OfficeBoardExchange, cue: Cue): boolean {
+    if (!available(traffic.floor.presenter)) return false;
+    const chairs = traffic.floor.meeting;
+    const chair = available(chairs[3]) ? chairs[3] : chairs.find(available);
+    if (!chair) return false;
+    const asker = participant(cue.senderId, chair, row);
+    const presenter = participant(
+      cue.recipientId,
+      traffic.floor.presenter,
+      row,
+    );
+    if (!asker || !presenter || asker.slot === presenter.slot) return false;
+    returning = null;
+    current = {
+      row,
+      cue,
+      kind: cue.kind,
+      phase: "walking",
+      seconds: 0,
+      asker,
+      presenter,
+      replyPending: false,
+    };
+    traffic.send(asker.slot, asker.place);
+    traffic.send(presenter.slot, presenter.place);
+    const key = cue.id + "/" + cue.kind;
+    if (!begun.has(key)) {
+      begun.add(key);
+      started++;
+    }
+    return true;
+  }
+
+  function sync(
+    rows: readonly OfficeBoardExchange[],
+    cues: readonly OfficeCollaborationCue[],
+    ready: boolean,
+    replacingRoster = false,
+  ) {
+    board.sync(rows);
+    const canWait = ready || replacingRoster;
+    if (pending) {
+      const { cue } = pending;
+      const row = rows.find((item) => item.id === cue.id);
+      if (canWait && !row && cue.kind === "replied") pending.row = null;
+      else if (
+        !ready || !canAct(row) || row.state !== cue.kind ||
+        row.senderId !== cue.senderId || row.recipientId !== cue.recipientId
+      )
+        pending = null;
+      else {
+        if (!pending.row) prepare?.(row, cue);
+        pending.row = row;
+      }
+    }
+    if (returning) {
+      const { exchange } = returning;
+      const row = rows.find((item) => item.id === exchange.row.id);
+      if (
+        !ready ||
+        !canAct(row) ||
+        row.senderId !== exchange.asker.id ||
+        row.recipientId !== exchange.presenter.id
+      ) {
+        if (canWait && !row && returning.reply)
+          pending = { row: null, cue: returning.reply, seconds: 0 };
+        returning = null;
+      } else exchange.row = row;
+    }
+    if (current) {
+      const row = rows.find((r) => r.id === current!.row.id);
+      if (
+        !ready ||
+        !canAct(row) ||
+        row.senderId !== current.asker.id ||
+        row.recipientId !== current.presenter.id ||
+        !allowed(current.asker, row) ||
+        !allowed(current.presenter, row)
+      ) {
+        // The active list may drop a completed assignment before the next
+        // authorized historical projection. Pause an unplayed reply meanwhile.
+        if (canWait && !row && current.phase === "walking" && current.cue.kind === "replied")
+          pending = { row: null, cue: current.cue, seconds: 0 };
+        close();
+      } else current.row = row;
+    }
+    for (const cue of cues) {
+      if (cue.kind === "handoff") continue;
+      // Each question and each reply can own the board only once per mounted room.
+      const key = cue.id + "/" + cue.kind;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const row = rows.find((item) => item.id === cue.id);
+      if (
+        !ready ||
+        !canAct(row) ||
+        row.senderId !== cue.senderId ||
+        row.recipientId !== cue.recipientId ||
+        (cue.kind === "replied" && row.state !== "replied")
+      )
+        continue;
+      prepare?.(row, cue);
+      if (
+        !current &&
+        returning?.exchange.row.id === row.id &&
+        cue.kind === "replied"
+      )
+        returning.reply = cue;
+      else if (!current) {
+        if (begin(row, cue)) pending = null;
+        else if (!pending || pending.cue.id === cue.id)
+          pending = { row, cue, seconds: 0 };
+      }
+      else if (
+        current.row.id === row.id &&
+        current.kind === "asked" &&
+        cue.kind === "replied"
+      )
+        current.replyPending = true;
+    }
+  }
+
+  function face(
+    p: Participant,
+    target: Vector3,
+    dt: number,
+    pitch = 0,
+    lean = 0,
+    forward = 0,
+  ) {
+    const root = p.actor.root;
+    const yaw = Math.atan2(
+      target.x - root.position.x,
+      target.z - root.position.z,
+    );
+    const turn = Math.atan2(Math.sin(yaw - p.facing), Math.cos(yaw - p.facing));
+    p.facing += MathUtils.clamp(turn, -dt * 4.2, dt * 4.2);
+    p.actor.setLeisurePose(pitch, lean, 0, p.facing - root.rotation.y, forward);
+  }
+
+  function ask(run: Exchange, dt: number) {
+    const { asker, presenter, seconds } = run;
+    const raised =
+      MathUtils.smoothstep(seconds, 0, 0.52) *
+      (1 - MathUtils.smoothstep(seconds, 2.45, askDuration));
+    face(
+      asker,
+      presenter.actor.root.position,
+      dt,
+      -0.045 * raised,
+      -0.035 * raised,
+    );
+    face(
+      presenter,
+      asker.actor.root.position,
+      dt,
+      0.045 * Math.sin(seconds * 3),
+    );
+    asker.actor.setExpression("think");
+    presenter.actor.setExpression("focus");
+    asker.actor.bodyPoint(
+      left.set(-0.56, 0.31 + raised * 0.76, 0.2 + raised * 0.22),
+    );
+    asker.actor.reach(left, null);
+    presenter.actor.bodyPoint(right.set(0.53, 0.4, 0.33));
+    presenter.actor.reach(null, right);
+  }
+
+  function write(run: Exchange, dt: number) {
+    const { asker, presenter, seconds } = run;
+    const tool = board.write(
+      run.row.id,
+      MathUtils.smoothstep(seconds, 0.32, 2.38),
+    );
+    if (!tool) {
+      close();
+      return;
+    }
+    pen.copy(tool.tip);
+    face(presenter, pen, dt, 0.11, 0, 0.31);
+    face(asker, pen, dt, 0.055 * Math.sin(seconds * 4));
+    asker.actor.setExpression("focus");
+    asker.actor.reach(null, null);
+    presenter.actor.setExpression("focus");
+    presenter.actor.setHandOccupied(true);
+    presenter.actor.bodyPoint(left.set(-0.46, 0.45, 0.28));
+    presenter.actor.reach(left, tool.grip, "contact");
+  }
+
+  function tick(dt: number) {
+    // A verified colleague may be returning from a facility as their work arrives.
+    // Keep the gesture briefly without reserving a place or displacing other work.
+    if (pending && !current && !returning) {
+      pending.seconds += dt;
+      if (pending.seconds > joinWindow || (pending.row && begin(pending.row, pending.cue)))
+        pending = null;
+    }
+    // A reply can arrive while the two colleagues are walking back from asking.
+    // Let that walk complete before claiming the room for the verified reply.
+    if (returning) {
+      const { exchange, reply } = returning;
+      let atDesks = true;
+      for (const p of [exchange.asker, exchange.presenter]) {
+        const member = traffic.members[p.slot],
+          desk = traffic.floor.desks[p.slot];
+        if (
+          !stillAssigned(p) ||
+          member.target !== desk ||
+          !canJoin(p.slot, exchange.row)
+        ) {
+          returning = null;
+          break;
+        }
+        atDesks &&= member.occupied === desk && member.phase === "using";
+      }
+      if (returning && atDesks) {
+        returning = null;
+        if (reply) begin(exchange.row, reply);
+      }
+    }
+    const run = current;
+    if (!run) return;
+    const { asker, presenter } = run;
+    if (!allowed(asker, run.row) || !allowed(presenter, run.row)) {
+      close();
+      return;
+    }
+    run.seconds += dt;
+    if (run.phase === "walking") {
+      const arrived = (p: Participant) => {
+        const m = traffic.members[p.slot];
+        return m.occupied === p.place && m.phase === "using";
+      };
+      if (!arrived(asker) || !arrived(presenter)) {
+        if (run.seconds > 35) close();
+        return;
+      }
+      asker.facing = asker.actor.root.rotation.y;
+      presenter.facing = presenter.actor.root.rotation.y;
+      run.phase = run.kind === "asked" ? "asking" : "writing";
+      run.seconds = 0;
+    }
+    if (run.phase === "asking") {
+      ask(run, dt);
+      if (run.seconds < askDuration) return;
+      if (!run.replyPending) {
+        close(true);
+        return;
+      }
+      run.phase = "writing";
+      run.kind = "replied";
+      run.seconds = 0;
+      started++;
+    }
+    write(run, dt);
+    if (run.seconds >= replyDuration) close();
+  }
+
+  return {
+    sync,
+    tick,
+    owns,
+    reservesTime,
+    state,
+    dispose() {
+      close();
+      returning = null;
+      pending = null;
+      board.dispose();
+      seen.clear();
+      begun.clear();
+    },
+  };
+}

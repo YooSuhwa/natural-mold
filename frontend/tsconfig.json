@@ -23,6 +23,7 @@
       }
     ],
     "paths": {
+      "@moldy/room-client/*": ["../packages/room-client/src/*"],
       "@/*": [
         "./src/*"
       ]

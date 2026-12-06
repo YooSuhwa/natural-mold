@@ -19,13 +19,20 @@ from app.conversation_gate.room_news_fields import (
     room_news_query,
 )
 from app.conversation_gate.room_peer_fields import ROOM_PEER_TOOL, checked_peer_call, peer_arguments
+from app.conversation_gate.room_plan import (
+    ROOM_PLAN_SAVED,
+    ROOM_PLAN_TOOL,
+    checked_plan_call,
+    plan_args,
+    room_write_todos,
+)
 from app.conversation_gate.room_question_fields import (
     checked_room_question_call,
     room_question_runtime_enabled,
     room_question_texts,
 )
 from app.conversation_gate.stream_text import checked_message_text
-from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION
+from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION, supports_room_controls
 
 
 def allowed_room_tools(
@@ -33,17 +40,23 @@ def allowed_room_tools(
 ) -> list[BaseTool]:
     if (
         room is None
-        or room.control_version != ROOM_CONTROL_VERSION
+        or not supports_room_controls(room.control_version)
         or not room_question_runtime_enabled(policy)
     ):
         return []
-    from app.agent_runtime.tools.room_question import is_room_question_tool
+    from app.agent_runtime.tools.room_question import (
+        room_ask_user,
+        room_ask_user_with_multiple_choices,
+    )
 
+    extended = room.control_version == ROOM_CONTROL_VERSION
     result: list[BaseTool] = []
     for tool in tools:
         if not isinstance(tool, BaseTool):
             continue
-        if is_room_question_tool(tool):
+        if tool is room_ask_user or (
+            extended and (tool is room_ask_user_with_multiple_choices or tool is room_write_todos)
+        ):
             result.append(tool)
         elif tool.name == "current_datetime":
             from app.agent_runtime.room_clock_approval import is_room_clock_tool
@@ -69,6 +82,8 @@ def require_offered_call(message: AIMessage, names: set[str]) -> None:
 
 
 def room_call_text_fields(call: Mapping[str, Any]) -> list[str]:
+    if call.get("name") == ROOM_PLAN_TOOL:
+        return [item.content for item in plan_args(call.get("args"))]
     if call.get("name") == ROOM_PEER_TOOL:
         return [peer_arguments(call.get("args"))[1]]
     if call.get("name") == "ask_user":
@@ -106,6 +121,8 @@ def room_history_tool_texts(messages: Sequence[BaseMessage], names: set[str]) ->
 async def checked_room_call(
     policy: GatePolicy, call: dict[str, Any], *, direction: Direction
 ) -> dict[str, Any]:
+    if call.get("name") == ROOM_PLAN_TOOL:
+        return await checked_plan_call(policy, call, direction=direction)
     if call.get("name") == ROOM_PEER_TOOL:
         return await checked_peer_call(policy, call, direction=direction)
     if call.get("name") == ROOM_NEWS_TOOL:
@@ -124,7 +141,8 @@ async def checked_room_tool_message(
         not room_question_runtime_enabled(policy)
         or type(message.content) is not str
         or (message.artifact is not None and message.name != ROOM_NEWS_TOOL)
-        or message.name not in ("ask_user", "current_datetime", ROOM_NEWS_TOOL, ROOM_PEER_TOOL)
+        or message.name
+        not in ("ask_user", "current_datetime", ROOM_NEWS_TOOL, ROOM_PEER_TOOL, ROOM_PLAN_TOOL)
     ):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     call_id = message.tool_call_id
@@ -135,7 +153,11 @@ async def checked_room_tool_message(
         if is_private_egress_identifier(message.id):
             raise GateRejected(GateReason.POLICY_BLOCKED)
         await inspect_text(policy, message.id, identifier="runtime", direction=direction)
-    if message.name == ROOM_NEWS_TOOL:
+    if message.name == ROOM_PLAN_TOOL:
+        if message.status != "success" or message.content != ROOM_PLAN_SAVED:
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        content = ROOM_PLAN_SAVED
+    elif message.name == ROOM_NEWS_TOOL:
         content = checked_room_news_result(message)
         if await checked_message_text(policy, content, direction=direction) != content:
             raise GateRejected(GateReason.POLICY_BLOCKED)

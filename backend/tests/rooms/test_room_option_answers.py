@@ -34,6 +34,14 @@ async def test_selected_label_reaches_native_tool_from_the_worker(
     await _assert_current_question_resume(scene, client, monkeypatch, choices=CHOICES)
 
 
+async def test_custom_text_on_choice_question_reaches_native_tool_from_the_worker(
+    scene: DirectWork, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _assert_current_question_resume(
+        scene, client, monkeypatch, choices=CHOICES, custom_option_text=True
+    )
+
+
 async def test_selected_ordinal_requires_unchanged_display_and_its_exact_receipt(
     scene: DirectWork, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -57,7 +65,6 @@ async def test_selected_ordinal_requires_unchanged_display_and_its_exact_receipt
     for bad in (True, "1", 2, -1):
         assert (await submit({"kind": "option", "optionIndex": bad})).status_code == 422
     assert (await submit({**selected, "text": CHOICES[1]})).status_code == 422
-    assert (await submit({"kind": "text", "text": CHOICES[1]})).status_code == 409
     assert await _count() == 0
 
     # The requester saw both labels before a credential change. Even selecting the
@@ -69,6 +76,7 @@ async def test_selected_ordinal_requires_unchanged_display_and_its_exact_receipt
         await db.commit()
     denied = await submit(selected)
     assert denied.status_code == 422 and CHOICES[0] not in denied.text
+    assert (await submit({"kind": "text", "text": "A different time"})).status_code == 422
     assert await _answer_form(scene, target.assignment_id, target.wait_id, choices=CHOICES) is None
     assert await _count() == 0
     async with TestSession() as db:

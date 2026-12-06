@@ -34,7 +34,7 @@ ENTRIES = {
     ),
     "conversation_runs.room_controls.verified_control_version": (
         "assignment",
-        "ROOM_CONTROL_VERSION INVALID_ADMISSION",
+        "supports_room_controls INVALID_ADMISSION",
     ),
     "authz.room_execution_provenance._physical": (
         "assignment",
@@ -58,7 +58,7 @@ ENTRIES = {
     ),
     "agent_runtime.runtime_config.AgentConfig.room_controls_enabled": (
         "assignment",
-        "room_text_only room_execution control_version ROOM_CONTROL_VERSION",
+        "room_text_only room_execution control_version supports_room_controls",
     ),
     "agent_runtime.room_clock_approval.recheck_locked_clock": (
         "assignment",
@@ -75,7 +75,8 @@ ENTRIES = {
     ),
     "conversation_gate.room_model_tools.allowed_room_tools": (
         "assignment",
-        "control_version room_question_runtime_enabled is_room_question_tool is_room_clock_tool",
+        "control_version supports_room_controls room_question_runtime_enabled "
+        "room_ask_user room_ask_user_with_multiple_choices is_room_clock_tool",
     ),
     "conversation_gate.model_middleware._request": (
         "assignment",
@@ -145,7 +146,7 @@ ENTRIES = {
     "services.room_work_resume.prepare_room_resume_answer": (
         "approval",
         "_resume_pair room_resume_checkpoint_interrupts _submitted_slot "
-        "room_parent_admission_policy ROOM_CONTROL_VERSION from_checkpoint",
+        "room_parent_admission_policy supports_room_controls from_checkpoint",
     ),
     "approvals.room_product_tool_resume.product_wait_policy": (
         "approval",
@@ -234,7 +235,7 @@ FORWARDED = {
         "require_enabled_clock(db, room.tenant_id)",
     ),
     "conversation_runs.room_controls.verified_control_version": (
-        "not room_text or type(value) is not int or value != ROOM_CONTROL_VERSION",
+        "not room_text or not isinstance(value, int) or (not supports_room_controls(value))",
     ),
     "authz.room_execution_provenance.load_run_control_version": (
         "verified_control_version(marker, present=present, room_text=surface == 'room_text')",
@@ -260,7 +261,7 @@ FORWARDED = {
         "required not in types and not set(CHAT_JOBS).isdisjoint(types)",
     ),
     "agent_runtime.runtime_config.AgentConfig.room_controls_enabled": (
-        "room.control_version == ROOM_CONTROL_VERSION",
+        "supports_room_controls(room.control_version)",
     ),
     "conversation_gate.model_middleware._request": (
         "allowed_room_tools(policy, room, request.tools)",
@@ -299,7 +300,8 @@ FORWARDED = {
         "connection_answer_fields(command.answer, source.interrupt)",
         "answer_source(db, actor, authz, room_id, command.assignment_id, command.wait_id)",
         "answer_text_scope(target.wait, target.period_id, target.assignment.attempt_no, "
-        "receipt.command_id, receipt.request_digest)",
+        "receipt.command_id, receipt.request_digest, "
+        "custom_option_text=source.slot.kind in ('option', 'options') and command.answer.kind == 'text')",
         "admitted_room_text(db, scope, prepared.proof)",
     ),
     "services.room_commands._prepare.write_answer": (
@@ -317,7 +319,8 @@ FORWARDED = {
         "RoomCommandReceipt.member_period_id == RoomRequest.member_period_id",
         "RoomAssignment.id == wait.assignment_id",
         "RoomAssignment.task_id == wait.task_id",
-        "answer_text_scope(wait, period, attempt, receipt.command_id, receipt.request_digest)",
+        "answer_text_scope(wait, period, attempt, receipt.command_id, receipt.request_digest, "
+        "custom_option_text=shape.kind in ('option', 'options') and kind == 'text')",
         "verify_option_receipt(wait, shape, receipt, period, decision)",
     ),
     "services.room_answer_options.verify_option_receipt": (

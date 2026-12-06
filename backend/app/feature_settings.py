@@ -64,6 +64,7 @@ class Setting:
 
 CHAT_STEER: Final = "chat.steer"
 PROJECTS_ROOMS: Final = "projects.rooms"
+ROOM_OFFICE: Final = "projects.rooms.office"
 ROOM_PROFILE_PHOTOS: Final = "projects.rooms.profile_photos"
 ROOM_MAX_ASSIGNMENTS: Final = "projects.rooms.max_assignments"
 ROOM_MAX_CONCURRENT_RUNS: Final = "projects.rooms.max_concurrent_runs"
@@ -116,6 +117,12 @@ REGISTRY: Final[Mapping[str, Setting]] = {
         Setting(
             PROJECTS_ROOMS,
             stop_flag="projects_rooms_enabled",
+            layers=("company", "organization"),
+            defaults={"personal": True, "company": False},
+        ),
+        Setting(
+            ROOM_OFFICE,
+            stop_flag="projects_rooms_office_enabled",
             layers=("company", "organization"),
             defaults={"personal": True, "company": False},
         ),

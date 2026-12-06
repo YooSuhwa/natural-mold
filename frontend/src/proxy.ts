@@ -4,6 +4,10 @@ const REFRESH_COOKIE = 'moldy_rt'
 const PUBLIC_ROUTES = new Set<string>(['/login', '/register'])
 // `/invite/` (S12): logged-out invitees see sign-up/login choices on the page itself.
 const PUBLIC_PREFIXES = ['/shared/', '/invite/'] as const
+const SETTINGS_ALIASES = new Map([
+  ['/models', '/settings/models'],
+  ['/usage', '/settings/usage'],
+])
 
 function isPublic(pathname: string): boolean {
   if (PUBLIC_ROUTES.has(pathname)) return true
@@ -30,6 +34,14 @@ export function proxy(request: NextRequest) {
     url.pathname = '/login'
     url.search = ''
     url.searchParams.set('callbackUrl', pathname + (search || ''))
+    return NextResponse.redirect(url)
+  }
+
+  const settingsPath = SETTINGS_ALIASES.get(pathname)
+  if (settingsPath) {
+    // Resolve legacy settings aliases before streaming the app layout and starting its room reads.
+    const url = request.nextUrl.clone()
+    url.pathname = settingsPath
     return NextResponse.redirect(url)
   }
 

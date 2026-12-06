@@ -1,6 +1,7 @@
 """A pending requester's inbox can identify a checked clock without exposing its run."""
 
 from datetime import timedelta
+from unittest.mock import AsyncMock
 
 import pytest
 from httpx import AsyncClient
@@ -9,8 +10,11 @@ from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import database
 from app.agent_runtime.room_clock_approval import bind_run_clock
 from app.approvals import service
+from app.auth.cookies import ACTIVE_ORG_COOKIE
+from app.auth.jwt import create_access_token
 from app.config import settings
 from app.conversation_gate.room_text import read_room_text_policy
 from app.conversation_runs.room_controls import ROOM_CONTROL_METADATA_KEY, ROOM_CONTROL_VERSION
@@ -19,13 +23,17 @@ from app.models.organization import Tenant
 from app.models.room_journal import RoomEvent
 from app.models.tool import AgentToolLink, Tool
 from app.schemas.conversation_gate import SETTINGS_KEY, WEB_PUBLISHED_KEY, ConversationGateConfig
+from app.services.room_active_assignments import active_assignments
 from app.services.room_assignment_status_journal import project_room_statuses
+from app.services.room_authors import load_room_authors
 from app.services.room_timeline_assignments import project_current_wait, project_item
 from app.services.room_timeline_projection import project_room_event
 from app.services.room_timeline_scope import timeline_scope
+from app.services.room_work_items import work_items
 from app.services.tenants.versioning import bump_timestamp
 from tests.authz.d04_support import OTHER_USER_ID
 from tests.authz.unit_scope_fixture import unit_context
+from tests.conftest import TestSession
 from tests.rooms.direct_work_fixture import direct_work_authz
 from tests.rooms.room_execution_fixture import seed_unit_room_execution
 from tests.rooms.test_room_clock_checkpoint import _graph  # noqa: PLC2701
@@ -120,8 +128,48 @@ async def test_requester_clock_label_tracks_the_actual_pending_approval(
         db, rows.actor, room_id=rows.room.id, assignment_id=rows.assignment.id, authz=authz
     )
     peer_summary = await timeline_scope(db, peer, room_id=rows.room.id, authz=authz)
+    with monkeypatch.context() as checked:
+        # Room admission already supplied the authorized roster. Native approval and
+        # assignment proofs must not reload the full directory for each decision.
+        roster_reads = AsyncMock(wraps=load_room_authors)
+        checked.setattr("app.services.room_timeline_scope.load_room_authors", roster_reads)
+        decisions = await work_items(db, rows.actor, summary, "decisions", 0, 6, kind="approval")
+        roster_reads.assert_not_awaited()
+    assert decisions.total == 1
+    assert [(item.target_id, item.assignment_id) for item in decisions.items] == [
+        (approval.id, rows.assignment.id)
+    ]
+    with monkeypatch.context() as checked:
+        checked.setattr(database, "async_session", TestSession)
+        token = create_access_token(rows.actor.user_id)
+        response = await client.get(
+            f"/api/rooms/{rows.room.id}/work-items",
+            params={"group": "decisions", "kind": "approval"},
+            headers={
+                "Cookie": f"{settings.cookie_name_access}={token}; "
+                f"{ACTIVE_ORG_COOKIE}={rows.actor.org_id}"
+            },
+        )
+    assert response.status_code == 200, response.text
+    assert response.json() == decisions.model_dump(mode="json", by_alias=True)
+    assert decisions.items[0].detail_allowed
+    other_decisions = await work_items(db, peer, peer_summary, "decisions", 0, 6, kind="approval")
+    assert other_decisions.total == 0 and other_decisions.items == []
+    revoked = await timeline_scope(
+        db, rows.actor, room_id=rows.room.id, authz=direct_work_authz(rows.room, [])
+    )
+    lost = await work_items(db, rows.actor, revoked, "decisions", 0, 6, kind="approval")
+    assert lost.total == 0 and lost.items == []
     coarse = await project_item(db, rows.actor, summary, event)
     assert coarse and coarse.can_decide and coarse.answer is None and coarse.approval is None
+    [plain] = (await active_assignments(db, rows.actor, summary)).items
+    [owner_work] = (await active_assignments(db, rows.actor, summary, include_decisions=True)).items
+    [peer_work] = (await active_assignments(db, peer, peer_summary, include_decisions=True)).items
+    assert owner_work.assignment_id == rows.assignment.id and owner_work.can_decide is True
+    assert "can_decide" not in plain.model_dump(exclude_none=True)
+    assert "can_decide" not in peer_work.model_dump(exclude_none=True)
+    for private in (str(approval.id), thread, str(rows.run.id), slot.id):
+        assert private not in owner_work.model_dump_json()
     assert await project_room_event(db, peer, peer_summary, event) == []
     assert await project_current_wait(db, rows.actor, summary, through=event.seq) is None
     assert await project_current_wait(db, rows.actor, detail, through=event.seq - 1) is None
@@ -148,7 +196,15 @@ async def test_requester_clock_label_tracks_the_actual_pending_approval(
         await expect("<redacted>")
         hidden = await project_item(db, rows.actor, summary, event)
         assert hidden and hidden.can_decide is None and hidden.approval is None
+        [unverified] = (
+            await active_assignments(db, rows.actor, summary, include_decisions=True)
+        ).items
+        assert unverified.detail_allowed and unverified.can_decide is None
         assert await project_current_wait(db, rows.actor, detail, through=event.seq) is None
+        unverified_decisions = await work_items(
+            db, rows.actor, summary, "decisions", 0, 6, kind="approval"
+        )
+        assert unverified_decisions.total == 0 and unverified_decisions.items == []
     tenant = await db.get_one(Tenant, rows.actor.tenant_id)
     prior = dict(tenant.settings or {})
     tenant.settings = {
@@ -176,6 +232,10 @@ async def test_requester_clock_label_tracks_the_actual_pending_approval(
     approval.expires_at = service.now() - timedelta(seconds=1)
     await db.commit()
     await expect("<redacted>")
+    expired_pending = await work_items(db, rows.actor, summary, "decisions", 0, 6, kind="approval")
+    assert expired_pending.total == 0 and expired_pending.items == []
     approval.status = "expired"
     await db.commit()
     await expect("<redacted>", status="done")
+    finished = await work_items(db, rows.actor, summary, "decisions", 0, 6, kind="approval")
+    assert finished.total == 0 and finished.items == []
