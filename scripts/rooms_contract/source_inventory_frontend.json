@@ -220,6 +220,11 @@
     "rooms": "Keep the append optimization limited to private ui histories. Room replay uses the current recipient's cursor and room projection."
   },
   {
+    "file": "office/src/office-work-actions.tsx",
+    "expression": "result.id === current.approval.approvalId && result.room_id === roomId &&",
+    "rooms": "Require the confirmed approval to match the open approval and room. The same branch checks the assignment before triggering the office stamp."
+  },
+  {
     "file": "office/src/room-collaboration.ts",
     "expression": "origin: AssignmentOrigin;",
     "rooms": "Link a collaboration to its room assignment, task, attempt and version."
