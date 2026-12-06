@@ -220,7 +220,7 @@ def test_checked_answer_text_must_still_belong_to_the_current_checkpoint() -> No
             stmt
             for stmt in source.body
             if isinstance(stmt, ast.If)
-            and ast.unparse(stmt.test) == "slot.kind == 'option'"
+            and ast.unparse(stmt.test) == "slot.kind in ('option', 'options')"
             and named_calls(stmt.body, "check_option_display")
             and named_calls(stmt.orelse, "checked_message_text")
         ]
