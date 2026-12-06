@@ -1,0 +1,181 @@
+import type { Vector3 } from "three";
+import type { receptionDesk } from "./post-counter";
+import type { MailboxEmployee } from "./reception-mail";
+
+export interface ReceptionDelivery {
+  key: string;
+  agentId: string;
+  receivedAt: string;
+}
+
+export interface ReceptionState {
+  pending: readonly string[];
+  receipts: readonly string[];
+  deliveries: readonly ReceptionDelivery[];
+  assigned: readonly Pick<ReceptionDelivery, "key" | "agentId">[];
+  label: string;
+  sharedLabel: string;
+  muted: boolean;
+}
+
+function receptionChime() {
+  let context: AudioContext | undefined;
+  function unlock(event: Event) {
+    if (!event.isTrusted || typeof AudioContext === "undefined") return;
+    try {
+      context ??= new AudioContext();
+      if (context.state === "suspended") void context.resume().catch(() => {});
+    } catch {
+      // The bell still moves and the count is drawn without an output device.
+    }
+  }
+  window.addEventListener("pointerdown", unlock, true);
+  window.addEventListener("keydown", unlock, true);
+  return {
+    play() {
+      const audio = context;
+      if (audio?.state !== "running") return false;
+      const at = audio.currentTime;
+      for (const [frequency, volume, duration] of [[838, 0.065, 0.31], [1519, 0.024, 0.23], [2271, 0.013, 0.13]]) {
+        const tone = audio.createOscillator();
+        const level = audio.createGain();
+        tone.frequency.value = frequency;
+        level.gain.setValueAtTime(volume, at);
+        level.gain.exponentialRampToValueAtTime(0.001, at + duration);
+        tone.connect(level).connect(audio.destination);
+        tone.start(at);
+        tone.stop(at + duration + 0.025);
+      }
+      return true;
+    },
+    dispose() {
+      window.removeEventListener("pointerdown", unlock, true);
+      window.removeEventListener("keydown", unlock, true);
+      if (context) void context.close().catch(() => {});
+    },
+  };
+}
+
+export function liveReception(
+  canvas: HTMLCanvasElement,
+  desk: ReturnType<typeof receptionDesk>,
+  seats: readonly string[],
+  destination: (index: number) => Vector3,
+) {
+  const chime = receptionChime();
+  const received = new Set<string>();
+  const dispatched = new Set<string>();
+  const eligibleAt = new Map<string, number>();
+  let state: ReceptionState | null = null;
+  let people: readonly MailboxEmployee[] = [];
+  let eligible: ReceptionDelivery[] = [];
+  let active: { delivery: ReceptionDelivery; seat: number } | null = null;
+  let ringAt = -Infinity;
+  let receivedNew = false;
+  let chimes = 0;
+  let sounded = 0;
+  let previousPhase = "";
+  let previousSeats = "";
+  let changed = true;
+
+  function quantities(elapsed: number) {
+    const countByAgent = new Map<string, number>();
+    const waiting = new Map<string, string>();
+    eligible = [];
+    if (state) {
+      for (const delivery of state.deliveries) {
+        const { key, agentId } = delivery;
+        if (dispatched.has(key)) {
+          // During the dip the letter is still waiting in its compartment.
+          if (active?.delivery.key === key && desk.courierState().phase === "pickup")
+            waiting.set(key, agentId);
+        } else {
+          waiting.set(key, agentId);
+          if (seats.includes(agentId)) {
+            if (!eligibleAt.has(key)) eligibleAt.set(key, elapsed + 0.75);
+            eligible.push(delivery);
+          }
+        }
+      }
+      // A baseline read may show a real employee with work but no desk. Keep the
+      // letter in their slot without offering a historical assignment to the bird.
+      for (const { key, agentId } of state.assigned)
+        if (!dispatched.has(key) && !seats.includes(agentId)) waiting.set(key, agentId);
+      eligible.sort((a, b) => Date.parse(a.receivedAt) - Date.parse(b.receivedAt));
+    }
+    for (const id of waiting.values()) countByAgent.set(id, (countByAgent.get(id) ?? 0) + 1);
+    const pending = state?.pending.length ?? 0;
+    desk.mailboxes.setCounts(pending, countByAgent, state?.label ?? "", state?.sharedLabel ?? "");
+    canvas.dataset.officeMailboxSlots = JSON.stringify(people.map(({ id }) => ({ id, count: countByAgent.get(id) ?? 0 })));
+    canvas.dataset.officeReceptionPending = String(pending);
+    canvas.dataset.officeReceptionWaiting = String(waiting.size + pending);
+  }
+
+  return {
+    update(next: ReceptionState | null, employees: readonly MailboxEmployee[]) {
+      state = next;
+      people = employees;
+      desk.mailboxes.setPeople(people);
+      for (const key of next?.receipts ?? []) {
+        if (received.has(key)) continue;
+        received.add(key);
+        receivedNew = true;
+      }
+      const allowed = new Set(next?.deliveries.map(({ key }) => key));
+      desk.retainDeliveries(allowed);
+      for (const key of eligibleAt.keys()) if (!allowed.has(key)) eligibleAt.delete(key);
+      changed = true;
+    },
+    tick(elapsed: number, dt: number, reduced: boolean) {
+      let flight = desk.courierState();
+      const seatKey = seats.join("/");
+      if (active && (reduced || (seats[active.seat] !== active.delivery.agentId && flight.phase !== "returning"))) {
+        desk.retainDeliveries(new Set(state?.deliveries.filter(({ key }) => key !== active?.delivery.key).map(({ key }) => key)));
+        flight = desk.courierState();
+      }
+      if (flight.phase === "idle") active = null;
+      if (changed || previousPhase !== flight.phase || previousSeats !== seatKey) {
+        changed = false;
+        previousPhase = flight.phase;
+        previousSeats = seatKey;
+        quantities(elapsed);
+      }
+      if (!active && !reduced && flight.phase === "idle") {
+        const delivery = eligible[0];
+        if (delivery && (eligibleAt.get(delivery.key) ?? Infinity) <= elapsed) {
+          const seat = seats.indexOf(delivery.agentId);
+          const from = desk.mailboxes.pickupPoint(delivery.agentId);
+          if (seat >= 0 && from) {
+            active = { delivery, seat };
+            dispatched.add(delivery.key);
+            desk.dispatch(delivery.key, destination(seat), from);
+          }
+        }
+      }
+      if (receivedNew) {
+        receivedNew = false;
+        if (state && elapsed - ringAt > 0.52) {
+          ringAt = elapsed;
+          chimes++;
+          if (!state.muted && chime.play()) sounded++;
+        }
+      }
+      desk.ringBell(reduced ? Infinity : elapsed - ringAt);
+      desk.tick(reduced ? 0.5 : elapsed, reduced ? 0 : dt);
+      flight = desk.courierState();
+      const fields = {
+        officeCourierDeliveries: String(flight.started),
+        officeCourierAssignment: flight.active ?? "",
+        officeCourierPhase: flight.phase,
+        officeCourierDrops: String(flight.drops),
+        officeCourierRecipient: active?.delivery.agentId ?? "",
+        officeReceptionReceipts: String(received.size),
+        officeReceptionChimes: String(chimes),
+        officeReceptionSounded: String(sounded),
+      };
+      for (const [key, value] of Object.entries(fields))
+        if (canvas.dataset[key] !== value) canvas.dataset[key] = value;
+    },
+    dispose: chime.dispose,
+  };
+}

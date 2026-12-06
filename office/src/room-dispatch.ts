@@ -1,3 +1,4 @@
+import type { OfficePendingRequest } from "@moldy/room-client/office-room";
 import type { ActiveAssignment } from "@moldy/room-client/room-active";
 import type {
   RoomChange,
@@ -8,6 +9,11 @@ import type {
 export interface OfficeDispatch {
   assignmentId: string;
   agentId: string;
+}
+
+export interface OfficeDelivery extends OfficeDispatch {
+  receivedAt: string;
+  messageId: string;
 }
 
 export interface OfficeWorkEnding extends OfficeDispatch {
@@ -27,7 +33,8 @@ function ended(
 
 /** One subscription's live posts and their already observed assignments. */
 export class OfficeDispatchTracker {
-  private readonly posts = new Map<string, Set<string>>();
+  private readonly posts = new Map<string, { receivedAt: string; seen: Set<string> }>();
+  private readonly received = new Set<string>();
   private readonly active = new Map<
     string,
     { id: string; attempt: number; version: number }
@@ -81,29 +88,43 @@ export class OfficeDispatchTracker {
       const post = change.data;
       if (post.state !== "posted") {
         this.posts.delete(post.id);
+        this.received.delete(post.id);
       } else if (
+        post.workRequest === true &&
         post.version === 1 &&
         !this.posts.has(post.id) &&
         !previous.messages.some((existing) => existing.id === post.id)
       ) {
-        this.posts.set(post.id, new Set());
+        this.posts.set(post.id, { receivedAt: post.createdAt, seen: new Set() });
+        this.received.add(post.id);
       }
     }
   };
+
+  rememberPending(rows: readonly OfficePendingRequest[]) {
+    for (const { message_id: id, received_at: receivedAt } of rows)
+      if (!this.posts.has(id)) this.posts.set(id, { receivedAt, seen: new Set() });
+  }
+
+  takeReceipts(visible: ReadonlySet<string>): string[] {
+    const confirmed = [...this.received].filter((id) => visible.has(id));
+    this.received.clear();
+    return confirmed;
+  }
 
   /** Only the current recipient's complete active work and roster may start a delivery. */
   take(
     assignments: readonly ActiveAssignment[],
     memberIds: ReadonlySet<string>,
-    completed: readonly RoomTimelineAssignment[] = [],
-  ): OfficeDispatch[] {
-    const dispatches: OfficeDispatch[] = [];
+    visible: readonly RoomTimelineAssignment[] = [],
+  ): OfficeDelivery[] {
+    const dispatches: OfficeDelivery[] = [];
     const deliver = (id: string, message: string, attempt: number, assignee: ActiveAssignment["assignee"]) => {
       const observed = this.posts.get(message);
-      if (!observed || attempt !== 1 || observed.has(id)) return;
-      observed.add(id);
+      if (!observed || attempt !== 1 || observed.seen.has(id)) return;
+      observed.seen.add(id);
       if (assignee.kind === "agent" && assignee.id && memberIds.has(assignee.id))
-        dispatches.push({ assignmentId: id, agentId: assignee.id });
+        dispatches.push({ assignmentId: id, agentId: assignee.id, receivedAt: observed.receivedAt, messageId: message });
     };
     this.active.clear();
     for (const row of assignments) {
@@ -117,8 +138,8 @@ export class OfficeDispatchTracker {
       });
       deliver(row.assignment_id, row.message_id, row.attempt_no, row.assignee);
     }
-    for (const row of completed) deliver(row.id, row.messageId, row.attemptNo, row.assignee);
-    return dispatches;
+    for (const row of visible) deliver(row.id, row.messageId, row.attemptNo, row.assignee);
+    return dispatches.sort((a, b) => Date.parse(a.receivedAt) - Date.parse(b.receivedAt));
   }
 
   takeEndings(memberIds: ReadonlySet<string>): OfficeWorkEnding[] {
@@ -131,6 +152,7 @@ export class OfficeDispatchTracker {
 
   reset(): void {
     this.posts.clear();
+    this.received.clear();
     this.active.clear();
     this.endings.clear();
   }

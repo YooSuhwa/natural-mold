@@ -20,8 +20,8 @@ import { reconcileWork } from "./room-work";
 
 type Staff = OfficeRoster & { assignments: ActiveAssignment[] };
 type ReadStatus = "loading" | "ready" | "retrying" | "denied" | "error";
-type Delivery = { key: string; agentId: string };
-type Ending = Delivery & {
+type Delivery = { key: string; agentId: string; receivedAt: string; messageId: string };
+type Ending = Pick<Delivery, "key" | "agentId"> & {
   status: "completed" | "failed" | "canceled" | "rejected";
 };
 
@@ -32,6 +32,7 @@ export interface OfficeRoomState {
   replacingRoster?: boolean;
   workKnown: boolean;
   deliveries: readonly Delivery[];
+  receiptIds?: readonly string[];
   endings: readonly Ending[];
   collaboration?: OfficeRoomCollaboration;
 }
@@ -135,6 +136,7 @@ export class OfficeRoomReader {
       tracker.reset();
       collaboration.reset(preserveLiveReplies);
     };
+    let suspendedDeliveries: readonly Delivery[] = [];
     let previous = timeline.getSnapshot();
     let identity: OfficeIdentity | null = null;
     let connection: AbortController | undefined;
@@ -157,6 +159,7 @@ export class OfficeRoomReader {
       request = undefined;
     };
     const disconnect = () => {
+      suspendedDeliveries = [];
       cancelRead();
       visibleIdentityCheck?.abort();
       visibleIdentityCheck = undefined;
@@ -281,27 +284,38 @@ export class OfficeRoomReader {
         );
         const visiblePosts = new Set(latest.messages.filter((row) =>
           (row.state === "posted" || row.state === "edited") && row.body).map(({ id }) => id));
+        const mailboxAssignments = assignments.filter((row) =>
+          visiblePosts.has(row.message_id) || row.thread_id !== undefined);
+        const mailboxAssignmentIds = new Set(mailboxAssignments.map((row) => row.assignment_id));
         const attempts = new Map<string, number>();
         for (const row of latest.assignments)
           attempts.set(row.taskId, Math.max(attempts.get(row.taskId) ?? 0, row.attemptNo));
-        const completed = latest.assignments.filter((row) => row.status === "completed" &&
+        // The active list can lose a finished run between the initial assignment and
+        // pickup. The current room timeline still proves the original recipient.
+        const observable = latest.assignments.filter((row) =>
+          row.status !== "canceled" && row.status !== "rejected" &&
           row.assignee.kind === "agent" && row.assignee.id && members.has(row.assignee.id) &&
           visiblePosts.has(row.messageId) && row.attemptNo === attempts.get(row.taskId));
-        const settled = new Map(completed.map((row) => [row.id, row.assignee.id]));
-        const deliveries = this.state.deliveries.filter(({ key, agentId }) => {
+        const confirmed = new Map(observable.map((row) => [row.id, row.assignee.id]));
+        const priorDeliveries = new Map(
+          [...suspendedDeliveries, ...this.state.deliveries].map((delivery) => [delivery.key, delivery]),
+        );
+        suspendedDeliveries = [];
+        const deliveries = [...priorDeliveries.values()].filter(({ key, agentId }) => {
           const row = currentAssignments.get(key);
-          return settled.get(key) === agentId || (
-            members.has(agentId) &&
+          return confirmed.get(key) === agentId || (
+            members.has(agentId) && mailboxAssignmentIds.has(key) &&
             row?.assignee.kind === "agent" &&
             row.assignee.id === agentId
           );
         });
-        for (const { assignmentId: key, agentId } of tracker.take(
-          assignments,
+        tracker.rememberPending(roster.pendingRequests ?? []);
+        for (const { assignmentId: key, agentId, receivedAt, messageId } of tracker.take(
+          mailboxAssignments,
           members,
-          completed,
+          observable,
         ))
-          deliveries.push({ key, agentId });
+          deliveries.push({ key, agentId, receivedAt, messageId });
         const endings = tracker
           .takeEndings(members)
           .map(({ assignmentId: key, agentId, status }) => ({
@@ -332,6 +346,10 @@ export class OfficeRoomReader {
           status: "ready",
           workKnown: true,
           deliveries,
+          receiptIds: [
+            ...(this.state.receiptIds ?? []).filter((id) => visiblePosts.has(id)),
+            ...tracker.takeReceipts(visiblePosts),
+          ],
           endings,
           collaboration: collaboration.confirm(
             timeline.getSnapshot(),
@@ -405,10 +423,14 @@ export class OfficeRoomReader {
       if (!next.cursor) {
         cancelRead();
         liveReady = false;
-        resetWork(next.resetReason === "snapshot-required");
+        const replacingRoster = next.resetReason === "snapshot-required";
+        if (replacingRoster && this.state.deliveries.length)
+          suspendedDeliveries = this.state.deliveries;
+        if (!replacingRoster && next.status !== "connecting") suspendedDeliveries = [];
+        resetWork(replacingRoster);
         this.publish({
           ...empty(next.status === "connecting" ? "loading" : next.status),
-          replacingRoster: next.resetReason === "snapshot-required",
+          replacingRoster,
         });
       } else if (next.status === "retrying") {
         cancelRead();
@@ -425,14 +447,24 @@ export class OfficeRoomReader {
           const staff = this.state.staff;
           if (staff) {
             const rows = reconcileWork(staff.assignments, next);
+            const withdrawn = new Set(next.messages.filter(({ state }) =>
+              state === "hidden" || state === "deleted").map(({ id }) => id));
             if (
               this.state.collaboration ||
+              withdrawn.size > 0 ||
               rows.length !== staff.assignments.length ||
               rows.some((row, index) => row !== staff.assignments[index])
             ) {
               this.publish({
                 ...this.state,
-                staff: { ...staff, assignments: rows },
+                deliveries: this.state.deliveries.filter(({ messageId }) => !withdrawn.has(messageId)),
+                receiptIds: this.state.receiptIds?.filter((id) => !withdrawn.has(id)),
+                staff: {
+                  ...staff,
+                  assignments: rows,
+                  pendingRequests: staff.pendingRequests?.filter(({ message_id }) =>
+                    !withdrawn.has(message_id)),
+                },
                 collaboration:
                   this.state.collaboration && collaboration.interim(last, next),
               });

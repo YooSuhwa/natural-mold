@@ -26,7 +26,6 @@ export interface RealRoomCanvasProps {
   selectedId: string | null;
   selectedObject?: OfficeRoomObject | null;
   editingId: string | null;
-  deliveries: readonly { key: string; agentId: string }[];
   endings?: readonly {
     key: string;
     agentId: string;
@@ -85,7 +84,6 @@ export default function RealRoomCanvas(props: RealRoomCanvasProps) {
   const scope = useRef<string | null>(null);
   const focused = useRef<string | null>(null);
   const beforeFocus = useRef<RoomCameraPose | null>(null);
-  const seen = useRef(new Set<string>());
   const finished = useRef(new Set<string>());
   useLayoutEffect(() => {
     latest.current = props;
@@ -176,7 +174,6 @@ export default function RealRoomCanvas(props: RealRoomCanvasProps) {
       return;
     }
     scene.current = current;
-    seen.current = new Set(latest.current.deliveries.map(({ key }) => key));
     finished.current = new Set(latest.current.endings?.map(({ key }) => key));
     function seatsChanged() {
       const seats = current.getSeats();
@@ -268,7 +265,6 @@ export default function RealRoomCanvas(props: RealRoomCanvasProps) {
       scope.current = null;
       focused.current = null;
       beforeFocus.current = null;
-      seen.current = new Set(props.deliveries.map(({ key }) => key));
       finished.current = new Set(props.endings?.map(({ key }) => key));
     }
     if (!props.scope) {
@@ -294,7 +290,6 @@ export default function RealRoomCanvas(props: RealRoomCanvasProps) {
     props.scope,
     membershipVerified,
     props.selectedId,
-    props.deliveries,
     props.endings,
   ]);
 
@@ -321,28 +316,15 @@ export default function RealRoomCanvas(props: RealRoomCanvasProps) {
   useLayoutEffect(() => {
     const current = scene.current;
     if (!current) return;
-    const active = new Set(props.sceneState.deliveryIds ?? props.sceneState.activeAssignmentIds);
     const employees = new Set(props.sceneState.employees.map(({ id }) => id));
     const verified = !!props.scope && props.sceneState.synchronized;
-    for (const { key, agentId } of props.deliveries) {
-      if (seen.current.has(key)) continue;
-      seen.current.add(key);
-      if (verified && active.has(key) && employees.has(agentId))
-        current.deliver(key, agentId);
-    }
     for (const { key, agentId, status } of props.endings ?? []) {
       if (finished.current.has(key)) continue;
       finished.current.add(key);
       if (verified && employees.has(agentId))
         current.finish(key, agentId, status);
     }
-    // An empty resync projection does not retire assignments in the server room.
-    if (!props.sceneState.synchronized) return;
-    const incoming = new Set(props.deliveries.map((event) => event.key));
-    for (const key of seen.current) {
-      if (!active.has(key) && !incoming.has(key)) seen.current.delete(key);
-    }
-  }, [props.sceneState, props.deliveries, props.endings, props.scope]);
+  }, [props.sceneState, props.endings, props.scope]);
   useLayoutEffect(() => {
     scene.current?.setDaypart(props.daypart);
   }, [props.daypart]);

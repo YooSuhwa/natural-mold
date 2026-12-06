@@ -365,6 +365,7 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     water: dispenserFixture(water),
     pressWater,
     dispose() {
+      reception.mailboxes.dispose();
       pressWater.dispose();
       clock.dispose();
       surfaces.dispose();

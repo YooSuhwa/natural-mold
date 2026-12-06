@@ -72,7 +72,7 @@ function RoomOffice({
   useEffect(() => {
     if (!accessSuspended) return reader.open();
   }, [reader, accessSuspended]);
-  const { staff, workKnown, deliveries, endings } = state;
+  const { staff, workKnown, deliveries, endings, receiptIds } = state;
   const status = accessSuspended ? "retrying" : state.status;
   const [drawer, setDrawer] = useState<"roster" | "menu" | null>(null);
   const rosterButton = useRef<HTMLButtonElement>(null);
@@ -99,6 +99,10 @@ function RoomOffice({
   const [available, setAvailable] = useState<boolean | null>(null);
   const [daypart, setDaypart] = useState<Daypart | null>(null);
   const [weather, setWeather] = useState<Weather>("clear");
+  const [muted, setMuted] = useState(() => {
+    try { return localStorage.getItem("moldy.office.mute-reception") === "yes"; }
+    catch { return false; }
+  });
   const [opened, setOpened] = useState(false);
   const [departed, setDeparted] = useState(false);
   const roomObject = useRoomObject(
@@ -156,6 +160,8 @@ function RoomOffice({
     "can_archive",
     "can_delete",
   ].some((permission) => permissions.some((item) => item === permission));
+  const mailboxLabel = rt("receptionWaiting");
+  const sharedMailboxLabel = rt("receptionUnassigned");
   const scene = useMemo<RoomSceneState>(() => {
     const active = staff?.assignments ?? [];
     const byAgent = new Map<string, typeof active>();
@@ -206,17 +212,21 @@ function RoomOffice({
       replacingRoster: !accessSuspended && !departed && state.replacingRoster,
       synchronized: verified && workKnown,
       collaboration: roomObject.projection,
-      activeAssignmentIds: active
-        .filter(
-          (row) =>
-            row.assignee.kind === "agent" &&
-            row.assignee.id &&
-            visible.has(row.assignee.id),
-        )
-        .map((row) => row.assignment_id),
-      deliveryIds: deliveries.filter(({ agentId }) => visible.has(agentId)).map(({ key }) => key),
+      reception: {
+        pending: (staff?.pendingRequests ?? []).filter(({ message_id }) =>
+          !active.some((row) => row.message_id === message_id)).map(({ message_id }) => message_id),
+        receipts: receiptIds ?? [],
+        deliveries: deliveries.filter(({ agentId }) => visible.has(agentId)),
+        assigned: active.flatMap((row) =>
+          row.attempt_no === 1 && row.thread_id !== undefined && row.assignee.kind === "agent" &&
+          row.assignee.id && visible.has(row.assignee.id)
+            ? [{ key: row.assignment_id, agentId: row.assignee.id }] : []),
+        label: mailboxLabel,
+        sharedLabel: sharedMailboxLabel,
+        muted,
+      },
     };
-  }, [staff, verified, workKnown, rosterPending, roomObject.projection, accessSuspended, departed, state.replacingRoster, arrivals, joining, deliveries]);
+  }, [staff, verified, workKnown, rosterPending, roomObject.projection, accessSuspended, departed, state.replacingRoster, arrivals, joining, deliveries, receiptIds, mailboxLabel, sharedMailboxLabel, muted]);
 
   useLayoutEffect(() => {
     // The reader clears its projection on pagehide. Keep this entry's selection
@@ -576,6 +586,14 @@ function RoomOffice({
                   </button>
                 ))}
               </div>
+              <label className="real-office-reception-sound">
+                <input type="checkbox" checked={muted} onChange={(event) => {
+                  const value = event.target.checked;
+                  setMuted(value);
+                  try { localStorage.setItem("moldy.office.mute-reception", value ? "yes" : "no"); } catch { /* session state suffices */ }
+                }} />
+                {rt("muteReception")}
+              </label>
             </details>
           </>
         )}
@@ -592,7 +610,6 @@ function RoomOffice({
                 selectedId={current?.agentId ?? null}
                 selectedObject={roomObject.selected}
                 editingId={edited?.agentId ?? null}
-                deliveries={deliveries}
                 endings={endings}
                 daypart={daypart}
                 weather={weather}

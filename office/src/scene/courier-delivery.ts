@@ -4,6 +4,7 @@ import type { pigeon } from "./courier";
 interface Notice {
   key: string;
   target: Vector3;
+  origin?: Vector3;
 }
 type Phase = "idle" | "pickup" | "pointing" | "flying" | "drop" | "returning";
 
@@ -45,6 +46,7 @@ export function courierDelivery(bird: ReturnType<typeof pigeon>, mail: Group) {
   const dropped = new Set<string>();
   let pending: Notice[] = [];
   let active: string | null = null;
+  let live = false;
   let seconds = 0;
   let started = 0;
   let drops = 0;
@@ -54,6 +56,7 @@ export function courierDelivery(bird: ReturnType<typeof pigeon>, mail: Group) {
     if (mail.parent !== counter) counter.add(mail);
     mail.position.copy(paperAt);
     mail.quaternion.copy(paperRotation);
+    mail.visible = !live;
   }
   function restPose() {
     putBack();
@@ -69,6 +72,8 @@ export function courierDelivery(bird: ReturnType<typeof pigeon>, mail: Group) {
     active = notice.key;
     phase = "pickup";
     bird.sampleLetter.visible = false;
+    if (notice.origin) mail.position.copy(counter.worldToLocal(notice.origin));
+    mail.visible = true;
     bird.tick(0);
     deskCorner.copy(corner);
     perch.worldToLocal(mail.localToWorld(deskCorner));
@@ -138,16 +143,18 @@ export function courierDelivery(bird: ReturnType<typeof pigeon>, mail: Group) {
     putBack();
   }
   return {
-    dispatch(key: string, target: Vector3) {
+    dispatch(key: string, target: Vector3, origin?: Vector3) {
       if (key === active || dropped.has(key) || pending.some((item) => item.key === key)) return;
-      const notice = { key, target: target.clone() };
+      const notice = { key, target: target.clone(), origin: origin?.clone() };
       if (active) pending.push(notice);
       else begin(notice);
     },
     retainDeliveries(authorized: ReadonlySet<string>) {
       // The demo outfit includes a sample letter. In live rooms only the
       // envelope on the counter participates in assignment delivery.
+      live = true;
       bird.sampleLetter.visible = false;
+      if (!active) mail.visible = false;
       pending = pending.filter((item) => authorized.has(item.key));
       if (active && !authorized.has(active)) restPose();
       for (const key of dropped) if (!authorized.has(key)) dropped.delete(key);

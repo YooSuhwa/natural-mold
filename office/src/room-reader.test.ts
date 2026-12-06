@@ -225,6 +225,7 @@ describe("real-room office reader", () => {
       createdAt: new Date().toISOString(),
       author,
       body: "요청",
+      workRequest: true,
       mentions: [],
       canEdit: false,
       canDelete: false,
@@ -234,7 +235,7 @@ describe("real-room office reader", () => {
     const previous = timeline.getSnapshot();
     timeline.apply(changes, "live");
     live!.onLiveCommit(previous, changes);
-    const delivery = { key: active.assignment_id, agentId };
+    const delivery = { key: active.assignment_id, agentId, receivedAt: post.createdAt, messageId: post.id };
     await vi.waitFor(() =>
       expect(reader.getSnapshot().deliveries).toEqual([delivery]),
     );

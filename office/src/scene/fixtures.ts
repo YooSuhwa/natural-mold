@@ -52,7 +52,7 @@ export function deskFixture(group: Group) {
       approach: [1.46, 0, -1.47],
       seat: [0, 0.68, -1.47],
       paper: [0.05, 1.25, -0.28],
-      delivery: [0.53, 1.225, -0.29],
+      delivery: [0.96, 1.225, 0.39],
       inbox: [
         deskPedestal.x,
         deskPedestal.y + deskPedestal.height * 0.75,

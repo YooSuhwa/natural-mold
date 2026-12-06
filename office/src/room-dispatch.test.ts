@@ -13,6 +13,7 @@ const post = roomMessage.parse({
   state: "posted",
   version: 1,
   createdAt: new Date().toISOString(),
+  workRequest: true,
   author: { kind: "anonymous", v: 1, isSelf: false },
   mentions: [],
   canEdit: false,
@@ -58,7 +59,7 @@ describe("office courier deliveries", () => {
     tracker.record(store.getSnapshot(), [change]);
     expect(tracker.take([], roster)).toEqual([]);
     expect(tracker.take([row], roster)).toEqual([
-      { assignmentId: row.assignment_id, agentId },
+      { assignmentId: row.assignment_id, agentId, receivedAt: post.createdAt, messageId: post.id },
     ]);
     tracker.record({ ...store.getSnapshot(), messages: [post] }, [change]);
     expect(
@@ -69,7 +70,7 @@ describe("office courier deliveries", () => {
     ).toEqual([]);
     const second = { ...row, assignment_id: crypto.randomUUID() };
     expect(tracker.take([row, second], roster)).toEqual([
-      { assignmentId: second.assignment_id, agentId },
+      { assignmentId: second.assignment_id, agentId, receivedAt: post.createdAt, messageId: post.id },
     ]);
   });
 
@@ -87,6 +88,22 @@ describe("office courier deliveries", () => {
     }
     tracker.record(store.getSnapshot(), [change]);
     tracker.reset();
+    expect(tracker.take([row], roster)).toEqual([]);
+  });
+
+  it("uses admitted live posts for bell cues and restores undelivered requests without replay", () => {
+    const plain = { ...post, workRequest: undefined };
+    const tracker = new OfficeDispatchTracker();
+    tracker.record(store.getSnapshot(), [{ kind: "message", data: plain }]);
+    expect(tracker.takeReceipts(new Set([post.id]))).toEqual([]);
+    expect(tracker.take([row], roster)).toEqual([]);
+    tracker.record(store.getSnapshot(), [change, change]);
+    expect(tracker.takeReceipts(new Set([post.id]))).toEqual([post.id]);
+    expect(tracker.takeReceipts(new Set([post.id]))).toEqual([]);
+    tracker.reset();
+    tracker.rememberPending([{ message_id: post.id, received_at: post.createdAt }]);
+    expect(tracker.takeReceipts(new Set([post.id]))).toEqual([]);
+    expect(tracker.take([row], roster)).toHaveLength(1);
     expect(tracker.take([row], roster)).toEqual([]);
   });
 

@@ -29,6 +29,7 @@ import { OfficeTraffic } from "./traffic";
 import { trafficOverlay } from "./traffic-overlay";
 
 import { RoomSeats } from "./room-seats";
+import { liveReception, type ReceptionState } from "./live-reception";
 import { createRoomLabels } from "./room-labels";
 import { applyRoomWorkPose, clearRoomWorkPose } from "./room-work-pose";
 import type { SceneAssignment } from "./room-activity-eligibility";
@@ -51,8 +52,7 @@ export interface RoomSceneState {
   rosterPending?: boolean;
   replacingRoster?: boolean;
   synchronized: boolean;
-  activeAssignmentIds: readonly string[];
-  deliveryIds?: readonly string[];
+  reception?: ReceptionState;
   collaboration?: OfficeRoomCollaboration;
 }
 export interface RoomCameraPose {
@@ -640,7 +640,9 @@ export function mountOffice(
     endings.delete(id);
   }
   let nextDaypartCheck = 60;
-  const delivered = new Set<string>();
+  const reception = seats
+    ? liveReception(canvas, room.reception, seatIds, (index) => room.workstations[index].point("delivery"))
+    : null;
   const seenArrivals = new Set<string>();
   const growing = new Map<string, number>();
   const arriving = new Map<string, "greenhouse" | "entrance">();
@@ -811,27 +813,13 @@ export function mountOffice(
     }
     moving = true;
   }
-  function publishCourier() {
-    if (!seats) return;
-    const delivery = room.reception.courierState();
-    if (canvas.dataset.officeCourierDeliveries !== String(delivery.started))
-      canvas.dataset.officeCourierDeliveries = String(delivery.started);
-    if (canvas.dataset.officeCourierAssignment !== (delivery.active ?? ""))
-      canvas.dataset.officeCourierAssignment = delivery.active ?? "";
-    if (canvas.dataset.officeCourierPhase !== delivery.phase)
-      canvas.dataset.officeCourierPhase = delivery.phase;
-    if (canvas.dataset.officeCourierDrops !== String(delivery.drops))
-      canvas.dataset.officeCourierDrops = String(delivery.drops);
-  }
   function motionChanged() {
     controls.enableDamping = !reduced.matches;
     if (!roomState) return;
     if (reduced.matches) {
-      room.reception.retainDeliveries(new Set());
       for (const id of endings.keys()) stopEnding(id);
     }
     syncSeats();
-    publishCourier();
   }
   if (seats) reduced.addEventListener("change", motionChanged);
   function setRoomState(next: RoomSceneState) {
@@ -844,15 +832,9 @@ export function mountOffice(
       delete canvas.dataset.officeArrivalPhase;
       delete canvas.dataset.officeArrivalDoor;
     }
-    const visibleKeys = new Set(
-      next.synchronized ? next.deliveryIds ?? next.activeAssignmentIds : [],
-    );
-    for (const key of delivered)
-      if (!visibleKeys.has(key)) delivered.delete(key);
-    room.reception.retainDeliveries(visibleKeys);
-    publishCourier();
+    reception?.update(next.synchronized ? next.reception ?? null : null,
+      next.employees.map(({ id, name, appearance }) => ({ id, name, tint: appearance.tint })));
     if (!next.employees.length) {
-      delivered.clear();
       if (next.rosterPending) seats.suspend();
       else seats.clear();
     } else {
@@ -876,11 +858,8 @@ export function mountOffice(
     elapsed += dt;
     room.tickClock(ms);
     room.tickEquipment(elapsed, reduced.matches);
-    room.reception.tick(
-      reduced.matches ? 0.5 : elapsed,
-      reduced.matches ? 0 : dt,
-    );
-    publishCourier();
+    if (reception) reception.tick(elapsed, dt, reduced.matches);
+    else room.reception.tick(reduced.matches ? 0.5 : elapsed, reduced.matches ? 0 : dt);
     if (automaticTime && elapsed >= nextDaypartCheck) {
       nextDaypartCheck = elapsed + 60;
       setDaypart(null);
@@ -1155,22 +1134,6 @@ export function mountOffice(
       return () => {
         seatListeners.delete(listener);
       };
-    },
-    deliver(assignmentId: string, agentId: string) {
-      if (
-        !roomState?.synchronized ||
-        !(roomState.deliveryIds ?? roomState.activeAssignmentIds).includes(assignmentId) ||
-        reduced.matches ||
-        delivered.has(assignmentId)
-      )
-        return;
-      const slot = seatIds.indexOf(agentId);
-      if (slot < 0) return;
-      delivered.add(assignmentId);
-      room.reception.dispatch(
-        assignmentId,
-        room.workstations[slot].point("delivery"),
-      );
     },
     finish(
       assignmentId: string,
@@ -1460,7 +1423,6 @@ export function mountOffice(
       labels?.dispose();
       collaboration?.dispose();
       seatListeners.clear();
-      delivered.clear();
       endings.clear();
       controls.dispose();
       director?.reset();
@@ -1469,6 +1431,7 @@ export function mountOffice(
       pairArt?.dispose();
       props?.dispose();
       cast.forEach((c) => c.dispose());
+      reception?.dispose();
       room.dispose();
       kit.dispose();
       backdrop.dispose();

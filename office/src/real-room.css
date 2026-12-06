@@ -186,3 +186,12 @@
 .real-office :is(.real-office-menu, .real-people-directory, .real-people-other, .office-collaboration-group)[hidden] {
   display: none;
 }
+
+.real-office-reception-sound {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  width: fit-content;
+  min-height: 2.75rem;
+  cursor: pointer;
+}

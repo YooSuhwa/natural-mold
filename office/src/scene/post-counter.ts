@@ -2,6 +2,7 @@ import { ExtrudeGeometry, Shape, type Group } from "three";
 import { courierDelivery } from "./courier-delivery";
 import { pigeon, sealedEnvelope } from "./courier";
 import type { roomFinishes } from "./finishes";
+import { receptionMail } from "./reception-mail";
 import { fixture } from "./fixtures";
 import { honey, oak, plant } from "./furniture";
 import type { ModelKit } from "./model";
@@ -61,16 +62,7 @@ export function receptionDesk(
   finishes.placard.scale.setScalar(0.66);
   sign.add(finishes.placard);
 
-  // Open-front sorting shelf. The next work package will bind slots to the room roster.
-  const sorter = k.group(g, 0.64, 1.306, -1.02);
-  sorter.rotation.y = 2.88;
-  for (const x of [-0.56, 0, 0.56])
-    k.box(sorter, oak, 0.075, 0.34, 0.58, x, 0.17, 0, 0.025);
-  for (const y of [0.035, 0.345])
-    k.box(sorter, honey, 1.22, 0.07, 0.62, 0, y, 0, 0.027);
-  k.box(sorter, walnut, 1.2, 0.3, 0.07, 0, 0.16, -0.28);
-  for (const x of [-0.29, 0.29])
-    k.box(sorter, brass, 0.17, 0.042, 0.028, x, 0.038, 0.323, 0.011);
+  const mailboxes = receptionMail(k, g);
   const perch = k.group(g, 1.93, 1.306, -0.5);
   perch.rotation.y = 1.94;
   k.box(perch, walnut, 0.59, 0.077, 0.37, 0, 0.042, 0, 0.034);
@@ -112,5 +104,13 @@ export function receptionDesk(
     visitor: [3.45, 0.02, -2.2],
     envelope: [2.29, 1.35, -0.98],
   });
-  return { ...counter, ...courierDelivery(bird, mail) };
+  return {
+    ...counter,
+    ...courierDelivery(bird, mail),
+    mailboxes,
+    ringBell(since: number) {
+      bell.rotation.z = since < 0.52 ? Math.sin(since * 67) * (1 - since / 0.52) * 0.15 : 0;
+      bell.position.y = 1.306 + (since < 0.52 ? Math.sin(since * 54) ** 2 * (1 - since / 0.52) * 0.039 : 0);
+    },
+  };
 }
