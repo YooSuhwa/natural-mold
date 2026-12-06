@@ -175,6 +175,7 @@ async function inspectScene({ saved, key, actorSlot, interrupt }) {
     solo.release(runs);
     pair.release(runs);
     waterArt.draw(water);
+    room.aquarium.swim(tick * dt);
     solo.draw(runs);
     pair.draw(runs);
     room.root.updateMatrixWorld(true);
@@ -582,8 +583,9 @@ async function inspectScene({ saved, key, actorSlot, interrupt }) {
     if (!leisure.request(key, actorSlot, other))
       throw Error("Could not request " + key);
     let interrupted = false,
-      returned = false;
-    for (let tick = 1; tick < 3000; tick++) {
+      returned = false,
+      tick = 1;
+    for (; tick < 3000; tick++) {
       const [run] = draw(tick);
       if (run?.phase === "using") {
         checkUsing(run);
@@ -622,10 +624,12 @@ async function inspectScene({ saved, key, actorSlot, interrupt }) {
       throw Error("Equipment reservation remained after " + key);
     if (key === "fishtank") {
       measure("fish swims", Math.max(0, 0.15 - maxFishTravel), 0.01);
+      const afterDeparture = fish.position.clone();
+      for (let idle = 1; idle <= 90; idle++) draw(tick + idle);
       measure(
-        "fish returns to tank position",
-        fish.position.distanceTo(fishRest),
-        0.00001,
+        "fish keeps swimming after the observer leaves",
+        Math.max(0, 0.15 - fish.position.distanceTo(afterDeparture)),
+        0.01,
       );
     }
     if (key === "read" || key === "magazine")
@@ -707,7 +711,7 @@ try {
     nap: [["sleeping"], ["head bowed over desk", "palms resting on desk"]],
     fishtank: [
       ["watching"],
-      ["facing moving fish", "fish swims", "fish returns to tank position"],
+      ["facing moving fish", "fish swims", "fish keeps swimming after the observer leaves"],
     ],
     massage: [
       ["reclining"],

@@ -38,7 +38,8 @@ export function createJellySkin(options = {}) {
 
 const ROWS = 20;
 const SIDES = 20;
-const ARM_LENGTH = .83;
+const ARM_LENGTH = .72;
+const ELBOW_RESERVE = .015;
 const LAST = 1 + (ROWS - 1) * SIDES;
 const cos = Float32Array.from({ length: SIDES }, (_, i) => Math.cos(i * 2 * Math.PI / SIDES));
 const sin = Float32Array.from({ length: SIDES }, (_, i) => Math.sin(i * 2 * Math.PI / SIDES));
@@ -108,12 +109,12 @@ export function createJellyHand(material, side, character) {
   function aim(target, roomForBend = 0) {
     // The shoulder can turn just beneath the body surface as the elbow comes forward.
     const around = THREE.MathUtils.smoothstep(target.z, .12, .59);
-    root.set(side * (.343 - .021 * around), .384 + .045 * Math.max(0, target.y - .39),
-      .096 + .15 * around).applyMatrix3(toPose);
+    root.set(side * (.357 - .045 * around), .414 + .16 * Math.max(0, target.y - .39),
+      .105 + .215 * around).applyMatrix3(toPose);
     tip.copy(target).applyMatrix3(toPose);
     forward.subVectors(tip, root);
     if (forward.lengthSq() < .000001) forward.copy(fallback.set(side * .001, 0, 0).applyMatrix3(toPose));
-    forward.clampLength(0, ARM_LENGTH - roomForBend);
+    forward.clampLength(0, ARM_LENGTH - Math.max(ELBOW_RESERVE, roomForBend));
     tip.copy(root).add(forward);
   }
   function limit(target, widthScale, out, roomForBend = 0) {
@@ -137,8 +138,8 @@ export function createJellyHand(material, side, character) {
     resolved.copy(tip).applyMatrix3(fromPose);
     axis.copy(forward).normalize();
     // Short reaches fold inward. Typing lifts the elbow to clear the desk edge.
-    const extended = THREE.MathUtils.smoothstep(chord, .26, .64);
-    bow.set(side * (-.45 + .59 * extended), raisedWrist ? .42 : -.10, -.24 + .29 * extended).applyMatrix3(toPose);
+    const extended = THREE.MathUtils.smoothstep(chord, .26, .63);
+    bow.set(side * (-.50 + .45 * extended), raisedWrist ? .63 : -.15, -.32 + .19 * extended).applyMatrix3(toPose);
     bow.addScaledVector(axis, -bow.dot(axis));
     if (bow.lengthSq() < 1e-8) {
       bow.set(0, 0, 1).addScaledVector(axis, -axis.z);
@@ -170,7 +171,7 @@ export function createJellyHand(material, side, character) {
       }
       const wrist = THREE.MathUtils.smoothstep(t, .16, .69);
       const pad = THREE.MathUtils.smoothstep(t, .52, .93);
-      const radius = (.102 - .019 * wrist + .009 * pad) * (1 + .11 * squeeze * pad);
+      const radius = (.108 - .016 * wrist + .014 * pad) * (1 + .11 * squeeze * pad);
       // Measure the round caps from the actual tips so bends keep their thickness.
       const dRoot = Math.hypot(x - root.x, y - root.y, z - root.z);
       const dTip = Math.hypot(x - tip.x, y - tip.y, z - tip.z);

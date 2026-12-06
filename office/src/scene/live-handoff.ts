@@ -378,6 +378,7 @@ export function createLiveHandoff(
     } else if (r.phase === "return") {
       if (arrive(r.to, r.from.place)) {
         face(r.to, dock);
+        r.to.actor.bodyPoint(carry.set(-0.36, 0.52, 0.48));
         advance(r, "file");
       }
       moveProp(r, carry, dt);

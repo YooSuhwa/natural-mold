@@ -78,6 +78,9 @@ export function jukebox(k: ModelKit, g: Group) {
   k.box(g, "#59473c", 0.76, 0.55, 0.07, 0, 0.53, 0.415);
   for (let i = 0; i < 6; i++)
     k.box(g, brass, 0.69, 0.026, 0.04, 0, 0.31 + i * 0.078, 0.46, 0);
-  k.box(g, "#f0d39a", 0.77, 0.13, 0.36, 0, 0.97, 0.58, 0.035);
-  k.oval(g, "#d1a46a", 0.083, 0.054, 0.025, 0, 0.97, 0.819);
+  const controlHeight = 0.81;
+  const panelFront = 0.89;
+  k.box(g, "#f0d39a", 0.77, 0.13, 0.49, 0, controlHeight, panelFront - 0.245, 0.035);
+  k.oval(g, "#d1a46a", 0.083, 0.054, 0.025, 0, controlHeight, panelFront + 0.017);
+  return [0, controlHeight, panelFront + 0.041] as const;
 }

@@ -45,7 +45,7 @@ export function applyRoomWorkPose(
     // The lower edge of the rounded hand, rather than the pole, taps a key.
     actor.setLeisurePose(0.13, -0.012, 0, -0.09, 0.12);
     const { x: width, y: height } = actor.root.scale;
-    const keyHeight = 1.308 + 0.13 * (width - 1.32) - 0.025 * (height - 1.32)
+    const keyHeight = 1.324 + 0.155 * (width - 1.32) - 0.025 * (height - 1.32)
       + 0.21 * Math.max(0, 1.18 - width);
     desk.group.localToWorld(
       left.set(workKeyboard.x - 0.16, keyHeight + 0.06 * Math.max(0, tap), workKeyboard.z),

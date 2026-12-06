@@ -63,7 +63,7 @@ export function coffeeArt(
       !brewing && run.phase === "using" ? Math.sin(Math.PI * p) ** 2 : 0;
     actor.setHandOccupied?.(true);
     actor.setExpression?.(brewing ? "focus" : "happy");
-    const forward = brewing ? (1 - lift) * (actor.root.scale.y < 1.15 ? 0.39 : 0.23) : 0;
+    const forward = brewing ? (1 - lift) * (actor.root.scale.y < 1.15 ? 0.42 : 0.23) : 0;
     actor.setLeisurePose?.(sip * -0.075 + forward * 0.25, 0, 0, 0, forward);
     // Face the handle toward the character's right palm and keep the same rim at the lips.
     const facing = actor.root.getWorldQuaternion(new T.Quaternion());

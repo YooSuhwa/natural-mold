@@ -256,11 +256,11 @@ export function arcade(k: ModelKit, g: Group) {
   deck.rotation.x = 0.13;
   k.box(deck, "#70557b", 1.14, 0.12, 0.64, 0, 0, 0, 0.036);
   k.box(deck, rose, 1.12, 0.033, 0.035, 0, -0.012, 0.316, 0.009);
-  k.cylinder(deck, dark, 0.097, 0.107, 0.031, -0.38, 0.074, 0.23);
-  const stick = k.group(deck, -0.38, 0.084, 0.23);
+  k.cylinder(deck, dark, 0.097, 0.107, 0.031, -0.40, 0.074, 0.256);
+  const stick = k.group(deck, -0.40, 0.084, 0.256);
   stick.name = "arcade-stick";
-  k.cylinder(stick, "#b0aca6", 0.025, 0.028, 0.13, 0, 0.067, 0);
-  k.oval(stick, rose, 0.076, 0.076, 0.076, 0, 0.131, 0).name =
+  k.cylinder(stick, "#b0aca6", 0.025, 0.028, 0.104, 0, 0.054, 0);
+  k.oval(stick, rose, 0.076, 0.076, 0.076, 0, 0.108, 0).name =
     "arcade-stick-tip";
   for (const [x, z, color] of [
     [0.29, 0.16, "#e9b965"],

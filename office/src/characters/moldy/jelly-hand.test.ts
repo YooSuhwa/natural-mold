@@ -38,6 +38,10 @@ it("keeps the same world-space arm length at rest, at contact and beyond reach",
   body.rotation.y = Math.PI / 3;
   arm.update(new Vector3(0.8, 0.8, 3), 0.55, true, body.scale.x);
   expect(length()).toBeCloseTo(rest, 2);
+  const shoulder = arm.mesh.localToWorld(new Vector3().fromBufferAttribute(positions, 0));
+  const wrist = arm.mesh.localToWorld(new Vector3().fromBufferAttribute(positions, positions.count - 1));
+  // A fixed arc can still look like a long straight tube when pulled taut.
+  expect(shoulder.distanceTo(wrist) / body.scale.x).toBeLessThan(0.72);
   arm.mesh.geometry.dispose();
   material.dispose();
 });

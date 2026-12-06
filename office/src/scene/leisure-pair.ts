@@ -269,8 +269,8 @@ export function pairLeisureArt(
       const end = i === 0 ? -1 : 1;
       const forehand = table.localToWorld(
         new T.Vector3(
-          end * (1.95 - 0.22 * swing),
-          1.54 + 0.10 * swing + 0.09 * (a.root.scale.y - 1),
+          end * (2.07 - 0.16 * swing),
+          1.34 + 0.055 * swing + 0.08 * (a.root.scale.y - 1),
           end * (0.47 * a.root.scale.x - 0.12 * swing),
         ),
       );
@@ -342,7 +342,7 @@ export function pairLeisureArt(
         a.reach?.(actorPoint(a, -0.55, y, 0.28), actorPoint(a, 0.55, y, 0.28));
       } else {
         a.setExpression?.("focus");
-        a.setLeisurePose?.(0.12, 0.025 * Math.sin(seconds * 6 + i), 0, 0, 0.29);
+        a.setLeisurePose?.(0.12, 0.025 * Math.sin(seconds * 6 + i), 0, 0, 0.325);
         if (i === 0) a.reach?.(null, target);
         else a.reach?.(target, null);
         grip(

@@ -980,6 +980,7 @@ export function mountOffice(
     elapsed += dt;
     room.tickClock(ms);
     room.tickEquipment(elapsed, reduced.matches);
+    room.aquarium.swim(reduced.matches ? 0 : elapsed);
     room.tickSeasonal(dt, reduced.matches);
     if (reception) reception.tick(elapsed, dt, reduced.matches);
     else room.reception.tick(reduced.matches ? 0.5 : elapsed, reduced.matches ? 0 : dt);

@@ -33,10 +33,6 @@ export function soloLeisureArt(
   const coffee = coffeeArt(room, kit, root);
   const watering = wateringArt(room, kit, root);
   const reading = readingArt(room, kit, root);
-  const fish = ["aquarium-fish-a", "aquarium-fish-b"].map((name) => {
-    const model = room.aquarium.group.getObjectByName(name)!;
-    return { model, center: model.position.clone(), yaw: model.rotation.y };
-  });
   const back = room.lounge.group.getObjectByName("massage-back-hinge")!;
   const foot = room.lounge.group.getObjectByName("massage-foot-hinge")!;
   const backZ = back.position.z;
@@ -62,11 +58,6 @@ export function soloLeisureArt(
       back.rotation.x = foot.rotation.x = 0;
       back.position.z = backZ;
     }
-    if (owner.key === "fishtank")
-      for (const { model, center, yaw } of fish) {
-        model.position.copy(center);
-        model.rotation.y = yaw;
-      }
     resetLeisureActor(cast[owner.actor]);
     prior.delete(id);
   }
@@ -138,10 +129,10 @@ export function soloLeisureArt(
           -0.12 * ease + 0.012 * wave,
           0,
         );
-        const paper = room.workstations[run.actors[0]].point("paper");
-        faceStation(actor, paper);
-        const left = paper.clone().add(new T.Vector3(-0.22, 0.025, -0.06));
-        const right = paper.clone().add(new T.Vector3(0.2, 0.025, -0.06));
+        const desk = room.workstations[run.actors[0]];
+        faceStation(actor, desk.point("paper"));
+        const left = desk.group.localToWorld(new T.Vector3(-0.24, 1.275, -0.49));
+        const right = desk.group.localToWorld(new T.Vector3(0.24, 1.275, -0.49));
         arms(left, right, true);
         break;
       }
@@ -174,14 +165,7 @@ export function soloLeisureArt(
         break;
       }
       case "fishtank": {
-        fish.forEach(({ model, center, yaw }, i) => {
-          const phase = t * 1.45 + i * Math.PI;
-          model.position.copy(center);
-          model.position.z += 0.22 * Math.sin(phase);
-          model.position.y += 0.047 * Math.sin(phase * 1.8);
-          model.rotation.y = yaw + Math.sin(phase * 2.7) * 0.23;
-        });
-        const target = fish[0].model.getWorldPosition(new T.Vector3());
+        const target = room.aquarium.watchTarget(new T.Vector3());
         faceStation(actor, target);
         actor.setLeisurePose?.(0.115 * ease, 0, 0.025 * wave, 0);
         actor.setExpression?.("happy");
@@ -199,7 +183,7 @@ export function soloLeisureArt(
           pushing ? 0 : Math.sin(t * 5) * 0.08,
           pushing ? 0 : Math.abs(Math.sin(t * 5)) * 0.055,
           0,
-          pushing ? 0.22 : 0,
+          pushing ? 0.18 : 0,
         );
         arms(
           null,

@@ -5,6 +5,7 @@ import {
   MathUtils,
   RingGeometry,
   Vector2,
+  type Vector3,
   MeshStandardMaterial,
   PlaneGeometry,
   SphereGeometry,
@@ -231,9 +232,10 @@ export function coffeeBar(k: ModelKit, cabinet: Group) {
   k.group(cup, 0, 0.103, -0.144).name = "coffee-rim";
   k.group(spout, 0, -spoutHeight / 2, 0).name = "coffee-spout";
   // Present the handle to the operator standing in front of the brew group.
-  for (const y of [-0.044, 0.044])
+  const handleHeight = -0.025;
+  for (const y of [handleHeight - 0.044, handleHeight + 0.044])
     k.box(cup, porcelain, 0.035, 0.032, 0.103, 0, y, 0.142, 0.014);
-  const handle = k.box(cup, porcelain, 0.035, 0.106, 0.035, 0, 0, 0.188, 0.016);
+  const handle = k.box(cup, porcelain, 0.035, 0.106, 0.035, 0, handleHeight, 0.188, 0.016);
 
   handle.name = "coffee-grip";
   const grinder = k.group(cabinet, -0.52, worktop, -0.12);
@@ -245,7 +247,7 @@ export function coffeeBar(k: ModelKit, cabinet: Group) {
   herb.scale.setScalar(0.71);
   plant(k, herb, true);
   return fixture(cabinet, [[0, 0, 3.5, 1]], {
-    approach: [cup.position.x, 0, 1.38],
+    approach: [cup.position.x, 0, 1.34],
     cup: [cup.position.x, cup.position.y, cup.position.z],
     handle: [
       cup.position.x,
@@ -405,10 +407,10 @@ export function fishTank(k: ModelKit, aquarium: Group, finishes: Finishes) {
     }
   }
 
-  for (const [z, y, direction] of [
+  const swimmers = [
     [0.27, 1.54, 1],
     [-0.44, 1.75, -1],
-  ]) {
+  ].map(([z, y, direction]) => {
     const fish = k.group(aquarium, direction * 0.12, y, z);
     fish.name = direction > 0 ? "aquarium-fish-a" : "aquarium-fish-b";
     fish.rotation.y = direction > 0 ? 0.18 : Math.PI - 0.23;
@@ -423,14 +425,16 @@ export function fishTank(k: ModelKit, aquarium: Group, finishes: Finishes) {
       0,
     );
     k.oval(fish, "#f8dab0", 0.09, 0.116, 0.04, 0, 0, 0.032);
-    k.oval(fish, "#ae643d", 0.036, 0.085, 0.1, 0, 0.036, -0.216).rotation.x =
+    const tail = k.group(fish, 0, 0, -0.148);
+    k.oval(tail, "#ae643d", 0.036, 0.085, 0.1, 0, 0.036, -0.068).rotation.x =
       -0.38;
-    k.oval(fish, "#c67a49", 0.033, 0.073, 0.1, 0, -0.042, -0.215).rotation.x =
+    k.oval(tail, "#c67a49", 0.033, 0.073, 0.1, 0, -0.042, -0.067).rotation.x =
       0.37;
     k.oval(fish, "#e4a768", 0.031, 0.065, 0.08, 0, 0.103, -0.03);
     for (const x of [-0.068, 0.068])
       k.oval(fish, "#344d48", 0.018, 0.024, 0.021, x, 0.025, 0.132);
-  }
+    return { fish, tail, y, direction };
+  });
   // A narrow bar light exposes the surface from above, including in evening views.
   for (const z of [-0.8, 0.8]) {
     k.box(aquarium, frame, 0.056, 0.2, 0.068, 0.53, 2.22, z);
@@ -440,10 +444,27 @@ export function fishTank(k: ModelKit, aquarium: Group, finishes: Finishes) {
   const strip = k.box(aquarium, "#d2f4e3", 0.15, 0.021, 1.62, 0.38, 2.272, 0);
   strip.material.emissive.set("#89c4b8");
   strip.material.emissiveIntensity = 0.56;
-  return fixture(aquarium, [[0, 0, 1.24, 2.2]], {
-    approach: [-1.57, 0, 0],
-    fish: [0, 1.52, 0],
-  });
+  let lastSwim = -1;
+  return {
+    ...fixture(aquarium, [[0, 0, 1.24, 2.2]], {
+      approach: [-1.57, 0, 0],
+      fish: [0, 1.52, 0],
+    }),
+    watchTarget(out: Vector3) {
+      return swimmers[0].fish.getWorldPosition(out);
+    },
+    swim(seconds: number) {
+      if (seconds === lastSwim) return;
+      lastSwim = seconds;
+      for (const { fish, tail, y, direction } of swimmers) {
+        const phase = seconds * (direction > 0 ? 0.58 : 0.46) + (direction > 0 ? 0.45 : 3.65);
+        const s = Math.sin(phase), c = Math.cos(phase);
+        fish.position.set(0.25 * c, y + 0.048 * Math.sin(phase * 2), 0.6 * s);
+        fish.rotation.set(0.07 * Math.sin(phase * 2), Math.atan2(-0.25 * s, 0.6 * c), 0);
+        tail.rotation.y = 0.36 * Math.sin(seconds * 9 + direction);
+      }
+    },
+  };
 }
 
 export function breakRoom(k: ModelKit, lounge: Group) {
