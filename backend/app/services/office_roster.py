@@ -17,16 +17,74 @@ from app.authz.room_access import (
 from app.authz.room_agent_scope import live_room_agent_predicate, owned_room_agent_predicate
 from app.authz.service import AuthzService
 from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.policy import read_room_publication_policy
 from app.models.agent import Agent
 from app.models.room import RoomAgent
+from app.models.room_work import RoomAssignment, RoomMessage, RoomRequest
 from app.schemas.office_appearance import (
     AgentOfficeAppearance,
     OfficeAgentMember,
+    OfficePendingRequest,
     OfficeRoomRoster,
     SavedOfficeAppearance,
 )
 from app.services.office_appearance import editable_agents
 from app.services.room_authors import load_room_authors
+from app.services.room_timeline_messages import public_room_message_slot
+
+
+async def _pending_requests(
+    db: AsyncSession,
+    actor: OrgContext,
+    room_id: UUID,
+    member_periods: dict[UUID, UUID],
+) -> list[OfficePendingRequest]:
+    request, message, assignment = RoomRequest, RoomMessage, RoomAssignment
+    assigned = (
+        select(assignment.id)
+        .where(
+            assignment.request_id == request.id,
+            assignment.room_id == room_id,
+            assignment.org_id == actor.org_id,
+            assignment.tenant_id == actor.tenant_id,
+        )
+        .exists()
+    )
+    rows = (
+        await db.execute(
+            select(
+                request.message_id,
+                request.requester_user_id,
+                request.member_period_id,
+                message.created_at,
+            )
+            .join(message, message.id == request.message_id)
+            .where(
+                *(model.room_id == room_id for model in (request, message)),
+                *(model.org_id == actor.org_id for model in (request, message)),
+                *(model.tenant_id == actor.tenant_id for model in (request, message)),
+                request.routing_disposition == "open",
+                message.current_version == request.input_version,
+                ~assigned,
+            )
+            .order_by(message.created_at, message.id)
+        )
+    ).all()
+    if not rows:
+        return []
+    policy = await read_room_publication_policy(db, actor.tenant_id)
+    pending = []
+    for row in rows:
+        if member_periods.get(row.requester_user_id) != row.member_period_id:
+            continue
+        slot = await public_room_message_slot(
+            db, actor, room_id=room_id, message_id=row.message_id, policy=policy
+        )
+        if slot is not None and slot[1] == "posted":
+            pending.append(
+                OfficePendingRequest(message_id=row.message_id, received_at=row.created_at)
+            )
+    return pending
 
 
 async def read(
@@ -86,6 +144,7 @@ async def read(
         {agent_id: row.user_id for agent_id, row in live.items()},
         writable=not read_only,
     )
+    pending = await _pending_requests(db, actor, room_id, directory.member_periods)
     latest_permissions = await room_permissions(db, actor, current, authz=authz)
     if "can_view" not in latest_permissions:
         raise room_not_found()
@@ -120,4 +179,5 @@ async def read(
         ],
         permissions=permissions,
         read_only=read_only,
+        pending_requests=pending,
     )

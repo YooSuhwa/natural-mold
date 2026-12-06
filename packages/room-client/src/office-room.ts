@@ -11,11 +11,14 @@ import { isRoomAuthorAvatarRef } from './room-avatar-ref'
 import { roomRosterEntry, type RoomRosterEntry, type RoomTimelineAssignment } from './room-types'
 
 const id = z.guid()
+const pendingRequest = z.object({ message_id: id, received_at: z.iso.datetime({ offset: true }) })
+export type OfficePendingRequest = z.infer<typeof pendingRequest>
 const roster = z.object({
   room_name: z.string().nullable(),
   read_only: z.boolean(),
   permissions: z.array(z.string()),
   participants: z.array(roomRosterEntry),
+  pending_requests: z.array(pendingRequest).default([]),
   agents: z.array(roomAgentMember),
   appearances: z.array(z.looseObject({ agent_id: id })),
 })
@@ -35,6 +38,7 @@ export interface OfficeRoster {
   employees: OfficeEmployee[]
   roomName: string | null
   permissions: string[]
+  pendingRequests?: readonly OfficePendingRequest[]
   readOnly: boolean
 }
 
@@ -127,6 +131,7 @@ export function parseOfficeRoster(roomId: string, value: unknown): OfficeRoster 
     roomName: result.room_name,
     permissions: result.permissions,
     readOnly: result.read_only,
+    pendingRequests: result.pending_requests,
   }
 }
 

@@ -196,6 +196,7 @@ EXPECTED: dict[str, set[str]] = {
         "services/room_timeline_messages:_current",
     },
     "public_room_message_slot": {
+        "services/office_roster:_pending_requests",
         "services/room_timeline_assignments:project_result",
         "services/room_timeline_work_scope:timeline_work_source",
     },
@@ -379,6 +380,7 @@ EXPECTED: dict[str, set[str]] = {
         "conversation_gate/room_supplements:read_room_supplement",
         "conversation_gate/room_text:read_room_text_policy",
         "services/office_appearance:_target",
+        "services/office_roster:_pending_requests",
         "services/room_answer_access:authorize_room_answer",
         "services/room_answer_access:prepare_room_answer_access",
         "services/room_answer_proof:verify_room_answer_decision",

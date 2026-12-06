@@ -5,7 +5,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from hmac import compare_digest
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -400,6 +400,7 @@ async def project_message(
         author=author,
         mentions=mentions,
         automation_kind=visible.automation_kind,
+        work_request=True if event.request_id == uuid5(message.id, "request") else None,
         can_edit=can_edit and visible.automation_kind is None,
         can_delete=can_delete,
         can_hide=can_hide,

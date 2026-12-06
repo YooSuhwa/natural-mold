@@ -2307,6 +2307,7 @@ services/room_timeline_messages.py	_verified_tombstone	revision.state == 'hidden
 services/room_timeline_messages.py	project_message	(event.tenant_id, event.org_id, event.room_id) != (actor.tenant_id, actor.org_id, scope.room_id) or event.kind not in {'message.posted', 'message.edited', 'message.deleted', 'message.hidden'} or event.origin_kind != 'command' or (event.audience != 'room') or (event.recipient_user_id is not None) or (event.message_id is None) or (event.message_version is None)	room-projection
 services/room_timeline_messages.py	project_message	_current(db, scope, event.message_id, event=event)	room-projection
 services/room_timeline_messages.py	project_message	directory.get(kind, member_id) is not None	room-projection
+services/room_timeline_messages.py	project_message	event.request_id == uuid5(message.id, 'request')	room-projection
 services/room_timeline_messages.py	project_message	scope.require_actor(actor)	room-projection
 services/room_timeline_messages.py	project_message	visible is None	room-projection
 services/room_timeline_messages.py	project_message	visible.state in ('deleted', 'hidden')	room-projection

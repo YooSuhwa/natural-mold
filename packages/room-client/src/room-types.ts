@@ -84,6 +84,7 @@ export const roomMessage = z
     author,
     mentions: z.array(author.refine((value) => value.kind === 'user' || value.kind === 'agent')),
     automationKind: z.enum(['schedule', 'webhook']).optional(),
+    workRequest: z.literal(true).optional(),
     canEdit: z.boolean(),
     canDelete: z.boolean(),
     canHide: z.boolean(),
@@ -92,7 +93,7 @@ export const roomMessage = z
     (value) =>
       value.state === 'posted' ||
       value.state === 'edited' ||
-      (value.body === null && value.mentions.length === 0),
+      (value.body === null && value.mentions.length === 0 && value.workRequest === undefined),
   )
 
 export const roomPeerExchange = z.strictObject({

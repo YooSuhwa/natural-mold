@@ -55582,6 +55582,26 @@
       "title": "OfficeCollaborationAssignments",
       "type": "object"
     },
+    "OfficePendingRequest": {
+      "properties": {
+        "message_id": {
+          "format": "uuid",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "received_at": {
+          "format": "date-time",
+          "title": "Received At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message_id",
+        "received_at"
+      ],
+      "title": "OfficePendingRequest",
+      "type": "object"
+    },
     "OfficePlanItem": {
       "properties": {
         "content": {
@@ -55626,6 +55646,13 @@
             "$ref": "#/components/schemas/RoomRosterEntry"
           },
           "title": "Participants",
+          "type": "array"
+        },
+        "pending_requests": {
+          "items": {
+            "$ref": "#/components/schemas/OfficePendingRequest"
+          },
+          "title": "Pending Requests",
           "type": "array"
         },
         "permissions": {
@@ -62989,6 +63016,18 @@
           "minimum": 1.0,
           "title": "Version",
           "type": "integer"
+        },
+        "workRequest": {
+          "anyOf": [
+            {
+              "const": true,
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Workrequest"
         }
       },
       "required": [

@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.schemas.room import RoomAgentRole
+from app.schemas.room import RoomAgentRole, RoomTimestamp
 from app.schemas.room_authors import RoomRosterEntry
 
 
@@ -66,6 +66,11 @@ class OfficeAgentMember(BaseModel):
     availability: Literal["available", "unavailable"]
 
 
+class OfficePendingRequest(BaseModel):
+    message_id: UUID
+    received_at: RoomTimestamp
+
+
 class OfficeRoomRoster(BaseModel):
     room_name: str | None
     participants: list[RoomRosterEntry]
@@ -73,3 +78,4 @@ class OfficeRoomRoster(BaseModel):
     appearances: list[AgentOfficeAppearance]
     permissions: list[str]
     read_only: bool
+    pending_requests: list[OfficePendingRequest] = Field(default_factory=list)

@@ -28,6 +28,7 @@ class RoomTimelineMessage(_TimelineModel):
     automation_kind: Literal["schedule", "webhook"] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    work_request: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     mentions: list[RoomTimelineAuthor] = Field(default_factory=list)
     can_edit: bool = False
     can_delete: bool = False
