@@ -270,8 +270,8 @@ export function pairLeisureArt(
       const forehand = table.localToWorld(
         new T.Vector3(
           end * (2.07 - 0.16 * swing),
-          1.34 + 0.055 * swing + 0.08 * (a.root.scale.y - 1),
-          end * (0.47 * a.root.scale.x - 0.12 * swing),
+          1.12 + 0.085 * swing + 0.08 * (a.root.scale.y - 1),
+          end * (0.61 * a.root.scale.x - 0.10 * swing),
         ),
       );
       poseAtWorld(paddles[i], forehand, q);
@@ -343,8 +343,8 @@ export function pairLeisureArt(
       } else {
         a.setExpression?.("focus");
         a.setLeisurePose?.(0.12, 0.025 * Math.sin(seconds * 6 + i), 0, 0, 0.325);
-        if (i === 0) a.reach?.(null, target);
-        else a.reach?.(target, null);
+        if (i === 0) a.reach?.(null, target, "contact");
+        else a.reach?.(target, null, "contact");
         grip(
           frame,
           actor,
@@ -386,14 +386,14 @@ export function pairLeisureArt(
         const left = pillow.localToWorld(new T.Vector3(-0.245, 0, 0)),
           right = pillow.localToWorld(new T.Vector3(0.245, 0, 0));
         a.setHandOccupied?.(true);
-        a.reach?.(left, right);
+        a.reach?.(left, right, "contact");
         grip(frame, actor, "right", pillow.name, right);
         continue;
       }
       const mug = mugs[actor];
       mug.visible = true;
       const raised = (1 - Math.cos(beat * 0.48)) / 2;
-      const resting = actorPoint(a, 0.53, 0.38, 0.47);
+      const resting = actorPoint(a, 0.42, 0.38, 0.41);
       const mouth =
         a.mouthPoint?.(new T.Vector3()) ??
         actorPoint(a, 0, mouthHeight, radiusAt(mouthHeight));
@@ -468,7 +468,7 @@ export function pairLeisureArt(
       actorPoint(guest, 0.47, 0.53 + 0.12 * Math.sin(run.seconds * 3), 0.45),
     );
     host.setHandOccupied?.(marking);
-    host.reach?.(null, marking ? page : actorPoint(host, 0.48, 0.49, 0.35));
+    host.reach?.(null, marking ? page : actorPoint(host, 0.48, 0.49, 0.35), marking ? "contact" : undefined);
     if (marking) grip(frame, hostIndex, "right", prop.ribbon.name, page);
   }
 

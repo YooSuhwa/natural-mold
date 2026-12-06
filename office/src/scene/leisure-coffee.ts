@@ -41,6 +41,7 @@ export function coffeeArt(
       desks[index].visible = false;
     }
   }
+  const handleTurn = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI / 2);
   const tiltAxis = new T.Vector3(1, 0, 0);
 
   function drink(run: LeisureMotion, actor: LeisureActor) {
@@ -63,13 +64,14 @@ export function coffeeArt(
       !brewing && run.phase === "using" ? Math.sin(Math.PI * p) ** 2 : 0;
     actor.setHandOccupied?.(true);
     actor.setExpression?.(brewing ? "focus" : "happy");
-    const forward = brewing ? (1 - lift) * (actor.root.scale.y < 1.15 ? 0.42 : 0.23) : 0;
+    const forward = brewing ? (1 - lift) * (actor.root.scale.y < 1.15 ? 0.54 : 0.23) : 0;
     actor.setLeisurePose?.(sip * -0.075 + forward * 0.25, 0, 0, 0, forward);
     // Face the handle toward the character's right palm and keep the same rim at the lips.
     const facing = actor.root.getWorldQuaternion(new T.Quaternion());
     const carryBasis = facing
       .clone()
       .multiply(new T.Quaternion().setFromAxisAngle(tiltAxis, -0.47 * sip));
+    carryBasis.multiply(handleTurn);
     cup.quaternion.slerp(carryBasis, lift);
     const carried = actorPoint(actor, 0.56, 0.48, 0.40);
     const mouth =
@@ -104,7 +106,7 @@ export function coffeeArt(
     const button = station.group
       .getObjectByName("coffee-switch")!
       .getWorldPosition(new T.Vector3());
-    actor.reach?.(pressing ? button : null, grip);
+    actor.reach?.(pressing ? button : null, grip, brewing ? "contact" : undefined);
     const contacts: Contact[] = [
       {
         actor: run.actors[0],

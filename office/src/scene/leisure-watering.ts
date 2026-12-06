@@ -147,6 +147,7 @@ export function wateringArt(
   function draw(run: LeisureMotion, actor: LeisureActor) {
     const contacts: Contact[] = [];
     const props: string[] = [];
+    actor.setLeisurePose?.(0, 0, 0, 0);
     const operating = run.phase === "using";
     const progress = T.MathUtils.clamp(run.progress, 0, 1);
     if (run.step === "lifting" && !operating) {
@@ -210,7 +211,7 @@ export function wateringArt(
     props.push(can.name);
     const hand = grip.getWorldPosition(point);
     actor.setHandOccupied?.(true);
-    actor.reach?.(filling ? switchPoint : null, hand);
+    actor.reach?.(filling ? switchPoint : null, hand, filling ? "contact" : undefined);
     contacts.push({
       actor: run.actors[0],
       side: "right",

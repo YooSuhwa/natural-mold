@@ -8,7 +8,7 @@ interface Actor {
   mouthPoint?(out: T.Vector3): T.Vector3;
   setHandOccupied?(occupied: boolean): void;
   turnForSip?(radians: number | null): void;
-  reach?(button: T.Vector3 | null, cup: T.Vector3 | null): void;
+  reach?(button: T.Vector3 | null, cup: T.Vector3 | null, contact?: "contact"): void;
 }
 
 /** One cup and one stream belong to the dispenser, including during an interruption. */
@@ -150,7 +150,7 @@ export function waterProps(
     stream.scale.y = nozzle.y - top;
     stream.position.set(nozzle.x, (nozzle.y + top) / 2, nozzle.z);
     const grip = cup.localToWorld(new T.Vector3(-0.09, 0.11, -0.035));
-    actor.reach?.(stream.visible ? button : null, grip);
+    actor.reach?.(stream.visible ? button : null, grip, "contact");
   }
   return {
     draw,

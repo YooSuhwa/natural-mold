@@ -27,6 +27,8 @@ export function createEmployee(
   root.userData.employeeId = id;
   const posture = kit.group(root);
   const body = kit.group(posture);
+  const poseOrigin = new T.Vector3();
+  const wanted = new T.Vector3(), limited = new T.Vector3(), adjustment = new T.Vector3();
   const canvas = document.createElement("canvas");
   paintFace(canvas, tint);
   const texture = new T.CanvasTexture(canvas);
@@ -39,8 +41,8 @@ export function createEmployee(
   const palm = createJellySkin({ color: tint });
   const hands = [-1, 1].map((side) => {
     const hand = createJellyHand(palm, side, id);
-    body.add(hand.mesh);
-    hand.update(new T.Vector3(side * 0.56, 0.24, 0.19));
+    body.add(hand.mount);
+    hand.update(new T.Vector3(side * 0.60, 0.24, 0.19));
     return hand;
   });
   const wardrobe = createWardrobe(kit, body);
@@ -62,21 +64,12 @@ export function createEmployee(
     }
     if (santaHat) santaHat.visible = visible;
   }
-  const band = kit.group(body);
+  const band = kit.group(hands[1].mesh, 0, -0.29, 0);
   band.name = "room-team-lead-armband";
   band.visible = false;
   kit.cylinder(band, "#275c43", 0.124, 0.128, 0.12, 0, 0, 0);
   for (const y of [-0.044, 0.044])
     kit.cylinder(band, "#d2ad59", 0.130, 0.130, 0.021, 0, y, 0);
-  const shoulder = new T.Vector3(0.27, 0.32, 0.055);
-  const bandAxis = new T.Vector3();
-  const up = new T.Vector3(0, 1, 0);
-  function fitBand(tip: T.Vector3) {
-    band.position.lerpVectors(shoulder, tip, 0.68);
-    bandAxis.subVectors(tip, shoulder).normalize();
-    if (bandAxis.lengthSq()) band.quaternion.setFromUnitVectors(up, bandAxis);
-  }
-  fitBand(new T.Vector3(0.56, 0.24, 0.19));
   let blink = false;
   let lastUpdate = 0;
   let unwindSip = false;
@@ -118,22 +111,19 @@ export function createEmployee(
       posture.position.y = bob;
       posture.position.x = Math.sin(yaw) * lean;
       posture.position.z = Math.cos(yaw) * lean;
+      poseOrigin.copy(posture.position);
     },
     bodyPoint(out: T.Vector3) {
       return body.localToWorld(out);
     },
     handPoint(side: "left" | "right", out: T.Vector3) {
-      const mesh = hands[side === "left" ? 0 : 1].mesh;
-      const vertices = mesh.geometry.getAttribute("position");
-      return mesh.localToWorld(
-        out.fromBufferAttribute(vertices, vertices.count - 1),
-      );
+      return hands[side === "left" ? 0 : 1].tipWorld(out);
     },
     reachableHandPoint(side: "left" | "right", out: T.Vector3) {
       const arm = hands[side === "left" ? 0 : 1];
-      arm.mesh.worldToLocal(out);
+      arm.mount.worldToLocal(out);
       arm.limit(out, root.scale.x, out, 0.025);
-      return arm.mesh.localToWorld(out);
+      return arm.mount.localToWorld(out);
     },
     setHandOccupied(occupied: boolean) {
       wardrobe.setHandOccupied(occupied);
@@ -148,18 +138,37 @@ export function createEmployee(
     reach(
       button: T.Vector3 | null,
       cup: T.Vector3 | null,
-      support?: "keyboard",
+      contact?: "contact",
     ) {
-      for (const [i, target] of [button, cup].entries()) {
+      posture.position.copy(poseOrigin);
+      const targets = [button, cup];
+      if (contact) {
+        // For a fixed button or a shared document, shift the torso over the feet.
+        // Recompute from the authored pose, so a held button cannot accumulate lean.
+        for (let pass = 0; pass < 5; pass++) {
+          let settled = true;
+          for (const [i, target] of targets.entries()) {
+            if (!target) continue;
+            const arm = hands[i];
+            arm.mount.worldToLocal(wanted.copy(target));
+            arm.limit(wanted, root.scale.x, limited);
+            arm.mount.localToWorld(limited);
+            if (limited.distanceToSquared(target) < 1e-12) continue;
+            settled = false;
+            adjustment.subVectors(root.worldToLocal(wanted.copy(target)), root.worldToLocal(limited));
+            posture.position.add(adjustment).sub(poseOrigin).clampLength(0, 0.32).add(poseOrigin);
+          }
+          if (settled) break;
+        }
+      }
+      for (const [i, target] of targets.entries()) {
         const arm = hands[i];
         const tip = target
-          ? arm.mesh.worldToLocal(target.clone())
-          : new T.Vector3((i ? 1 : -1) * 0.56, 0.24, 0.19);
-        const actual = arm.update(tip, target ? 0.55 : 0, support === "keyboard", root.scale.x);
+          ? arm.mount.worldToLocal(target.clone())
+          : new T.Vector3((i ? 1 : -1) * 0.60, 0.24, 0.19);
+        arm.update(tip, root.scale.x);
         if (i === 1) {
-          const point = body.worldToLocal(arm.mesh.localToWorld(actual.clone()));
-          wardrobe.moveHand(point);
-          fitBand(point);
+          wardrobe.moveHand(body.worldToLocal(arm.tipWorld(wanted)));
         }
       }
     },
@@ -172,11 +181,11 @@ export function createEmployee(
       }
       lastUpdate = elapsed;
       body.scale.y = 1 + Math.sin(elapsed * 2.1) * 0.014;
-      for (const arm of hands) arm.mesh.scale.y = 1 / body.scale.y;
+      for (const arm of hands) arm.mount.scale.y = 1 / body.scale.y;
       const proportion = root.scale.y / root.scale.x;
       if (Math.abs(proportion - armProportion) > 0.0001) {
         hands.forEach((arm, index) =>
-          arm.update(new T.Vector3(index ? 0.56 : -0.56, 0.24, 0.19), 0, false, root.scale.x),
+          arm.update(new T.Vector3(index ? 0.60 : -0.60, 0.24, 0.19), root.scale.x),
         );
         armProportion = proportion;
       }

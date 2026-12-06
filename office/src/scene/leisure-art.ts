@@ -4,7 +4,7 @@ import type { Place } from "./office-floor";
 
 export interface LeisureActor {
   root: Group;
-  reach?(left: Vector3 | null, right: Vector3 | null): void;
+  reach?(left: Vector3 | null, right: Vector3 | null, contact?: "contact"): void;
   mouthPoint?(out: Vector3): Vector3;
   handPoint?(side: "left" | "right", out: Vector3): Vector3;
   reachableHandPoint?(side: "left" | "right", out: Vector3): Vector3;

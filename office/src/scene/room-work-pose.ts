@@ -43,17 +43,18 @@ export function applyRoomWorkPose(
     const tap = Math.sin(seconds * 8);
     // The keycaps in workstation() face the chair on the left of the desktop.
     // The lower edge of the rounded hand, rather than the pole, taps a key.
-    actor.setLeisurePose(0.13, -0.012, 0, -0.09, 0.12);
+    actor.setLeisurePose(0.13, -0.012, 0, -0.09, 0.19);
     const { x: width, y: height } = actor.root.scale;
-    const keyHeight = 1.324 + 0.155 * (width - 1.32) - 0.025 * (height - 1.32)
-      + 0.21 * Math.max(0, 1.18 - width);
+    const keyHeight = 1.37 + 0.155 * (width - 1.32) + 0.045 * (height - 1.32)
+      + 0.25 * Math.max(0, width - 1.32)
+      + 0.43 * Math.max(0, 1.18 - width);
     desk.group.localToWorld(
       left.set(workKeyboard.x - 0.16, keyHeight + 0.06 * Math.max(0, tap), workKeyboard.z),
     );
     desk.group.localToWorld(
       right.set(workKeyboard.x + 0.16, keyHeight + 0.06 * Math.max(0, -tap), workKeyboard.z - 0.024),
     );
-    actor.reach(left, right, "keyboard");
+    actor.reach(left, right);
   } else if (state === "queued") {
     // Watch the incoming paperwork with both hands resting beside the chair.
     actor.setLeisurePose(

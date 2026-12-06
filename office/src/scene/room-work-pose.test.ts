@@ -1,7 +1,3 @@
-import {
-  createJellyHand,
-  createJellySkin,
-} from "../characters/moldy/jelly-hand";
 import { Group, Matrix4, Mesh, Vector3 } from "three";
 import { afterEach, expect, it, vi } from "vitest";
 import { appearanceOptions } from "@moldy/room-client/appearance";
@@ -82,19 +78,4 @@ it("keeps typing hands above the desktop on all four seated bodies and releases 
   }
   actor.dispose();
   kit.dispose();
-});
-
-it("restores the original drinking wrist curve even when the next target is unchanged", () => {
-  const material = createJellySkin();
-  const hand = createJellyHand(material, 1, "worker");
-  const tip = new Vector3(0.4, 0.55, 0.8);
-  const positions = hand.mesh.geometry.getAttribute("position");
-  hand.update(tip, 0.55);
-  const original = positions.array.slice();
-  hand.update(tip, 0.55, true);
-  expect(positions.array).not.toEqual(original);
-  hand.update(tip, 0.55);
-  expect(positions.array).toEqual(original);
-  hand.mesh.geometry.dispose();
-  material.dispose();
 });

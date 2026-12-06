@@ -335,7 +335,7 @@ export function createPeerMeeting(
     presenter.actor.setExpression("focus");
     presenter.actor.setHandOccupied(true);
     presenter.actor.bodyPoint(left.set(-0.46, 0.45, 0.28));
-    presenter.actor.reach(left, tool.grip);
+    presenter.actor.reach(left, tool.grip, "contact");
   }
 
   function tick(dt: number) {

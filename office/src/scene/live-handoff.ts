@@ -301,11 +301,11 @@ export function createLiveHandoff(
     } else actor.setLeisurePose(0, 0, 0, 0);
     if (amount < 1) {
       const rest = actor.bodyPoint(
-        new Vector3(right ? 0.56 : -0.56, 0.24, 0.19),
+        new Vector3(right ? 0.60 : -0.60, 0.24, 0.19),
       );
       tip.lerp(rest, 1 - smooth(amount));
     }
-    actor.reach(right ? null : tip, right ? tip : null);
+    actor.reach(right ? null : tip, right ? tip : null, "contact");
     if (amount >= 1) {
       const error = actor
         .handPoint(right ? "right" : "left", grip)

@@ -229,7 +229,7 @@ export function coffeeBar(k: ModelKit, cabinet: Group) {
   );
   const crema = k.cylinder(cup, "#774a33", 0.121, 0.121, 0.009, 0, 0.103, 0);
   crema.name = "coffee-liquid";
-  k.group(cup, 0, 0.103, -0.144).name = "coffee-rim";
+  k.group(cup, 0.144, 0.103, 0).name = "coffee-rim";
   k.group(spout, 0, -spoutHeight / 2, 0).name = "coffee-spout";
   // Present the handle to the operator standing in front of the brew group.
   const handleHeight = -0.025;

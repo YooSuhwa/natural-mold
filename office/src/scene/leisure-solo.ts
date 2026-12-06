@@ -76,7 +76,7 @@ export function soloLeisureArt(
       right: T.Vector3 | null,
       touch = false,
     ) => {
-      actor.reach?.(left, right);
+      actor.reach?.(left, right, touch ? "contact" : undefined);
       if (!touch) return;
       if (left)
         contacts.push({
@@ -116,8 +116,8 @@ export function soloLeisureArt(
           0,
         );
         arms(
-          actorPoint(actor, -0.5 - 0.035 * arch, 0.28 + arch, 0.16),
-          actorPoint(actor, 0.5 + 0.035 * arch, 0.28 + arch, 0.16),
+          actorPoint(actor, -0.5 + 0.34 * arch, 0.28 + arch, 0.16),
+          actorPoint(actor, 0.5 - 0.34 * arch, 0.28 + arch, 0.16),
         );
         break;
       }
