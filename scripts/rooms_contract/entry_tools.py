@@ -85,6 +85,11 @@ REVIEW = {
     "Require the current assignment and requester for protected question and answer": {
         Entry(QUESTIONS, "ask_user"),
         Entry(ROOM_QUESTION, "ask_user", model_fields=("options", "question")),
+        Entry(
+            ROOM_QUESTION,
+            "ask_user",
+            model_fields=("max_selections", "min_selections", "mode", "options", "question"),
+        ),
     },
     "Use only the resource and requester connection selected for the current Room run": {
         Entry(ROOM_NEWS, "naver_search_news", model_fields=("query",)),
