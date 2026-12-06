@@ -88,7 +88,6 @@ function RoomOffice({
   const [consoleTarget, setConsoleTarget] = useState<ConsoleTarget | null>(null);
   const [newsCollapsed, setNewsCollapsed] = useState(true);
   const [sceneLeisure, setSceneLeisure] = useState<readonly string[]>([]);
-  const nextCompose = useRef(0);
   const [deciding, decideWork] = useState<DecisionTarget | null>(null);
   const [confirmedApprovals, setConfirmedApprovals] = useState<readonly string[]>([]);
   const [entry, setEntry] = useState<{ created: string | null } | null>(() => {
@@ -432,7 +431,7 @@ function RoomOffice({
     setGreenhouse(false);
     if (focus) camera.current?.focusLocation("reception");
     setNewsCollapsed(true);
-    setConsoleTarget({ kind: "auto", key: ++nextCompose.current });
+    setConsoleTarget({ kind: "auto" });
   }
 
   function openInvitation() {
@@ -762,7 +761,7 @@ function RoomOffice({
                   setNewsCollapsed(true);
                   setDrawer(null);
                   select(null);
-                  setConsoleTarget({ kind: "agent", id: agentId, key: ++nextCompose.current });
+                  setConsoleTarget({ kind: "agent", id: agentId });
                 }
               }}
               onDecide={!readOnly ? openDecision : undefined}
@@ -814,7 +813,7 @@ function RoomOffice({
             toggle={() => { setNewsCollapsed(!newsCollapsed); if (newsCollapsed) setDrawer(null); }}
             hidden={panelOpen || menuVisible || (hasScene && directoryVisible)} />
           <RoomConsole roomId={roomId} authors={staff.authors} activity={verified ? state.activity : undefined}
-            target={consoleTarget} canPost={canPost} canRequest={canRequest} connected={verified}
+            target={consoleTarget} onTargetUsed={() => setConsoleTarget(null)} canPost={canPost} canRequest={canRequest} connected={verified}
             hidden={!!(edited || deciding || entry || welcome || greenhouse)} loadOlder={reader.loadOlder} />
         </>
       )}

@@ -6,12 +6,13 @@ import type { RoomRosterEntry } from "@moldy/room-client/room-types";
 import type { OfficeRoomState } from "./room-reader";
 import "./room-console.css";
 
-export type ConsoleTarget = { kind: "auto"; key: number } | { kind: "agent"; id: string; key: number };
+export type ConsoleTarget = { kind: "auto" } | { kind: "agent"; id: string };
 type Props = {
   roomId: string;
   activity?: OfficeRoomState["activity"];
   authors: readonly RoomRosterEntry[];
   target: ConsoleTarget | null;
+  onTargetUsed(): void;
   canPost: boolean;
   canRequest: boolean;
   connected: boolean;
@@ -19,7 +20,7 @@ type Props = {
   loadOlder(signal: AbortSignal): Promise<string | undefined>;
 };
 
-export function RoomConsole({ roomId, activity, authors, target, canPost, canRequest, connected, hidden, loadOlder }: Props) {
+export function RoomConsole({ roomId, activity, authors, target, onTargetUsed, canPost, canRequest, connected, hidden, loadOlder }: Props) {
   const t = useTranslations("realRoom");
   const locale = useLocale();
   const input = useRef<HTMLTextAreaElement>(null);
@@ -28,7 +29,6 @@ export function RoomConsole({ roomId, activity, authors, target, canPost, canReq
   const controller = useRef<AbortController | null>(null);
   const prior = useRef<{ content: string; key: string } | null>(null);
   const historyRequest = useRef<AbortController | null>(null);
-  const lastTarget = useRef<ConsoleTarget | null>(null);
   const [text, setText] = useState("");
   const [mode, setMode] = useState<"room" | "auto">("room");
   const [mentions, setMentions] = useState<RoomRosterEntry[]>([]);
@@ -44,7 +44,9 @@ export function RoomConsole({ roomId, activity, authors, target, canPost, canReq
     historyRequest.current?.abort();
   }, []);
   useEffect(() => {
-    if (!target || !connected || target === lastTarget.current) return;
+    if (!target || !connected) return;
+    onTargetUsed();
+    if (!canRequest) return;
     if (target.kind === "auto") {
       setMode("auto");
       setMentions([]);
@@ -54,12 +56,9 @@ export function RoomConsole({ roomId, activity, authors, target, canPost, canReq
       setMode("room");
       setMentions([person]);
     }
-    lastTarget.current = target;
     dismiss(true);
     input.current?.focus();
-    // Target keys come from user actions. Routine roster refreshes should never steal input focus.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [target, connected]);
+  }, [target, connected, canRequest, authors, onTargetUsed]);
 
   const currentAuthors = authors.filter((person) => person.kind === "agent" ? canRequest && person.canRequest : person.canMention);
   const eligible = (person: RoomRosterEntry) => currentAuthors.some((row) => row.id === person.id && row.kind === person.kind);
@@ -121,6 +120,7 @@ export function RoomConsole({ roomId, activity, authors, target, canPost, canReq
       if (!session.signal.aborted) {
         prior.current = null;
         setText("");
+        setMode("room");
         setMentions([]);
         setReading(null);
         setFeedback("sent");

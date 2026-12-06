@@ -173,6 +173,6 @@
 .office-decision-choices label:has(:checked) { background: #e7eedc; border-color: #759872; }
 .office-decision-choices input { accent-color: #285746; flex: none; }
 @media (max-width: 760px) {
-  .real-office:has(.office-staff-card:not([hidden]), .office-room-news .office-news-title[aria-expanded="true"]) .office-room-console { display: none; }
+  .real-office:has(.office-staff-card:not([hidden]), .office-collaboration-panel, .office-room-news .office-news-title[aria-expanded="true"]) .office-room-console { display: none; }
   .office-decision textarea { font-size: 1rem; }
 }
