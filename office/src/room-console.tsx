@@ -213,7 +213,10 @@ export function RoomNews({ activity, collapsed, toggle, hidden }: {
   return (
     <aside className="office-room-news" data-office-news aria-label={t("news")} hidden={hidden}>
       <header>
-        <button type="button" className="office-news-title" aria-expanded={!collapsed} aria-controls={id} onClick={toggle}>{t("news")} <span aria-hidden>{collapsed ? "+" : "−"}</span></button>
+        <button type="button" className="office-news-title" aria-expanded={!collapsed} aria-controls={id} onClick={toggle}>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 20H6a2 2 0 0 1-2-2V5h13v13a2 2 0 0 0 4 0V9h-4M8 9h5m-5 4h5m-5 3h3"/></svg>
+          {t("news")} <span aria-hidden>{collapsed ? "+" : "−"}</span>
+        </button>
         {!collapsed && <div role="group" aria-label={t("newsMode")}>
           <button type="button" aria-pressed={!raw} onClick={() => setRaw(false)}>{t("newsEasy")}</button>
           <button type="button" aria-pressed={raw} onClick={() => setRaw(true)}>{t("newsRaw")}</button>

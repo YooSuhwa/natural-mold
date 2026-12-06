@@ -25,6 +25,7 @@ import { WorkDecision, type DecisionTarget } from "./office-work-actions";
 import { RoomConsole, RoomNews, type ConsoleTarget } from "./room-console";
 import type { ActiveAssignment } from "@moldy/room-client/room-active";
 import StaffEntry, { type StaffArrival } from "./office-staff-entry";
+import OfficeGreenhouseBuilder from "./office-greenhouse-builder";
 import "./real-room.css";
 
 const RealRoomCanvas = lazy(() => import("./real-room-canvas"));
@@ -100,6 +101,8 @@ function RoomOffice({
   const [arrivals, setArrivals] = useState<readonly StaffArrival[]>([]);
   const [welcome, setWelcome] = useState<string | null>(null);
   const [greenhouse, setGreenhouse] = useState(false);
+  const [building, setBuilding] = useState(false);
+  const [previewingArrival, setPreviewingArrival] = useState<string | null>(null);
   const actionOpener = useRef<HTMLElement | null>(null);
   const [seats, setSeats] = useState<readonly (string | null)[] | null>(null);
   const [available, setAvailable] = useState<boolean | null>(null);
@@ -162,11 +165,11 @@ function RoomOffice({
   const canPost = verified && !readOnly && textCommandsAvailable && permissions.includes("can_post");
   const canRequest = canPost && permissions.includes("can_request");
   const canAdd = verified && !readOnly && permissions.includes("can_manage_agents");
-  const builder = "/agents/new?" + new URLSearchParams({ officeRoom: roomId });
   const members = new Set(staff?.employees.map((employee) => employee.agentId));
-  const welcomed = staff?.employees.find((employee) => employee.agentId === welcome);
-  const panelOpen = !!(current || roomObject.selected || edited || deciding || entry || welcome || greenhouse);
   const hasScene = showScene && available === true;
+  const welcomed = (!hasScene || reducedMotion || welcome !== previewingArrival)
+    ? staff?.employees.find((employee) => employee.agentId === welcome) : undefined;
+  const panelOpen = !!(current || roomObject.selected || edited || deciding || entry || welcomed || greenhouse || building);
   const directoryVisible = !hasScene || (drawer === "roster" && !panelOpen);
   const menuVisible = drawer === "menu" && !panelOpen;
   const decisionAllowed = verified && !readOnly && deciding && staff?.assignments.some((row) =>
@@ -326,6 +329,8 @@ function RoomOffice({
       setJoining(null);
       setWelcome(null);
       setGreenhouse(false);
+      setBuilding(false);
+      setPreviewingArrival(null);
       return;
     }
     if (!joining || !canAdd || !staff?.employees.some((employee) => employee.agentId === joining.id)) return;
@@ -449,12 +454,34 @@ function RoomOffice({
   }
 
   function openInvitation() {
-    if (!canAdd || joining) return;
+    if (!canAdd || joining || previewingArrival) return;
     closeEntry();
     edit(null);
     setWelcome(null);
     setGreenhouse(false);
     setEntry({ created: null });
+  }
+
+  function openBuilder() {
+    if (!canAdd || joining || previewingArrival) return;
+    captureAction();
+    setDrawer(null);
+    select(null);
+    roomObject.clear();
+    setGreenhouse(false);
+    setBuilding(true);
+  }
+
+  function joined(arrival: StaffArrival) {
+    setBuilding(false);
+    setJoining(arrival);
+    if (arrival.kind === "greenhouse") setPreviewingArrival(arrival.id);
+    const url = new URL(location.href);
+    if (url.searchParams.has("createdAgent")) {
+      url.searchParams.delete("createdAgent");
+      history.replaceState(history.state, "", url);
+    }
+    void reader.refresh();
   }
 
   function closeEntry() {
@@ -533,16 +560,25 @@ function RoomOffice({
         </div>
         <div className="real-office-tools">
           {hasScene && (
-            <button type="button" onClick={showOverview}>{t("home")}</button>
+            <button type="button" onClick={showOverview}>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
+              <span>{t("home")}</span>
+            </button>
           )}
           {hasScene && (
             <button type="button" ref={rosterButton} data-office-directory-toggle
               aria-controls="office-room-roster" aria-expanded={directoryVisible}
-              onClick={() => toggleDrawer("roster")}>{rt("roster")}</button>
+              onClick={() => toggleDrawer("roster")}>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2M16 5a3 3 0 0 1 0 6m2 3a4 4 0 0 1 3 4v2"/></svg>
+              <span>{rt("roster")}</span>
+            </button>
           )}
           <button type="button" ref={menuButton} data-office-menu-toggle
             aria-controls="office-room-menu" aria-expanded={menuVisible}
-            onClick={() => toggleDrawer("menu")}>{rt("menu")}</button>
+            onClick={() => toggleDrawer("menu")}>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><path d="M8 4v4m8 2v4m-6 2v4" strokeWidth="2.8"/></svg>
+            <span>{rt("menu")}</span>
+          </button>
         </div>
       </header>
       {verified && hasScene && <div className="office-room-counts" aria-label={rt("staffStatus")} data-office-status-counts>
@@ -559,8 +595,8 @@ function RoomOffice({
             {rt(listOnly ? "showScene" : "showList")}
           </a>}
           {canAdd && <>
-            <button type="button" onClick={openInvitation}>{rt("addExisting")}</button>
-            <a href={builder} data-office-greenhouse-builder>{rt("greenhouseBuilder")}</a>
+            <button type="button" disabled={!!(joining || previewingArrival)} onClick={openInvitation}>{rt("addExisting")}</button>
+            <button type="button" disabled={!!(joining || previewingArrival)} data-office-greenhouse-builder onClick={openBuilder}>{rt("greenhouseBuilder")}</button>
           </>}
         </div>
         {available && (
@@ -723,10 +759,11 @@ function RoomOffice({
                     if (latest) { setDrawer(null); roomObject.choose({ kind: place === "board" ? "board" : "published", id: latest.id }); }
                     else toggleDrawer("roster");
                   }
-                  if (place === "greenhouse" && canAdd && !entry && !welcome && !edited) {
+                  if (place === "greenhouse" && canAdd && !entry && !welcome && !edited && !building) {
                     setGreenhouse(true);
                   }
                 }}
+                onArrival={(id) => setPreviewingArrival((current) => current === id ? null : current)}
                 onSeats={setSeats}
                 onAvailable={setAvailable}
               />
@@ -778,7 +815,7 @@ function RoomOffice({
               seats={showScene && available ? seats : null}
               workKnown={workKnown}
               verified={verified}
-              panelHidden={!!edited || (!!entry && canAdd) || !!welcomed || greenhouse}
+              panelHidden={!!edited || (!!entry && canAdd) || !!welcomed || greenhouse || building}
               canRequest={canRequest}
               directoryVisible={directoryVisible}
               onSelect={choose}
@@ -842,11 +879,11 @@ function RoomOffice({
         hidden={panelOpen || menuVisible || (hasScene && directoryVisible)} />}
       {!denied && <RoomConsole roomId={roomId} authors={staff?.authors ?? []} activity={verified ? state.activity : undefined}
         target={consoleTarget} onTargetUsed={() => setConsoleTarget(null)} canPost={canPost} canRequest={canRequest} connected={verified}
-        hidden={!staff || !!(edited || deciding || entry || welcome || greenhouse)} loadOlder={reader.loadOlder} />}
+        hidden={!staff || !!(edited || deciding || entry || welcomed || greenhouse || building)} loadOlder={reader.loadOlder} />}
       {deciding && decisionAllowed && <WorkDecision key={deciding.assignmentId + "/" + deciding.kind + "/" + (deciding.waitId ?? "")}
         roomId={roomId} target={deciding} onClose={() => decideWork(null)} onChanged={() => void reader.refresh()}
         onApprovalConfirmed={(id) => setConfirmedApprovals((ids) => ids.includes(id) ? ids : [...ids, id])} />}
-      {greenhouse && canAdd && !edited && !entry && !welcome &&
+      {greenhouse && canAdd && !edited && !entry && !welcome && !building &&
         <section className="office-side-panel office-paper" data-office-panel="greenhouse" aria-label={t("visits.greenhouse")}
           onKeyDown={(event) => { if (event.key === "Escape") setGreenhouse(false); }}>
           <header className="office-paper-heading">
@@ -854,18 +891,19 @@ function RoomOffice({
             <button type="button" aria-label={t("realRoomPeople.close")} onClick={() => setGreenhouse(false)}>×</button>
           </header>
           <div className="office-paper-body">
-            <a href={builder}>{rt("greenhouseBuilder")}</a>
+            <button type="button" onClick={openBuilder}>{rt("greenhouseBuilder")}</button>
             <button autoFocus type="button" onClick={openInvitation}>{rt("addExisting")}</button>
           </div>
         </section>}
+      {building && canAdd && <OfficeGreenhouseBuilder roomId={roomId} close={() => {
+        setBuilding(false);
+        requestAnimationFrame(() => menuButton.current?.focus());
+      }} onJoined={joined} />}
+      {joining?.kind === "greenhouse" && !entry && <p className="office-greenhouse-status" role="status">{rt("creationJoining")}</p>}
       {entry && !denied && <StaffEntry roomId={roomId} created={entry.created} members={members} authorized={canAdd} waiting={!!joining}
         close={closeEntry} onInvited={(arrival) => {
           if (!arrival) { closeEntry(); void reader.refresh(); return; }
-          setJoining(arrival);
-          const url = new URL(location.href);
-          url.searchParams.delete("createdAgent");
-          history.replaceState(history.state, "", url);
-          void reader.refresh();
+          joined(arrival);
         }} />}
       {welcomed && verified && <section className="office-side-panel office-paper" data-office-panel="new-employee" aria-label={rt("welcomeNew", { name: welcomed.name })}>
         <header className="office-paper-heading"><h2>{rt("welcomeNew", { name: welcomed.name })}</h2></header>

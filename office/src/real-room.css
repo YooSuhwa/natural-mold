@@ -58,18 +58,43 @@
 }
 .real-office-tools {
   flex: none;
+  gap: 0.12rem;
+  padding: 0.18rem;
+  color: #f7f5e9;
+  background: rgb(30 36 31 / 91%);
+  border: 1px solid rgb(255 255 255 / 18%);
+  border-radius: 0.85rem;
+  box-shadow: 0 4px 18px rgb(21 24 20 / 22%);
 }
 .real-office-tools button {
-  min-height: 2.5rem;
-  border-color: var(--border);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  min-height: 2.15rem;
+  padding: 0.25rem 0.62rem;
+  color: inherit;
+  font-size: 0.77rem;
+  font-weight: 640;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 0.57rem;
   white-space: nowrap;
 }
-.real-office-tools button[aria-expanded="true"] {
-  background: #d4e9dd;
-  border-color: #738f80;
+.real-office-tools button:hover {
+  background: rgb(241 251 239 / 13%);
 }
-.real-office-tools button:not(:hover, [aria-expanded="true"]) {
-  background: var(--moldy-surface-raised);
+.real-office-tools button[aria-expanded="true"] {
+  color: #eaf8e7;
+  background: #435e4b;
+}
+.real-office-tools svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: #bde3c6;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .real-office-menu,
 [data-office-scene] .real-office-roster[data-directory-open] {
@@ -200,4 +225,41 @@
   width: fit-content;
   min-height: 2.75rem;
   cursor: pointer;
+}
+.office-greenhouse-form {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+}
+.office-greenhouse-form fieldset {
+  display: grid;
+  gap: 0.85rem;
+  padding: 0;
+  border: 0;
+}
+.office-greenhouse-form label {
+  display: grid;
+  gap: 0.32rem;
+  font-weight: 650;
+}
+.office-greenhouse-form :is(input, textarea, select) {
+  width: 100%;
+  padding: 0.48rem 0.6rem;
+  color: inherit;
+  background: #fffdf5;
+  border: 1px solid #bdab8d;
+  border-radius: 0.48rem;
+}
+.office-greenhouse-form textarea { resize: vertical; }
+.office-greenhouse-status {
+  position: absolute;
+  z-index: 24;
+  inset: auto auto calc(6rem + var(--office-edge)) 50%;
+  transform: translateX(-50%);
+  border-radius: var(--radius);
+  background: var(--moldy-surface-raised);
+  padding: 0.55rem 0.8rem;
+}
+@media (max-width: 440px) {
+  .real-office-tools button { flex-direction: column; gap: 0.15rem; padding-inline: 0.46rem; }
 }

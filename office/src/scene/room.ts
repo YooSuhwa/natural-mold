@@ -318,8 +318,8 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     finishes,
   );
   const lounge = breakRoom(k, k.group(root, 7, 0, 5));
-  const plantGroup = k.group(root, -13.2, 0, 3.8);
-  plantGroup.scale.setScalar(1.58);
+  const plantGroup = k.group(root, -13.2, 0, 3.51);
+  plantGroup.scale.setScalar(1.35);
   plant(k, plantGroup);
   obstacles.push(fixture(plantGroup, [[0, 0, 0.75, 0.75]], {}));
   for (const [x, z, w, d] of [

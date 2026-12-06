@@ -96,6 +96,7 @@ export function mountRealRoomScene(
   onSelectWorkplace?: (target: OfficeWorkplace) => void,
   onDecision?: (id: string, kind: "approval" | "question") => void,
   onLeisure?: (ids: readonly string[]) => void,
+  onArrival?: (id: string) => void,
 ) {
   return mountOffice(
     canvas,
@@ -109,6 +110,7 @@ export function mountRealRoomScene(
     onSelectWorkplace,
     onDecision,
     onLeisure,
+    onArrival,
   );
 }
 
@@ -141,6 +143,7 @@ export function mountOffice(
   onSelectWorkplace?: (target: OfficeWorkplace) => void,
   onDecision?: (id: string, kind: "approval" | "question") => void,
   onLeisure?: (ids: readonly string[]) => void,
+  onArrival?: (id: string) => void,
 ) {
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   const renderer = new T.WebGLRenderer({
@@ -690,6 +693,47 @@ export function mountOffice(
   const growing = new Map<string, number>();
   const arriving = new Map<string, "greenhouse" | "entrance">();
   const pot = room.glasshouse.point("sprout");
+  const growthSeconds = 5.2;
+  let visitor: { id: string; since: number; actor: ReturnType<typeof createEmployee>; look: Appearance } | undefined;
+  function resetVisitor() {
+    visitor?.actor.dispose();
+    visitor = undefined;
+  }
+  function announceArrival(id: string, kind: "greenhouse" | "entrance") {
+    canvas.dataset.officeArrivalId = id;
+    canvas.dataset.officeArrivalKind = kind;
+    canvas.dataset.officeArrivalPhase = kind === "greenhouse" ? "growing" : "walking";
+    canvas.dataset.officeArrivalDoor = "closed";
+    delete canvas.dataset.officeArrivalScale;
+    if (kind === "greenhouse") {
+      focusGreenhouse(true);
+      arrivalCamera = id;
+    }
+  }
+  function grow(root: T.Group, body: ReturnType<typeof bodyDimensions>, progress: number, landing: T.Vector3) {
+    const scale = 0.21 + 0.79 * T.MathUtils.smoothstep(progress, 0.11, 0.72);
+    const step = T.MathUtils.smoothstep(progress, 0.78, 1);
+    root.position.lerpVectors(pot, landing, step);
+    root.position.y += 0.18 * Math.sin(step * Math.PI);
+    root.rotation.y = Math.atan2(camera.position.x - root.position.x, camera.position.z - root.position.z);
+    root.scale.set(body.widthScale * scale, body.heightScale * scale, body.widthScale * scale);
+    return scale;
+  }
+  function completeArrival(id: string, phase: "seated" | "inside") {
+    seenArrivals.add(id);
+    if (canvas.dataset.officeArrivalId === id) canvas.dataset.officeArrivalPhase = phase;
+    if (arrivalCamera === id) {
+      saved = null;
+      home();
+    }
+    onArrival?.(id);
+  }
+  function leaveGreenhouse(id: string) {
+    if (arrivalCamera !== id) return;
+    focus(room.doors.greenhouse.group.position.clone().add(new T.Vector3(0.8, 0.95, 0)),
+      new T.Vector3(7.15, 2.25, -2.2));
+    arrivalCamera = id;
+  }
   function publishMeeting() {
     if (!seats) return;
     const state = collaboration?.meetingState();
@@ -711,7 +755,8 @@ export function mountOffice(
     let changed = false;
     for (let i = 0; i < desired.length; i++) {
       const id = desired[i] ?? "";
-      const arrival = roomState.synchronized && !reduced.matches && !seenArrivals.has(id) && !arriving.has(id)
+      if (id && visitor?.id === id) continue;
+      const arrival = roomState.synchronized && !reduced.matches && visitor?.id !== id && !seenArrivals.has(id) && !arriving.has(id)
         ? roomState.arrivals?.find((item) => item.id === id)
         : undefined;
       if (id === seatIds[i] && !arrival) continue;
@@ -739,17 +784,10 @@ export function mountOffice(
       sim.setOccupant(i, { id, radius: dimensions.radius }, arrival ? sim.floor.visits[arrival.kind] : undefined);
       if (arrival?.kind === "greenhouse") {
         growing.set(id, elapsed);
-        if (overview) {
-          focusGreenhouse(true);
-          arrivalCamera = id;
-        }
       } else if (arrival) sim.send(i, sim.floor.desks[i]);
       if (arrival) {
         arriving.set(id, arrival.kind);
-        canvas.dataset.officeArrivalId = id;
-        canvas.dataset.officeArrivalKind = arrival.kind;
-        canvas.dataset.officeArrivalPhase = arrival.kind === "greenhouse" ? "growing" : "walking";
-        canvas.dataset.officeArrivalDoor = "closed";
+        announceArrival(id, arrival.kind);
       }
       const actor = createEmployee(kit, room.root, id, look);
       actor.setSantaHat(skin === "christmas" && i % 2 === 0);
@@ -760,6 +798,7 @@ export function mountOffice(
         dimensions.widthScale,
       );
       actor.root.rotation.y = sim.members[i].heading;
+      if (arrival?.kind === "greenhouse") grow(actor.root, dimensions, 0, sim.members[i].position);
       cast[i] = actor;
       fittedShapes[i] = look.shape;
       fittedAppearances[i] = { ...look };
@@ -853,14 +892,25 @@ export function mountOffice(
       autoEnabled = allowLeisure;
       manager.setAutomatic(allowLeisure);
     }
+    if (roomState.synchronized && !reduced.matches && !visitor) {
+      const overflow = roomState.arrivals?.find(({ id, kind }) =>
+        kind === "greenhouse" && employees.has(id) && !desired.includes(id) && !seenArrivals.has(id));
+      if (overflow) {
+        const look = employees.get(overflow.id)!.appearance;
+        const actor = createEmployee(kit, room.root, overflow.id, look);
+        visitor = { id: overflow.id, since: elapsed, actor, look };
+        announceArrival(overflow.id, "greenhouse");
+        grow(actor.root, bodyDimensions(look.shape), 0, sim.floor.visits.greenhouse.use);
+      }
+    }
     drawLeisure();
     labels?.updateEmployees(
-      desired.flatMap((id, i) =>
+      seatIds.flatMap((id, i) =>
         id ? [{ id, name: employees.get(id)!.name, root: cast[i].root }] : [],
       ),
     );
     if (changed) {
-      publishedSeats = [...desired];
+      publishedSeats = seatIds.map((id) => id || null);
       for (const listener of seatListeners) listener();
     }
     moving = true;
@@ -870,6 +920,24 @@ export function mountOffice(
     if (!roomState) return;
     if (reduced.matches) {
       for (const id of endings.keys()) stopEnding(id);
+      if (visitor) {
+        completeArrival(visitor.id, "inside");
+        resetVisitor();
+      }
+      for (const [id] of arriving) {
+        const slot = seatIds.indexOf(id);
+        const member = employees.get(id);
+        if (slot < 0 || !member) continue;
+        const body = bodyDimensions(member.appearance.shape);
+        const actor = cast[slot].root;
+        actor.scale.set(body.widthScale, body.heightScale, body.widthScale);
+        const sim = simulation();
+        sim.setOccupant(slot, { id, radius: body.radius });
+        actor.position.copy(sim.members[slot].position);
+        completeArrival(id, "seated");
+      }
+      growing.clear();
+      arriving.clear();
     }
     syncSeats();
   }
@@ -878,11 +946,13 @@ export function mountOffice(
     if (!seats) return;
     roomState = next;
     employees = new Map(next.employees.map((row) => [row.id, row]));
+    if (visitor && !employees.has(visitor.id)) resetVisitor();
     if (canvas.dataset.officeArrivalId && !employees.has(canvas.dataset.officeArrivalId)) {
       delete canvas.dataset.officeArrivalId;
       delete canvas.dataset.officeArrivalKind;
       delete canvas.dataset.officeArrivalPhase;
       delete canvas.dataset.officeArrivalDoor;
+      delete canvas.dataset.officeArrivalScale;
     }
     reception?.update(next.synchronized ? next.reception ?? null : null,
       next.employees.map(({ id, name, appearance }) => ({ id, name, tint: appearance.tint })));
@@ -920,6 +990,31 @@ export function mountOffice(
     if (!reduced.matches) room.tickWindow(dt);
     if (moving && traffic) {
       traffic.tick(dt);
+      if (visitor) {
+        const age = elapsed - visitor.since;
+        const body = bodyDimensions(visitor.look.shape);
+        const { use, approach } = traffic.floor.visits.greenhouse;
+        const actor = visitor.actor.root;
+        if (age < growthSeconds) {
+          const scale = grow(actor, body, age / growthSeconds, use);
+          canvas.dataset.officeArrivalScale = scale.toFixed(2);
+        } else {
+          const walk = age - growthSeconds;
+          if (canvas.dataset.officeArrivalPhase === "growing") leaveGreenhouse(visitor.id);
+          const door = traffic.doors.greenhouse;
+          actor.position.lerpVectors(use, approach, Math.min(1, Math.max(0, (walk - 0.62) / 1.25)));
+          actor.rotation.y = Math.atan2(approach.x - use.x, approach.z - use.z);
+          door.advance(dt, [{ position: door.center, radius: body.radius }]);
+          canvas.dataset.officeArrivalPhase = "walking";
+          if (door.openness > 0.8) canvas.dataset.officeArrivalDoor = "open";
+          if (walk > 2.35) {
+            completeArrival(visitor.id, "inside");
+            resetVisitor();
+            syncSeats();
+          }
+        }
+        visitor?.actor.update(elapsed);
+      }
       room.doors.entrance.setOpen(traffic.doors.entrance.openness);
       room.doors.greenhouse.setOpen(traffic.doors.greenhouse.openness);
       if (departure && seats) {
@@ -937,15 +1032,13 @@ export function mountOffice(
         cast[i].root.rotation.y = m.heading;
         const since = growing.get(seatIds[i]);
         if (since !== undefined) {
-          const progress = Math.min((elapsed - since) / 1.3, 1);
-          const scale = 0.08 + 0.92 * Math.sin(progress * Math.PI / 2);
+          const progress = Math.min((elapsed - since) / growthSeconds, 1);
           const shape = bodyDimensions(fittedShapes[i]);
-          const actor = cast[i].root;
-          actor.position.lerpVectors(pot, m.position, Math.max(0, progress * 2 - 1));
-          actor.rotation.y = Math.atan2(camera.position.x - actor.position.x, camera.position.z - actor.position.z);
-          actor.scale.set(shape.widthScale * scale, shape.heightScale * scale, shape.widthScale * scale);
+          const scale = grow(cast[i].root, shape, progress, m.position);
+          if (canvas.dataset.officeArrivalId === seatIds[i]) canvas.dataset.officeArrivalScale = scale.toFixed(2);
           if (progress >= 1) {
             growing.delete(seatIds[i]);
+            leaveGreenhouse(seatIds[i]);
             traffic?.send(i, traffic.floor.desks[i]);
             if (canvas.dataset.officeArrivalId === seatIds[i])
               canvas.dataset.officeArrivalPhase = "walking";
@@ -959,12 +1052,7 @@ export function mountOffice(
           canvas.dataset.officeArrivalDoor = "open";
         if (m.phase === "using" && m.occupied === traffic.floor.desks[i]) {
           arriving.delete(seatIds[i]);
-          seenArrivals.add(seatIds[i]);
-          if (currentArrival) canvas.dataset.officeArrivalPhase = "seated";
-          if (arrivalCamera === seatIds[i]) {
-            saved = null;
-            home();
-          }
+          completeArrival(seatIds[i], "seated");
         }
       });
     }
@@ -1095,9 +1183,9 @@ export function mountOffice(
   }
   function focusGreenhouse(arrival = false) {
     const direction = arrival
-      ? new T.Vector3(9, 2.1, 2.6)
+      ? new T.Vector3(5.85, 1.05, -1.18)
       : new T.Vector3(-2.15, 4.0, 9.3);
-    focus(room.glasshouse.point("closeup"), direction);
+    focus(arrival ? pot.clone().add(new T.Vector3(0.42, 0.58, 0)) : room.glasshouse.point("closeup"), direction);
   }
   function focusDispenser(side: boolean) {
     const offset = side
@@ -1515,6 +1603,7 @@ export function mountOffice(
       pairArt?.dispose();
       props?.dispose();
       cast.forEach((c) => c.dispose());
+      resetVisitor();
       reception?.dispose();
       room.dispose();
       kit.dispose();

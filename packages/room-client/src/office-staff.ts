@@ -6,6 +6,26 @@ const id = z.guid()
 const candidate = z.object({ agent_id: id, display_name: z.string() })
 
 export type OfficeCandidate = z.infer<typeof candidate>
+const model = z.object({ id, display_name: z.string(), is_default: z.boolean() })
+export type OfficeCreationModel = z.infer<typeof model>
+
+export async function readOfficeCreationModels(signal: AbortSignal) {
+  return z.array(model).parse(await apiFetch('/api/models', { signal, cache: 'no-store' }))
+}
+
+export async function createOfficeAgent(input: {
+  name: string
+  description: string
+  system_prompt: string
+  model_id: string
+}, signal: AbortSignal) {
+  const created = await apiFetch('/api/agents', {
+    method: 'POST',
+    body: JSON.stringify(input),
+    signal,
+  })
+  return z.object({ id }).parse(created).id
+}
 
 function roomPath(room: string) {
   return '/api/rooms/' + id.parse(room)

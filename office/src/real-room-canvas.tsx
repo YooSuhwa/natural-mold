@@ -42,6 +42,7 @@ export interface RealRoomCanvasProps {
   onSelect(id: string): void;
   onDecision(id: string, kind: "approval" | "question"): void;
   onLeisure(ids: readonly string[]): void;
+  onArrival(id: string): void;
   onSelectObject(selection: OfficeRoomObject): void;
   onSelectWorkplace(target: OfficeWorkplace): void;
 }
@@ -176,6 +177,7 @@ export default function RealRoomCanvas(props: RealRoomCanvasProps) {
           if (state.membershipVerified && scope.current === state.scope) state.onDecision(id, kind);
         },
         (ids) => latest.current.onLeisure(ids),
+        (id) => latest.current.onArrival(id),
       );
     } catch {
       canvas.remove();
