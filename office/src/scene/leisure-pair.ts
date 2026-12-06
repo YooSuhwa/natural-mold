@@ -270,7 +270,7 @@ export function pairLeisureArt(
       const forehand = table.localToWorld(
         new T.Vector3(
           end * (1.95 - 0.22 * swing),
-          1.7 + 0.13 * swing + 0.09 * (a.root.scale.y - 1),
+          1.54 + 0.10 * swing + 0.09 * (a.root.scale.y - 1),
           end * (0.47 * a.root.scale.x - 0.12 * swing),
         ),
       );
@@ -278,7 +278,9 @@ export function pairLeisureArt(
       paddles[i].visible = true;
       const handle = world(grips[i]);
       a.reach?.(actorPoint(a, -0.49, 0.46, 0.18 - 0.08 * swing), handle);
-      grip(frame, actor, "right", paddles[i].name, handle);
+      const hand = a.handPoint?.("right", new T.Vector3());
+      if (hand) poseAtWorld(paddles[i], forehand.add(hand.sub(handle)), q);
+      grip(frame, actor, "right", paddles[i].name, world(grips[i]));
     }
     // One hit each second, clearing the net then bouncing once on the receiving court.
     const hitter = leg % 2,
@@ -340,7 +342,7 @@ export function pairLeisureArt(
         a.reach?.(actorPoint(a, -0.55, y, 0.28), actorPoint(a, 0.55, y, 0.28));
       } else {
         a.setExpression?.("focus");
-        a.setLeisurePose?.(0.08, 0.025 * Math.sin(seconds * 6 + i), 0, 0);
+        a.setLeisurePose?.(0.12, 0.025 * Math.sin(seconds * 6 + i), 0, 0, 0.29);
         if (i === 0) a.reach?.(null, target);
         else a.reach?.(target, null);
         grip(
@@ -453,6 +455,7 @@ export function pairLeisureArt(
       0,
       0,
       0,
+      marking ? 0.18 : 0,
     );
     guest.setLeisurePose?.(
       0.04 * Math.cos(run.seconds * 3),

@@ -2,6 +2,7 @@ import * as T from "three";
 import {
   actorPoint,
   faceStation,
+  fitHeldProp,
   handError,
   type Contact,
   type LeisureActor,
@@ -205,6 +206,7 @@ export function wateringArt(
     }
     can.position.copy(origin);
     can.quaternion.copy(rotation);
+    fitHeldProp(actor, [{ side: "right", node: grip }], can);
     props.push(can.name);
     const hand = grip.getWorldPosition(point);
     actor.setHandOccupied?.(true);

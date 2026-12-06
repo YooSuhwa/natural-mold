@@ -115,7 +115,7 @@ const markerAxis = new Vector3(-0.42, -0.65, 0.63).normalize();
 
 function strokePath(state: State) {
   const points = outlines[state].map(
-    ([x, y]) => new Vector3(-1.63 + x * 0.34, 1.69 - y * 0.19, faceZ),
+    ([x, y]) => new Vector3(-1.7 + x * 0.24, 1.57 - y * 0.15, faceZ),
   );
   const normals = points
     .slice(1)

@@ -134,8 +134,9 @@ export function coffeeBar(k: ModelKit, cabinet: Group) {
   const steel = "#a8b4a9";
   const porcelain = "#f4e1bf";
   k.box(cabinet, "#62513f", 3.32, 0.14, 0.89, 0, 0.07, 0);
-  k.box(cabinet, oak, 3.5, 0.93, 1, 0, 0.58, 0);
-  k.box(cabinet, honey, 3.5, 0.12, 1, 0, 1.08, 0);
+  k.box(cabinet, oak, 3.5, 0.86, 1, 0, 0.53, 0);
+  const worktop = 1.035;
+  k.box(cabinet, honey, 3.5, 0.12, 1, 0, worktop - 0.06, 0);
   for (const x of [-1.16, 0, 1.16]) {
     k.box(cabinet, "#815631", 1.1, 0.79, 0.038, x, 0.57, 0.499);
     k.box(cabinet, "#ad7041", 1.01, 0.69, 0.05, x, 0.57, 0.519);
@@ -143,7 +144,7 @@ export function coffeeBar(k: ModelKit, cabinet: Group) {
   }
 
   // Recess the brew group above the actual pickup cup so the machine reads in profile.
-  const brewer = k.group(cabinet, 0.56, 1.14, -0.05);
+  const brewer = k.group(cabinet, 0.56, worktop, 0.095);
   const trim = k.box(brewer, steel, 1.26, 0.085, 0.86, 0, 0.0425, 0, 0.04);
   trim.material.metalness = 0.43;
   trim.material.roughness = 0.28;
@@ -165,17 +166,8 @@ export function coffeeBar(k: ModelKit, cabinet: Group) {
     0.958,
     0.447,
   ).rotation.z = -0.72;
-  for (const x of [0.18, 0.36])
-    k.oval(
-      brewer,
-      x < 0.2 ? "#d1a759" : "#a7c4ab",
-      0.049,
-      0.049,
-      0.023,
-      x,
-      0.94,
-      0.401,
-    ).name = x < 0.2 ? "coffee-switch" : "coffee-lamp";
+  k.oval(brewer, "#a7c4ab", 0.049, 0.049, 0.023, 0.36, 0.94, 0.401).name = "coffee-lamp";
+  k.oval(brewer, "#d1a759", 0.049, 0.026, 0.044, 0.38, 0.094, 0.36).name = "coffee-switch";
   k.cylinder(brewer, steel, 0.15, 0.125, 0.11, 0, 0.676, 0.235);
   const spoutHeight = 0.11;
   const spout = k.cylinder(
@@ -207,7 +199,7 @@ export function coffeeBar(k: ModelKit, cabinet: Group) {
   const cup = k.group(
     cabinet,
     brewer.position.x,
-    1.335,
+    worktop + 0.195,
     brewer.position.z + spout.position.z,
   );
   cup.name = "coffee-cup";
@@ -244,12 +236,12 @@ export function coffeeBar(k: ModelKit, cabinet: Group) {
   const handle = k.box(cup, porcelain, 0.035, 0.106, 0.035, 0, 0, 0.188, 0.016);
 
   handle.name = "coffee-grip";
-  const grinder = k.group(cabinet, -0.52, 1.14, -0.12);
+  const grinder = k.group(cabinet, -0.52, worktop, -0.12);
   k.box(grinder, enamel, 0.47, 0.54, 0.47, 0, 0.27, 0, 0.07);
   k.cylinder(grinder, brass, 0.13, 0.13, 0.09, 0, 0.58, 0);
   k.cylinder(grinder, "#6d4834", 0.24, 0.13, 0.29, 0, 0.75, 0);
   k.cylinder(grinder, "#384d48", 0.25, 0.25, 0.07, 0, 0.93, 0);
-  const herb = k.group(cabinet, -1.32, 1.14, -0.03);
+  const herb = k.group(cabinet, -1.32, worktop, -0.03);
   herb.scale.setScalar(0.71);
   plant(k, herb, true);
   return fixture(cabinet, [[0, 0, 3.5, 1]], {

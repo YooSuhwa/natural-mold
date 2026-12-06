@@ -252,22 +252,22 @@ export function arcade(k: ModelKit, g: Group) {
       roughness: 0.32,
     });
   });
-  const deck = k.group(g, 0, 1.17, 0.28);
+  const deck = k.group(g, 0, 1.0, 0.66);
   deck.rotation.x = 0.13;
-  k.box(deck, "#70557b", 0.94, 0.12, 0.5, 0, 0, 0, 0.036);
-  k.box(deck, rose, 0.92, 0.033, 0.035, 0, -0.012, 0.246, 0.009);
-  k.cylinder(deck, dark, 0.097, 0.107, 0.031, -0.235, 0.074, 0.04);
-  const stick = k.group(deck, -0.235, 0.084, 0.04);
+  k.box(deck, "#70557b", 1.14, 0.12, 0.64, 0, 0, 0, 0.036);
+  k.box(deck, rose, 1.12, 0.033, 0.035, 0, -0.012, 0.316, 0.009);
+  k.cylinder(deck, dark, 0.097, 0.107, 0.031, -0.38, 0.074, 0.23);
+  const stick = k.group(deck, -0.38, 0.084, 0.23);
   stick.name = "arcade-stick";
   k.cylinder(stick, "#b0aca6", 0.025, 0.028, 0.13, 0, 0.067, 0);
-  k.oval(stick, rose, 0.076, 0.076, 0.076, 0, 0.145, 0).name =
+  k.oval(stick, rose, 0.076, 0.076, 0.076, 0, 0.131, 0).name =
     "arcade-stick-tip";
   for (const [x, z, color] of [
-    [0.16, 0.085, "#e9b965"],
-    [0.3, 0.01, "#d76b85"],
+    [0.29, 0.16, "#e9b965"],
+    [0.43, 0.12, "#d76b85"],
   ] as const) {
     k.cylinder(deck, dark, 0.067, 0.067, 0.035, x, 0.073, z);
     k.cylinder(deck, color, 0.054, 0.057, 0.033, x, 0.098, z).name =
-      x < 0.2 ? "arcade-button-0" : "arcade-button-1";
+      x < 0.35 ? "arcade-button-0" : "arcade-button-1";
   }
 }

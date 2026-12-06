@@ -277,6 +277,7 @@ export function createPeerMeeting(
     dt: number,
     pitch = 0,
     lean = 0,
+    forward = 0,
   ) {
     const root = p.actor.root;
     const yaw = Math.atan2(
@@ -285,7 +286,7 @@ export function createPeerMeeting(
     );
     const turn = Math.atan2(Math.sin(yaw - p.facing), Math.cos(yaw - p.facing));
     p.facing += MathUtils.clamp(turn, -dt * 4.2, dt * 4.2);
-    p.actor.setLeisurePose(pitch, lean, 0, p.facing - root.rotation.y);
+    p.actor.setLeisurePose(pitch, lean, 0, p.facing - root.rotation.y, forward);
   }
 
   function ask(run: Exchange, dt: number) {
@@ -327,7 +328,7 @@ export function createPeerMeeting(
       return;
     }
     pen.copy(tool.tip);
-    face(presenter, pen, dt, 0.075);
+    face(presenter, pen, dt, 0.11, 0, 0.31);
     face(asker, pen, dt, 0.055 * Math.sin(seconds * 4));
     asker.actor.setExpression("focus");
     asker.actor.reach(null, null);

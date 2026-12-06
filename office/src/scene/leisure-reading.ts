@@ -8,6 +8,7 @@ import {
 import {
   actorPoint,
   faceStation,
+  fitHeldProp,
   handError,
   type Contact,
   type LeisureActor,
@@ -126,6 +127,10 @@ export function readingArt(
     const flip = MathUtils.smoothstep((run.seconds / 2.8) % 1, 0.61, 1);
     loan.turn.rotation.z = angle + (Math.PI - 2 * angle) * flip;
 
+    fitHeldProp(actor, [
+      { side: "left", node: loan.grips[0] },
+      { side: "right", node: loan.grips[1] },
+    ], loan.root);
     const left = loan.grips[0].getWorldPosition(new Vector3());
     const right = loan.grips[1].getWorldPosition(new Vector3());
     actor.reach?.(left, right);

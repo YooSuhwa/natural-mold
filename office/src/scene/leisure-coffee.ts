@@ -3,6 +3,7 @@ import type { createRoom } from "./room";
 import type { ModelKit } from "./model";
 import {
   actorPoint,
+  fitHeldProp,
   handError,
   type Contact,
   type LeisureActor,
@@ -62,7 +63,8 @@ export function coffeeArt(
       !brewing && run.phase === "using" ? Math.sin(Math.PI * p) ** 2 : 0;
     actor.setHandOccupied?.(true);
     actor.setExpression?.(brewing ? "focus" : "happy");
-    actor.setLeisurePose?.(sip * -0.075, 0, 0, 0);
+    const forward = brewing ? (1 - lift) * (actor.root.scale.y < 1.15 ? 0.39 : 0.23) : 0;
+    actor.setLeisurePose?.(sip * -0.075 + forward * 0.25, 0, 0, 0, forward);
     // Face the handle toward the character's right palm and keep the same rim at the lips.
     const facing = actor.root.getWorldQuaternion(new T.Quaternion());
     const carryBasis = facing
@@ -81,6 +83,8 @@ export function coffeeArt(
     // The bulge is zero at both endpoints and follows the employee's heading.
     carried.addScaledVector(new T.Vector3(0, 0, 1).applyQuaternion(facing), 0.72 * sip * (1 - sip));
     cup.position.lerp(carried, lift);
+    const handle = cup.getObjectByName("coffee-grip")!;
+    if (!brewing || p >= 0.71) fitHeldProp(actor, [{ side: "right", node: handle }], cup);
     liquid.position.y =
       0.103 -
       (brewing ? 1 - T.MathUtils.smoothstep(p, 0, 0.7) : 0.35 * sip) * 0.045;
@@ -95,9 +99,7 @@ export function coffeeArt(
         stream.scale.y = spout.distanceTo(surface);
       }
     }
-    const grip = cup
-      .getObjectByName("coffee-grip")!
-      .getWorldPosition(new T.Vector3());
+    const grip = handle.getWorldPosition(new T.Vector3());
     const pressing = brewing && p < 0.24;
     const button = station.group
       .getObjectByName("coffee-switch")!

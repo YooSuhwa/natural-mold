@@ -125,8 +125,8 @@ export function soloLeisureArt(
           0,
         );
         arms(
-          actorPoint(actor, -0.5 - 0.13 * arch, 0.28 + arch, 0.16),
-          actorPoint(actor, 0.5 + 0.13 * arch, 0.28 + arch, 0.16),
+          actorPoint(actor, -0.5 - 0.035 * arch, 0.28 + arch, 0.16),
+          actorPoint(actor, 0.5 + 0.035 * arch, 0.28 + arch, 0.16),
         );
         break;
       }
@@ -195,10 +195,11 @@ export function soloLeisureArt(
         actor.setHandOccupied?.(pushing);
         actor.setExpression?.(pushing ? "focus" : "happy");
         actor.setLeisurePose?.(
-          pushing ? 0.08 : 0,
+          pushing ? 0.12 : 0,
           pushing ? 0 : Math.sin(t * 5) * 0.08,
           pushing ? 0 : Math.abs(Math.sin(t * 5)) * 0.055,
           0,
+          pushing ? 0.22 : 0,
         );
         arms(
           null,

@@ -288,7 +288,7 @@ export function createReviewStations(kit: ModelKit, room: Room, floor: Floor) {
       live.add(slotKey("handoff", entry.id));
       const pitch = 0.99 / letterColumns,
         x = 0.39 + (i + 0.5) * pitch;
-      prop.dock.set(x, 1.14, 0.212);
+      prop.dock.set(x, 1.14, 0.33);
       room.bookcase.group.localToWorld(prop.dock);
       prop.width = Math.min(1, pitch / 0.48);
       if (prop.node.parent === container) dock(prop);

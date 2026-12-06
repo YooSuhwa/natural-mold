@@ -38,6 +38,7 @@ export function createJellySkin(options = {}) {
 
 const ROWS = 20;
 const SIDES = 20;
+const ARM_LENGTH = .83;
 const LAST = 1 + (ROWS - 1) * SIDES;
 const cos = Float32Array.from({ length: SIDES }, (_, i) => Math.cos(i * 2 * Math.PI / SIDES));
 const sin = Float32Array.from({ length: SIDES }, (_, i) => Math.sin(i * 2 * Math.PI / SIDES));
@@ -54,9 +55,19 @@ for (let j = 0; j < SIDES; ++j) {
   indices.push(LAST - SIDES + j, LAST - SIDES + n, LAST);
 }
 
-// A single closed, welded surface from the buried shoulder to the contact point.
-// Its profile has one soft taper. Stretch changes the path, never the number of
-// lobes. Compressing the end shortens the round cap while keeping the pole pinned.
+// Solve the arc length of a quadratic bend once per pose. The wrist changes
+// direction inside the same length of material, including when the shoulder is hidden.
+function bendForChord(chord) {
+  let low = 0, high = ARM_LENGTH * 2;
+  for (let step = 0; step < 14; step++) {
+    const height = (low + high) / 2;
+    const arc = .5 * (Math.hypot(chord, height) + chord * chord / height * Math.asinh(height / chord));
+    if (arc < ARM_LENGTH) low = height;
+    else high = height;
+  }
+  return (low + high) / 8;
+}
+
 export function createJellyHand(material, side, character) {
   const geometry = new THREE.BufferGeometry();
   const points = new THREE.Float32BufferAttribute(new Float32Array((LAST + 1) * 3), 3);
@@ -77,54 +88,73 @@ export function createJellyHand(material, side, character) {
   mesh.castShadow = mesh.receiveShadow = true;
 
   const root = new THREE.Vector3(side * .357, .407, .057);
-  const first = new THREE.Vector3(), second = new THREE.Vector3(), axis = new THREE.Vector3();
+  const toPose = new THREE.Matrix3(), fromPose = new THREE.Matrix3();
+  const previousPose = new THREE.Matrix3();
+  const forward = new THREE.Vector3(), axis = new THREE.Vector3();
   const bow = new THREE.Vector3();
   const u = new THREE.Vector3(), v = new THREE.Vector3();
+  const fallback = new THREE.Vector3();
+  const vertex = new THREE.Vector3();
+  const tip = new THREE.Vector3(), resolved = new THREE.Vector3();
   const oldTip = new THREE.Vector3(Infinity, 0, 0);
   let oldSqueeze = -1;
   let oldRaisedWrist = false;
-  function update(tip, squeeze = 0, raisedWrist = false) {
+  function measurePose(widthScale) {
+    mesh.updateWorldMatrix(true, false);
+    toPose.setFromMatrix4(mesh.matrixWorld);
+    const [x, y, z] = toPose.elements;
+    toPose.multiplyScalar(1 / (widthScale || Math.hypot(x, y, z)));
+  }
+  function aim(target, roomForBend = 0) {
+    // The shoulder can turn just beneath the body surface as the elbow comes forward.
+    const around = THREE.MathUtils.smoothstep(target.z, .12, .59);
+    root.set(side * (.343 - .021 * around), .384 + .045 * Math.max(0, target.y - .39),
+      .096 + .15 * around).applyMatrix3(toPose);
+    tip.copy(target).applyMatrix3(toPose);
+    forward.subVectors(tip, root);
+    if (forward.lengthSq() < .000001) forward.copy(fallback.set(side * .001, 0, 0).applyMatrix3(toPose));
+    forward.clampLength(0, ARM_LENGTH - roomForBend);
+    tip.copy(root).add(forward);
+  }
+  function limit(target, widthScale, out, roomForBend = 0) {
+    measurePose(widthScale);
+    fromPose.copy(toPose).invert();
+    aim(target, roomForBend);
+    return out.copy(tip).applyMatrix3(fromPose);
+  }
+  function update(target, squeeze = 0, raisedWrist = false, widthScale = 0) {
     squeeze = THREE.MathUtils.clamp(squeeze, 0, 1);
-    if (oldRaisedWrist === raisedWrist && oldTip.distanceToSquared(tip) < 1e-12 && Math.abs(squeeze - oldSqueeze) < .0001) return;
-    oldTip.copy(tip);
+    measurePose(widthScale);
+    if (oldRaisedWrist === raisedWrist && oldTip.distanceToSquared(target) < 1e-12
+      && previousPose.equals(toPose) && Math.abs(squeeze - oldSqueeze) < .0001) return resolved;
+    oldTip.copy(target);
+    previousPose.copy(toPose);
     oldSqueeze = squeeze;
     oldRaisedWrist = raisedWrist;
-    // The shoulder slides a little forward beneath the skin when reaching
-    // across the belly. This keeps the exposed arm short and the bend low.
-    const around = THREE.MathUtils.smoothstep(tip.z, .12, .59);
-    root.set(side * (.343 - .021 * around), .384 + .065 * Math.max(0, tip.y - .39),
-      .096 + .15 * around);
-    const length = root.distanceTo(tip);
-    mesh.visible = length > .001;
-    if (!mesh.visible) return;
-    const reach = THREE.MathUtils.smoothstep(length, .25, .58);
-    axis.subVectors(tip, root).normalize();
-    // Typing clears the near desk edge before the soft palm dips to a key.
-    bow.set(side * .13, raisedWrist ? .24 : -.055 - around * .027, .036);
-    // Bend across the chord only. A wrist folded close to the body must not
-    // double back on its own cap and make a dimple in the outside silhouette.
+    fromPose.copy(toPose).invert();
+    aim(target);
+    const chord = forward.length();
+    resolved.copy(tip).applyMatrix3(fromPose);
+    axis.copy(forward).normalize();
+    // Short reaches fold inward. Typing lifts the elbow to clear the desk edge.
+    const extended = THREE.MathUtils.smoothstep(chord, .26, .64);
+    bow.set(side * (-.45 + .59 * extended), raisedWrist ? .42 : -.10, -.24 + .29 * extended).applyMatrix3(toPose);
     bow.addScaledVector(axis, -bow.dot(axis));
-    bow.clampLength(0, length * (.07 * THREE.MathUtils.smoothstep(length, .11, .23) + (raisedWrist ? .31 : .19) * reach));
-    first.lerpVectors(root, tip, 1 / 3).addScaledVector(bow, 1.30);
-    second.lerpVectors(root, tip, 2 / 3).addScaledVector(bow, 1.38);
-    const arcLength = .5 * (length + root.distanceTo(first) + first.distanceTo(second) + second.distanceTo(tip));
-    const startCap = Math.min(.102, .35 * arcLength);
-    const endCap = Math.min(.092, .38 * arcLength) * (1 - squeeze * .40);
+    if (bow.lengthSq() < 1e-8) {
+      bow.set(0, 0, 1).addScaledVector(axis, -axis.z);
+      if (bow.lengthSq() < 1e-8) bow.set(0, 1, 0);
+    }
+    bow.setLength(bendForChord(chord));
+    const startCap = .102;
+    const endCap = .092;
 
-    u.set(0, 0, 1);
+    u.set(0, 0, 1).applyMatrix3(toPose);
     for (let row = 0; row <= ROWS; ++row) {
-      const t = along[row], a = 1 - t;
-      const w0 = a * a * a, w1 = 3 * a * a * t, w2 = 3 * a * t * t, w3 = t * t * t;
-      const x = w0 * root.x + w1 * first.x + w2 * second.x + w3 * tip.x;
-      const y = w0 * root.y + w1 * first.y + w2 * second.y + w3 * tip.y;
-      const z = w0 * root.z + w1 * first.z + w2 * second.z + w3 * tip.z;
-      axis.set(
-        a * a * (first.x - root.x) + 2 * a * t * (second.x - first.x) + t * t * (tip.x - second.x),
-        a * a * (first.y - root.y) + 2 * a * t * (second.y - first.y) + t * t * (tip.y - second.y),
-        a * a * (first.z - root.z) + 2 * a * t * (second.z - first.z) + t * t * (tip.z - second.z)
-      );
-      if (axis.lengthSq() < 1e-12) axis.set(side, 0, 0);
-      axis.normalize();
+      const t = along[row], bend = 4 * t * (1 - t);
+      const x = root.x + t * forward.x + bend * bow.x;
+      const y = root.y + t * forward.y + bend * bow.y;
+      const z = root.z + t * forward.z + bend * bow.z;
+      axis.copy(forward).addScaledVector(bow, 4 * (1 - 2 * t)).normalize();
       // Transport the cross section down the curve. It cannot snap to a new
       // world axis when the wrist passes a vertical or camera-facing tangent.
       u.addScaledVector(axis, -u.dot(axis));
@@ -133,32 +163,28 @@ export function createJellyHand(material, side, character) {
       v.crossVectors(axis, u);
       if (row === 0 || row === ROWS) {
         const i = row === 0 ? 0 : LAST, sign = row === 0 ? -1 : 1;
-        points.setXYZ(i, x, y, z);
+        vertex.set(x, y, z).applyMatrix3(fromPose);
+        points.setXYZ(i, vertex.x, vertex.y, vertex.z);
         normals.setXYZ(i, sign * axis.x, sign * axis.y, sign * axis.z);
         continue;
       }
       const wrist = THREE.MathUtils.smoothstep(t, .16, .69);
       const pad = THREE.MathUtils.smoothstep(t, .52, .93);
       const radius = (.102 - .019 * wrist + .009 * pad) * (1 + .11 * squeeze * pad);
-      // Use actual distance to the contact point. Bézier parameter speed varies
-      // between the drooped and reaching poses; an axial estimate creates cones.
+      // Measure the round caps from the actual tips so bends keep their thickness.
       const dRoot = Math.hypot(x - root.x, y - root.y, z - root.z);
       const dTip = Math.hypot(x - tip.x, y - tip.y, z - tip.z);
       const start = Math.max(0, 1 - dRoot / Math.max(.001, startCap));
       const end = Math.max(0, 1 - dTip / Math.max(.001, endCap));
       const cap = Math.sqrt(Math.max(0, 1 - Math.max(start * start, end * end)));
-      // A dangling hand has a single oval profile like the drawn mitten. With
-      // reach it unfolds into a gently tapering arm with a broad rounded pad.
-      const egg = .111 * Math.min(1, length / .15) * Math.sqrt(4 * t * (1 - t))
-        * (.90 + .19 * t) * (1 + .08 * squeeze * pad);
-      const profile = egg * (1 - reach) + radius * cap * reach;
+      const profile = radius * cap;
       const ru = profile * (.96 - .12 * pad - .04 * squeeze * pad);
       const rv = profile * (1 + .045 * pad);
       const base = 1 + (row - 1) * SIDES;
       for (let j = 0; j < SIDES; ++j) {
         const du = ru * cos[j], dv = rv * sin[j];
-        points.setXYZ(base + j, x + u.x * du + v.x * dv,
-          y + u.y * du + v.y * dv, z + u.z * du + v.z * dv);
+        vertex.set(x + u.x * du + v.x * dv, y + u.y * du + v.y * dv, z + u.z * du + v.z * dv).applyMatrix3(fromPose);
+        points.setXYZ(base + j, vertex.x, vertex.y, vertex.z);
       }
     }
     // Welded angular neighbours give uninterrupted shading over the entire palm.
@@ -177,10 +203,9 @@ export function createJellyHand(material, side, character) {
       }
     }
     points.needsUpdate = normals.needsUpdate = true;
-    const bounds = geometry.boundingSphere;
-    bounds.center.lerpVectors(root, tip, .5);
-    bounds.radius = Math.max(bounds.center.distanceTo(first), bounds.center.distanceTo(second), length * .5) + .135;
+    geometry.computeBoundingSphere();
+    return resolved;
   }
   update(new THREE.Vector3(side * .51, .21, .10));
-  return { mesh, update };
+  return { mesh, update, limit };
 }

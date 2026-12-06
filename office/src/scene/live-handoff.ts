@@ -11,7 +11,7 @@ import { clearPath } from "./navigation";
 
 type Actor = Pick<
   ReturnType<typeof createEmployee>,
-  "root" | "bodyPoint" | "handPoint" | "reach" | "setHandOccupied"
+  "root" | "bodyPoint" | "handPoint" | "reach" | "setHandOccupied" | "setLeisurePose"
 >;
 type Shelf = {
   envelope: (id: string) => Object3D | null;
@@ -115,6 +115,7 @@ export function createLiveHandoff(
       shelf.returnEnvelope(run.row.id);
     for (const p of [run.from, run.to]) {
       if (!sameActor(p)) continue;
+      p.actor.setLeisurePose(0, 0, 0, 0);
       p.actor.reach(null, null);
       p.actor.setHandOccupied(false);
       const member = traffic.members[p.slot];
@@ -295,6 +296,9 @@ export function createLiveHandoff(
     const tip = run.envelope.localToWorld(
       localGrip.set(right ? -0.21 : 0.21, 0, 0.012),
     );
+    if (run.phase !== "return") {
+      actor.setLeisurePose(0.12 * amount, 0, 0, 0, 0.17 * amount);
+    } else actor.setLeisurePose(0, 0, 0, 0);
     if (amount < 1) {
       const rest = actor.bodyPoint(
         new Vector3(right ? 0.56 : -0.56, 0.24, 0.19),
@@ -350,7 +354,7 @@ export function createLiveHandoff(
         advance(r, "offer");
       }
     } else if (r.phase === "offer") {
-      face(r.from, r.to.actor.root.position);
+      face(r.from, r.lastPosition);
       moveProp(r, dock.clone().lerp(midpoint, smooth(r.time / 0.8)), dt);
       pose(r, "from");
       r.to.actor.setHandOccupied(true);
@@ -364,6 +368,7 @@ export function createLiveHandoff(
       pose(r, "to");
       pose(r, "from", Math.max(0, 1 - r.time / 0.4));
       if (r.time >= 0.65) {
+        r.from.actor.setLeisurePose(0, 0, 0, 0);
         r.from.actor.reach(null, null);
         r.from.actor.setHandOccupied(false);
         traffic.send(r.from.slot, traffic.floor.desks[r.from.slot]);

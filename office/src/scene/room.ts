@@ -242,7 +242,7 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
   jukebox(k, records);
   const musicCabinet = fixture(records, [[0, 0.03, 1.29, 0.93]], {
     approach: [-0.65, 0, 1.8],
-    button: [0, 0.97, 0.51],
+    button: [0, 0.97, 0.84],
   });
   obstacles.push(musicCabinet);
   surfaces.contact(root, 12.22, 5.45, 1.98, 1.6);

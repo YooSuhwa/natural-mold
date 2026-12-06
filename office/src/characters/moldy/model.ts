@@ -39,8 +39,8 @@ export function createEmployee(
   const palm = createJellySkin({ color: tint });
   const hands = [-1, 1].map((side) => {
     const hand = createJellyHand(palm, side, id);
-    hand.update(new T.Vector3(side * 0.56, 0.24, 0.19));
     body.add(hand.mesh);
+    hand.update(new T.Vector3(side * 0.56, 0.24, 0.19));
     return hand;
   });
   const wardrobe = createWardrobe(kit, body);
@@ -81,6 +81,7 @@ export function createEmployee(
   let lastUpdate = 0;
   let unwindSip = false;
   let lastFaceUpdate = 0;
+  let armProportion = 1;
   function redraw(elapsed: number) {
     paintFace(canvas, tint, blink, expression, elapsed);
     texture.needsUpdate = true;
@@ -115,7 +116,8 @@ export function createEmployee(
     setLeisurePose(pitch: number, roll: number, bob: number, yaw: number, lean = 0) {
       posture.rotation.set(pitch, yaw, roll, "YXZ");
       posture.position.y = bob;
-      posture.position.z = lean;
+      posture.position.x = Math.sin(yaw) * lean;
+      posture.position.z = Math.cos(yaw) * lean;
     },
     bodyPoint(out: T.Vector3) {
       return body.localToWorld(out);
@@ -126,6 +128,12 @@ export function createEmployee(
       return mesh.localToWorld(
         out.fromBufferAttribute(vertices, vertices.count - 1),
       );
+    },
+    reachableHandPoint(side: "left" | "right", out: T.Vector3) {
+      const arm = hands[side === "left" ? 0 : 1];
+      arm.mesh.worldToLocal(out);
+      arm.limit(out, root.scale.x, out, 0.025);
+      return arm.mesh.localToWorld(out);
     },
     setHandOccupied(occupied: boolean) {
       wardrobe.setHandOccupied(occupied);
@@ -143,14 +151,16 @@ export function createEmployee(
       support?: "keyboard",
     ) {
       for (const [i, target] of [button, cup].entries()) {
+        const arm = hands[i];
         const tip = target
-          ? body.worldToLocal(target.clone())
+          ? arm.mesh.worldToLocal(target.clone())
           : new T.Vector3((i ? 1 : -1) * 0.56, 0.24, 0.19);
+        const actual = arm.update(tip, target ? 0.55 : 0, support === "keyboard", root.scale.x);
         if (i === 1) {
-          wardrobe.moveHand(tip);
-          fitBand(tip);
+          const point = body.worldToLocal(arm.mesh.localToWorld(actual.clone()));
+          wardrobe.moveHand(point);
+          fitBand(point);
         }
-        hands[i].update(tip, target ? 0.55 : 0, support === "keyboard");
       }
     },
     update(elapsed: number) {
@@ -162,6 +172,14 @@ export function createEmployee(
       }
       lastUpdate = elapsed;
       body.scale.y = 1 + Math.sin(elapsed * 2.1) * 0.014;
+      for (const arm of hands) arm.mesh.scale.y = 1 / body.scale.y;
+      const proportion = root.scale.y / root.scale.x;
+      if (Math.abs(proportion - armProportion) > 0.0001) {
+        hands.forEach((arm, index) =>
+          arm.update(new T.Vector3(index ? 0.56 : -0.56, 0.24, 0.19), 0, false, root.scale.x),
+        );
+        armProportion = proportion;
+      }
       const closed = elapsed % 4.1 < 0.12;
       if (
         closed !== blink ||

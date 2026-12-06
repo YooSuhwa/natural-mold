@@ -1,4 +1,4 @@
-import { Group, Vector3 } from "three";
+import { Group, Vector3, type Object3D } from "three";
 import type { Expression } from "@moldy/room-client/appearance";
 import type { Place } from "./office-floor";
 
@@ -7,10 +7,31 @@ export interface LeisureActor {
   reach?(left: Vector3 | null, right: Vector3 | null): void;
   mouthPoint?(out: Vector3): Vector3;
   handPoint?(side: "left" | "right", out: Vector3): Vector3;
+  reachableHandPoint?(side: "left" | "right", out: Vector3): Vector3;
   bodyPoint?(out: Vector3): Vector3;
   setHandOccupied?(occupied: boolean): void;
   setExpression?(expression: Expression): void;
-  setLeisurePose?(pitch: number, roll: number, bob: number, yaw: number): void;
+  setLeisurePose?(pitch: number, roll: number, bob: number, yaw: number, lean?: number): void;
+}
+
+/** A held prop follows the hands' reachable grip points before the arm pose is applied. */
+export function fitHeldProp(
+  actor: LeisureActor,
+  grips: readonly { side: "left" | "right"; node: Object3D }[],
+  prop: Object3D,
+) {
+  if (!actor.reachableHandPoint || !prop.parent) return;
+  const target = new Vector3(), reachable = new Vector3(), world = new Vector3();
+  const rounds = grips.length === 1 ? 1 : 4;
+  for (let i = 0; i < rounds; i++) {
+    for (const { side, node } of grips) {
+      node.getWorldPosition(target);
+      actor.reachableHandPoint(side, reachable.copy(target));
+      if (reachable.distanceToSquared(target) < 1e-10) continue;
+      prop.getWorldPosition(world).add(reachable.sub(target));
+      prop.position.copy(prop.parent.worldToLocal(world));
+    }
+  }
 }
 
 export interface LeisureMotion {
