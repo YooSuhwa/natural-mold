@@ -1,12 +1,12 @@
 <div align="center">
 
-<img src="docs/images/moldy-mascot.webp" alt="Moldy 마스코트" width="92">
+<img src="docs/images/moldy-mascot.webp" alt="Moldy 마스코트" width="132">
 
 # Moldy
 
 **몰디(Moldy)는 직접 설치해 쓰는 오픈소스 노코드 AI 에이전트 빌더입니다.**
 
-[English README](README.md) · [제품 화면](#moldy란) · [빠른 시작](#빠른-시작) · [기능](#기능) · [문서](#문서)
+[English README](README.md) · [시연 영상 2편](#시연-영상) · [빠른 시작](#빠른-시작) · [기능](#기능) · [문서](#문서)
 
 <!-- project-current-source: migration=i100_agent_office_appearance; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-06 -->
 
@@ -15,7 +15,8 @@
 ## Moldy란
 
 채팅으로 맡길 일을 설명해 에이전트를 만들고, 워크플로 편집기에서 에이전트들을 연결하거나
-프로젝트 룸에서 팀원·에이전트와 함께 일할 수 있습니다. 이미지를 누르면 화면을 크게 볼 수 있습니다.
+프로젝트 룸에서 팀원·에이전트와 함께 일할 수 있습니다. 에이전트는 LangChain의 Deep Agents SDK로
+실행하고, LangGraph가 대화의 체크포인트를 저장합니다.
 
 <table>
   <tr>
@@ -32,9 +33,35 @@
       <strong>워크플로 편집기</strong></td>
     <td width="50%" valign="top">
       <a href="docs/images/product/ko/office.webp"><img src="docs/images/product/ko/office.webp" width="100%" alt="여섯 에이전트가 책상에 앉아 있는 Research Lab 프로젝트 룸의 선택형 3D 보기"></a><br>
-      <strong>몰디 오피스 · 프로젝트 룸 3D 보기</strong></td>
+      <strong>몰디 오피스 · 프로젝트 룸 3D 보기</strong> · <a href="#몰디-오피스">업무 배정과 승인</a></td>
   </tr>
 </table>
+
+### 시연 영상
+
+실제 몰디 화면을 녹화했습니다. 예제 모델이 답하고, 파일 생성과 승인은 몰디에서 실행됩니다.
+
+<details>
+<summary>위키 편집자 만들기 · 채팅에서 브리프 받기</summary>
+
+위키 편집자에게 온보딩 문서 개선을 맡기고, 완성된 Markdown 브리프를 채팅 옆에서 열어 봅니다.
+
+<img src="docs/media/ko/agent-demo.webp" width="720" alt="위키 편집자를 직접 설정하고 채팅에서 팀 위키 개선 브리프의 작성을 승인한 뒤 파일을 여는 시연">
+
+[고화질 영상 보기 (MP4)](docs/media/ko/agent-demo.mp4)
+
+</details>
+
+<details>
+<summary>프로젝트 룸 · 몰디 오피스에서 업무 배정하고 승인하기</summary>
+
+Pip에게 현재 시각을 물어보고 조회를 승인합니다. 마지막에는 팀이 룸에 공유해 둔 위키 브리프를 서가에서 엽니다.
+
+<img src="docs/media/ko/office-demo.webp" width="720" alt="프로젝트 룸의 3D 오피스에서 Pip에게 일을 맡기고 손을 든 Pip의 요청을 승인한 뒤 서가에서 공유 파일을 여는 시연">
+
+[고화질 영상 보기 (MP4)](docs/media/ko/office-demo.mp4)
+
+</details>
 
 <details>
 <summary>로그인과 에이전트 설정</summary>
@@ -167,6 +194,10 @@ docker compose up -d --build
 - **일정.** cron·간격 트리거, 실행 횟수 한도, 종료 시각, 연속 실패 시 자동 일시 중지,
   실행 이력.
 
+위키 편집자가 만든 `wiki-brief.md`입니다. 채팅의 파일 미리보기에서 개선 순서와 항목별 확인 방법을 읽을 수 있습니다.
+
+<a href="docs/images/product/ko/wiki-brief.webp"><img src="docs/images/product/ko/wiki-brief.webp" width="360" alt="팀 위키 개선 브리프의 우선순위, 개선안과 확인 방법 표"></a>
+
 ### 조직과 권한
 
 조직·권한 계층([ADR-023](docs/design-docs/adr-023-org-authz.md))은 머지되어 있지만
@@ -235,9 +266,46 @@ docker compose up -d --build
 
 몰디 오피스는 프로젝트 룸의 에이전트 활동을 3D 가상 오피스로 시각화하는 추가 보기입니다. 업무를 맡기면 전서구가 담당 몰디의 책상으로 봉투를 배달합니다. 결재가 필요한 몰디는 그 자리에서 손을 들고, 사용자는 바로 승인할 수 있습니다. 화이트보드에서는 동료와 주고받은 대화를, 서가에서는 작업으로 남긴 파일의 해당 버전을 열 수 있습니다.
 
+<a href="docs/media/ko/office-demo.mp4"><img src="docs/images/product/ko/office-approval.webp" width="760" alt="오피스 전경과 손을 든 Pip의 승인 요청"></a>
+
+[오피스 시연 보기 (MP4)](docs/media/ko/office-demo.mp4)
+
 기존 룸의 에이전트는 입장과 동시에 몰디로 나타납니다. 몰디를 누르면 사원 카드에서 업무를 확인하거나 외형을 꾸밀 수 있습니다. 쉬는 동안에는 탁구를 치거나 커피를 마시고, 메뉴에서 크리스마스·할로윈 스킨을 고르면 사무실 분위기도 달라집니다.
 
 [몰디 오피스 시작하기](#몰디-오피스-시작하기)
+
+## 아키텍처
+
+| 구성 | 기술 |
+|---|---|
+| 프론트엔드 | Next.js 16 (App Router), React 19, TailwindCSS v4, shadcn/ui, assistant-ui, TanStack Query, Jotai, next-intl |
+| 백엔드 | FastAPI, SQLAlchemy 2.0 async, Alembic, APScheduler, Python 3.12 |
+| 에이전트 런타임 | LangChain 1.x, LangGraph 1.2.24, `deepagents` 0.7.43 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
+| 데이터 | PostgreSQL 16, Alembic head `i100_agent_office_appearance` |
+| 권한 | 소유자 판정(legacy) 또는 OpenFGA(shadow / enforce), 선택적 PostgreSQL 행 단위 보안(RLS) |
+| 라이선스 | MIT |
+
+```mermaid
+flowchart LR
+  UI["Frontend<br/>Next.js 16 + assistant-ui"] -- "REST + SSE" --> API["Backend<br/>FastAPI routers → services"]
+  API --> RT["agent_runtime<br/>deepagents create_deep_agent"]
+  API --> AZ["authz<br/>legacy / shadow / enforce"]
+  AZ --> FGA[("OpenFGA")]
+  API --> PG[("PostgreSQL 16<br/>app data + checkpoints")]
+  RT --> PG
+  RT --> EXT["LLM providers · MCP servers · tools"]
+  SCH["APScheduler<br/>triggers, sync, retention"] --> API
+```
+
+- 백엔드 계층: `routers/`(HTTP와 권한 정책) → `services/`(업무 로직) →
+  `models/`(SQLAlchemy).
+- `agent_runtime/`은 모델, 도구, 스킬, 기억, 서브에이전트, 미들웨어를 조립해
+  `create_deep_agent`로 실행합니다. 채팅 서비스는 저장된 LangGraph 실행 이벤트를
+  AG-UI로 변환해 SSE로 전송합니다.
+- 권한 원본은 PostgreSQL에 있고, OpenFGA는 아웃박스로 동기화되는 파생 사본입니다.
+- 프론트엔드: `lib/api/` → TanStack Query 훅 → 컴포넌트, 클라이언트 상태는 Jotai.
+
+자세한 내용은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)에 있습니다.
 
 ## 배포와 운영
 
@@ -405,7 +473,10 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 
 ## 설정
 
-전체 목록은 [`backend/.env.example`](backend/.env.example)에 있습니다. 주요 설정:
+전체 설정은 [환경 변수 예시 파일](backend/.env.example)에서 확인할 수 있습니다.
+
+<details>
+<summary>주요 환경 변수와 기본값 보기</summary>
 
 | 변수 | 기본값 | 설명 |
 |---|---|---|
@@ -447,43 +518,12 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 | `GUARDRAIL_DEFAULT_TEMPLATE` | 빈 값 | 회사 정책을 저장하기 전까지 적용할 기본 템플릿. `kr-default`, `kr-natural`, `kr-strict`, `common-basic`, `kr-observe`를 지원합니다. 빈 값이면 템플릿을 선택한 에이전트에만 적용하고, 모르는 이름이면 실행이 실패합니다. |
 | `MOLDY_BUILD_EXTRA_CA` | 빈 값 | 루트 `.env`, Docker 전용. TLS를 검사하는 망에서 `pii-detector` 이미지 빌드가 신뢰할 CA 묶음. 이미지에 남지 않습니다. |
 
+</details>
+
 LLM 키는 화면에서 등록하는 것을 권장합니다. 개발 환경에서는 `OPENAI_API_KEY`,
 `ANTHROPIC_API_KEY` 같은 변수를 기동 시 시스템 자격 증명으로 옮기고, 운영 환경은
 이 과정을 건너뜁니다. 도구 키(Tavily, 네이버, Google)는
 [docs/tool-setup-guide.md](docs/tool-setup-guide.md)에 있습니다.
-
-## 아키텍처
-
-| 구성 | 기술 |
-|---|---|
-| 프론트엔드 | Next.js 16 (App Router), React 19, TailwindCSS v4, shadcn/ui, assistant-ui, TanStack Query, Jotai, next-intl |
-| 백엔드 | FastAPI, SQLAlchemy 2.0 async, Alembic, APScheduler, Python 3.12 |
-| 에이전트 런타임 | LangChain 1.x, LangGraph 1.2.24, `deepagents` 0.7.43 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
-| 데이터 | PostgreSQL 16, Alembic head `i100_agent_office_appearance` |
-| 권한 | 소유자 판정(legacy) 또는 OpenFGA(shadow / enforce), 선택적 PostgreSQL 행 단위 보안(RLS) |
-| 라이선스 | MIT |
-
-```mermaid
-flowchart LR
-  UI["Frontend<br/>Next.js 16 + assistant-ui"] -- "REST + SSE" --> API["Backend<br/>FastAPI routers → services"]
-  API --> RT["agent_runtime<br/>deepagents create_deep_agent"]
-  API --> AZ["authz<br/>legacy / shadow / enforce"]
-  AZ --> FGA[("OpenFGA")]
-  API --> PG[("PostgreSQL 16<br/>app data + checkpoints")]
-  RT --> PG
-  RT --> EXT["LLM providers · MCP servers · tools"]
-  SCH["APScheduler<br/>triggers, sync, retention"] --> API
-```
-
-- 백엔드 계층: `routers/`(HTTP와 권한 정책) → `services/`(업무 로직) →
-  `models/`(SQLAlchemy).
-- `agent_runtime/`은 모델, 도구, 스킬, 기억, 서브에이전트, 미들웨어를 조립해
-  `create_deep_agent`로 실행합니다. 채팅 서비스는 저장된 LangGraph 실행 이벤트를
-  AG-UI로 변환해 SSE로 전송합니다.
-- 권한 원본은 PostgreSQL에 있고, OpenFGA는 아웃박스로 동기화되는 파생 사본입니다.
-- 프론트엔드: `lib/api/` → TanStack Query 훅 → 컴포넌트, 클라이언트 상태는 Jotai.
-
-자세한 내용은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)에 있습니다.
 
 ## 테스트
 

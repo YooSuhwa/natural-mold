@@ -1,12 +1,12 @@
 <div align="center">
 
-<img src="docs/images/moldy-mascot.webp" alt="Moldy mascot" width="92">
+<img src="docs/images/moldy-mascot.webp" alt="Moldy mascot" width="132">
 
 # Moldy
 
 **Moldy is an open-source, self-hosted, no-code AI agent builder.**
 
-[몰디 한국어 README](README_KO.md) · [Product screenshots](#what-is-moldy) · [Quick start](#quick-start) · [Features](#features) · [Docs](#documentation)
+[몰디 한국어 README](README_KO.md) · [Watch two demos](#product-demos) · [Quick start](#quick-start) · [Features](#features) · [Docs](#documentation)
 
 <!-- project-current-source: migration=i100_agent_office_appearance; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-06 -->
 
@@ -15,7 +15,8 @@
 ## What is Moldy?
 
 Describe a task in chat to build an agent, connect agents in a visual workflow
-editor, or work alongside them in a project room. Select a screenshot to open it at full size.
+editor, or work alongside them in a project room. Under the hood, LangChain’s Deep Agents SDK
+runs the agents and LangGraph saves their conversation checkpoints.
 
 <table>
   <tr>
@@ -32,9 +33,35 @@ editor, or work alongside them in a project room. Select a screenshot to open it
       <strong>Workflow editor</strong></td>
     <td width="50%" valign="top">
       <a href="docs/images/product/en/office.webp"><img src="docs/images/product/en/office.webp" width="100%" alt="Optional 3D view of the Research Lab project room with six agents at their desks"></a><br>
-      <strong>Moldy Office · 3D project room view</strong></td>
+      <strong>Moldy Office · 3D project room view</strong> · <a href="#moldy-office">See an approval</a></td>
   </tr>
 </table>
+
+### Product demos
+
+Recorded in Moldy with a scripted demo model. Moldy handles the file writes and approvals.
+
+<details>
+<summary>Create a wiki editor and get a brief in chat</summary>
+
+Give the wiki editor an onboarding problem to solve, then open its finished Markdown brief beside the conversation.
+
+<img src="docs/media/en/agent-demo.webp" width="720" alt="Creating a wiki editor, approving its file write in chat, and opening the team wiki brief">
+
+[Watch in full resolution (MP4)](docs/media/en/agent-demo.mp4)
+
+</details>
+
+<details>
+<summary>Assign and approve work in the 3D project room</summary>
+
+Ask Pip for the local time and approve the lookup. Then open the wiki brief the team shared on the room shelf.
+
+<img src="docs/media/en/office-demo.webp" width="720" alt="Entering a project room in 3D, assigning work to Pip, approving the raised hand, and opening a shared file on the shelf">
+
+[Watch in full resolution (MP4)](docs/media/en/office-demo.mp4)
+
+</details>
 
 <details>
 <summary>Sign-in and agent settings</summary>
@@ -188,6 +215,10 @@ Published Moldy workflows can run on a schedule, from a webhook, or as a tool an
 - **Schedules.** Cron and interval triggers with run limits, end dates,
   auto-pause after repeated failures, and run history.
 
+The wiki editor wrote `wiki-brief.md`. Its preview in chat shows which changes to make first and how to check each one.
+
+<a href="docs/images/product/en/wiki-brief.webp"><img src="docs/images/product/en/wiki-brief.webp" width="360" alt="Team wiki brief with a table of priorities, actions and checks"></a>
+
 ### Organizations and permissions
 
 The organization and authorization layer
@@ -275,11 +306,50 @@ courier bird carry an envelope to the assigned agent. When an agent raises a
 hand for approval, you can respond on the spot. Open the whiteboard to follow
 a collaboration or the bookshelf to read the version of a file the team produced.
 
+<a href="docs/media/en/office-demo.mp4"><img src="docs/images/product/en/office-approval.webp" width="760" alt="Room overview and the approval request from Pip"></a>
+
+[Watch the Office demo (MP4)](docs/media/en/office-demo.mp4)
+
 Your existing agents appear as soon as you enter. Select one to see its work
 or customize its appearance. Between tasks, agents can play table tennis, get
 coffee or take a break. The Office menu also has Christmas and Halloween skins.
 
 [Start Moldy Office](#start-moldy-office)
+
+## Architecture
+
+| Layer | Technology |
+|---|---|
+| Frontend | Next.js 16 (App Router), React 19, TailwindCSS v4, shadcn/ui, assistant-ui, TanStack Query, Jotai, next-intl |
+| Backend | FastAPI, SQLAlchemy 2.0 async, Alembic, APScheduler, Python 3.12 |
+| Agent runtime | LangChain 1.x, LangGraph 1.2.24, `deepagents` 0.7.43 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
+| Data | PostgreSQL 16, Alembic head `i100_agent_office_appearance` |
+| Authorization | Owner checks (legacy) or OpenFGA (shadow / enforce), optional PostgreSQL row-level security |
+| License | MIT |
+
+```mermaid
+flowchart LR
+  UI["Frontend<br/>Next.js 16 + assistant-ui"] -- "REST + SSE" --> API["Backend<br/>FastAPI routers → services"]
+  API --> RT["agent_runtime<br/>deepagents create_deep_agent"]
+  API --> AZ["authz<br/>legacy / shadow / enforce"]
+  AZ --> FGA[("OpenFGA")]
+  API --> PG[("PostgreSQL 16<br/>app data + checkpoints")]
+  RT --> PG
+  RT --> EXT["LLM providers · MCP servers · tools"]
+  SCH["APScheduler<br/>triggers, sync, retention"] --> API
+```
+
+- Backend layers: `routers/` (HTTP and permission policy) → `services/`
+  (business logic) → `models/` (SQLAlchemy).
+- `agent_runtime/` assembles models, tools, skills, memory, subagents and
+  middleware and runs them with `create_deep_agent`. The chat service projects
+  the saved LangGraph run events as AG-UI over SSE.
+- Authorization data lives in PostgreSQL; OpenFGA holds a derived copy kept in
+  sync through an outbox.
+- Frontend: `lib/api/` → TanStack Query hooks → components; client state in
+  Jotai.
+
+More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Deployment and operations
 
@@ -463,8 +533,10 @@ of the database at the current schema before rolling back a deployment.
 
 ## Configuration
 
-The full list is in [`backend/.env.example`](backend/.env.example). The most
-important settings:
+See the [environment file](backend/.env.example) for the full configuration.
+
+<details>
+<summary>Show key environment variables and defaults</summary>
 
 | Variable | Default | Notes |
 |---|---|---|
@@ -510,47 +582,14 @@ important settings:
 | `GUARDRAIL_DEFAULT_TEMPLATE` | empty | Built-in guardrail template applied to every standard agent run until company policies exist: `kr-default` (block secrets, replace Korean identifiers, mask contacts, send names and addresses to the model as pseudonyms and restore them in answers), `kr-natural` (the same with made-up Korean names instead of tags), `kr-strict` (identifiers and secrets stop the call, contacts are replaced), `common-basic` (secrets, cards, email and IP only; no Korean packs or model service) or `kr-observe` (record only). It applies to companies that have not saved a guardrail policy (`/api/tenants/{id}/guardrails`); agents can choose another template or switch off. Empty: such companies run guardrails only for agents that chose a template. An unknown name fails the run. |
 | `MOLDY_BUILD_EXTRA_CA` | empty | Root `.env`, Docker only: a CA bundle the `pii-detector` image build trusts, for networks that inspect TLS. Not kept in the image. |
 
+</details>
+
 LLM keys are best added in the UI. In development, `OPENAI_API_KEY`,
 `ANTHROPIC_API_KEY` and similar variables are copied into system credentials at
 startup; production skips this. Tool keys (Tavily, Naver, Google) are described
 in [docs/tool-setup-guide.md](docs/tool-setup-guide.md). Company, permission and
 retention settings are listed in full in
 [docs/org-authz-operations.md](docs/org-authz-operations.md) section 3.
-
-## Architecture
-
-| Layer | Technology |
-|---|---|
-| Frontend | Next.js 16 (App Router), React 19, TailwindCSS v4, shadcn/ui, assistant-ui, TanStack Query, Jotai, next-intl |
-| Backend | FastAPI, SQLAlchemy 2.0 async, Alembic, APScheduler, Python 3.12 |
-| Agent runtime | LangChain 1.x, LangGraph 1.2.24, `deepagents` 0.7.43 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
-| Data | PostgreSQL 16, Alembic head `i100_agent_office_appearance` |
-| Authorization | Owner checks (legacy) or OpenFGA (shadow / enforce), optional PostgreSQL row-level security |
-| License | MIT |
-
-```mermaid
-flowchart LR
-  UI["Frontend<br/>Next.js 16 + assistant-ui"] -- "REST + SSE" --> API["Backend<br/>FastAPI routers → services"]
-  API --> RT["agent_runtime<br/>deepagents create_deep_agent"]
-  API --> AZ["authz<br/>legacy / shadow / enforce"]
-  AZ --> FGA[("OpenFGA")]
-  API --> PG[("PostgreSQL 16<br/>app data + checkpoints")]
-  RT --> PG
-  RT --> EXT["LLM providers · MCP servers · tools"]
-  SCH["APScheduler<br/>triggers, sync, retention"] --> API
-```
-
-- Backend layers: `routers/` (HTTP and permission policy) → `services/`
-  (business logic) → `models/` (SQLAlchemy).
-- `agent_runtime/` assembles models, tools, skills, memory, subagents and
-  middleware and runs them with `create_deep_agent`. The chat service projects
-  the saved LangGraph run events as AG-UI over SSE.
-- Authorization data lives in PostgreSQL; OpenFGA holds a derived copy kept in
-  sync through an outbox.
-- Frontend: `lib/api/` → TanStack Query hooks → components; client state in
-  Jotai.
-
-More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Testing
 
