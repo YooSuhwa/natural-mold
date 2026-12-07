@@ -42,18 +42,20 @@ runs the agents and LangGraph saves their conversation checkpoints.
 Recorded in Moldy with a scripted demo model. Moldy handles the file writes and approvals.
 
 <details>
-<summary>Create a wiki editor and get a brief in chat</summary>
+<summary>Build a wiki editor by chat and share its brief with the team · 47s</summary>
 
-Give the wiki editor an onboarding problem to solve, then open its finished Markdown brief beside the conversation.
+Choose a name and answer style in the conversational builder, then review its suggested tool and instructions. Ask the new agent to map the onboarding path. It replies with a Mermaid diagram and a checklist. In the same chat, ask for a Markdown brief and share the finished file in a project room.
 
-<img src="docs/media/en/agent-demo.webp" width="720" alt="Creating a wiki editor, approving its file write in chat, and opening the team wiki brief">
+The recording uses the English interface and captions. Some builder prompts appear in Korean.
+
+<img src="docs/media/en/agent-demo.webp" width="720" alt="Choosing a name and approving tools in the conversational builder, reading a Mermaid diagram and table in chat, then opening the generated brief in the project room">
 
 [Watch in full resolution (MP4)](docs/media/en/agent-demo.mp4)
 
 </details>
 
 <details>
-<summary>Assign and approve work in the 3D project room</summary>
+<summary>Assign and approve work in Moldy Office · 27s</summary>
 
 Ask Pip for the local time and approve the lookup. Then open the wiki brief the team shared on the room shelf.
 
@@ -115,6 +117,10 @@ settings (secrets, secure cookies, TLS), read
 ## Features
 
 ### Chat
+
+We asked the wiki editor how to improve onboarding docs for new teammates. After approving the file write, we opened `wiki-brief.md` beside the chat to see what to change first and how to check each change.
+
+<a href="docs/images/product/en/wiki-brief.webp"><img src="docs/images/product/en/wiki-brief.webp" width="360" alt="Team wiki brief with a table of priorities, actions and checks"></a>
 
 - **Streaming runs.** Ordinary and side chats use AG-UI 1.0 with assistant-ui.
   The browser can reopen a running conversation and recover its saved messages,
@@ -178,6 +184,35 @@ Published Moldy workflows can run on a schedule, from a webhook, or as a tool an
   The AI editor proposes changes for you to review before applying them.
   See the [workflow execution model](docs/design-docs/adr-026-workflow-execution.md) for details.
 
+### Project rooms
+
+Each project room is a shared workspace for multi-agent collaboration. In **Projects** (`/projects`), assign
+work, follow agent handoffs and approvals, and publish specific versions of results
+to the room's file list. Use **Always-on** to send work into a room on a schedule
+or through a webhook, with a fixed agent and authorized connections.
+
+Project rooms and Moldy Office are on by default in personal workspaces. In company
+workspaces, an administrator can enable them in the company or organization feature
+settings.
+
+#### Moldy Office
+
+Moldy Office is an optional project room view that visualizes agent activity in a
+3D virtual office. Send a task and watch the
+courier bird carry an envelope to the assigned agent. When an agent raises a
+hand for approval, you can respond on the spot. Open the whiteboard to follow
+a collaboration or the bookshelf to read the version of a file the team produced.
+
+<a href="docs/media/en/office-demo.mp4"><img src="docs/images/product/en/office-approval.webp" width="760" alt="Room overview and the approval request from Pip"></a>
+
+[Watch the Office demo (MP4)](docs/media/en/office-demo.mp4)
+
+Your existing agents appear as soon as you enter. Select one to see its work
+or customize its appearance. Between tasks, agents can play table tennis, get
+coffee or take a break. The Office menu also has Christmas and Halloween skins.
+
+[Start Moldy Office](#start-moldy-office)
+
 ### Tools, skills and MCP
 
 - **Built-in tools:** web search, web scraper, current date and time, Tavily,
@@ -214,10 +249,6 @@ Published Moldy workflows can run on a schedule, from a webhook, or as a tool an
   ([docs/agent-api.md](docs/agent-api.md)).
 - **Schedules.** Cron and interval triggers with run limits, end dates,
   auto-pause after repeated failures, and run history.
-
-The wiki editor wrote `wiki-brief.md`. Its preview in chat shows which changes to make first and how to check each one.
-
-<a href="docs/images/product/en/wiki-brief.webp"><img src="docs/images/product/en/wiki-brief.webp" width="360" alt="Team wiki brief with a table of priorities, actions and checks"></a>
 
 ### Organizations and permissions
 
@@ -286,35 +317,6 @@ upgrade.
   mode. Platform (operator) keys never serve agent chat (ADR-016 §9).
 - **Korean services.** Definitions for SRT, KTX, Forest Trip, KIPRIS, DART,
   ODsay, Coupang Partners and the K-Skill proxy.
-
-### Project rooms
-
-Each project room is a shared workspace for multi-agent collaboration. In **Projects** (`/projects`), assign
-work, follow agent handoffs and approvals, and publish specific versions of results
-to the room's file list. Use **Always-on** to send work into a room on a schedule
-or through a webhook, with a fixed agent and authorized connections.
-
-Project rooms and Moldy Office are on by default in personal workspaces. In company
-workspaces, an administrator can enable them in the company or organization feature
-settings.
-
-#### Moldy Office
-
-Moldy Office is an optional project room view that visualizes agent activity in a
-3D virtual office. Send a task and watch the
-courier bird carry an envelope to the assigned agent. When an agent raises a
-hand for approval, you can respond on the spot. Open the whiteboard to follow
-a collaboration or the bookshelf to read the version of a file the team produced.
-
-<a href="docs/media/en/office-demo.mp4"><img src="docs/images/product/en/office-approval.webp" width="760" alt="Room overview and the approval request from Pip"></a>
-
-[Watch the Office demo (MP4)](docs/media/en/office-demo.mp4)
-
-Your existing agents appear as soon as you enter. Select one to see its work
-or customize its appearance. Between tasks, agents can play table tennis, get
-coffee or take a break. The Office menu also has Christmas and Halloween skins.
-
-[Start Moldy Office](#start-moldy-office)
 
 ## Architecture
 
