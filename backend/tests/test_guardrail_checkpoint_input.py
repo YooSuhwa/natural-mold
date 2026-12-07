@@ -56,7 +56,7 @@ async def test_input_fork_stays_masked_and_refuses_before_model(db: AsyncSession
     assert saved_human.content == "Test credential [비밀값]"
 
     replayed = await agent.ainvoke(None, before.config)
-    assert "가드레일 정책(secrets)" in replayed["messages"][-1].content
+    assert "kr-default" in replayed["messages"][-1].content
     assert not model.seen
     await agent.ainvoke({"messages": [HumanMessage(content="Hello")]}, config)
     assert len(model.seen) == 1
@@ -99,7 +99,7 @@ async def test_tool_call_secret_is_absent_from_pending_tasks_and_replay() -> Non
     assert all(SECRET not in str(state.values) for state in states)
     assert SECRET.encode() not in repr((saver.blobs, saver.writes)).encode()
     assert not called
-    assert "가드레일 정책(secrets)" in _text(model.seen[-1])
+    assert "도구 실행 전에 요청을 차단했습니다" in _text(model.seen[-1])
     replayed = await agent.ainvoke(None, before_tool.config)
     assert any(m.type == "tool" and m.status == "error" for m in replayed["messages"])
     assert not called

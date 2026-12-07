@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.guardrails import policy
 from app.guardrails.pinning import RUN_METADATA_KEY, pin_run_guardrails
+from app.guardrails.templates import rules_to_json, snapshot_from_json
 from app.guardrails.tool_risk import DEFAULT_ACTIONS
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
@@ -29,6 +30,8 @@ from tests.authz.d05_support import TEST_ORG_ID
 from tests.authz.e09_support import MEMBER, TENANT, acting_as, actions, make_admin
 from tests.authz.unit_scope_fixture import TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID, TestSession, seed_agent
+from tests.test_guardrail_middleware import SECRET, _model, _stored
+from tests.test_guardrail_middleware import _run as run_guarded_agent
 
 POLICY = f"{TENANT}/guardrails"
 TEMPLATES = f"{POLICY}/templates"
@@ -543,6 +546,17 @@ async def test_an_earlier_version_is_published_again_as_the_next_one(
     async with TestSession() as check:
         rules_now = await policy.template_rules(check, TEST_TENANT_ID, created["ref"])
     assert rules_now is not None and rules_now.version == 3
+    snapshot = rules_to_json(rules_now)
+    assert snapshot["template"] == created["ref"]
+    for pinned, expected in (
+        (snapshot, "되돌리기"),
+        ({k: v for k, v in snapshot.items() if k != "display_name"}, "회사 가드레일"),
+    ):
+        agent, config, _ = await run_guarded_agent(
+            _model(), SECRET, rules=snapshot_from_json(pinned)
+        )
+        notice = str((await _stored(agent, config))[-1].content)
+        assert expected in notice and created["ref"] not in notice
     assert {r.id: r.action for r in rules_now.rules}["secrets"] == "block"
     versions = (await client.get(f"{url}/versions")).json()
     assert [v["replace_warning_history"] for v in versions] == [False, True, False]

@@ -136,19 +136,47 @@ def apply(
     return Applied("".join(pieces), tuple(decisions))
 
 
-def block_notice(decisions: tuple[Decision, ...]) -> str:
-    rules = ", ".join(sorted({d.rule for d in decisions if d.action == "block"}))
-    entities = ", ".join(sorted({label(d.entity) for d in decisions if d.action == "block"}))
+def _entity_names(decisions: tuple[Decision, ...], action: Action) -> str:
     return (
-        f"가드레일 정책({rules})에 따라 요청을 보내지 않았습니다. "
-        f"{entities}이(가) 포함되어 있습니다. 해당 내용을 빼고 다시 시도해 주세요."
+        ", ".join(sorted({label(d.entity) for d in decisions if d.action == action}))
+        or "보호 대상 정보"
     )
 
 
-def approval_refusal(decisions: tuple[Decision, ...]) -> str:
-    rules = ", ".join(sorted({d.rule for d in decisions if d.action == "approval"}))
-    entities = ", ".join(sorted({label(d.entity) for d in decisions if d.action == "approval"}))
+def _subject(names: str) -> str:
+    last = names[-1]
+    consonant = names.endswith("URL") or (
+        "가" <= last <= "힣" and (ord(last) - ord("가")) % 28 != 0
+    )
+    return names + ("이" if consonant else "가")
+
+
+def block_notice(
+    decisions: tuple[Decision, ...], stage: Stage, rules: RuleSet, *, for_display: bool = False
+) -> str:
+    names = _entity_names(decisions, "block")
+    policy = f"‘{rules.notice_name}’ 정책에 따라"
+    if stage in ("input", "llm_send"):
+        return (
+            f"요청에 {_subject(names)} 포함되어 {policy} 모델에 보내지 않았습니다. "
+            "해당 내용을 빼고 다시 요청해 주세요."
+        )
+    if stage == "tool_args" and not for_display:
+        return f"도구 입력값에 포함된 {names} 때문에 {policy} 도구 실행 전에 요청을 차단했습니다."
+    if stage == "tool_result" and not for_display:
+        return (
+            f"도구 실행이 끝났습니다. 결과에 포함된 {names} 때문에 "
+            f"{policy} 결과를 전달하지 않았습니다."
+        )
+    source = {"output": "생성된 답변", "tool_args": "도구 입력값", "tool_result": "도구 결과"}[
+        stage
+    ]
+    return f"{source}에 {_subject(names)} 포함되어 {policy} 해당 내용을 표시하지 않았습니다."
+
+
+def approval_refusal(decisions: tuple[Decision, ...], rules: RuleSet) -> str:
+    subject = _subject(_entity_names(decisions, "approval"))
     return (
-        f"가드레일 정책({rules})에 따라 사용자 승인이 필요하지만 승인할 수 없는 실행이라 "
-        f"도구를 실행하지 않았습니다. 인자에 {entities}이(가) 포함되어 있습니다."
+        f"도구 입력값에 {subject} 포함되어 ‘{rules.notice_name}’ 정책상 사용자 승인이 필요합니다. "
+        "이번 실행에서는 사용자 승인을 받을 수 없어 도구 실행 전에 요청을 차단했습니다."
     )

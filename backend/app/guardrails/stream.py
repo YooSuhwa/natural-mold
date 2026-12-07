@@ -40,7 +40,9 @@ class StreamRedactor:
         if not text:
             return text
         [applied] = await self.guard.check([text], stage)
-        return block_notice(applied.decisions) if applied.blocked else applied.text
+        if applied.blocked:
+            return block_notice(applied.decisions, stage, self.guard.rules, for_display=True)
+        return applied.text
 
     async def feed(self, key: tuple[Any, ...], text: str, stage: Stage) -> str:
         if key in self._blocked:
@@ -53,7 +55,7 @@ class StreamRedactor:
         if applied.blocked:
             self._blocked.add(key)
             self._held.pop(key, None)
-            return block_notice(applied.decisions)
+            return block_notice(applied.decisions, stage, self.guard.rules, for_display=True)
         cut = len(applied.text) - LOOKBACK
         self._held[key] = applied.text[cut:]
         return applied.text[:cut]

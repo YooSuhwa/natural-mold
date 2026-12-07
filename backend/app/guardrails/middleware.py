@@ -323,7 +323,8 @@ class Guard:
         if blocked_ids:
             note_refused_input(request.messages, denied_ids=blocked_ids)
             refusal = AIMessage(
-                content=block_notice(attempted), response_metadata={BLOCKED_INPUTS: blocked_ids}
+                content=block_notice(attempted, "input", self.rules),
+                response_metadata={BLOCKED_INPUTS: blocked_ids},
             )
             response = ModelResponse(result=[refusal])
             if any(d.action == "block" and d.entity == "SECRET" for d in attempted):
@@ -359,7 +360,7 @@ class Guard:
             note_refused_input(request.messages, denied_ids=denied_inputs)
         # Later requests read the history through ``model_copy``, which leaves these texts out.
         notice = AIMessage(
-            content=block_notice(decisions),
+            content=block_notice(decisions, "llm_send", self.rules),
             response_metadata={
                 BLOCKED_SLOTS: [
                     {
@@ -435,7 +436,9 @@ class GuardrailMiddleware(AgentMiddleware):
                     restored, "output", message_ids=[message.id] * len(restored)
                 )
                 if any(r.blocked for r in checked):
-                    notice = block_notice(tuple(d for r in checked for d in r.decisions))
+                    notice = block_notice(
+                        tuple(d for r in checked for d in r.decisions), "output", self.guard.rules
+                    )
                     message = AIMessage(
                         content=notice,
                         id=message.id,
@@ -478,7 +481,8 @@ class GuardrailMiddleware(AgentMiddleware):
         decisions = tuple(d for r in results for d in r.decisions)
         if any(d.action == "block" for d in decisions):
             return ToolMessage(
-                content=block_notice(decisions) + " 같은 인자로 다시 시도하지 마세요.",
+                content=block_notice(decisions, "tool_args", self.guard.rules)
+                + " 같은 인자로 다시 시도하지 마세요.",
                 tool_call_id=call["id"],
                 name=call.get("name"),
                 status="error",
@@ -496,7 +500,7 @@ class GuardrailMiddleware(AgentMiddleware):
         ):
             # Nobody approved this call: a scheduled run, or a value only found here.
             return ToolMessage(
-                content=approval_refusal(decisions),
+                content=approval_refusal(decisions, self.guard.rules),
                 tool_call_id=call["id"],
                 name=call.get("name"),
                 status="error",
@@ -536,7 +540,9 @@ class GuardrailMiddleware(AgentMiddleware):
             message_ids=[message.id or message.tool_call_id] * len(slots),
         )
         if any(r.blocked for r in results):
-            notice = block_notice(tuple(d for r in results for d in r.decisions))
+            notice = block_notice(
+                tuple(d for r in results for d in r.decisions), "tool_result", self.guard.rules
+            )
             return message.model_copy(
                 update={
                     "content": notice,
@@ -637,6 +643,7 @@ class _StreamGuard:
 
     def __init__(self, guard: Guard) -> None:
         self._guard = guard
+        self.rules = guard.rules
 
     async def check(self, texts: Sequence[str], stage: Stage) -> list[Applied]:
         restored = [await self._guard.restore(text) for text in texts]

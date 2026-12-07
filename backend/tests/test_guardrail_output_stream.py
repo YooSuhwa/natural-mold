@@ -169,10 +169,33 @@ async def test_a_blocking_output_rule_replaces_the_answer() -> None:
         (Rule("no-rrn", ("kr",), frozenset({"output"}), "block", frozenset({"RRN"})),),
     )
 
-    events, agent, config = await _stream([AIMessage(content=f"번호 {RRN}")], rules=rules)
+    events, agent, config = await _stream(
+        [AIMessage(content=f"번호 {RRN}" + "가" * 270)], rules=rules
+    )
 
     assert RRN not in _wire(events)
-    assert "가드레일 정책(no-rrn)" in await _final_answer(agent, config)
+    deltas, finished = _streamed_text(events)
+    for notice in (deltas, finished, await _final_answer(agent, config)):
+        assert "생성된 답변" in notice and "표시하지 않았습니다" in notice
+        assert "block-out" in notice and "주민등록번호가" in notice
+        assert "no-rrn" not in notice and "다시" not in notice
+
+
+async def test_tool_events_explain_which_values_are_hidden_from_view() -> None:
+    from app.guardrails.middleware import _StreamGuard
+    from app.guardrails.stream import GuardrailStreamTransformer
+    from tests.test_guardrail_middleware import SECRET
+
+    transformer = GuardrailStreamTransformer(guard=_StreamGuard(Guard(KR_DEFAULT, None)))
+    for event, field, subject in [
+        ("tool-started", "input", "도구 입력값"),
+        ("tool-finished", "output", "도구 결과"),
+    ]:
+        data = {"event": event, field: SECRET}
+        await transformer.aprocess({"method": "tools", "params": {"data": data}})
+        notice = data[field]
+        assert subject in notice and "표시하지 않았습니다" in notice and "kr-default" in notice
+        assert all(value not in notice for value in (SECRET, "secrets", "실행하지", "다시"))
 
 
 @tool

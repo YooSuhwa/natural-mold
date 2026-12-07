@@ -145,6 +145,7 @@ async def template_rules(
         version.version,
         rules_from_json(version.rules),
         replace_warning_history=version.replace_warning_history,
+        display_name=template.name,
     )
 
 

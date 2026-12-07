@@ -87,7 +87,7 @@ async def test_a_guarded_run_stays_on_the_lease_and_blocks_a_secret(
     assert "guardrails" in material.versions
     result = await invoke_prepared(handle_for(lease))
     reply = result["messages"][-1]
-    assert "가드레일 정책(secrets)" in str(reply.content)
+    assert "비밀값이" in str(reply.content) and "kr-default" in str(reply.content)
     assert seeded.root_model not in kit.SENDS  # the model was never called
     await get_prepared_run_registry().terminalize(seeded.run_id)
 
@@ -170,7 +170,8 @@ async def test_a_chat_turn_keeps_the_rules_it_was_pinned_to(
     lease, _ = await akit.materialize(seeded, prepare, _scripts(seeded), kit.FakeMcpServer())
     result = await invoke_prepared(handle_for(lease))
 
-    assert "가드레일 정책(secrets)" in str(result["messages"][-1].content)
+    notice = str(result["messages"][-1].content)
+    assert "비밀값이" in notice and "kr-default" in notice
     await get_prepared_run_registry().terminalize(seeded.run_id)
 
 

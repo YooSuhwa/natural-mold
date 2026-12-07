@@ -40,7 +40,7 @@ async def protect_tool_calls(guard: Guard, message: AIMessage) -> AIMessage:
         if not any(d.entity == "SECRET" for d in denied):
             continue
         records[call_id] = {
-            "notice": block_notice(denied),
+            "notice": block_notice(denied, "tool_args", guard.rules),
             "paths": [
                 list(path)
                 for (path, _), result in zip(entries, checked, strict=True)

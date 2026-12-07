@@ -64,6 +64,15 @@ class RuleSet:
     version: int
     rules: tuple[Rule, ...]
     replace_warning_history: bool = False
+    display_name: str | None = None
+
+    @property
+    def notice_name(self) -> str:
+        if self.display_name:
+            return self.display_name
+        if self.template.startswith("company:"):
+            return "회사 가드레일"
+        return self.template.removeprefix("builtin:")
 
     def packs_for(self, stage: Stage) -> tuple[str, ...]:
         names = {name for rule in self.rules if stage in rule.stages for name in rule.packs}

@@ -42,10 +42,10 @@ async def test_the_block_notice_is_not_sent_to_the_model() -> None:
 
     await _next_turn(agent, config, "안녕")
 
-    assert "가드레일 정책(secrets)" not in _text(model.seen[0])
+    assert "해당 내용을 빼고 다시 요청해 주세요" not in _text(model.seen[0])
     # The user still sees the notice in the stored history.
     stored = await _stored(agent, config)
-    assert any("가드레일 정책(secrets)" in str(m.content) for m in stored)
+    assert any("해당 내용을 빼고 다시 요청해 주세요" in str(m.content) for m in stored)
 
 
 async def test_a_blocked_turn_is_not_checked_or_recorded_again() -> None:
@@ -103,6 +103,11 @@ async def test_a_blocked_tool_result_lets_the_run_continue() -> None:
 
     assert len(model.seen) == 2
     assert SECRET not in _text(model.seen[1])
+    result = next(m for m in model.seen[1] if isinstance(m, ToolMessage))
+    assert result.content == (
+        "도구 실행이 끝났습니다. 결과에 포함된 비밀값 때문에 ‘kr-default’ 정책에 따라 "
+        "결과를 전달하지 않았습니다."
+    )
     assert SECRET not in _text(await _stored(agent, config))
 
 
@@ -268,7 +273,7 @@ async def test_masking_a_secret_never_writes_the_request_copy_back() -> None:
 
     handler.assert_not_awaited()
     assert not isinstance(response, ExtendedModelResponse)
-    assert "가드레일 정책(secrets)" in str(response.result[-1].content)
+    assert "비밀값이" in str(response.result[-1].content)
 
 
 async def test_input_stage_secret_is_masked_in_checkpoint() -> None:

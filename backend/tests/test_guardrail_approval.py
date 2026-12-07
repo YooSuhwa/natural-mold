@@ -109,7 +109,10 @@ async def test_a_scheduled_run_refuses_instead_of_waiting() -> None:
     state = await agent.aget_state(config)
     assert calls == [] and not state.interrupts
     result = next(m for m in state.values["messages"] if isinstance(m, ToolMessage))
-    assert result.status == "error" and "승인할 수 없는 실행" in str(result.content)
+    assert result.status == "error"
+    assert "사용자 승인을 받을 수 없어 도구 실행 전에 요청을 차단했습니다" in str(result.content)
+    assert "주민등록번호가" in str(result.content)
+    assert all(value not in str(result.content) for value in (RRN, "rrn-approval", "company:"))
 
 
 def test_a_tool_that_always_asks_keeps_its_own_entry() -> None:
