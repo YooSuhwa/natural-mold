@@ -460,10 +460,12 @@ async def test_a_selected_tool_the_server_no_longer_lists_becomes_a_stub(
 async def test_a_missing_tool_stub_keeps_the_risk_the_live_tool_would_have(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from app.config import settings
     from app.tools.risk import ToolRiskLevel, get_tool_risk, interrupt_policy_for_tool
 
-    # On a trusted host the approved readOnlyHint makes the live tool read-only.
-    trusted = "http://localhost:18001/mcp"
+    origin = "https://mcp.example.test"
+    monkeypatch.setattr(settings, "mcp_read_only_trusted_origins", frozenset({origin}))
+    trusted = f"{origin}/mcp"
     configs, _gone_id = _missing_configs(trusted, None)
     [_, live_gone] = await _build_with_listed(monkeypatch, configs, ["a", "gone"])
     configs, _gone_id = _missing_configs(trusted, None)
@@ -474,7 +476,7 @@ async def test_a_missing_tool_stub_keeps_the_risk_the_live_tool_would_have(
     assert get_tool_risk(stub) == get_tool_risk(live_gone)
     assert interrupt_policy_for_tool(stub) == {}
     assert "this MCP server no longer offers" in await stub.ainvoke({})
-    assert "localhost" not in stub.description
+    assert origin not in stub.description
 
 
 @pytest.mark.asyncio

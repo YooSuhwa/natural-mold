@@ -118,7 +118,7 @@ class TestLangchainMessagesToResponse:
                     "type": "tool_use",
                     "id": "toolu_01ABC",
                     "name": "search_employees",
-                    "input": {"query": "이상윤"},
+                    "input": {"query": "김하람"},
                     "index": 1,
                 },
             ]
@@ -130,12 +130,12 @@ class TestLangchainMessagesToResponse:
         conv_id = uuid.uuid4()
         msg = AIMessage(
             content=[
-                {"type": "text", "text": "이상윤 님의 팀 정보:\n"},
-                {"type": "text", "text": "- 소속: 제품기술팀"},
+                {"type": "text", "text": "김하람 님의 팀 정보:\n"},
+                {"type": "text", "text": "- 소속: 예시지원팀"},
             ]
         )
         result = langchain_messages_to_response([msg], conv_id)
-        assert result[0].content == "이상윤 님의 팀 정보:\n- 소속: 제품기술팀"
+        assert result[0].content == "김하람 님의 팀 정보:\n- 소속: 예시지원팀"
 
     def test_private_reasoning_blocks_are_not_displayed(self):
         private = "PRIVATE_CHAIN_OF_THOUGHT_DO_NOT_LEAK"

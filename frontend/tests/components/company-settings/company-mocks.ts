@@ -55,8 +55,8 @@ export function makeOverview(
         }
   return {
     id: 'tenant-1',
-    name: 'Hancom',
-    slug: 'hancom',
+    name: 'Sample Company',
+    slug: 'sample-company',
     status: 'active',
     updated_at: VERSION,
     access,

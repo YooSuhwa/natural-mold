@@ -43,6 +43,7 @@ from tests.authz.execution_gateway_testkit import GatewayGraph, seed_graph
 from tests.conftest import TestSession
 
 MCP_TOOL = "search_docs"
+MCP_ORIGIN = "http://127.0.0.1:39001"
 INPUT = "오늘 뉴스 요약"
 
 
@@ -86,7 +87,7 @@ async def seed_trigger(
         user_id=ctx.user_id,
         name="Docs server",
         transport="streamable_http",
-        url="http://localhost:18001/mcp",
+        url=f"{MCP_ORIGIN}/mcp",
         is_system=False,
     )
     db.add(server)
@@ -148,6 +149,7 @@ def install(
         seeded, server or kit.FakeMcpServer(names=(MCP_TOOL,)), kit.ScriptedFactory(scripts)
     )
     monkeypatch.setattr(settings, "prepared_run_lease_enabled", True)
+    monkeypatch.setattr(settings, "mcp_read_only_trusted_origins", frozenset({MCP_ORIGIN}))
     monkeypatch.setattr(trigger_executor, "async_session", TestSession)
 
     async def root_key(*_a: Any, **_k: Any) -> str:

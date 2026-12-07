@@ -8,16 +8,14 @@ import hashlib
 import inspect
 import json
 import logging
-import os
-import ssl
 import weakref
 from collections import OrderedDict
 from collections.abc import Awaitable, Mapping
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import certifi
 from langchain_core.language_models import BaseChatModel
+
+from app.http_ssl import get_outbound_ssl_context
 
 if TYPE_CHECKING:
     import httpx
@@ -164,21 +162,4 @@ def clear_model_cache() -> None:
     _MODERATION_CLIENTS.clear()
 
 
-# SSL 컨텍스트.
-#
-# 일부 macOS / 사내 VPN 환경에서 OpenAI 인증서 체인이 strict 검증
-# (``Missing Authority Key Identifier``)에 걸린다. ``truststore``로
-# OS 네이티브 trust store(macOS Keychain / Windows CryptoAPI / Linux
-# /etc/ssl)를 사용하면 시스템이 인정한 모든 root CA를 그대로 활용해
-# CRL/AKI 같은 deep-validation 이슈를 우회할 수 있다.
-#
-# ``HC_SSL.pem`` (사내 프록시 인증서) 가 존재하면 추가 trust로 결합한다.
-_hc_cert = Path(os.path.expanduser("~/.ssl/HC_SSL.pem"))  # noqa: PTH111 — Path.expanduser crashes on unresolvable $HOME
-try:
-    import truststore
-
-    _ssl_ctx: ssl.SSLContext = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-except ImportError:  # pragma: no cover — runtime dep, but defensive
-    _ssl_ctx = ssl.create_default_context(cafile=certifi.where())
-if _hc_cert.exists():
-    _ssl_ctx.load_verify_locations(_hc_cert)
+_ssl_ctx = get_outbound_ssl_context()

@@ -7,34 +7,9 @@ from dotenv import load_dotenv
 if os.environ.get("MOLDY_DISABLE_ENV_FILE") != "true":
     load_dotenv()  # .env → OS 환경 변수 (LangSmith 등 외부 SDK용)
 
-import ssl
+import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from pathlib import Path
-
-# 사내 프록시 SSL 인증서 — certifi CA + HC_SSL.pem 결합 번들 생성
-_hc_cert = Path(os.path.expanduser("~/.ssl/HC_SSL.pem"))  # noqa: PTH111 — Path.expanduser crashes on unresolvable $HOME
-if _hc_cert.exists():
-    import tempfile
-
-    import certifi
-
-    _combined = tempfile.NamedTemporaryFile(suffix=".pem", delete=False)
-    with Path(certifi.where()).open("rb") as f:
-        _combined.write(f.read())
-    with _hc_cert.open("rb") as f:
-        _combined.write(b"\n")
-        _combined.write(f.read())
-    _combined.close()
-
-    os.environ["SSL_CERT_FILE"] = _combined.name
-    os.environ["REQUESTS_CA_BUNDLE"] = _combined.name
-    ssl_ctx = ssl.create_default_context(cafile=_combined.name)
-    # Intentional stdlib monkey-patch so every default HTTPS context picks
-    # up the combined corporate bundle.
-    ssl._create_default_https_context = lambda: ssl_ctx  # noqa: SLF001
-
-import logging
 
 # Root logger 설정 — uvicorn 자체 logger 외 ``app.*`` logger 의 INFO/WARNING/
 # ERROR 가 stdout 으로 도달하도록 한다. 미설정 시 ``logger.info()`` 호출이

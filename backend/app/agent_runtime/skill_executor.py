@@ -185,7 +185,7 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
         Args:
             skill_directory: 스킬 디렉토리의 가상 경로
                 (예: /runtime/<thread_id>/skills/<slug>/).
-            command: 실행할 명령어 (예: python scripts/mark_seat.py search 이상윤)
+            command: 실행할 명령어 (예: python scripts/mark_seat.py search 회의실)
         """
         # ``Path(skill_directory).name`` extracts the final segment
         # regardless of leading slashes / trailing slashes — the LLM may

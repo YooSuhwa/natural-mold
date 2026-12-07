@@ -85,7 +85,7 @@ async def test_trigger_crud(client: AsyncClient):
         json={
             "trigger_type": "interval",
             "schedule_config": {"interval_minutes": 30},
-            "input_message": "한글과컴퓨터 최신 뉴스 검색해줘",
+            "input_message": "최신 기술 뉴스 검색해줘",
         },
     )
     assert resp.status_code == 201

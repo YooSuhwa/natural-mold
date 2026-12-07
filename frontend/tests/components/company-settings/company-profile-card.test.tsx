@@ -22,15 +22,15 @@ describe('CompanyProfileContent (S05 회사 개요)', () => {
 
   it('shows counts and lets a company admin rename the company', async () => {
     orgApiMock.tenantsApi.overview.mockResolvedValue(makeOverview('admin'))
-    api.rename.mockResolvedValue(makeOverview('admin', { name: '한컴' }))
+    api.rename.mockResolvedValue(makeOverview('admin', { name: '예시테크' }))
     render(<CompanyProfileContent />)
     expect((await screen.findAllByText('회사 관리자')).length).toBe(2)
     expect(screen.getByText('12')).toBeInTheDocument()
     const name = screen.getByLabelText('회사 이름')
     await userEvent.clear(name)
-    await userEvent.type(name, '한컴')
+    await userEvent.type(name, '예시테크')
     await userEvent.click(screen.getByRole('button', { name: '이름 저장' }))
-    expect(api.rename).toHaveBeenCalledWith('tenant-1', '한컴', VERSION)
+    expect(api.rename).toHaveBeenCalledWith('tenant-1', '예시테크', VERSION)
   })
 
   it('shows the company admin the runs in progress against the concurrent run limit', async () => {

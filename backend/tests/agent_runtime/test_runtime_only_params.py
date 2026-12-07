@@ -127,11 +127,11 @@ async def test_runtime_arg_overrides_stored_query_at_invocation() -> None:
         with patch("app.agent_runtime.tool_factory.httpx.AsyncClient") as client_cls:
             client_cls.return_value.__aenter__ = AsyncMock(return_value=object())
             client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
-            await tool_coroutine(tool)(query="한컴 최신 뉴스")
+            await tool_coroutine(tool)(query="최신 기술 뉴스")
 
     # F-11: outbound_http_client() puts the trust store on the guarded transport.
     assert isinstance(client_cls.call_args.kwargs["transport"], GuardTransport)
-    assert captured["params"]["query"] == "한컴 최신 뉴스"
+    assert captured["params"]["query"] == "최신 기술 뉴스"
 
 
 @pytest.mark.asyncio

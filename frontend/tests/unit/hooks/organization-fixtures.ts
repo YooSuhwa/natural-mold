@@ -8,7 +8,7 @@ export function makeOrganization(
     name: 'Alpha',
     slug: 'alpha',
     tenant_id: 'tenant-1',
-    tenant_name: 'Hancom',
+    tenant_name: 'Sample Company',
     tenant_status: 'active',
     is_default: true,
     is_active: true,

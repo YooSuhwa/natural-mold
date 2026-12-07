@@ -58,7 +58,7 @@ cd frontend && pnpm dev &
 
 **목표**: 기존 MCP tool의 credential을 `ConnectionBindingDialog type="mcp"`로 교체. M5에서 `useUpdateMCPServer` 제거 후 `useUpdateConnection` 단일 경로.
 
-**전제**: 기존 MCP connection + tool이 최소 1개 존재. dev DB에는 현재 0건 (Hancom-GW 삭제됨). 이 시나리오는 **코드 경로 유효성** 확인용 → staging 환경 or seed 데이터로 커버.
+**전제**: 스테이징 또는 테스트 시드에 MCP connection과 tool이 최소 1개 존재한다.
 
 **대안 검증 (로컬)**: 직접 seed
 ```sql
@@ -202,13 +202,12 @@ uv run alembic downgrade -1 && uv run alembic upgrade head
 
 **전제**:
 - 테스트용 MCP 서버 URL. 공개 서버는 응답만 되면 OK. 인증 MCP는 credential
-  생성 후 사용 (e.g. Hancom-GW: credential의 `api_key` 필드에 JWT 토큰 + 헤더
-  이름 `GW_JWT_TOKEN`).
+  생성 후 테스트 서버의 인증 방식에 맞춰 사용.
 - 공개 / 인증 두 케이스 모두 지원.
 
 **인증 MCP 추가 단계**:
 - "인증" 영역에서 credential 선택 → Credential 필드 자동 default(`api_key`)
-- 헤더 이름 입력 (서버가 받는 실제 헤더 이름, e.g. `GW_JWT_TOKEN`)
+- 헤더 이름 입력 (서버가 받는 실제 헤더 이름, e.g. `X-Example-Token`)
 - 등록 시 backend `extra_config.env_vars = {<header>: ${credential.<field>}}`
   템플릿으로 저장 → discovery probe와 chat runtime이 동일 헤더로 호출
 

@@ -9,7 +9,7 @@ describe('parseSearchResults', () => {
   it('parses Tavily search response objects', () => {
     expect(
       parseSearchResults({
-        query: 'agentic os',
+        query: '에이전트 실행 환경',
         answer: 'summary',
         results: [
           {

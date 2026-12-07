@@ -3,7 +3,7 @@
 사전 등록: `PREREGISTRATION.md`. 원자료: `results.json`(질문별 넣은 기억 포함), `dataset.json`.
 재실행: `cd backend && .venv/bin/python -m evals.memory_recall.build && .venv/bin/python -m evals.memory_recall.run`
 (LLM 응답은 `cache/llm`에 있어 다시 부르지 않는다. 벡터 캐시(3.7MB)는 저장소에 넣지 않으므로 처음 build 때 임베딩 16회를 부른다. 그 뒤 재실행은 호출 0회이고 결과는 결정적이다.)
-모델: 사내 LiteLLM 게이트웨이. 기억 작성 `gpt-5.4-mini`, 질문 작성 `claude-sonnet-5`, 임베딩 `text-embedding-3-large`·`text-embedding-3-small`(1024차원).
+모델: 기억 작성 `gpt-5.4-mini`, 질문 작성 `claude-sonnet-5`, 임베딩 `text-embedding-3-large`·`text-embedding-3-small`(1024차원).
 
 ## 데이터
 - 가상 10명 × 기억 30~32개 = 306개, 질문 160개, 묶음 153개. 조정용 80 / 보고용 80.
@@ -48,5 +48,5 @@ rrf 대비 짝지은 차이(95% 구간): keyword 조사 [−0.73, −0.20], 바�
 ## 한계
 - 범주당 n=10~15라 구간이 넓다. 사람당 후보가 30개라 1,000개 규모의 순위 품질은 재지 않았다.
 - 질문 작성자가 기억을 보고 썼으므로 같은 단어·조사 범주는 쉬운 편이다.
-- 키워드는 접미사 목록만 쟀다(Nori는 미측정. Nori 분석 자체는 사내 망에서 동작과 지연 p95 3.1ms를 확인).
+- 키워드는 접미사 목록만 쟀다(Nori는 미측정).
 - 벡터를 켜면 넣는 양이 약 4배(54→199토큰)로 는다. 벡터만으로 걸린 후보의 상한을 다음 평가에서 잰다.

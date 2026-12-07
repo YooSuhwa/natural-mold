@@ -50,7 +50,7 @@
 | **OpenAI** | ✅ image_url | ✅ base64/file_id (**Chat Completions는 파일 URL 거부**, 파일명 필요) | |
 | **Anthropic** | ✅ | ✅ document(PDF/text/url) | 파일을 document block으로 |
 | **Google** | ✅ inline_data | ✅ PDF base64/file_uri | |
-| **OpenRouter/openai_compatible/Hancom 게이트웨이** | ⚠️ 모델 의존 | ⚠️ 모델 의존 | **보장 안 됨** — 현재 system 모델이 Hancom 게이트웨이 |
+| **OpenRouter/openai_compatible** | ⚠️ 모델 의존 | ⚠️ 모델 의존 | **보장 안 됨** |
 
 - **미지원 block → `ValueError` (silent fallback 없음)** → 반드시 `(provider, model)` 능력으로 **게이팅** 필요.
 - deepagents는 multimodal HumanMessage를 그대로 통과시킴. 단 **media는 토큰 수를 부풀려 auto-compaction 임계치에 영향**(context-window 작업과 연동).
@@ -80,7 +80,7 @@
 | **D1. 스코프** | 어디까지? | (a) **표시만** / (b) 표시+모델입력(multimodal) / (c) 표시+모델입력(RAG read-tool) | **단계적**: 먼저 (a), 이후 (b) — 아래 phasing |
 | **D2. 모델 입력 방식** | (b/c 선택 시) | multimodal content blocks vs 서버 텍스트 추출(RAG) | 이미지=multimodal, 문서=텍스트추출/RAG 혼합 |
 | **D3. 지원 타입** | 무엇을 받나 | 이미지만 / +PDF / +office(docx·xlsx) | 이미지 먼저, PDF 다음 |
-| **D4. provider 게이팅** | vision 미지원(Hancom 게이트웨이 등)일 때 | 텍스트추출 fallback / 첨부 거부+경고 / 그냥 표시만 | 능력 게이팅 + 미지원 시 표시만(모델 주입 skip) |
+| **D4. provider 게이팅** | vision 미지원 모델일 때 | 텍스트추출 fallback / 첨부 거부+경고 / 그냥 표시만 | 능력 게이팅 + 미지원 시 표시만(모델 주입 skip) |
 | **D5. 표시 UX** | user 버블 렌더 | 이미지 썸네일+파일 칩 / 클릭 시 프리뷰(레일 재사용 vs 라이트박스) / generated와 시각 구분 | 썸네일+칩, 클릭→기존 ArtifactPreview 레일 재사용 |
 | **D6. 보안** | 업로드 접근/암호화 | GET 인증 추가? 암호화? | **인증은 사실상 필수**(멀티유저 취약점), 암호화는 정책 결정 |
 | **D7. orphan GC** | 미전송 업로드 보존 | 24h/7d/… | 별도 cron, 24h 제안 |
@@ -104,6 +104,6 @@
 ## 6. 리스크 / 주의
 
 - **보안**: 표시 기능을 켜면 첨부 URL이 더 노출됨 → Phase 0(인증) 선행이 안전.
-- **provider 게이팅**: 현재 system LLM이 Hancom 게이트웨이라 vision 보장 안 됨 → 모델별 능력 매트릭스 + 미지원 시 graceful 처리 필수(미처리 시 `ValueError`로 런 실패).
+- **provider 게이팅**: 게이트웨이에 등록된 모델의 vision 지원 여부를 확인해야 함 → 모델별 능력 매트릭스 + 미지원 시 graceful 처리 필수(미처리 시 `ValueError`로 런 실패).
 - **토큰/비용**: base64 이미지·PDF는 prompt 토큰 폭증 → context-window/compaction과 연동, `file_id` 참조로 재전송 회피 고려.
 - **데이터 모델**: 첨부는 message-scoped(Path A)로 가야 reload/공유/브랜치에 정확. conversation-scoped(Path B)는 매핑이 약해 비추.

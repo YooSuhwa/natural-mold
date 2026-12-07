@@ -63,7 +63,7 @@ def test_resolve_relative_date_expression_next_wednesday() -> None:
 def test_resolve_relative_date_expression_recent_news_window() -> None:
     now = datetime(2026, 5, 29, 11, 33, tzinfo=SEOUL)
 
-    result = resolve_relative_date_expression("한컴 최근 뉴스", now=now)
+    result = resolve_relative_date_expression("최근 기술 뉴스", now=now)
 
     assert result["success"] is True
     assert result["label"] == "최근 7일"

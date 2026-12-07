@@ -118,7 +118,7 @@ test.describe('Wave 2 scenario captures', () => {
       'Wave2 검색 리서치',
     )
     await gotoChat(page, setup.parentAgentId, searchConversationId)
-    await sendMessage(page, 'agentic os 조사해줘 E2E_SEARCH_RICH')
+    await sendMessage(page, '에이전트 실행 환경 조사해줘 E2E_SEARCH_RICH')
     await expect(page.getByText(RICH_FINAL).first()).toBeVisible({ timeout: 120_000 })
 
     // 기억 회상 칩 — stream head 이벤트로 도착, 런 종료 후에도 상시 표시.
@@ -129,8 +129,8 @@ test.describe('Wave 2 scenario captures', () => {
     // 검색 pill — Tavily answer 요약 박스 + 결과 카드 3장 (단독 호출이라 펼침).
     const answerBox = page.locator('[data-moldy-search-answer]')
     await expect(answerBox).toBeVisible({ timeout: 30_000 })
-    await expect(answerBox.getByText(/에이전틱 OS는/)).toBeVisible()
-    await expect(page.getByText('Agentic OS 아키텍처 개요')).toBeVisible()
+    await expect(answerBox.getByText(/에이전트 실행 환경는/)).toBeVisible()
+    await expect(page.getByText('에이전트 실행 환경 아키텍처 개요')).toBeVisible()
     await settle(page)
     await capture(page, WAVE, '00-search-rich-answer-and-memory-chip.png')
 

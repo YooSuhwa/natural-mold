@@ -552,7 +552,7 @@ MEMORY_FINAL_CONTENT = "E2E memory tool run complete."
 # ``E2E_SEARCH_SHOP``'s ``shop:`` prefix returns the Naver shopping ``items``
 # shape (thumbnail/lprice/mallName → 썸네일+가격 카드).
 SEARCH_RICH_MARKER = "E2E_SEARCH_RICH"
-SEARCH_RICH_QUERY = "agentic os 오버뷰"
+SEARCH_RICH_QUERY = "에이전트 실행 환경 오버뷰"
 SEARCH_RICH_FINAL_CONTENT = "E2E rich search rendering complete."
 SEARCH_SHOP_MARKER = "E2E_SEARCH_SHOP"
 SEARCH_SHOP_QUERY = "shop:무선 키보드"

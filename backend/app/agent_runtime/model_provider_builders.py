@@ -247,6 +247,8 @@ def _apply_openai_compatible_base_url(provider: str, kwargs: dict[str, Any]) -> 
 
     if "base_url" in kwargs:
         return
+    if provider == "openai_compatible":
+        raise ValueError("OpenAI-compatible models require an explicit base_url")
     default = _OPENAI_FAMILY_BASE_URLS.get(provider)
     if default:
         kwargs["base_url"] = default

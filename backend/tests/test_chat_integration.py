@@ -223,9 +223,9 @@ async def test_build_tools_config_injects_mcp_secret_header(
 
     server = McpServer(
         user_id=TEST_USER_ID,
-        name="Hancom GW",
+        name="Example Gateway",
         transport="streamable_http",
-        url="http://localhost:18003/mcp",
+        url="https://gateway.example.test/mcp",
         credential_id=mcp_cred.id,
         headers={},
         env_vars={},
@@ -292,7 +292,7 @@ async def test_build_tools_config_blocks_mcp_credential_subject_mismatch(
         user_id=TEST_USER_ID,
         name="Mismatched MCP",
         transport="streamable_http",
-        url="http://localhost:18003/mcp",
+        url="https://gateway.example.test/mcp",
         credential_id=mcp_cred.id,
         headers={},
         env_vars={},
