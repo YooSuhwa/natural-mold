@@ -16,7 +16,7 @@
 
 한국어 · [English](README.md) · [기여 가이드](CONTRIBUTING.md) · [보안](SECURITY.md)
 
-[기능](#기능) · [몰디 오피스](#몰디-오피스) · [빠른 시작](#빠른-시작) · [로컬 개발](#로컬-개발) · [설정](#설정) · [아키텍처](#아키텍처) · [테스트](#테스트) · [문서](#문서)
+[기능](#기능) · [몰디 오피스](#몰디-오피스) · [빠른 시작](#빠른-시작) · [로컬 개발](#로컬-개발) · [설정](#설정) · [아키텍처](#아키텍처) · [테스트](#테스트) · [문서](#문서) · [메인테이너](#메인테이너)
 
 <!-- project-current-source: migration=i100_agent_office_appearance; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-06 -->
 
@@ -413,6 +413,15 @@ flowchart LR
 | [docs/tool-setup-guide.md](docs/tool-setup-guide.md) | 내장 도구 키 설정 |
 | [docs/e2e-coverage.md](docs/e2e-coverage.md) | E2E 범위 |
 | [CLAUDE.md](CLAUDE.md), [frontend/AGENTS.md](frontend/AGENTS.md) | 개발 규칙 |
+
+## 메인테이너
+
+| 메인테이너 | 역할 |
+|---|---|
+| [@YooSuhwa](https://github.com/YooSuhwa) | 프로젝트 소유자 |
+| [@ranian963](https://github.com/ranian963) | 리드 메인테이너: 에이전트 런타임, 권한, 백엔드와 프런트엔드 |
+
+새 PR의 리뷰 요청은 [`.github/CODEOWNERS`](.github/CODEOWNERS)를 따릅니다.
 
 ## 기여와 라이선스
 

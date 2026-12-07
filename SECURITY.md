@@ -17,8 +17,11 @@ Report through one of:
 
 1. **GitHub Security Advisories** —
    <https://github.com/YooSuhwa/natural-mold/security/advisories/new>
-2. **Email** — open a private channel with the maintainers (see the repo
-   profile / CODEOWNERS).
+2. **Maintainers** — if you cannot use Security Advisories, contact a
+   maintainer listed in [`.github/CODEOWNERS`](.github/CODEOWNERS) or in the
+   [Maintainers](README.md#maintainers) section of the README through their
+   GitHub profile and ask for a private channel. Do not post vulnerability
+   details in public issues, pull requests or discussions.
 
 When reporting, please include:
 
