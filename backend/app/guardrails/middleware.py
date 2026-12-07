@@ -73,7 +73,6 @@ from app.guardrails.history import (
     rebuild,
     replace_leaf,
     text_digest,
-    viewer_copy,
 )
 from app.guardrails.model_pack import detect_texts
 from app.guardrails.pseudonyms import Pseudonyms
@@ -316,7 +315,7 @@ class Guard:
         *,
         aligned: bool = False,
     ) -> Any:
-        """``aligned`` keeps the refusal notices, for a caller that indexes into the list."""
+        """``aligned`` preserves message positions for the summarizer's cutoff."""
         blocked_ids, attempted = checkpoint_refusal(request.messages)
         if not blocked_ids:
             blocked_ids, attempted = await self.check_input(request.messages)
@@ -345,7 +344,7 @@ class Guard:
                         model_response=response, command=Command(update={"messages": masked_inputs})
                     )
             return response
-        readable = (viewer_copy if aligned else model_copy)(request.messages)
+        readable = model_copy(request.messages, aligned=aligned)
         messages, decisions, refused = await self.guard_messages(readable)
         if not refused:
             messages = await replace_prior_warnings(self, readable, messages)
@@ -627,7 +626,9 @@ class RefusalCopySummarizationMiddleware(AgentMiddleware):
     @staticmethod
     def _readable(request: ModelRequest) -> ModelRequest:
         # Same length and order as the stored list: the summarizer's cutoff indexes it.
-        return request.override(messages=cast(list[AnyMessage], viewer_copy(request.messages)))
+        return request.override(
+            messages=cast(list[AnyMessage], model_copy(request.messages, aligned=True))
+        )
 
     def wrap_model_call(self, request: Any, handler: Any) -> Any:
         return self.inner.wrap_model_call(self._readable(request), handler)
