@@ -3,7 +3,7 @@
 ## 상태: Phase 1~4 완료, Phase 5 진행 중 (Builder v3 wire 통일)
 
 관련 문서:
-- 마일스톤 진행: `HANDOFF.md` (루트)
+- 마일스톤 진행: `9064807d1:HANDOFF.md` (루트)
 - 분석 PR: feature/hitl-analysis-and-plan (본 PR)
 
 ## Phase 4 결정 회고 (2026-05-06)

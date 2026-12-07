@@ -108,7 +108,7 @@ down_revision: str | None = \"m70_current\"
             "ruff=0.16.5; refreshed=2026-09-05 -->\n"
             "Runtime: `deepagents>=0.7.11,<0.8.0` (lock: 0.7.11); migration: `m71_current`\n"
         ),
-        "TASKS.md": (
+        "docs/TASKS.md": (
             "<!-- project-current-source: migration=m71_current; deepagents=0.7.11; "
             "ruff=0.16.5; refreshed=2026-09-05 -->\n"
             "Current head: `m71_current`; historical M59 feature origin.\n"
@@ -528,7 +528,7 @@ def test_inspect_project_facts_ignores_untracked_metadata(fixture_repository: Pa
     )
 
 
-@pytest.mark.parametrize("path", ["TASKS.md", "docs/PRD.md"])
+@pytest.mark.parametrize("path", ["docs/TASKS.md", "docs/PRD.md"])
 def test_inspect_project_facts_rejects_stale_current_source_contract(
     fixture_repository: Path, path: str
 ) -> None:

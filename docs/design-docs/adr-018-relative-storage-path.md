@@ -191,7 +191,7 @@ Downgrade는 noop (데이터 복원 불가, schema 변경도 없음).
    - `tests/test_skill_service_paths.py` — text/package create 후 컬럼 값이 상대인지 단언
    - `tests/test_marketplace_paths.py` — publish/install 후 동일 단언
 8. `scripts/worktree-setup.sh` — `backend/data` symlink 추가
-9. `CLAUDE.md` / `HANDOFF.md` 업데이트
+9. `CLAUDE.md` / `5d1d78ead:HANDOFF.md` 업데이트
 10. ruff + pytest 전체 통과 검증 후 PR
 
 ---

@@ -170,7 +170,8 @@ def _per_thread_runtime_root(
         └── conversations/<thread_id>/   # script outputs
 
     LangGraph ``thread_id`` is reused so the cleanup job can correlate
-    runtime roots with active checkpoints (Spec §9 / progress.txt gotcha).
+    runtime roots with active checkpoints (Spec §9 and
+    docs/archive/agent-sessions/progress.txt).
     """
 
     if agent_runtime_name:

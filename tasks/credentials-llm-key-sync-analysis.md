@@ -387,7 +387,7 @@ assert response.status_code == 204
 - Mock `settings.anthropic_api_key = "env-override"` after initial load
 - Assert: create_chat_model("anthropic", ..., api_key=None) uses dict value, not settings
 
-**Decision** (per CHECKPOINT.md line 20): **env > credentials** for backward compat.
+**Decision** (per tasks/archive/2026-05-06-service-llm-key/CHECKPOINT.md line 20): **env > credentials** for backward compat.
 - Startup: Load `.env` into `_ENV_FALLBACK` first (settings layer)
 - Startup: Sync credentials, but only if `_ENV_FALLBACK[provider]` is empty or None
 - Result: `.env` keys are never overwritten by credentials

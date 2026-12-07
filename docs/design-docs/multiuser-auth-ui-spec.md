@@ -3,7 +3,7 @@
 - **Status**: Accepted (2026-05-08)
 - **Author**: tim-cook
 - **Scope**: Phase 7 (프론트엔드 인증) — `~/.claude/plans/replicated-crunching-lark.md` 기반
-- **연관 문서**: `ADR-010-ui-tokens-and-dialog-shell.md` (토큰 시스템), `progress.txt` (API 계약)
+- **연관 문서**: `ADR-010-ui-tokens-and-dialog-shell.md` (토큰 시스템), `tasks/archive-multiuser-auth-2026-05/progress.txt` (API 계약)
 - **승인된 결정**: Email + Password (MVP), HttpOnly Cookie + CSRF, 첫 가입자 자동 super_user
 
 이 문서는 저커버그(프론트엔드 구현자)가 추가 디자인 결정 없이 그대로 구현할 수 있도록 작성되었다.

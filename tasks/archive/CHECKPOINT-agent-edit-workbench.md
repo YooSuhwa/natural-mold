@@ -80,7 +80,7 @@
 
 ## M8 — HANDOFF + 정리 (사티아)
 
-- [ ] HANDOFF.md 갱신
+- [ ] 938c598b6:HANDOFF.md 갱신
 - [ ] tasks/lessons.md 추가
-- [ ] AUDIT.log PROJECT_DONE
+- [ ] tasks/archive/AUDIT-agent-edit-workbench.log PROJECT_DONE
 - [ ] TeamDelete

@@ -1,4 +1,4 @@
-# progress.txt — 백로그 E M5 (UI 통합 + F 흡수, 프론트 전용)
+# tasks/archive/progress-backlog-e-m5.txt — 백로그 E M5 (UI 통합 + F 흡수, 프론트 전용)
 
 ## Codebase Patterns (M1~M4에서 확인된 것)
 - 모델 컬럼 추가 시 Pydantic 응답/요청 + FE 타입 세트 체크 (M3 provider_name, M4 connection_id 두 번 다 블로커)
@@ -78,7 +78,7 @@
 ## S3 구현 결과 (zuckerberg, 2026-04-19)
 - ConnectionBindingDialog 확장 완료: discriminated union `{ type: 'prebuilt' | 'custom' | 'mcp' }`, 237줄 → 524줄
 - 외부 호출부 교체 2건: `tools/page.tsx` (PrebuiltAuthDialog + CustomAuthDialog 인라인 Button + 제어형 open state로), `mcp-server-group-card.tsx` (MCPServerAuthDialog)
-- `add-tool-dialog.tsx` MCP 탭은 손대지 않음 — progress.txt v2에 따라 MCP 셸은 기존 server의 credential 재바인딩만 담당
+- `add-tool-dialog.tsx` MCP 탭은 손대지 않음 — tasks/archive/progress-backlog-e-m5.txt v2에 따라 MCP 셸은 기존 server의 credential 재바인딩만 담당
 - 3 legacy dialog 파일(`prebuilt-auth-dialog.tsx`, `custom-auth-dialog.tsx`, `mcp-server-auth-dialog.tsx`)은 파일 유지 — F 흡수 판정은 외부 호출처 grep 0건으로 (확인됨)
 - 호출부 패턴 (React 19 + shadcn Dialog 제어형):
   - open state를 ToolCard/MCPServerGroupCard 안에 `useState` 로 두고 Button `onClick={() => setOpen(true)}` 로 트리거

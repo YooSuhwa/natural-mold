@@ -251,7 +251,7 @@ ToolResponse 필드 정리 (S1 베조스 보고서와 교차 검증 필수):
 ### 7.2 기능 회귀 테스트
 - MCP legacy 시나리오 테스트(예: `test_tool_service_mcp_legacy.py` 류)는 **삭제** — connection 경로 테스트로 대체 (S5 베조스 담당)
 - CUSTOM bridge override 테스트는 삭제 (chat_service에서 해당 코드 제거)
-- PREBUILT env fallback 테스트는 **유지** (CUSTOM/MCP와 비대칭 의도, HANDOFF.md invariant)
+- PREBUILT env fallback 테스트는 **유지** (CUSTOM/MCP와 비대칭 의도, 5c25f737d:HANDOFF.md invariant)
 
 ### 7.3 실제 PG 검증 (필수)
 docker-compose PostgreSQL에서 `alembic upgrade head && alembic downgrade -1 && alembic upgrade head` 전체 round-trip PASS.

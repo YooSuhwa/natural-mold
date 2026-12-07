@@ -145,5 +145,5 @@
 
 - 프론트 UI/컴포저: `frontend/src/components/chat/`(assistant-thread.tsx, composer, tool-ui/, right-rail/, navigator), `frontend/src/lib/chat/`.
 - 백엔드 런 엔진: `backend/app/agent_runtime/`(langgraph_streaming, runtime_component_builder, model_factory, subagents, trigger_executor, middleware_registry), `backend/app/routers/conversation_agent_protocol_*`, `backend/app/services/`.
-- 계획/문서: `docs/PRD.md`, `docs/design-docs/`(ADR-012/016/019/020, chat-attachments-dev-plan, chat-generative-ui-dev-plan, dev-plan-context-compaction[-marker], generic-tool-call-grouping-plan, hitl-ask-user-standardization-plan), `TASKS.md`.
+- 계획/문서: `docs/PRD.md`, `docs/design-docs/`(ADR-012/016/019/020, chat-attachments-dev-plan, chat-generative-ui-dev-plan, dev-plan-context-compaction[-marker], generic-tool-call-grouping-plan, hitl-ask-user-standardization-plan), `docs/TASKS.md`.
 </content>

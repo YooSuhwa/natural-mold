@@ -66,7 +66,8 @@ class TestRedactCredentialValues:
     def test_short_value_not_replaced(self) -> None:
         """``len(value) < 5`` must NOT trigger replacement — otherwise a
         credential equal to ``"id"`` or ``"a"`` would scrub legitimate
-        bytes everywhere. progress.txt L51 — false-positive 폭증 가드."""
+        bytes everywhere. See docs/archive/agent-sessions/progress.txt L51.
+        """
 
         text = "id=A and id=A and code=A all are legit literals"
         out = redact_credential_values(text, {"TINY_ENV": "A"})

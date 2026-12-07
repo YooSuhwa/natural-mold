@@ -158,7 +158,7 @@ env = {
 
 | | |
 |---|---|
-| 위치 | `backend/app/models/skill.py:25-40` (AgentSkillLink는 별도 파일 아닌 skill.py 안에 정의됨 — progress.txt L42 정확) |
+| 위치 | `backend/app/models/skill.py:25-40` (AgentSkillLink는 별도 파일 아닌 skill.py 안에 정의됨 — docs/archive/agent-sessions/progress.txt L42 정확) |
 | 슬라이스 매핑 | **A** (m42) |
 | 검증 | Read 직접 확인 — 현재 (agent_id, skill_id) composite PK만 |
 | 회귀 위험 | 🟡 Medium — `write_tools.py:398` `AgentSkillLink(skill_id=s.id)` 호출 경로 영향 없음 (nullable JSON으로 추가) |
@@ -198,7 +198,7 @@ http_bearer.py, mcp_oauth2.py, naver_search.py, openai.py,
 openai_compatible.py, openrouter.py
 ```
 
-**⚠️ progress.txt 정정 필요**: progress.txt L38, L70(PRD)는 "14개"라 적었으나 실측 **13개**. PRD §6 표 L68도 14개 나열이라 정합 — 그러나 disk에는 13개 파일만 존재. `(한 개 더 — 확인 필요)` 표시도 동일. 사티아/젠슨에게 확정 보고 필요. (Open Item #OI-1)
+**⚠️ docs/archive/agent-sessions/progress.txt 정정 필요**: docs/archive/agent-sessions/progress.txt L38, L70(PRD)는 "14개"라 적었으나 실측 **13개**. PRD §6 표 L68도 14개 나열이라 정합 — 그러나 disk에는 13개 파일만 존재. `(한 개 더 — 확인 필요)` 표시도 동일. 사티아/젠슨에게 확정 보고 필요. (Open Item #OI-1)
 
 추가 대상 (PRD §8):
 1. `srt_account` — username, password (`srt-booking`)
@@ -266,7 +266,7 @@ openai_compatible.py, openrouter.py
 | 기존 skill upload 흐름 (`routers/skills.py:64`) | 🟡 Medium — 새 컬럼 default 값 채워야 함 | backfill + `test_legacy_upload_sets_origin_kind_created_by_me` |
 | Alembic m18 greenfield 흔적 (`models/skill.py:9`) | 🟢 Low — docstring만 | 변경 불필요 |
 
-**Gotcha (progress.txt L43-44에 이미 기록)**: m41에서 `origin_kind NOT NULL DEFAULT 'created_by_me'` 후 package skill을 `imported_by_me`로 backfill UPDATE 필수. 그렇지 않으면 모든 기존 package skill이 "created_by_me"로 잘못 표시됨.
+**Gotcha (docs/archive/agent-sessions/progress.txt L43-44에 이미 기록)**: m41에서 `origin_kind NOT NULL DEFAULT 'created_by_me'` 후 package skill을 `imported_by_me`로 backfill UPDATE 필수. 그렇지 않으면 모든 기존 package skill이 "created_by_me"로 잘못 표시됨.
 
 ### 3.2 m42 — `AgentSkillLink.config` JSON 추가
 
@@ -333,7 +333,7 @@ openai_compatible.py, openrouter.py
 
 1. **삭제 가능 코드 없음** — 마켓플레이스는 "메우는 작업". `legacy` 주석 6곳은 모두 historical context로 유지.
 2. **빈 구멍 6개 검증 완료** — (a) `executor.py:544-548` broad mount 🔴, (b) `executor.py:144-150` env credential 미주입 🔴, (c) `packager.py` secret scan 부재 🔴, (d) `skills` 12 컬럼 0개, (e) `agent_skills.config` 0개, (f) k-skill용 credential definition 0개.
-3. **progress.txt 정정 필요** — credential definitions 14개라 적혔으나 실측 **13개** (anthropic, openai, google_genai, azure_openai, openrouter, openai_compatible, google_search, naver_search, google_workspace_oauth2, http_bearer, http_basic, http_api_key, mcp_oauth2). PRD §6 표는 14개 나열 — 합의 필요.
+3. **docs/archive/agent-sessions/progress.txt 정정 필요** — credential definitions 14개라 적혔으나 실측 **13개** (anthropic, openai, google_genai, azure_openai, openrouter, openai_compatible, google_search, naver_search, google_workspace_oauth2, http_bearer, http_basic, http_api_key, mcp_oauth2). PRD §6 표는 14개 나열 — 합의 필요.
 4. **회귀 핵심 2개** — m41 backfill에서 기존 package skill을 `imported_by_me`로 마킹하지 않으면 origin badge 오류. secret_scan `\bsk-…\b` boundary 없으면 false-positive로 정상 docstring 차단.
 5. **8개 출시 게이트 모두 Slice A~F에 매핑 완료**. 각 게이트당 최소 2개 검증 테스트 식별. G(frontend)는 직접 책임 없음 — M9 e2e에서만 검증.
 
@@ -343,7 +343,7 @@ openai_compatible.py, openrouter.py
 
 | ID | 항목 | 담당 |
 |----|------|------|
-| OI-1 | credential definitions 13 vs 14 — progress.txt L38/L70 + PRD §6 표 정정 | 사티아/피차이 확인 |
+| OI-1 | credential definitions 13 vs 14 — docs/archive/agent-sessions/progress.txt L38/L70 + PRD §6 표 정정 | 사티아/피차이 확인 |
 | OI-2 | `_create_skill_execute_tool` SkillToolContext dataclass 리팩토링 (Step 3 단순화) | 젠슨 — Slice E 구현 시 적용 검토 |
 | OI-3 | `executor.py:546-571` skill mount/prompt 블록을 `_build_skill_runtime_context`로 분리 (테스트 격리) | 젠슨 — Slice E |
 | OI-4 | secret_scan false-positive 기준 (boundary regex 명세) | 젠슨 — Slice C 구현 전 spec 보강 |

@@ -1,4 +1,4 @@
-# progress.txt — Agent Edit Workbench (통합 워크벤치 리뉴얼)
+# tasks/archive/progress-agent-edit-workbench.txt — Agent Edit Workbench (통합 워크벤치 리뉴얼)
 
 ## 프로젝트 컨텍스트
 
@@ -6,7 +6,7 @@
 - **Base**: main @ 0609210 (PR #77 머지)
 - **브랜치**: `feature/agent-edit-workbench`
 - **계획**: `/Users/chester/.claude/plans/image-41-ticklish-sky.md`
-- **CHECKPOINT**: `/Users/chester/dev/natural-mold/CHECKPOINT.md`
+- **CHECKPOINT**: `tasks/archive/CHECKPOINT-agent-edit-workbench.md`
 
 ## 핵심 설계 결정
 

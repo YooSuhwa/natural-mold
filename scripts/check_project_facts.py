@@ -25,7 +25,7 @@ ADR_ROW: Final = re.compile(r"^\|\s*(ADR-\d{3})\s*\|.*?\]\(([^)]+)\)", re.MULTIL
 MARKDOWN_LINK: Final = re.compile(r"\[[^]]+\]\(([^)]+)\)")
 VERSION_CLAUSE: Final = re.compile(r"(<=|>=|==|!=|<|>)(\d+(?:\.\d+)*)")
 FACT_SURFACES: Final = ("README.md", "README_KO.md", "AGENTS.md", "docs/ARCHITECTURE.md")
-CURRENT_CONTRACT_SURFACES: Final = (*FACT_SURFACES, "TASKS.md", "docs/PRD.md")
+CURRENT_CONTRACT_SURFACES: Final = (*FACT_SURFACES, "docs/TASKS.md", "docs/PRD.md")
 CURRENT_SOURCE_CONTRACT: Final = re.compile(
     r"<!-- project-current-source: migration=([\w-]+); deepagents=([0-9.]+); "
     r"ruff=([0-9.]+); refreshed=(\d{4}-\d{2}-\d{2}) -->"

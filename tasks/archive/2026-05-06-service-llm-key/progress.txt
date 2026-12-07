@@ -1,8 +1,8 @@
-# progress.txt — TTH 팀 공유 메모리
+# tasks/archive/2026-05-06-service-llm-key/progress.txt — TTH 팀 공유 메모리
 
 ## 프로젝트
 Credential/Tools/Skills 그린필드 리라이트
-- 참조: `PLAN.md` (루트), `/Users/chester/.claude/plans/plan-md-poc-lexical-bumblebee.md`, `CHECKPOINT.md`
+- 참조: `PLAN.md` (루트), `/Users/chester/.claude/plans/plan-md-poc-lexical-bumblebee.md`, `tasks/archive/CHECKPOINT-greenfield-credentials.md`
 - PoC 단계 → dev DB 폐기 OK
 - 단일 PR, 마일스톤별 별도 커밋
 - 시작: 2026-04-29
@@ -565,9 +565,9 @@ dual-path transition. 본 PR은 양쪽 모두 작동하게 만드는 transition 
 Phase 3에서 legacy 제거.
 
 ## 필독 (모든 팀원)
-- `HANDOFF.md` (루트) — Phase 1 완료 상태 + Phase 2 작업 명세
+- `fa869b953:HANDOFF.md` (루트) — Phase 1 완료 상태 + Phase 2 작업 명세
 - `docs/design-docs/adr-012-hitl-middleware-migration.md` (특히 §3, §4, §7)
-- `CHECKPOINT.md` (마일스톤 + 검증 커맨드)
+- `f0ad1c656:CHECKPOINT.md` (마일스톤 + 검증 커맨드)
 - `docs/exec-plans/active/hitl-phase2-contract.md` (M0에서 피차이가 작성)
 
 ## Phase 1 산출물 (수정 금지)
@@ -636,7 +636,7 @@ frontend는 표준 우선 처리, legacy fallback. 두 chunk가 같은 interrupt
 
 ## 파일 경계
 
-- 피차이: `docs/exec-plans/active/hitl-phase2-contract.md` (신규), `docs/design-docs/index.md` 갱신, `CHECKPOINT.md` 보조
+- 피차이: `docs/exec-plans/active/hitl-phase2-contract.md` (신규), `docs/design-docs/index.md` 갱신, `f0ad1c656:CHECKPOINT.md` 보조
 - 젠슨: `backend/app/schemas/conversation.py`, `backend/app/routers/conversations.py:813-833`, `backend/app/agent_runtime/streaming.py:331-367`, `backend/app/agent_runtime/executor.py` (resume 경로만, _prepare_agent 보존)
 - 저커버그: `frontend/src/lib/types/index.ts`, `frontend/src/lib/chat/use-chat-runtime.ts`, `frontend/src/lib/sse/stream-resume.ts`, `frontend/src/lib/chat/hitl-context.ts`, `frontend/src/messages/ko.json`
 - 베조스: `backend/tests/test_hitl_phase2_wire.py` (신규), `frontend/src/lib/chat/__tests__/` (신규 또는 보강)
@@ -701,7 +701,7 @@ frontend는 표준 우선 처리, legacy fallback. 두 chunk가 같은 interrupt
 [2026-05-06 bezos M1 — 의존성 매핑 핵심 발견]
 - ask_user는 두 경로에서 사용: (1) 메인 채팅 도구 (executor.py에 자동 주입) (2) builder_v3 native interrupt (phase2_intent.py + router.py)
 - builder_v3는 ADR-012 §Phase 5 보존 영역. 따라서 옵션 B retire = (1)만 한정.
-- streaming.py의 ask_user 어댑터 분기는 builder_v3가 여전히 native interrupt 발행하므로 보존 필수. HANDOFF.md "어댑터 분기 제거" 안내는 옵션 A 가정.
+- streaming.py의 ask_user 어댑터 분기는 builder_v3가 여전히 native interrupt 발행하므로 보존 필수. 82618293d:HANDOFF.md "어댑터 분기 제거" 안내는 옵션 A 가정.
 - frontend UserInputUI 컴포넌트, ko.json userInput 라벨 모두 builder_v3 의존 → 보존.
 - 결과: 코드 변경은 backend executor.py + tools/ask_user.py 삭제 + tests 정리. frontend는 주석만 갱신.
 - 회귀 가드 핵심 패턴: 도구 자체 미주입 시 LLM 호출 불가(tool definition 0). builder_v3 native interrupt 파이프라인은 별도 가드.

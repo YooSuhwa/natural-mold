@@ -795,5 +795,5 @@ See `docs/agent-api.md` for request examples.
   coverage around branch links, shares, and generated-file permissions.
 - Marketplace MCP/Agent publish/install is implemented; external authentication,
   complex dependency/binding combinations and long-running operations need broader coverage.
-- `CHECKPOINT.md` and older execution notes are historical records, not current
+- `docs/archive/agent-sessions/CHECKPOINT.md` and older execution notes are historical records, not current
   architecture references.

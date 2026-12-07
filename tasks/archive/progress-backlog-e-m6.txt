@@ -1,4 +1,4 @@
-# progress.txt — 백로그 E M6 (Cleanup — backend drop + legacy 제거)
+# tasks/archive/progress-backlog-e-m6.txt — 백로그 E M6 (Cleanup — backend drop + legacy 제거)
 
 ## Codebase Patterns (M1~M5에서 확인된 것)
 
@@ -125,4 +125,4 @@
   4. Connection status=disabled → ToolConfigError fail-closed
   5. DB 직접 검증 — `\d tools` / `\d agent_tools` / `to_regclass('mcp_servers')`
 
-- 2026-04-21 [베조스 S5]: 종합 판정 = **그린**. MCP 경계 침범 0건, 회귀 발견 0건. 사티아 S6(HANDOFF.md + 단일 커밋) 진행 가능.
+- 2026-04-21 [베조스 S5]: 종합 판정 = **그린**. MCP 경계 침범 0건, 회귀 발견 0건. 사티아 S6(5c25f737d:HANDOFF.md + 단일 커밋) 진행 가능.

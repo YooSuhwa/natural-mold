@@ -1,4 +1,4 @@
-# progress.txt — 백로그 E M4 · CUSTOM Connection 통합 (팀 공유 메모리)
+# tasks/archive/progress-backlog-e-m4.txt — 백로그 E M4 · CUSTOM Connection 통합 (팀 공유 메모리)
 
 이전 작업 아카이브:
 - M1: `tasks/archive/progress-backlog-e-m1.txt`
@@ -176,7 +176,7 @@ pnpm build
     * `test_create_custom_tool_with_connection_id_returns_connection_id`: POST `/api/tools/custom` with `connection_id` → 201 + response `connection_id` round-trip (ToolResponse 회귀 fence).
     * `test_create_custom_tool_rejects_other_user_connection`: 다른 user의 custom connection → 404 (IDOR).
     * `test_create_custom_tool_rejects_non_custom_connection_type`: PREBUILT type connection → 404 (type guard, satya HOTFIX 가드 회귀 fence).
-  - 파일 경계 준수: `tests/test_connection_custom_resolve.py`(신규), `tests/test_tools_router_extended.py`(추가만), `progress.txt`, `AUDIT.log`만 편집. services/models/migrations/frontend 전부 **무수정**.
+  - 파일 경계 준수: `tests/test_connection_custom_resolve.py`(신규), `tests/test_tools_router_extended.py`(추가만), `tasks/archive/progress-backlog-e-m4.txt`, `36b2520f9:AUDIT.log`만 편집. services/models/migrations/frontend 전부 **무수정**.
   - 검증:
     * `uv run ruff check tests/test_tools_router_extended.py tests/test_connection_custom_resolve.py` PASS
     * `uv run pytest` **637 passed**, 1 deselected, 3 warnings (623+ 목표 충족, M4 전체 +14 테스트, 회귀 0)
@@ -198,7 +198,7 @@ pnpm build
     (a) `useCreateConnection.onSuccess`에 `qc.setQueryData(scopeKey, prev => [...prev, created])` 추가해 캐시 즉시 seed (`scopeKey` export로 변경).
     (b) `resolveCustomConnectionId`가 closure의 `customConnections` 대신 `qc.getQueryData(scopeKey({type:'custom', provider_name:'custom_api_key'}))`로 캐시 직접 read — render 사이 setQueryData 결과 즉시 반영.
   검증: pnpm lint 0 errors / pnpm build 15 routes PASS. backend 미수정.
-  **bezos 가이드 정정**: tasks/deletion-analysis-e-m4.md S1 #3은 "신규 row credential_id 전달 금지"였으나 실제로는 bridge 기간 동안 양쪽 다 채워야 함 — M5에서 consumer migration 완료 시 제거. progress.txt에 정정 기록.
+  **bezos 가이드 정정**: tasks/deletion-analysis-e-m4.md S1 #3은 "신규 row credential_id 전달 금지"였으나 실제로는 bridge 기간 동안 양쪽 다 채워야 함 — M5에서 consumer migration 완료 시 제거. tasks/archive/progress-backlog-e-m4.txt에 정정 기록.
 - [2026-04-19T10:30] satya CODEX_REVIEW_FIX_2 codex 2차 review에서 m11 P1 추가 발견 — 수정.
   (P1) `m11._migrate_custom_credentials` lookup 쿼리에 `display_name LIKE :marker` 필터가 있어, 사용자가 M1 connection POST API로 미리 만든 manual CUSTOM connection이 있어도 매칭 실패 → 새 `[m11-auto-seed]` 행을 생성하고 tool들을 그쪽으로 repoint. 결과: manual connection 고립, ADR-008 1-credential→1-connection 불변 위반.
   본질: 마커가 두 용도(downgrade 식별 + upgrade idempotency)에 섞여 사용됨. **upgrade lookup**은 (user_id, type='custom', credential_id) 단위로 넓게 매칭해야 하고, 마커는 INSERT 시점에만 부착(downgrade 안전).
@@ -253,6 +253,6 @@ pnpm build
   (Medium) error_code 문자열 `"CUSTOM_CONNECTION_DISABLED"` / `"CUSTOM_CONNECTION_UNBOUND"` → `connection_service` 모듈 레벨 상수 2종으로 추출. 재사용 지점(validate_connection_for_custom_tool + create_connection get-or-create)에서 공용. `M11_SEED_MARKER` 패턴과 일관.
   (Low) `add-tool-dialog.tsx`의 dead fallback 제거 — `(cached ?? customConnections)?.find(...)`에서 `customConnections` fallback은 도달 불가(같은 쿼리키 useConnections가 cache 채움)라 `cached?.find(...)`로 단순화. `useConnections` 호출은 캐시 등록 목적이라 destructure 제거.
   (Low) `use-connections.ts`의 중복 invalidate 제거 — `scopeK`는 `['connections']` prefix subset이라 `invalidateQueries({ queryKey: ['connections'] })` 한 번으로 커버. setQueryData는 scope-specific seed로 유지.
-  (Low) 과도한 "Codex adversarial 1차 [high] — ..." 류 리뷰 참조 주석을 `_resolve_prebuilt_auth`/`_resolve_custom_auth`/`create_custom_tool`/`create_connection`/FE에서 정리. 핵심 invariant(WHY)만 남기고 round 트레이스는 git log/progress.txt에 귀속. m11 migration의 라운드 주석은 복잡성 설명을 위해 유지.
+  (Low) 과도한 "Codex adversarial 1차 [high] — ..." 류 리뷰 참조 주석을 `_resolve_prebuilt_auth`/`_resolve_custom_auth`/`create_custom_tool`/`create_connection`/FE에서 정리. 핵심 invariant(WHY)만 남기고 round 트레이스는 git log / tasks/archive/progress-backlog-e-m4.txt에 귀속. m11 migration의 라운드 주석은 복잡성 설명을 위해 유지.
   검증: ruff PASS / pytest **646 passed** (회귀 0, CUSTOM 테스트 2건 assertion 업데이트) / alembic 왕복 PASS / pnpm lint 0 errors / pnpm build 15 routes PASS.
   **이월 (M5/M6)**: m11의 3종 provenance 테이블 공용 헬퍼 모듈화, m11 dedup/backfill 쿼리 배치(N→상수, 1회성이라 ROI 낮음), `connection_service.create_connection` SELECT+INSERT → `ON CONFLICT RETURNING` 1-round-trip, `tool_service`에서 selectinload(Connection.credential)로 2→1 round-trip.

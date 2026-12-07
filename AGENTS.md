@@ -93,6 +93,7 @@ natural-mold/
 │   └── AGENTS.md                # Next.js 16 주의사항
 │
 ├── docs/
+│   ├── TASKS.md                     # 태스크 목록
 │   ├── PRD.md                   # 제품 요구사항 정의서
 │   ├── PRD-screens.md           # 화면별 와이어프레임
 │   ├── ARCHITECTURE.md          # 시스템 아키텍처
@@ -101,7 +102,6 @@ natural-mold/
 │   └── marketplace-resources-prd.md # Agent/MCP/Skill 마켓플레이스 PRD + 구현 상태
 │
 ├── docker-compose.yml           # PostgreSQL + Backend + Frontend
-├── TASKS.md                     # 태스크 목록
 └── .node-version                # Node 22 핀 (nvm/fnm/asdf 호환; Python은 uv가 관리)
 ```
 
@@ -557,5 +557,5 @@ ENV에서 자동으로 생성되는 `is_system=True` credentials는 production �
 - **구현됨**: MCP/Agent marketplace 게시·설치 및 공용 wizard, assistant-ui 0.15.38, 입력 큐·실행 지표·MCP Apps·고정 요약(M73~M76), Pyright basic-mode 오류 0 및 차단 CI. 일반 채팅에서 실행 중인 작업에 보충 지시(Steer)를 보낼 수 있다. 사용 여부는 회사·조직 설정의 기능 항목(`chat.steer`, `app/feature_settings.py`)으로 정하고 `CHAT_STEER_ENABLED`는 비상 정지로만 쓴다.
 - **다음 단계**: E2E 범위·실행 결과는 `docs/e2e-coverage.md`에서 관리. 외부 OAuth 및
   복잡한 marketplace 설치 조합, 접근성·키보드·성능 검증은 후속 범위.
-- 자세한 태스크 현황은 `TASKS.md` 참조
+- 자세한 태스크 현황은 `docs/TASKS.md` 참조
 - 기능 명세는 `docs/PRD.md` + `docs/PRD-screens.md` 참조

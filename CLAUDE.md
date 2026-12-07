@@ -90,6 +90,7 @@ natural-mold/
 │   └── AGENTS.md                # Next.js 16 주의사항
 │
 ├── docs/
+│   ├── TASKS.md                     # 태스크 목록
 │   ├── PRD.md                   # 제품 요구사항 정의서
 │   ├── PRD-screens.md           # 화면별 와이어프레임
 │   ├── ARCHITECTURE.md          # 시스템 아키텍처
@@ -98,7 +99,6 @@ natural-mold/
 │   └── marketplace-resources-prd.md # Agent/MCP/Skill 마켓플레이스 PRD + 구현 상태
 │
 ├── docker-compose.yml           # PostgreSQL + Backend + Frontend
-├── TASKS.md                     # 태스크 목록
 └── .node-version                # Node 22 핀 (nvm/fnm/asdf 호환; Python은 uv가 관리)
 ```
 
@@ -500,5 +500,5 @@ ENV에서 자동으로 생성되는 `is_system=True` credentials는 production �
 - **백엔드**: M69까지 마이그레이션 적용. 멀티유저 인증, marketplace skill publish/install, System LLM settings, schedule productization, Agent API, memory controls, audit events, generated artifacts, credential OAuth states, conversation runs, agent blueprints, chat navigator indexes, subagent runtime, executor split 반영.
 - **프론트엔드**: 멀티유저 로그인/회원가입 UI, MCP 서버 관리, Skill/Credential/Marketplace 관리, 채팅 SSE 스트리밍, artifact preview/right rail/library, memory/settings, Agent API settings, 트리거 스케줄링, Builder 마법사.
 - **다음 단계**: MCP/Agent marketplace 확장, artifact/share E2E 강화, long-running scheduler/worktree 운영 안정화.
-- 자세한 태스크 현황은 `TASKS.md` 참조
+- 자세한 태스크 현황은 `docs/TASKS.md` 참조
 - 기능 명세는 `docs/PRD.md` + `docs/PRD-screens.md` 참조

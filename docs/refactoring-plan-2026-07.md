@@ -1286,12 +1286,12 @@
 | 항목 | 출처 | 비고 |
 |------|------|------|
 | G1 멀티모달 입력 — 첨부 이미지가 모델에 전달 안 됨 | `docs/design-docs/chat-feature-gap-analysis.md` | **채팅 갭 1순위**. 끊김점이 `conversation_agent_protocol_commands.py` 한 곳으로 좁혀져 있고 `models.supports_vision` 컬럼 존재 — 공수 M. checkpoint base64 팽창만 리스크 |
-| Marketplace MCP/Agent publish·install UX 확장 | `TASKS.md` Active Follow-ups | Skill Phase 1 완료 상태. install_service에 MCP/blueprint 경로는 이미 존재(BE-S3 분해와 함께 진행 권장) |
-| 아티팩트/공유/마켓 설치/메모리 승인 E2E 확충 | `TASKS.md` | IX-7(프로젝트 분리)과 함께 |
-| 멀티-worktree 스케줄러 하드닝 | `TASKS.md` | SEC-3(중복실행 가드)이 선행 조건 |
+| Marketplace MCP/Agent publish·install UX 확장 | `docs/TASKS.md` Active Follow-ups | Skill Phase 1 완료 상태. install_service에 MCP/blueprint 경로는 이미 존재(BE-S3 분해와 함께 진행 권장) |
+| 아티팩트/공유/마켓 설치/메모리 승인 E2E 확충 | `docs/TASKS.md` | IX-7(프로젝트 분리)과 함께 |
+| 멀티-worktree 스케줄러 하드닝 | `docs/TASKS.md` | SEC-3(중복실행 가드)이 선행 조건 |
 | OpenWiki Phase 2 — 스케줄 자동갱신 | 메모리(openwiki 분석) | 트리거 경로의 스킬 차단(`risk.py:317-325`) 해제 + invoke 경로 artifact recorder 주입 필요 |
 | 스킬 빌더 멀티턴 대화 이관 + 스킬 관리 UI 대개편 | 메모리(skill-ui-overhaul) | 현 스킬 빌더는 single-shot 폼 — 옵션 A(shell 재사용)/B(deep-agent 재작성)/C(일반 에이전트화) 결정 필요 |
-| 미들웨어 UX Phase D — 프리셋/실행 순서 DnD/provider 자동 감지 | `TASKS.md` Phase 14 잔여 | 레지스트리·UI 인프라 완비, 순수 UX 작업 |
+| 미들웨어 UX Phase D — 프리셋/실행 순서 DnD/provider 자동 감지 | `docs/TASKS.md` Phase 14 잔여 | 레지스트리·UI 인프라 완비, 순수 UX 작업 |
 | 채팅 소소한 quick win 군: G9 슬래시 커맨드, G11 CSV/컬럼 토글, G12 음성·draft, G15 시간치환, G10-C/D | chat-feature-gap-analysis | 전부 S급으로 feasibility 검증 완료 |
 
 ### 11-B. 신규 기능 제안 (우선순위순)

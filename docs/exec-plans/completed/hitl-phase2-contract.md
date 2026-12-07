@@ -167,7 +167,7 @@ async for chunk in agent.astream(Command(resume=resume_payload), config=config, 
 }}
 ```
 
-**`interrupt_id` 동봉 결정 (단정)**: ADR-012 §4의 표준 형식에는 명시되어 있지 않다. 그러나 Phase 2 transition 안전망으로 **표준 chunk에도 `interrupt_id`를 함께 emit**한다 — frontend가 (a) legacy chunk와의 dedup, (b) stale 검증(`lastInterruptIdRef`)을 끊김 없이 유지하기 위함이다. progress.txt §"Gotchas (Phase 2)" 참조. Phase 3에서 legacy 제거 시 함께 제거 검토 (단, frontend stale 검증을 별도 correlation 필드로 대체 후).
+**`interrupt_id` 동봉 결정 (단정)**: ADR-012 §4의 표준 형식에는 명시되어 있지 않다. 그러나 Phase 2 transition 안전망으로 **표준 chunk에도 `interrupt_id`를 함께 emit**한다 — frontend가 (a) legacy chunk와의 dedup, (b) stale 검증(`lastInterruptIdRef`)을 끊김 없이 유지하기 위함이다. tasks/archive/2026-05-06-service-llm-key/progress.txt §"Gotchas (Phase 2)" 참조. Phase 3에서 legacy 제거 시 함께 제거 검토 (단, frontend stale 검증을 별도 correlation 필드로 대체 후).
 
 ### 4.2 legacy chunk (보존)
 
@@ -483,7 +483,7 @@ for tool_name, tool_config in interrupt_on.items():
 
 ### M4 — 통합 검증 (사티아)
 
-위 backend + frontend + 신규 테스트 전부 PASS + HANDOFF.md를 Phase 3 사전 정보로 갱신.
+위 backend + frontend + 신규 테스트 전부 PASS + f0ad1c656:HANDOFF.md를 Phase 3 사전 정보로 갱신.
 
 ---
 

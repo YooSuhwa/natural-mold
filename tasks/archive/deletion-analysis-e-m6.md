@@ -3,7 +3,7 @@
 **담당**: 베조스 (QA / Musk Step 2)
 **base**: main @ `ad8c0fd` (PR #58 M5 머지)
 **worktree**: `/Users/chester/dev/natural-mold/.claude/worktrees/backlog-e-m6`
-**참고**: `CHECKPOINT.md` (스코프 locked), `progress.txt` (gotchas), `HANDOFF.md`
+**참고**: `tasks/archive/CHECKPOINT-backlog-e-m6.md` (스코프 locked), `tasks/archive/progress-backlog-e-m6.txt` (gotchas), `5c25f737d:HANDOFF.md`
 **판정**: **주의 (CAUTION)** — agent_tools.config drop은 **세 부분을 동시에** 정리해야 회귀 없음
 
 범례: `[D]`=삭제 / `[S]`=단순화(부분 편집) / `[K]`=유지
@@ -142,7 +142,7 @@
 - `[D] frontend/src/components/tool/mcp-server-group-card.tsx` — 파일 전체 삭제
 - `[S] frontend/src/components/connection/connection-binding-dialog.tsx:35, 80, 467-506-521` — `useUpdateMCPServer` 사용 제거. MCP binding은 credential_id 만 업데이트하는 것이 아니라 connection 자체를 통해 가야 함. **M5.5/M6.1 옵션 D 영역 — M6 범위에서 단순 제거 불가. 저커버그 S4와 피차이/사티아 합의 필요.**
 
-> **⚠ 저커버그 S4 scope creep 경고**: `app/tools/page.tsx`, `add-tool-dialog.tsx`, `connection-binding-dialog.tsx`, `mcp-server-*-dialog` 은 CHECKPOINT.md S4 "thin cleanup" 범위를 초과할 수 있다. 사티아에게 M6.1 로 분리하는 승인 요청 권고.
+> **⚠ 저커버그 S4 scope creep 경고**: `app/tools/page.tsx`, `add-tool-dialog.tsx`, `connection-binding-dialog.tsx`, `mcp-server-*-dialog` 은 tasks/archive/CHECKPOINT-backlog-e-m6.md S4 "thin cleanup" 범위를 초과할 수 있다. 사티아에게 M6.1 로 분리하는 승인 요청 권고.
 
 ### 5. 테스트 (유지/삭제 결정)
 
@@ -292,7 +292,7 @@ SELECT agent_id, tool_id, config FROM agent_tools WHERE config IS NOT NULL;
 - [x] 프론트엔드 신규 기능 **0건**
 
 **⚠ scope 경계 fuzzy**:
-- `frontend/src/app/tools/page.tsx` 의 MCP 섹션 제거는 CHECKPOINT.md §S4 "thin cleanup"을 초과할 가능성. **저커버그 S4에서 별도 판단 필요** — 타입/API 삭제로 빌드 에러 나는 곳만 최소 수정 vs 전체 MCP 섹션 drop.
+- `frontend/src/app/tools/page.tsx` 의 MCP 섹션 제거는 tasks/archive/CHECKPOINT-backlog-e-m6.md §S4 "thin cleanup"을 초과할 가능성. **저커버그 S4에서 별도 판단 필요** — 타입/API 삭제로 빌드 에러 나는 곳만 최소 수정 vs 전체 MCP 섹션 drop.
 - `PATCH /api/tools/{tool_id}/auth-config` 라우터 삭제 여부 — 기술적으로 dead이지만 삭제는 API contract 변경. 보수 판정: **유지 + internal no-op 처리** 가능하나, 권장은 **삭제** (M6 목표는 "legacy 전체 제거").
 
 ---
@@ -316,16 +316,16 @@ SELECT agent_id, tool_id, config FROM agent_tools WHERE config IS NOT NULL;
 4. Table drop:
    DROP TABLE mcp_servers   -- credential FK ondelete=SET NULL 이므로 단순 drop
 ```
-downgrade: 구조 복구만, 데이터 복구 불가 (progress.txt 이미 명시).
+downgrade: 구조 복구만, 데이터 복구 불가 (tasks/archive/progress-backlog-e-m6.txt 이미 명시).
 
 ### 2. `_resolve_legacy_tool_auth` 처리 방식
 
 **완전 삭제**. 모든 호출처:
-- PREBUILT `provider_name IS NULL` 분기 (chat_service.py:433) — **분기 자체 제거**, PREBUILT는 provider_name 강제. provider_name NULL row는 m10에서 이미 백필되었어야 함 (progress.txt: "m10 백필 실패 row" = 이론상 0).
+- PREBUILT `provider_name IS NULL` 분기 (chat_service.py:433) — **분기 자체 제거**, PREBUILT는 provider_name 강제. provider_name NULL row는 m10에서 이미 백필되었어야 함 (tasks/archive/progress-backlog-e-m6.txt: "m10 백필 실패 row" = 이론상 0).
 - CUSTOM `connection_id IS NULL` 분기 (chat_service.py:319) — **ToolConfigError raise**로 변경. M4/M5에서 모든 CUSTOM tool이 connection 경유로 이관됨 (m11 migration).
 - BUILTIN else (chat_service.py:441-443) — BUILTIN은 auth 필요 없음 → `cred_auth = {}` 로 변경. 혹시 legacy BUILTIN 중 credential 쓰는 것 있는지 검색 필요 — 없으면 완전 제거.
 
-**PRE-CHECK 미충족 시 migration 실패 처리**: `credential_id IS NOT NULL AND connection_id IS NULL` row가 존재하면 upgrade abort하고 수동 이관 요구. 이미 CHECKPOINT.md §리스크 #3에 명시.
+**PRE-CHECK 미충족 시 migration 실패 처리**: `credential_id IS NOT NULL AND connection_id IS NULL` row가 존재하면 upgrade abort하고 수동 이관 요구. 이미 tasks/archive/CHECKPOINT-backlog-e-m6.md §리스크 #3에 명시.
 
 ### 3. 테스트 편집 가이드라인
 

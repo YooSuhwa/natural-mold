@@ -9,8 +9,8 @@
 
 ## 산출물
 - `docs/design-docs/ADR-010-ui-tokens-and-dialog-shell.md` (신규)
-- `AUDIT.log`에 한 줄 추가 (S2_DONE)
-- `progress.txt`에 oklch 정확값 1-2줄 추가 (저커버그 복붙용)
+- `ed6ba503f:AUDIT.log`에 한 줄 추가 (S2_DONE)
+- `tasks/archive/2026-05-06-service-llm-key/progress.txt`에 oklch 정확값 1-2줄 추가 (저커버그 복붙용)
 
 ---
 
@@ -252,8 +252,8 @@ focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring
 ## 작업 순서 (실행 단계)
 
 1. ADR-010 작성 — 위 A~E + 마이그레이션 영향 + 검증 방법 + 트레이드오프
-2. `AUDIT.log`에 한 줄 추가: `[ISO타임] timcook S2_DONE ADR-010 + 토큰 oklch 픽스 + DialogShell 비주얼 스펙`
-3. `progress.txt`에 oklch 핵심값 1-2줄 추가 (저커버그가 globals.css에 복붙):
+2. `ed6ba503f:AUDIT.log`에 한 줄 추가: `[ISO타임] timcook S2_DONE ADR-010 + 토큰 oklch 픽스 + DialogShell 비주얼 스펙`
+3. `tasks/archive/2026-05-06-service-llm-key/progress.txt`에 oklch 핵심값 1-2줄 추가 (저커버그가 globals.css에 복붙):
    ```
    - 토큰 oklch 픽스(라이트): --primary oklch(0.95 0.052 163.051) / --primary-foreground oklch(0.262 0.051 172.552) / --primary-strong oklch(0.596 0.145 163.225) / --ring oklch(0.596 0.145 163.225 / 0.4)
    - 토큰 oklch 픽스(다크):   --primary oklch(0.378 0.077 168.94) / --primary-foreground oklch(0.95 0.052 163.051) / --primary-strong oklch(0.765 0.177 163.223) / --ring oklch(0.765 0.177 163.223 / 0.45)
@@ -262,6 +262,6 @@ focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring
 
 ## 완료 조건
 - ADR-010 파일 존재 (Accepted, 2026-05-01)
-- AUDIT.log에 S2_DONE 라인
-- progress.txt에 oklch 핵심값 추가
+- ed6ba503f:AUDIT.log에 S2_DONE 라인
+- tasks/archive/2026-05-06-service-llm-key/progress.txt에 oklch 핵심값 추가
 - 모든 결정값이 Tailwind v4 emerald/amber/sky/violet/red palette의 공식 oklch와 일치 (검증 가능)

@@ -23,7 +23,7 @@
 | Frontend build | `cd frontend && pnpm build` | **Compiled successfully in 4.0s**, TypeScript 4.4s, 14/14 static pages |
 | Frontend lint | `cd frontend && pnpm lint` | **0 error / 0 warn** |
 
-전 게이트 PASS — CHECKPOINT.md done-when 충족.
+전 게이트 PASS — tasks/archive/CHECKPOINT-agent-edit-workbench.md done-when 충족.
 
 ---
 

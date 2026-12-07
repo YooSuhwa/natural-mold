@@ -57,7 +57,7 @@
 ```
 
 - 0 failed
-- HANDOFF.md 기록 (648 passed) 일치 → 회귀 없음
+- 2988b472c:HANDOFF.md 기록 (648 passed) 일치 → 회귀 없음
 - Warnings는 외부 라이브러리 deprecation (`google.genai`, `langchain_core` asyncio.iscoroutinefunction). 추적용으로만 기록.
 
 ### 2.2 백엔드 integration

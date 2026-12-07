@@ -12,7 +12,7 @@
 
 ## 분석 원칙
 
-ADR-008 §이행 전략 + `progress.txt` 파일 경계를 기준으로, M2 PR이 닫힐 때 안전하게 제거/단순화 가능한 항목만 분류한다. M2는 hot path(`chat_service.build_tools_config`)를 건드리는 **고위험 마일스톤**이므로 drive-by 삭제 절대 금지. legacy fallback (`connection_id IS NULL AND mcp_server_id IS NOT NULL`) 보장이 최우선.
+ADR-008 §이행 전략 + `tasks/archive/progress-backlog-e-m2.txt` 파일 경계를 기준으로, M2 PR이 닫힐 때 안전하게 제거/단순화 가능한 항목만 분류한다. M2는 hot path(`chat_service.build_tools_config`)를 건드리는 **고위험 마일스톤**이므로 drive-by 삭제 절대 금지. legacy fallback (`connection_id IS NULL AND mcp_server_id IS NOT NULL`) 보장이 최우선.
 
 ---
 
@@ -78,7 +78,7 @@ if tool.type == ToolType.MCP and tool.mcp_server:
 
 - 현재: `resolve_server_auth(server: MCPServer) -> dict | None` — MCPServer만 받음.
 - M2 후 필요: connection 경유 해석. MCPServer fallback 그대로 유지.
-- 제안: **이 함수는 변경 금지**. 대신 chat_service나 mcp_client 측에 `_resolve_connection_auth(connection: Connection)` 신규 헬퍼를 분리해 두 함수를 호출자가 적절히 선택하게. 이유는 (a) credential_service.py는 progress.txt 파일 경계상 M2 범위 밖, (b) 시그니처 변경 시 백로그 C에서 안정화한 회귀 테스트 흔들림.
+- 제안: **이 함수는 변경 금지**. 대신 chat_service나 mcp_client 측에 `_resolve_connection_auth(connection: Connection)` 신규 헬퍼를 분리해 두 함수를 호출자가 적절히 선택하게. 이유는 (a) credential_service.py는 tasks/archive/progress-backlog-e-m2.txt 파일 경계상 M2 범위 밖, (b) 시그니처 변경 시 백로그 C에서 안정화한 회귀 테스트 흔들림.
 - 근거: 베조스 M1 보고서 #5와 동일한 결론 — `resolve_server_auth`는 M6 cleanup 항목.
 - 조치: 젠슨이 S3에서 `_resolve_connection_auth`를 새 위치(`agent_runtime/mcp_client.py` 또는 `chat_service.py` 모듈-private)에 만들고 import. credential_service.py 시그니처 손대지 말 것.
 
@@ -143,6 +143,6 @@ if tool.type == ToolType.MCP and tool.mcp_server:
 
 **베조스 판단**: M2는 hot path(`chat_service.build_tools_config`) 재작성 + 신규 데이터 마이그레이션 + 신규 런타임 템플릿 해석이 동시에 들어오는 **고위험 마일스톤**이다. 코드 삭제·시그니처 변경을 끼워넣으면 회귀 영역이 곱연산으로 폭발한다. legacy fallback은 M2의 **안전망**이며 M6까지 보존이 ADR §이행 전략의 핵심 약속.
 
-단순화 5건은 신규 헬퍼 분리 + 호출자 책임 유지 원칙으로, 이미 hot path를 건드리는 PR 안에서 추가 표면적을 만들지 않는 방향이다. 단순화 #3은 특히 `credential_service.py`를 **건드리지 말 것**을 명시 — progress.txt 파일 경계 위반 방지.
+단순화 5건은 신규 헬퍼 분리 + 호출자 책임 유지 원칙으로, 이미 hot path를 건드리는 PR 안에서 추가 표면적을 만들지 않는 방향이다. 단순화 #3은 특히 `credential_service.py`를 **건드리지 말 것**을 명시 — tasks/archive/progress-backlog-e-m2.txt 파일 경계 위반 방지.
 
 **사티아 보고**: 사전 확인 사실 (Tool.connection_id 모델 선반영) + 단순화 #3-#4(파일 경계 충돌 회피)는 S2/S3 담당자에게 명시적으로 전달 권고.
