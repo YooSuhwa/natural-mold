@@ -50,7 +50,7 @@ async def test_catalog_includes_tools_mcp_and_skills(db: AsyncSession):
     )
     server = McpServer(
         user_id=TEST_USER_ID,
-        name="Hancom",
+        name="Sample Company",
         transport="sse",
         url="https://example.com/mcp",
         org_id=TEST_ORG_ID,

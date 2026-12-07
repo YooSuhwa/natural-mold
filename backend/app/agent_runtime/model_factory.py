@@ -30,7 +30,6 @@ from app.agent_runtime.model_client_cache import (
     _await_close_result,
     _close_cached_model,
     _close_maybe_async,
-    _hc_cert,
     _jsonable,
     _model_cache_key,
     _ssl_ctx,
@@ -93,5 +92,5 @@ __all__ += ["_OPENAI_FAMILY_BASE_URLS", "_TEST_COMPLETION_TOKEN_CAP", "_api_key_
 __all__ += ["_apply_anthropic_quirks", "_apply_context_window_profile", "_apply_gpt5_quirks"]
 __all__ += ["_apply_openai_compatible_base_url", "_apply_openai_ssl_clients"]
 __all__ += ["_audit_fallback_attempt", "_await_close_result", "_close_cached_model"]
-__all__ += ["_close_maybe_async", "_hc_cert", "_is_fallback_recoverable", "_jsonable"]
+__all__ += ["_close_maybe_async", "_is_fallback_recoverable", "_jsonable"]
 __all__ += ["_model_cache_key", "_resolve_model_for_fallback", "_ssl_ctx"]

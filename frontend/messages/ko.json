@@ -1868,7 +1868,7 @@
         "failed": "실패"
       },
       "initialQuestion": "어떤 에이전트를 만들고 싶으세요?",
-      "initialPlaceholder": "예: \"한글과컴퓨터 관련 뉴스를 매일 요약해주는 에이전트\"",
+      "initialPlaceholder": "예: \"기술 뉴스를 매일 요약해주는 에이전트\"",
       "startButton": "빌드 시작",
       "building": "에이전트를 빌드하고 있습니다...",
       "buildingPhase": "Phase {phase}: {label}",
@@ -2167,7 +2167,7 @@
         "deleteConfirm": "이 트리거를 삭제하시겠습니까?",
         "intervalLabel": "실행 간격 (분)",
         "messageLabel": "실행 시 보낼 메시지",
-        "messagePlaceholder": "예: 한글과컴퓨터 최신 뉴스를 검색하고 요약해줘",
+        "messagePlaceholder": "예: 최신 기술 뉴스를 검색하고 요약해줘",
         "addButton": "트리거 추가",
         "addNew": "자동 실행 추가"
       },

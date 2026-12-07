@@ -4,7 +4,7 @@ Revision ID: m46_models_is_visible
 Revises: m45_system_llm_settings
 Create Date: 2026-05-28
 
-사내 환경에서는 당분간 ``openai_compatible`` provider 한 종류로만 운영하지만
+초기 모델 목록은 ``openai_compatible``에 맞춰 구성한다.
 시드로 들어온 ``anthropic`` / ``openai`` / ``google`` 모델이 모델 페이지와
 에이전트 생성 셀렉터에서 그대로 노출되어 혼선을 일으킨다. 모델 row 자체는
 나중에 다시 켤 가능성이 있으므로 삭제하지 않고 visibility 플래그로 가린다.

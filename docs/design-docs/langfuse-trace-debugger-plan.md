@@ -14,7 +14,7 @@ Moldy는 사용자별 Agent를 만들고, 각 Agent와 대화 세션을 생성�
 예시:
 
 ```text
-http://127.0.0.1:3000/agents/25f1cb9f-ab05-4146-b890-a22452e3c942/conversations/42c6d343-3a3f-4119-8d0a-1459a3967776
+http://127.0.0.1:3000/agents/00000000-0000-4000-8000-000000000002/conversations/00000000-0000-4000-8000-000000000001
 ```
 
 Moldy 내부에는 이미 `message_events`가 있어 assistant turn 단위 SSE 이벤트를
@@ -26,16 +26,12 @@ stream 복구에 적합하다. 하지만 LangChain/LangGraph/Deep Agents의 내�
 따라서 Langfuse를 trace 수집/저장 backend로 사용하고, Moldy UI에서는
 Agent Prism 기반의 trace viewer를 제공한다.
 
-## 2. 현재 Langfuse 환경
+## 2. Langfuse 연동 설정
 
-- Langfuse URL: `https://langfuse-dev.apps.orca.cloud.hancom.com/`
-- Langfuse version: `v3.150`
-- Organization: `Protech`
-- Project: `moldy`
+- Langfuse URL: `https://langfuse.example.com/`
 - API key: backend env 또는 운영 secret으로 주입
 
 Langfuse Python SDK v3는 self-hosted Langfuse platform `>=3.125.0`을 요구한다.
-현재 설치된 `v3.150`은 SDK v3 기반 연동에 적합하다.
 
 ## 3. 목표
 
@@ -109,8 +105,8 @@ metadata = {
 LANGFUSE_ENABLED=true
 LANGFUSE_PUBLIC_KEY=pk-lf-...
 LANGFUSE_SECRET_KEY=sk-lf-...
-LANGFUSE_BASE_URL=https://langfuse-dev.apps.orca.cloud.hancom.com/
-LANGFUSE_PROJECT=moldy
+LANGFUSE_BASE_URL=https://langfuse.example.com/
+LANGFUSE_PROJECT=example-project
 ```
 
 `LANGFUSE_PROJECT`는 사람이 읽는 운영 문서/로그용이다. 실제 project binding은
@@ -124,8 +120,7 @@ Moldy backend는 Python SDK v3 계열을 사용한다.
 langfuse>=3.8,<4.0
 ```
 
-LangChain 1.x 지원을 위해 최소 `3.8` 이상을 사용한다. Langfuse platform이
-v3.150이므로 초기 도입에서는 SDK v4 대신 SDK v3에 맞춘다.
+LangChain 1.x 지원을 위해 Langfuse SDK v3 중 `3.8` 이상을 사용한다.
 
 ### 7.3 Runtime hook
 
@@ -187,17 +182,17 @@ GET /api/conversations/{conversation_id}/debug/traces
 
 ```json
 {
-  "conversation_id": "42c6d343-3a3f-4119-8d0a-1459a3967776",
+  "conversation_id": "00000000-0000-4000-8000-000000000001",
   "traces": [
     {
-      "trace_id": "457165b4f06a19b5ba8a0830bd49e8d",
+      "trace_id": "00000000000000000000000000000001",
       "name": "agent.chat",
       "status": "success",
-      "started_at": "2026-04-13T13:41:17Z",
-      "duration_ms": 798380,
-      "total_tokens": 258903,
-      "moldy_run_id": "457165b4f06a19b5ba8a0830bd49e8d",
-      "langfuse_url": "https://langfuse-dev.apps.orca.cloud.hancom.com/..."
+      "started_at": "2026-01-01T00:00:00Z",
+      "duration_ms": 1200,
+      "total_tokens": 240,
+      "moldy_run_id": "00000000000000000000000000000001",
+      "langfuse_url": "https://langfuse.example.com/..."
     }
   ]
 }
