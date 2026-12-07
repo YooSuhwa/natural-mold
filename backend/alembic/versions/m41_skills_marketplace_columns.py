@@ -12,7 +12,8 @@ origin + publication lineage. Backfill (§15.2):
   text-kind ⇒ ``'user'``; package-kind ⇒ ``'import'`` so we don't lie
   about provenance (they were uploaded by the owner).
 * ``origin_kind`` (NOT NULL)          — NEW DEFAULT ``'created_by_me'``;
-  backfill package skills to ``'imported_by_me'`` per Bezos OI / progress.txt.
+  backfill package skills to ``'imported_by_me'`` per the open item in
+  docs/archive/agent-sessions/progress.txt.
 * All other columns nullable / FK SET NULL.
 
 Reversible. The backfill cannot recover the prior NULL state of
@@ -166,8 +167,7 @@ def upgrade() -> None:
     bind = op.get_bind()
     bind.execute(
         sa.text(
-            "UPDATE skills SET source_kind = 'user' "
-            "WHERE source_kind IS NULL AND kind = 'text'"
+            "UPDATE skills SET source_kind = 'user' WHERE source_kind IS NULL AND kind = 'text'"
         )
     )
     bind.execute(
@@ -176,12 +176,7 @@ def upgrade() -> None:
             "WHERE source_kind IS NULL AND kind = 'package'"
         )
     )
-    bind.execute(
-        sa.text(
-            "UPDATE skills SET origin_kind = 'imported_by_me' "
-            "WHERE kind = 'package'"
-        )
-    )
+    bind.execute(sa.text("UPDATE skills SET origin_kind = 'imported_by_me' WHERE kind = 'package'"))
 
 
 # ---------------------------------------------------------------------------

@@ -57,9 +57,9 @@ PRODUCT_DOCS = [
 # Files whose contents are governed separately from the source/doc scan.
 WHITELIST_PATHS = {
     "PLAN.md",
-    "CHECKPOINT.md",
-    "AUDIT.log",
-    "progress.txt",
+    "docs/archive/agent-sessions/CHECKPOINT.md",
+    "docs/archive/agent-sessions/AUDIT.log",
+    "docs/archive/agent-sessions/progress.txt",
     "scripts/check_branding.py",
     "backend/tests/test_branding.py",
 }

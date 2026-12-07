@@ -1,4 +1,4 @@
-# progress.txt — 백로그 E M6.1
+# tasks/archive/lessons-m6-1-archived-2026-04-26.md — 백로그 E M6.1
 
 ## 프로젝트 컨텍스트
 - **목표**: `tool.connection_id` single source of truth 확정 + MCP legacy 완전 제거
@@ -268,7 +268,7 @@
 ### 산출물
 - `tasks/verification-report-e-m6-1.md` (본 판정)
 - `tasks/manual-e2e-e-m6-1.md` (5 시나리오)
-- `HANDOFF.md` 전면 갱신
+- `1c0448185:HANDOFF.md` 전면 갱신
 
 ### 최종 판정
 🟢 GREEN — 커밋/PR 가능. 사용자 브라우저 확인 + push + PR 생성 대기.

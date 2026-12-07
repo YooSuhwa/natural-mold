@@ -31,7 +31,7 @@
 
 - [x] 백엔드 회귀: `cd backend && uv run pytest` — 539 passed
 - [x] 프론트 풀빌드: `cd frontend && pnpm build` — 14 routes, lint 0 errors
-- [x] HANDOFF.md 업데이트 (백로그 B 완료, 다음은 백로그 C)
+- [x] f27346ee3:HANDOFF.md 업데이트 (백로그 B 완료, 다음은 백로그 C)
 - 검증: backend ruff PASS, pytest 539 passed; frontend lint PASS, build PASS
 - done-when: 회귀 0, HANDOFF 갱신
 - 상태: done

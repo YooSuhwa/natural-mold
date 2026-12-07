@@ -1918,7 +1918,7 @@ Expected: Dify chat alias and OpenAI adapter call the same runtime service as `/
 
 - Create: `docs/agent-api.md`
 - Modify: `docs/ARCHITECTURE.md`
-- Modify: `TASKS.md`
+- Modify: `docs/TASKS.md`
 
 - [ ] **Step 1: Add developer docs**
 

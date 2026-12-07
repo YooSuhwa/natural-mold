@@ -1,7 +1,7 @@
 """Tests for W3-out M2 partial flush — ``trace_storage.append_events`` /
 ``finalize_turn`` lifecycle.
 
-CHECKPOINT.md M2 done-when 일부:
+a948cd846:CHECKPOINT.md M2 done-when 일부:
 - append_events: insert / merge / dedup-by-id
 - finalize_turn: status 갱신, completed_at, linked_message_ids 부착
 - record_turn 호환 유지 (test_trace_storage.py가 별도로 검증)

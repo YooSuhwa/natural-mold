@@ -69,8 +69,8 @@
 
 ## S0: M5 아카이브 + 새 진행 상태 초기화 [사티아] — 완료
 
-- [x] M5 progress.txt/CHECKPOINT.md/AUDIT.log → `tasks/archive/*-backlog-e-m5.*`
-- [x] 새 CHECKPOINT.md, progress.txt, AUDIT.log 초기화
+- [x] M5 records archived in `tasks/archive/progress-backlog-e-m5.txt`, `tasks/archive/CHECKPOINT-backlog-e-m5.md` and `tasks/archive/AUDIT-backlog-e-m5.log`.
+- [x] 새 tasks/archive/CHECKPOINT-backlog-e-m6.md, tasks/archive/progress-backlog-e-m6.txt, tasks/archive/AUDIT-backlog-e-m6.log 초기화
 
 ## S1: 삭제 분석 (베조스) [blockedBy: S0]
 
@@ -126,9 +126,9 @@
 - [ ] pytest / ruff / pnpm lint / pnpm build 전체 PASS
 - 검증: 전체 그린, 수동 E2E 5/5 PASS
 
-## S6: HANDOFF.md + 단일 커밋 (사티아) [blockedBy: S5]
+## S6: 5c25f737d:HANDOFF.md + 단일 커밋 (사티아) [blockedBy: S5]
 
-- [ ] HANDOFF.md M6 상태 반영 (M5.5 / M6.1 로드맵 업데이트)
+- [ ] 5c25f737d:HANDOFF.md M6 상태 반영 (M5.5 / M6.1 로드맵 업데이트)
 - [ ] 전체 verify 재확인
 - [ ] 단일 커밋 → push는 사용자에게 위임
 

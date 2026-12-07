@@ -1,4 +1,4 @@
-# progress.txt — feature/custom-tool-credentials
+# tasks/archive/progress-backlog-b.txt — feature/custom-tool-credentials
 
 팀 공유 메모리. (이전 작업의 progress는 `tasks/progress-credential-mgmt.txt`로 archive됨)
 

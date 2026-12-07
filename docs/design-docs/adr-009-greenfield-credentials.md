@@ -72,7 +72,7 @@ Credential/Tool/Skill 스택을 Python(FastAPI/SQLAlchemy)·React(Next.js/shadcn
 
 ## Implementation
 
-마일스톤 정의는 `CHECKPOINT.md`, 상세 파일/스펙은 루트 `PLAN.md`, 작업 추적은 TaskList(`tth-greenfield-credentials` 팀).
+마일스톤 정의는 `tasks/archive/CHECKPOINT-greenfield-credentials.md`, 상세 파일/스펙은 루트 `PLAN.md`, 작업 추적은 TaskList(`tth-greenfield-credentials` 팀).
 
 작업 순서:
 - M0 거버넌스(이 ADR 포함) → M1 브랜딩 검증 + Cipher V2 → M2 Credential + Vault → M3 Tools + MCP → M4 Skills + m13 마이그레이션 → M5 agent_runtime 재배선 + cron → M6 프론트엔드.

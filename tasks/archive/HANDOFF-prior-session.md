@@ -70,7 +70,7 @@
 
 ---
 
-새 세션에서 "HANDOFF.md 읽고 PR 생성 / executor sub-agent 통합 진행" 등으로 이어가면 됩니다.
+새 세션에서 "tasks/archive/HANDOFF-prior-session.md 읽고 PR 생성 / executor sub-agent 통합 진행" 등으로 이어가면 됩니다.
 
 ---
 
@@ -160,7 +160,7 @@
 
 ---
 
-새 세션에서 "HANDOFF.md 읽고 PR 생성/브라우저 검증/executor 통합 진행" 등으로 이어가면 됩니다.
+새 세션에서 "tasks/archive/HANDOFF-prior-session.md 읽고 PR 생성/브라우저 검증/executor 통합 진행" 등으로 이어가면 됩니다.
 
 ---
 
@@ -251,7 +251,7 @@
 - 검증: 세션 7 변경분 일부는 lint/build 미실행 — 새 세션 시작 시 `pnpm lint && pnpm build` 권장
 - DB: `m16` 적용 상태, m17(sub-agent 저장)은 미작업
 
-새 세션에서 "HANDOFF.md 읽고 서브에이전트 데이터 모델 분리부터 진행해줘" 또는 "다음 작업 #1 PR 생성" 등으로 이어가면 됩니다.
+새 세션에서 "tasks/archive/HANDOFF-prior-session.md 읽고 서브에이전트 데이터 모델 분리부터 진행해줘" 또는 "다음 작업 #1 PR 생성" 등으로 이어가면 됩니다.
 
 ---
 
@@ -352,7 +352,7 @@
 - DB: `m16` 마이그레이션 적용됨
 - 산출물 위치: `docs/design-docs/agent-edit-workbench.md`, `tasks/{deletion-analysis,verification}-workbench.md`
 
-새 세션에서: "HANDOFF.md 읽고 PR 생성해줘" 또는 "다음 작업 #3 (test endpoint 분리) 진행" 등으로 이어가면 됩니다.
+새 세션에서: "tasks/archive/HANDOFF-prior-session.md 읽고 PR 생성해줘" 또는 "다음 작업 #3 (test endpoint 분리) 진행" 등으로 이어가면 됩니다.
 
 ---
 

@@ -83,9 +83,9 @@
 ## M7: 운영 준비 + HANDOFF (Phase 10)
 - [ ] 사티아: `.env.example` 업데이트 (JWT secret, cookie 설정 등)
 - [ ] 사티아: CORS 운영 설정 강화
-- [ ] 사티아: HANDOFF.md 작성
+- [ ] 사티아: tasks/archive-multiuser-auth-2026-05/HANDOFF-race-in-race.md 작성
 - [ ] 사티아: docs/ARCHITECTURE.md 멀티유저 섹션 추가
-- 검증: `test -f HANDOFF.md && grep -q multiuser docs/ARCHITECTURE.md`
+- 검증: `test -f tasks/archive-multiuser-auth-2026-05/HANDOFF-race-in-race.md && grep -q multiuser docs/ARCHITECTURE.md`
 - done-when: 다음 세션이 컨텍스트 없이 이어받을 수 있음
 - 상태: pending
 

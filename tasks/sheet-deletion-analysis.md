@@ -2,7 +2,7 @@
 
 > **NOTE**: Plan 모드 활성으로 인해 본 보고서는 plan 파일로 작성됨.
 > 사티아가 실행 단계에서 본 내용을 `tasks/sheet-deletion-analysis.md`로 옮기고,
-> AUDIT.log + progress.txt 갱신을 함께 수행하면 됨.
+> ed6ba503f:AUDIT.log + tasks/archive/2026-05-06-service-llm-key/progress.txt 갱신을 함께 수행하면 됨.
 > (베조스의 분석 자체는 100% 완료)
 
 ---

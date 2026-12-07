@@ -72,7 +72,7 @@
 ## S5: 통합 + 커밋 (사티아)
 
 - [ ] 전체 verify: ruff + pytest + alembic 왕복 PASS
-- [ ] HANDOFF.md 업데이트
+- [ ] 3da65eb1c:HANDOFF.md 업데이트
 - [ ] 단일 커밋
 - 검증: `git log --oneline feature/connections-table ^main`
 - done-when: 커밋 존재, verify PASS

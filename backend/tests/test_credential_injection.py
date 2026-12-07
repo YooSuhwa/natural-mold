@@ -209,7 +209,7 @@ class TestMissingRequiredCredential:
         self, db_session: AsyncSession, seeded_user: uuid.UUID
     ) -> None:
         """``required=False`` requirements with no binding pass through —
-        progress.txt L48 (coupang_partners is optional)."""
+        docs/archive/agent-sessions/progress.txt L48 (coupang_partners is optional)."""
 
         skill = _make_skill(
             user_id=seeded_user,

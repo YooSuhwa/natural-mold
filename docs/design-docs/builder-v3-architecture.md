@@ -635,7 +635,7 @@ async def phase_X(state: BuilderState) -> dict | Command:
 - **기존 자산**: executor.py, streaming.py, ask_user.py, sub_agents/*.py 모두 그대로 재사용
 - **인프라**: `get_checkpointer()`, `invoke_with_json_retry`, `stream_agent_response` 기존 함수 활용
 - **계획**: `/Users/chester/.claude/plans/kind-squishing-shore.md`
-- **Progress**: `/Users/chester/dev/natural-mold/progress.txt` (실시간 기술 결정 기록)
+- **Progress**: `aa39ee279:progress.txt` (실시간 기술 결정 기록)
 - **Mockup 이미지**: 계획 문서 이미지 1~4 참조 (8-phase, 진행 상황 카드, 승인 UI, 이미지 생성)
 
 ---

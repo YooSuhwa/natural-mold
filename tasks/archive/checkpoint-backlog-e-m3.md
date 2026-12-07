@@ -87,7 +87,7 @@
 ## S6: 통합 + 커밋 (사티아) [blockedBy: S5]
 
 - [ ] 전체 verify: ruff + pytest + alembic 왕복 + pnpm build + /codex:review
-- [ ] HANDOFF.md 업데이트
+- [ ] 9d6eabd64:HANDOFF.md 업데이트
 - [ ] 단일 커밋 → PR
 
 ---

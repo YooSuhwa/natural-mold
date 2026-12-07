@@ -36,18 +36,12 @@ documents:
   - path: AGENTS.md
     lifecycle: canonical-current
     status: current
-  - path: CHECKPOINT.md
-    lifecycle: completed-plan
-    status: completed
   - path: CLAUDE.md
     lifecycle: canonical-current
     status: current
   - path: CONTRIBUTING.md
     lifecycle: canonical-current
     status: current
-  - path: HANDOFF.md
-    lifecycle: historical
-    status: archived
   - path: NOTICES.md
     lifecycle: canonical-current
     status: current
@@ -58,9 +52,6 @@ documents:
     lifecycle: canonical-current
     status: current
   - path: SECURITY.md
-    lifecycle: canonical-current
-    status: current
-  - path: TASKS.md
     lifecycle: canonical-current
     status: current
   - path: backend/README.md
@@ -158,9 +149,21 @@ documents:
   - path: docs/QUALITY_SCORE.md
     lifecycle: generated-evidence
     status: generated
+  - path: docs/TASKS.md
+    lifecycle: canonical-current
+    status: current
   - path: docs/agent-api.md
     lifecycle: canonical-current
     status: current
+  - path: docs/archive/agent-sessions/CHECKPOINT.md
+    lifecycle: completed-plan
+    status: completed
+  - path: docs/archive/agent-sessions/HANDOFF.md
+    lifecycle: historical
+    status: archived
+  - path: docs/archive/agent-sessions/README.md
+    lifecycle: reference/spec
+    status: reference
   - path: docs/browser-e2e-porting-guide.md
     lifecycle: canonical-current
     status: current

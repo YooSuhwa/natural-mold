@@ -37,7 +37,7 @@ cd frontend && pnpm build          # ✓
 2. `PrebuiltSection` 렌더 (`page.tsx:82-164`) — 4종 provider 서브그룹, 각 "연결 추가" 버튼이 `setDialogProvider(provider)` 세팅.
 3. 버튼 클릭 → `ConnectionBindingDialog(type='prebuilt', providerName=…)` 렌더 (`page.tsx:152-161`).
 4. `PrebuiltBody.handleSave` (`connection-binding-dialog.tsx:162-198`) — default connection 없으면 `createConnection({type, provider_name, credential_id, is_default: true})` 호출.
-5. `useCreateConnection` (M3 구현) onSuccess → setQueryData seed (progress.txt 라인 8 패턴).
+5. `useCreateConnection` (M3 구현) onSuccess → setQueryData seed (tasks/archive/progress-backlog-e-m5.txt 라인 8 패턴).
 6. `/tools` 진입 시 `prebuiltConfiguredProviders` 재계산 (`app/tools/page.tsx:380-385`): `is_default && credential_id && status === 'active'` 조건 만족 시 provider_name이 Set에 추가.
 7. `getAuthStatus(tool, set)` (`tools/page.tsx:100-104`) — `tool.provider_name`이 set에 있으면 `configured` 판정. ToolCard 배지 "인증됨(녹색)".
 
@@ -46,9 +46,9 @@ cd frontend && pnpm build          # ✓
 ### S2: CUSTOM — tool 생성 → AddToolDialog Custom 탭 → 신규 credential → connection 자동 생성 (M4 회귀)
 
 **경로 추적**:
-1. `/tools` → "도구 추가" → `AddToolDialog` (`add-tool-dialog.tsx`). Custom 탭은 **M5에서 미변경** (progress.txt S3 구현 결과 L81: "add-tool-dialog.tsx MCP 탭은 손대지 않음" — Custom 탭도 동일하게 M4 상태 유지).
+1. `/tools` → "도구 추가" → `AddToolDialog` (`add-tool-dialog.tsx`). Custom 탭은 **M5에서 미변경** (tasks/archive/progress-backlog-e-m5.txt S3 구현 결과 L81: "add-tool-dialog.tsx MCP 탭은 손대지 않음" — Custom 탭도 동일하게 M4 상태 유지).
 2. `resolveCustomConnectionId` (`add-tool-dialog.tsx:96-116`) — cache에서 find → 없으면 `createConnection.mutateAsync({type:'custom', provider_name:'custom_api_key', credential_id, display_name})` 실행.
-3. Tool POST에 `connection_id` + bridge `credential_id` 함께 전송 (progress.txt L14: CUSTOM `tool.credential_id`는 `connection.credential_id`에서 derive — chat_service가 connection 기반 해석).
+3. Tool POST에 `connection_id` + bridge `credential_id` 함께 전송 (tasks/archive/progress-backlog-e-m5.txt L14: CUSTOM `tool.credential_id`는 `connection.credential_id`에서 derive — chat_service가 connection 기반 해석).
 4. M4 bridge 보존 확인: `add-tool-dialog.tsx:157-160` 주석 "M5에서 consumer 전환 후 제거" — 베조스 S1 §3.1에서 **M6로 보류** 판정. M5에서 미제거가 올바른 동작.
 
 **판정**: ✅ **PASS** — M4 find-or-create invariant 보존. Custom 탭 코드 경로 0 변경.
@@ -57,7 +57,7 @@ cd frontend && pnpm build          # ✓
 
 **경로 추적**:
 1. `AddToolDialog` MCP 탭 — `registerMCP.mutateAsync({name, url, credential_id})` 기존 흐름 유지 (`add-tool-dialog.tsx:87-94`).
-2. 탭 내부 "새 credential 생성" CTA는 `CredentialFormDialog`로 직접 오픈 (`add-tool-dialog.tsx:258-262, 372-379`) — **ConnectionBindingDialog 통합 안 함** (progress.txt v2 §67: "MCP 스코프 축소 — server create은 add-tool-dialog 유지").
+2. 탭 내부 "새 credential 생성" CTA는 `CredentialFormDialog`로 직접 오픈 (`add-tool-dialog.tsx:258-262, 372-379`) — **ConnectionBindingDialog 통합 안 함** (tasks/archive/progress-backlog-e-m5.txt v2 §67: "MCP 스코프 축소 — server create은 add-tool-dialog 유지").
 3. `/tools` MCP 섹션의 `MCPServerGroupCard.auth` 메뉴 → `ConnectionBindingDialog(type='mcp', mcpServerId=server.id)` (`mcp-server-group-card.tsx:143 변경 예상 — 확인됨`). `McpBody.handleSave` (`connection-binding-dialog.tsx:457-470`) → `useUpdateMCPServer({credential_id})` — mcp_server row PATCH, Connection 엔티티 미생성.
 4. `useToolsByConnection` (`use-tools.ts:85-101`)의 MCP 분기 — `mcp_server.credential_id === connection.credential_id` 이중 hop으로 tool 집계. /connections MCP 섹션 카드에 사용 tool 카운트 정확히 노출.
 
@@ -70,7 +70,7 @@ cd frontend && pnpm build          # ✓
 2. Danger zone "active/disabled 토글" 버튼 (`connection-detail-sheet.tsx:254-262`) → `updateConnection.mutate({id, data: {status: 'disabled'}})`.
 3. Backend: `connections` 테이블 status 컬럼 업데이트 (M2 구현).
 4. **fail-closed 체크 #1 (UI 배지)**: `tools/page.tsx:383` `if (conn.is_default && conn.credential_id && conn.status === 'active')` — status가 'disabled'이면 `prebuiltConfiguredProviders` Set에서 **자동 제거**. ToolCard 배지 `not_configured` (amber) 로 전환.
-5. **fail-closed 체크 #2 (runtime)**: `backend/app/services/chat_service.py`의 `_gate_connection_active` / `_resolve_prebuilt_auth` / `_resolve_custom_auth` (progress.txt Policy Invariants L16). M5 백엔드 변경 0건 → M2/M3/M4 fail-closed 경로 100% 보존.
+5. **fail-closed 체크 #2 (runtime)**: `backend/app/services/chat_service.py`의 `_gate_connection_active` / `_resolve_prebuilt_auth` / `_resolve_custom_auth` (tasks/archive/progress-backlog-e-m5.txt Policy Invariants L16). M5 백엔드 변경 0건 → M2/M3/M4 fail-closed 경로 100% 보존.
 
 **판정**: ✅ **PASS** — UI 판정(L383)과 runtime gate(chat_service) 양쪽 모두 status='active' 필수 조건. M5 변경 없음.
 
@@ -83,7 +83,7 @@ cd frontend && pnpm build          # ✓
    - L270 삭제 버튼 `disabled={hasUsage || deleteConnection.isPending}` — **사용 중이면 버튼 자체 비활성**.
    - L276-280 `hasUsage`면 amber 경고 카피 `deleteBlockedByUsage` 노출.
 2. L282-285 `isOnlyDefaultPrebuilt`(PREBUILT의 유일한 default 삭제) 경고 카피 `defaultPrebuiltWarning` — 팀쿡 spec §5 요건.
-3. 삭제 진행 시 `useDeleteConnection` (M2 구현) 호출 — connection row만 제거, credential row는 고아 허용 (progress.txt v2 §70).
+3. 삭제 진행 시 `useDeleteConnection` (M2 구현) 호출 — connection row만 제거, credential row는 고아 허용 (tasks/archive/progress-backlog-e-m5.txt v2 §70).
 
 **판정**: ✅ **PASS** — 클라이언트 측 UX gate + backend 측 참조 무결성 제약 이중 차단. M5에서 UX 차단 신규 구현.
 
@@ -105,7 +105,7 @@ cd frontend && pnpm build          # ✓
    - L105 `if (tool.credential_id) return 'configured'` — **legacy path 유지** (bridge 보존 원칙).
    - L109-112 `auth_config` fallback — 서버가 마스킹한 '***' 값도 presence로 판정.
 2. M5 변경사항과 교차:
-   - S3 ConnectionBindingDialog(type='custom').handleSave (`connection-binding-dialog.tsx:322-348`): `connection.credential_id`만 PATCH, **`tool.credential_id` 미접촉** — progress.txt v2 §66 bridge 보존 정책 준수.
+   - S3 ConnectionBindingDialog(type='custom').handleSave (`connection-binding-dialog.tsx:322-348`): `connection.credential_id`만 PATCH, **`tool.credential_id` 미접촉** — tasks/archive/progress-backlog-e-m5.txt v2 §66 bridge 보존 정책 준수.
    - M4 이후 생성된 tool은 create 시 `credential_id` 함께 전송 (`add-tool-dialog.tsx:158-160`). `configured` 판정 유지.
 3. 회귀 시나리오 테이블:
 
@@ -113,7 +113,7 @@ cd frontend && pnpm build          # ✓
 |-----------|--------------|---------------|----------------|------|
 | legacy-only (M3 이전) | 있음 | NULL | `configured` | ✅ 하위호환 |
 | M4 신규 (bridge) | 있음 | 있음 | `configured` | ✅ |
-| 가상 "M5 신규 without credential_id" | NULL | 있음 | `not_configured` | ⚠️ progress.txt v2 §74 발생 시 판정 확장 필요 — **현 M5에선 발생 불가** (add-tool-dialog가 여전히 credential_id 전송) |
+| 가상 "M5 신규 without credential_id" | NULL | 있음 | `not_configured` | ⚠️ tasks/archive/progress-backlog-e-m5.txt v2 §74 발생 시 판정 확장 필요 — **현 M5에선 발생 불가** (add-tool-dialog가 여전히 credential_id 전송) |
 
 **판정**: ✅ **PASS** — 베조스 S1 §위험#1 플래그 해소. 현 M5 스코프에서 회귀 경로 0. M6 legacy drop 시 `connection_id` 기반 판정으로 확장 필요 (M6 요구사항으로 이월).
 

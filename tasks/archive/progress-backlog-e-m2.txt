@@ -1,4 +1,4 @@
-# progress.txt — 백로그 E M2 · MCP → Connection 이관 (팀 공유 메모리)
+# tasks/archive/progress-backlog-e-m2.txt — 백로그 E M2 · MCP → Connection 이관 (팀 공유 메모리)
 
 이전 작업 아카이브: `tasks/archive/progress-backlog-e-m1.txt`
 

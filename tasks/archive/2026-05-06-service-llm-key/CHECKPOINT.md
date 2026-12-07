@@ -27,8 +27,8 @@
 
 ## M0: 거버넌스 초기화 (사티아 DRI)
 - [x] 브랜치 `feat/service-llm-key-from-credentials` 생성 (main `4fee88c`)
-- [x] CHECKPOINT.md 작성
-- [ ] AUDIT.log 진입 기록
+- [x] tasks/archive/2026-05-06-service-llm-key/CHECKPOINT.md 작성
+- [ ] 92afc9e3d:AUDIT.log 진입 기록
 - 검증: `git branch --show-current`
 - done-when: 새 브랜치 + CHECKPOINT + AUDIT 항목
 - 상태: in-progress
@@ -76,8 +76,8 @@
 - 상태: pending
 
 ## M5: HANDOFF (사티아 DRI, M4 이후)
-- [ ] HANDOFF.md 작성
-- [ ] progress.txt 학습 entry
+- [ ] 92afc9e3d:HANDOFF.md 작성
+- [ ] 92afc9e3d:progress.txt 학습 entry
 - [ ] AUDIT PROJECT_DONE
 - 상태: pending
 

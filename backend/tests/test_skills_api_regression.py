@@ -129,8 +129,8 @@ class TestM41ColumnDefaults:
         """Apply the m41 backfill SQL verbatim — package rows must flip.
 
         Mirror of ``m41_skills_marketplace_columns.py:179-184`` UPDATE.
-        Bezos OI-5 / progress.txt L42: 빠뜨리면 모든 기존 package skill이
-        잘못 'created_by_me'로 표시된다.
+        Bezos OI-5 / docs/archive/agent-sessions/progress.txt L42: omitting the backfill
+        mislabels existing package skills as 'created_by_me'.
         """
 
         # Seed pre-m41 snapshots — origin_kind already at 'created_by_me'

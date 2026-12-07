@@ -24,7 +24,7 @@
 ## S0: docs/ 구조 확인 [done]
 
 - [x] main에 docs/, ADR-008, exec-plan 존재
-- [x] M3 progress.txt / CHECKPOINT.md를 tasks/archive/로 이동
+- [x] M3 tasks/archive/progress-backlog-e-m3.txt / tasks/archive/checkpoint-backlog-e-m3.md를 tasks/archive/로 이동
 - 검증: `ls tasks/archive/progress-backlog-e-m3.txt tasks/archive/checkpoint-backlog-e-m3.md`
 
 ## S1: 삭제 분석 (베조스) [blockedBy: S0]
@@ -89,7 +89,7 @@
 
 - [ ] 전체 verify: ruff + pytest + alembic 왕복 + pnpm lint + pnpm build
 - [ ] /codex:review
-- [ ] HANDOFF.md 업데이트 (M4 완료, 다음 = M5)
+- [ ] 36b2520f9:HANDOFF.md 업데이트 (M4 완료, 다음 = M5)
 - [ ] 단일 커밋 → PR
 
 ---

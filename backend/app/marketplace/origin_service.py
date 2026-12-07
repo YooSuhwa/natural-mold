@@ -7,7 +7,7 @@ The functions in this module are pure projections — they take ORM rows
 (possibly preloaded) and return Pydantic responses. The only DB access
 is ``bulk_derive_*`` helpers that issue ONE round-trip per resource type
 to load ``publication_links`` + ``installations`` + ACL counts in a single
-query (anti-N+1 — per progress.txt gotchas).
+query (anti-N+1 — per docs/archive/agent-sessions/progress.txt gotchas).
 
 Used by:
 * ``marketplace.service.list_items`` / ``get_item``

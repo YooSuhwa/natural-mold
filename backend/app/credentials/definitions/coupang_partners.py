@@ -2,7 +2,7 @@
 
 Optional credential: skills can be installed without binding this. The
 runtime treats a missing binding as "user skipped affiliate enrichment"
-rather than blocking install (Spec §0.1 / progress.txt gotcha).
+rather than blocking install (Spec §0.1 / docs/archive/agent-sessions/progress.txt gotcha).
 """
 
 from __future__ import annotations

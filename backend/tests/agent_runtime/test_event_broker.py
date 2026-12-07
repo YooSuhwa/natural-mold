@@ -1,6 +1,6 @@
 """Unit tests for ``app.agent_runtime.event_broker`` (W3-out M1).
 
-CHECKPOINT.md M1 done-when:
+a948cd846:CHECKPOINT.md M1 done-when:
 - publish/subscribe (single + multi listener)
 - ring buffer maxlen 초과 시 oldest drop
 - subscribe(after_id=...) → after_id 이후만
@@ -31,8 +31,9 @@ def _make_event(seq: int, *, msg_id: str = "run-1") -> BrokeredEvent:
     }
 
 
-async def _collect(broker: EventBroker, *, after_id: str | None = None,
-                   limit: int | None = None) -> list[BrokeredEvent]:
+async def _collect(
+    broker: EventBroker, *, after_id: str | None = None, limit: int | None = None
+) -> list[BrokeredEvent]:
     events: list[BrokeredEvent] = []
     async for evt in broker.subscribe(after_id=after_id):
         events.append(evt)
@@ -87,9 +88,7 @@ async def test_subscribe_after_id_unknown_yields_nothing_in_replay() -> None:
     for i in range(1, 4):
         await broker.publish(_make_event(i))
 
-    consumer_task = asyncio.create_task(
-        _collect(broker, after_id="nonexistent-id", limit=1)
-    )
+    consumer_task = asyncio.create_task(_collect(broker, after_id="nonexistent-id", limit=1))
     await asyncio.sleep(0)
     await broker.publish(_make_event(99))
 
@@ -381,10 +380,7 @@ def test_registry_close_for_conversation_logs_when_count_positive(
     reg.get_or_create("run-1", conversation_id="conv-A")
     reg.get_or_create("run-2", conversation_id="conv-A")
     reg.close_for_conversation("conv-A")
-    assert any(
-        "close_for_conversation conv=conv-A closed=2" in r.message
-        for r in caplog.records
-    )
+    assert any("close_for_conversation conv=conv-A closed=2" in r.message for r in caplog.records)
 
 
 def test_registry_close_for_conversation_silent_when_no_match(
@@ -397,9 +393,7 @@ def test_registry_close_for_conversation_silent_when_no_match(
     reg = BrokerRegistry()
     reg.get_or_create("run-1", conversation_id="conv-A")
     reg.close_for_conversation("conv-B")
-    assert not any(
-        "close_for_conversation" in r.message for r in caplog.records
-    )
+    assert not any("close_for_conversation" in r.message for r in caplog.records)
 
 
 # --------------------------------------------------------------------------
@@ -542,5 +536,3 @@ async def test_subscribe_when_already_closed_emits_sentinel() -> None:
         received.append(evt)
     # close 후 subscribe → buffer 비었으니 0개 받고 즉시 종료. 무한 대기 X.
     assert received == []
-
-

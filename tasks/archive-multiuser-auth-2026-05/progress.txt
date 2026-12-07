@@ -1,4 +1,4 @@
-# progress.txt — Multi-User Auth 세션
+# tasks/archive-multiuser-auth-2026-05/progress.txt — Multi-User Auth 세션
 
 ## Session Context
 - 시작: 2026-05-09
