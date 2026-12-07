@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/moldy-mascot.webp" alt="Moldy 마스코트" width="160">
+<img src="docs/images/moldy-mascot.webp" alt="Moldy 마스코트" width="120">
 
 # Moldy
 
@@ -16,7 +16,7 @@
 
 한국어 · [English](README.md) · [기여 가이드](CONTRIBUTING.md) · [보안](SECURITY.md)
 
-[기능](#기능) · [몰디 오피스](#몰디-오피스) · [빠른 시작](#빠른-시작) · [로컬 개발](#로컬-개발) · [설정](#설정) · [아키텍처](#아키텍처) · [테스트](#테스트) · [문서](#문서) · [메인테이너](#메인테이너)
+[몰디 화면](#moldy란) · [기능](#기능) · [빠른 시작](#빠른-시작) · [로컬 개발](#로컬-개발) · [설정](#설정) · [아키텍처](#아키텍처) · [테스트](#테스트) · [문서](#문서) · [메인테이너](#메인테이너)
 
 <!-- project-current-source: migration=i100_agent_office_appearance; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-06 -->
 
@@ -26,34 +26,44 @@
 
 ## Moldy란
 
-Moldy는 코드 없이 AI 에이전트를 만드는 오픈소스 웹 애플리케이션입니다. 원하는
-일을 설명하면 대화형 빌더가 모델, 도구, 스킬, MCP 서버, 일정을 제안합니다. 만든
-에이전트와는 채팅으로 대화하거나, 일정에 맞춰 실행하거나, API로 호출할 수 있습니다.
+Moldy는 코드 없이 AI 에이전트를 만드는 오픈소스 웹 애플리케이션입니다.
+만든 에이전트와 채팅하고, 워크플로에서 작업을 연결하고, 일정에 맞춰 실행하거나
+API로 호출할 수 있습니다.
 
-팀 단위 사용을 전제로 합니다. 사용자는 회사(tenant)와 하나 이상의 조직에 속하고,
-자원을 사람·그룹·조직 단위로 공유할 수 있습니다. 권한 판정은 기존 소유자 판정에서
-OpenFGA 모델로 단계적으로 옮길 수 있습니다.
+### 에이전트와 대화하고 결과 확인하기
 
-| | |
-|---|---|
-| 프론트엔드 | Next.js 16 (App Router), React 19, TailwindCSS v4, shadcn/ui, assistant-ui, TanStack Query, Jotai, next-intl |
-| 백엔드 | FastAPI, SQLAlchemy 2.0 async, Alembic, APScheduler, Python 3.12 |
-| 에이전트 런타임 | LangChain 1.x, LangGraph 1.2.24, `deepagents` 0.7.43 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
-| 데이터 | PostgreSQL 16, Alembic head `i100_agent_office_appearance` |
-| 권한 | 소유자 판정(legacy) 또는 OpenFGA(shadow / enforce), 선택적 PostgreSQL 행 단위 보안(RLS) |
-| 라이선스 | MIT |
+에이전트에게 일을 맡긴 뒤 채팅에서 답변과 도구 실행을 확인하고, 작업 중에 만든
+파일을 대화 옆에서 열어볼 수 있습니다.
+
+![리서치 브리프 요청과 답변이 있는 한국어 에이전트 채팅](docs/images/product/ko/chat.webp)
+
+### 대화로 에이전트 만들기
+
+맡기고 싶은 일을 설명하면 빌더가 모델, 지침, 도구와 스킬을 구성하도록 도와줍니다.
+
+![리서치 브리프 에이전트를 만드는 한국어 대화형 빌더](docs/images/product/ko/builder.webp)
+
+### 워크플로에서 작업 단계 연결하기
+
+워크플로 편집기에서 받을 입력을 정하고, 에이전트가 처리할 단계와 최종 출력을
+캔버스에서 연결합니다.
+
+![입력과 자료 조사, 결과 출력이 연결된 한국어 워크플로 편집기](docs/images/product/ko/workflow.webp)
+
+<details>
+<summary>로그인과 에이전트 설정</summary>
+
+**몰디에 로그인**
+
+![한국어 몰디 로그인 화면](docs/images/product/ko/login.webp)
+
+**에이전트 설정**
+
+![모델과 지침을 설정하는 한국어 에이전트 설정 화면](docs/images/product/ko/settings.webp)
+
+</details>
 
 ## 기능
-
-### 몰디 오피스
-
-룸을 3D로 열면 에이전트들이 어디서 무슨 일을 하는지 볼 수 있습니다. 업무를 맡기면 전서구가 담당 몰디의 책상으로 봉투를 배달합니다. 결재가 필요한 몰디는 그 자리에서 손을 들고, 사용자는 바로 승인할 수 있습니다. 화이트보드에서는 동료와 주고받은 대화를, 서가에서는 작업으로 남긴 파일의 해당 버전을 열 수 있습니다.
-
-![여섯 몰디가 책상에 앉아 있고 왼쪽에 온실, 오른쪽에 라운지가 보이는 실제 룸 화면](docs/images/moldy-office.webp)
-
-기존 룸의 에이전트는 입장과 동시에 몰디로 나타납니다. 몰디를 누르면 사원 카드에서 업무를 확인하거나 외형을 꾸밀 수 있습니다. 쉬는 동안에는 탁구를 치거나 커피를 마시고, 메뉴에서 크리스마스·할로윈 스킨을 고르면 사무실 분위기도 달라집니다.
-
-[몰디 오피스 시작하기](#몰디-오피스-시작하기)
 
 ### 채팅
 
@@ -165,6 +175,16 @@ OpenFGA 모델로 단계적으로 옮길 수 있습니다.
   쓰입니다. 플랫폼(운영자) 키는 에이전트 채팅에 쓰지 않습니다(ADR-016 §9).
 - **국내 서비스.** SRT, KTX, 숲나들e, KIPRIS, DART, ODsay, 쿠팡 파트너스, K-Skill 프록시
   정의가 있습니다.
+
+### 몰디 오피스
+
+몰디 오피스는 프로젝트 룸에 추가로 제공되는 3D 보기입니다. 룸을 3D로 열면 에이전트들이 어디서 무슨 일을 하는지 볼 수 있습니다. 업무를 맡기면 전서구가 담당 몰디의 책상으로 봉투를 배달합니다. 결재가 필요한 몰디는 그 자리에서 손을 들고, 사용자는 바로 승인할 수 있습니다. 화이트보드에서는 동료와 주고받은 대화를, 서가에서는 작업으로 남긴 파일의 해당 버전을 열 수 있습니다.
+
+![여섯 몰디가 책상에 앉아 있는 Research Lab 룸의 한국어 3D 화면](docs/images/product/ko/office.webp)
+
+기존 룸의 에이전트는 입장과 동시에 몰디로 나타납니다. 몰디를 누르면 사원 카드에서 업무를 확인하거나 외형을 꾸밀 수 있습니다. 쉬는 동안에는 탁구를 치거나 커피를 마시고, 메뉴에서 크리스마스·할로윈 스킨을 고르면 사무실 분위기도 달라집니다.
+
+[몰디 오피스 시작하기](#몰디-오피스-시작하기)
 
 ## 빠른 시작
 
@@ -353,6 +373,15 @@ LLM 키는 화면에서 등록하는 것을 권장합니다. 개발 환경에서
 [docs/tool-setup-guide.md](docs/tool-setup-guide.md)에 있습니다.
 
 ## 아키텍처
+
+| 구성 | 기술 |
+|---|---|
+| 프론트엔드 | Next.js 16 (App Router), React 19, TailwindCSS v4, shadcn/ui, assistant-ui, TanStack Query, Jotai, next-intl |
+| 백엔드 | FastAPI, SQLAlchemy 2.0 async, Alembic, APScheduler, Python 3.12 |
+| 에이전트 런타임 | LangChain 1.x, LangGraph 1.2.24, `deepagents` 0.7.43 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
+| 데이터 | PostgreSQL 16, Alembic head `i100_agent_office_appearance` |
+| 권한 | 소유자 판정(legacy) 또는 OpenFGA(shadow / enforce), 선택적 PostgreSQL 행 단위 보안(RLS) |
+| 라이선스 | MIT |
 
 ```mermaid
 flowchart LR

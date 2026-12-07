@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/moldy-mascot.webp" alt="Moldy mascot" width="160">
+<img src="docs/images/moldy-mascot.webp" alt="Moldy mascot" width="120">
 
 # Moldy
 
@@ -16,7 +16,7 @@
 
 [한국어](README_KO.md) · English · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
-[Features](#features) · [Moldy Office](#moldy-office) · [Quick start](#quick-start) · [Local development](#local-development) · [Configuration](#configuration) · [Architecture](#architecture) · [Testing](#testing) · [Docs](#documentation) · [Maintainers](#maintainers)
+[Moldy in action](#what-is-moldy) · [Features](#features) · [Quick start](#quick-start) · [Local development](#local-development) · [Configuration](#configuration) · [Architecture](#architecture) · [Testing](#testing) · [Docs](#documentation) · [Maintainers](#maintainers)
 
 <!-- project-current-source: migration=i100_agent_office_appearance; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-06 -->
 
@@ -26,41 +26,45 @@
 
 ## What is Moldy?
 
-Moldy is an open-source web application for building AI agents without writing
-code. You describe what you want, a conversational builder proposes the model,
-tools, skills, MCP servers and schedule, and you then chat with the resulting
-agent, run it on a schedule, or call it through an API.
+Moldy is an open-source web application for building AI agents without code.
+Teams can use those agents in chat, connect them in workflows, run them on a
+schedule, or call them through an API.
 
-It is built for teams. Users belong to a company (tenant) and one or more
-organizations, resources can be shared with people, groups or whole
-organizations, and permission checks can be moved step by step from the
-original owner checks to an OpenFGA model.
+### Chat and inspect the result
 
-| | |
-|---|---|
-| Frontend | Next.js 16 (App Router), React 19, TailwindCSS v4, shadcn/ui, assistant-ui, TanStack Query, Jotai, next-intl |
-| Backend | FastAPI, SQLAlchemy 2.0 async, Alembic, APScheduler, Python 3.12 |
-| Agent runtime | LangChain 1.x, LangGraph 1.2.24, `deepagents` 0.7.43 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
-| Data | PostgreSQL 16, Alembic head `i100_agent_office_appearance` |
-| Authorization | Owner checks (legacy) or OpenFGA (shadow / enforce), optional PostgreSQL row-level security |
-| License | MIT |
+Work with the agent in chat. Read its response, follow its tool activity,
+and open the files it produces alongside the conversation.
+
+![English agent chat with a research brief request and response](docs/images/product/en/chat.webp)
+
+### Build an agent with a conversation
+
+Describe the job you want an agent to do. The builder helps turn that request
+into an agent with a model, instructions, tools, and skills.
+
+![English conversational builder for a research brief agent](docs/images/product/en/builder.webp)
+
+### Connect steps in a workflow
+
+Use the visual workflow editor to define inputs, connect agent steps,
+and choose what the workflow returns.
+
+![English workflow editor with input, research, and output nodes](docs/images/product/en/workflow.webp)
+
+<details>
+<summary>Sign-in and agent settings</summary>
+
+**Sign in to Moldy**
+
+![English Moldy sign-in screen](docs/images/product/en/login.webp)
+
+**Configure an agent**
+
+![English agent settings with model and instructions](docs/images/product/en/settings.webp)
+
+</details>
 
 ## Features
-
-### Moldy Office
-
-Open a room in 3D to see what your agents are doing. Send a task and watch the
-courier bird carry an envelope to the assigned agent. When an agent raises a
-hand for approval, you can respond on the spot. Open the whiteboard to follow
-a collaboration or the bookshelf to read the version of a file the team produced.
-
-![Six agents at their desks in Moldy Office, with the greenhouse on the left and the lounge on the right](docs/images/moldy-office.webp)
-
-Your existing agents appear as soon as you enter. Select one to see its work
-or customize its appearance. Between tasks, agents can play table tennis, get
-coffee or take a break. The Office menu also has Christmas and Halloween skins.
-
-[Start Moldy Office](#start-moldy-office)
 
 ### Chat
 
@@ -198,6 +202,22 @@ upgrade.
   mode. Platform (operator) keys never serve agent chat (ADR-016 §9).
 - **Korean services.** Definitions for SRT, KTX, Forest Trip, KIPRIS, DART,
   ODsay, Coupang Partners and the K-Skill proxy.
+
+### Moldy Office
+
+Moldy Office is an optional 3D view for project rooms. Open a room in 3D to
+see what your agents are doing. Send a task and watch the
+courier bird carry an envelope to the assigned agent. When an agent raises a
+hand for approval, you can respond on the spot. Open the whiteboard to follow
+a collaboration or the bookshelf to read the version of a file the team produced.
+
+![English 3D view of the Research Lab room with six agents at their desks](docs/images/product/en/office.webp)
+
+Your existing agents appear as soon as you enter. Select one to see its work
+or customize its appearance. Between tasks, agents can play table tennis, get
+coffee or take a break. The Office menu also has Christmas and Halloween skins.
+
+[Start Moldy Office](#start-moldy-office)
 
 ## Quick start
 
@@ -446,6 +466,15 @@ retention settings are listed in full in
 [docs/org-authz-operations.md](docs/org-authz-operations.md) section 3.
 
 ## Architecture
+
+| Layer | Technology |
+|---|---|
+| Frontend | Next.js 16 (App Router), React 19, TailwindCSS v4, shadcn/ui, assistant-ui, TanStack Query, Jotai, next-intl |
+| Backend | FastAPI, SQLAlchemy 2.0 async, Alembic, APScheduler, Python 3.12 |
+| Agent runtime | LangChain 1.x, LangGraph 1.2.24, `deepagents` 0.7.43 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
+| Data | PostgreSQL 16, Alembic head `i100_agent_office_appearance` |
+| Authorization | Owner checks (legacy) or OpenFGA (shadow / enforce), optional PostgreSQL row-level security |
+| License | MIT |
 
 ```mermaid
 flowchart LR
