@@ -14,9 +14,9 @@ describe('SearchRender', () => {
   it('Tavily answer를 요약 박스로 렌더한다', () => {
     render(
       <SearchRender
-        args={{ query: 'agentic os' }}
+        args={{ query: '에이전트 실행 환경' }}
         result={{
-          answer: '에이전틱 OS는 이런 것이다.',
+          answer: '에이전트 실행 환경는 이런 것이다.',
           results: [{ title: '문서', url: 'https://docs.example' }],
         }}
         status={DONE}
@@ -24,7 +24,7 @@ describe('SearchRender', () => {
     )
     const box = document.querySelector('[data-moldy-search-answer]')
     expect(box).not.toBeNull()
-    expect(screen.getByText('에이전틱 OS는 이런 것이다.')).toBeInTheDocument()
+    expect(screen.getByText('에이전트 실행 환경는 이런 것이다.')).toBeInTheDocument()
     expect(screen.getByText('문서')).toBeInTheDocument()
   })
 

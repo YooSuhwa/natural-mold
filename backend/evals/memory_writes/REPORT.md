@@ -3,7 +3,7 @@
 사전 등록: `PREREGISTRATION.md`. 원자료: `results.json`(사례별 저장 문장·판정, 정리 제안별 근거 포함), `dataset.json`.
 재실행: `cd backend && .venv/bin/python -m evals.memory_writes.build && .venv/bin/python -m evals.memory_writes.run`
 (모든 응답이 `cache/llm.json`에 있어 재실행은 게이트웨이 호출 0회이고 결과는 결정적이다.)
-모델: 사내 LiteLLM 게이트웨이. 데이터 작성 `claude-sonnet-5`, 시험 `gpt-5.4-mini`(기준)·`claude-sonnet-5`(비교), 채점은 시험 모델이 아닌 쪽.
+모델: 데이터 작성 `claude-sonnet-5`, 시험 `gpt-5.4-mini`(기준)·`claude-sonnet-5`(비교), 채점은 시험 모델이 아닌 쪽.
 
 ## 데이터
 - 쓰기 130사례(가상 10명 × 13): explicit 30, implicit 20, no_save 50(하위 유형마다 10), correction 20, secret 10.

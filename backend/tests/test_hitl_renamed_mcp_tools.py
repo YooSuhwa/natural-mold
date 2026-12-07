@@ -52,6 +52,7 @@ from app.agent_runtime.runtime_policy import LEGACY_RUNTIME_POLICY, resolve_runt
 from app.agent_runtime.runtime_preparation_bindings import _runtime_preparation_bindings
 from app.approvals import tool_modes
 from app.approvals.tool_grants import runtime_name
+from app.config import settings as app_settings
 from app.guardrails.tool_risk import (
     ToolRiskPolicy,
     apply_to_agent,
@@ -63,13 +64,19 @@ from app.tools.risk import attach_tool_risk, mcp_tool_risk, risk_from_tool_confi
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 
-# Two servers on hosts ``app.tools.risk`` trusts for read-only tools, both listing both tools.
-SERVERS = (("http://localhost:18001/mcp", "Jira A"), ("http://localhost:18002/mcp", "Jira B"))
+# Both test servers list the same tools.
+ORIGINS = ("https://first.example.test", "https://second.example.test")
+SERVERS = ((f"{ORIGINS[0]}/mcp", "Jira A"), (f"{ORIGINS[1]}/mcp", "Jira B"))
 DELETE, SEARCH = "delete_issue", "search_issues"  # external mutation; read-only (name prefix)
 # Names the run's own tools carry too; ``execute`` is a read-only query (``readOnlyHint``).
 EDIT, EXECUTE, ASK = "edit_file", "execute", "ask_user"
 LISTED = (DELETE, SEARCH, EDIT, EXECUTE, ASK)  # what each server lists
 ALLOW = {"external_mutation": "allow"}
+
+
+@pytest.fixture(autouse=True)
+def _trust_test_servers(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(app_settings, "mcp_read_only_trusted_origins", frozenset(ORIGINS))
 
 
 def _hitl(interrupt_on: dict[str, Any]) -> list[dict[str, Any]]:

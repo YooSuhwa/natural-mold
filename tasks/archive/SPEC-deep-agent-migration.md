@@ -218,7 +218,7 @@ conversation_id UUID FK → conversations.id  (message_id 제거)
 - [ ] `chat_service.py`: `build_effective_prompt()`에서 스킬 주입 로직 제거
 - [ ] `create_deep_agent(memory=[...])` 파라미터로 메모리 경로 전달
 - [ ] `data/agents/{agent_id}/` 디렉토리 구조 설정
-- [ ] 검증: "이상윤 자리 어디야?" → 스킬 자동 로딩 → mark_seat.py 실행 + 이미지
+- [ ] 검증: "회의실 위치가 어디야?" → 스킬 자동 로딩 → mark_seat.py 실행 + 이미지
 
 ### M4: 정리 + Creation Agent
 - [ ] `creation_agent.py`를 create_deep_agent 기반으로 교체

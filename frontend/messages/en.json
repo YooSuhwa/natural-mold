@@ -1868,7 +1868,7 @@
         "failed": "Failed"
       },
       "initialQuestion": "What kind of agent do you want to build?",
-      "initialPlaceholder": "Example: \"An agent that summarizes Hancom news every day\"",
+      "initialPlaceholder": "Example: \"An agent that summarizes technology news every day\"",
       "startButton": "Start build",
       "building": "Building your agent...",
       "buildingPhase": "Phase {phase}: {label}",

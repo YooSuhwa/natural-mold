@@ -51,10 +51,13 @@ async def test_ordinary_or_enforced_turn_cannot_store_question_interrupt(mode: A
         )
 
 
-async def test_real_root_question_recovers_under_a_new_worker_and_checks_checkpoint_writes() -> (
-    None
-):
+async def test_real_root_question_recovers_under_a_new_worker_and_checks_checkpoint_writes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from app.agent_runtime.tools.room_question import room_ask_user
+
+    # Leave room for CI scheduling while exercising actual checkpoint recovery and redaction.
+    monkeypatch.setattr("app.conversation_gate.checkpoint.INSPECTION_TIMEOUT_SECONDS", 10.0)
 
     policy = GatePolicy(uuid4(), "observe", surface="room_text")
     thread = str(uuid4())

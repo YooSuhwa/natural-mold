@@ -50,4 +50,4 @@ def _configured_origin(value: str) -> str:
     return origin
 
 
-type StreamRetryOrigin = Annotated[str, AfterValidator(_configured_origin)]
+type HttpOrigin = Annotated[str, AfterValidator(_configured_origin)]

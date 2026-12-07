@@ -7,7 +7,7 @@ from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.authz.config import AuthzSettings
-from app.chat_gateway_origin import StreamRetryOrigin, StreamRetryProvider
+from app.chat_gateway_origin import HttpOrigin, StreamRetryProvider
 
 
 class Settings(AuthzSettings):
@@ -43,7 +43,7 @@ class Settings(AuthzSettings):
     google_api_key: str = ""
     # The family switch arms bounded attempts. In-band frame retries also require an exact origin.
     chat_stream_retry_providers: frozenset[StreamRetryProvider] = frozenset()
-    chat_stream_retry_origins: dict[StreamRetryProvider, frozenset[StreamRetryOrigin]] = Field(
+    chat_stream_retry_origins: dict[StreamRetryProvider, frozenset[HttpOrigin]] = Field(
         default_factory=dict
     )
 
@@ -140,6 +140,7 @@ class Settings(AuthzSettings):
 
     # MCP
     mcp_connection_timeout: int = 10
+    mcp_read_only_trusted_origins: frozenset[HttpOrigin] = frozenset()
     tool_call_timeout: int = 30
     # Interval (minutes) for the lightweight per-server health polling job
     # registered by ``scheduler.register_mcp_health_job``.

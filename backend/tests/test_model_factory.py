@@ -351,6 +351,11 @@ class TestCreateChatModelBaseUrlGuard:
         kwargs = self._patched_create("openai", "gpt-4o", base_url=custom)
         assert kwargs["base_url"] == custom
 
+    def test_compatible_model_without_base_url_rejects_sdk_env_fallback(self, monkeypatch):
+        monkeypatch.setenv("OPENAI_BASE_URL", "https://unrelated.example/v1")
+        with pytest.raises(ValueError, match="require an explicit base_url"):
+            self._patched_create("openai_compatible", "custom-model")
+
     def test_anthropic_no_base_url_pin(self):
         """anthropic 은 ChatOpenAI 가 아니므로 base_url 가드 영향 없음."""
         kwargs = self._patched_create("anthropic", "claude-sonnet-4-6")

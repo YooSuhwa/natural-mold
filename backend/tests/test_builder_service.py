@@ -75,7 +75,7 @@ async def _seed_mcp_tools(db: AsyncSession, *, names: list[str]) -> tuple[McpSer
     """McpServer 한 개 + names 만큼의 McpTool 생성."""
     server = McpServer(
         user_id=TEST_USER_ID,
-        name="Hancom Org Chart",
+        name="Example Directory",
         transport="sse",
         url="https://example.com/mcp",
         org_id=TEST_ORG_ID,

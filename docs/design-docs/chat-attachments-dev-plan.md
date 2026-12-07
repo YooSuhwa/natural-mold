@@ -234,7 +234,7 @@ provider 매트릭스:
 | OpenAI | image_url | base64/file_id | **파일 URL 거부(Chat Completions)**, 파일명 필요 |
 | Anthropic | ✅ | document(PDF/text/url) | |
 | Google | inline_data | PDF base64/file_uri | |
-| OpenRouter/compat/Hancom | 모델 의존 | 모델 의존 | **보장 안 됨 → 게이팅 필수** |
+| OpenRouter/openai_compatible | 모델 의존 | 모델 의존 | **보장 안 됨 → 게이팅 필수** |
 
 - 미지원 block → `ValueError`(silent fallback 없음). deepagents는 통과시키나 media가 토큰/compaction에 영향. `model_factory`는 model 구성만 — 주입은 메시지 조립부.
 
@@ -255,7 +255,7 @@ provider 매트릭스:
 - **(구현 크럭스, M1)**: 이번 턴 user HumanMessage id 정확 식별 — `msg_id_sink[0]`/`idx=0` 단정 금지. 단위 테스트로 멀티턴·브랜치 매핑 검증 필수.
 - **레일 데이터 소스 교체(D12)**: 기존 아티팩트 레일이 `/files`로 옮겨가므로 기존 아티팩트 렌더 회귀 주의 + 회귀 테스트.
 - **가상화**: transcript 가상화 시 "로드 판정"은 DOM 아닌 runtime state 기준(M4).
-- **provider 게이팅(P2)**: system LLM이 Hancom 게이트웨이 → vision 미보장. 미처리 시 런 실패(`ValueError`) — 능력 게이팅 필수.
+- **provider 게이팅(P2)**: 게이트웨이에 등록된 모델마다 vision 지원 여부가 다름. 미처리 시 런 실패(`ValueError`) — 능력 게이팅 필수.
 - **토큰/비용(P2)**: base64 media가 prompt 토큰 폭증 → context-window/compaction 연동.
 - **O2 암호화(보류)**: 정책 미정(후속).
 

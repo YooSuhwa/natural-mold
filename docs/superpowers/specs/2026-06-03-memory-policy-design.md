@@ -134,7 +134,7 @@ Moldy에서는 메모리를 수명과 접근 범위로 구분한다.
 | --- | --- | --- | --- | --- |
 | Thread memory | conversation 하나 | 해당 thread | 이번 대화에서 분석 중인 임시 맥락 | 현재: LangGraph checkpointer |
 | User profile context | 사용자 프로필 | 장기 | display name, avatar 설정 | 현재: `users` columns. memory와 분리 |
-| User memory | 사용자 전체 | 장기 | "내 이름은 이상윤", "한국어 답변 선호" | 목표: LangGraph Store + DB metadata |
+| User memory | 사용자 전체 | 장기 | "내 이름은 김하람", "한국어 답변 선호" | 목표: LangGraph Store + DB metadata |
 | Agent memory | 특정 agent | 장기 | "이 리서치 에이전트는 표부터 작성" | 현재: `/agents/{agent_id}/AGENTS.md`; 목표: Store + DB metadata |
 
 단기/장기의 기준은 "conversation/thread를 넘어 유지되는가"이다.
@@ -218,7 +218,7 @@ LLM이 1차로 memory scope를 제안하되, 서버가 정책과 권한을 검�
 
 | 입력 | 권장 scope |
 | --- | --- |
-| "내 이름은 이상윤이야" | user |
+| "내 이름은 김하람이야" | user |
 | "나는 한국어로 짧게 답하는 걸 선호해" | user |
 | "이 리서치 에이전트는 검색 결과를 표로 먼저 정리해" | agent |
 | "이번 대화에서는 A 파일만 보면 돼" | thread, 장기 저장하지 않음 |
@@ -411,7 +411,7 @@ flush/finalize한다. memory tool 결과도 이 경로를 활용한다.
 
 ```text
 이 내용을 사용자 메모리에 저장할까요?
-"사용자의 이름은 이상윤"
+"사용자의 이름은 김하람"
 
 [저장] [수정] [취소]
 ```
@@ -434,7 +434,7 @@ scope와 content를 수정할 수 있어야 한다.
 
 ```text
 메모리에 저장되었습니다
-"사용자의 이름은 이상윤"
+"사용자의 이름은 김하람"
 ```
 
 ### 10.3 설정 UI
@@ -527,7 +527,7 @@ memory_deleted
 {
   "id": "proposal-id",
   "scope": "user",
-  "content": "사용자의 이름은 이상윤",
+  "content": "사용자의 이름은 김하람",
   "reason": "사용자가 명시적으로 기억해달라고 요청함",
   "policy": "ask",
   "conversation_id": "conversation-id",
@@ -652,7 +652,7 @@ Frontend:
 
 E2E:
 
-- "내 이름은 이상윤이야 기억해줘" -> proposal 표시 -> 승인 -> 같은 conversation 다음 turn에서 기억
+- "내 이름은 김하람이야 기억해줘" -> proposal 표시 -> 승인 -> 같은 conversation 다음 turn에서 기억
 - 승인 후 새 conversation에서 기억
 - auto 모드 -> 즉시 저장 UI -> 새 conversation에서 기억
 - off 모드 -> 저장하지 않음

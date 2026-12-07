@@ -102,4 +102,4 @@
 - 프론트: `src/features/workflows/lib/__tests__/node-kinds.test.ts`, `tests/pages/workflows/run-detail.test.tsx`(하위 행, 묻기 답).
 - E2E: `e2e/workflow-nodes.spec.ts`(모든 노드가 든 워크플로를 시험 모델로 끝까지, 실행 화면에서 답하기).
 - AI 편집 평가(`backend/evals/workflow_edit/REPORT.md`): 새 노드 사례 4건 추가, `claude-sonnet-5` 10/10, `gpt-5.4-mini` 9/10.
-- 실제 모델: 위 채팅 도구 실행에서 `switch`·`llm`·LLM 판단(확신도 0.98, 이유 기록)이 사내 LiteLLM으로 동작.
+- 실제 모델: 위 채팅 도구 실행에서 `switch`·`llm`·LLM 판단(확신도 0.98, 이유 기록)이 실제 모델로 동작.

@@ -2,7 +2,7 @@
 
 재실행: `cd backend && .venv/bin/python -m evals.workflow_edit.run`
 (모든 응답이 `cache/llm.json`에 있어 재실행은 게이트웨이 호출 0회이고 결과는 결정적이다. 원자료와 제안된 정의는 `results.json`.)
-모델: 사내 LiteLLM 게이트웨이 `gpt-5.4-mini`, `claude-sonnet-5`. 경로: API와 같은 `ai_edit.propose`(편집 명령 적용 → 정의 검증 →
+모델: `gpt-5.4-mini`, `claude-sonnet-5`. 경로: API와 같은 `ai_edit.propose`(편집 명령 적용 → 정의 검증 →
 게시 검사, 고쳐 보내기 최대 2회 — 나머지 노드로 도구 스키마가 커져 2회로 늘렸다). 에이전트는 가짜 5개(문의 분류, 답변 작성, 주간 보고, 웹 조사, 품질 검사).
 
 ## 사례
