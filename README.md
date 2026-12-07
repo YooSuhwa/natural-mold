@@ -1,55 +1,40 @@
 <div align="center">
 
-<img src="docs/images/moldy-mascot.webp" alt="Moldy mascot" width="120">
+<img src="docs/images/moldy-mascot.webp" alt="Moldy mascot" width="92">
 
 # Moldy
 
-**A self-hosted, no-code AI agent builder: describe an agent, chat with it, schedule it, and share it inside your organization.**
+**Moldy is an open-source, self-hosted, no-code AI agent builder.**
 
-[![Python](https://img.shields.io/badge/Python-3.12+-blue.svg)]()
-[![Next.js](https://img.shields.io/badge/Next.js-16-black.svg)]()
-[![React](https://img.shields.io/badge/React-19-61dafb.svg)]()
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688.svg)]()
-[![LangGraph](https://img.shields.io/badge/LangGraph-1.x-purple.svg)]()
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791.svg)]()
-[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-
-[한국어](README_KO.md) · English · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
-
-[Moldy in action](#what-is-moldy) · [Features](#features) · [Quick start](#quick-start) · [Local development](#local-development) · [Configuration](#configuration) · [Architecture](#architecture) · [Testing](#testing) · [Docs](#documentation) · [Maintainers](#maintainers)
+[몰디 한국어 README](README_KO.md) · [Product screenshots](#what-is-moldy) · [Quick start](#quick-start) · [Features](#features) · [Docs](#documentation)
 
 <!-- project-current-source: migration=i100_agent_office_appearance; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-06 -->
 
 </div>
 
----
-
 ## What is Moldy?
 
-Moldy is an open-source web application for building AI agents without code.
-Teams can use those agents in chat, connect them in workflows, run them on a
-schedule, or call them through an API.
+Describe a task in chat to build an agent, connect agents in a visual workflow
+editor, or work alongside them in a project room. Select a screenshot to open it at full size.
 
-### Chat and inspect the result
-
-Work with the agent in chat. Read its response, follow its tool activity,
-and open the files it produces alongside the conversation.
-
-![English agent chat with a research brief request and response](docs/images/product/en/chat.webp)
-
-### Build an agent with a conversation
-
-Describe the job you want an agent to do. The builder helps turn that request
-into an agent with a model, instructions, tools, and skills.
-
-![English conversational builder for a research brief agent](docs/images/product/en/builder.webp)
-
-### Connect steps in a workflow
-
-Use the visual workflow editor to define inputs, connect agent steps,
-and choose what the workflow returns.
-
-![English workflow editor with input, research, and output nodes](docs/images/product/en/workflow.webp)
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/images/product/en/chat.webp"><img src="docs/images/product/en/chat.webp" width="100%" alt="Agent chat showing a team wiki improvement brief"></a><br>
+      <strong>Agent chat</strong></td>
+    <td width="50%" valign="top">
+      <a href="docs/images/product/en/builder.webp"><img src="docs/images/product/en/builder.webp" width="100%" alt="Conversational builder with a request to create a weekly research agent"></a><br>
+      <strong>Build by chat</strong></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/images/product/en/workflow.webp"><img src="docs/images/product/en/workflow.webp" width="100%" alt="Workflow editor linking an input, research step, and summary output"></a><br>
+      <strong>Workflow editor</strong></td>
+    <td width="50%" valign="top">
+      <a href="docs/images/product/en/office.webp"><img src="docs/images/product/en/office.webp" width="100%" alt="Optional 3D view of the Research Lab project room with six agents at their desks"></a><br>
+      <strong>Moldy Office · 3D project room view</strong></td>
+  </tr>
+</table>
 
 <details>
 <summary>Sign-in and agent settings</summary>
@@ -63,6 +48,42 @@ and choose what the workflow returns.
 ![English agent settings with model and instructions](docs/images/product/en/settings.webp)
 
 </details>
+
+## Quick start
+
+With Docker and Compose installed, run:
+
+```bash
+git clone https://github.com/YooSuhwa/natural-mold.git
+cd natural-mold
+docker compose up -d --build
+```
+
+1. [Create an account](http://localhost:3000/register) and sign in. A fresh Docker
+   stack has no seeded account by default. With `ALLOW_FIRST_USER_AS_ADMIN=true`,
+   the first account becomes the operator (`super_user`). Disable that setting in
+   the backend environment after creating the operator account.
+2. Open [Settings → Credentials](http://localhost:3000/settings/credentials) and
+   add a personal LLM credential. For an OpenAI-compatible endpoint, enter its
+   full base URL, including the version segment, for example `https://your-host/v1`.
+   You can skip this step if your company has assigned your organization a shared key for the provider.
+3. [Create an agent manually](http://localhost:3000/agents/new/manual). Give it a name,
+   choose a model from the provider your key is for, and save. If the model is missing,
+   an operator can add it in [Settings → Models](http://localhost:3000/settings/models).
+4. Open the agent’s chat and ask, “Give me a three-step checklist for reviewing a document.”
+
+To use the conversational builder, ask an operator to configure the builder's
+model in [System LLM](http://localhost:3000/settings/system-llm) using a key from
+[System Credentials](http://localhost:3000/settings/system-credentials). System
+models also serve the assistant and image generation. Agent chat uses personal
+or company shared credentials.
+
+See the [Docker Compose installation guide](docs/docker-quickstart.md) for what the stack
+contains, how to change host ports (for example `MOLDY_POSTGRES_PORT`) and how
+to start over (`docker compose down -v` deletes the volumes). For production
+settings (secrets, secure cookies, TLS), read
+[docs/operator-setup.md](docs/operator-setup.md) and
+[docs/org-authz-operations.md](docs/org-authz-operations.md).
 
 ## Features
 
@@ -96,6 +117,9 @@ and choose what the workflow returns.
 - **Subagents.** Delegated subagents appear as named cards and a team strip.
 - **Side chat.** Select text in a reply to open a separate side conversation
   that quotes it.
+- **Conversation references and requests.** When enabled, an agent can look up
+  your past conversations with it or send a request to another of your
+  conversations and receive a reply. You opt in to receiving requests.
 - **Share links and traces.** A read-only `/shared/<id>` page for a
   conversation, a per-conversation trace view, per-message token usage with
   TTFT and tokens per second, and optional LangSmith and Langfuse export.
@@ -103,8 +127,10 @@ and choose what the workflow returns.
 
 ### Building agents
 
-- **Three ways to create an agent:** the conversational builder (a meta-agent
-  that interviews you and proposes options), a manual form, or a template.
+- **Conversational agent builder.** Describe the job you want the agent to do.
+  The builder asks follow-up questions and suggests options. You can also use a manual form or a template.
+- **Agent runtime.** Moldy runs agents with LangChain’s Deep Agents SDK (`deepagents`).
+  LangGraph saves conversation checkpoints in PostgreSQL so you can revisit a branch.
 - **Runtime policy.** An agent's runtime policy is versioned. Each conversation
   keeps an immutable snapshot of the policy it started with
   ([ADR-022](docs/design-docs/adr-022-runtime-policy-lifecycle.md)).
@@ -115,13 +141,23 @@ and choose what the workflow returns.
 - **Assistant panel.** An in-app assistant that helps edit an agent's
   configuration.
 
+### Workflow automation
+
+Published Moldy workflows can run on a schedule, from a webhook, or as a tool an agent calls in chat.
+
+- Use the visual workflow editor to connect agent and model steps with conditions, bounded loops, parallel work,
+  human approvals, questions, and notifications.
+- Check a draft, publish a version, then test it and inspect execution history and step results.
+  The AI editor proposes changes for you to review before applying them.
+  See the [workflow execution model](docs/design-docs/adr-026-workflow-execution.md) for details.
+
 ### Tools, skills and MCP
 
 - **Built-in tools:** web search, web scraper, current date and time, Tavily,
   Naver and Google search, Gmail, Google Calendar, Google Chat webhook, HTTP
   request.
-- **MCP servers** over stdio, SSE or Streamable HTTP, with registry presets, a
-  tool probe before saving, and MCP OAuth.
+- **Model Context Protocol (MCP).** Connect agents to tools from MCP servers over
+  stdio, SSE or Streamable HTTP. Moldy provides registry presets, a tool probe before saving, and MCP OAuth.
 - **Skills.** A skill is a `SKILL.md` plus files. Skills can be written in an
   editor, uploaded as `.skill` packages, or built by chatting in the skill
   builder (`/skills/builder`). Each skill has a studio with source, versions and
@@ -129,12 +165,20 @@ and choose what the workflow returns.
   user feedback. Skill scripts run through `execute_in_skill`, which asks for
   approval by default and, with `SKILL_SANDBOX_ENABLED` (on in the Docker
   stack), runs each call in a throwaway sandbox container.
+- **Approval and registration policies.** Companies can restrict approval modes
+  for tools, MCP, skills, and subagents, and set registration review and sharing
+  rules. When policy permits, a user can grant and revoke tool access for a single
+  conversation. See the [tool governance guide](docs/exec-plans/active/tool-governance-plan.md).
 
 ### Marketplace, artifacts, memory, API and schedules
 
 - **Marketplace.** Publish skills, MCP server templates and agent specs; install
   them as independent copies, bind credentials at install time; operators
   moderate submissions.
+- **Bundled skills.** Install Image Generation, Deep Research with source
+  citations, or a document skill for DOCX, XLSX, PPTX, or Korean patent HWPX from
+  the marketplace. Deep Research requires approved search providers and a positive
+  monthly search limit for the organization.
 - **Artifacts.** Files the agent writes are listed in `/artifacts` and previewed
   in the chat's right rail.
 - **Memory.** User and agent memory with settings, proposals that need approval,
@@ -178,6 +222,10 @@ upgrade.
   notification bell sits in the sidebar.
 - **Audit and usage limits.** Audit events, usage reports, and spend limits per
   company, organization, user and agent (warnings at 80%, blocked at 100%).
+- **Member budgets.** The chat composer and **Settings → Usage** show weekly and
+  monthly balances, the amount available under the current organization's limits,
+  and reset times. Enable `WEEKLY_LIMIT_WRITES_ENABLED` once all API and execution
+  workers support weekly limits to let administrators set them.
 - **Company SSO.** OIDC and LDAP/Active Directory, DNS domain verification,
   just-in-time provisioning and group-to-role mapping.
 - **Data isolation.** Optional company-scoped PostgreSQL row-level security,
@@ -188,6 +236,11 @@ upgrade.
   SSO), organization (`/settings/organization`: members, groups, roles,
   catalog, requests) and platform (`/settings/admin/tenants`, `multi_tenant`
   only).
+- **Guardrails.** Companies can configure run guardrails under **Settings →
+  Company → Guardrails** and choose which defaults and locked rules agents inherit.
+  Separate text protection can redact or block messages before storage and protect
+  responses in web chat and project rooms. Each path needs its [deployment switch](#configuration)
+  and a company policy.
 
 ### Credentials
 
@@ -203,15 +256,24 @@ upgrade.
 - **Korean services.** Definitions for SRT, KTX, Forest Trip, KIPRIS, DART,
   ODsay, Coupang Partners and the K-Skill proxy.
 
-### Moldy Office
+### Project rooms
 
-Moldy Office is an optional 3D view for project rooms. Open a room in 3D to
-see what your agents are doing. Send a task and watch the
+Each project room is a shared workspace for multi-agent collaboration. In **Projects** (`/projects`), assign
+work, follow agent handoffs and approvals, and publish specific versions of results
+to the room's file list. Use **Always-on** to send work into a room on a schedule
+or through a webhook, with a fixed agent and authorized connections.
+
+Project rooms and Moldy Office are on by default in personal workspaces. In company
+workspaces, an administrator can enable them in the company or organization feature
+settings.
+
+#### Moldy Office
+
+Moldy Office is an optional project room view that visualizes agent activity in a
+3D virtual office. Send a task and watch the
 courier bird carry an envelope to the assigned agent. When an agent raises a
 hand for approval, you can respond on the spot. Open the whiteboard to follow
 a collaboration or the bookshelf to read the version of a file the team produced.
-
-![English 3D view of the Research Lab room with six agents at their desks](docs/images/product/en/office.webp)
 
 Your existing agents appear as soon as you enter. Select one to see its work
 or customize its appearance. Between tasks, agents can play table tennis, get
@@ -219,41 +281,7 @@ coffee or take a break. The Office menu also has Christmas and Halloween skins.
 
 [Start Moldy Office](#start-moldy-office)
 
-## Quick start
-
-You need Docker with Compose. From a fresh clone:
-
-```bash
-git clone https://github.com/YooSuhwa/natural-mold.git
-cd natural-mold
-docker compose up -d --build
-```
-
-This one command builds and starts PostgreSQL, OpenFGA with a one-time
-bootstrap, the database migrations, the skill sandbox server, the backend and
-the frontend. Permissions still start in `legacy` mode. Skill scripts run in a
-throwaway sandbox container per call; the sandbox server starts those containers
-through the Docker socket
-([docs/design-docs/skill-sandbox-docker.md](docs/design-docs/skill-sandbox-docker.md)).
-Then:
-
-1. Open http://localhost:3000/register and create an account. The Docker stack
-   has no seeded account, and while `ALLOW_FIRST_USER_AS_ADMIN=true` (the
-   default) the first account becomes the operator (`super_user`). Turn it off
-   once the operator exists.
-2. Add an LLM key at `/settings/system-credentials` (OpenAI, Anthropic, Google,
-   OpenRouter or any OpenAI-compatible endpoint).
-3. Pick the system models at `/settings/system-llm`. The builder, assistant and
-   image generation return an explicit error until this is set.
-4. Attach credentials to the models agents will use at `/settings/models`, then
-   create an agent from `/agents`.
-
-See [docs/docker-quickstart.md](docs/docker-quickstart.md) for what the stack
-contains, how to change host ports (for example `MOLDY_POSTGRES_PORT`) and how
-to start over (`docker compose down -v` deletes the volumes). For production
-settings (secrets, secure cookies, TLS), read
-[docs/operator-setup.md](docs/operator-setup.md) and
-[docs/org-authz-operations.md](docs/org-authz-operations.md).
+## Deployment and operations
 
 ### Start Moldy Office
 
@@ -264,10 +292,11 @@ docker compose -f docker-compose.yml -f docker-compose.office.yml up -d --build
 ```
 
 1. Open [Moldy on the gateway](http://localhost:8080) and sign in. On a fresh installation, [create your account](http://localhost:8080/register) and follow the model setup in [Quick start](#quick-start).
-2. Open [Projects](http://localhost:8080/projects) and select a room you can view. If you are starting with an empty workspace, choose **Create room** and add an agent.
-3. Select **View in 3D** in the room header. You can also open [Office home](http://localhost:8080/office/) directly. It opens your only active room or lets you choose when you have several.
+2. In a company workspace, have an administrator enable **Project rooms** and **Moldy Office** in the company or organization feature settings. Both are on by default in personal workspaces.
+3. Open [Projects](http://localhost:8080/projects) and select a room you can view. If you are starting with an empty workspace, choose **Create room** and add an agent.
+4. Select **View in 3D** in the room header. You can also open [Office home](http://localhost:8080/office/) directly. It opens your only active room or lets you choose when you have several.
 
-To explore the scene first, open the [six-agent demo](http://localhost:8080/office/studio). For a company workspace, an administrator can enable **Project rooms** and **Moldy Office** in the company or organization feature settings.
+To explore the scene first, open the [six-agent demo](http://localhost:8080/office/studio).
 
 To run just the demo locally, use Node.js 22 and pnpm from the repository root:
 
@@ -302,19 +331,25 @@ section 5.
 
 ### Guardrail Korean model
 
-The stack also runs `pii-detector`, the Korean personal-data model the guardrails
-use (the `kr_model` pack). `pii-model-fetch`
-downloads the pinned schift-ko-pii-v7 files (about 160 MB) from Hugging Face on
-the first start and checks their hashes. Without the model, or while the service
-is down, the backend checks with the ko-pii rules instead.
+**Does Docker enable chat protection on startup?** A fresh installation starts the Korean
+personal data detector with chat protection off. On first startup, `pii-model-fetch`
+downloads the pinned schift-ko-pii-v7 files (about 160 MB) and checks their hashes.
+A healthy `pii-detector` means the model has loaded.
+
+For web chat, set `CONVERSATION_GATE_WEB_ENABLED=true` in `backend/.env`, apply it to
+the running services, and publish the company policy in **Observe** or **Enforce** mode.
+Project room text also requires `CONVERSATION_GATE_ROOM_TEXT_ENABLED=true`. Observe records
+detections. Enforce applies the configured actions. Mandatory company rules take precedence
+in both modes. A policy can use local ko-pii rules or require the Korean model. If the required
+model is unavailable, affected requests are held. See the [Docker chat protection setup](docs/docker-quickstart.md#웹-채팅과-프로젝트-룸의-텍스트-보호).
 
 ```bash
 docker compose logs pii-model-fetch          # downloaded / reusing / download failed
 docker compose ps pii-detector               # healthy once the model is loaded
-GUARDRAIL_PII_MODEL_URL= docker compose up -d   # rules only, no model
+GUARDRAIL_PII_MODEL_URL= docker compose up -d   # clear the default connection URL (detector still starts)
 ```
 
-Operators can also turn the model on or off, change its address and test the
+Operators can enable or disable the model connection, change its address and test the
 connection under **Settings → Guardrail model** (`/settings/guardrail-model`). A
 saved value overrides the environment until it is reset.
 
@@ -351,18 +386,27 @@ server detail before agents can use them. A changed definition waits too, and ag
 the approved one until then. Server URLs resolve from the `mcp-runtime` container, so a
 server on your machine is `host.docker.internal`, not `localhost`.
 
+`MCP_READ_ONLY_TRUSTED_ORIGINS` is an empty list by default. To let MCP tool
+annotations and name or description hints affect read-only classification, an
+operator must explicitly trust the server's origin.
+
 ### Approval inbox, unattended runs and emergency stop
 
-A tool call that needs approval stops the run, in a chat or anywhere else, and the
-request also lands in the approval inbox (`/approvals`), where whoever decides first wins.
-Requests expire after 24 hours (`APPROVAL_TTL_MINUTES`) and end as rejected. Schedules
-choose what such a call does in their runs: wait in the inbox (the default for new
-schedules) or get a BLOCKED result and carry on (existing schedules start with this).
-Agent API calls always get the BLOCKED result. Schedules repeat at most every 15 minutes,
-one person keeps at most 20 of them, and a new one pauses itself after 10 failures in a
-row. An emergency stop of an agent, of a person's agents or of an MCP server blocks new
-runs and calls at once, cancels what is running, pauses the schedules, disables the API
-deployments and cancels the pending approvals; releasing it needs a reason.
+The approval inbox (`/approvals`) collects requests from runs that pause for a
+decision. In chat, the first decision from the approval card or inbox takes
+effect. Requests expire after 24 hours by default (`APPROVAL_TTL_MINUTES`).
+
+- **Agent schedules.** New schedules wait in the inbox by default. A schedule
+  set to `blocked` skips the call and lets the run continue. Agent schedules run
+  at least 15 minutes apart, with up to 20 per user. A new schedule pauses after
+  10 consecutive failures by default.
+- **Agent API.** Deployments default to `blocked`. An `inbox` deployment can pause
+  a native `runs/wait` request for the owner's approval and let the caller poll
+  for the result. Streaming and OpenAI- or Dify-compatible endpoints return a
+  blocked tool result. See [Agent API approval behavior](docs/agent-api.md#tools-that-need-approval).
+- **Emergency stop.** Stop an agent, a user's agents, or an MCP server to block
+  new runs and calls, cancel affected work and approvals, pause schedules, and
+  disable API deployments. Releasing the stop requires a reason.
 
 ## Local development
 
@@ -385,6 +429,10 @@ uv run uvicorn app.main:app --reload --reload-dir app --port 8001
 cd backend
 uv run python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,conversation.room.run@v6,trigger.run,agent_api.run
 
+# General worker for workflows and other background jobs, in another terminal
+cd backend
+uv run python -m app.jobs.worker
+
 # Frontend (http://localhost:3000), in another terminal
 cd frontend
 cp .env.example .env.local      # NEXT_PUBLIC_API_BASE_URL=http://localhost:8001
@@ -402,8 +450,9 @@ links `backend/.env` to the main checkout so all worktrees share the same
 database, `ENCRYPTION_KEYS` and `JWT_SECRET`. When running several backends,
 keep the frontend port, backend port, `CORS_ALLOWED_ORIGINS` and
 `NEXT_PUBLIC_API_BASE_URL` matched, and fix the port with
-`pnpm dev -- --port <port>`. Several backends on one database can run scheduled
-jobs twice.
+`pnpm dev -- --port <port>`. A PostgreSQL advisory lock elects one scheduler
+leader per shared database. Another backend takes over if the leader loses its
+connection, and the leader reconciles changes made through other backends.
 
 ### Chat transport and rollback
 
@@ -424,6 +473,9 @@ important settings:
 | `JWT_SECRET` | none | Signs access tokens. |
 | `APP_ENV` | `dev` | `production` enables startup safety checks and skips dev seeding. |
 | `ALLOW_FIRST_USER_AS_ADMIN` | `true` | First registered user becomes `super_user`. |
+| `WEEKLY_LIMIT_WRITES_ENABLED` | `false` | Allow administrators to set weekly member limits after all API processes and execution workers are upgraded. |
+| `CONVERSATION_GATE_WEB_ENABLED`, `CONVERSATION_GATE_ROOM_TEXT_ENABLED` | `false` | Enable company text protection for web chat and for Rooms, respectively. Upgrade all API replicas and run workers before enabling the corresponding path and company policy. |
+| `MCP_READ_ONLY_TRUSTED_ORIGINS` | `[]` | JSON list of MCP origins trusted to provide read-only annotations or hints. |
 | `REGISTRATION_POLICY` | `default_org` | `default_org`, `personal_tenant` (`multi_tenant` only), `invite_only` or `closed`. |
 | `DEPLOYMENT_MODE` | `single_tenant` | `multi_tenant` enables platform company management. |
 | `ORG_MULTI_ENABLED` | `true` | `false` limits each company to one organization and hides organization creation. |
@@ -437,7 +489,7 @@ important settings:
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:3000,...` | Must include every frontend origin. |
 | `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8001` | Frontend; inlined into the bundle at build time. |
 | `CHAT_RUN_RECOVERY_ENABLED` | `true` | Another API can take over an eligible chat after its owner stops sending heartbeats. Set `false` to stop enrolling chats and close abandoned ones on the general sweep. |
-| `CHAT_RUN_EXECUTION` | `worker` | Chat, trigger and Agent API runs use the matching run worker when available. Set `api` for local execution in the API process. |
+| `CHAT_RUN_EXECUTION` | `worker` | New chat, trigger and Agent API runs use a matching run worker when available. If none is available or the setting is `api`, the accepting process runs them directly. Background tasks started by a parent agent always need a compatible run worker to start or resume. |
 | `CONVERSATION_GOALS_ENABLED` | `true` | Operator emergency stop for goals with completion criteria. Who may use them is the `chat.goals` feature setting (company, then organization). How far a goal goes alone is set there too: `chat.goals.max_followups` (default 3), `chat.goals.max_no_progress` (default 3) and `chat.goals.max_cost_usd` (estimated follow-up spend, default 20), with an organization picking within the company's cap. An agent's editor can keep goals off for its conversations (runtime policy `goals.enabled`). |
 | `CONVERSATION_GOAL_ORG_IDS` | `[]` | Organizations enrolled before the `chat.goals` setting existed. They keep goals on until their company or organization saves a choice; new enrollment uses the setting. |
 | `CHAT_STEER_ENABLED` | `true` | Emergency stop for instructions during a chat run. Who may use them is the Features setting of the company and the organization (on by default for personal tenants, off for companies). |
@@ -453,7 +505,7 @@ important settings:
 | `SKILL_SANDBOX_USE_SERVER_PROXY` | `false` (`true` in the Docker stack) | Reach the sandboxes through the server; needed when the backend runs in a container. |
 | `SKILL_SANDBOX_IMAGE` | `python:3.12-slim` (`moldy-skill-sandbox:local` in the Docker stack) | Sandbox image. `moldy-skill-sandbox` also has Node 22 and the skill-node packages. |
 | `SKILL_SANDBOX_CPU`, `SKILL_SANDBOX_MEMORY` | `1`, `512Mi` | Limits per sandbox. |
-| `GUARDRAIL_PII_MODEL_URL` | empty (`http://pii-detector:8095` in the Docker stack) | Guardrail Korean model service; the default for Settings → Guardrail model. Empty, or the service failing, uses the ko-pii rules instead. |
+| `GUARDRAIL_PII_MODEL_URL` | empty (`http://pii-detector:8095` in the Docker stack) | Guardrail Korean model service and default for Settings → Guardrail model. Rules-only policies can use ko-pii. Text protection that requires the model holds affected requests if it is unavailable. |
 | `GUARDRAIL_PII_MODEL_API_KEY`, `GUARDRAIL_PII_MODEL_TIMEOUT_SECONDS` | empty, `15` | Bearer key, only if the service sets `PII_DETECTOR_API_KEY`; request timeout. |
 | `GUARDRAIL_DEFAULT_TEMPLATE` | empty | Built-in guardrail template applied to every standard agent run until company policies exist: `kr-default` (block secrets, replace Korean identifiers, mask contacts, send names and addresses to the model as pseudonyms and restore them in answers), `kr-natural` (the same with made-up Korean names instead of tags), `kr-strict` (identifiers and secrets stop the call, contacts are replaced), `common-basic` (secrets, cards, email and IP only; no Korean packs or model service) or `kr-observe` (record only). It applies to companies that have not saved a guardrail policy (`/api/tenants/{id}/guardrails`); agents can choose another template or switch off. Empty: such companies run guardrails only for agents that chose a template. An unknown name fails the run. |
 | `MOLDY_BUILD_EXTRA_CA` | empty | Root `.env`, Docker only: a CA bundle the `pii-detector` image build trusts, for networks that inspect TLS. Not kept in the image. |
@@ -532,7 +584,7 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | [docs/org-authz-operations.md](docs/org-authz-operations.md) | Rolling out organizations and OpenFGA permissions |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System architecture |
 | [docs/PRD.md](docs/PRD.md), [docs/PRD-screens.md](docs/PRD-screens.md) | Product requirements and screens |
-| [docs/design-docs/index.md](docs/design-docs/index.md) | Architecture decision records (ADR-001 to ADR-024) |
+| [docs/design-docs/index.md](docs/design-docs/index.md) | Architecture decision records, including memory policy (ADR-025) and workflow execution (ADR-026) |
 | [docs/exec-plans/index.md](docs/exec-plans/index.md) | Execution plans |
 | [docs/marketplace-resources-prd.md](docs/marketplace-resources-prd.md) | Marketplace |
 | [docs/agent-api.md](docs/agent-api.md) | Agent API |
