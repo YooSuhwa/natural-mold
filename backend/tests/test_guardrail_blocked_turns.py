@@ -20,6 +20,7 @@ from app.guardrails.rules import BUILTIN_TEMPLATES, Rule, RuleSet, Stage
 from tests.test_guardrail_middleware import SECRET, _model, _run, _stored, _text
 
 BLOCKED_PROMPT = f"이 키로 호출해: {SECRET}"
+POLICY_CONTACT = "help@example.test"
 
 
 async def _next_turn(agent: Any, config: RunnableConfig, prompt: str) -> None:
@@ -62,18 +63,21 @@ async def test_a_blocked_turn_is_not_checked_or_recorded_again() -> None:
     assert [d for d in guard.decisions if d.action == "block"] == blocks
 
 
-@pytest.mark.parametrize("stage", ["input", "llm_send", "output"])
-async def test_display_notice_cannot_block_a_later_turn(stage: Stage) -> None:
-    contact = "help@example.test"
-    rules = RuleSet(
+def _company_rules(secret_stage: Stage) -> RuleSet:
+    return RuleSet(
         "company:test",
         1,
         (
-            Rule("secret", ("common",), frozenset({stage}), "block", frozenset({"SECRET"})),
+            Rule("secret", ("common",), frozenset({secret_stage}), "block", frozenset({"SECRET"})),
             Rule("email", ("common",), frozenset({"llm_send"}), "block", frozenset({"EMAIL"})),
         ),
-        display_name=f"문의 {contact}",
+        display_name=f"문의 {POLICY_CONTACT}",
     )
+
+
+@pytest.mark.parametrize("stage", ["input", "llm_send", "output"])
+async def test_display_notice_cannot_block_a_later_turn(stage: Stage) -> None:
+    rules = _company_rules(stage)
     responses = [AIMessage(content=SECRET)] if stage == "output" else []
     model = _model(*responses, AIMessage(content="정상 답변"))
     prompt = "첫 질문" if stage == "output" else BLOCKED_PROMPT
@@ -86,8 +90,9 @@ async def test_display_notice_cannot_block_a_later_turn(stage: Stage) -> None:
     await _next_turn(agent, config, "다음 질문")
 
     assert len(model.seen) == len(responses) + 1
-    assert "다음 질문" in _text(model.seen[-1])
-    assert all(value not in _text(model.seen[-1]) for value in (SECRET, contact, notice.text))
+    sent = _text(model.seen[-1])
+    assert "다음 질문" in sent
+    assert all(value not in sent for value in (SECRET, POLICY_CONTACT, notice.text))
     stored = await _stored(agent, config)
     assert stored[-1].content == "정상 답변"
     assert next(m for m in stored if m.id == notice.id) == notice
@@ -111,22 +116,17 @@ async def test_summary_and_final_model_do_not_receive_display_notice(guard_enabl
     model = _model(AIMessage(content="요약"), AIMessage(content="최종 답변"))
     model.profile = {"max_input_tokens": 6000}
     agent, config, _ = await _run(model, BLOCKED_PROMPT, rules=rules)
-    stored = await _stored(agent, config)
-    notice = stored[-1]
+    notice = (await _stored(agent, config))[-1]
     assert rules.notice_name in notice.text
     assert not model.seen
     if not guard_enabled:
         agent = build_agent(model, [], "You are a test agent.", checkpointer=agent.checkpointer)
-    await agent.ainvoke(
-        {
-            "messages": [
-                HumanMessage(content="상담 기록 " * 600),
-                AIMessage(content="과거 응답 " * 600),
-                HumanMessage(content="마지막 질문"),
-            ]
-        },
-        config,
-    )
+    history = [
+        HumanMessage(content="상담 기록 " * 600),
+        AIMessage(content="과거 응답 " * 600),
+        HumanMessage(content="마지막 질문"),
+    ]
+    await agent.ainvoke({"messages": history}, config)
 
     assert len(model.seen) == 2
     assert "상담 기록" in _text(model.seen[0])
@@ -168,24 +168,7 @@ async def test_blocked_tool_arguments_do_not_block_the_next_model_call() -> None
 
 async def test_a_blocked_tool_result_lets_the_run_continue() -> None:
     calls: list[str] = []
-    contact = "help@example.test"
-    rules = RuleSet(
-        "company:test",
-        1,
-        (
-            Rule(
-                "result-secrets",
-                ("common",),
-                frozenset({"tool_result"}),
-                "block",
-                frozenset({"SECRET"}),
-            ),
-            Rule(
-                "model-email", ("common",), frozenset({"llm_send"}), "block", frozenset({"EMAIL"})
-            ),
-        ),
-        display_name=f"문의 {contact}",
-    )
+    rules = _company_rules("tool_result")
 
     @tool
     def fetch(name: str) -> str:
@@ -204,9 +187,9 @@ async def test_a_blocked_tool_result_lets_the_run_continue() -> None:
     assert calls == ["api"]
 
     assert len(model.seen) == 2
-    assert all(
-        value not in _text(messages) for messages in model.seen for value in (SECRET, contact)
-    )
+    for messages in model.seen:
+        assert SECRET not in _text(messages)
+        assert POLICY_CONTACT not in _text(messages)
     [result] = [m for m in model.seen[1] if isinstance(m, ToolMessage)]
     assert result.tool_call_id == "c1"
     assert result.content == (
