@@ -33,7 +33,7 @@ docker compose ps
 | `skill-sandbox-image` | 1회 | 스킬 샌드박스가 쓰는 이미지 `moldy-skill-sandbox:local`을 빌드(Python 3.12, Node 22, skill-node 패키지, curl, git) |
 | `opensandbox` | 상시 | 스킬 실행 샌드박스 서버(OpenSandbox). 호스트 포트 없음. 아래 "스킬 실행 샌드박스" 참고 |
 | `pii-model-fetch` | 1회 | 가드레일 한국어 모델(schift-ko-pii-v7, 고정 리비전)을 `pii_model` 볼륨에 내려받음. 이미 있으면 재사용. 받지 못해도 `Exited (0)`으로 끝남 |
-| `pii-detector` | 상시 | 가드레일 한국어 개인정보 모델 서비스. 호스트 포트 없음. 아래 "가드레일 한국어 모델" 참고 |
+| `pii-detector` | 상시 | 한국어 개인정보 탐지 모델 서비스. 모델을 읽으면 `healthy`이며 호스트 포트는 열지 않습니다. 채팅 보호를 적용하려면 아래 설치 설정과 회사 정책을 지정합니다 |
 | `migrate` | 1회 | `alembic upgrade head` |
 | `authz-bootstrap` | 1회 | `python -m app.authz.cli bootstrap`으로 store와 모델을 준비하고, store ID와 model ID를 `moldy_runtime` 볼륨에 고정 |
 | `backend` | 상시 | FastAPI(uvicorn). `GET /api/health`로 상태 확인 |
@@ -62,14 +62,14 @@ docker compose ps
 
 ### 가드레일 한국어 모델
 
-가드레일의 한국어 개인정보 탐지(이름·주소 등)는 모델 서비스 `pii-detector`가 맡습니다
-([guardrail-minimum-plan.md](design-docs/guardrail-minimum-plan.md) 2절). 아직 채팅에 적용되는
-가드레일 미들웨어는 없고, 이 서비스는 그 준비입니다.
+기본 Docker 스택은 이름·주소 등 한국어 개인정보를 탐지하는 `pii-detector`를 띄웁니다.
+`docker compose ps pii-detector`의 `healthy`는 탐지 서비스가 모델을 읽고 `/healthz`에
+응답한다는 뜻입니다. 채팅에 보호가 적용됐는지는 [회사 정책의 경로별 상태](#웹-채팅과-프로젝트-룸의-텍스트-보호)에서 확인합니다.
 
 - `pii-model-fetch`가 처음 기동할 때 Hugging Face에서 고정 리비전의 파일 6개(약 160 MB)를 받고
   sha256을 확인합니다. 서비스는 그 해시와 맞는 파일만 읽습니다.
-- 모델이 없거나 서비스가 응답하지 않으면 백엔드는 규칙 묶음(ko-pii)으로 대신 검사합니다. 검사를
-  건너뛰지는 않습니다. 이때 `docker compose ps pii-detector`는 unhealthy입니다.
+- 다운로드가 실패해도 `pii-model-fetch`는 정상 종료해 스택이 기동할 수 있습니다. 모델을 읽지 못한
+  `pii-detector`의 `/healthz`는 503을 반환합니다.
 - Hugging Face에 접속할 수 없는 망에서는 받아 둔 폴더를 넣고 다시 시작합니다.
 
   ```bash
@@ -83,9 +83,35 @@ docker compose ps
 - 이미지(약 1.6 GB)는 PyTorch CPU 인덱스(`download.pytorch.org`)에서 torch를 받습니다. TLS를
   검사하는 사내망이면 루트 `.env`에 `MOLDY_BUILD_EXTRA_CA=<회사 CA 파일 경로>`를 넣습니다. 이
   CA는 빌드 중 설치에만 쓰고 이미지에 남기지 않습니다.
-- 운영자는 웹 UI의 **설정 → 가드레일 모델**(`/settings/guardrail-model`)에서 모델을 켜고 끄고, 주소를 바꾸고, 연결 테스트를 할 수 있습니다. 저장한 값이 환경변수보다 우선하고, "기본값으로 되돌리기"를 누르면 환경변수 값으로 돌아갑니다.
-- 모델 없이 규칙 묶음만 쓰려면 위 화면에서 끄거나, `GUARDRAIL_PII_MODEL_URL= docker compose up -d`로 띄웁니다.
+- Compose에서 백엔드와 런 워커의 기본 모델 주소는 `http://pii-detector:8095`입니다. 운영자는
+  **설정 → 가드레일 모델**(`/settings/guardrail-model`)에서 모델 사용 여부와 주소를 바꾸고 연결을
+  시험할 수 있습니다. 저장한 값이 환경 변수보다 우선합니다. 화면에서 **기본값으로 되돌리기**를 누르면
+  환경 변수 값이 적용됩니다. 환경 변수로 모델 접속을 끄려면 루트 `.env`에서
+  `GUARDRAIL_PII_MODEL_URL`을 빈 값으로 지정하거나 `GUARDRAIL_PII_MODEL_URL= docker compose up -d`를
+  실행합니다.
 - 처리 시간: Apple Silicon의 Docker Desktop에서 문서당 약 60 ms(스레드 1개, 동시 2건)입니다.
+
+### 웹 채팅과 프로젝트 룸의 텍스트 보호
+
+새 설치에서 회사의 **채팅 입력·출력 보호** 정책과 아래 두 설치 스위치는 기본으로 꺼져 있습니다.
+회사 관리자는 **설정 → 회사 → 가드레일**(`/settings/company/guardrails`)에서 보호를 설정합니다.
+
+1. `backend/.env`에 일반 웹 채팅용으로 `CONVERSATION_GATE_WEB_ENABLED=true`를 설정합니다.
+   프로젝트 룸의 텍스트 입출력에도 같은 정책을 적용하려면 `CONVERSATION_GATE_ROOM_TEXT_ENABLED=true`를
+   함께 설정합니다. 룸 텍스트 스위치는 사람이 룸에 새 글을 쓰거나 수정하는 경로도 엽니다.
+2. 기존 설치라면 API와 실행 워커를 모두 호환 버전으로 갱신합니다. 기본 Compose 구성에서는
+   `docker compose up -d --force-recreate backend worker run-worker`로 변경한 환경 변수를 적용합니다.
+3. 회사의 **채팅 입력·출력 보호**에서 **관찰** 또는 **강제 적용**을 선택하고 저장해 정책을 게시합니다.
+   관찰은 탐지 건수를 기록하고, 강제 적용은 정책에 따라 개인정보를 가리거나 메시지·답변을 차단합니다.
+   회사의 필수 규칙은 두 모드에서 우선합니다. 화면의 경로별 상태에서 일반 웹 채팅과 룸의 입력·출력이
+   의도한 모드인지 확인합니다.
+
+**필수 검사기**의 **공통·한국어 규칙**(`common`)은 로컬 ko-pii 규칙을 사용합니다.
+**설치 내부의 한국어 모델로 검사**(`kr_model`)를 선택한 텍스트 보호 정책은 모델을 사용할 수 없거나
+검사에 실패하면 해당 처리를 보류합니다.
+에이전트 실행에 적용하는 가드레일은 회사 정책과 에이전트 설정으로 정합니다. 이 실행 가드레일에서
+한국어 모델을 보조 탐지기로 사용할 경우 모델에 연결할 수 없으면 한국어 규칙으로 대신 검사합니다.
+혼합 버전 배포 및 롤백 절차는 [운영 환경 셋업](operator-setup.md)의 11절과 13절을 참고합니다.
 
 ### 설치 프로필과 시스템 구성
 
@@ -214,7 +240,7 @@ docker compose logs authz-bootstrap       # 고정된 store_id / model_id 확인
 docker compose logs init-secrets          # generated / reusing
 docker compose logs opensandbox           # 스킬 샌드박스 서버
 docker compose logs pii-model-fetch       # downloaded / reusing / download failed
-docker compose ps pii-detector            # 가드레일 한국어 모델: healthy
+docker compose ps pii-detector            # 탐지 모델 서비스 상태
 curl http://localhost:8001/api/health     # {"status":"ok"}
 ```
 
@@ -241,7 +267,8 @@ docker compose down -v     # 중지 + 모든 볼륨 삭제: DB, 업로드·스�
 | 자격 증명 복호화 실패 | `ENCRYPTION_KEYS`가 바뀌었습니다(6절). 원래 값을 되돌리거나 `down -v`로 초기화합니다 |
 | OpenFGA DB 인증 실패 | `OPENFGA_DB_PASSWORD`를 첫 기동 뒤에 바꿨습니다. 원래 값으로 되돌리거나 `down -v` |
 | 빌드 중 `download.pytorch.org` `CERTIFICATE_VERIFY_FAILED` | TLS를 검사하는 망입니다. 루트 `.env`에 `MOLDY_BUILD_EXTRA_CA=<회사 CA 파일 경로>`를 넣고 다시 빌드합니다(2절 "가드레일 한국어 모델") |
-| `pii-detector`가 unhealthy | `docker compose logs pii-model-fetch`에서 다운로드 결과를 봅니다. 받을 수 없는 망이면 2절의 `docker compose cp`로 넣습니다. 그동안에는 규칙 묶음으로 검사합니다 |
+| `pii-detector`가 unhealthy | `docker compose logs pii-model-fetch`와 `docker compose logs pii-detector`에서 다운로드 및 로드 상태를 봅니다. 다운로드할 수 없는 망이면 2절의 `docker compose cp`로 모델을 넣습니다. 한국어 모델을 필수로 지정한 채팅 보호는 모델이 복구될 때까지 해당 처리를 보류합니다 |
+| 탐지 서비스는 healthy인데 채팅 보호가 적용되지 않음 | [텍스트 보호 설정](#웹-채팅과-프로젝트-룸의-텍스트-보호)에 따라 해당 경로의 설치 스위치, 회사 정책 게시 여부, 호환 워커 상태를 확인합니다 |
 | 스킬 실행이 `Error: skill sandbox is unavailable.` | `docker compose ps opensandbox`가 healthy인지, `docker compose logs opensandbox`에 오류가 없는지 봅니다. Docker 소켓을 쓸 수 없는 환경이면 `SKILL_SANDBOX_ENABLED=false`로 끕니다 |
 
 ## 10. 다른 작업 방식과의 관계
