@@ -76,12 +76,26 @@ SKIP_PREFIXES = (
     "frontend/.next/",
     "backend/.venv/",
     "docs/design-docs/",  # ADRs document third-party borrowings by design
-    "docs/exec-plans/",   # execution plans may reference sources
-    "docs/references/",   # reference materials
+    "docs/exec-plans/",  # execution plans may reference sources
+    "docs/references/",  # reference materials
 )
 
 # File extensions to scan for the forbidden identifier
-SOURCE_EXTENSIONS = {".py", ".ts", ".tsx", ".js", ".jsx", ".md", ".toml", ".yaml", ".yml", ".json", ".html", ".css", ".sql"}
+SOURCE_EXTENSIONS = {
+    ".py",
+    ".ts",
+    ".tsx",
+    ".js",
+    ".jsx",
+    ".md",
+    ".toml",
+    ".yaml",
+    ".yml",
+    ".json",
+    ".html",
+    ".css",
+    ".sql",
+}
 
 # Package manifests to inspect for forbidden scopes
 PACKAGE_JSON_FILES = ["frontend/package.json"]
@@ -161,8 +175,13 @@ def _scan_npm_packages(violations: list[str]) -> None:
         except (json.JSONDecodeError, OSError) as exc:
             violations.append(f"{rel}: failed to parse ({exc})")
             continue
-        for section in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
-            for pkg in (data.get(section) or {}):
+        for section in (
+            "dependencies",
+            "devDependencies",
+            "peerDependencies",
+            "optionalDependencies",
+        ):
+            for pkg in data.get(section) or {}:
                 for prefix in FORBIDDEN_NPM_SCOPE_PREFIXES:
                     if pkg.startswith(prefix):
                         violations.append(f"{rel}: forbidden npm package '{pkg}' in {section}")
