@@ -6,6 +6,7 @@ are synthetic.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
@@ -13,6 +14,7 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
 from app.guardrails.history import PLACEHOLDER, model_copy
+from app.guardrails.rules import BUILTIN_TEMPLATES, Rule, RuleSet
 from tests.test_guardrail_middleware import SECRET, _model, _run, _stored, _text
 
 BLOCKED_PROMPT = f"이 키로 호출해: {SECRET}"
@@ -73,7 +75,8 @@ async def test_blocked_tool_arguments_do_not_block_the_next_model_call() -> None
         AIMessage(content="보내지 않았습니다."),
     )
 
-    agent, config, _ = await _run(model, "메시지를 보내줘", tools=[send])
+    rules = replace(BUILTIN_TEMPLATES["kr-default"], display_name="상담 자료 보호")
+    agent, config, _ = await _run(model, "메시지를 보내줘", tools=[send], rules=rules)
 
     assert called == []
     assert len(model.seen) == 2
@@ -84,13 +87,35 @@ async def test_blocked_tool_arguments_do_not_block_the_next_model_call() -> None
     result = next(m for m in second if isinstance(m, ToolMessage))
     assert ai.tool_calls[0]["id"] == result.tool_call_id == "c1"
     assert ai.tool_calls[0]["args"] == {"body": PLACEHOLDER}
+    assert "상담 자료 보호" not in result.text
     assert (await _stored(agent, config))[-1].content == "보내지 않았습니다."
 
 
 async def test_a_blocked_tool_result_lets_the_run_continue() -> None:
+    calls: list[str] = []
+    contact = "help@example.test"
+    rules = RuleSet(
+        "company:test",
+        1,
+        (
+            Rule(
+                "result-secrets",
+                ("common",),
+                frozenset({"tool_result"}),
+                "block",
+                frozenset({"SECRET"}),
+            ),
+            Rule(
+                "model-email", ("common",), frozenset({"llm_send"}), "block", frozenset({"EMAIL"})
+            ),
+        ),
+        display_name=f"문의 {contact}",
+    )
+
     @tool
     def fetch(name: str) -> str:
         """Fetch a config value."""
+        calls.append(name)
         return f"token={SECRET}"
 
     call = {"name": "fetch", "args": {"name": "api"}, "id": "c1", "type": "tool_call"}
@@ -99,16 +124,22 @@ async def test_a_blocked_tool_result_lets_the_run_continue() -> None:
         AIMessage(content="값을 가져올 수 없었습니다."),
     )
 
-    agent, config, _ = await _run(model, "설정 값을 알려줘", tools=[fetch])
+    agent, config, _ = await _run(model, "설정 값을 알려줘", tools=[fetch], rules=rules)
+
+    assert calls == ["api"]
 
     assert len(model.seen) == 2
-    assert SECRET not in _text(model.seen[1])
-    result = next(m for m in model.seen[1] if isinstance(m, ToolMessage))
-    assert result.content == (
-        "도구 실행이 끝났습니다. 결과에 포함된 비밀값 때문에 ‘kr-default’ 정책에 따라 "
-        "결과를 전달하지 않았습니다."
+    assert all(
+        value not in _text(messages) for messages in model.seen for value in (SECRET, contact)
     )
-    assert SECRET not in _text(await _stored(agent, config))
+    [result] = [m for m in model.seen[1] if isinstance(m, ToolMessage)]
+    assert result.tool_call_id == "c1"
+    assert result.content == (
+        "도구 실행이 끝났습니다. 결과에 포함된 비밀값 때문에 결과를 전달하지 않았습니다."
+    )
+    stored = await _stored(agent, config)
+    assert SECRET not in _text(stored)
+    assert stored[-1].content == "값을 가져올 수 없었습니다."
 
 
 def test_model_copy_keeps_the_stored_messages_untouched() -> None:

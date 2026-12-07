@@ -155,18 +155,16 @@ def block_notice(
     decisions: tuple[Decision, ...], stage: Stage, rules: RuleSet, *, for_display: bool = False
 ) -> str:
     names = _entity_names(decisions, "block")
+    if stage == "tool_args" and not for_display:
+        return f"도구 입력값에 포함된 {names} 때문에 도구 실행 전에 요청을 차단했습니다."
+    if stage == "tool_result" and not for_display:
+        return f"도구 실행이 끝났습니다. 결과에 포함된 {names} 때문에 결과를 전달하지 않았습니다."
+
     policy = f"‘{rules.notice_name}’ 정책에 따라"
     if stage in ("input", "llm_send"):
         return (
             f"요청에 {_subject(names)} 포함되어 {policy} 모델에 보내지 않았습니다. "
             "해당 내용을 빼고 다시 요청해 주세요."
-        )
-    if stage == "tool_args" and not for_display:
-        return f"도구 입력값에 포함된 {names} 때문에 {policy} 도구 실행 전에 요청을 차단했습니다."
-    if stage == "tool_result" and not for_display:
-        return (
-            f"도구 실행이 끝났습니다. 결과에 포함된 {names} 때문에 "
-            f"{policy} 결과를 전달하지 않았습니다."
         )
     source = {"output": "생성된 답변", "tool_args": "도구 입력값", "tool_result": "도구 결과"}[
         stage
@@ -174,9 +172,9 @@ def block_notice(
     return f"{source}에 {_subject(names)} 포함되어 {policy} 해당 내용을 표시하지 않았습니다."
 
 
-def approval_refusal(decisions: tuple[Decision, ...], rules: RuleSet) -> str:
+def approval_refusal(decisions: tuple[Decision, ...]) -> str:
     subject = _subject(_entity_names(decisions, "approval"))
     return (
-        f"도구 입력값에 {subject} 포함되어 ‘{rules.notice_name}’ 정책상 사용자 승인이 필요합니다. "
+        f"도구 입력값에 {subject} 포함되어 사용자 승인이 필요합니다. "
         "이번 실행에서는 사용자 승인을 받을 수 없어 도구 실행 전에 요청을 차단했습니다."
     )

@@ -500,7 +500,7 @@ class GuardrailMiddleware(AgentMiddleware):
         ):
             # Nobody approved this call: a scheduled run, or a value only found here.
             return ToolMessage(
-                content=approval_refusal(decisions, self.guard.rules),
+                content=approval_refusal(decisions),
                 tool_call_id=call["id"],
                 name=call.get("name"),
                 status="error",

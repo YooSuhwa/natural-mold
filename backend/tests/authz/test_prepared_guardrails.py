@@ -7,8 +7,10 @@ child, records them in the lease digest, and still falls back for approval rules
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
+from unittest.mock import Mock
 
 import pytest
 from langchain_core.messages import AIMessage
@@ -21,6 +23,7 @@ from app.agent_runtime.prepared_run_registry import get_prepared_run_registry
 from app.config import settings
 from app.guardrails.pinning import RUN_METADATA_KEY
 from app.guardrails.rules import BUILTIN_TEMPLATES, Rule, RuleSet
+from app.guardrails.run import guardrail_versions
 from app.guardrails.templates import rules_to_json
 from app.models.conversation_run import ConversationRun
 from app.models.organization import Tenant
@@ -158,9 +161,15 @@ async def test_a_chat_turn_keeps_the_rules_it_was_pinned_to(
     await _set_company(db, seeded, {"mode": "off"})  # changed after the turn was pinned
     run = await db.get(ConversationRun, seeded.run_id)
     assert run is not None
+    digest = Mock(wraps=prepared_run_participants.compute_prepared_run_digest)
+    monkeypatch.setattr(prepared_run_participants, "compute_prepared_run_digest", digest)
+    legacy = replace(
+        BUILTIN_TEMPLATES["kr-default"], template="company:51a40134-6998-4780-8196-754da5067028"
+    )
+    named = replace(legacy, display_name="상담 자료 보호")
     run.metadata_json = {
         **(run.metadata_json or {}),
-        RUN_METADATA_KEY: {"rules": rules_to_json(BUILTIN_TEMPLATES["kr-default"])},
+        RUN_METADATA_KEY: {"rules": rules_to_json(named)},
     }
     await db.commit()
     prepare = akit.resolver(
@@ -171,7 +180,10 @@ async def test_a_chat_turn_keeps_the_rules_it_was_pinned_to(
     result = await invoke_prepared(handle_for(lease))
 
     notice = str(result["messages"][-1].content)
-    assert "비밀값이" in notice and "kr-default" in notice
+    assert "비밀값이" in notice and "상담 자료 보호" in notice
+    digest.assert_called_once()
+    material = digest.call_args.args[0]
+    assert material.versions["guardrails"] == guardrail_versions(legacy, None)["guardrails"]
     await get_prepared_run_registry().terminalize(seeded.run_id)
 
 

@@ -28,6 +28,7 @@ RULES = RuleSet(
     "company:approval",
     1,
     (Rule("rrn-approval", ("kr",), frozenset({"tool_args"}), "approval", frozenset({"RRN"})),),
+    display_name="승인 문의 help@example.test",
 )
 
 
@@ -112,7 +113,10 @@ async def test_a_scheduled_run_refuses_instead_of_waiting() -> None:
     assert result.status == "error"
     assert "사용자 승인을 받을 수 없어 도구 실행 전에 요청을 차단했습니다" in str(result.content)
     assert "주민등록번호가" in str(result.content)
-    assert all(value not in str(result.content) for value in (RRN, "rrn-approval", "company:"))
+    assert all(
+        value not in str(result.content)
+        for value in (RRN, "rrn-approval", "company:", "help@example.test")
+    )
 
 
 def test_a_tool_that_always_asks_keeps_its_own_entry() -> None:
