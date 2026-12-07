@@ -259,12 +259,19 @@ def without_streamed_arguments(message: AIMessage, call_ids: set[str]) -> AIMess
 
 
 def model_copy(
-    messages: Sequence[BaseMessage], *, branch_records: Sequence[BaseMessage] = ()
+    messages: Sequence[BaseMessage],
+    *,
+    branch_records: Sequence[BaseMessage] = (),
+    aligned: bool = False,
 ) -> list[BaseMessage]:
-    """``messages`` as a model may read them: refused values replaced, notices left out."""
-    return [
-        m for m in viewer_copy(messages, branch_records=branch_records) if not is_block_notice(m)
-    ]
+    """Model-visible history. Summarizers need a placeholder at each notice's index."""
+    readable = viewer_copy(messages, branch_records=branch_records)
+    if aligned:
+        return [
+            m.model_copy(update={"content": PLACEHOLDER}) if is_block_notice(m) else m
+            for m in readable
+        ]
+    return [m for m in readable if not is_block_notice(m)]
 
 
 def viewer_copy(

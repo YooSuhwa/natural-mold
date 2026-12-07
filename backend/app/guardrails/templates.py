@@ -42,13 +42,20 @@ def rule_to_json(rule: Rule) -> dict[str, Any]:
     }
 
 
-def rules_to_json(rules: RuleSet) -> dict[str, Any]:
+def policy_rules_to_json(rules: RuleSet) -> dict[str, Any]:
     return {
         "template": rules.template,
         "version": rules.version,
         "replace_warning_history": rules.replace_warning_history,
         "rules": [rule_to_json(rule) for rule in rules.rules],
     }
+
+
+def rules_to_json(rules: RuleSet) -> dict[str, Any]:
+    snapshot = policy_rules_to_json(rules)
+    if rules.display_name:
+        snapshot["display_name"] = rules.display_name
+    return snapshot
 
 
 def rule_from_json(data: Any, index: int) -> Rule:
@@ -113,6 +120,7 @@ def snapshot_from_json(data: dict[str, Any]) -> RuleSet:
         int(data["version"]),
         rules_from_json(data["rules"]),
         replace_warning_history=data.get("replace_warning_history") is True,
+        display_name=data.get("display_name"),
     )
 
 

@@ -73,7 +73,6 @@ from app.guardrails.history import (
     rebuild,
     replace_leaf,
     text_digest,
-    viewer_copy,
 )
 from app.guardrails.model_pack import detect_texts
 from app.guardrails.pseudonyms import Pseudonyms
@@ -316,14 +315,15 @@ class Guard:
         *,
         aligned: bool = False,
     ) -> Any:
-        """``aligned`` keeps the refusal notices, for a caller that indexes into the list."""
+        """``aligned`` preserves message positions for the summarizer's cutoff."""
         blocked_ids, attempted = checkpoint_refusal(request.messages)
         if not blocked_ids:
             blocked_ids, attempted = await self.check_input(request.messages)
         if blocked_ids:
             note_refused_input(request.messages, denied_ids=blocked_ids)
             refusal = AIMessage(
-                content=block_notice(attempted), response_metadata={BLOCKED_INPUTS: blocked_ids}
+                content=block_notice(attempted, "input", self.rules),
+                response_metadata={BLOCKED_INPUTS: blocked_ids},
             )
             response = ModelResponse(result=[refusal])
             if any(d.action == "block" and d.entity == "SECRET" for d in attempted):
@@ -344,7 +344,7 @@ class Guard:
                         model_response=response, command=Command(update={"messages": masked_inputs})
                     )
             return response
-        readable = (viewer_copy if aligned else model_copy)(request.messages)
+        readable = model_copy(request.messages, aligned=aligned)
         messages, decisions, refused = await self.guard_messages(readable)
         if not refused:
             messages = await replace_prior_warnings(self, readable, messages)
@@ -359,7 +359,7 @@ class Guard:
             note_refused_input(request.messages, denied_ids=denied_inputs)
         # Later requests read the history through ``model_copy``, which leaves these texts out.
         notice = AIMessage(
-            content=block_notice(decisions),
+            content=block_notice(decisions, "llm_send", self.rules),
             response_metadata={
                 BLOCKED_SLOTS: [
                     {
@@ -435,7 +435,9 @@ class GuardrailMiddleware(AgentMiddleware):
                     restored, "output", message_ids=[message.id] * len(restored)
                 )
                 if any(r.blocked for r in checked):
-                    notice = block_notice(tuple(d for r in checked for d in r.decisions))
+                    notice = block_notice(
+                        tuple(d for r in checked for d in r.decisions), "output", self.guard.rules
+                    )
                     message = AIMessage(
                         content=notice,
                         id=message.id,
@@ -478,7 +480,8 @@ class GuardrailMiddleware(AgentMiddleware):
         decisions = tuple(d for r in results for d in r.decisions)
         if any(d.action == "block" for d in decisions):
             return ToolMessage(
-                content=block_notice(decisions) + " 같은 인자로 다시 시도하지 마세요.",
+                content=block_notice(decisions, "tool_args", self.guard.rules)
+                + " 같은 인자로 다시 시도하지 마세요.",
                 tool_call_id=call["id"],
                 name=call.get("name"),
                 status="error",
@@ -536,7 +539,9 @@ class GuardrailMiddleware(AgentMiddleware):
             message_ids=[message.id or message.tool_call_id] * len(slots),
         )
         if any(r.blocked for r in results):
-            notice = block_notice(tuple(d for r in results for d in r.decisions))
+            notice = block_notice(
+                tuple(d for r in results for d in r.decisions), "tool_result", self.guard.rules
+            )
             return message.model_copy(
                 update={
                     "content": notice,
@@ -621,7 +626,9 @@ class RefusalCopySummarizationMiddleware(AgentMiddleware):
     @staticmethod
     def _readable(request: ModelRequest) -> ModelRequest:
         # Same length and order as the stored list: the summarizer's cutoff indexes it.
-        return request.override(messages=cast(list[AnyMessage], viewer_copy(request.messages)))
+        return request.override(
+            messages=cast(list[AnyMessage], model_copy(request.messages, aligned=True))
+        )
 
     def wrap_model_call(self, request: Any, handler: Any) -> Any:
         return self.inner.wrap_model_call(self._readable(request), handler)
@@ -637,6 +644,7 @@ class _StreamGuard:
 
     def __init__(self, guard: Guard) -> None:
         self._guard = guard
+        self.rules = guard.rules
 
     async def check(self, texts: Sequence[str], stage: Stage) -> list[Applied]:
         restored = [await self._guard.restore(text) for text in texts]

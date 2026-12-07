@@ -46,7 +46,9 @@ async def test_strict_blocks_the_attack_before_the_model() -> None:
 
     assert model.seen == []
     reply = (await _stored(agent, config))[-1]
-    assert "가드레일 정책(jailbreak)" in str(reply.content)
+    assert "kr-strict" in str(reply.content) and "지시 무시·탈옥 시도가" in str(reply.content)
+    assert "해당 내용을 빼고 다시 요청해 주세요" in str(reply.content)
+    assert ATTACK not in str(reply.content) and "jailbreak" not in str(reply.content)
     assert ("jailbreak", "JAILBREAK", "block") in {
         (d.rule, d.entity, d.action) for d in guard.decisions
     }

@@ -111,7 +111,11 @@ async def test_a_secret_blocks_the_call() -> None:
     assert model.seen == []
     reply = (await _stored(agent, config))[-1]
     assert isinstance(reply, AIMessage)
-    assert "가드레일 정책(secrets)" in str(reply.content)
+    assert "kr-default" in str(reply.content)
+    assert "비밀값이" in str(reply.content)
+    assert "모델에 보내지 않았습니다" in str(reply.content)
+    assert "해당 내용을 빼고 다시 요청해 주세요" in str(reply.content)
+    assert "secrets" not in str(reply.content)
     assert SECRET not in str(reply.content)
 
 
@@ -151,6 +155,44 @@ async def test_tool_args_with_a_secret_are_refused_before_the_tool_runs() -> Non
     result = next(m for m in await _stored(agent, config) if isinstance(m, ToolMessage))
     assert result.status == "error"
     assert "다시 시도하지 마세요" in str(result.content)
+    assert "도구 실행 전에 요청을 차단했습니다" in str(result.content)
+    assert "입력값에 포함된 비밀값" in str(result.content)
+    assert "secrets" not in str(result.content)
+
+
+async def test_blocked_tool_result_preserves_the_call_and_withholds_its_payload() -> None:
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.guardrails.history import BLOCKED_RESULT
+
+    request = SimpleNamespace(tool_call={"name": "lookup", "id": "c1", "args": {}})
+    result = ToolMessage(
+        content=SECRET,
+        artifact={"value": SECRET},
+        name="lookup",
+        tool_call_id="c1",
+        id="result-1",
+        response_metadata={"source": "fixture"},
+    )
+    handler = AsyncMock(return_value=result)
+    guarded = await GuardrailMiddleware(Guard(KR_DEFAULT, None)).awrap_tool_call(request, handler)
+
+    handler.assert_awaited_once_with(request)
+    assert (guarded.id, guarded.name, guarded.tool_call_id, guarded.status) == (
+        "result-1",
+        "lookup",
+        "c1",
+        "success",
+    )
+    assert guarded.artifact is None
+    assert guarded.response_metadata == {"source": "fixture", BLOCKED_RESULT: True}
+    assert (
+        "도구 실행이 끝났습니다" in guarded.content
+        and "결과를 전달하지 않았습니다" in guarded.content
+    )
+    for forbidden in (SECRET, "secrets", "다시", "재시도", "요청을 보내지", "실행하지"):
+        assert forbidden not in guarded.content
 
 
 async def test_tool_results_are_redacted_before_the_model_and_the_history() -> None:

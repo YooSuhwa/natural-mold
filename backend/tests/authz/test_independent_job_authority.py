@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import select
@@ -16,6 +18,8 @@ from app.authz.org_context import OrgContext
 from app.credentials import service as credential_service
 from app.credentials.creation import CredentialCreation
 from app.exceptions import AppError
+from app.guardrails import policy
+from app.guardrails.rules import BUILTIN_TEMPLATES
 from app.models.agent import Agent
 from app.models.agent_lifecycle import ConversationRunAgent
 from app.models.agent_subagent import AgentSubAgentLink
@@ -96,6 +100,33 @@ async def delegation(
     db.add(job)
     await db.commit()
     return context, parent_run, child_run, job
+
+
+async def test_company_template_rename_preserves_job_authority_but_rule_change_revokes_it(
+    db: AsyncSession,
+    delegation: tuple[OrgContext, ConversationRun, ConversationRun, IndependentChatJob],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    context, parent, _, job = delegation
+    legacy = replace(BUILTIN_TEMPLATES["kr-default"], template=f"company:{uuid.uuid4()}")
+    resolve = AsyncMock(return_value=legacy)
+    monkeypatch.setattr(policy, "resolve", resolve)
+    _, job.capability_sha256 = await authorize_independent_target(
+        db, parent, context, job.child_agent_id
+    )
+    await db.commit()
+
+    for name in ("자료 보호", "상담 자료 보호"):
+        resolve.return_value = replace(legacy, display_name=name)
+        await require_job_authority(db, job, context)
+
+    first, *remaining = legacy.rules
+    resolve.return_value = replace(
+        resolve.return_value, rules=(replace(first, action="block"), *remaining)
+    )
+    with pytest.raises(AppError) as denied:
+        await require_job_authority(db, job, context)
+    assert denied.value.code == "independent_job_capabilities_changed"
 
 
 async def test_parent_finish_keeps_independent_child_authorized(

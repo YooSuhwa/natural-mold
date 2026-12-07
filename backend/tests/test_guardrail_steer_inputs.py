@@ -51,10 +51,10 @@ def _steer(text: str) -> HumanMessage:
 
 
 @pytest.mark.parametrize(
-    ("rules", "directive", "denied_rule", "stored"),
+    ("rules", "directive", "subject", "stored"),
     [
-        (INPUT_ONLY, DIRECTIVE, "email-input", DIRECTIVE),
-        (BUILTIN_TEMPLATES["kr-default"], f"Use {SECRET}", "secrets", "Use [비밀값]"),
+        (INPUT_ONLY, DIRECTIVE, "이메일이", DIRECTIVE),
+        (BUILTIN_TEMPLATES["kr-default"], f"Use {SECRET}", "비밀값이", "Use [비밀값]"),
     ],
 )
 async def test_blocked_steer_never_earns_delivery_and_a_fresh_run_can_continue(
@@ -62,7 +62,7 @@ async def test_blocked_steer_never_earns_delivery_and_a_fresh_run_can_continue(
     monkeypatch: pytest.MonkeyPatch,
     rules: RuleSet,
     directive: str,
-    denied_rule: str,
+    subject: str,
     stored: str,
 ) -> None:
     company_default_on(monkeypatch)
@@ -123,7 +123,8 @@ async def test_blocked_steer_never_earns_delivery_and_a_fresh_run_can_continue(
         {"messages": [HumanMessage(content="Research transit options.")]}, config, durability="sync"
     )
     assert model.seen == []
-    assert denied_rule in result["messages"][-1].text
+    notice = result["messages"][-1].text
+    assert f"‘{rules.template}’ 정책" in notice and subject in notice
     assert (
         await confirmed_steer_ids(
             conversation_id,

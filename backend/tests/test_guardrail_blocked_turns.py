@@ -6,16 +6,21 @@ are synthetic.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
+import pytest
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
-from app.guardrails.history import PLACEHOLDER, model_copy
+from app.agent_runtime.runtime_agent_builder import build_agent
+from app.guardrails.history import BLOCKED_SLOTS, PLACEHOLDER, is_block_notice, model_copy
+from app.guardrails.rules import BUILTIN_TEMPLATES, Rule, RuleSet, Stage
 from tests.test_guardrail_middleware import SECRET, _model, _run, _stored, _text
 
 BLOCKED_PROMPT = f"이 키로 호출해: {SECRET}"
+POLICY_CONTACT = "help@example.test"
 
 
 async def _next_turn(agent: Any, config: RunnableConfig, prompt: str) -> None:
@@ -42,10 +47,10 @@ async def test_the_block_notice_is_not_sent_to_the_model() -> None:
 
     await _next_turn(agent, config, "안녕")
 
-    assert "가드레일 정책(secrets)" not in _text(model.seen[0])
+    assert "해당 내용을 빼고 다시 요청해 주세요" not in _text(model.seen[0])
     # The user still sees the notice in the stored history.
     stored = await _stored(agent, config)
-    assert any("가드레일 정책(secrets)" in str(m.content) for m in stored)
+    assert any("해당 내용을 빼고 다시 요청해 주세요" in str(m.content) for m in stored)
 
 
 async def test_a_blocked_turn_is_not_checked_or_recorded_again() -> None:
@@ -56,6 +61,78 @@ async def test_a_blocked_turn_is_not_checked_or_recorded_again() -> None:
     await _next_turn(agent, config, "안녕")
 
     assert [d for d in guard.decisions if d.action == "block"] == blocks
+
+
+def _company_rules(secret_stage: Stage) -> RuleSet:
+    return RuleSet(
+        "company:test",
+        1,
+        (
+            Rule("secret", ("common",), frozenset({secret_stage}), "block", frozenset({"SECRET"})),
+            Rule("email", ("common",), frozenset({"llm_send"}), "block", frozenset({"EMAIL"})),
+        ),
+        display_name=f"문의 {POLICY_CONTACT}",
+    )
+
+
+@pytest.mark.parametrize("stage", ["input", "llm_send", "output"])
+async def test_display_notice_cannot_block_a_later_turn(stage: Stage) -> None:
+    rules = _company_rules(stage)
+    responses = [AIMessage(content=SECRET)] if stage == "output" else []
+    model = _model(*responses, AIMessage(content="정상 답변"))
+    prompt = "첫 질문" if stage == "output" else BLOCKED_PROMPT
+    agent, config, _ = await _run(model, prompt, rules=rules)
+    notice = (await _stored(agent, config))[-1]
+    assert is_block_notice(notice)
+    assert rules.notice_name in notice.text
+    assert len(model.seen) == len(responses)
+
+    await _next_turn(agent, config, "다음 질문")
+
+    assert len(model.seen) == len(responses) + 1
+    sent = _text(model.seen[-1])
+    assert "다음 질문" in sent
+    assert all(value not in sent for value in (SECRET, POLICY_CONTACT, notice.text))
+    stored = await _stored(agent, config)
+    assert stored[-1].content == "정상 답변"
+    assert next(m for m in stored if m.id == notice.id) == notice
+
+    call = {"name": "lookup", "id": "c1", "args": {}}
+    ordinary = [
+        AIMessage(content=notice.text, id="a1", tool_calls=[call]),
+        ToolMessage(content=notice.text, id="t1", tool_call_id="c1"),
+        HumanMessage(content=notice.text, id="h1"),
+    ]
+    await agent.ainvoke({"messages": ordinary}, config)
+
+    assert len(model.seen) == len(responses) + 1
+    blocked = (await _stored(agent, config))[-1]
+    assert {slot["id"] for slot in blocked.response_metadata[BLOCKED_SLOTS]} == {"a1", "t1", "h1"}
+
+
+@pytest.mark.parametrize("guard_enabled", [True, False])
+async def test_summary_and_final_model_do_not_receive_display_notice(guard_enabled: bool) -> None:
+    rules = replace(BUILTIN_TEMPLATES["kr-default"], display_name="합성 회사 전용 정책")
+    model = _model(AIMessage(content="요약"), AIMessage(content="최종 답변"))
+    model.profile = {"max_input_tokens": 6000}
+    agent, config, _ = await _run(model, BLOCKED_PROMPT, rules=rules)
+    notice = (await _stored(agent, config))[-1]
+    assert rules.notice_name in notice.text
+    assert not model.seen
+    if not guard_enabled:
+        agent = build_agent(model, [], "You are a test agent.", checkpointer=agent.checkpointer)
+    history = [
+        HumanMessage(content="상담 기록 " * 600),
+        AIMessage(content="과거 응답 " * 600),
+        HumanMessage(content="마지막 질문"),
+    ]
+    await agent.ainvoke({"messages": history}, config)
+
+    assert len(model.seen) == 2
+    assert "상담 기록" in _text(model.seen[0])
+    assert "마지막 질문" in _text(model.seen[1])
+    assert all(rules.notice_name not in _text(request) for request in model.seen)
+    assert (await _stored(agent, config))[-1].content == "최종 답변"
 
 
 async def test_blocked_tool_arguments_do_not_block_the_next_model_call() -> None:
@@ -73,7 +150,8 @@ async def test_blocked_tool_arguments_do_not_block_the_next_model_call() -> None
         AIMessage(content="보내지 않았습니다."),
     )
 
-    agent, config, _ = await _run(model, "메시지를 보내줘", tools=[send])
+    rules = replace(BUILTIN_TEMPLATES["kr-default"], display_name="상담 자료 보호")
+    agent, config, _ = await _run(model, "메시지를 보내줘", tools=[send], rules=rules)
 
     assert called == []
     assert len(model.seen) == 2
@@ -84,13 +162,18 @@ async def test_blocked_tool_arguments_do_not_block_the_next_model_call() -> None
     result = next(m for m in second if isinstance(m, ToolMessage))
     assert ai.tool_calls[0]["id"] == result.tool_call_id == "c1"
     assert ai.tool_calls[0]["args"] == {"body": PLACEHOLDER}
+    assert "상담 자료 보호" not in result.text
     assert (await _stored(agent, config))[-1].content == "보내지 않았습니다."
 
 
 async def test_a_blocked_tool_result_lets_the_run_continue() -> None:
+    calls: list[str] = []
+    rules = _company_rules("tool_result")
+
     @tool
     def fetch(name: str) -> str:
         """Fetch a config value."""
+        calls.append(name)
         return f"token={SECRET}"
 
     call = {"name": "fetch", "args": {"name": "api"}, "id": "c1", "type": "tool_call"}
@@ -99,11 +182,22 @@ async def test_a_blocked_tool_result_lets_the_run_continue() -> None:
         AIMessage(content="값을 가져올 수 없었습니다."),
     )
 
-    agent, config, _ = await _run(model, "설정 값을 알려줘", tools=[fetch])
+    agent, config, _ = await _run(model, "설정 값을 알려줘", tools=[fetch], rules=rules)
+
+    assert calls == ["api"]
 
     assert len(model.seen) == 2
-    assert SECRET not in _text(model.seen[1])
-    assert SECRET not in _text(await _stored(agent, config))
+    for messages in model.seen:
+        assert SECRET not in _text(messages)
+        assert POLICY_CONTACT not in _text(messages)
+    [result] = [m for m in model.seen[1] if isinstance(m, ToolMessage)]
+    assert result.tool_call_id == "c1"
+    assert result.content == (
+        "도구 실행이 끝났습니다. 결과에 포함된 비밀값 때문에 결과를 전달하지 않았습니다."
+    )
+    stored = await _stored(agent, config)
+    assert SECRET not in _text(stored)
+    assert stored[-1].content == "값을 가져올 수 없었습니다."
 
 
 def test_model_copy_keeps_the_stored_messages_untouched() -> None:
@@ -123,6 +217,11 @@ def test_model_copy_keeps_the_stored_messages_untouched() -> None:
 
     assert [m.id for m in copy] == ["h1", "h2"]
     assert copy[0].content == PLACEHOLDER
+    aligned = model_copy(stored, aligned=True)
+    assert [m.id for m in aligned] == ["h1", "a1", "h2"]
+    assert [m.content for m in aligned] == [PLACEHOLDER, PLACEHOLDER, "안녕"]
+    assert aligned[1].response_metadata == stored[1].response_metadata
+    assert stored[1].content == "notice"
     assert stored[0].content == BLOCKED_PROMPT
     assert len(stored) == 3
 
@@ -268,7 +367,7 @@ async def test_masking_a_secret_never_writes_the_request_copy_back() -> None:
 
     handler.assert_not_awaited()
     assert not isinstance(response, ExtendedModelResponse)
-    assert "가드레일 정책(secrets)" in str(response.result[-1].content)
+    assert "비밀값이" in str(response.result[-1].content)
 
 
 async def test_input_stage_secret_is_masked_in_checkpoint() -> None:
