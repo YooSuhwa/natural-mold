@@ -199,7 +199,7 @@ jobs:
           python3 - <<'PY'
           import json, pathlib, re
           path = pathlib.Path(".omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json")
-          node = re.compile(r"tests/[A-Za-z0-9_/]+\.py::[A-Za-z0-9_\[\]\-.]+")
+          node = re.compile(r"tests/[A-Za-z0-9_/]+\.py::[A-Za-z0-9_\[\]@.\-]+")
           where = re.compile(r"[A-Za-z0-9_/.\-]+\.py:[0-9]+(: in [A-Za-z0-9_]+|:[A-Za-z]*Error)?")
           error = re.compile(r"[A-Za-z_.]*(Error|Exception|Timeout)")
           data = json.loads(path.read_text()) if path.is_file() else {}
