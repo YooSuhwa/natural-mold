@@ -16,7 +16,7 @@
 
 [한국어](README_KO.md) · English · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
-[Features](#features) · [Moldy Office](#moldy-office) · [Quick start](#quick-start) · [Local development](#local-development) · [Configuration](#configuration) · [Architecture](#architecture) · [Testing](#testing) · [Docs](#documentation)
+[Features](#features) · [Moldy Office](#moldy-office) · [Quick start](#quick-start) · [Local development](#local-development) · [Configuration](#configuration) · [Architecture](#architecture) · [Testing](#testing) · [Docs](#documentation) · [Maintainers](#maintainers)
 
 <!-- project-current-source: migration=i100_agent_office_appearance; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-06 -->
 
@@ -510,6 +510,15 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | [docs/tool-setup-guide.md](docs/tool-setup-guide.md) | Keys for built-in tools |
 | [docs/e2e-coverage.md](docs/e2e-coverage.md) | E2E coverage |
 | [CLAUDE.md](CLAUDE.md), [frontend/AGENTS.md](frontend/AGENTS.md) | Developer conventions |
+
+## Maintainers
+
+| Maintainer | Role |
+|---|---|
+| [@YooSuhwa](https://github.com/YooSuhwa) | Project owner |
+| [@ranian963](https://github.com/ranian963) | Lead maintainer: agent runtime, authorization, backend and frontend |
+
+Review requests for new pull requests follow [`.github/CODEOWNERS`](.github/CODEOWNERS).
 
 ## Contributing and license
 
