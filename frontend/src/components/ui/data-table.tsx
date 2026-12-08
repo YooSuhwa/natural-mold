@@ -386,21 +386,18 @@ export function DataTable<T>({
                   onClick={
                     onRowClick
                       ? (event) => {
-                          // 셀 안의 인터랙티브 요소(체크박스/버튼/메뉴/링크)
-                          // 클릭은 행 내비게이션으로 승격하지 않는다 — 일부
-                          // 프리미티브는 자식에서 클릭이 시작돼 셀 단위
-                          // stopPropagation만으로는 새지 않는다고 보장 못 한다.
-                          const target = event.target as HTMLElement
-                          if (
-                            target.closest(
-                              'button, a, input, select, textarea, label, ' +
-                                '[role="checkbox"], [role="switch"], [role="combobox"], ' +
-                                '[role="menu"], [role="menuitem"], [role="menuitemcheckbox"], ' +
-                                '[role="option"]',
-                            )
-                          ) {
-                            return
-                          }
+                          const target = event.target
+                          if (event.defaultPrevented || !(target instanceof Element)) return
+                          if (target.closest('tr') !== event.currentTarget) return
+
+                          const control = target.closest(
+                            'button, a, input, select, textarea, label, summary, [tabindex], ' +
+                              '[contenteditable]:not([contenteditable="false"]), ' +
+                              '[role="button"], [role="link"], [role="checkbox"], [role="switch"], ' +
+                              '[role="combobox"], [role="menu"], [role="menuitem"], ' +
+                              '[role="menuitemcheckbox"], [role="menuitemradio"], [role="option"]',
+                          )
+                          if (control && event.currentTarget.contains(control)) return
                           onRowClick(row.original)
                         }
                       : undefined
