@@ -38,7 +38,7 @@ test.describe('Auth — login', () => {
 
 test.describe('Auth — signup', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
-  test.use(LOGGED_OUT)
+  test.use({ ...LOGGED_OUT, timezoneId: 'Asia/Seoul' })
 
   test('registers a new user and signs them straight in', async ({ page }) => {
     const email = `e2e-signup-${Date.now()}@moldy.dev`
