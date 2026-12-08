@@ -10,6 +10,22 @@ const eslintConfig = defineConfig([
     files: ['**/*.{ts,tsx,mts,cts}'],
     rules: {
       '@typescript-eslint/no-non-null-assertion': 'error',
+      'no-restricted-syntax': [
+        'error',
+        ...[
+          'ObjectExpression',
+          'ArrayExpression',
+          'CallExpression[callee.property.name=/^(map|filter|slice|flatMap)$/]',
+        ].flatMap((value) =>
+          [
+            `CallExpression[callee.name="useAuiState"] > ArrowFunctionExpression > ${value}.body`,
+            `CallExpression[callee.name="useAuiState"] > ArrowFunctionExpression > BlockStatement > ReturnStatement > ${value}`,
+          ].map((selector) => ({
+            selector,
+            message: 'Return a stable value from the assistant-ui selector.',
+          })),
+        ),
+      ],
     },
   },
   // Override default ignores of eslint-config-next.

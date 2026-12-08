@@ -193,20 +193,24 @@ function CompletedBadge({ result }: { result: unknown }) {
  * Array.isArray로 가드한다 (문자열 조각은 length>0을 통과해 map에서 크래시). */
 function normalizeOptions(options?: Array<string | UserInputOption>): UserInputQuestion['options'] {
   if (!Array.isArray(options) || options.length === 0) return undefined
-  return options.map((o) => (typeof o === 'string' ? { label: o } : o))
+  return options.flatMap((o) =>
+    typeof o === 'string' ? [{ label: o }] : o && typeof o.label === 'string' ? [o] : [],
+  )
 }
 
 /** args에서 질문 배열 정규화 */
 function normalizeQuestions(args: AskUserArgs): UserInputQuestion[] {
   if (Array.isArray(args.questions) && args.questions.length > 0) {
-    return args.questions.map((q) => ({
-      ...q,
-      question: q.question ?? q.label ?? q.id ?? '',
-      label: q.label ?? q.question ?? q.id,
-      options: normalizeOptions(q.options),
-      type: q.type ?? (q.options?.length ? 'single_select' : 'text'),
-      required: q.required ?? true,
-    }))
+    return args.questions
+      .filter((q) => q && typeof q === 'object')
+      .map((q) => ({
+        ...q,
+        question: q.question ?? q.label ?? q.id ?? '',
+        label: q.label ?? q.question ?? q.id,
+        options: normalizeOptions(q.options),
+        type: q.type ?? (q.options?.length ? 'single_select' : 'text'),
+        required: q.required ?? true,
+      }))
   }
   if (args.question) {
     const opts = normalizeOptions(args.options)

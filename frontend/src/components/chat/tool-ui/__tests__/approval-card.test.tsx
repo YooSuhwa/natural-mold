@@ -612,6 +612,7 @@ describe('ApprovalCard', () => {
           tool_args: {
             file_path: '/runtime/report.md',
             api_key: '<redacted>',
+            destination: '<redacted>',
           },
           hitl_action_index: 0,
           hitl_total_actions: 1,
@@ -634,6 +635,7 @@ describe('ApprovalCard', () => {
     const secretField = screen.getByLabelText('api_key') as HTMLInputElement
     expect(secretField).toBeDisabled()
     expect(secretField).toHaveValue('<redacted>')
+    expect(screen.getByLabelText('destination')).toBeDisabled()
 
     // Only the non-secret field is editable; no raw JSON textarea.
     fireEvent.change(screen.getByLabelText('file_path'), {
@@ -648,7 +650,11 @@ describe('ApprovalCard', () => {
           type: 'edit',
           edited_action: {
             name: 'write_file',
-            args: { file_path: '/runtime/updated.md', api_key: '<redacted>' },
+            args: {
+              file_path: '/runtime/updated.md',
+              api_key: '<redacted>',
+              destination: '<redacted>',
+            },
           },
         },
         'editApproved',

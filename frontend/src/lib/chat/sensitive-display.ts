@@ -1,7 +1,8 @@
-const SAFE_TOKEN_METRIC_KEYS = new Set([
+const SAFE_DISPLAY_KEYS = new Set([
   'cache_creation_tokens',
   'cache_read_tokens',
   'completion_tokens',
+  'credential_id', // Public resource id used to start the OAuth connection.
   'estimated_cost',
   'input_token_details',
   'input_tokens',
@@ -9,17 +10,16 @@ const SAFE_TOKEN_METRIC_KEYS = new Set([
   'output_tokens',
   'prompt_tokens',
   'total_tokens',
+  'token_count',
   'usage',
   'usage_metadata',
 ])
 
 const SENSITIVE_KEY_SOURCE =
-  'password|api[_-]?key|secret|token|access[_-]?key|refresh[_-]?token|client[_-]?secret|private[_-]?key'
-const SENSITIVE_KEY_PATTERN = new RegExp(`(?:${SENSITIVE_KEY_SOURCE})`, 'i')
-const SENSITIVE_ASSIGNMENT_PATTERN = new RegExp(
-  `((?:${SENSITIVE_KEY_SOURCE})["']?\\s*[:=]\\s*["']?)([^"',}\\]\\s]+)(["']?)`,
-  'gi',
-)
+  'authorization|credential|cookie|passwd|password|api[_-]?key|secret|token|access[_-]?key|refresh[_-]?token|client[_-]?secret|private[_-]?key'
+const SENSITIVE_KEY_PATTERN = new RegExp(`(?:^|[_-])(?:${SENSITIVE_KEY_SOURCE})(?:$|[_-])`, 'i')
+const SENSITIVE_ASSIGNMENT_PATTERN =
+  /\b([\w-]{1,64})(["']?\s*[:=]\s*["']?(?:Bearer\s+)?)([^"',}\]\s]+)(["']?)/gi
 const BEARER_TOKEN_PATTERN = /\b(Bearer\s+)([A-Za-z0-9._~+/=-]+)/gi
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -27,12 +27,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function isSensitiveDisplayKey(key: string): boolean {
-  return !SAFE_TOKEN_METRIC_KEYS.has(key) && SENSITIVE_KEY_PATTERN.test(key)
+  const normalized = key
+    .trim()
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .replace(/([A-Z])([A-Z][a-z])/g, '$1_$2')
+    .toLowerCase()
+  return !SAFE_DISPLAY_KEYS.has(normalized) && SENSITIVE_KEY_PATTERN.test(normalized)
 }
 
 export function redactSensitiveText(text: string): string {
   return text
-    .replace(SENSITIVE_ASSIGNMENT_PATTERN, '$1<redacted>$3')
+    .replace(SENSITIVE_ASSIGNMENT_PATTERN, (match, key, sep, _value, end) =>
+      isSensitiveDisplayKey(key) ? `${key}${sep}<redacted>${end}` : match,
+    )
     .replace(BEARER_TOKEN_PATTERN, '$1<redacted>')
 }
 
@@ -44,10 +51,14 @@ function redactSensitiveValue(value: unknown): unknown {
 }
 
 export function redactSensitiveRecord(args: Record<string, unknown>): Record<string, unknown> {
+  const headerName = args.name ?? args.key ?? args.header
+  const sensitiveHeader = typeof headerName === 'string' && isSensitiveDisplayKey(headerName)
   return Object.fromEntries(
     Object.entries(args).map(([key, value]) => [
       key,
-      isSensitiveDisplayKey(key) ? '<redacted>' : redactSensitiveValue(value),
+      isSensitiveDisplayKey(key) || (sensitiveHeader && key === 'value')
+        ? '<redacted>'
+        : redactSensitiveValue(value),
     ]),
   )
 }

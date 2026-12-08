@@ -188,9 +188,9 @@ export function sanitizeExternalUrl(url: string | undefined): string | undefined
 export function sanitizeThumbnailUrl(url: string | undefined): string | undefined {
   if (!url) return undefined
   const trimmed = url.trim()
-  if (/^https?:\/\//i.test(trimmed)) return trimmed
-  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed
-  return undefined
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//') && !/[\\\s]/.test(trimmed))
+    return trimmed
+  return sanitizeExternalUrl(trimmed)
 }
 
 export function searchItemUrl(item: SearchResultItem): string | undefined {

@@ -1,3 +1,4 @@
+import { userMessageBubble } from './message-bubble'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { APIRequestContext, Page } from '@playwright/test'
@@ -391,7 +392,7 @@ test.describe('LangGraph v3 visual scenario matrix', () => {
     try {
       await page.goto(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`)
       await sendMessage(page, 'E2E_VISUAL_SLOW_STREAM')
-      await expect(page.getByText('E2E_VISUAL_SLOW_STREAM')).toBeVisible({ timeout: 20_000 })
+      await expect(userMessageBubble(page, 'E2E_VISUAL_SLOW_STREAM')).toBeVisible({ timeout: 20_000 })
       await waitForCapturePaint(page)
       await capture(page, '09-active-streaming-response.png')
 

@@ -363,6 +363,15 @@ jobs:
       # lint:frontend-architecture's non-strict
       # mode always exits 0 (no gate value) while its strict mode is red
       # (7 blocking issues in the current baseline) — wire it once those are fixed.
+      - name: Detect dependencies left behind by deleted features
+        env:
+          QUALITY_EVENT_NAME: ${{ github.event_name }}
+          QUALITY_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          QUALITY_PUSH_BEFORE_SHA: ${{ github.event.before }}
+          QUALITY_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          base="$(python3 ../backend/scripts/resolve_quality_base.py)"
+          node scripts/check-removed-feature.mjs "$base"
       - run: pnpm lint:i18n
       - run: pnpm lint:design-system
       - run: pnpm lint:type-safety

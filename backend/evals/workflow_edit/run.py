@@ -235,10 +235,9 @@ def _load_cache() -> dict[str, Any]:
     return json.loads(CACHE.read_text()) if CACHE.exists() else {}
 
 
-USED: set[str] = set()
-
-
-def gateway_model(name: str, cache: dict[str, Any], calls: list[int], used: set[str] = USED):
+def gateway_model(
+    name: str, cache: dict[str, Any], calls: list[int], used: set[str], *, replay_only: bool = False
+):
     """An ``EditModel`` over the gateway's chat completions, forcing the WorkflowEdit tool."""
 
     async def call(messages: list[Any]) -> ModelTurn:
@@ -251,6 +250,11 @@ def gateway_model(name: str, cache: dict[str, Any], calls: list[int], used: set[
         key = _hash(json.dumps(body, ensure_ascii=False, sort_keys=True))
         used.add(key)
         if key not in cache:
+            if replay_only:
+                raise ValueError(
+                    f"No recorded WorkflowEdit reply for {name}, request {key}. "
+                    "From backend run python -m evals.workflow_edit.run and review the scores."
+                )
             calls[0] += 1
             reply = await asyncio.to_thread(_post, "/chat/completions", body)
             message = reply["choices"][0]["message"]
@@ -392,9 +396,10 @@ def score(case: Case, base: WorkflowDefinition, proposal: Any) -> tuple[bool, li
 async def main() -> None:
     cache = _load_cache()
     calls = [0]
+    used: set[str] = set()
     results: list[Result] = []
     for model_name in MODELS:
-        model = gateway_model(model_name, cache, calls)
+        model = gateway_model(model_name, cache, calls, used)
         for case in CASES:
             base = (
                 _q3()
@@ -417,10 +422,10 @@ async def main() -> None:
                     proposal.definition,
                 )
             )
-            CACHE.parent.mkdir(parents=True, exist_ok=True)
-            # Only the replies this run used: a changed prompt leaves no stale entries behind.
-            kept = {key: cache[key] for key in sorted(USED) if key in cache}
-            CACHE.write_text(json.dumps(kept, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
+    CACHE.parent.mkdir(parents=True, exist_ok=True)
+    # Only the replies this run used: a changed prompt leaves no stale entries behind.
+    kept = {key: cache[key] for key in sorted(used)}
+    CACHE.write_text(json.dumps(kept, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
     (HERE / "results.json").write_text(
         json.dumps([r.__dict__ for r in results], ensure_ascii=False, indent=1, default=list) + "\n"
     )

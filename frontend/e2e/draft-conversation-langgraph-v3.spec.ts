@@ -1,3 +1,4 @@
+import { userMessageBubble } from './message-bubble'
 import { test, expect, API_BASE, apiDeleteOk, apiGetJson, failWithBody, isRecord } from './fixtures'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { sendMessage, setupLangGraphV3Agent } from './langgraph-v3-helpers'
@@ -1078,7 +1079,7 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
 
       const secondPrompt = `반가워 E2E_SECOND_TURN_${Date.now()}`
       await sendMessage(page, secondPrompt)
-      await expect(page.getByText(secondPrompt)).toBeVisible({ timeout: 10_000 })
+      await expect(userMessageBubble(page, secondPrompt)).toBeVisible({ timeout: 10_000 })
       const assistantMessages = page.locator('[data-moldy-message-role="assistant"]').filter({
         hasText: FIRST_TURN_RESPONSE_TEXT,
       })

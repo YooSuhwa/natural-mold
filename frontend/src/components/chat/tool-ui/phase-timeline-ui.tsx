@@ -15,7 +15,7 @@ interface PhaseTodo {
 }
 
 interface TimelineArgs {
-  todos: PhaseTodo[]
+  todos?: unknown
 }
 
 const PHASE_TIMELINE_TOOL_NAME = 'phase_timeline'
@@ -59,6 +59,19 @@ function deriveInProgress(todos: PhaseTodo[]): PhaseTodo[] {
   const next = [...todos]
   next[idx] = { ...next[idx], status: 'in_progress' }
   return next
+}
+
+function isPhaseTodo(value: unknown): value is PhaseTodo {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'id' in value &&
+    typeof value.id === 'number' &&
+    'name' in value &&
+    typeof value.name === 'string' &&
+    'status' in value &&
+    (value.status === 'completed' || value.status === 'pending' || value.status === 'in_progress')
+  )
 }
 
 function PhaseDot({ status }: { status: PhaseStatus }) {
@@ -161,7 +174,7 @@ export function PhaseTimelineRender({
   if (latestId && latestId !== toolCallId) return null
   return (
     <div className="my-3">
-      <ProgressRail todos={args.todos ?? []} />
+      <ProgressRail todos={Array.isArray(args.todos) ? args.todos.filter(isPhaseTodo) : []} />
     </div>
   )
 }

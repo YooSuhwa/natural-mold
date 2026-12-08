@@ -640,3 +640,24 @@ async def test_ag_ui_snapshot_route_masks_collected_secret(
     )
     assert assistant["content"] == "calling the tool with <redacted>"
     assert assistant["toolCalls"][0]["function"]["arguments"] == "{}"
+
+
+async def test_poll_collector_handles_every_tool_secret_in_read_only_mode(
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from app.services.chat import secrets as read_path
+
+    seeded = await _seed_conversation_with_secret_sources(db)
+    values = {f"opaque-fixture-{index:04d}" for index in range(512)}
+    tools = AsyncMock(return_value=[{"credentials": {"key": value}} for value in values])
+    monkeypatch.setattr(read_path, "build_tools_config", tools)
+    collected = await read_path.collect_conversation_secret_values(
+        db, seeded.conversation, unit_context(TEST_USER_ID)
+    )
+    assert values <= collected
+    tools.assert_awaited_once()
+    assert tools.await_args is not None
+    assert tools.await_args.kwargs["read_only"] is True

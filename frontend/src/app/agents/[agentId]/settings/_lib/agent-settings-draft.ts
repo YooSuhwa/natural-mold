@@ -47,28 +47,12 @@ function jsonEqual(left: unknown, right: unknown): boolean {
 
 function cloneRuntimePolicy(policy: RuntimePolicyV1 | null | undefined): RuntimePolicyV1 | null {
   if (policy === null || policy === undefined) return null
-  return {
-    version: policy.version,
-    filesystem: { mode: policy.filesystem.mode },
-    todo: { enabled: policy.todo.enabled },
-    summarization:
-      policy.summarization.mode === 'auto'
-        ? { mode: 'auto' }
-        : { mode: 'preset', preset: policy.summarization.preset },
-    ...(policy.tool_approval ? { tool_approval: structuredClone(policy.tool_approval) } : {}),
-    ...(policy.reference ? { reference: { ...policy.reference } } : {}),
-    ...cloneAsyncSubagents(policy),
-    // Goals allowed is the default and is not stored.
-    ...(policy.goals?.enabled === false ? { goals: { enabled: false } } : {}),
+  const copy = structuredClone(policy)
+  if (!copy.async_subagents?.agents || Object.keys(copy.async_subagents.agents).length === 0) {
+    delete copy.async_subagents
   }
-}
-
-function cloneAsyncSubagents(policy: RuntimePolicyV1): Pick<RuntimePolicyV1, 'async_subagents'> {
-  const agents = policy.async_subagents?.agents
-  // A section without subagents is not stored: leave it out.
-  return agents && Object.keys(agents).length > 0
-    ? { async_subagents: { agents: structuredClone(agents) } }
-    : {}
+  if (copy.goals?.enabled !== false) delete copy.goals
+  return copy
 }
 
 /** The background subagents in a fixed order, with the server's defaults filled in. */
@@ -89,28 +73,24 @@ function runtimePoliciesEqual(
   right: RuntimePolicyV1 | null,
 ): boolean {
   if (left === null || right === null) return left === right
-  if (
-    left.version !== right.version ||
-    left.filesystem.mode !== right.filesystem.mode ||
-    left.todo.enabled !== right.todo.enabled ||
-    left.summarization.mode !== right.summarization.mode ||
-    JSON.stringify(left.tool_approval ?? null) !== JSON.stringify(right.tool_approval ?? null) ||
-    // Unset and "connected" are the same policy: the server stores neither.
-    (left.reference?.past_conversations ?? true) !==
-      (right.reference?.past_conversations ?? true) ||
-    (left.reference?.conversation_messages ?? false) !==
-      (right.reference?.conversation_messages ?? false) ||
-    // No section and a section without subagents are the same policy too.
-    asyncSubagentsKey(left) !== asyncSubagentsKey(right) ||
-    (left.goals?.enabled ?? true) !== (right.goals?.enabled ?? true)
-  ) {
-    return false
-  }
-  if (left.summarization.mode === 'auto') return true
-  return (
-    right.summarization.mode === 'preset' &&
-    left.summarization.preset === right.summarization.preset
-  )
+  return jsonEqual(comparablePolicy(left), comparablePolicy(right))
+}
+
+// Every wire section must participate when an editor decides whether to save.
+function comparablePolicy(policy: RuntimePolicyV1) {
+  return {
+    version: policy.version,
+    filesystem: policy.filesystem.mode,
+    todo: policy.todo.enabled,
+    summarization: policy.summarization.mode === 'auto' ? 'auto' : policy.summarization.preset,
+    tool_approval: policy.tool_approval ?? null,
+    reference: [
+      policy.reference?.past_conversations ?? true,
+      policy.reference?.conversation_messages ?? false,
+    ],
+    async_subagents: asyncSubagentsKey(policy),
+    goals: policy.goals?.enabled ?? true,
+  } satisfies Record<keyof RuntimePolicyV1, unknown>
 }
 
 export function createEmptyAgentSettingsDraft(): AgentSettingsDraft {

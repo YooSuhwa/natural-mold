@@ -7,8 +7,10 @@ apply_conflict/secret_scan_blocked/skill_revision.create) + 완료 딥링크 페
 
 from __future__ import annotations
 
+import threading
 import uuid
 from pathlib import Path
+from typing import Any
 
 import pytest
 from httpx import AsyncClient
@@ -119,6 +121,37 @@ async def test_finalize_create_produces_skill_revision_and_deeplink(
     actions = await _audit_actions(db)
     assert "skill_builder.confirm_create" in actions
     assert "skill_revision.create" in actions
+
+
+async def test_workspace_scans_and_packaging_run_off_the_event_loop(
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from functools import wraps
+
+    loop_thread = threading.get_ident()
+    observed: dict[str, int] = {}
+
+    def observe(name: str) -> None:
+        original = getattr(workspace, name)
+
+        @wraps(original)
+        def recorded(*args: Any, **kwargs: Any) -> Any:
+            observed[name] = threading.get_ident()
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(workspace, name, recorded)
+
+    operations = ("binary_secret_scan_issues", "build_workspace_zip_bytes")
+    for operation in operations:
+        observe(operation)
+    session = await _make_create_session(db)
+    result = await finalize_draft_session(
+        db, session_id=session.id, context=unit_context(TEST_USER_ID)
+    )
+    assert "error_code" not in result, result
+    assert set(observed) == set(operations)
+    assert loop_thread not in observed.values()
 
 
 async def test_finalize_is_idempotent_after_completion(db: AsyncSession) -> None:

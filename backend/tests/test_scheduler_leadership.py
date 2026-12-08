@@ -418,3 +418,16 @@ def test_scheduler_uses_installed_postgres_driver_for_the_libpq_dsn(
     assert isinstance(store, SQLAlchemyJobStore)
     assert store.engine.url.drivername == "postgresql+psycopg"
     store.shutdown()
+
+
+def test_persisted_job_references_still_resolve() -> None:
+    from apscheduler.util import obj_to_ref, ref_to_obj
+
+    from app import scheduler
+
+    for path, job in (
+        ("app.scheduler:execute_scheduled_trigger", scheduler.execute_scheduled_trigger),
+        ("app.scheduler_runtime:run_leader_scheduler_job", scheduler._leader_job_runner()),
+    ):
+        assert ref_to_obj(path) is job
+        assert obj_to_ref(job) == path

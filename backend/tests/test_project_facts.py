@@ -671,3 +671,9 @@ def test_cli_reports_malformed_utf8_without_traceback(fixture_repository: Path) 
     assert "tracked metadata is not readable UTF-8: README.md" in completed.stderr
     assert "Traceback" not in completed.stderr
     assert str(fixture_repository) not in completed.stderr
+
+
+def test_claude_imports_the_shared_repository_instructions() -> None:
+    root = SCRIPT_PATH.parents[1]
+    assert (root / "CLAUDE.md").read_bytes() == b"@AGENTS.md\n"
+    assert (root / "AGENTS.md").read_text().strip()

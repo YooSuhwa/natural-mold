@@ -30,10 +30,7 @@ function isAllowedTestSuppression(filePath, source, matchIndex, matchText) {
   if (!matchText.includes('expect-error')) return false
   if (!TEST_FILE_RE.test(filePath)) return false
   const lineEnd = source.indexOf('\n', matchIndex)
-  const rest = source.slice(
-    matchIndex + matchText.length,
-    lineEnd === -1 ? undefined : lineEnd,
-  )
+  const rest = source.slice(matchIndex + matchText.length, lineEnd === -1 ? undefined : lineEnd)
   const reason = rest.replace(/^[\s:—-]+/, '').trim()
   return reason.length >= MIN_SUPPRESSION_REASON_LENGTH
 }
@@ -98,6 +95,17 @@ export function findTypeSafetyIssues(source, filePath) {
     scriptKindFor(filePath),
   )
   const issues = []
+
+  const nul = source.indexOf('\0')
+  if (nul !== -1) {
+    issues.push({
+      filePath,
+      ...lineInfo(sourceFile, nul),
+      rule: 'literal-nul',
+      message: 'write the separator as a source escape',
+      snippet: '',
+    })
+  }
 
   for (const match of source.matchAll(TS_SUPPRESSION_RE)) {
     const index = match.index ?? 0

@@ -16,9 +16,12 @@ from datetime import UTC as _FIXTURE_UTC
 from datetime import datetime as _fixture_datetime
 
 import pytest
+from fastapi import FastAPI
+from fastapi.routing import APIRoute
 from httpx import AsyncClient
 from sqlalchemy import select
 
+from app.dependencies import owned_conversation
 from app.models.agent import Agent
 from app.models.audit_event import AuditEvent
 from app.models.conversation import Conversation
@@ -381,7 +384,9 @@ async def test_user_b_cannot_modify_user_a_conversation(raw_client: AsyncClient)
 
 
 @pytest.mark.asyncio
-async def test_user_b_cannot_touch_user_a_conversation_surfaces(raw_client: AsyncClient):
+async def test_user_b_cannot_touch_user_a_conversation_surfaces(
+    raw_client: AsyncClient, raw_test_app: FastAPI
+):
     """BE-D1 gate matrix — every ``owned_conversation``-guarded route → 404 for B.
 
     Locks the routes converted in PR #292 (runs/active, runs/{id}, share,
@@ -420,6 +425,24 @@ async def test_user_b_cannot_touch_user_a_conversation_surfaces(raw_client: Asyn
     assert owner_resp.status_code == 200  # sanity: gate passes for the owner
 
     _apply(raw_client, b)
+    # Exercise every registered ownership dependency, including future endpoints.
+    # Missing CSRF takes precedence even if the body is absent and the caller is foreign.
+    for route in raw_test_app.routes:
+        if not isinstance(route, APIRoute) or not route.path.startswith("/api/conversations/"):
+            continue
+        if not any(dep.call is owned_conversation for dep in route.dependant.dependencies):
+            continue
+        params = dict.fromkeys(route.param_convertors, run_id)
+        params["conversation_id"] = conv_id
+        url = route.path_format.format_map(params)
+        for method in route.methods:
+            if method not in {"GET", "HEAD", "OPTIONS"}:
+                denied = await raw_client.request(method, url)
+                assert denied.status_code == 403, (method, url, denied.text)
+            hidden = await raw_client.request(method, url, headers=b.headers())
+            assert hidden.status_code == 404, (method, url, hidden.text)
+            assert hidden.json()["error"]["code"] == "CONVERSATION_NOT_FOUND", (method, url)
+
     get_cases = [
         f"/api/conversations/{conv_id}/runs/active",
         f"/api/conversations/{conv_id}/runs/{run_id}",
@@ -474,3 +497,58 @@ async def test_user_b_cannot_touch_user_a_conversation_surfaces(raw_client: Asyn
     )
     assert artifact_delete.status_code == 404
     assert artifact_delete.json()["error"]["code"] == "CONVERSATION_NOT_FOUND"
+
+
+# These handlers authorize inside their service/transaction. Stream cursors, scoped
+# child rows and atomic queue mutations have their own loading and error contracts.
+_INLINE_CONVERSATION_ACCESS = {
+    "get_conversation_detail",
+    "delete_conversation",
+    "revoke_share",
+    "read_conversation_goal",
+    "put_conversation_goal",
+    "change_conversation_goal_state",
+    "read_goal_history_reference",
+    "download_goal_evidence",
+    "list_conversation_child_tasks",
+    "cancel_conversation_child_task",
+    "wait_for_conversation_child_task",
+    "create_side_chat",
+    "save_side_chat",
+    "list_jobs",
+    "job_progress",
+    "create_job",
+    "cancel_job",
+    "cancel_conversation_run",
+    "list_conversation_run_inputs",
+    "edit_conversation_run_input",
+    "delete_conversation_run_input",
+    "promote_conversation_run_input",
+    "reorder_conversation_run_inputs",
+    "resume_conversation_run_inputs",
+    "post_ag_ui_run",
+    "read_snapshot",
+    "read_history_page",
+    "read_turn_delta",
+    "attach_by_query",
+    "attach_by_path",
+    "read_events_by_query",
+    "read_events_by_path",
+    "read_mcp_app_widget_result",
+    "execute_mcp_apps_command",
+}
+
+
+def test_conversation_routes_declare_an_ownership_gate_or_reviewed_inline_scope(
+    raw_test_app: FastAPI,
+) -> None:
+    inline = [
+        route
+        for route in raw_test_app.routes
+        if isinstance(route, APIRoute)
+        and route.path.startswith("/api/conversations/{conversation_id}")
+        and not any(dep.call is owned_conversation for dep in route.dependant.dependencies)
+    ]
+    assert {route.endpoint.__name__ for route in inline} == _INLINE_CONVERSATION_ACCESS
+    # An existing inline exception cannot silently cover an additional route.
+    assert len(inline) == len(_INLINE_CONVERSATION_ACCESS)

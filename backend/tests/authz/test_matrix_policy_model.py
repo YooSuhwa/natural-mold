@@ -6,6 +6,8 @@ on representative routes; this walk keeps every other route's declaration honest
 organization capability, ``KEY`` an agent permission and ``PRIVATE`` a real table.
 """
 
+import json
+from pathlib import Path
 from typing import Final
 
 import pytest
@@ -84,6 +86,24 @@ def _problems(route: APIRoute, found: RoutePolicy, model: dict[str, frozenset[st
             return bad + ([] if param is None or param in params else [f"param {param}"])
         case _:
             return []
+
+
+def test_share_types_support_their_visibility_transfer_and_lifecycle_contracts() -> None:
+    from app.authz.resource_lifecycle import resource_type_of
+    from app.authz.share_targets import SHARE_TYPES
+    from app.authz.tuple_loaders import _SCOPED
+
+    contract = Path(__file__).resolve().parents[3] / "frontend/tests/fixtures/share-levels.json"
+    assert json.loads(contract.read_text()) == {
+        kind: list(target.levels) for kind, target in SHARE_TYPES.items()
+    }
+    relations = _relations()
+    for kind, target in SHARE_TYPES.items():
+        assert target.min_visible in relations[kind], kind
+        if target.transferable:
+            assert "can_govern" in relations[kind], kind
+        assert _SCOPED[kind] is target.model
+        assert resource_type_of(target.model()) == kind
 
 
 def test_every_route_policy_is_an_allowed_reviewed_kind(routes) -> None:

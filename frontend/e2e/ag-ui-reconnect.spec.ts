@@ -1,3 +1,4 @@
+import { userMessageBubble } from './message-bubble'
 import { API_BASE, apiDeleteOk, expect, test } from './fixtures'
 import { savedMessages } from './helpers/ag-ui-cutover'
 import { sendMessage, setupLangGraphV3Agent } from './langgraph-v3-helpers'
@@ -44,7 +45,7 @@ test('reattaches one active AG-UI stream after reload and restores each message 
     ])
     expect(await attached.headerValue('content-type')).toContain('text/event-stream')
     await expect(page.getByText(answer, { exact: true })).toHaveCount(1)
-    await expect(page.getByText(prompt, { exact: true })).toHaveCount(1)
+    await expect(userMessageBubble(page, prompt)).toHaveCount(1)
     await expect
       .poll(async () => {
         const saved = await savedMessages(request, conversationId)

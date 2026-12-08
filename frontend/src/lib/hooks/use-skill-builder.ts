@@ -1,6 +1,6 @@
 'use client'
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
@@ -17,6 +17,7 @@ import type {
 export const skillBuilderKeys = {
   all: ['skill-builder'] as const,
   lists: ['skill-builder', 'list'] as const,
+  start: ['skill-builder', 'start'] as const,
   list: (params?: SkillBuilderSessionListParams) =>
     ['skill-builder', 'list', params ?? {}] as const,
   detail: (sessionId: string | null | undefined) => ['skill-builder', sessionId] as const,
@@ -63,6 +64,7 @@ export function useSkillBuilderFileContent(
 export function useStartSkillBuilder() {
   const qc = useQueryClient()
   return useMutation({
+    mutationKey: skillBuilderKeys.start,
     mutationFn: (data: SkillBuilderStartRequest) => skillBuilderApi.start(data),
     onSuccess: (session) => {
       qc.setQueryData(skillBuilderKeys.detail(session.id), session)
@@ -81,10 +83,12 @@ export function useBuilderSessionLauncher() {
   const router = useRouter()
   const t = useTranslations('skill.builderChat')
   const startBuilder = useStartSkillBuilder()
+  const client = useQueryClient()
+  const pending = useIsMutating({ mutationKey: skillBuilderKeys.start }) > 0
 
   async function launch(payload: SkillBuilderStartRequest): Promise<boolean> {
     // 중앙 이중 제출 가드 — 진입점별 disabled와 무관하게 세션 중복 생성을 차단.
-    if (startBuilder.isPending) return false
+    if (client.isMutating({ mutationKey: skillBuilderKeys.start })) return false
     const originHref = window.location.pathname + window.location.search
     try {
       const session = await startBuilder.mutateAsync(payload)
@@ -101,7 +105,7 @@ export function useBuilderSessionLauncher() {
   }
 
   return {
-    pending: startBuilder.isPending,
+    pending,
     startCreate: (request: string) => launch({ mode: 'create', user_request: request }),
     startImprove: (skillId: string) =>
       launch({

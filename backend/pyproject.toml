@@ -168,6 +168,7 @@ ignore = [
 "alembic/versions/*" = ["S608", "S112"]
 
 [tool.ruff.format]
+exclude = ["app/seed/system_skill_packages/**"]
 quote-style = "double"
 
 [tool.pyright]

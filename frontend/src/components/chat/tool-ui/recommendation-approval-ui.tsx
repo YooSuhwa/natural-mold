@@ -77,7 +77,7 @@ function getItemName(item: ToolItem, kind: ItemKind): string {
 
 function resolveRowKind(item: ToolItem, cardKind: ItemKind): RowKind {
   if (cardKind === 'middleware') return 'middleware'
-  return item.kind ?? 'tool'
+  return item.kind === 'mcp' || item.kind === 'skill' ? item.kind : 'tool'
 }
 
 function getItemPath(item: ToolItem, rowKind: RowKind): string {
@@ -259,7 +259,12 @@ function RecommendationApproval({
   })
   const [feedbackOpen, setFeedbackOpen] = useState(false)
 
-  const items = args.items ?? []
+  const items = Array.isArray(args.items)
+    ? args.items.filter(
+        (item: ToolItem | null) =>
+          item && (typeof item.tool_name === 'string' || typeof item.middleware_name === 'string'),
+      )
+    : []
   const cardKind = args.item_kind ?? 'tool'
   const title = args.title || (cardKind === 'middleware' ? t('middlewareTitle') : t('toolTitle'))
 

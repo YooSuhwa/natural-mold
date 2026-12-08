@@ -234,3 +234,23 @@ def test_quality_checks_do_not_dirty_real_worktree(git_repo: tuple[Path, str]) -
     after = hashlib.sha256(_git(REPO_ROOT, "status", "--porcelain=v1", "-z").stdout).digest()
     assert all(result.returncode == 0 for result in results)
     assert after == before
+
+
+def test_ruff_fixes_and_formatting_preserve_published_skill_bytes(tmp_path: Path) -> None:
+    repo = tmp_path / "backend"
+    vendor = repo / "app/seed/system_skill_packages"
+    skill = vendor / "example"
+    skill.mkdir(parents=True)
+    shutil.copyfile(BACKEND_ROOT / "pyproject.toml", repo / "pyproject.toml")
+    shutil.copyfile(BACKEND_ROOT / "app/seed/system_skill_packages/ruff.toml", vendor / "ruff.toml")
+    source = b"import os\n\nvalue   =  1\n"
+    published = skill / "script.py"
+    owned = repo / "owned.py"
+    ruff = Path(sys.executable).with_name("ruff")
+    for target in (published, owned):
+        target.write_bytes(source)
+        lint = subprocess.run([ruff, "check", "--fix", target], cwd=repo, capture_output=True)
+        assert lint.returncode == (1 if target == published else 0)
+        subprocess.run([ruff, "format", target], cwd=repo, check=True)
+    assert published.read_bytes() == source
+    assert owned.read_text().strip() == "value = 1"

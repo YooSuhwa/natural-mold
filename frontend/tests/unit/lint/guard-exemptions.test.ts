@@ -27,9 +27,7 @@ describe('type-safety guard: test-file expect-error exemption', () => {
   })
 
   it('still flags a reasoned expect-error in production files', () => {
-    expect(suppressionRules(reasoned, 'src/lib/chat/foo.ts')).toEqual([
-      'ts-suppression-comment',
-    ])
+    expect(suppressionRules(reasoned, 'src/lib/chat/foo.ts')).toEqual(['ts-suppression-comment'])
   })
 
   it('still flags a bare expect-error even in test files', () => {
@@ -83,4 +81,21 @@ test.only('tour', async ({ page }) => {
     )
     expect(rules).toEqual(['focused-test'])
   })
+})
+
+it('rejects literal NUL bytes and accepts escaped source separators', () => {
+  const check = (source: string) => findTypeSafetyIssues(source, 'src/ids.ts').map((i) => i.rule)
+  expect(check("const id = 'a" + String.fromCharCode(0) + "b'")).toEqual(['literal-nul'])
+  expect(check(String.raw`const id = 'a\u0000b'`)).toEqual([])
+})
+
+it('rejects a page-wide sent prompt and accepts a bubble-scoped assertion', () => {
+  const check = (source: string) =>
+    findE2eHygieneIssues(source, 'e2e/chat.spec.ts').map((i) => i.rule)
+  expect(check('expect(page.getByText(prompt)).toBeVisible()')).toEqual(['unscoped-chat-message'])
+  expect(
+    check('sendMessage(page, "hello"); expect(page.getByText("hello")).toBeVisible()'),
+  ).toEqual(['unscoped-chat-message'])
+  expect(check('expect(bubble.getByText(prompt)).toBeVisible()')).toEqual([])
+  expect(check('expect(page.getByText("Settings")).toBeVisible()')).toEqual([])
 })

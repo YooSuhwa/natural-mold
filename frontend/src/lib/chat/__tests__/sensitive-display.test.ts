@@ -21,3 +21,37 @@ describe('sensitive-display redaction', () => {
     })
   })
 })
+
+it('masks sensitive headers and camelCase keys while preserving unrelated labels and usage', () => {
+  expect(
+    redactSensitiveRecord({
+      authorization: 'fixture',
+      Cookie: 'fixture',
+      proxyCredential: 'fixture',
+      passwd: 'fixture',
+      sessionToken: 'fixture',
+      my_secretary: 'name',
+      token_count: 12,
+    }),
+  ).toEqual({
+    authorization: '<redacted>',
+    Cookie: '<redacted>',
+    proxyCredential: '<redacted>',
+    passwd: '<redacted>',
+    sessionToken: '<redacted>',
+    my_secretary: 'name',
+    token_count: 12,
+  })
+  expect(redactSensitiveText('my_secretary=name xApiKey=fixture')).toBe(
+    'my_secretary=name xApiKey=<redacted>',
+  )
+})
+
+it('masks serialized header values without masking their names', () => {
+  expect(redactSensitiveRecord({ headers: [{ name: 'Authorization', value: 'fixture' }] })).toEqual(
+    { headers: [{ name: 'Authorization', value: '<redacted>' }] },
+  )
+  expect(redactSensitiveText('Authorization: Bearer fixture')).toBe(
+    'Authorization: Bearer <redacted>',
+  )
+})

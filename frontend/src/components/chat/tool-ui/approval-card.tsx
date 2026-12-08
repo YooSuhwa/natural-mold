@@ -330,7 +330,7 @@ function ArgsEditor({
   return (
     <dl className="space-y-1.5 rounded-lg border border-border/40 bg-muted/30 px-3 py-2">
       {entries.map(([key, item]) => {
-        const locked = isSensitiveDisplayKey(key)
+        const locked = item === REDACTED_PLACEHOLDER || isSensitiveDisplayKey(key)
         const isStringField = typeof item === 'string'
         return (
           <div key={key} className="space-y-1 text-xs">

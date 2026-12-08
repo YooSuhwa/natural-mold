@@ -13,12 +13,13 @@ import {
 import { render, screen, waitFor } from '../../../../tests/test-utils'
 import { AssistantMessageParts } from '@/components/chat/assistant-message-parts'
 import { chatRightRailAtom } from '@/lib/stores/chat-right-rail'
-import { ALL_TOOLKIT, BUILDER_TOOLKIT } from '@/lib/chat/tool-ui-registry'
+import { ALL_TOOLKIT, BUILDER_TOOLKIT, WORKFLOW_EDITOR_TOOLKIT } from '@/lib/chat/tool-ui-registry'
 import { getChatPreset } from '@/components/chat/chat-presets'
 
 interface SourceMessage {
   readonly id: string
   readonly toolName: string
+  readonly args?: Record<string, string | (null | Record<string, string>)[]>
   readonly result?: string
 }
 
@@ -31,8 +32,9 @@ function convertMessage(message: SourceMessage): ThreadMessageLike {
         type: 'tool-call',
         toolCallId: `call-${message.id}`,
         toolName: message.toolName,
-        args: message.toolName === 'write_todos' ? { todos: [] } : { input: 'value' },
-        result: message.result ?? 'done',
+        args:
+          message.args ?? (message.toolName === 'write_todos' ? { todos: [] } : { input: 'value' }),
+        ...(message.args ? {} : { result: message.result ?? 'done' }),
       },
     ],
   }
@@ -50,14 +52,16 @@ function Harness({
   toolName,
   toolkit,
   result,
+  args,
 }: {
   readonly toolName: string
   readonly toolkit: Toolkit
+  readonly args?: Record<string, string | (null | Record<string, string>)[]>
   readonly result?: string
 }) {
   const runtime = useExternalStoreRuntime<SourceMessage>({
-    messages: [{ id: 'message-1', toolName, result }],
-    isRunning: false,
+    messages: [{ id: 'message-1', toolName, result, args }],
+    isRunning: Boolean(args),
     onNew: async () => {},
     convertMessage,
   })
@@ -157,3 +161,15 @@ describe('assistant-ui toolkit registration', () => {
     expect(BUILDER_TOOLKIT.draft_approval?.render).toBeTypeOf('function')
   })
 })
+
+const registeredTools = { ...ALL_TOOLKIT, ...BUILDER_TOOLKIT, ...WORKFLOW_EDITOR_TOOLKIT }
+it.each(Object.keys(registeredTools))(
+  'renders %s while its arguments are still streaming',
+  (toolName) => {
+    for (const fragment of ['[', [null, {}]]) {
+      const args = { todos: fragment, items: fragment, questions: fragment, options: fragment }
+      const view = render(<Harness toolName={toolName} toolkit={registeredTools} args={args} />)
+      view.unmount()
+    }
+  },
+)

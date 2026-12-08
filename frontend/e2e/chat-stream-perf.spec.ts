@@ -1,3 +1,4 @@
+import { userMessageBubble } from './message-bubble'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { isAbsolute } from 'node:path'
@@ -158,7 +159,7 @@ test.describe('Chat streaming performance', () => {
           turn: { activeTipMessageId: string; messageLinks: { messageId: string; uiMessageId: string }[] }
         }
         const storedId = turn.messageLinks.find((link) => link.messageId === turn.activeTipMessageId)
-        await expect(page.getByText(prompt, { exact: true })).toBeVisible()
+        await expect(userMessageBubble(page, prompt)).toBeVisible()
         await expect(
           page.locator('[data-moldy-message-role="assistant"]').filter({ has: final }),
         ).toHaveAttribute('data-moldy-message-id', storedId?.uiMessageId ?? '')

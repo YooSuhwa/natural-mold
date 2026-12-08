@@ -137,3 +137,8 @@ def test_an_agent_is_connected_to_past_conversations_unless_its_policy_says_no()
         resolve_runtime_policy({"version": 1, "reference": {"past_conversations": "no"}})
     with pytest.raises(ValidationError):
         resolve_runtime_policy({"version": 1, "reference": {"projects": True}})
+
+
+def test_every_policy_section_has_an_openapi_output_property() -> None:
+    schema = RuntimePolicyV1.model_json_schema(mode="serialization")
+    assert set(schema["properties"]) == set(RuntimePolicyV1.model_fields)
