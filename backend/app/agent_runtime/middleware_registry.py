@@ -96,11 +96,7 @@ MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
         "display_name": "PII 보호",
         "description": "개인식별정보(이메일, 신용카드, IP 등)를 감지하고 마스킹합니다",
         "category": "safety",
-        # Guardrails (company/agent settings) replace it; the picker hides superseded types
-        # and a guardrail rule covering the same value takes over at run time.
         "superseded_by": "guardrails",
-        # langchain 1.3 PIIMiddleware는 pii_type 단일값만 받는다(이전엔 자동 다중감지).
-        # 기본은 ``email``로 두고, 다중 감지가 필요한 사용자는 미들웨어를 여러 번 등록.
         "config_schema": {
             "pii_type": {
                 "type": "string",
@@ -125,7 +121,6 @@ MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
         "display_name": "쉘 명령어 실행",
         "description": "에이전트에 영속 쉘 세션을 제공합니다",
         "category": "safety",
-        # The stock policy runs commands on the server host as the app's own user.
         "disabled_reason": "host_execution",
         "config_schema": {},
         "provider_specific": None,
@@ -239,8 +234,6 @@ MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
         "display_name": "도구 호출 제한",
         "description": "도구 호출 횟수를 제한합니다",
         "category": "reliability",
-        # ToolCallLimitMiddleware takes run_limit / thread_limit; a stored ``limit``
-        # (the old key) is read as run_limit in build_middleware_instances.
         "config_schema": {
             "run_limit": {
                 "type": "integer",
@@ -272,7 +265,6 @@ MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
         "display_name": "모델 자동 전환",
         "description": "주 모델 실패 시 대체 모델로 자동 전환합니다",
         "category": "reliability",
-        # Fallback runs from the agent's fallback model list; this entry is never read.
         "disabled_reason": "agent_fallback_models",
         "config_schema": {
             "fallback_model": {
@@ -323,8 +315,6 @@ MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
         "display_name": "파일 검색",
         "description": "대용량 문서에서 glob/grep 검색 기능을 제공합니다",
         "category": "reliability",
-        # It searches a directory on the server disk (root_path). The agent's workspace
-        # already has the filesystem glob/grep tools, so it never runs.
         "disabled_reason": "workspace_files",
         "config_schema": {},
         "provider_specific": None,
@@ -334,7 +324,6 @@ MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
         "display_name": "도구 에뮬레이터",
         "description": "LLM으로 도구 실행을 에뮬레이션합니다 (테스트용)",
         "category": "reliability",
-        # Replaces real tool results with model-written ones, on an env-key default model.
         "disabled_reason": "test_only",
         "config_schema": {},
         "provider_specific": None,
@@ -527,7 +516,6 @@ def build_middleware_instances(middleware_configs: list[dict[str, Any]]) -> list
             logger.warning("Unknown middleware type: %s", middleware_type)
             continue
         if registry_entry.get("disabled_reason"):
-            # Stored before the type was disabled: the run goes on without it.
             logger.warning("Middleware '%s' is disabled. Skipping.", middleware_type)
             continue
 
@@ -541,7 +529,6 @@ def build_middleware_instances(middleware_configs: list[dict[str, Any]]) -> list
 
         invalid = middleware_param_errors(middleware_type, params, resolved=True)
         if invalid:
-            # Names only: a stored value may carry a secret.
             logger.warning(
                 "Middleware '%s' ignores invalid params: %s", middleware_type, sorted(invalid)
             )
@@ -549,23 +536,14 @@ def build_middleware_instances(middleware_configs: list[dict[str, Any]]) -> list
         coerced = _coerce_tuple_params(params, registry_entry.get("config_schema", {}))
         if middleware_type == "tool_call_limit":
             if "limit" in coerced:
-                # Stored before run_limit: the old single limit counted calls per run.
                 legacy_limit = coerced.pop("limit")
                 coerced.setdefault("run_limit", legacy_limit)
             if "thread_limit" in coerced:
-                # A thread-only limit stays one: the default run_limit could exceed it.
-                # A run limit above it was dropped as invalid: the thread limit still caps.
                 coerced.setdefault("run_limit", None)
-        # langchain 1.3 미들웨어 시그니처 변경 대응:
-        # config_schema에 default가 있는데 params에 누락된 키는 default로 채운다.
-        # ``ModelCallLimitMiddleware`` 는 thread_limit/run_limit 중 하나가 반드시
-        # 필요하고, ``PIIMiddleware`` 는 ``pii_type`` 이 positional required다.
         for key, schema in registry_entry.get("config_schema", {}).items():
             if key not in coerced and "default" in schema:
                 coerced[key] = schema["default"]
 
-        # tool_retry: GraphInterrupt는 정상적인 HiTL 시그널이므로
-        # 재시도하지 않고 re-raise하여 그래프 일시정지가 정상 전파되도록 함
         if middleware_type == "tool_retry":
             from langgraph.errors import GraphInterrupt
 
@@ -577,8 +555,6 @@ def build_middleware_instances(middleware_configs: list[dict[str, Any]]) -> list
             coerced["retry_on"] = _delegation_aware_retry(coerced.get("retry_on"))
             coerced.setdefault("on_failure", _on_failure_reraise_interrupt)
 
-        # model_retry: a provider's policy refusal is neither resent nor reworded as a
-        # failure; it propagates to the refusal chain, which answers it with a notice.
         if middleware_type == "model_retry":
             from app.agent_runtime.runtime.model_refusal import (
                 classify_refusal,
@@ -627,8 +603,6 @@ def get_provider_middleware(provider: str) -> list:
     return build_middleware_instances([{"type": t, "params": {}} for t in types])
 
 
-# deepagents/create_deep_agent()가 자동 추가하는 미들웨어 타입.
-# 사용자 설정에서 중복 추가하면 AssertionError가 발생하므로 카탈로그/실행 시 제외.
 DEEPAGENT_AUTO_INJECTED_TYPES: frozenset[str] = frozenset(
     {
         "filesystem",
@@ -639,10 +613,6 @@ DEEPAGENT_AUTO_INJECTED_TYPES: frozenset[str] = frozenset(
 )
 
 
-# Deep Agents 0.7부터 TodoListMiddleware는 기본 주입되지 않는다. Moldy는
-# 기존 todo stream 계약과 delete 없는 filesystem 표면을 build_agent()에서 직접
-# 주입한다. 이 타입들은 사용자 설정으로 재인스턴스화하면 안 되며, 카탈로그의
-# ``exclude_builtin`` 보기에서도 숨긴다.
 MOLDY_COMPAT_INJECTED_TYPES: frozenset[str] = frozenset(
     {
         "todo_list",
@@ -651,11 +621,6 @@ MOLDY_COMPAT_INJECTED_TYPES: frozenset[str] = frozenset(
 )
 
 
-# 본 set 의 항목은 ``build_middleware_instances`` 경로를 우회한다. executor 가
-# 도구별 정책을 읽어 DeepAgents top-level ``interrupt_on`` 으로 변환하고,
-# create_deep_agent() 가 표준 HumanInTheLoopMiddleware 경로를 구성한다.
-# 사용자가 카탈로그에서 추가하면 ``cfg.middleware_configs`` 에 들어가지만
-# build 단계에서는 제외되어 중복 인스턴스화를 피한다.
 EXPLICITLY_INSTANTIATED_TYPES: frozenset[str] = frozenset(
     {
         "human_in_the_loop",
@@ -664,15 +629,10 @@ EXPLICITLY_INSTANTIATED_TYPES: frozenset[str] = frozenset(
 )
 
 
-# Build 단계에서 제외되는 모든 타입 — deepagents auto + Moldy compat + explicit.
-# ``_prepare_agent`` 의 ``filtered_mw`` 가 사용자 ``middleware_configs`` 에서
-# 본 set 의 항목을 제거. auto-injected 는 deepagents 가, explicit 는 executor
-# 가 top-level 설정으로 처리하므로 build 시 중복 인스턴스화 방지가 목적.
 DEEPAGENT_BUILTIN_TYPES: frozenset[str] = (
     DEEPAGENT_AUTO_INJECTED_TYPES | MOLDY_COMPAT_INJECTED_TYPES | EXPLICITLY_INSTANTIATED_TYPES
 )
 
-# The runtime installs its own: the settings catalog hides them and nothing offers them.
 _HIDDEN_FROM_CATALOG: frozenset[str] = DEEPAGENT_AUTO_INJECTED_TYPES | MOLDY_COMPAT_INJECTED_TYPES
 
 
@@ -771,24 +731,15 @@ def reject_newly_disabled(requested: Iterable[str], existing: Iterable[str] = ()
         )
 
 
-# ---------------------------------------------------------------------------
-# Stored params: ``config_schema`` is the whole contract
-# ---------------------------------------------------------------------------
-
-# Accepted when stored before the schema changed; build maps them (tool_call_limit).
 _LEGACY_PARAMS: dict[str, dict[str, dict[str, Any]]] = {
     "tool_call_limit": {"limit": {"type": "integer", "minimum": 0}},
 }
-# Honoured at run time exactly as stored before the schema, never accepted on a new or
-# changed entry: a custom PII type with its own detector regex (the old PII middleware;
-# guardrails replace it for new rules).
 _RUNTIME_ONLY_PARAMS: dict[str, dict[str, dict[str, Any]]] = {
     "pii": {
         "pii_type": {"type": "string", "pattern": r"^[a-z][a-z0-9_]{0,63}$"},
         "detector": {"type": "regex", "max_length": 1000},
     },
 }
-# Set by the runtime right before the build, never stored (``runtime.models``).
 _RUNTIME_INJECTED: dict[str, frozenset[str]] = {
     "openai_moderation": frozenset({"client", "async_client"}),
 }
@@ -891,8 +842,6 @@ def _param_value_error(spec: dict[str, Any], value: Any, *, resolved: bool) -> s
         return _string_list_error(value)
     if kind == "model":
         if resolved:
-            # The runtime resolves ``provider:model`` with the user's own key first; any
-            # other value would reach LangChain's environment-key default.
             from langchain_core.language_models import BaseChatModel
 
             return None if isinstance(value, BaseChatModel) else "provider:model 형식이어야 합니다"

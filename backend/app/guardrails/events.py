@@ -102,8 +102,6 @@ class EventLog:
                 "value_digests": digests[(rule, entity, action, message_id)],
             }
             if message_id and self.scope.conversation_id and self.scope.org_context:
-                # The detection and audit commit together. Replaying the same checkpoint on
-                # another worker cannot create a second audit for the same blocked value.
                 identity = [
                     rules.template,
                     rules.version,
@@ -132,7 +130,7 @@ class EventLog:
                     conversation_id is not None
                     and await db.get(Conversation, conversation_id) is None
                 ):
-                    conversation_id = None  # an API or trigger thread id, not a conversation row
+                    conversation_id = None
                 for row in rows:
                     audit_id = row.pop("audit_id", None)
                     values = dict(
@@ -169,7 +167,7 @@ class EventLog:
                         metadata={k: row[k] for k in _AUDIT_FIELDS},
                     )
                 await db.commit()
-        except Exception:  # noqa: BLE001 - records never fail the run
+        except Exception:
             logger.warning("guardrail records not written (%d rows)", len(rows), exc_info=True)
 
 
@@ -207,7 +205,7 @@ def trace(run_id: str | None, stage: Stage, template: str) -> Iterator[dict[str,
                 name=f"guardrail.{stage}",
                 trace_context={"trace_id": langfuse._trace_id_for_run(client, run_id)},  # noqa: SLF001
             )
-        except Exception:  # noqa: BLE001 - tracing never fails the run
+        except Exception:
             logger.debug("guardrail span not started", exc_info=True)
     if span_cm is None:
         yield summary
@@ -217,5 +215,5 @@ def trace(run_id: str | None, stage: Stage, template: str) -> Iterator[dict[str,
         summary["duration_ms"] = round((time.perf_counter() - started) * 1000, 1)
         try:
             span.update(metadata=summary)
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.debug("guardrail span not updated", exc_info=True)

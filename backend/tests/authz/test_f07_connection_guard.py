@@ -80,7 +80,7 @@ async def test_pre_call_problems_are_one_bundled_interrupt_before_anything_runs(
 
 
 async def test_retry_re_reads_the_credential_and_asks_again_until_connected() -> None:
-    ledger = Ledger(flip_after=3)  # reads: start, re-run, retry
+    ledger = Ledger(flip_after=3)
     _broken(ledger, "c1")
     tools = [plain_tool(ledger, "a")]
     run = run_graph([calls("a"), DONE], tools, [guard(ledger, guarded={"a": guarded("a", "c1")})])
@@ -243,7 +243,7 @@ async def test_the_last_check_refuses_unknown_tools_and_fresh_denials() -> None:
 
 async def test_auth_needed_and_unknown_states_do_not_block_before_the_call() -> None:
     ledger = Ledger()
-    ledger.states["c1"] = CredentialState("auth_needed", ME, "mcp_oauth2")  # F-05 refresh path
+    ledger.states["c1"] = CredentialState("auth_needed", ME, "mcp_oauth2")
     tools = [plain_tool(ledger, "refreshable"), plain_tool(ledger, "unknown")]
     policy = {"refreshable": guarded("refreshable", "c1"), "unknown": guarded("unknown", "gone")}
     run = run_graph([calls("refreshable", "unknown"), DONE], tools, [guard(ledger, guarded=policy)])
@@ -289,7 +289,7 @@ async def test_owner_notifications_are_sent_once_per_run_and_credential(
     from app.agent_runtime.runtime import connection_guard_items as items
 
     sent = AsyncMock()
-    monkeypatch.setattr(items, "owner_needed", sent)  # H-02 delivery: test_h02_runtime_events
+    monkeypatch.setattr(items, "owner_needed", sent)
     item = {"resource_name": "Slack", "credential_id": "c-owner", "tool_names": ["a"]}
     with caplog.at_level("INFO"):
         await items.notify_owner([item, item], run="run-1")

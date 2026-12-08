@@ -173,8 +173,6 @@ async def readable_job_conversations(
             for r in rows
             if f"agent:{r.parent_agent_id}" in allowed and f"agent:{r.child_agent_id}" in allowed
         ]
-        # A fixed parent's authority to delegate a different account's child is
-        # separate from the chat user's ability to open both agents directly.
         delegated: dict[UUID, set[str]] = defaultdict(set)
         for row in eligible:
             if row.identity_mode == AGENT_IDENTITY_FIXED and row.child_owner != row.parent_owner:
@@ -208,7 +206,5 @@ async def readable_job_conversations(
 
     if not authorized:
         return {}
-    # The local membership, origin, delegation or organization policy can change
-    # while checking OpenFGA. Only return rows proved against the same bindings.
     current = await db.execute(query.where(candidates.c.job_id.in_([r.job_id for r in authorized])))
     return {r.job_id: r.conversation_id for r in current if r in authorized}

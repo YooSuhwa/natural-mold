@@ -53,7 +53,6 @@ describe('ApprovalDefaultControl', () => {
     expect(select.value).toBe('never')
 
     settle()
-    // The save failed to change the row: the control is back on the server's value.
     await waitFor(() => expect(select.value).toBe('always'))
   })
 

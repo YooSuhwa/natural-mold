@@ -52,7 +52,6 @@ export const guardrailsApi = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
-  /** Template writes carry the template's own version (`updated_at`). */
   updateTemplate: (tenantId: string, id: string, data: GuardrailTemplateUpdate, version: string) =>
     apiFetch<GuardrailTemplate>(templatePath(tenantId, id), {
       method: 'PATCH',
@@ -66,7 +65,6 @@ export const guardrailsApi = {
     }),
   listVersions: (tenantId: string, id: string) =>
     apiFetch<GuardrailTemplateVersion[]>(templatePath(tenantId, id, '/versions')),
-  /** Publishes an earlier version's rules again as the next version. */
   revertTemplate: (tenantId: string, id: string, target: number, version: string) =>
     apiFetch<GuardrailTemplate>(templatePath(tenantId, id, '/revert'), {
       method: 'POST',
@@ -86,16 +84,13 @@ const toolPolicyPath = (tenantId: string, key: string, rest = '') =>
 export const toolPoliciesApi = {
   list: (tenantId: string) =>
     apiFetch<{ policies: ToolPolicy[] }>(base(tenantId, '/tool-policies')),
-  /** What a policy can name; company admins only. */
   targets: (tenantId: string) =>
     apiFetch<ToolPolicyTarget[]>(base(tenantId, '/tool-policies/targets')),
-  /** Every field empty removes the policy. */
   save: (tenantId: string, key: string, data: ToolPolicyUpdate) =>
     apiFetch<ToolPolicySaved>(toolPolicyPath(tenantId, key), {
       method: 'PUT',
       body: JSON.stringify(data),
     }),
-  /** The agent settings that would stop applying; nothing is saved. */
   impact: (tenantId: string, key: string, data: ToolPolicyUpdate) =>
     apiFetch<ToolPolicyImpact>(toolPolicyPath(tenantId, key, '/impact'), {
       method: 'POST',
@@ -103,7 +98,6 @@ export const toolPoliciesApi = {
     }),
 }
 
-/** Who may register tools, MCP servers, skills and agents (tool-governance-plan 3.6). */
 export const registrationApi = {
   get: (tenantId: string) => apiFetch<RegistrationSettings>(base(tenantId, '/registration')),
   put: (tenantId: string, data: RegistrationSettingsUpdate, version: string) =>
@@ -116,7 +110,6 @@ export const registrationApi = {
 
 const agentPath = (agentId: string) => `/api/agents/${encodeURIComponent(agentId)}/guardrails`
 
-/** An agent's guardrail choice (`agent#can_edit`). */
 export const agentGuardrailsApi = {
   get: (agentId: string) => apiFetch<AgentGuardrails>(agentPath(agentId)),
   put: (agentId: string, data: AgentGuardrailsUpdate) =>

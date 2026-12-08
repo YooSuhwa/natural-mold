@@ -393,7 +393,6 @@ async def test_the_answer_is_the_last_message_with_its_secrets_masked(
 
     async with TestSession() as check:
         answer = await api_runs.final_answer(check, CONTEXT, conversation_id, ["sk-live-123"])
-        # The company gate: another company's thread is not read.
         other = OrgContext(org_id=uuid.uuid4(), tenant_id=uuid.uuid4(), user_id=TEST_USER_ID)
         with pytest.raises(NotFoundError):
             await api_runs.final_answer(check, other, conversation_id, [])

@@ -75,7 +75,6 @@ async def test_actual_m77_database_accepts_all_drafts_and_fails_closed_under_rls
                 )
             )
             await connection.execute(sa.text(f'SET LOCAL ROLE "{role}"'))
-            # Given: this role is not a table owner and has no BYPASSRLS.
             assert await connection.scalar(sa.text("SELECT count(*) FROM agents")) == 0
             await connection.execute(
                 sa.text("SELECT set_config('app.tenant_id', :tenant, true)"),

@@ -57,13 +57,9 @@ async def _copy_snapshot(
     if not version.storage_path:
         raise marketplace_invalid_package("version has no storage snapshot")
 
-    # I-08: a company snapshot must be the installing company's (platform: unprefixed).
     src = run_data_path_or_none(version.storage_path, tenant_id)
     if src is None:
         raise marketplace_invalid_package("version snapshot belongs to another company")
-    # ``ASYNC240`` — filesystem checks happen off the event loop. We
-    # also return the is_file decision from the same probe so the copy
-    # picks the correct branch without a second stat.
     exists, is_file = await asyncio.to_thread(_probe_path, src)
     if not exists:
         raise marketplace_invalid_package(
@@ -74,7 +70,6 @@ async def _copy_snapshot(
 
     try:
         if is_file:
-            # text-kind version: SKILL.md file. Recreate ``<target>/SKILL.md``.
             await asyncio.to_thread(_copy_text_snapshot, src, target)
         else:
             await asyncio.to_thread(shutil.copytree, src, target)

@@ -71,8 +71,6 @@ class PreparedRunWriteCapability:
             raise RunWriteCapabilityDeniedError("path")
         root = self.binding.output_root.resolve()
         candidate = (root / Path(*pure.parts)).resolve()
-        # The root itself is not a write target; resolution happens here once,
-        # so writers must open the returned path without following new links.
         if root not in candidate.parents:
             raise RunWriteCapabilityDeniedError("path")
         return candidate

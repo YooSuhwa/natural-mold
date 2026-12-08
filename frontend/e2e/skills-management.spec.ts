@@ -112,8 +112,6 @@ test.describe('Skills page', () => {
     await page.goto('/skills')
     await expect(page.getByText('Bulk Target A')).toBeVisible()
 
-    // 행 체크박스로 선택(전체선택 아님) — 체크 클릭이 행 내비게이션으로
-    // 새면 안 된다(리뷰 R에서 발견된 실버그의 회귀 가드).
     for (const name of ['Bulk Target A', 'Bulk Target B']) {
       await page
         .getByRole('row')

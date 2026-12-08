@@ -35,10 +35,6 @@ const TABS = [
 ] as const
 type MemoryTab = (typeof TABS)[number]
 
-/**
- * `/settings/memory` (plan 15, 5.9): 개요 / 승인 대기 / 내 프로필 / 기억 / 회상 미리 보기 / 활동 /
- * 설정. Only the person's own memories, and the same screens for company and personal tenants (Q9).
- */
 export function MemorySettingsContent() {
   const t = useTranslations('appSettings.memory')
   const { data: settings, isLoading } = useUserMemorySettings()

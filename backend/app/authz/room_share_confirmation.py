@@ -164,7 +164,6 @@ async def room_share_projection_status(
 async def _set_due(db: AsyncSession, room: Room, *, pending: bool) -> None:
     change = update(Room).where(Room.id == room.id)
     if pending:
-        # Leave a peer worker's existing retry/backoff in place.
         change = change.where(Room.membership_check_at.is_(None))
     await db.execute(
         change.values(
@@ -205,12 +204,10 @@ async def _confirm(
             raise RoomShareDenied()
         async with sessions() as db:
             await _current(db, target)
-            return True  # The single-user rollout admits only this live SQL owner.
+            return True
     deadline = anyio.current_time() + budget_seconds
     while True:
         async with sessions() as db:
-            # A peer can own the outbox tuple or the Room itself. Never cancel an in-flight
-            # DB operation or keep a Room lock while waiting for the peer to finish.
             claimed = await db.scalar(
                 select(Room.id)
                 .where(
@@ -246,8 +243,7 @@ async def _confirm(
                     await db.commit()
                 pending = True
                 if not queued:
-                    return False  # A provider failure remains durably queued for the scheduler.
-        # Leave enough time for another short claim. No cancellation reaches rollback/close.
+                    return False
         if deadline - anyio.current_time() <= 0.05:
             if expires is not None and expires <= datetime.now(UTC):
                 raise not_found()

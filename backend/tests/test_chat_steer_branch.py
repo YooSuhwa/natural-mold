@@ -116,7 +116,7 @@ async def test_two_rollovers_continue_prior_results(db: AsyncSession, saver: InM
         db, first.run, "running", worker_instance_id="test"
     )
     progressed = origin
-    for _ in range(36):  # Span a checkpoint history page.
+    for _ in range(36):
         progressed = await _checkpoint(saver, first.run, progressed)
     await conversation_run_service.transition_run(db, first.run, "completed")
     await db.commit()
@@ -168,7 +168,7 @@ async def test_selected_older_branch_uses_its_latest_leaf(
     original = await _checkpoint(saver, source, root)
     later = ConversationRun(id=uuid4(), conversation_id=source.conversation_id)
     correct_tip = await _checkpoint(saver, later, original)
-    await _checkpoint(saver, later, root)  # Newest globally, outside the selected lineage.
+    await _checkpoint(saver, later, root)
     conversation = await db.get(Conversation, source.conversation_id)
     assert conversation is not None
     conversation.active_branch_checkpoint_id = original

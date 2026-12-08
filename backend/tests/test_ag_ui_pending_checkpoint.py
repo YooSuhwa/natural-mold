@@ -454,7 +454,6 @@ async def test_partial_parallel_approval_preserves_the_original_decider_digest_a
     assert inherited.approval_run_ids[right] == (chat.run.id,)
     assert inherited.expires_at[right].replace(tzinfo=UTC) == deadline
 
-    # A later recorder may create another row for the same still-unanswered slot.
     (later,) = await record_pending(
         chat.db, child, [PendingInterrupt(right, payload)], origin=RunOrigin()
     )
@@ -568,7 +567,6 @@ async def test_session_consent_offer_requires_the_current_journal_action_at_the_
         data={"interrupt_id": "retired" if evidence == "old_id" else ident, "payload": display},
     )
     annotate_session_consent_eligibility(journal, ["test_skill_draft"])
-    # Even a persisted flag on an ineligible action cannot grant durable consent.
     for entry in display["review_configs"]:
         if entry["action_name"] == "finalize_skill":
             entry["session_consent_eligible"] = True

@@ -196,7 +196,6 @@ async def test_native_archive_and_restore_preserve_history_and_stop_entry_points
             assert restored.status_code == 200, restored.text
             assert restored.json()["lifecycle_state"] == "active"
 
-        # Then: restoration never recreates revoked entry points or invokes a provider.
         async with fixture.sessions() as db:
             share = await db.get(ShareLink, graph.share_link_id)
             trigger = await db.scalar(

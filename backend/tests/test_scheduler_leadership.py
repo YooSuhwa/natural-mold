@@ -51,7 +51,6 @@ async def test_nonleader_retries_and_activates_scheduler_after_takeover(
 
     is_leader = await runtime.maintain_scheduler_leadership()
 
-    # Then the stale local scheduler is fenced before the process takes over.
     assert is_leader is True
     assert events == ["health", "stop", "acquire", "activate"]
 
@@ -78,7 +77,6 @@ async def test_failed_takeover_releases_leadership_for_next_retry(
 
     is_leader = await runtime.maintain_scheduler_leadership()
 
-    # Then its paused scheduler and lock are cleared so the next tick can retry.
     assert is_leader is False
     assert events == ["stop", "stop", "release"]
 
@@ -96,7 +94,6 @@ async def test_scheduled_trigger_is_fenced_immediately_after_leadership_loss(
 
     await scheduler.execute_scheduled_trigger(str(uuid.uuid4()), "schedule-fingerprint")
 
-    # Then user work is fenced before the trigger executor is entered.
     execute_trigger.assert_not_awaited()
 
 
@@ -148,7 +145,6 @@ async def test_scheduler_activation_reconciles_persisted_jobs_before_resume(
 
     await runtime.activate_scheduler()
 
-    # Then persisted jobs cannot execute until shared definitions are reconciled.
     assert events == ["start:True", "reconcile", "resume"]
 
 
@@ -163,7 +159,6 @@ async def test_leader_owned_maintenance_job_is_fenced_after_lock_loss(
 
     await runtime.run_leader_scheduler_job(LeaderSchedulerJobId.CREDENTIAL_ROTATION)
 
-    # Then maintenance work is fenced before touching shared state.
     rotation.assert_not_awaited()
 
 
@@ -181,7 +176,6 @@ async def test_maintenance_job_registration_uses_leader_fenced_dispatcher(
     try:
         scheduler_module.register_broker_eviction_job()
 
-        # Then the durable job targets the leadership-fenced dispatcher.
         job = scheduler.get_job(scheduler_module.BROKER_EVICTION_JOB_ID)
         assert job is not None
         assert job.func is runtime.run_leader_scheduler_job
@@ -279,7 +273,6 @@ async def test_reconciliation_preserves_next_run_for_unchanged_interval(
 
         await runtime.reconcile_trigger_jobs()
 
-        # Then its existing cadence is preserved instead of restarting the interval.
         reconciled_job = scheduler.get_job(f"trigger_{active.id}")
         assert reconciled_job is not None
         assert reconciled_job.next_run_time == first_next_run
@@ -307,7 +300,6 @@ async def test_reconciliation_replaces_job_after_remote_schedule_change(
 
         await runtime.reconcile_trigger_jobs()
 
-        # Then the process-local job is replaced with the new cadence.
         job = scheduler.get_job(f"trigger_{active.id}")
         assert job is not None
         assert job.trigger.interval.total_seconds() == 20 * 60
@@ -337,14 +329,12 @@ async def test_reconciliation_skips_an_unusable_schedule_and_keeps_the_rest(
         if broken == "timezone":
             bad.timezone = "Nowhere/Invalid"
         else:
-            # JSON null is representable even when the SQL column is NOT NULL.
             await db.execute(
                 update(AgentTrigger).where(AgentTrigger.id == bad.id).values(schedule_config=None)
             )
         await db.commit()
         count = await runtime.reconcile_trigger_jobs()
 
-        # Then the good trigger is scheduled, the bad one is skipped but left active.
         assert count == 1
         assert scheduler.get_job(f"trigger_{good.id}") is not None
         assert scheduler.get_job(f"trigger_{bad.id}") is None
@@ -394,7 +384,7 @@ def test_scheduler_uses_installed_postgres_driver_for_the_libpq_dsn(
     monkeypatch.setattr(
         settings, "database_url_sync", "postgresql://localhost/moldy_pg_lane_unused"
     )
-    store = module.get_scheduler()._jobstores["default"]  # noqa: SLF001 - inspect without opening a DB
+    store = module.get_scheduler()._jobstores["default"]
     assert isinstance(store, SQLAlchemyJobStore)
     assert store.engine.url.drivername == "postgresql+psycopg"
     store.shutdown()

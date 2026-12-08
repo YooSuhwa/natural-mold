@@ -1,4 +1,3 @@
-/** Chromium half of the S14 acceptance gate. Only counts cross the private rendezvous. */
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { access, readFile, rename, writeFile } from 'node:fs/promises'
@@ -19,8 +18,6 @@ const base = '/api/rooms/' + state.room_id
 const rows = (actor, label) => roomRegion(actor.page).locator('[data-moldy-message-id]').filter({ hasText: label })
 const fixture = (label) => originals.slice(0, 3).join(' ') + ' ' + label
 
-// Observe the rendered document including references in an unsubmitted quote. Only an
-// editable draft can contain the text a user is currently typing. Never export captured text.
 function watch(markers) {
   const counters = window.roomPolicyEvidence = { raw: 0, partial: 0 }
   const input = 'input,textarea,[contenteditable=true],script,style'
@@ -149,14 +146,12 @@ async function write(actor, text, { agent = false, delayFor } = {}) {
     writeStep = 'intercept-command'
     await Promise.all([page.waitForRequest(command, ui), send.click()])
     await expect.poll(() => intercepted, ui).toBe(true)
-    // Hold the real outbound write while React processes local state updates.
     await wait(250)
     const label = text.split(' ').at(-1)
     assert.equal(await rows(actor, label).count(), 0, 'An unadmitted post appeared in a row')
     writeStep = 'server-admission'
     release.resolve()
     assert.equal(await held.promise, 200, 'Protected command failed before its acknowledgement')
-    // The peer must show the admitted row while the sender still awaits its genuine receipt.
     writeStep = 'peer-delivery'
     await expect(rows(delayFor[1], label)).toBeVisible(ui)
     writeStep = 'protected-surfaces'
@@ -273,8 +268,6 @@ try {
     markSubscriptions()
     return result
   })
-  // Park the real signed request while the checked composer is still available.
-  // An outage can also withhold the timeline snapshot and its composer.
   const outageLabel = ordinary('outage')
   const arrived = Promise.withResolvers()
   const sendDuringOutage = Promise.withResolvers()
@@ -339,10 +332,7 @@ try {
       })
       assert.equal(recovery.status(), 409)
     }
-    // The mounted mobile panel must also clear, even though the operator did not navigate.
     await awaitReplacement()
-    // A subscription reset briefly unmounts the panel. Wait for the authorized destination
-    // to finish restoring before using its back button and testing the main mobile timeline.
     if (new URL(peer.page.url()).searchParams.has('thread')) {
       await expect(panel).toBeVisible(ui)
       await expect(panel).not.toContainText(legacy, ui)
@@ -365,7 +355,6 @@ try {
   })
 } catch (error) {
   await writeFile(state.failureReport, JSON.stringify({ stage, failedWriteStep, site: browserFailureSite(error) }) + '\n', { mode: 0o600 })
-  // Playwright assertion details may contain fixture originals or cookies.
   console.error('Protected Room browser failed during ' + stage)
   process.exitCode = 1
 } finally {

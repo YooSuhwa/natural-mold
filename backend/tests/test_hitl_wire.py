@@ -60,7 +60,6 @@ class TestDecisionSchema:
         assert d.message == "hello"
 
     def test_reject_message_is_optional(self):
-        # message 없이도 OK (미들웨어가 기본 메시지 생성).
         d = Decision(type="reject")
         assert d.type == "reject"
         d2 = Decision(type="reject", message="reason")
@@ -73,7 +72,6 @@ class TestDecisionSchema:
     def test_model_dump_excludes_none_for_typed_dict_compat(self):
         d = Decision(type="approve")
         dumped = d.model_dump(exclude_none=True)
-        # LangChain HITLResponse TypedDict는 NotRequired — None 키 제외.
         assert dumped == {"type": "approve"}
 
 
@@ -90,7 +88,7 @@ class TestResumeRequestSchema:
 
 def _make_intr(ns: str, value: Any) -> MagicMock:
     intr = MagicMock()
-    intr.id = None  # pre-1.x shape: only ``ns`` (fallback path)
+    intr.id = None
     intr.ns = ns
     intr.value = value
     return intr
@@ -112,7 +110,7 @@ class _InterruptingAgent:
         from langgraph.errors import GraphInterrupt
 
         if False:
-            yield  # pragma: no cover
+            yield
         raise GraphInterrupt([])
 
     async def aget_state(self, config: Any):
@@ -450,7 +448,6 @@ class TestEditByIndexNameFill:
         ]
 
     def test_name_falls_back_to_client_value_without_matching_raw_action(self):
-        # 방어: raw action이 없으면(매칭 실패) 기존 동작대로 프론트 name 유지.
         response = {
             "decisions": [
                 {"type": "edit", "edited_action": {"name": "client_name", "args": {"x": 1}}}

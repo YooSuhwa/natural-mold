@@ -21,11 +21,6 @@ function formatValue(value: string | number, unit?: string): string {
   return unit ? `${base}${unit}` : base
 }
 
-/**
- * Phase 2 generative-UI component: renders a typed ``stats`` payload as a KPI
- * grid (label + value + optional unit + optional delta). Built on the shadcn
- * Card primitive; text-only values (R2: no raw HTML).
- */
 export function StatsCard({ items }: StatsCardProps) {
   return (
     <div

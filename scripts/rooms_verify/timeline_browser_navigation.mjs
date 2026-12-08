@@ -4,7 +4,6 @@ import { openRoom, roomPath, roomRegion, roomRow } from './timeline_browser_sess
 const timing = { timeout: 45_000 }
 const selectRoom = (page, id) => page.locator(`a[data-room-link][href="${roomPath(id)}"]`).first().click()
 
-// The room opens from its authorized history page; hold that response across navigation.
 async function holdSnapshot(page, roomId, expect, inspect) {
   const release = Promise.withResolvers()
   const finished = Promise.withResolvers()

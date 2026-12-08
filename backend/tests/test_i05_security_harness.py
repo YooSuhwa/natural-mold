@@ -13,11 +13,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-import i05_security_check  # noqa: E402
-import i05_security_probes as probes  # noqa: E402
-import i05_security_transport as transport  # noqa: E402
-from i05_http import Session, login  # noqa: E402
-from i05_route_inventory import (  # noqa: E402
+import i05_security_check
+import i05_security_probes as probes
+import i05_security_transport as transport
+from i05_http import Session, login
+from i05_route_inventory import (
     RouteEntry,
     dump_inventory,
     family,
@@ -25,7 +25,7 @@ from i05_route_inventory import (  # noqa: E402
     plan_csrf,
     plan_idor,
 )
-from i05_safety import Persona  # noqa: E402
+from i05_safety import Persona
 
 OWN = "11111111-1111-4111-8111-111111111111"
 FOREIGN = "ffffffff-ffff-4fff-8fff-ffffffffffff"
@@ -44,7 +44,7 @@ def handler(request: httpx.Request) -> httpx.Response:
     if path == "/api/me/active-org":
         cookie = "moldy_active_org=o1; Path=/; SameSite=lax; Secure"
         return httpx.Response(200, json={}, headers={"set-cookie": cookie})
-    if path.startswith("/api/skills/"):  # deliberately leaky family
+    if path.startswith("/api/skills/"):
         return httpx.Response(200, json={"id": path.rsplit("/", 1)[-1]})
     if path.endswith(OWN):
         return httpx.Response(200, json={"id": OWN})
@@ -92,7 +92,7 @@ def test_plan_idor_covers_nested_and_reports_unprobed() -> None:
     assert "mutation skipped" in reasons["PUT /api/agents/{agent_id}"]
     assert "DELETE skipped" in reasons["DELETE /api/skills/{skill_id}"]
     assert "no foreign fixture" in reasons["GET /api/tools/{tool_id}"]
-    assert all("shares" not in p.template for p in found)  # token routes are not IDOR targets
+    assert all("shares" not in p.template for p in found)
     with_mutations, _ = plan_idor(ENTRIES, foreign, include_mutations=True, include_delete=True)
     assert {"PUT", "DELETE"} <= {p.method for p in with_mutations}
 
@@ -112,7 +112,7 @@ def test_real_app_inventory_enumerates_every_resource_family() -> None:
     assert "NONE" not in kinds and "E2E_ONLY" not in kinds
     res = [e for e in entries if e.kind in ("RES", "PRIVATE") and path_params(e.path)]
     assert len(res) > 150
-    for entry in res:  # the policy parameter is a real path parameter or a known query one
+    for entry in res:
         assert entry.param is None or entry.param in path_params(entry.path) or entry.kind == "RES"
     fixtures = {name: FOREIGN for e in entries for name in path_params(e.path)}
     found, unprobed = plan_idor(entries, fixtures, include_mutations=True, include_delete=True)
@@ -193,8 +193,8 @@ def _parity_session(monkeypatch: pytest.MonkeyPatch, answer: httpx.Response) -> 
     ("status", "code", "verdict"),
     [
         (404, "not_found", "pass"),
-        (403, "org_access_denied", "pass"),  # plan 13.12.1 non-member organization denial
-        (422, "VALIDATION_ERROR", "warn"),  # body validation answered before the gate
+        (403, "org_access_denied", "pass"),
+        (422, "VALIDATION_ERROR", "warn"),
         (403, "permission_required", "fail"),
         (200, None, "fail"),
     ],

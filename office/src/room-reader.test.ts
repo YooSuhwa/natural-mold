@@ -363,7 +363,7 @@ describe("real-room office reader", () => {
 
   it("retains the last snapshot on stream admission 429 and purges it on 503, then rechecks current membership", async () => {
     await enter();
-    timeline.setStatus("retrying"); // The room client retains its cursor on 429.
+    timeline.setStatus("retrying");
     expect(reader.getSnapshot()).toMatchObject({
       status: "retrying",
       workKnown: true,

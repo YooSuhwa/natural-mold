@@ -25,7 +25,6 @@ const brass = "#b89453",
   cream = "#f8edce",
   ink = "#38544e";
 
-// A wide, front-facing stationery envelope. Its origin is also the handoff grip.
 function sealedEnvelope(kit: ModelKit, group: T.Group) {
   kit.box(group, "#deba84", 0.46, 0.3, 0.06, 0, 0, 0, 0.012);
   kit.shape(
@@ -94,7 +93,6 @@ function approvalDocket(kit: ModelKit, group: T.Group) {
   );
   ring.rotation.x = -Math.PI / 2;
   ring.castShadow = false;
-  // Allow a tap anywhere inside the brass outline, even on the exposed rug.
   const face = kit.shape(
     group,
     "approval-queue-face",
@@ -141,7 +139,6 @@ function overflowPlacard(kit: ModelKit, parent: T.Group) {
   const geom = new T.PlaneGeometry(0.68, 0.35);
   const face = new T.Mesh(geom, material);
   face.position.set(0, 0.265, 0.033);
-  // Mark both faces so the count also reads when looking across the queue.
   const back = face.clone();
   back.position.z = -0.033;
   back.rotation.y = Math.PI;
@@ -171,7 +168,6 @@ function overflowPlacard(kit: ModelKit, parent: T.Group) {
   };
 }
 
-/** Only recipient-scoped, canonical rows materialize here. Meshes contain no message or filename text. */
 export function createReviewStations(kit: ModelKit, room: Room, floor: Floor) {
   const container = kit.group(room.root);
   container.name = "room-review-stations";
@@ -255,7 +251,6 @@ export function createReviewStations(kit: ModelKit, room: Room, floor: Floor) {
       );
       live.add(slotKey("approval", entry.id));
       prop.dock.copy(floor.approval[i].use);
-      // The queue crosses a woven rug whose picking surface is 0.04 above the floor.
       prop.dock.y += 0.058;
       dock(prop);
     }
@@ -274,7 +269,6 @@ export function createReviewStations(kit: ModelKit, room: Room, floor: Floor) {
       overflow = undefined;
     }
 
-    // Middle-right letter rack. Hide only the volumes displaced by actual documents.
     const letters = data?.handoffs.filter((row) => row.canOpen) ?? [];
     const letterColumns = Math.max(2, letters.length);
     for (const [i, entry] of letters.entries()) {
@@ -296,7 +290,6 @@ export function createReviewStations(kit: ModelKit, room: Room, floor: Floor) {
           occupied(1, n, nextHidden);
     }
 
-    // Display each published version in one of the two shelf rows clear of the reading books.
     const publications = data?.publications.filter((row) => row.canOpen) ?? [];
     const columns = Math.max(7, Math.ceil(publications.length / 2)),
       pitch = 2.84 / columns;

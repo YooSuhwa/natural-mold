@@ -1,6 +1,5 @@
 """S15. Compete a native clock approval with expiry, then revoke the ability to resume."""
 
-# ruff: noqa: S101 -- these assertions define the native-worker acceptance criteria.
 from __future__ import annotations
 
 import asyncio
@@ -67,7 +66,6 @@ async def _pending(
 async def _decide(
     fx: WorkFixture, requester: httpx.AsyncClient, accept: dict, expire: dict
 ) -> None:
-    # Keep both live decision transactions in progress before letting either obtain its turn.
     async with asyncio.TaskGroup() as writers, fx.db("manager") as blocker:
         row = await blocker.scalar(select(Room.id).where(Room.id == fx.room_id).with_for_update())
         assert row == fx.room_id
@@ -143,7 +141,6 @@ async def _retired(fx: WorkFixture, stack: TimelineStack, *, requester_revoked: 
             assert str(wait["approval"]) not in await _visible(requester)
             await checked(requester, "POST", _path(wait), 404, json=APPROVE)
         else:
-            # This live pause originally permitted rejection. Drop that permission before expiry.
             only_approve = [
                 {
                     "type": "human_in_the_loop",
@@ -163,7 +160,6 @@ async def _retired(fx: WorkFixture, stack: TimelineStack, *, requester_revoked: 
         await _unschedulable(fx, wait, msg, revoked=True)
         assert not await _rows(fx, _CLOCK_CALLS, msg)
         if not requester_revoked:
-            # A new task sees the current agent configuration; the protected clock is never offered.
             submitted = await post(requester, fx.room_id, _CLOCK, recipient_ids=(agent,))
             fresh = UUID(submitted["messageId"])
             (run,) = await _observe(

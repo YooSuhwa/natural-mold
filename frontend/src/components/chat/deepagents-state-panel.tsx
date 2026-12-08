@@ -16,14 +16,6 @@ interface DeepAgentsStatePanelProps extends DeepAgentsStateFileActions {
   readonly className?: string
   readonly isLoading?: boolean
   readonly isInterrupted?: boolean
-  /**
-   * Render the todos ("작업 목록") section. Defaults to true. The live streaming
-   * loading indicator passes false: the assistant message already renders the
-   * same todos as its persistent "Plan" card (the `write_todos` tool-ui), so
-   * showing them here too duplicated the planning state on screen (and tripped
-   * Playwright strict mode on the doubled todo text). Files / subagent progress
-   * stay live-only, so the indicator keeps rendering those.
-   */
   readonly showTodos?: boolean
 }
 
@@ -40,8 +32,6 @@ export function DeepAgentsStatePanel({
   onSaveFile,
 }: DeepAgentsStatePanelProps) {
   const t = useTranslations('chat.deepAgentsState')
-  // The two flags below already cover the "nothing to render" case (empty todos
-  // and empty files), so a separate hasDeepAgentsState guard would be redundant.
   const showTodosSection = showTodos && state.todos.length > 0
   const showFilesSection = state.files.length > 0
   if (!showTodosSection && !showFilesSection) return null

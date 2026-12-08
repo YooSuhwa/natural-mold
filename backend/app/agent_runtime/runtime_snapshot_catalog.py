@@ -123,10 +123,8 @@ def _read_regular_file(root: Path, source: Path) -> bytes:
         info = os.fstat(handle.fileno())
         if not stat.S_ISREG(info.st_mode):
             raise SnapshotCatalogError("snapshot_source_not_regular", str(source))
-        # The opened inode must be the one the symlink/containment checks saw.
         if (info.st_dev, info.st_ino) != (checked.st_dev, checked.st_ino):
             raise SnapshotCatalogError("snapshot_source_changed", str(source))
-        # A hard link can alias bytes outside the root under an in-root name.
         if info.st_nlink > 1:
             raise SnapshotCatalogError("snapshot_source_hardlinked", str(source))
         data = handle.read(MAX_FILE_BYTES + 1)

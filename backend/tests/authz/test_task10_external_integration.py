@@ -151,7 +151,6 @@ async def test_native_trigger_claim_first_finishes_through_archived_lease(
     conversation_run = await tkit.conversation_run(run.conversation_run_id)
     assert conversation_run.status == "completed" and conversation_run.runtime_materialized_at
     task10_lane.track(conversation_run.id, leased=True)
-    # The MCP call (resolved_external) ran after archive through the exact lease only.
     assert harness.server.discoveries == 1 and harness.server.calls == 1
     assert [seeded.root_model, seeded.root_model] == kit.SENDS
     assert harness.hydrations == [] and harness.legacy_invokes == []

@@ -7,13 +7,6 @@ import { cn } from '@/lib/utils'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { ModelRankingKey, ModelRankings } from '@/lib/types/model'
 
-/**
- * M11 — External benchmark labels and tooltip copy. Centralised so the table
- * header, edit dialog, and discover panel stay in sync.
- *
- * Backend cron refreshes the underlying snapshots ~every 6 hours; missing
- * scores are rendered as a muted em-dash everywhere.
- */
 export const RANKING_META: Record<
   ModelRankingKey,
   { labelKey: string; shortKey: string; tooltipKey: string; format: 'integer' | 'decimal' }
@@ -38,11 +31,6 @@ export const RANKING_META: Record<
   },
 }
 
-/**
- * Format a single ranking score. Integer for ELO-style scores, 1 decimal for
- * 0–100 composite scores. Returns null when the value is missing or invalid
- * so callers can choose how to render the empty state.
- */
 export function formatRankingValue(
   value: number | null | undefined,
   format: 'integer' | 'decimal',
@@ -104,18 +92,9 @@ export function RankingHeader({ rankingKey }: RankingHeaderProps) {
 interface RankingsSectionProps {
   rankings: ModelRankings | null | undefined
   className?: string
-  /**
-   * Helper copy shown when every score is missing. Defaults to the standard
-   * "no data — refreshed every ~6h" line; overridable for Custom-ID models
-   * where the cron simply hasn't matched the model yet.
-   */
   emptyHint?: string
 }
 
-/**
- * Card-grid summary used by ModelEditDialog. Shows every benchmark with its
- * tooltip, falls back to a single helper line when nothing is populated.
- */
 export function RankingsSection({ rankings, className, emptyHint }: RankingsSectionProps) {
   const t = useTranslations('model.rankings')
   const items = (Object.keys(RANKING_META) as ModelRankingKey[]).map((key) => ({
@@ -184,10 +163,6 @@ interface RankingBadgeProps {
   className?: string
 }
 
-/**
- * Tiny inline badge used in the discover-panel rows so users can spot strong
- * models at a glance. Hidden entirely when the score is missing.
- */
 export function RankingBadge({ rankingKey, value, className }: RankingBadgeProps) {
   const t = useTranslations('model.rankings')
   const meta = RANKING_META[rankingKey]

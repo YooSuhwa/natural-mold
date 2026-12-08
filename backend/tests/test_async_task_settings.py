@@ -49,7 +49,6 @@ def test_a_company_has_background_work_off_until_its_administrator_turns_it_on()
         assert decide(key, company).value is False, key
         assert decide(key, Stored(kind="personal")).value is True, key
 
-    # Background work is allowed by itself; the notice that work has ended is another choice.
     alone = Stored(kind="company", company={AGENTS_ASYNC_SUBAGENTS: True})
     assert decide(AGENTS_ASYNC_SUBAGENTS, alone).value is True
     assert decide(CHAT_WORK_NOTIFICATIONS, alone).value is False
@@ -63,7 +62,6 @@ def test_a_company_has_background_work_off_until_its_administrator_turns_it_on()
     )
     assert decide(AGENTS_ASYNC_SUBAGENTS, both).value is True
     assert decide(ASYNC_USER_STARTED, both).value is True
-    # The organization can turn it off for itself, and its users lose it with it.
     narrowed = Stored(
         kind="company", company=both.company, organization={AGENTS_ASYNC_SUBAGENTS: False}
     )

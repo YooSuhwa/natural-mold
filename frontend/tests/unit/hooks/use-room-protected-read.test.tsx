@@ -129,7 +129,6 @@ describe('reopening protected room data', () => {
       await act(async () => initial.resolve(Response.json(original)))
       await waitFor(() => expect(first.result.current.data).toEqual(original))
 
-      // Another subscriber can keep the data cached even when the protected screen closes.
       const [cached] = client.getQueryCache().findAll({
         queryKey: roomQueryKeys.all,
         predicate: (query) => query.state.data === first.result.current.data,

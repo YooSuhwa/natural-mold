@@ -85,7 +85,6 @@ async def test_native_direct_worker_claim_rechecks_membership(
 
         loaded, started = await worker._transition_to_running(target, worker_instance_id="native")
 
-        # Then only still-authorized work becomes running, without a provider call.
         assert started is not revoked
         async with stack.sessions() as db:
             persisted = await db.get(ConversationRun, target.run_id)

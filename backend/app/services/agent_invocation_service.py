@@ -191,7 +191,7 @@ async def build_agent_config_for_loaded_agent(
 ) -> AgentConfig:
     """``include_subagents=False`` (prepared-lease adapters) skips legacy child compilation."""
     run_source = _source_to_agent_run_source(source)
-    agent = await runnable_agent(db, agent, context)  # F-03: no broken links (10.6)
+    agent = await runnable_agent(db, agent, context)
     if agent.model is None:
         raise ValidationError("AGENT_MODEL_REQUIRED", "agent has no model bound")
     if source == "api" and agent.identity_mode != AGENT_IDENTITY_FIXED:
@@ -275,9 +275,5 @@ async def build_agent_config_for_loaded_agent(
             parent_cfg=cfg,
             is_trigger_mode=source in ("trigger", "workflow"),
         )
-    # ADR-021 H1 — populate the eager secret set so value-based redaction works
-    # for Agent API / non-chat entrypoints (Agent API stream already installs
-    # the ContextVar via execute_agent_stream, so this set becomes effective).
-    # ``.update`` preserves any subagent secrets already unioned above.
     cfg.secret_values.update(collect_cfg_secret_values(cfg))
     return cfg

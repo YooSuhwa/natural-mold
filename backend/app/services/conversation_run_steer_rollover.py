@@ -46,8 +46,6 @@ logger = logging.getLogger(__name__)
 
 def _pending_terminal_targets() -> Select[tuple[UUID, UUID, UUID, UUID, UUID]]:
     """A recovery scan needs only identities, including for an owner who lost membership."""
-    # A close/expiry can race an admission still in flight. Reconcile these stopped runs
-    # as well, so even a close that could not yet see the receipt is eventually settled.
     retired_approval = (
         select(ApprovalRequest.id)
         .where(
@@ -72,7 +70,6 @@ def _pending_terminal_targets() -> Select[tuple[UUID, UUID, UUID, UUID, UUID]]:
         .join(ConversationRun, ConversationRun.id == ConversationRunSteer.run_id)
         .join(Conversation, Conversation.id == ConversationRun.conversation_id)
         .where(
-            # A held instruction waits with its stopped run until that run is resumed.
             or_(
                 ConversationRunSteer.status == "pending",
                 and_(
@@ -89,8 +86,6 @@ def _pending_terminal_targets() -> Select[tuple[UUID, UUID, UUID, UUID, UUID]]:
 
 
 async def queue_at_end(db: AsyncSession, steer: ConversationRunSteer, context: OrgContext) -> None:
-    # The receipt and input commit together under the conversation lock. An unrelated
-    # caller-supplied key that happens to match must never be adopted as our input.
     typed = steer.source == USER_STEER
     try:
         result = await enqueue_input_with_result(
@@ -98,16 +93,11 @@ async def queue_at_end(db: AsyncSession, steer: ConversationRunSteer, context: O
             conversation_id=steer.conversation_id,
             context=context,
             client_request_id=f"steer:{steer.id}",
-            # What the user typed continues its own run's branch (``pin_steer_continuation``).
-            # An agent's input becomes the next-run input it would have been had the
-            # conversation been idle: it starts on the branch the user has selected.
             source="steer" if typed else cast("QueueInputSource", steer.source),
-            # The same uploads, references and image admission, handled at the next start.
             input_payload=rollover_payload(steer.text, steer.resource_context),
             checkpoint_id=None,
             attachment_ids=[UUID(item) for item in steer.attachment_ids or []],
             priority=0,
-            # What an agent sent keeps its sender on the next-run input it becomes.
             sender=InputSender(
                 steer.sender_conversation_id, steer.sender_run_id, steer.sender_task_id
             ),
@@ -155,7 +145,6 @@ async def reconcile_terminal_steers(
     claimed instruction into a new run: a lost worker may have delivered it.
     Claims and admissions use the same parent-first lock order as this rollover.
     """
-    # Detached workers may inherit their originating request's FGA decision memo.
     with fresh_run_decision_scope():
         await _reconcile(db, conversation_id, run_id, context)
 
@@ -182,7 +171,6 @@ async def _reconcile(
         status = exc.status if isinstance(exc, AppError) else exc.status_code
         if status >= 500:
             raise
-        # Settlement-only after revocation: no instruction text, checkpoint, or queue access.
         await db.execute(update(ConversationRunSteer).where(*pending).values(status="needs_review"))
         return
     run = await lock_executable_run(
@@ -193,8 +181,6 @@ async def _reconcile(
         or run.org_id not in (None, context.org_id)
         or run.tenant_id not in (None, context.tenant_id)
     ):
-        # The conversation may now be bound to another agent. Its successor must
-        # never inherit instructions authorized against the original agent.
         await db.execute(update(ConversationRunSteer).where(*pending).values(status="needs_review"))
         return
     if run.is_active or run.status not in RUN_TERMINAL_STATUSES:
@@ -208,7 +194,6 @@ async def _reconcile(
         .with_for_update(),
     )
     confirmed = await _confirmed_deliveries(db, context, run, rows)
-    # A held row stays bound to its original approval, even if the interrupted run ends.
     stopped = None
     if run.status == "interrupted":
         stopped = await get_latest_interrupted_run(
@@ -217,8 +202,6 @@ async def _reconcile(
     waiting = stopped is not None and stopped.id == run.id
     batch = await pending_approval_batch(db, run) if waiting else []
     for row in rows:
-        # Nobody resends what an agent sent: where the user's instruction is left for the
-        # user to review, an agent's input that was never given becomes a next-run input.
         typed = row.source == USER_STEER
         if row.id in confirmed:
             row.status = "applied"
@@ -226,7 +209,6 @@ async def _reconcile(
         elif row.delivery_started_at is not None:
             row.status = "needs_review"
         elif waiting and (batch and (row.status != "held" or row.approval_interrupt_ids == batch)):
-            # The run stopped for an approval: the run that resumes it takes the instruction.
             row.approval_run_id = run.id
             row.approval_interrupt_ids = batch
             row.status = "held"
@@ -243,8 +225,6 @@ async def _reconcile(
         or run.error_code == "prepared_run_lease_missing"
         or any(row.status == "needs_review" for row in rows)
     ):
-        # The FIFO may outlive its previous worker. Preserve user control when a
-        # preceding instruction or the previous worker's effects are uncertain.
         conversation = await db.get(Conversation, conversation_id)
         if conversation is not None:
             conversation.queue_paused = True
@@ -265,7 +245,7 @@ async def settle_terminal_steers(
                 db, conversation_id=conversation_id, run_id=run_id, context=context
             )
             await db.commit()
-    except Exception:  # noqa: BLE001 - the persisted pending row will be retried by queue recovery
+    except Exception:
         logger.exception("terminal instruction reconciliation deferred run_id=%s", run_id)
 
 

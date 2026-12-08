@@ -76,8 +76,6 @@ async def compile_news_graph(
     )
     from app.services.room_run_news_selection import bind_configured_room_news
 
-    # All nested, short-lived transactions use this test's database. The production
-    # tenant checker, credential lookup, call authorization and interrupt stay in place.
     monkeypatch.setattr("app.database.async_session", TestSession)
     monkeypatch.setattr(
         "app.agent_runtime.runtime.connection_guard_policy.async_session", TestSession

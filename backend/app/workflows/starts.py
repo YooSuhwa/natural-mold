@@ -428,7 +428,7 @@ def _hash(token: str) -> str:
 @dataclass(frozen=True, slots=True)
 class NewWebhook:
     row: WorkflowWebhook
-    token: str  # shown once
+    token: str
 
 
 async def list_webhooks(

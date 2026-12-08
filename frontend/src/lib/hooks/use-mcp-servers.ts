@@ -96,7 +96,6 @@ export function useReviewMcpTool(serverId: string) {
   })
 }
 
-/** Approval defaults of a server (`toolId` unset) or of one of its tools. */
 export function useSetMcpApprovalDefault(serverId: string) {
   const qc = useQueryClient()
   return useMutation({
@@ -104,7 +103,6 @@ export function useSetMcpApprovalDefault(serverId: string) {
       if (input.toolId) await mcpApi.setToolApprovalDefault(serverId, input.toolId, input.value)
       else await mcpApi.setApprovalDefault(serverId, input.value)
     },
-    // Returned, so the caller's promise settles once the fresh rows are in.
     onSettled: () =>
       Promise.all([
         qc.invalidateQueries({ queryKey: mcpServerQueryKeys.detail(serverId) }),
@@ -128,7 +126,6 @@ export function useAllMcpTools() {
   })
 }
 
-/** One-click MCP server templates. Cached for 5 min — registry rarely changes. */
 export function useMcpRegistry() {
   return useQuery({
     queryKey: mcpServerQueryKeys.registry,
@@ -145,8 +142,6 @@ export function useCreateFromRegistry() {
   })
 }
 
-/** Bulk-import MCP servers from a Claude Desktop config. Invalidates the
- *  list so newly-created rows appear immediately. */
 export function useImportMcpServers() {
   const qc = useQueryClient()
   return useMutation({
@@ -155,7 +150,6 @@ export function useImportMcpServers() {
   })
 }
 
-/** Lazy export — caller fetches on click and triggers a browser download. */
 export function useExportMcpServers() {
   return useMutation({
     mutationFn: () => mcpApi.exportServers(),

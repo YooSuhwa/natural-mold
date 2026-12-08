@@ -26,7 +26,6 @@ class DailySpendUser(NullableOrgScope, Base):
     __tablename__ = "daily_spend_user"
     __table_args__ = (
         *resource_scope_constraints("daily_spend_user", system=False),
-        # F-14 (6.2, 8.7): spend is booked per organization.
         UniqueConstraint("org_id", "date", "user_id", name="uq_daily_spend_user_org_date_user"),
         Index("ix_daily_spend_user_date", "date"),
         Index("ix_daily_spend_user_user_date", "user_id", "date"),
@@ -40,8 +39,6 @@ class DailySpendUser(NullableOrgScope, Base):
 
     total_tokens_in: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     total_tokens_out: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    # Numeric(20, 8) keeps fractional cents precise for low-cost models
-    # (Anthropic Haiku ≈ $0.0000003 / token). The ORM surface returns Decimal.
     total_cost_usd: Mapped[Decimal] = mapped_column(
         Numeric(20, 8), nullable=False, default=Decimal("0")
     )

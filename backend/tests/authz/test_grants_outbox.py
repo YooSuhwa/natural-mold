@@ -60,7 +60,7 @@ async def test_failed_immediate_apply_stays_queued_and_retries_idempotently(db: 
     assert (await process_outbox(TestSession, store, now=clock.tick(1))).processed == ()
     assert (await process_outbox(TestSession, store, now=clock.tick(2))).processed == (row.id,)
     await db.refresh(row)
-    row.processed_at = None  # a crash after the OpenFGA write but before commit replays it
+    row.processed_at = None
     await db.commit()
     assert (await process_outbox(TestSession, store, now=clock.tick())).processed == (row.id,)
     assert len(store.stored()) == 1
@@ -69,7 +69,7 @@ async def test_failed_immediate_apply_stays_queued_and_retries_idempotently(db: 
 async def test_rows_apply_in_insert_order_even_when_the_clock_runs_backwards(db: AsyncSession):
     world, store = await seed_world(db), FakeTupleStore()
     late, early = Clock(), Clock()
-    late.tick(60)  # the write is stamped a minute after the delete that follows it
+    late.tick(60)
     target = await agent_target(db, world)
     change = await service(store, late).grant(db, world.ctx, target, viewer(world.member))
     await db.commit()
@@ -156,7 +156,7 @@ def test_failure_alert_fires_at_ten_and_every_ten_after(caplog: pytest.LogCaptur
     for _ in range(21):
         caplog.clear()
         with caplog.at_level(logging.ERROR, logger=outbox.__name__):
-            outbox._back_off(row, RuntimeError("x"), stamp)  # noqa: SLF001
+            outbox._back_off(row, RuntimeError("x"), stamp)
         if any(record.message == "authz_outbox_failed" for record in caplog.records):
             alerts.append(row.attempts)
     assert alerts == [10, 20]

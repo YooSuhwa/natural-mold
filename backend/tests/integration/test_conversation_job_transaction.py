@@ -93,12 +93,10 @@ async def test_worker_checks_its_job_version_against_the_run_pin(
             job.type = context.type = other_job
             await db.commit()
             assert await run_jobs._state(context, run.id, input_id) is None
-            # Even a malformed legacy job cannot launch a protected run.
             job.type = site.RUN_JOB
             await db.commit()
             context.type = site.RUN_JOB
             assert await run_jobs._state(context, run.id, input_id) is None
-            # Losing the run marker cannot turn this claimed protected input into a v1 job.
             run.metadata_json = {
                 key: value
                 for key, value in (run.metadata_json or {}).items()

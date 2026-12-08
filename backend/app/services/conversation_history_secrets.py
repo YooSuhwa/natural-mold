@@ -80,8 +80,6 @@ async def _collect_agent_secrets(
         matched = await _provider_credential_id(db, agent)
         if matched is not None:
             credential_ids.add(matched)
-    # Tier 4 may serve any active company key of the provider; masking every one of them
-    # over-masks at worst.
     definition_key = PROVIDER_TO_DEFINITION_KEY.get(model.provider)
     if definition_key is not None and agent.tenant_id is not None:
         for company in await company_credentials_for(db, agent.tenant_id, definition_key):

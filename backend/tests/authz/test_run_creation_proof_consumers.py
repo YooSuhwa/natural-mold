@@ -18,8 +18,6 @@ from tests.authz.execution_gateway_testkit import seed_graph
 
 APP = Path(__file__).resolve().parents[2] / "app"
 
-# Callers of the compatibility gateways. Each one acquires (or reuses) the
-# canonical proof inside the gateway itself; a new caller must be reviewed.
 POLICY_CALLERS = {
     "agent_api/run_acceptance.py",
     "agent_api/thread_runtime.py",
@@ -29,7 +27,6 @@ POLICY_CALLERS = {
     "services/conversation_side_chat_service.py",
     "services/room_assignment_inbox.py",
     "services/trigger_conversation_runtime.py",
-    # 순번 23 W2a: a workflow agent step's internal conversation, like an API thread.
     "workflows/agent_step.py",
 }
 CREATE_RUN_CALLERS = {

@@ -1,7 +1,6 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = []
 # ///
 
 """Prepare one disposable backend tree and frontend source mirror."""
@@ -135,8 +134,6 @@ def _link_frontend_dependencies(
         os.symlink(modules, "node_modules", target_is_directory=True, dir_fd=frontend_fd)
         return
 
-    # Bare CSS imports resolve through node_modules. Keep the installed dependencies but
-    # make workspace packages resolve to this revision, even when deps come from another tree.
     _ensure_directory(root_fd, ".frontend-modules/@moldy")
     modules_fd = _open_directory(".frontend-modules", dir_fd=root_fd)
     try:
@@ -183,7 +180,6 @@ def prepare_run_root(run_root: Path, repo_root: Path) -> None:
             )
         finally:
             os.close(frontend_fd)
-        # Older staged revisions can omit either package. Only the Room client uses JS deps.
         packages = repo_root / "packages"
         if packages.is_symlink():
             raise OSError("workspace package root is a symbolic link")

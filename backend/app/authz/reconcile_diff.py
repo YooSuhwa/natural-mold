@@ -26,10 +26,10 @@ Tuples = Mapping[Key, RelationTuple]
 
 @dataclass(frozen=True, slots=True)
 class TupleDiff:
-    missing: tuple[RelationTuple, ...] = ()  # expected, not stored
-    extra: tuple[RelationTuple, ...] = ()  # stored, not expected (stored form)
-    changed: tuple[RelationTuple, ...] = ()  # stored with another condition (expected form)
-    held: tuple[RelationTuple, ...] = ()  # left alone (in flight, marker, or no longer true)
+    missing: tuple[RelationTuple, ...] = ()
+    extra: tuple[RelationTuple, ...] = ()
+    changed: tuple[RelationTuple, ...] = ()
+    held: tuple[RelationTuple, ...] = ()
 
     def __bool__(self) -> bool:
         return bool(self.missing or self.extra or self.changed)

@@ -278,8 +278,6 @@ function RecommendationApproval({
           />
         }
         footer={
-          // 결정 끝나면 footer(수정 요청 / 승인하고 진행 버튼 + textarea) 전체를 unmount.
-          // 카드는 header + body만 남아 결정된 시점 record로 frozen.
           form.isLocked ? null : (
             <PhaseCardFooter>
               {feedbackOpen && (

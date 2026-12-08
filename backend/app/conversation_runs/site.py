@@ -33,7 +33,6 @@ from app.models.job import TERMINAL_STATES, Job, JobWorker
 RUN_JOB: Final = "conversation.run"
 LEGACY_GATED_RUN_JOB: Final = "conversation.run@v2"
 GATED_RUN_JOB: Final = "conversation.run@v3"
-# Earlier chat workers have no Room assignment checks or runtime isolation.
 ROOM_RUN_JOB: Final = "conversation.room.run@v1"
 LEGACY_GATED_ROOM_RUN_JOB: Final = "conversation.room.run@v2"
 GATED_ROOM_RUN_JOB: Final = "conversation.room.run@v3"
@@ -51,10 +50,7 @@ ROOM_JOBS: Final = (
 CHAT_JOBS: Final = (RUN_JOB, LEGACY_GATED_RUN_JOB, GATED_RUN_JOB, *ROOM_JOBS)
 TRIGGER_JOB: Final = "trigger.run"
 API_JOB: Final = "agent_api.run"
-# What a run worker serves. Other workers never take these: agent runs have their own
-# workers and concurrency budget.
 RUN_JOBS: Final = (*CHAT_JOBS, TRIGGER_JOB, API_JOB)
-# A worker beats once per poll; this many misses and it is treated as gone.
 _ALIVE: Final = timedelta(seconds=30)
 _CACHE_SECONDS: Final = 5.0
 
@@ -247,8 +243,6 @@ async def runs_held_by_workers(
         elif run_key and job_type == RUN_JOB:
             without_worker.append(uuid.UUID(run_key))
     if without_worker:
-        # User-started work can fall back to the API. Agent-started task conversations
-        # keep their worker ownership across an outage, including follow-ups and resumes.
         held.update(
             await db.scalars(
                 select(ConversationRun.id)

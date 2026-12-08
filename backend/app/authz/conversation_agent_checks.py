@@ -97,7 +97,7 @@ async def queue_dispatch_denial(context: OrgContext, agent_id: UUID) -> AppError
     """Queue dispatch re-check (11.6): the denial, or ``None`` when the caller may run."""
     try:
         await require_agent_run(context, agent_id)
-    except AppError as exc:  # only the decision above raises here: 404/403/503 fail closed
+    except AppError as exc:
         return exc
     return None
 

@@ -1,14 +1,5 @@
 import { test, expect } from './fixtures'
 
-// E2E: Credentials page — create flow.
-//
-// Backend interactions are mocked via Playwright `page.route` so this spec can
-// run with or without the FastAPI backend up. Coverage:
-// 1. Page loads and shows the "새 자격증명" CTA.
-// 2. Clicking it opens the catalog modal.
-// 3. Picking a definition reveals the dynamic form.
-// 4. Filling required fields enables Save.
-// 5. POST /api/credentials succeeds → row appears in DataTable.
 
 const FAKE_DEFINITIONS = [
   {

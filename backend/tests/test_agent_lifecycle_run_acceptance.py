@@ -239,8 +239,6 @@ async def test_chat_resume_keeps_participant_identity_pins_from_the_interrupted_
     await conversation_run_service.transition_run(db, run, "running", worker_instance_id="owner")
     await conversation_run_service.transition_run(db, run, "interrupted", interrupt_id="approval")
     await db.commit()
-    # A resumed approval must not promote a newly linked participant or rewrite who
-    # an already running child acted as, even when all three agents have one owner.
     root.identity_mode, child.identity_mode = "fixed", "per_user"
     sibling = Agent(
         user_id=root.user_id,
@@ -289,12 +287,10 @@ async def test_child_identity_control_for_forks_and_legacy_resumes(
     await db.commit()
 
     if source == "resume":
-        # Older persisted interrupts have no authoritative parent participant list.
         followup = replace(
             request, run_source=source, interrupt_id="legacy", allow_legacy_resume=True
         )
     else:
-        # A fork is freshly admitted under the current flag despite its parent reference.
         enable_child_instructions(monkeypatch, False)
         followup = replace(request, run_source=source, parent_run_id=run.id)
     next_run = await agent_execution_owner.admit_chat_execution(db, followup)

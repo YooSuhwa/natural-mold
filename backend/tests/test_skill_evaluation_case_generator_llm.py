@@ -177,7 +177,6 @@ async def test_llm_generator_does_not_run_when_system_model_missing(
     async def missing_model(_db: AsyncSession) -> SkillBuilderChatModel:
         raise SystemModelNotConfiguredError("text_primary")
 
-    # When/Then: the configuration error propagates for the preparation service to handle.
     with (
         patch(_DATA_ROOT_PATCH, str(tmp_path)),
         pytest.raises(SystemModelNotConfiguredError),

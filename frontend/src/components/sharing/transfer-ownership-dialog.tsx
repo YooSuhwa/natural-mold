@@ -23,9 +23,7 @@ interface TransferOwnershipDialogProps {
   resourceType: ShareResourceType
   resourceId: string
   resourceName: string
-  /** Current owner: never offered as the new owner. */
   ownerId: string
-  /** Owners may keep a manager grant; governors must give a reason (10.7). */
   isOwner: boolean
   onTransferred?: () => void
 }
@@ -63,7 +61,6 @@ function TransferBody({
   const [error, setError] = useState<string | null>(null)
 
   const snapshot = backend.snapshot
-  // Fail closed: no submit until the access list proves the caller may govern.
   const canGovern = snapshot?.canGovern === true && backend.transfer !== null
   const acceptsReason = resourceType !== 'room'
   const reasonMissing = acceptsReason && !isOwner && reason.trim().length === 0

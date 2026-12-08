@@ -1,15 +1,5 @@
-/**
- * Native `auth_required` interrupt (org-authz plan 11.5, F-07).
- *
- * The backend ConnectionGuard pauses a run with ONE bundled payload
- * `{type: 'auth_required', reason, items, allowed_decisions: ['respond']}`. It is
- * normalized into a respond-only `auth_required` action so the standard HITL path
- * (decision coordinator, resume) carries it; the resume answer is the existing
- * `Decision` `{type: 'respond', message: 'retry' | 'skip' | 'cancel'}`.
- */
 import type { Decision, InterruptPayload, StandardInterruptPayload } from '@/lib/types'
 
-// Synthetic tool-call name; namespaced so a real tool called `auth_required` never renders it.
 export const AUTH_REQUIRED_ACTION = 'moldy_auth_required'
 export const AUTH_REQUIRED_RESPONSES = ['retry', 'skip', 'cancel'] as const
 export type AuthRequiredResponse = (typeof AUTH_REQUIRED_RESPONSES)[number]
@@ -20,7 +10,6 @@ export interface AuthRequiredItem {
   readonly resourceName: string
   readonly toolNames: readonly string[]
   readonly fixableBy: 'me' | 'owner'
-  /** The credential to reconnect (`POST /api/oauth2-credential/auth/{id}` for `oauth`). */
   readonly credentialId: string | null
   readonly connectKind: AuthConnectKind | null
 }
@@ -51,7 +40,6 @@ function parseItem(value: unknown): AuthRequiredItem | null {
   }
 }
 
-/** Items of an `auth_required` payload or tool-call args (streaming-safe: never throws). */
 export function authRequiredItems(args: unknown): AuthRequiredItem[] {
   if (!isRecord(args) || !Array.isArray(args.items)) return []
   return args.items.map(parseItem).filter((item): item is AuthRequiredItem => item !== null)
@@ -76,18 +64,12 @@ export function nativeAuthRequiredPayload(
   }
 }
 
-/**
- * The non-protocol wires (legacy SSE `interrupt`, AG-UI `moldy.interrupt`, reconnect
- * synthesis) carry the raw value with its kind in `type`; the rest of the frontend only
- * handles standard payloads.
- */
 export function toStandardInterruptPayload(data: InterruptPayload): StandardInterruptPayload {
   if (!('type' in data)) return data
   const empty = { interrupt_id: data.interrupt_id, action_requests: [], review_configs: [] }
   return nativeAuthRequiredPayload(data.interrupt_id, { ...data }) ?? empty
 }
 
-/** The card's answer (13.6): `{type: 'respond', message}` plus the attempt it answers (G-06). */
 export function authRequiredDecision(
   response: AuthRequiredResponse,
   attempt: number | undefined,
@@ -103,18 +85,15 @@ function attemptOf(args: Record<string, unknown> | undefined): number | null {
   return typeof args?.attempt === 'number' ? args.attempt : null
 }
 
-/** The attempt of an `auth_required` payload (null for every other interrupt). */
 export function authRequiredAttempt(payload: StandardInterruptPayload): number | null {
   return payload.native === 'auth_required' ? attemptOf(payload.action_requests[0]?.args) : null
 }
 
-/** Interrupt identity for dedup/resolution: the id, plus the attempt of an auth re-ask. */
 export function interruptIdentity(payload: StandardInterruptPayload): string {
   const attempt = authRequiredAttempt(payload)
   return attempt === null ? payload.interrupt_id : `${payload.interrupt_id}#${attempt}`
 }
 
-/** Same identity, read back from a resolved synthetic tool call's args. */
 export function resolvedIdentity(name: string, args: Record<string, unknown>): string {
   const id = String(args.hitl_interrupt_id ?? '')
   const attempt = name === AUTH_REQUIRED_ACTION ? attemptOf(args) : null

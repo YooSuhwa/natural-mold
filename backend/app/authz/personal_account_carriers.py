@@ -29,7 +29,7 @@ from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.models.skill import AgentSkillLink
 from app.models.tool import AgentToolLink, Tool
 
-Carrier = tuple[str, uuid.UUID, uuid.UUID]  # resource_type, resource_id, credential_id
+Carrier = tuple[str, uuid.UUID, uuid.UUID]
 PER_USER = "per_user"
 
 
@@ -69,7 +69,7 @@ def _binding_ids(config: dict | None) -> list[uuid.UUID]:
         try:
             found.append(uuid.UUID(str(value)))
         except ValueError:
-            continue  # the runtime skips malformed bindings too
+            continue
     return found
 
 

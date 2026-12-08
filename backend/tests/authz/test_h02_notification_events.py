@@ -73,7 +73,7 @@ async def test_decisions_notify_the_requester_once(
             ("access_request.decided", denied_tool.id, "denied"),
             ("access_request.decided", approved_tool.id, "approved"),
         ]
-    )  # the approval's share sends no extra grant.received
+    )
     assert {r.actor_id for r in mine} == {OTHER_USER_ID}
 
 
@@ -93,7 +93,7 @@ async def test_share_to_a_user_notifies_them_and_group_shares_do_not(
     again = await client.post(f"{base('tool', tool.id)}/grants", json=share)
     assert again.status_code in (200, 201)
     assert await rows(OTHER_USER_ID) == []
-    share["level"] = "viewer"  # a level change is a new grant
+    share["level"] = "viewer"
     await client.post(f"{base('tool', tool.id)}/grants", json=share)
     assert [r.payload["level"] for r in await rows(OTHER_USER_ID)] == ["viewer"]
     await _clear()

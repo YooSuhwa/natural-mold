@@ -15,7 +15,6 @@ from app.guardrails.detectors import Finding
 pytestmark = pytest.mark.asyncio
 
 _POLICY = GatePolicy(UUID("feedaabb-abcd-4abc-8fed-abcdefabcdef"), "enforce")
-# The numeric groups form a legacy Korean six-digit postal code at one UUID dash.
 _POSTAL_UUID = "82e5f813-c579-409d-b322-edef0a98dd7c"
 _PHONE_UUID = "deadcafe-abcd-4bad-8fac-a01012345678"
 
@@ -54,7 +53,7 @@ async def test_langgraph_uuid6_checkpoint_runs_the_same_structural_check() -> No
         "4f3a5b41-c033-403c-bf32-e1923485832f",  # valid business number inside the tail
         "6586ca9b-1887-4458-bb7f-ff086d7866b0",  # service phone across two entire groups
         "prefix-" + _POSTAL_UUID,
-        _POSTAL_UUID + "-0",  # only LangChain generation IDs carry an index
+        _POSTAL_UUID + "-0",
         "contact@example.invalid",
     ],
 )

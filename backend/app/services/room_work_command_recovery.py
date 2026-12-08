@@ -44,8 +44,6 @@ async def recover_room_commands(*, limit: int = 32) -> int:
         context = OrgContext(tenant_id=tenant_id, org_id=org_id, user_id=actor_id)
         try:
             async with tenant_session(context) as db:
-                # Commit the retry time before taking the domain locks. A lost worker
-                # or an authorization outage leaves every other due command eligible.
                 claimed = await db.scalar(
                     update(RoomWorkCommand)
                     .where(

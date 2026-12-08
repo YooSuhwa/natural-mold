@@ -72,7 +72,7 @@ async def test_agent_create_and_update_take_the_org_row_exclusively_first(
     assert response.status_code == 201, response.text
     assert_no_upgrade(created)
     path = f"/api/agents/{response.json()['id']}"
-    with org_row_locks() as updated:  # revokes ``first`` (epoch bump) and grants ``second``
+    with org_row_locks() as updated:
         response = await client.put(path, json={"tool_ids": [str(second.id)]})
     assert response.status_code == 200, response.text
     assert_no_upgrade(updated)

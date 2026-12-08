@@ -72,7 +72,6 @@ async def test_thread_http_authorizes_surviving_agent_parent(
         headers={"Authorization": f"Bearer {api_case.cleartext}"},
     )
 
-    # Then: malformed surviving private Agent parents must have missing semantics.
     assert response.status_code == (404 if malformed else 200), response.text
 
 
@@ -121,7 +120,6 @@ async def test_sibling_api_surface_blocks_same_foreign_agent_parent(
         case unreachable:
             assert_never(unreachable)
 
-    # Then: lists omit it, execution rejects it before a Run or provider call.
     match surface:
         case "list":
             assert response.status_code == 200

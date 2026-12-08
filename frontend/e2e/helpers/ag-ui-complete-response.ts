@@ -26,7 +26,6 @@ function commandKey(threadId: string, runId: string) {
   return JSON.stringify([threadId, runId])
 }
 
-/** Confirm native delivery only for the exact request accepted in its original main document. */
 export async function installCompletedAgUiResponseObserver(page: Page, apiBase: string) {
   const secret = randomUUID()
   const binding = '__moldyCompleteResponse_' + randomUUID().replaceAll('-', '')
@@ -112,7 +111,6 @@ export async function installCompletedAgUiResponseObserver(page: Page, apiBase: 
       commands.set(key, item)
       byRequest.set(request, item)
     } catch {
-      // Browser workers and malformed command payloads provide no main-frame proof.
     }
   }
 
@@ -141,7 +139,6 @@ export async function installCompletedAgUiResponseObserver(page: Page, apiBase: 
         (result.status === 'canceling' || result.status === 'canceled')
       update(item)
     } catch {
-      // An unreadable receipt cannot prove this worker was stopped.
     }
   }
 
@@ -247,7 +244,6 @@ export async function installCompletedAgUiResponseObserver(page: Page, apiBase: 
   page.on('response', onResponse)
   return {
     hasCompleted: (request: Request) => !disposed && completed.has(request),
-    // The stale lifecycle test supplies the physical run only after checking its durable status.
     confirmStaleReattachment(threadId: string, runId: string, physicalRunId: string) {
       const item = commands.get(commandKey(threadId, runId))
       if (

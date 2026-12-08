@@ -173,7 +173,6 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* hero/quickActions는 fixed, 카드 그리드만 자체 스크롤. px-1은 카드 ring/border 잘림 방지 여백. */}
       <div className="scrollbar-hide flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-1 pb-16">
         {agentsLoading ? (
           <div>

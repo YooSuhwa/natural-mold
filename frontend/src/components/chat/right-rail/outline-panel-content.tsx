@@ -30,10 +30,6 @@ function slugify(text: string, index: number): string {
   return slug ? `${slug}-${index}` : `heading-${index}`
 }
 
-/**
- * Parse markdown content for ATX-style headings (`#`, `##`, ...).
- * Skips heading-like lines inside fenced code blocks (``` or ~~~).
- */
 function extractHeadings(content: string): OutlineHeading[] {
   if (!content) return []
 

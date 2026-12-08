@@ -110,7 +110,6 @@ def get_tool_http_client() -> httpx.AsyncClient:
 
     global _TOOL_HTTP_CLIENT
     if _TOOL_HTTP_CLIENT is None or getattr(_TOOL_HTTP_CLIENT, "is_closed", False) is True:
-        # SSRF guard with DNS pinning; bound credential destinations checked per hop.
         _TOOL_HTTP_CLIENT = outbound_http_client(
             timeout=settings.tool_call_timeout,
             ssrf_guard=True,
@@ -152,9 +151,6 @@ def _build_web_search_tool() -> BaseTool:
     )
 
 
-# SEC-1 SSRF guard bounds for the web scraper: agent-supplied URLs are
-# validated per redirect hop, and the body download is capped so a hostile
-# page can't balloon memory before the 4000-char output truncation.
 _SCRAPE_MAX_REDIRECTS = 5
 _SCRAPE_MAX_BODY_BYTES = 2 * 1024 * 1024
 
@@ -239,7 +235,6 @@ def _build_current_datetime_tool(
         if tool_type is not RecoverySafeReadTool:
             from app.conversation_gate.room_approval_checkpoint import canonical_room_clock_result
 
-            # The recovery receipt callback runs in the tool before any graph middleware.
             return canonical_room_clock_result(result)
         return result
 
@@ -280,21 +275,6 @@ def _build_resolve_relative_date_tool() -> BaseTool:
     )
 
 
-# E2E-only scripted search tool. Deterministic, no network. The frontend
-# search-group aggregate (domain badges + "출처 N개") reads each grouped
-# tool-call's ``result``; this tool returns ``{"results":[{title,url}, ...]}``
-# whose URLs span multiple domains so the aggregate has real sources to show.
-# Each distinct ``query`` returns a DISTINCT slice of sources, so N consecutive
-# calls with different queries accumulate to a known unique-source count.
-#
-# Source plan (9 unique URLs across 5 unique domains):
-#   slice 0: react.dev, vercel.com, nextjs.org
-#   slice 1: react.dev, typescriptlang.org, developer.mozilla.org
-#   slice 2: vercel.com, nextjs.org, typescriptlang.org
-# Unique URLs = 9 (every path differs), unique domains = 5.
-# Keyed by query so the result is independent of call ordering/concurrency
-# (LangGraph's ToolNode may run async tool calls concurrently). The scripted
-# model emits exactly these three queries.
 E2E_SCRIPTED_SEARCH_TOOL_NAME = "tavily_search"
 _E2E_SCRIPTED_SEARCH_RESULTS: dict[str, tuple[dict[str, str], ...]] = {
     "react routing": (
@@ -319,10 +299,6 @@ _E2E_SCRIPTED_SEARCH_RESULTS: dict[str, tuple[dict[str, str], ...]] = {
         },
     ),
 }
-# W2-2 rich-card fixtures — a curated query that also returns a Tavily-style
-# ``answer`` (summary box), and a ``shop:`` query prefix that returns the Naver
-# shopping ``items`` shape (thumbnail/lprice/mallName). Thumbnails point at
-# frontend public assets so captures render without external network access.
 _E2E_SCRIPTED_SEARCH_ANSWERS: dict[str, str] = {
     "에이전트 실행 환경 오버뷰": (
         "에이전트 실행 환경는 LLM 에이전트가 도구·스킬·메모리를 조합해 스스로 작업을 "
@@ -373,10 +349,6 @@ _E2E_SCRIPTED_SHOP_ITEMS: tuple[dict[str, str], ...] = (
     },
 )
 
-# Domain pool for queries that aren't one of the curated keys above. Lets any
-# E2E fixture (e.g. a second search group with fresh queries) get a deterministic
-# multi-domain result without adding a curated entry. Curated keys keep their
-# exact slices so the E2E_SEARCH_GROUP source math (9 URLs / 5 domains) is stable.
 _E2E_SCRIPTED_SEARCH_DOMAIN_POOL: tuple[str, ...] = (
     "react.dev",
     "vuejs.org",
@@ -395,9 +367,6 @@ def _e2e_scripted_search_slice(query: str) -> list[dict[str, str]]:
     curated = _E2E_SCRIPTED_SEARCH_RESULTS.get(query.strip())
     if curated is not None:
         return [dict(item) for item in curated]
-    # Deterministically pick 3 distinct domains from the pool by hashing the query
-    # (stable md5, not builtin hash() which is PYTHONHASHSEED-randomized), so each
-    # distinct query yields a distinct, run-stable multi-domain result (no network).
     pool = _E2E_SCRIPTED_SEARCH_DOMAIN_POOL
     digest = hashlib.md5(query.strip().encode("utf-8")).hexdigest()  # noqa: S324 (non-crypto)
     start = int(digest, 16) % len(pool)
@@ -440,12 +409,6 @@ def _build_e2e_scripted_search_tool() -> BaseTool:
     )
 
 
-# E2E-only generative-UI demo tool. Returns a JSON result carrying ``ui_type``
-# so ``ui_data_from_tool_result`` projects it into a ``moldy.ui_data`` event.
-# Parameterized by ``kind`` so each component type (Phase 1 demo_note, Phase 2
-# data_table/chart/stats/terminal) has a deterministic fixture. Registered only
-# when the scripted model is enabled (see ``runtime_component_builder``), so real
-# deployments never see it.
 E2E_UI_DATA_DEMO_TOOL_NAME = "e2e_ui_data_demo"
 E2E_UI_DATA_DEMO_TEXT = "E2E generative UI demo note."
 E2E_UI_DATA_DEMO_FIXTURES: dict[str, dict[str, Any]] = {
@@ -669,7 +632,6 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
 
     runner = definition.runner
 
-    # Resolve correlation IDs once — used by every invocation of this tool.
     tool_uuid = _safe_uuid(tool_config.get("tool_id"))
     credential_uuid = _safe_uuid(tool_config.get("credential_id"))
     user_uuid = _safe_uuid(tool_config.get("user_id"))

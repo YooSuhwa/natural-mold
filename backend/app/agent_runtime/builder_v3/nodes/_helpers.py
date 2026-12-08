@@ -130,7 +130,6 @@ def parse_choice_response(
 
     JSON.parse 가 dict 가 아니거나 실패하면 평범한 string 옵션으로 취급한다.
     """
-    # JSON 문자열 fallback — dict 의도가 string 으로 직렬화된 경우 복원
     if isinstance(response, str):
         stripped = response.strip()
         if stripped.startswith("{") and stripped.endswith("}"):
@@ -139,7 +138,7 @@ def parse_choice_response(
                 if isinstance(parsed, dict):
                     response = parsed
             except (json.JSONDecodeError, ValueError):
-                pass  # 평범한 string — 그대로 진행
+                pass
 
     if isinstance(response, dict):
         choice = str(response.get("choice", "")).lower()
@@ -224,9 +223,7 @@ def build_approval_result(
     """
     if approved:
         close_msgs = close_pending_tool_card(pending_tc_id, tool_name, "승인됨")
-        complete_msgs = build_phase_complete(
-            phase_id, ensure_todos(state), completion_message
-        )
+        complete_msgs = build_phase_complete(phase_id, ensure_todos(state), completion_message)
         return {
             "messages": [*close_msgs, *complete_msgs],
             "current_phase": next_phase,
@@ -235,16 +232,12 @@ def build_approval_result(
         }
 
     revision_text = revision or revision_default
-    close_msgs = close_pending_tool_card(
-        pending_tc_id, tool_name, f"수정 요청: {revision_text}"
-    )
+    close_msgs = close_pending_tool_card(pending_tc_id, tool_name, f"수정 요청: {revision_text}")
     result: dict[str, Any] = {
         "messages": close_msgs,
         "last_revision_message": revision_text,
         "pending_tool_call_id": None,
     }
-    # 리스트 필드 (tools/middlewares) 는 보존 — 다음 추천기 LLM 입력으로 사용.
-    # 텍스트 필드 (system_prompt) 만 None 으로 clear.
     if clear_field not in ("tools", "middlewares"):
         result[clear_field] = None
     return result

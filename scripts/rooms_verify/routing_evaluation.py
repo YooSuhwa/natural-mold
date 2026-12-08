@@ -122,7 +122,6 @@ async def evaluate(model: ResolvedSystemModel) -> dict:
                 else None
             )
         except Exception:
-            # Record failure without writing provider credentials, prompts or exception bodies.
             kind, agent, task, tokens = "unavailable", None, None, None
         rows.append(
             {

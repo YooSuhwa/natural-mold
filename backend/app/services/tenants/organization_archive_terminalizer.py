@@ -37,7 +37,6 @@ from app.models.organization import Organization
 from app.services.tenants import organization_archive_enumeration as enumeration
 
 ARCHIVE_REASON = "organization_archived"
-# Same user-facing text the I14 writer stores for linked envelopes.
 ARCHIVE_MESSAGE = "조직이 보관되어 실행이 종료되었습니다"
 
 

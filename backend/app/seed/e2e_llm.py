@@ -131,8 +131,6 @@ async def seed_e2e_llm(db: AsyncSession) -> Model | None:
             context,
         )
 
-    # 3) Model row. Default credential = the user one when available so the E2E
-    # user's agents resolve via tier-2 without a per-agent binding.
     default_credential_id = user_cred.id if user_cred is not None else system_cred.id
     model = (
         await db.execute(

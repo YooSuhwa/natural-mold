@@ -167,3 +167,7 @@ LLM_DEFINITION_TO_ENV_KEY: dict[str, str] = {
 ## 모델 설정 화면의 초기 선택
 
 모델 설정과 테스트 화면의 자격증명 선택기는 사용자가 저장한 기본값이 아직 목록에 있으면 우선 표시한다. 없으면 공급자가 일치하는 자격증명, 이어서 목록의 첫 LLM 자격증명을 제안한다. 이 순서는 화면을 열었을 때의 초기 선택을 정한다. 실행 시 사용할 키는 서버에서 별도로 결정한다. [선택기](../../frontend/src/lib/utils/credential-resolution.ts)
+
+## 호환 키 사전의 적용 범위
+
+개발 환경은 부팅할 때 환경 변수에 있는 기존 키를 시스템 자격증명으로 가져올 수 있다. 운영 환경에서는 운영자가 등록한다. 호환용 공급자 키 사전은 갱신할 때 원래의 환경 설정에서 다시 시작한 뒤 빈 슬롯만 등록 자격증명으로 채운다. 이렇게 해야 키를 삭제했을 때 이전 값이 남지 않는다. 회사 전용 키와 별도 주소가 필요한 OpenAI 호환 자격증명은 전역 단일 키 사전에 넣지 않는다. 현재 빌더·어시스턴트의 역할별 모델 선택은 ADR-019의 설정을 따른다. [환경 변수 가져오기](../../backend/app/seed/bootstrap_from_env.py) · [키 사전 갱신](../../backend/app/agent_runtime/model_provider_registry.py) · [전역 키 범위](../../backend/app/credentials/service.py) · [현재 역할 설정](../../docs/design-docs/adr-019-system-llm-settings.md)

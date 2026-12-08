@@ -1,4 +1,3 @@
-// Browser regression for routing decisions. All API responses are controlled fixtures.
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -65,8 +64,6 @@ async function run(name, initial, check) {
       if (type === "webgl" || type === "webgl2") window.officeWebglAttempts++;
       return getContext.call(this, type, ...args);
     };
-    // Playwright route.fulfill closes a response immediately. An admitted room stream must
-    // remain open while its independent authorized roster is being fetched.
     const fetch = window.fetch.bind(window);
     window.fetch = (input, init) => {
       const url = new URL(

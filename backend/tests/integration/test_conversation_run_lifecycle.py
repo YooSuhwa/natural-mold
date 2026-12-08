@@ -208,8 +208,6 @@ async def test_recovery_competing_workers_claim_once_and_reject_old_fence(
     async def record_handoff(
         *, recovery_fence: RunFence, input_payload: Any, **kwargs: Any
     ) -> None:
-        # The actual worker is exercised elsewhere. Capture what the scheduler hands off
-        # after its independent PG transaction, including its no-new-input guarantee.
         assert input_payload is None
         has_steer_store = kwargs["cfg"].steer_store is not None
         assert has_steer_store is inbox_at_admission
@@ -221,7 +219,6 @@ async def test_recovery_competing_workers_claim_once_and_reject_old_fence(
     monkeypatch.setattr(settings, "inbox_agent_sources_enabled", inbox_at_admission)
     async with stale_chat(monkeypatch) as dead:
         await save_model_boundary(dead.fence)
-        # Change what a new run would get. Takeover must rebuild the original graph.
         monkeypatch.setattr(settings, "inbox_agent_sources_enabled", not inbox_at_admission)
         if not inbox_at_admission:
             company_default_on(monkeypatch)

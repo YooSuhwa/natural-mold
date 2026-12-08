@@ -25,8 +25,6 @@ export async function waitForAgentRunsBeforeDelete(
   request: APIRequestContext,
   agentUrl: string,
 ): Promise<void> {
-  // Shared UI fixture cleanup must wait for durable persistence, not final text.
-  // The server still rejects unsafe deletion; this never retries the DELETE.
   await expect
     .poll(
       async () => {

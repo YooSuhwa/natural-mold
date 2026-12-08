@@ -4,8 +4,6 @@ import { ToolsPageClient } from '@/app/tools/_components/tools-page-client'
 import { ApiError } from '@/lib/api/errors'
 import type { ToolInstance } from '@/lib/types/tool'
 
-/** Plan 13.9 row 7 — tool catalog/detail/create/test-run: list can_use, test can_edit,
- * create cap_create_tool. */
 const state = vi.hoisted(() => ({
   tool: null as unknown,
   error: null as unknown,

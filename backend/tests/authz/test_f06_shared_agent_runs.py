@@ -43,7 +43,7 @@ async def _scope(db: AsyncSession) -> None:
 @contextmanager
 def _statements(db: AsyncSession) -> Iterator[list[str]]:
     seen: list[str] = []
-    engine = db.bind.sync_engine  # type: ignore[union-attr]
+    engine = db.bind.sync_engine
 
     def record(_conn: Any, _cursor: Any, statement: str, *_args: Any) -> None:
         seen.append(statement)
@@ -184,5 +184,5 @@ async def test_trigger_probes_follow_the_plan(db: AsyncSession) -> None:
     assert runtime_.tools_config == [] and len(runtime_.plan.excluded) == 1
     probe = await trigger_blocked_tools_for_agent_tree(tree, db=db, context=ctx, plan=runtime_.plan)
     assert probe == []
-    with pytest.raises(AppError):  # without the plan: the legacy owner check
+    with pytest.raises(AppError):
         await trigger_blocked_tools_for_agent_tree(tree, db=db, context=ctx)

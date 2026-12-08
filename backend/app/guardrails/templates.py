@@ -22,7 +22,6 @@ _STAGES = frozenset(get_args(Stage))
 _ACTIONS = frozenset(get_args(Action))
 _PACK_NAMES = frozenset(PACKS) | {MODEL_PACK}
 _STYLES = frozenset({"tag", "natural"})
-# The user's message stays as written in the history: input rules block or record only.
 _INPUT_ACTIONS = frozenset({"block", "warn"})
 
 
@@ -62,7 +61,7 @@ def rule_from_json(data: Any, index: int) -> Rule:
     if not isinstance(data, dict):
         raise InvalidRulesError(f"rule {index}: not an object")
     rule_id = data.get("id")
-    if not isinstance(rule_id, str) or not 0 < len(rule_id) <= 64:  # noqa: PLR2004
+    if not isinstance(rule_id, str) or not 0 < len(rule_id) <= 64:
         raise InvalidRulesError(f"rule {index}: id must be 1-64 characters")
     packs = data.get("packs")
     if not isinstance(packs, list) or not packs or not set(packs) <= _PACK_NAMES:
@@ -76,7 +75,7 @@ def rule_from_json(data: Any, index: int) -> Rule:
     entities = data.get("entities")
     if entities is not None and (
         not isinstance(entities, list)
-        or not all(isinstance(e, str) and 0 < len(e) <= 40 for e in entities)  # noqa: PLR2004
+        or not all(isinstance(e, str) and 0 < len(e) <= 40 for e in entities)
     ):
         raise InvalidRulesError(f"rule {rule_id}: entities must be a list of names or null")
     style = data.get("pseudonym_style", "tag")

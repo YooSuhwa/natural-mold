@@ -202,7 +202,6 @@ describe('ArtifactPanelContent', () => {
     expect(screen.getByText('첨부')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /sent\.png/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /제거|삭제|편집|수정|저장/ })).toBeNull()
-    // 다운로드 어포던스는 존재한다(base-ui Button이 <a>에 role=button을 부여).
     const download = screen.getByRole('button', { name: '다운로드' })
     expect(download.getAttribute('href')).toContain('/api/uploads/attach-1')
     expect(screen.getByText('생성된 파일')).toBeInTheDocument()

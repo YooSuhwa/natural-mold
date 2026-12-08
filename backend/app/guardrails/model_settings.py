@@ -31,7 +31,6 @@ logger = logging.getLogger(__name__)
 CACHE_SECONDS = 30.0
 BEARER_DEFINITION = "http_bearer"
 MAX_URL_LENGTH = 2048
-# Synthetic; checks that the service answers with spans, not what it finds.
 PROBE_TEXT = "담당자 홍길동 과장 010-1234-5678"
 PROBE_TIMEOUT_SECONDS = 10.0
 
@@ -180,8 +179,7 @@ async def current() -> ModelService:
     try:
         async with platform_session("guardrail.model_settings") as db:
             service = await load(db)
-    except Exception as exc:  # noqa: BLE001 - a settings outage must not stop guardrail checks
-        # The environment never weakens a check: without a URL the rules pack runs.
+    except Exception as exc:
         logger.warning("guardrail model settings unreadable: %s", type(exc).__name__)
         service = environment()
     _cached = (now, service)

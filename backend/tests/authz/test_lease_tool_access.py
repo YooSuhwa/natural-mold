@@ -182,7 +182,7 @@ async def test_denies_live_unknown_and_unprepared_dynamic_resources(db: AsyncSes
         assert "live_resource_not_prepared" in str(by_id[call_id].content)
     assert "descriptor_not_prepared" in str(by_id["call-unknown"].content)
     assert sorted(CALLS) == ["search:in_permit=True", "update:doc-1:in_permit=True"]
-    assert PERMITS == {"open": 0, "entered": 5}  # unknown name never reaches SQL
+    assert PERMITS == {"open": 0, "entered": 5}
     assert {d.tool_call_id for d in guard.denials} == {
         "call-new",
         "call-mix",

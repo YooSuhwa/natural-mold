@@ -67,7 +67,6 @@ function AuthShell({ children }: { children: ReactNode }) {
     } else {
       rememberOfficeReturn(null)
     }
-    // Returning with Back from the provider cancels the outstanding sign-in.
     const cancel = (event: PageTransitionEvent) => {
       if (event.persisted) rememberOfficeReturn(null)
     }

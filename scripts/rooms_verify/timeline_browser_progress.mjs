@@ -24,7 +24,6 @@ async function watch(actor, isRequester) {
       const summaryText = summary?.textContent ?? ''
       const outputOpening = expected.slice(0, 32)
       observations.unsafe ||= (document.body.textContent ?? '').includes(sensitivePart)
-      // Only a complete, published final may appear in either authorized member's timeline.
       observations.wrongScope ||= Boolean(summary?.querySelector(preview)) ||
         (summaryText.includes(outputOpening) && ![...summary.querySelectorAll(
           '[data-moldy-author-kind="agent"][data-room-assignment-id] p',

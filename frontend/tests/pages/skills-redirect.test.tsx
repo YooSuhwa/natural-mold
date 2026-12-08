@@ -1,9 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
 
-// 레거시 `?detailId=&tab=` 서버 redirect의 안전망 계약 (R5) —
-// encodeURIComponent는 dot-segment를 이스케이프하지 않아 `..`가
-// `/skills/../source` → 브라우저 정규화로 /skills 밖으로 탈출했다.
-// 안전한 단일 세그먼트(dot-segment 제외)만 redirect, 그 외는 목록 렌더.
 
 vi.mock('next/navigation', () => ({
   redirect: vi.fn((url: string) => {
@@ -31,7 +27,6 @@ describe('SkillsPage legacy redirect', () => {
     await expect(run({ detailId: VALID_ID })).rejects.toThrow(
       `REDIRECT:/skills/${VALID_ID}/source`,
     )
-    // mock E2E 픽스처는 비 UUID id를 쓴다 — UUID 강제로 좁히면 이 계약이 깨진다.
     await expect(run({ detailId: 'skill-history', tab: 'history' })).rejects.toThrow(
       'REDIRECT:/skills/skill-history/versions',
     )

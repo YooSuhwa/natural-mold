@@ -158,7 +158,6 @@ async def test_a_proposal_saves_nothing_until_it_is_accepted(
     assert stored.draft_revision == 1
     assert [n["type"] for n in stored.draft_definition["nodes"]] == ["start"]
 
-    # Accepting is an ordinary draft save from the revision the proposal was made on.
     saved = await client.put(
         f"{BASE}/{workflow['id']}/draft",
         json={"revision": workflow["draft_revision"], "definition": proposal.definition},
@@ -167,7 +166,6 @@ async def test_a_proposal_saves_nothing_until_it_is_accepted(
     issues = (await client.get(f"{BASE}/{workflow['id']}/issues")).json()["issues"]
     assert issues == []
 
-    # The model call is the person's usage.
     (usage,) = (await db.execute(sa.select(TokenUsage))).scalars().all()
     assert (usage.model_name, usage.prompt_tokens, usage.completion_tokens) == (
         "fake-edit-model",
@@ -422,11 +420,11 @@ async def test_an_edit_that_changes_nothing_goes_back() -> None:
 
 def test_a_name_error_comes_back_with_the_naming_rule() -> None:
     turn = ai_edit.ModelTurn(args={}, raw=AIMessage(content=""), tool_call_id=None)
-    repaired = ai_edit._repair_messages(  # noqa: SLF001
+    repaired = ai_edit._repair_messages(
         turn, ["fields.최종글.[key]: String should match pattern '^[A-Za-z_][A-Za-z0-9_]{0,63}$'"]
     )
     assert ai_edit.NAME_HINT in str(repaired[-1].content)
-    missing = ai_edit._repair_messages(turn, ["command 3 (connect): no node 'write_reply'"])  # noqa: SLF001
+    missing = ai_edit._repair_messages(turn, ["command 3 (connect): no node 'write_reply'"])
     assert ai_edit.MISSING_HINT in str(missing[-1].content)
 
 

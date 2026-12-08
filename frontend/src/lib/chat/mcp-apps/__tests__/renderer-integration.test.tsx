@@ -139,7 +139,6 @@ describe('Moldy MCP App renderer integration', () => {
 
     const view = render(<Harness />)
 
-    // Then the official renderer mounts its sandbox host and uses the immutable proxy path.
     await waitFor(() =>
       expect(view.container.querySelector('[data-mcp-app-resource]')).toHaveAttribute(
         'data-mcp-app-resource',
@@ -196,7 +195,6 @@ describe('Moldy MCP App renderer integration', () => {
       }),
     )
 
-    // When the initialized widget requests the two browser actions denied by Moldy.
     const openWindow = vi.spyOn(window, 'open')
     for (const request of [
       { id: 'open-link', method: 'ui/open-link', params: { url: 'https://attacker.invalid' } },
@@ -267,7 +265,6 @@ describe('Moldy MCP App renderer integration', () => {
       }),
     )
 
-    // Then source/origin validation prevents any additional host request.
     await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(2))
   })
 })

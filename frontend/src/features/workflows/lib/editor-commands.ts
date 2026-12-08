@@ -10,8 +10,6 @@ import { DEFAULT_MAX_ROUNDS, forwardOf, isBackEdge, loopTargets, loopsOf } from 
 
 export type AddableType = Exclude<WorkflowNodeType, 'start'>
 
-/** The outgoing branches a node has; a plain node has one unnamed exit. A switch has one
- * exit per case plus ``default``. */
 export function branchesOf(node: WorkflowNode): readonly (EdgeWhen | null)[] {
   if (node.type === 'decision_bool') return ['true', 'false']
   if (node.type === 'approval') return ['approved', 'rejected']
@@ -21,7 +19,6 @@ export function branchesOf(node: WorkflowNode): readonly (EdgeWhen | null)[] {
   return [null]
 }
 
-/** Kinds that run an agent (the add dialog gives them the first agent to start with). */
 export const AGENT_KINDS: readonly AddableType[] = ['agent', 'for_each', 'parallel']
 
 const DEFAULT_SCHEMA = {
@@ -30,7 +27,6 @@ const DEFAULT_SCHEMA = {
   required: ['result'],
 }
 
-/** A new node of ``type`` with the smallest settings that still parse on the server. */
 export function newNode(
   type: AddableType,
   id: string,
@@ -82,7 +78,6 @@ export function newNode(
         id,
         label,
         type,
-        // Pointed at a list value in the settings ("input" never is one: an issue until then).
         source: 'input',
         path: '',
         agent_id: options.agentId ?? '',
@@ -107,7 +102,6 @@ export function newNode(
   }
 }
 
-/** ``agent_1``, ``agent_2``…: the first free id for the kind. */
 export function nextId(definition: WorkflowDefinition, type: AddableType): string {
   const taken = new Set(definition.nodes.map((node) => node.id))
   let index = 1
@@ -119,7 +113,6 @@ function sameEdge(a: WorkflowEdge, b: WorkflowEdge): boolean {
   return a.from === b.from && a.to === b.to && (a.when ?? null) === (b.when ?? null)
 }
 
-/** Put ``node`` on ``edge``: from → node (same branch) → to (the node's first exit). */
 export function insertOnEdge(
   definition: WorkflowDefinition,
   edge: WorkflowEdge,
@@ -142,7 +135,6 @@ export function appendAfter(
   return { ...definition, nodes: [...definition.nodes, node], edges }
 }
 
-/** A node's exits in this draft: a looping decision also has ``limit`` (rounds ran out). */
 export function exitsOf(definition: WorkflowDefinition, nodeId: string): (EdgeWhen | null)[] {
   const node = definition.nodes.find((item) => item.id === nodeId)
   if (!node) return []
@@ -163,11 +155,6 @@ export function freeExits(definition: WorkflowDefinition, nodeId: string): (Edge
   return exitsOf(definition, nodeId).filter((when) => !used.has(when))
 }
 
-/**
- * Remove a node. A node with one way in and one way out is bridged (its parent now leads
- * to its child), so deleting a step in a chain keeps the chain; anything else just drops
- * its edges. The start node cannot be removed.
- */
 export function removeNode(definition: WorkflowDefinition, nodeId: string): WorkflowDefinition {
   const node = definition.nodes.find((item) => item.id === nodeId)
   if (!node || node.type === 'start') return definition
@@ -191,7 +178,6 @@ export function connect(definition: WorkflowDefinition, edge: WorkflowEdge): Wor
   return { ...definition, edges: [...replaced, { ...edge, when: edge.when ?? null }] }
 }
 
-/** Nodes a path from ``from`` reaches (``from`` included). */
 function reachableFrom(definition: WorkflowDefinition, from: string): Set<string> {
   const seen = new Set<string>([from])
   const queue = [from]
@@ -208,7 +194,6 @@ function reachableFrom(definition: WorkflowDefinition, from: string): Set<string
 }
 
 export function nextCandidates(definition: WorkflowDefinition, nodeId: string): WorkflowNode[] {
-  // On the forward graph: a loop's own back-edge must not make every step in it "lead back".
   const forward = forwardOf(definition)
   return definition.nodes.filter(
     (node) =>
@@ -216,10 +201,6 @@ export function nextCandidates(definition: WorkflowDefinition, nodeId: string): 
   )
 }
 
-/**
- * Steps a decision's yes/no exit may lead back to (a loop, workflow-loop-plan): the steps
- * before it on every path, except the start. Other exits and other kinds never loop.
- */
 export function loopCandidates(
   definition: WorkflowDefinition,
   nodeId: string,
@@ -231,7 +212,6 @@ export function loopCandidates(
   return definition.nodes.filter((item) => targets.has(item.id))
 }
 
-/** Point one exit of ``nodeId`` at ``target`` (``null`` disconnects that exit). */
 export function setNext(
   definition: WorkflowDefinition,
   nodeId: string,
@@ -256,10 +236,6 @@ export function setNext(
   return withLoopSettings(connect(definition, { from: nodeId, to: target, when }), nodeId)
 }
 
-/**
- * Keep a decision's loop settings in step with its edges: a new loop gets the default round
- * limit; a decision that no longer loops loses its limit and its ``limit`` exit.
- */
 function withLoopSettings(definition: WorkflowDefinition, nodeId: string): WorkflowDefinition {
   const node = definition.nodes.find((item) => item.id === nodeId)
   if (node?.type !== 'decision_bool') return definition
@@ -300,7 +276,6 @@ export function updateNode(
   }
 }
 
-/** Undo/redo over definitions. ``limit`` bounds memory on long sessions. */
 export interface History {
   past: WorkflowDefinition[]
   present: WorkflowDefinition

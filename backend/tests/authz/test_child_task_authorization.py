@@ -183,7 +183,6 @@ async def test_revoked_target_is_rechecked_between_calls(
             )
         )
     else:
-        # An agent currently linked to the parent but never admitted to this run.
         await db.execute(
             delete(ConversationRunAgent).where(
                 ConversationRunAgent.agent_id_snapshot == child_case.child_id
@@ -305,7 +304,6 @@ async def test_authority_epoch_change_during_remote_decision_stops_dispatch(
         consistency: Consistency = "MINIMIZE_LATENCY",
     ) -> bool:
         allowed = await check(principal, permission, obj, consistency=consistency)
-        # Deterministically inject the committed grant change into the gap before locks.
         await db.execute(
             update(Organization)
             .where(Organization.id == graph.context.org_id)
@@ -329,8 +327,6 @@ async def test_pinned_actor_identity_cannot_change_during_delegation(
     role: str,
     change: str,
 ) -> None:
-    # The caller and owner initially coincide. Even when the account UUID happens to
-    # match, switching fixed/per-user changes the subject of future delegated decisions.
     agent_id = child_case.graph.agent_id if role == "root" else child_case.child_id
     participant = update(ConversationRunAgent).where(
         ConversationRunAgent.run_id == child_case.run_id, ConversationRunAgent.agent_id == agent_id
@@ -410,8 +406,6 @@ async def test_resume_checks_both_original_and_current_pins(
             child_agent_id=child_case.child_id,
         )
 
-        # A handoff owns the original parent run. It may compare the resumed
-        # identity without expanding the lock set or gaining dispatch authority.
         await db.rollback()
         await authorization.authorize_child_target(
             db, graph.context, child_case.run_id, child_case.child_id, require_active=False

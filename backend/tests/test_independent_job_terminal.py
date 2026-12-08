@@ -254,7 +254,6 @@ async def test_worker_terminal_transition_commits_job_completion_together_with_r
     await db.refresh(child)
     assert child.status == "completed"
     if disable_before_finish:
-        # The installation's notice stop: the work ends as it would, with no notice queued.
         assert await _outbox(db) == []
         return
     assert [(row.source_id, row.run_id) for row in await _outbox(db)] == [(job.id, ident)]
@@ -364,7 +363,6 @@ async def test_restarted_scheduler_continues_past_an_unavailable_child_checkpoin
     monkeypatch.setattr(
         delivery, "tenant_session", lambda ctx: database.tenant_session(ctx, maker=TestSession)
     )
-    # The sweep opens fresh sessions. No producing worker or in-process state survives.
     await delivery.recover_independent_job_approvals()
     blocked, ready = (item[0].child_conversation_id for item in ordered)
     assert calls == [blocked, ready]

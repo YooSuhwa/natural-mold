@@ -769,7 +769,6 @@
     stroke-dasharray: 6 4;
   }
 
-  /* Workflow version comparison: connection colours (nodes use border-status-* classes). */
   .moldy-flow-diff-added .react-flow__edge-path {
     stroke: var(--status-success);
     stroke-width: 2;
@@ -901,7 +900,6 @@
     transform: translateY(-1px);
   }
 
-  /* 파일 목록 → "대화로 이동" 시 대상 메시지에 잠깐 표시하는 하이라이트. */
   .moldy-jump-highlight {
     border-radius: var(--moldy-radius-card);
     animation: moldy-jump-highlight 1.5s ease-out;

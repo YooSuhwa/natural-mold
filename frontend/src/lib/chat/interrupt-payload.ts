@@ -172,8 +172,6 @@ export function standardPayloadsFromInterrupts(
   for (const [index, interrupt] of interrupts.entries()) {
     const payload = standardPayloadFromInterrupt(interrupt, index)
     if (!payload) continue
-    // Older checkpoints reused their first interrupt ID on every auth attempt.
-    // A retry in current LangGraph carries its request ID and a new ID for respond().
     const requestId = payload.auth_request_id ?? payload.interrupt_id
     const existing = byRequest.get(requestId)
     if (existing) {

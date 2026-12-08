@@ -1,7 +1,3 @@
-/**
- * H-05 / plan 13.9 row 1: dashboard cards and the chat header list agents the server
- * already filtered by `can_run`; the settings entry points are hidden from runners.
- */
 import { render, screen, userEvent } from '../../test-utils'
 import { AgentCard } from '@/components/agent/agent-card'
 import { ChatPageHeader } from '@/components/chat/chat-page-header'

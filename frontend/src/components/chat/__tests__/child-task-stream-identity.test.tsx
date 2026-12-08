@@ -104,8 +104,6 @@ describe('managed child stream identity', () => {
   })
 
   it('keeps a tool-call id reused by another run out of the authorised child detail', async () => {
-    // Both runs used this call id. The SDK snapshot alone does not identify
-    // which persisted task the user is reading.
     const selectedTask = { ...row, result: 'Authorised child result' }
     const otherTask = { ...row, id: 'child-other-run', run_id: 'run-2' }
     sdk.shared.mockReturnValue({
@@ -151,8 +149,6 @@ describe('managed child stream identity', () => {
       )
       sdk.messages.mockReturnValue([{ id: 'msg-1', content: 'Private SDK message' }])
       sdk.calls.mockReturnValue([{ callId: 'call-2', name: 'private_sdk_tool' }])
-      // The real runtime provider consumes the SDK's discovery map. Its detail
-      // selectors above only run while that stream is accessible to the card.
       const stream = { subagents: new Map([[snapshot.id, snapshot]]) } as unknown as AnyStream
       const queryClient = renderChat(
         <ScopedSubagentRuntimeProvider conversationId={conversationId} stream={stream}>

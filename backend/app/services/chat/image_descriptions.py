@@ -194,7 +194,6 @@ class DescriptionRun:
         try:
             result = await self.resolve(ref, question=question)
         except Exception:
-            # An unavailable auxiliary model or DB must not abort the text conversation.
             logger.warning("image description unavailable for run %s", self.run_id)
             return _MODEL_NOTES["unavailable"]
         if isinstance(result, ImageDescriptionReady):
@@ -261,7 +260,6 @@ class DescriptionRun:
                     or claim.settlement_token is None
                 ):
                     return receipt_result(claim)
-            # Check the grant again immediately before dispatch.
             receipt_id = claim.receipt_id
             try:
                 image, mime = await asyncio.to_thread(
@@ -302,7 +300,6 @@ class DescriptionRun:
                 )
                 if not posted:
                     return description_unavailable("unavailable")
-                # Accounting remains valid even if an in-flight attachment or policy was revoked.
                 current = await _checked_target(db, scope, self.run_id, key)
                 current_path = scoped_image_path(
                     current.attachment.storage_path, self.context.tenant_id

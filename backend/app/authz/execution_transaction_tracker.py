@@ -30,8 +30,6 @@ if TYPE_CHECKING:
     from app.authz.org_context import OrgContext
 
 CLAIM_OPTION = "moldy_execution_lock_claim"
-# Tables in the canonical execution lock order. Locks on other tables (skills,
-# credentials, MCP, ...) are outside the inventory and are not policed here.
 CANONICAL_LOCK_TABLES = frozenset(
     {
         "tenants",
@@ -64,7 +62,6 @@ class TransactionState:
     savepoint_generation: int = 0
     valid: bool = True
     proof: Any = None
-    # A command can insert its assignment before its bound worker scope exists.
     room_command: tuple[OrgContext, UUID, ExecutionLockCursor] | None = None
     lock_count: int = 0
     untracked_lower_lock: bool = False
@@ -81,8 +78,6 @@ def _state(session: Session) -> TransactionState | None:
 def _after_transaction_create(session: Session, transaction: SessionTransaction) -> None:
     if transaction.parent is None:
         state = TransactionState(transaction, next(_generations))
-        # A locking statement that autobegins this transaction is counted
-        # before the transaction (and its state) exists.
         state.lock_count = int(session.info.pop(_PENDING_LOCKS_KEY, 0))
         session.info[_INFO_KEY] = state
         return
@@ -126,7 +121,6 @@ def inserted_in_transaction(db: AsyncSession, table: str, identity: Any) -> bool
 def _is_locking(orm_execute_state: ORMExecuteState) -> bool:
     statement = orm_execute_state.statement
     if isinstance(statement, TextClause):
-        # Agent lifecycle advisory locks are canonical-order locks too.
         return "pg_advisory_xact_lock" in statement.text
     if not orm_execute_state.is_select:
         return False
@@ -151,8 +145,6 @@ def _do_orm_execute(orm_execute_state: ORMExecuteState) -> None:
         return
     if state.claim_scope_depth > 0:
         return
-    # Unclaimed canonical lock: blocks a later proof acquisition (wrong order)
-    # and poisons a live proof.
     state.lock_count += 1
     if state.proof is not None:
         state.untracked_lower_lock = True

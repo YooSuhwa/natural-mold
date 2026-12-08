@@ -150,7 +150,6 @@ async def test_reparented_original_dependent_blocks_rollback(
         .where(table.c.id == (first_event if child == "message_events" else chunk))
         .values(**values)
     )
-    # When: rollback compares reference values rather than only row counts.
     with pytest.raises(ValueError, match=f"m82.*{child}"):
         await connection.run_sync(execute, m82.downgrade)
     await assert_scopes_preserved(connection)

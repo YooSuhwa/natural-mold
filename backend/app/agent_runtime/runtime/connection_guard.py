@@ -57,7 +57,7 @@ from app.agent_runtime.runtime.connection_guard_resume import ask, recorded_answ
 from app.authz.runtime_access_planner import runtime_access_enforced
 
 GUARD_NAME = "ConnectionGuardMiddleware"
-Problem = tuple[ToolCall, str, dict[str, Any]]  # call, reason, 11.5 item
+Problem = tuple[ToolCall, str, dict[str, Any]]
 
 
 def _last_step(messages: Sequence[AnyMessage]) -> tuple[AIMessage | None, list[ToolMessage]]:
@@ -112,7 +112,7 @@ class ConnectionGuardMiddleware(AgentMiddleware):
         messages: list[ToolMessage] = list(refused)
         jump: str | None = None
         problems, attempt, recorded = await self._problems(pending), 0, recorded_answers()
-        while problems or attempt < recorded:  # G-03: replay a waiting answer
+        while problems or attempt < recorded:
             done |= {message.tool_call_id for message in messages}
             owner = [p for p in problems if p[2]["fixable_by"] == "owner"]
             owner = [p for p in owner if p[0]["id"] not in done]
@@ -129,11 +129,10 @@ class ConnectionGuardMiddleware(AgentMiddleware):
                 messages += [refusal(call, "auth_required") for call, _, _ in mine]
                 break
             decision, attempt = ask(payload or {}, attempt, recorded)
-            # Repaired since asked: the answer applies to the calls the guard watches.
             asked = [c for c, _, _ in mine] or [
                 c for c in pending if c["name"] in self.policy.guarded
             ]
-            if decision in ("retry", None):  # 11.5: re-read; still broken → ask again
+            if decision in ("retry", None):
                 problems = await self._problems(asked)
                 continue
             calls = asked if decision == "skip" else pending
@@ -155,14 +154,14 @@ class ConnectionGuardMiddleware(AgentMiddleware):
             return []
         try:
             states = await self.policy.read_states([tool for _, tool in targets])
-        except Exception:  # noqa: BLE001 - best effort: the leaf call still fails closed
+        except Exception:
             return []
         problems: list[Problem] = []
         actor = self.policy.actor_user_id
         for call, tool in targets:
             state = states.get(tool.credential_id)
             if state is None:
-                continue  # unknown (no tenant, not visible): the leaf call fails closed
+                continue
             if state.status not in USABLE:
                 reason = "expired" if state.status == "expired" else "auth_needed"
                 mine = state.user_id is not None and state.user_id == actor
@@ -212,9 +211,9 @@ class ConnectionGuardMiddleware(AgentMiddleware):
             raise ConnectionBlockedError(payload)
         attempt, recorded = 0, recorded_answers()
         while True:
-            decision, attempt = ask(payload, attempt, recorded)  # the latest recorded answer wins
+            decision, attempt = ask(payload, attempt, recorded)
             if decision is None or (decision == "retry" and await self._still_broken(payload)):
-                continue  # 11.5: still not connected → the same interrupt again
+                continue
             break
         code = {"retry": "reconnected", "skip": "skipped", "cancel": "cancelled"}[decision]
         update: dict[str, Any] = {"messages": [*replaced, *(resolved(m, code) for m, _ in mine)]}
@@ -229,7 +228,7 @@ class ConnectionGuardMiddleware(AgentMiddleware):
             return False
         try:
             states = await self.policy.read_states(tools)
-        except Exception:  # noqa: BLE001 - let the model try again
+        except Exception:
             return False
         current = [states.get(tool.credential_id) for tool in tools]
         return any(state is not None and state.status != "active" for state in current)
@@ -266,8 +265,6 @@ def with_connection_guard(
     if not runtime_access_enforced():
         from app.agent_runtime.room_news_connection import is_room_news_tool
 
-        # This one Room tool explicitly requires the ordinary personal connection guard,
-        # including when the organization still authorizes runtime links in legacy mode.
         if mode != "interrupt" or not any(is_room_news_tool(tool) for tool in tools):
             return middleware
     policy = build_connection_guard_policy(cfg, tools, mode=mode)

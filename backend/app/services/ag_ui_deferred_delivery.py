@@ -130,7 +130,6 @@ async def _prepare(
         db, conversation_id=row.id, run_id=run_id, context=context
     )
     if leave_to_workers and await requires_task_worker(db, conversation.id, conversation.source):
-        # A sealed approval accepted before worker-only routing can still be dispatched.
         await enqueue_run(db, context, run_id=run_id)
         await db.commit()
         return None
@@ -220,7 +219,6 @@ async def _prepare(
 
 
 async def _fail_before_start(scope: SessionTenant, run_id: UUID) -> ConversationRun | None:
-    # A former member may no longer execute, but their exact unclaimed receipt must be closed.
     async with queue_company_session(scope) as db:
         run = await db.scalar(
             bound_deliveries()
@@ -337,7 +335,7 @@ async def recover_ag_ui_deliveries(*, registry: RunTaskRegistry | None = None) -
             continue
         try:
             run = await dispatch_ag_ui_run(run_id, registry=registry)
-        except Exception:  # noqa: BLE001 - retry this receipt without blocking other companies
+        except Exception:
             logger.warning("Deferred AG-UI delivery will retry run_id=%s", run_id)
             continue
         if run is not None and run.status != "failed":

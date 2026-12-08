@@ -73,11 +73,6 @@ export function useStartSkillBuilder() {
   })
 }
 
-/**
- * 빌더 세션 시작 + 라우팅 + 실패 토스트의 단일 정본 — 진입점 3곳(목록 행
- * "수정", 컨텍스트 바 "대화로 개선", 빌더 인덱스/생성 다이얼로그)이 공유한다.
- * 성공 시 세션 라우트로 이동하고 true를 반환한다.
- */
 export function useBuilderSessionLauncher() {
   const router = useRouter()
   const t = useTranslations('skill.builderChat')
@@ -86,13 +81,10 @@ export function useBuilderSessionLauncher() {
   const pending = useIsMutating({ mutationKey: skillBuilderKeys.start }) > 0
 
   async function launch(payload: SkillBuilderStartRequest): Promise<boolean> {
-    // 중앙 이중 제출 가드 — 진입점별 disabled와 무관하게 세션 중복 생성을 차단.
     if (client.isMutating({ mutationKey: skillBuilderKeys.start })) return false
     const originHref = window.location.pathname + window.location.search
     try {
       const session = await startBuilder.mutateAsync(payload)
-      // start가 느릴 때 사용자가 이미 다른 화면으로 이동했다면 강제 내비로
-      // 편집 컨텍스트를 탈취하지 않는다 — 세션은 빌더 인덱스 이력에 남는다.
       if (window.location.pathname + window.location.search === originHref) {
         router.push(`/skills/builder/${session.id}`)
       }
@@ -143,6 +135,5 @@ function invalidateInstalledSkillCaches(
   qc.invalidateQueries({ queryKey: skillQueryKeys.detail(skillId) })
   qc.invalidateQueries({ queryKey: skillQueryKeys.files(skillId) })
   qc.invalidateQueries({ queryKey: skillQueryKeys.content(skillId) })
-  // finalize/confirm은 세션 상태(completed)도 바꾼다 — 인덱스 목록 배지 동기화.
   qc.invalidateQueries({ queryKey: skillBuilderKeys.lists })
 }

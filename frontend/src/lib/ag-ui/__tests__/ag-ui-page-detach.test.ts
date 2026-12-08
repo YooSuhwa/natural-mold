@@ -42,7 +42,6 @@ function streamingResponse(runId: string, signal: AbortSignal) {
           protocolVersion: '1.0',
         }
         controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`))
-        // Chromium can report a body failure after a successful SSE command or replay.
         signal.addEventListener('abort', () => controller.error(failure), { once: true })
       },
     }),

@@ -29,7 +29,6 @@ export interface FieldTypeOptions {
 }
 
 export interface FieldDisplayOptions {
-  // condition: parent field name -> array of accepted values
   show?: Record<string, Array<string | number | boolean>>
   hide?: Record<string, Array<string | number | boolean>>
 }
@@ -45,12 +44,9 @@ export interface FieldDef {
   placeholder?: string | null
   type_options?: FieldTypeOptions
   display_options?: FieldDisplayOptions
-  // Tool parameters only: filled in by the agent at call time, hidden in the
-  // tool-creation form. Backend exposes the field on the LLM args schema.
   runtime_only?: boolean
 }
 
-/** `GET /api/credentials/company-shared`: a company key designated to my organization. */
 export interface CompanySharedCredential {
   id: string
   name: string
@@ -68,7 +64,6 @@ export interface CredentialDefinition {
   properties: FieldDef[]
   has_test: boolean
   has_oauth: boolean
-  // Plan 10.4: personal account type — never shared or transferred.
   personal?: boolean
 }
 
@@ -81,10 +76,7 @@ export interface Credential {
   name: string
   field_keys: string[]
   is_shared: boolean
-  /** E-05 (10.4): personal account type — never shared or transferred. */
   personal?: boolean
-  // True for operator-managed system credentials (Fix Agent / builder /
-  // image generation). User-facing pickers MUST hide these.
   is_system?: boolean
   status: CredentialStatus | string
   key_id: string

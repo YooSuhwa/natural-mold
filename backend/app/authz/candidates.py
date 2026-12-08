@@ -65,7 +65,6 @@ def granted_resource_ids(resource_type: str, ctx: OrgContext) -> Select[tuple[UU
 
 
 def _owner(model: Any) -> Any:
-    # marketplace_items keeps its owner in ``owner_user_id`` (``user_id`` is a synonym).
     owner = getattr(model, "owner_user_id", None)
     return model.user_id if owner is None else owner
 

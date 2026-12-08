@@ -19,29 +19,14 @@ import { ModelConnectionTest } from './model-connection-test'
 import type { ModelPick, ModelTestResponse } from '@/lib/types/model'
 
 interface ModelSelectProps {
-  /** Current model id (List mode). */
   value?: string
-  /** Back-compat: id-only handler. Kept so existing dialogs need no migration. */
   onValueChange?: (id: string) => void
-  /**
-   * Resource-locator handler. When supplied, the component emits either a
-   * List pick or a Custom-ID pick. Callers that opt in must persist both
-   * shapes themselves.
-   */
   onChange?: (pick: ModelPick) => void
   allowCustomId?: boolean
   className?: string
   placeholder?: string
 }
 
-/**
- * Two-mode model picker.
- *
- * - **List** (default): shows the catalog from `/api/models`, returns a
- *   `model_id`. Existing callers using `onValueChange` keep working.
- * - **Custom ID** (when `allowCustomId={true}`): provider + model_name typed
- *   directly. Not persisted to DB; the parent decides how to encode it.
- */
 export function ModelSelect({
   value,
   onValueChange,
@@ -158,7 +143,6 @@ export function ModelSelect({
               onComplete={(r) => {
                 setLastTestResult(r)
                 if (r.success) {
-                  // Test passed → emit immediately so the parent can rely on it.
                   emitCustom(customProvider, customModelName)
                 }
               }}
@@ -172,8 +156,6 @@ export function ModelSelect({
     )
   }
 
-  // base-ui's <Select.Value> renders the raw value (UUID) when no children
-  // are provided, so we look up the picked model and project a friendly label.
   const selectedModel = sortedModels.find((m) => m.id === value)
 
   return (

@@ -149,7 +149,6 @@ class RoomTimelineAudience:
         *,
         transmitting: bool = False,
     ) -> Mapping[UUID, str | None]:
-        # The hub (or the frame coalescer below) owns one short database slot.
         audience = {
             member.subscription_id: viewer
             for member in members
@@ -270,8 +269,6 @@ class RoomTimelineAudience:
                     result[ident] = RESET
                     continue
                 result[ident] = None
-        # Only the recipient's projected digest can invalidate a subscription. Raw
-        # directory inputs can also change while every public author stays identical.
         from app.services.room_timeline_projection import timeline_scope
 
         decisions: dict[
@@ -280,8 +277,6 @@ class RoomTimelineAudience:
         ] = {}
         for ident, viewer in audience.items():
             assignment = viewer.scope.assignment_id
-            # An enforced disclosure detector is a live dependency outside the database.
-            # Before sending private content its public root must pass that detector anew.
             detail_clean = assignment is None or (
                 viewer.detail_hint is not None
                 and viewer.detail_hint == details.get(assignment)
@@ -360,8 +355,6 @@ class RoomTimelineAudience:
     async def _flush(self, key: RoomStreamKey, group: _FrameBatch) -> None:
         try:
             while group.waiting:
-                # Collect arrivals from distinct connection phases, including time spent
-                # waiting for a DB slot. Seal the cohort before starting the actual decision.
                 await asyncio.sleep(max(0, group.deadline - asyncio.get_running_loop().time()))
                 await self.capacity.before_fanout(len(group.waiting))
                 async with self.capacity.database():

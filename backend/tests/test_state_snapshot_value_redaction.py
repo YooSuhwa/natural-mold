@@ -57,8 +57,6 @@ from tests.authz.unit_scope_fixture import (
 )
 from tests.conftest import TEST_USER_ID
 
-# Opaque, no sensitive-key prefix, not Bearer/sk-/JWT/DSN -> heuristics can't
-# touch it; only value-based masking of the run's actual secret will.
 OPAQUE_SECRET = "Zt4hWp7QmD2sLx9KbearerlessVAL"
 
 
@@ -280,7 +278,6 @@ def test_serialize_langchain_message_masks_secret_value() -> None:
     assert OPAQUE_SECRET not in json.dumps(payload)
     assert "<redacted>" in json.dumps(payload)
 
-    # And without the secret set, it is left intact (heuristics can't catch it).
     leaked = serialize_langchain_message(msg)
     assert OPAQUE_SECRET in json.dumps(leaked)
 
@@ -341,14 +338,6 @@ async def test_collect_conversation_secrets_includes_fallback_base_url_userinfo(
 
     assert "fallbackpw99999" in secrets, "fallback base_url password must be collected"
     assert "fbuser" in secrets
-
-
-# ---------------------------------------------------------------------------
-# collect_conversation_secret_values — one assert per collection source, so a
-# partial-source-removal mutation (e.g. dropping only the tool-credentials
-# block) fails exactly the test that pins that source instead of slipping
-# through a single-source assertion (under-masking leak).
-# ---------------------------------------------------------------------------
 
 
 class _SeededSecretSources(NamedTuple):
@@ -537,16 +526,6 @@ async def test_collect_conversation_secrets_includes_model_base_url_userinfo(
     assert "primaryuser" in secrets, "primary base_url username must be collected"
 
 
-# ---------------------------------------------------------------------------
-# End-to-end read-path lock: facade → collect → redact. Mirrors the
-# GET /threads/{id}/state handler pair (conversation_agent_protocol.py):
-# ``collect_state_secret_values`` (which imports through the
-# ``app.services.chat_service`` facade) feeds ``load_thread_state_snapshot``.
-# Catches BOTH a facade re-export removal (ImportError at call time) and a
-# neutered collector (empty set → the sentinel leaks into the response).
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_thread_state_read_path_masks_collected_secret_end_to_end(
     monkeypatch, db: AsyncSession
@@ -555,8 +534,6 @@ async def test_thread_state_read_path_masks_collected_secret_end_to_end(
     conversation = seeded.conversation
     sentinel = seeded.tool_credential_secret
 
-    # A persisted turn whose tool_call args echo the tool credential — opaque
-    # value under an innocuous key, so key/value heuristics can't mask it.
     checkpoint = _CheckpointSlim(
         checkpoint_id="ck-leaf",
         parent_checkpoint_id=None,
@@ -580,9 +557,6 @@ async def test_thread_state_read_path_masks_collected_secret_end_to_end(
         lambda: _FakeCheckpointer([checkpoint]),
     )
 
-    # Negative control: without the collected set the sentinel survives —
-    # proving the masking assertion below can only pass via the
-    # collect → redact chain (no heuristic tautology).
     unmasked = await load_thread_state_snapshot(conversation, unit_context(TEST_USER_ID), db=db)
     assert sentinel in json.dumps(unmasked.values)
 

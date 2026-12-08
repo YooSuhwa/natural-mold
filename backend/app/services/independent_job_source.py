@@ -42,8 +42,6 @@ async def require_source_task(
     if task.current_run_id == origin.id:
         return
 
-    # The source card keeps its original tool identity while approvals move its
-    # execution to a new run. Check every link back to the original parent.
     run = ConversationRun
     columns = (run.id, run.source, run.parent_run_id)
     scope = (

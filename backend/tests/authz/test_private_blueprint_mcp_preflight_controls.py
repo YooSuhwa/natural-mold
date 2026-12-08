@@ -65,7 +65,6 @@ async def test_mcp_control_when_strategy_selects_same_request_candidates(
             context=own,
             body=CreateAgentFromBlueprintIn(model_id=model.id, dependency_strategy=strategy),
         )
-    # Then: always_new preserves per-row creation; other strategies share a server.
     servers = (await db.scalars(select(McpServer))).all()
     tools = (await db.scalars(select(McpTool))).all()
     assert len(servers) == (2 if strategy == "always_new" else 1)
@@ -85,19 +84,16 @@ async def test_mcp_plan_control_when_repeated_tool_uses_preallocated_id(
     db: AsyncSession,
     private_scopes: PrivateScopes,
 ) -> None:
-    # Given: repeated tool rows formerly observed the first flushed Tool/server.
     rows: list[JsonValue] = [{"name": "repeated", "server": {"name": "Shared"}}] * 2
     request = GraphRequest(
         {"mcp_tools": rows}, private_scopes.first, CreateAgentFromBlueprintIn(), {}
     )
-    # When: plan remains effect free; apply uses the final proposed IDs.
     with materialization_sql(db) as dml, db.no_autoflush:
         plan = await plan_graph(db, request)
         assert dml == [] and not db.new and not db.dirty
         assert plan.mcp.ids == (plan.mcp.tools[0].id, plan.mcp.tools[0].id)
         assert len(plan.mcp.servers) == len(plan.mcp.tools) == 1
         await apply_graph(db, plan)
-    # Then: planned IDs are exactly the persisted rows after acceptance.
     assert await db.get(McpServer, plan.mcp.servers[0].id) is not None
     assert await db.get(McpTool, plan.mcp.tools[0].id) is not None
 
@@ -128,7 +124,6 @@ async def test_denied_graph_when_unrelated_changes_are_staged(
             context=own,
             body=CreateAgentFromBlueprintIn(model_id=model.id),
         )
-    # Then: no implicit flush; unrelated pending state survives untouched.
     assert dml == []
     assert list(db.new) == [pending]
     assert list(db.dirty) == [model]
@@ -165,7 +160,6 @@ async def test_mcp_control_when_legacy_skip_and_payload_defaults_apply(
     await create_agent_from_blueprint(
         db, blueprint_id=root.id, context=own, body=CreateAgentFromBlueprintIn(model_id=model.id)
     )
-    # Then: native list conversion and payload defaults are preserved exactly.
     server = await db.scalar(select(McpServer).where(McpServer.name == "Native"))
     assert server is not None and server.args == ["a", "b", "c"]
     assert server.env_vars == {"STATIC": "fixture"} and server.headers == {"X-Mode": "test"}

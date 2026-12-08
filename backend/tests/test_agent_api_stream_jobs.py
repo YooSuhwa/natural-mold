@@ -45,18 +45,18 @@ MESSAGES = [{"role": "user", "content": "Hi"}]
 
 @pytest.fixture(autouse=True)
 def _worker_mode(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    saved = dict(registry._TYPES)  # noqa: SLF001
+    saved = dict(registry._TYPES)
     site.forget_workers()
     monkeypatch.setattr(settings, "chat_run_execution", "worker")
     yield
     site.forget_workers()
-    registry._TYPES.clear()  # noqa: SLF001
-    registry._TYPES.update(saved)  # noqa: SLF001
+    registry._TYPES.clear()
+    registry._TYPES.update(saved)
 
 
 async def _worker() -> Worker:
     worker = Worker(worker_id="runs-1", concurrency=2, maker=TestSession, types=(API_JOB,))
-    await worker._beat_worker()  # noqa: SLF001 - what the worker loop does every poll
+    await worker._beat_worker()
     site.forget_workers()
     return worker
 
@@ -71,7 +71,7 @@ def _executor(monkeypatch: pytest.MonkeyPatch, *, fail: str | None = None) -> li
 
     async def stream(_cfg: Any, messages: Any, **_: Any) -> AsyncGenerator[str, None]:
         seen.append(messages)
-        yield _chunk("message_start", id="m-1")  # not a frame the adapters read
+        yield _chunk("message_start", id="m-1")
         yield _chunk("content_delta", content="Hel")
         yield _chunk("content_delta", content="lo")
         if fail is not None:
@@ -388,7 +388,7 @@ async def test_a_caller_that_goes_away_while_no_worker_has_taken_the_run_stops_i
 ) -> None:
     _agent, deployment, _key, cleartext = await seed_deployed_agent_with_key(db)
     seen = _executor(monkeypatch)
-    accepted, _release = _gate(monkeypatch)  # every worker slot is busy: nobody claims
+    accepted, _release = _gate(monkeypatch)
     worker = await _worker()
     sending = asyncio.create_task(
         _post(
@@ -492,7 +492,7 @@ async def test_frames_are_stored_while_the_run_goes_on_and_survive_a_failed_flus
     await db.commit()
     monkeypatch.setattr(run_jobs, "_FLUSH_SECONDS", 0.05)
     monkeypatch.setattr(run_jobs, "_FLUSH_EVENTS", 3)
-    frames = run_jobs._Frames(context, conversation.id, trace)  # noqa: SLF001
+    frames = run_jobs._Frames(context, conversation.id, trace)
 
     async def stored() -> list[str]:
         async with TestSession() as other:
@@ -504,7 +504,6 @@ async def test_frames_are_stored_while_the_run_goes_on_and_survive_a_failed_flus
     await frames.add(_chunk("content_delta", content="a"))
     assert await stored() == ["run_started", "content_delta"]
 
-    # A flush that fails keeps its frames for the next one.
     real, failing = trace_storage.append_events, True
 
     async def append(db: AsyncSession, **kwargs: Any) -> Any:
@@ -520,7 +519,7 @@ async def test_frames_are_stored_while_the_run_goes_on_and_survive_a_failed_flus
     await asyncio.sleep(0.15)
     assert len(await stored()) == (3 if lost_ack else 2)
     failing = False
-    await frames.add(_chunk("message_start", id="ignored"))  # not a frame the adapters read
+    await frames.add(_chunk("message_start", id="ignored"))
     await frames.add(_chunk("content_delta", content="c"))
     await frames.add(_chunk("content_delta", content="d"))
 
@@ -532,7 +531,6 @@ async def test_frames_are_stored_while_the_run_goes_on_and_survive_a_failed_flus
     assert record is not None and record.status == "completed"
     assert [event["event"] for event in record.events][-1] == "run_finished"
     assert [event["data"].get("content") for event in record.events[1:5]] == ["a", "b", "c", "d"]
-    # IDs carry the claim: a second claim never collides with the first one's frames.
     assert all(event["id"].startswith(f"{trace}-2-") for event in record.events)
 
 
@@ -698,7 +696,7 @@ async def test_a_handed_stream_validates_at_admission_and_reauthorizes_on_the_wo
         )
     )
     await asyncio.wait_for(accepted.wait(), 10)
-    assert builds == [False]  # admission validated the configuration
+    assert builds == [False]
 
     refreshed: list[str] = []
     real_refresh = dependencies.refresh_api_key_principal
@@ -717,7 +715,6 @@ async def test_a_handed_stream_validates_at_admission_and_reauthorizes_on_the_wo
     assert response.status_code == 200, response.text
     assert [name for name, _ in _frames(response.text)][-1] == "run_end"
     assert builds == [False, True]
-    # The worker loaded the key itself in that transaction; it is not read a second time.
     assert worker_refreshes == []
 
 

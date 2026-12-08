@@ -118,7 +118,6 @@ def test_legacy_user_keeps_agent_credential_and_conversation_after_upgrade(
     tmp_path: Path,
 ) -> None:
     with upgrade_lab() as lab:
-        # Given: m77 data of an existing user, including chat history in the checkpointer.
         rows = seed_legacy_rows(lab.engine)
         asyncio.run(_seed_history(lab.url, rows.conversation_id))
 

@@ -304,7 +304,6 @@ describe('prepared E2E lane boundary', () => {
         MOLDY_BACKEND_SOURCE_ROOT: path.resolve(frontendRoot, '../backend'),
       })
 
-      // Then: the prepared parent survives Playwright's output-directory lifecycle.
       expect(result.status, result.stderr).toBe(0)
       expect(existsSync(artifactRoot)).toBe(true)
     } finally {

@@ -21,7 +21,6 @@ interface StrategyOption {
   value: UpdateStrategy
   labelKey: string
   descriptionKey: string
-  /** True when this strategy is risky in the dirty case. */
   destructiveWhenDirty?: boolean
 }
 
@@ -57,9 +56,6 @@ export function UpdateStrategyDialog({ item, open, onOpenChange }: UpdateStrateg
 
 function UpdateStrategyDialogInner({ item, open, onOpenChange }: UpdateStrategyDialogProps) {
   const t = useTranslations('marketplace.updateStrategy')
-  // dirty 상태이면 destructive strategy를 1차 선택지로 띄우지 않는다 — 안전한
-  // install_new_copy 를 default 로. 사용자가 의식적으로 overwrite 를 선택해야
-  // 한다.
   const dirty = !!item?.installation.dirty
   const [strategy, setStrategy] = useState<UpdateStrategy>(dirty ? 'install_new_copy' : 'overwrite')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)

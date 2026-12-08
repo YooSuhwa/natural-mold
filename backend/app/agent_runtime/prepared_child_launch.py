@@ -38,9 +38,6 @@ OPERATION_KIND = "orchestration_admission"
 CHILD_NOT_PREPARED = "child_launch_not_prepared"
 CHILD_DUPLICATE = "child_launch_duplicate"
 LEASE_TERMINAL = "prepared_run_lease_missing"
-# Closed lease IDs kept to reject late reservations; bounded so a long-lived worker
-# does not grow without limit (I24 L1). An evicted (old) lease is still refused by
-# the registry/permit, which no longer holds it.
 CLOSED_LEASE_CAP = 4096
 
 

@@ -85,7 +85,6 @@ try {
     isMobile: device === "touch",
   });
   page = await context.newPage();
-  // Preserve the loaded app version during long journeys on a Vite dev gateway.
   await page.routeWebSocket(
     (url) => url.pathname.startsWith("/office/"),
     () => {},

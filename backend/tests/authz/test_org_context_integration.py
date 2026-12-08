@@ -78,7 +78,6 @@ async def test_postgres_org_switch_and_removed_membership_block_next_request() -
                     assert member is not None
                     member.status = "removed"
                 removed = await client.get("/test/org-context")
-                # Then: an unchanged valid JWT/current-org cookie cannot retain the removed context.
                 assert removed.status_code == 403
                 assert removed.json()["error"]["code"] == "forbidden"
         finally:

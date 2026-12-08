@@ -66,8 +66,6 @@ def enrolled_input(fence: RunFence) -> HumanMessage:
 
 
 def durable_at_crash(saver: InMemorySaver) -> InMemorySaver:
-    # SIGKILL leaves durable rows as they stood at the crash point. asyncio
-    # cancellation alone lets LangGraph flush a later CancelledError marker.
     restarted = InMemorySaver()
     restarted.storage, restarted.blobs, restarted.writes = copy.deepcopy(
         (saver.storage, saver.blobs, saver.writes)

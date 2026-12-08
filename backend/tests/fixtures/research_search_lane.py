@@ -113,7 +113,6 @@ def provider_server(port: int) -> Iterator[int]:
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: object) -> None:
-            # Observations contain only the provider, status and requested period.
             pass
 
         def reply(self, status: int, payload: dict[str, Any]) -> None:
@@ -124,7 +123,7 @@ def provider_server(port: int) -> Iterator[int]:
             self.end_headers()
             self.wfile.write(body)
 
-        def do_GET(self) -> None:  # noqa: N802 -- stdlib handler
+        def do_GET(self) -> None:
             if self.path != "/observations":
                 self.reply(404, {})
                 return
@@ -132,7 +131,7 @@ def provider_server(port: int) -> Iterator[int]:
                 snapshot = list(calls)
             self.reply(200, {"calls": snapshot, "published_date": published_date})
 
-        def do_POST(self) -> None:  # noqa: N802 -- stdlib handler
+        def do_POST(self) -> None:
             size = int(self.headers.get("Content-Length", "0"))
             if size <= 0 or size > 8192:
                 self.reply(400, {})
@@ -198,7 +197,6 @@ class LoopbackProviderTransport(httpx.AsyncBaseTransport):
         path = {TAVILY_URL: "/tavily", SEARXNG_URL: "/searxng"}.get(str(request.url))
         if path is None or request.method != "POST":
             raise AssertionError("Unconfigured provider request in isolated research fixture")
-        # Build the loopback request from scratch; its socket can only connect to the fixture.
         headers = {
             name: request.headers[name]
             for name in ("Content-Type", "Authorization")
@@ -220,7 +218,6 @@ def _require_isolated_stack() -> None:
     runtime = urlsplit(settings.database_url)
     checkpoint = urlsplit(settings.database_url_sync)
     data = Path(settings.data_root).resolve()
-    # Reject the default/shared installation before the application opens either database.
     if not (
         settings.app_env == "dev"
         and settings.e2e_test_helpers_enabled

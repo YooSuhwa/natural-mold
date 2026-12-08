@@ -86,7 +86,7 @@ async def test_enforced_installation_update_stops_after_withdrawal(
     path = f"{BASE}/installations/{installation_id}/update"
     with acting_as(test_app, OUTSIDER, OTHER_ORG_ID):
         assert (await client.post(path, json={"strategy": "keep_current"})).status_code == 200
-    item.tenant_publication = "none"  # withdrawn; OpenFGA still answers allow
+    item.tenant_publication = "none"
     await db.commit()
     with acting_as(test_app, OUTSIDER, OTHER_ORG_ID):
         response = await client.post(path, json={"strategy": "keep_current"})

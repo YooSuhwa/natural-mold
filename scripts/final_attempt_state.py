@@ -150,9 +150,7 @@ def _journal_candidates(root: Path) -> list[tuple[Path, dict[str, JSONValue]]]:
         )
         try:
             paths = [
-                root / name
-                for name in sorted(os.listdir(descriptor))  # noqa: PTH208 - bound dirfd
-                if name.endswith(".json")
+                root / name for name in sorted(os.listdir(descriptor)) if name.endswith(".json")
             ]
         finally:
             os.close(descriptor)

@@ -76,7 +76,6 @@ RUN_CANCELED: Final = audit_actions.WORKFLOW_RUN_CANCEL
 STEP_UNKNOWN: Final = audit_actions.WORKFLOW_STEP_UNKNOWN
 LOOP_LIMIT: Final = audit_actions.WORKFLOW_LOOP_LIMIT
 NOTIFY_KIND: Final = "workflow.notify"
-# Nodes run outside the run's transaction with no outside effect: run again when cut off.
 _RERUN: Final = ("llm", "decision_bool", "tool")
 _FANOUT: Final = ("for_each", "parallel")
 
@@ -107,7 +106,7 @@ def input_problems(inputs: list[WorkflowInput], raw: dict[str, Any]) -> list[dic
             "number": int | float,
             "integer": int,
             "boolean": bool,
-            "file": str,  # an upload id, checked against the runner's uploads at start
+            "file": str,
         }
         wrong = isinstance(value, bool) and item.type != "boolean"
         if wrong or not isinstance(value, expected[item.type]):
@@ -176,7 +175,6 @@ async def start_run(
     db.add(run)
     await db.flush()
     for item in files.values():
-        # Kept for the run's agent steps: the never-sent upload sweep skips a sent file.
         item["row"].message_id = f"workflow-run:{run.id}"
     job = await enqueue(
         db,
@@ -327,7 +325,6 @@ async def list_steps(db: AsyncSession, run: WorkflowRun) -> list[WorkflowStepRun
     stmt = (
         select(WorkflowStepRun)
         .where(WorkflowStepRun.run_id == run.id)
-        # A step before its children (they share its position).
         .order_by(
             WorkflowStepRun.position,
             WorkflowStepRun.parent_step_id.is_not(None),
@@ -345,7 +342,6 @@ async def cancel_run(db: AsyncSession, context: OrgContext, run_id: uuid.UUID) -
         return run
     run.cancel_requested = True
     await workflow_approvals.cancel_for_run(db, run)
-    # Nothing is in flight while it waits for a decision (or for the unknown-step check).
     if run.status in ("queued", "waiting", "unknown"):
         for step in await list_steps(db, run):
             if step.status == "waiting":
@@ -375,7 +371,7 @@ def _finish(run: WorkflowRun, status: str, code: str | None, message: str | None
 
 @dataclass(frozen=True, slots=True)
 class _Next:
-    node: Node | None  # None: the run is finished or must stop
+    node: Node | None
     reason: str | None = None
 
 
@@ -485,7 +481,6 @@ async def _advance(
     if last is not None and last.status != "completed":
         in_flight = last.status in ("queued", "running")
         if in_flight and (last.node_type in _RERUN or last.node_type in _FANOUT):
-            # Model and tool steps run again; a fanout step continues its children.
             return last, next(n for n in definition.nodes if n.id == last.node_id)
         if last.node_type in _FANOUT and last.status == "unknown":
             child = next(
@@ -500,7 +495,7 @@ async def _advance(
             recovered = await agent_step.recover(db, last)
             if recovered is None:
                 node = next(n for n in definition.nodes if n.id == last.node_id)
-                return last, node  # accepted never happened: safe to accept now
+                return last, node
             _record(last, recovered)
             _end_from_step(run, last)
             if last.status == "unknown":
@@ -666,7 +661,6 @@ async def _simple_node(
         await workflow_approvals.request(db, run, step, node, values)
         run.status = "waiting"
     elif isinstance(node, AskNode):
-        # The runner's written answer in the inbox (N5); its time limit takes ``timeout``.
         step = await _step_row(db, run, node, position, status="waiting", round=round_no)
         await workflow_approvals.request_ask(db, run, step, node, values)
         run.status = "waiting"
@@ -676,7 +670,6 @@ async def _simple_node(
         output = {"value": value, "case": case}
         await _step_row(db, run, node, position, output=output, branch=case, **done)
     elif isinstance(node, NotifyNode):
-        # The notice and the step row commit together: one notice per step (3.1).
         await _step_row(db, run, node, position, output={"sent": True}, **done)
         await _notify(db, run, node, values)
 
@@ -748,8 +741,6 @@ async def run_job(job: JobContext) -> dict[str, Any]:
                     outside = _values(run, await list_steps(db, run))
                 step.status, step.started_at = "running", _now()
             if step is not None and isinstance(node, AgentNode):
-                # Checked again at every agent step (3.6): archived, or no longer runnable
-                # by the runner since the run started (or while it waited for a decision).
                 issues = await agent_node_issues(db, context, [node])
                 if issues:
                     prepared = agent_step.StepOutcome(
@@ -794,7 +785,6 @@ async def run_job(job: JobContext) -> dict[str, Any]:
             async with job.session() as db:
                 stored = await db.get(WorkflowStepRun, step.id, with_for_update=True)
                 if outcome.status == "waiting":
-                    # Paused before a tool that needs the runner: the inbox decision resumes it.
                     waiting_run = await _locked(db, run_id)
                     if stored is not None and stored.status not in ("completed", "failed"):
                         stored.status = "waiting"

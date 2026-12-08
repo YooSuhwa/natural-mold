@@ -1,11 +1,3 @@
-/**
- * Token-price formatting helpers shared across model UI.
- *
- * Backend stores prices as USD-per-token (very small decimals). Users think in
- * USD-per-1M-tokens (LiteLLM convention), so we multiply by 1e6 on display.
- * Form inputs use the same 1M-tokens unit for editability.
- */
-
 const PER_MILLION = 1_000_000
 
 export function formatTokenPrice(perToken: number | null | undefined): string {

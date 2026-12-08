@@ -46,7 +46,6 @@ async def test_historical_checkpoint_reprojected_across_web_read_endpoints(
         content=[{"type": "text", "text": f"To {stem}@"}, {"type": "text", "text": "example.net"}],
     )
     assistant = AIMessage(id="historical-assistant-message", content="ordinary reply")
-    # LangGraph UUIDv6 from a real browser turn: "397-719" crosses a UUID separator.
     checkpoint_id = "1f1ee397-719c-6f70-8000-0519d9e352e2"
     saver = _FakeCheckpointer([_CheckpointSlim(checkpoint_id, None, [user, assistant])])
     monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", lambda: saver)

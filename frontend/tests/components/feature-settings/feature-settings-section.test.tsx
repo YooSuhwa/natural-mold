@@ -62,12 +62,10 @@ function feature(row: Partial<FeatureRow> & { key: string }): FeatureRow {
   }
 }
 
-/** A switch this layer has off itself, with nothing above in the way. */
 function offHere(key: string, layer: 'company' | 'organization'): FeatureRow {
   return feature({ key, value: false, blocked_by: layer, reason: `${layer}_off`, own: false })
 }
 
-/** A switch that needs `needed`, which `by` has off. */
 function needs(key: string, needed: string, by: FeatureRow['blocked_by']): FeatureRow {
   return feature({
     key,
@@ -190,7 +188,6 @@ describe('feature settings sections', () => {
 
     const toggle = await screen.findByTestId(`feature-${CHAT_STEER}`)
     expect(toggle).not.toBeChecked()
-    // The company's own default is not a block from above, so no reason is shown.
     expect(screen.queryByTestId(`feature-${CHAT_STEER}-reason`)).not.toBeInTheDocument()
     await userEvent.click(toggle)
 
@@ -301,7 +298,6 @@ describe('feature settings sections', () => {
     const reason = '이 화면에서 ‘백그라운드 서브에이전트’ 기능을 먼저 켜 주세요.'
     expect(screen.getByTestId(`feature-${USER_STARTED}-reason`)).toHaveTextContent(reason)
     expect(toggle).toHaveAccessibleDescription(reason)
-    // The feature that is only off at this layer is how it is turned on: no reason, enabled.
     expect(screen.getByTestId(`feature-${ASYNC}`)).not.toHaveAttribute('aria-disabled', 'true')
     expect(screen.queryByTestId(`feature-${ASYNC}-reason`)).not.toBeInTheDocument()
   })
@@ -328,7 +324,6 @@ describe('feature settings sections', () => {
       const toggle = await screen.findByTestId(`feature-${key}`)
       expect(toggle).toHaveAttribute('aria-disabled', 'true')
       expect(toggle).toHaveAccessibleDescription(reason)
-      // Never "turn it on here" or "in the organization settings": the company has it off.
       expect(screen.getByTestId(`feature-${key}-reason`)).not.toHaveTextContent(/이 화면|조직 설정/)
     }
     expect(screen.getByTestId(`feature-${ASYNC}`)).toBeChecked()
@@ -384,7 +379,6 @@ describe('feature settings sections', () => {
       '회사 관리자가 이 화면에서 ‘백그라운드 서브에이전트’ 기능을 먼저 켜야 합니다.',
     )
     expect(screen.queryByText(/먼저 켜 주세요/)).not.toBeInTheDocument()
-    // A row with nothing else in the way points at the section's notice.
     const plain = screen.getByTestId(`feature-${ASYNC}`)
     expect(plain).toHaveAttribute('aria-disabled', 'true')
     expect(plain).toHaveAccessibleDescription('회사 관리자만 바꿀 수 있습니다.')
@@ -474,7 +468,6 @@ describe('feature settings sections', () => {
     await userEvent.click(parent)
 
     await waitFor(() => expect(select).toBeDisabled())
-    // The stored limit stays selected while it has nothing to limit.
     expect(select).toHaveValue('2')
     expect(screen.getByTestId(`feature-${USER_STARTED}`)).toHaveAttribute('aria-disabled', 'true')
     expect(api.putOrganization).toHaveBeenCalledExactlyOnceWith('org-1', ASYNC, false, VERSION)
@@ -512,7 +505,6 @@ describe('feature settings sections', () => {
     expect(
       screen.getByTestId('limit-agents.async_subagents.parent_auto_runs-applies-to'),
     ).toHaveTextContent('적용 대상: 백그라운드 서브에이전트, 다른 대화에 요청 보내기')
-    // In use: the choice works as before and carries no reason.
     const select = screen.getByTestId(`limit-${MAX_CONCURRENT}`)
     expect(select).toBeEnabled()
     expect(select).not.toHaveAccessibleDescription()
@@ -545,7 +537,6 @@ describe('feature settings sections', () => {
     const reason = '이 화면에서 ‘백그라운드 서브에이전트’ 기능을 먼저 켜 주세요.'
     expect(screen.getByTestId(`limit-${MAX_CONCURRENT}-reason`)).toHaveTextContent(reason)
     expect(select).toHaveAccessibleDescription(reason)
-    // What is stored is kept, and the row does not claim it is in effect.
     expect(screen.getByTestId(`limit-${MAX_CONCURRENT}-applied`)).toHaveTextContent(
       '지금은 쓰이지 않습니다. 기능을 켜면 5이(가) 적용됩니다.',
     )

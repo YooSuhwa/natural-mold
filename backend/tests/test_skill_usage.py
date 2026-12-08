@@ -62,7 +62,7 @@ async def test_summary_aggregates_sources_and_pricing(db: AsyncSession, tmp_path
         db,
         skill_id=skill.id,
         user_id=TEST_USER_ID,
-        evaluation_run_id=None,  # SET NULL semantics — run may be pruned later
+        evaluation_run_id=None,
         model_name="gpt-5.4",
         tokens_in=1000,
         tokens_out=200,
@@ -152,11 +152,6 @@ async def test_summary_scopes_to_skill(db: AsyncSession, tmp_path: Path) -> None
     assert summary_b.tokens_in == 0
 
 
-# ---------------------------------------------------------------------------
-# Non-fatal chat recorder (own session — executor hot path)
-# ---------------------------------------------------------------------------
-
-
 async def test_record_chat_execution_nonfatal_writes_event(
     db: AsyncSession,
     tmp_path: Path,
@@ -193,7 +188,6 @@ async def test_record_chat_execution_nonfatal_swallows_failure(
         raise RuntimeError("db down")
 
     monkeypatch.setattr(skill_usage_service, "async_session", _broken_session)
-    # Must not raise — accounting never fails the tool call.
     await skill_usage_service.record_chat_execution_nonfatal(
         skill_id=uuid.uuid4(),
         user_id=TEST_USER_ID,
@@ -201,11 +195,6 @@ async def test_record_chat_execution_nonfatal_swallows_failure(
         agent_id=None,
         tenant_id=uuid.uuid4(),
     )
-
-
-# ---------------------------------------------------------------------------
-# Executor gate — only real chat executions reach the ledger
-# ---------------------------------------------------------------------------
 
 
 def _executable_skill(tmp_path: Path) -> tuple[Path, Path]:
@@ -386,5 +375,4 @@ async def test_usage_api_other_users_skill_404(
     skill = await _create_skill(db, tmp_path, user_id=other.id, slug="not-mine")
 
     response = await client.get(f"/api/skills/{skill.id}/usage")
-    # Enumeration-safe: someone else's skill is indistinguishable from absent.
     assert response.status_code == 404

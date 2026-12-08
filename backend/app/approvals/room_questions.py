@@ -109,16 +109,12 @@ def _answer_entry(
 ) -> InputRespondEntry:
     if kind == "connection" and decision.keys() == {"action", "attempt"}:
         return _response(interrupt, decision["action"], decision["attempt"])
-    # Only the ordinal of a single active, identified choice can cross this boundary.
-    # A replacement checkpoint is checked again when opening the sealed decision.
     invalid = InboxError("invalid_room_answer", "expected an active choice on this question", 422)
     if kind != "question" or decision.keys() != {"option_index"}:
         raise invalid
     payload = interrupt.payload
     args = payload
     if payload.get("type") != "ask_user":
-        # The physical checkpoint reader normalizes native asks and HITL tool
-        # prompts to the same action list. An ordinal addresses just one question.
         actions = payload.get("action_requests")
         if (
             not isinstance(actions, list)
@@ -247,8 +243,6 @@ async def _require_legacy_wait(db: AsyncSession, row: RoomQuestionWait) -> None:
     policy = admission_policy_for_run(metadata, row.tenant_id)
     if policy is not None and policy.surface == "room_text":
         raise _stale()
-    # A missing/corrupt runtime stamp must not turn a checked product input
-    # into a synthetic legacy fixture on the older structured-answer surface.
     revision = RoomMessageVersion
     protected_origin = (
         select(RoomAssignment.id)

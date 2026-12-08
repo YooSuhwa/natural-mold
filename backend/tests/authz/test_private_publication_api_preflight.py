@@ -90,7 +90,6 @@ async def test_private_target_denial_has_no_sql_write(
         stored = await db.scalar(select(Agent.name).where(Agent.id == pending_id))
     staged = pending in db.dirty
     await db.rollback()
-    # Then reject before any SQL mutation; rollback bounds every adverse witness.
     assert denied
     assert flush.call_count == 0
     assert stored == original
@@ -109,7 +108,6 @@ async def test_authorized_mutation_control(
         own,
         AgentApiKeyCreate(name="F2 legitimate key", deployment_ids=[row.id], scopes=["read"]),
     )
-    # Then ordinary commit behavior and exact child linkage survive the cutover.
     await db.refresh(row)
     assert row.allow_background
     assert cleartext

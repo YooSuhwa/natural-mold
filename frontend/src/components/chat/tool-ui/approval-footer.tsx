@@ -19,13 +19,10 @@ const CONTAINER_BY_ACCENT: Record<Accent, string> = {
 
 interface ApprovalFooterProps {
   form: ApprovalFormState
-  /** 카드 톤. 기본 neutral, Phase 8 같은 강조 카드는 violet */
   accent?: Accent
   placeholder?: string
   rows?: number
-  /** 승인 메시지 라벨 (제출 후 표시) */
   approvedStatusText?: string
-  /** 수정 요청 메시지 라벨 (제출 후 표시) */
   revisionStatusText?: string
   showStatusMessage?: boolean
 }

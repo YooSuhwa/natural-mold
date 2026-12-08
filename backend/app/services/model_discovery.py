@@ -34,8 +34,6 @@ from app.services.model_metadata import enrich_model, get_anthropic_models
 
 logger = logging.getLogger(__name__)
 
-# Per-request HTTP timeout. Chosen short enough to fail fast in the UI yet
-# generous enough for first-call provider warm-ups.
 _TIMEOUT = 15.0
 
 PricingSource = Literal["openrouter", "litellm", "manual"]
@@ -155,7 +153,6 @@ async def discover_from_credential(
         discovered = await _discover_openai(data, include_embeddings=kind == "embedding")
     else:
         discovered = await handler(data)
-    # Memory plan Q14: each kind's picker lists only its own models.
     discovered = [
         model
         for model in discovered
@@ -307,7 +304,6 @@ async def _discover_openrouter(data: dict[str, Any]) -> list[DiscoveredModel]:
         cost_out = _to_decimal(pricing.get("completion"))
 
         if cost_in is None and cost_out is None:
-            # Fall back to the catalog when OpenRouter omits pricing.
             enriched = enrich_model(model_id)
             cost_in = _to_decimal(enriched.get("cost_per_input_token"))
             cost_out = _to_decimal(enriched.get("cost_per_output_token"))
@@ -361,7 +357,6 @@ async def _discover_openai_compatible(data: dict[str, Any]) -> list[DiscoveredMo
             response.raise_for_status()
             items = response.json().get("data", []) or []
         except httpx.HTTPStatusError:
-            # Ollama-style fallback: /api/tags returns ``{"models": [{"name": ...}]}``.
             stripped = base_url.rstrip("/").removesuffix("/v1")
             fallback_url = f"{stripped}/api/tags"
             response = await client.get(fallback_url, headers=headers)

@@ -65,8 +65,6 @@ class Participant:
         headers: dict[str, str] | None = None,
     ) -> httpx.Response:
         require(path.startswith("/") and not path.startswith("//"), "expected an API path")
-        # Idle timeouts reset on every SSE heartbeat. A synthetic turn must also finish
-        # inside the requested wall-clock budget.
         async with asyncio.timeout(timeout):
             return await self.client.request(
                 method,

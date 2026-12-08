@@ -63,7 +63,6 @@ def _verified_tombstone(
         )
     ):
         return False
-    # Unlike posted text, the complete submitted tombstone has no private field to restore.
     payload = {
         "clientRequestId": str(receipt.command_id),
         "operation": receipt.operation,
@@ -132,8 +131,6 @@ def _published_versions(
             journal.object_version == revision.version,
             receipt.result.is_not(None),
         )
-        # The i72 row retains the first text even after withdrawal. Only the current
-        # publication revision may supply a body; do not expire other ORM callers' entities.
         .options(defer(message.body, raiseload=True))
         .execution_options(populate_existing=True, identity_token=_PROJECTION_IDENTITY)
     )
@@ -280,7 +277,6 @@ async def _anchors(
     scope: RoomTimelineScope,
     source: RoomMessage,
 ) -> tuple[UUID, UUID | None]:
-    # A formerly visible parent may be withdrawn or blocked by today's company policy.
     anchors = {
         value
         for value in (source.thread_id, source.reply_to_message_id)
@@ -364,7 +360,6 @@ async def project_message(
     message = visible.message
     thread_id, reply_id = await _anchors(db, actor, scope, message)
     if visible.state in ("deleted", "hidden"):
-        # Keep the original thread position without restoring author, recipients or body.
         return RoomTimelineMessage(
             id=message.id,
             thread_id=thread_id,
@@ -409,7 +404,6 @@ async def project_message(
 
 async def visible_thread_root(db: AsyncSession, scope: RoomTimelineScope, thread_id: UUID) -> bool:
     source = await _current(db, scope, thread_id)
-    # A verified, anonymous withdrawal still occupies its original public position.
     return source is not None and source.message.thread_id == source.message.id == thread_id
 
 

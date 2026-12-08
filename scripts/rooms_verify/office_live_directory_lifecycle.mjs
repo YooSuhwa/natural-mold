@@ -31,7 +31,6 @@ async function checkDirectory(page, roomId, visible) {
   await page.goto('/office/rooms')
   const status = page.getByRole('heading', { name: '룸 목록', exact: true })
   await expect(status).toBeVisible(timing)
-  // A seeded active room guarantees that the authenticated directory is fully loaded.
   await expect(page.locator('ul.office-room-list li').first()).toBeVisible(timing)
   const link = page.locator('a[href="/office/rooms/' + roomId + '"]')
   if (visible) await expect(link).toBeVisible(timing)

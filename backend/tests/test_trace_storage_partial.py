@@ -223,7 +223,6 @@ async def test_append_events_partial_overlap_keeps_only_new() -> None:
         await db.commit()
 
     async with TestSession() as db:
-        # ids 3,4,5 — 3은 기존, 4/5만 새로 추가되어야 함.
         await trace_storage.append_events(
             db,
             conversation_id=conv_id,
@@ -451,7 +450,6 @@ async def test_append_events_known_ids_dedups_without_db_reload(
     monkeypatch.setattr(trace_storage, "_load_existing_event_ids", _explode)
 
     async with TestSession() as db:
-        # id 3 은 중복(캐시 기준 필터), 4-5 만 신규로 insert 되어야 한다.
         await trace_storage.append_events(
             db,
             conversation_id=conv_id,

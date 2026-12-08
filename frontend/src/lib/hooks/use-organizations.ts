@@ -52,11 +52,6 @@ export function useActiveOrganization() {
   }
 }
 
-/**
- * POST /api/me/active-org only. The 13.11 reset (gate, unmount, cache/storage
- * purge, org list update, landing, remount) is sequenced by
- * OrgContextProvider so nothing from the previous org re-renders or refetches.
- */
 export function useSwitchActiveOrganization() {
   return useMutation({
     mutationFn: (orgId: string) => meOrganizationsApi.setActive(orgId),
@@ -85,7 +80,6 @@ export function useTenantOrganizations(
   })
 }
 
-/** All selectable organizations for company model and credential settings. */
 export function useCompanyOrganizationOptions(tenantId: string) {
   return useQuery({
     queryKey: organizationQueryKeys.tenantOptions(tenantId),
@@ -227,7 +221,6 @@ export function useOrgCapabilities(orgId: string | null | undefined, query: Dire
 
 const GRANT_PAGE_LIMIT = 200
 
-/** Walk every page so callers never see a partial grant set. */
 async function collectAllPages<Entry>(
   load: (cursor: string | null) => Promise<DirectoryPage<Entry>>,
 ): Promise<DirectoryPage<Entry>> {
@@ -245,10 +238,6 @@ async function collectAllPages<Entry>(
 type GrantKind = 'roles' | 'capabilities'
 type GrantEntry<Kind extends GrantKind> = Kind extends 'roles' ? RoleGrantView : CapabilityGrantView
 
-/**
- * One principal's *complete* role or capability set (server-filtered, all pages).
- * Replace writes overwrite the whole set, so editors must seed from this.
- */
 export function usePrincipalGrantSet<Kind extends GrantKind>(
   orgId: string,
   kind: Kind,
@@ -291,11 +280,6 @@ export function usePrincipalSearch(
   })
 }
 
-/**
- * Every org write bumps the organization version, so on success *and* on
- * failure (stale_version) the whole org-admin subtree is refetched to pick up
- * the current version.
- */
 function useOrgWrite<Variables, Result>(
   orgId: string,
   mutationFn: (variables: Variables & { version: string }) => Promise<Result>,

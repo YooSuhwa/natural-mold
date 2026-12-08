@@ -66,12 +66,7 @@ SEEDS: dict[str, Seed] = {
     "credential": _credential,
     "skill": _skill_target,
 }
-# D-03: enforce resolves skill rows from DB candidates first, so a never-shared row is the
-# existing 404 without reaching OpenFGA (still fail-closed: nothing is granted).
 SKILL_PREFILTER = {("stranger", "down"): 404}
-# Documented deferrals: service-level private writes still require ownership, so a
-# granted editor passes the route check and gets the service's 404 (progress D-03 ->
-# F-13, D-04 -> F-05/F-06).
 OWNER_ONLY_WRITE = {("granted", "enforce"): 404}
 RES_PROBES: tuple[tuple[str, Probe], ...] = (
     ("tool", Probe("GET /api/tools/{tool_id}")),

@@ -70,9 +70,6 @@ _STORED_SKILL_RULES = (
     "available subagent types 중 하나여야 합니다."
 )
 
-# Deep Agents' ``DeltaChannel`` state channels (``messages``, filesystem
-# ``files``): a resume/continuation replays their history, so the seed captures
-# it in the preparation window. Pinned to the compiled graph by a test.
 DELTA_CHANNELS: tuple[str, ...] = ("files", "messages")
 
 
@@ -165,7 +162,7 @@ def _freeze_skills(cfg: AgentConfig, builder: SnapshotCatalogBuilder) -> str | N
 
 
 def _freeze_agents_md(cfg: AgentConfig, data_dir: Path, builder: SnapshotCatalogBuilder) -> list:
-    if not cfg.agent_id or memo_governed():  # F-09: governed memo is prompt-only
+    if not cfg.agent_id or memo_governed():
         return []
     source = data_dir / "agents" / cfg.agent_id / "AGENTS.md"
     if not source.is_file():
@@ -223,7 +220,6 @@ def _refuse_unattended_approvals(
         name = str(config.get("mcp_tool_name") or config.get("name") or "")
         allowed = (
             cfg.tool_risk is not None
-            # ``block``: the call is refused, never asked; ``approval_relaxable`` still asks.
             and cfg.tool_risk.action(risk.risk_level) in ("allow", "block")
             and not cfg.tool_risk.always_asks(
                 ref_from_config({"definition_key": "mcp", **config}, name=name)
@@ -286,8 +282,6 @@ def build_preparation_inputs(
     skills_prefix = None if cfg.goal_followup else _freeze_skills(cfg, builder)
     memory = _freeze_agents_md(cfg, sources.data_dir, builder)
     prompt = _prompt(cfg.system_prompt, cfg, bindings)
-    # Nobody answers in an independent job's hidden conversation: its child asks through
-    # approvals shown on the parent conversation, never by waiting for typed input (C1).
     from app.agent_runtime.tools.room_question import (
         room_ask_user,
         room_ask_user_with_multiple_choices,
@@ -358,7 +352,6 @@ def build_preparation_inputs(
     output = sources.run_root / "output"
     output.mkdir(parents=True, exist_ok=True)
     conversation_prefix = f"/conversations/{cfg.thread_id}"
-    # Same write surface as the stored policy: inspect mode gets no write route.
     writes = _write_allowed(cfg)
     root_middleware = root_input_stack(
         room_instructions=RoomInstructionMiddleware.for_config(cfg),

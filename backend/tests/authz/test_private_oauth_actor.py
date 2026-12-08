@@ -96,7 +96,6 @@ async def test_callback_aborts_before_exchange_when_actor_boundary_is_revoked(
         "/api/oauth2-credential/callback",
         params={"state": "dummy-scoped-state", "code": "dummy-code"},
     )
-    # Then: no token is exchanged and the state remains unconsumed.
     assert response.status_code in (403, 404)
     assert callback_case.exchanges == []
     state = await db.scalar(

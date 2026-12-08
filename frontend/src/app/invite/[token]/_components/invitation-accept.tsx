@@ -17,7 +17,6 @@ import { inviteFailure } from '@/features/organizations/lib/invite-error'
 
 export function InvitationAccept({ token }: { token: string }) {
   const t = useTranslations('auth.invite')
-  // Raw session read: a 401 here means "logged out", not an expired-session storm.
   const session = useQuery<User | null>({
     queryKey: SESSION_QUERY_KEY,
     queryFn: getAuthPageSession,
@@ -108,7 +107,6 @@ function AcceptPanel({ token, user }: { token: string; user: User }) {
         disabled={accept.isPending}
         onClick={() =>
           accept.mutate(token, {
-            // Full reload: the server switched the current organization (13.11 reset).
             onSuccess: () => window.location.assign('/'),
           })
         }

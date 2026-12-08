@@ -18,9 +18,9 @@ from tests.authz.head_template_database import alembic_config
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
 from tests.integration.room_work_graph import insert_work_graph
 from tests.integration.test_room_schema_migration import (
-    _insert_rows,  # noqa: PLC2701
-    _seed_actor,  # noqa: PLC2701
-    _tables,  # noqa: PLC2701
+    _insert_rows,
+    _seed_actor,
+    _tables,
 )
 
 PRE_ROOMS = "i69_tenant_role_audit_scope"
@@ -139,7 +139,6 @@ def _exercise_data_access(lab: RlsLab, app: sa.Engine) -> None:
         assert db.execute(rooms.update().where(local).values(name="Changed")).rowcount == 1
         assert db.scalar(sa.select(rooms.c.name).where(local)) == "Changed"
         assert db.scalar(sa.select(rooms.c.id).where(rooms.c.id == other["rooms"])) is None
-        # A real assignment transition inserts an outbox row using the database-owned sequence.
         receipt = {"id": active["room_assignments"]}
         high = db.scalar(
             sa.text("SELECT max(seq) FROM room_assignment_status_outbox WHERE assignment_id=:id"),
@@ -170,7 +169,6 @@ def _exercise_data_access(lab: RlsLab, app: sa.Engine) -> None:
             ).rowcount
             == 1
         )
-        # Keep the committed fixture for owner purge and check app DELETE on a second row.
         ephemeral = uuid4()
         db.execute(
             rooms.insert().values(
@@ -250,7 +248,6 @@ def test_i80_room_acl_preserves_scope_and_ordinary_operations(
                     assert db.scalar(sa.text("SELECT version_num FROM alembic_version")) == revision
                     assert _unrelated_acls(db) == untouched
             _exercise_data_access(lab, app)
-            # The current purge service enumerates every mapped company table.
             command.upgrade(config, "head")
             asyncio.run(_purge_scheduled_company(lab))
         finally:

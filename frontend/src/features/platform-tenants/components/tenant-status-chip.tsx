@@ -12,7 +12,6 @@ const VARIANT: Record<PlatformTenantStatus, string> = {
   deletion_scheduled: 'blocked',
 }
 
-/** Status with text, never color alone (13.12.3); D-n while a deletion is scheduled. */
 export function TenantStatusChip({
   status,
   dueAt,

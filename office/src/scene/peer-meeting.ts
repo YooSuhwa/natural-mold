@@ -127,7 +127,6 @@ export function createPeerMeeting(
     p.actor.setLeisurePose(0, 0, 0, 0);
     p.actor.reach(null, null);
     const m = traffic.members[p.slot];
-    // A more recent door, seat exchange or assignment owns its new destination.
     if (m.target === p.place) traffic.send(p.slot, traffic.floor.desks[p.slot]);
   }
 
@@ -228,8 +227,6 @@ export function createPeerMeeting(
         !allowed(current.asker, row) ||
         !allowed(current.presenter, row)
       ) {
-        // The active list may drop a completed assignment before the next
-        // authorized historical projection. Pause an unplayed reply meanwhile.
         if (canWait && !row && current.phase === "walking" && current.cue.kind === "replied")
           pending = { row: null, cue: current.cue, seconds: 0 };
         close();
@@ -237,7 +234,6 @@ export function createPeerMeeting(
     }
     for (const cue of cues) {
       if (cue.kind === "handoff") continue;
-      // Each question and each reply can own the board only once per mounted room.
       const key = cue.id + "/" + cue.kind;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -339,15 +335,11 @@ export function createPeerMeeting(
   }
 
   function tick(dt: number) {
-    // A verified colleague may be returning from a facility as their work arrives.
-    // Keep the gesture briefly without reserving a place or displacing other work.
     if (pending && !current && !returning) {
       pending.seconds += dt;
       if (pending.seconds > joinWindow || (pending.row && begin(pending.row, pending.cue)))
         pending = null;
     }
-    // A reply can arrive while the two colleagues are walking back from asking.
-    // Let that walk complete before claiming the room for the verified reply.
     if (returning) {
       const { exchange, reply } = returning;
       let atDesks = true;

@@ -233,8 +233,6 @@ def _install_room_policies() -> None:
 def downgrade() -> None:
     db = op.get_bind()
     if db.dialect.name == "postgresql":
-        # Freeze Room/grant creation while checking all tenants. An underprivileged
-        # migration role must fail closed instead of accepting an RLS-filtered count.
         op.execute("SET LOCAL row_security = off")
         op.execute("LOCK TABLE rooms, resource_grants IN ACCESS EXCLUSIVE MODE")
     if db.scalar(

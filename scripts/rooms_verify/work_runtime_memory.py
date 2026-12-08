@@ -1,7 +1,5 @@
 """Compare final model calls and persisted memory in two Rooms and a private chat."""
 
-# ruff: noqa: S101 -- these assertions are the acceptance criteria.
-
 from __future__ import annotations
 
 import asyncio
@@ -63,7 +61,7 @@ def memory_observation(model: Any, messages: Sequence[Any]) -> dict[str, Any] | 
     all_text = "\n".join(content(m) for m in messages)
     recall = [m for m in messages if getattr(m, "name", None) == "moldy_recalled_memories"]
     envelope = system.partition("<shared_agent_notes>")[2].partition("</shared_agent_notes>")[0]
-    bound_names = set(model._bound_tool_names)  # noqa: SLF001 -- actual bound provider clone
+    bound_names = set(model._bound_tool_names)
     return {
         "case": case,
         "markers": {
@@ -188,8 +186,6 @@ async def _room_turn(fixture: WorkFixture, case: str) -> UUID:
     run_id, conversation_id, status = await wait_run(fixture, request.id)
     assert status == "completed", f"{case} ended with {status}"
 
-    # Read only the root graph's current state in the same local scripted database.
-    # The model's actual reply is our room-local history canary for the next run.
     cid = conversation_id
     saver = get_checkpointer()
     state = await run_checkpoint(cid, run_id, saver=saver, tenant_id=fixture.tenant_id)

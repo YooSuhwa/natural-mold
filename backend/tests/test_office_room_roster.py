@@ -62,7 +62,7 @@ async def test_room_projection_matches_authors_and_only_exposes_visible_appearan
         "head": "chef",
         "face": "glasses",
         "neck": "bell",
-    }  # Older records may lack a slot.
+    }
     first.office_appearance, first.office_appearance_version = saved, 8
     hidden.name = "model/.moldy-offload/secret"
     hidden.office_appearance, hidden.office_appearance_version = {**saved, "tint": "#eddefe"}, 5

@@ -11,7 +11,6 @@ export interface AccessRequestCreate {
 }
 
 export interface AccessRequestApprove {
-  /** Lower than requested only; omitted → as requested. */
   level?: RequestLevel | null
   expires_at?: string | null
   confirm_delegation?: boolean

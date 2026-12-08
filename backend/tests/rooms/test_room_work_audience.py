@@ -129,7 +129,6 @@ async def test_fresh_membership_period_reads_retained_public_facts_without_reviv
             await require_room_work_audience(db, rows.actor, rows.room.id, target, authz=service)
         ).member_period_id == rows.period.id
 
-    # The separate grant lifecycle suite covers the transitions that close and reopen this row.
     rows.period.ended_at = datetime.now(UTC)
     await db.flush()
     [new_period] = await seed_confirmed_membership(db, rows.actor.user_id, rows.room)

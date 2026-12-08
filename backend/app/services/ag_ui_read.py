@@ -103,9 +103,6 @@ class _Reader:
         if not old.frame_count and not old.source_ordinal:
             self.projection = fresh
             return []
-        # A new permission can change how prior source rows map onto messages.
-        # Replace the projector only if everything the SDK saw is still its exact
-        # prefix. Newly visible suffix frames can then be sent once, in order.
         digest = hashlib.sha256()
         compared = 0
         extra: list[CommittedFrame] = []
@@ -124,7 +121,6 @@ class _Reader:
                     raise snapshot_required()
             else:
                 page = JournalPage(old.generation, (), True, False, None)
-            # The terminal is emitted only after the real current tail is read.
             batch = await fresh.fold(target, replace(page, has_more=True), CurrentReadInterrupts())
             for frame in batch.frames:
                 if compared < old.frame_count:
@@ -142,7 +138,6 @@ class _Reader:
         return extra
 
     async def check_delivery(self, frame: CommittedFrame | None = None) -> None:
-        # ASGI's send can block for a slow reader after a batch is prepared.
         protected_frame = (
             frame is None
             or "subagentRunId" in frame.event
@@ -162,9 +157,6 @@ class _Reader:
                 context=source.context,
                 conversation_id=source.conversation_id,
             )
-            # Root text from an unpublished chat cannot depend on a child, a
-            # widget or an artifact grant. Recheck its owner, run and publication
-            # without rebuilding all the unrelated visibility sets for each token.
             if (
                 frame is not None
                 and frame.event["type"].startswith("TEXT_MESSAGE_")
@@ -200,8 +192,6 @@ class _Reader:
                 and self.target.scope.branch_key == current.scope.branch_key
                 and self.target.scope.output_policy_version == current.scope.output_policy_version
             ):
-                # A worker claimed the same queue entry during HTTP preflight.
-                # No SDK frame exists yet; the next poll opens its physical run.
                 return
             if self.target is None or (
                 current.scope != self.target.scope
@@ -211,7 +201,6 @@ class _Reader:
                 )
             ):
                 raise snapshot_required()
-            # Another tab can consume an approval after the final batch is projected.
             if (
                 (frame is None or frame.kind == "terminal")
                 and current.run is not None
@@ -293,16 +282,9 @@ class _Reader:
         if target is None or target.run is None or projection is None:
             await asyncio.sleep(min(delay, 0.25))
             return
-        # Empty polls still reauthorize at least once per second. Between them a
-        # single indexed SELECT wakes a different replica as soon as the writer
-        # commits. A busy token stream never triggers one ACL rebuild per tick.
         loop = asyncio.get_running_loop()
         until = loop.time() + delay
-        # The writer's commit wakes this read in every process that listens. Without a
-        # listener the same SELECT runs on the short timer, as before.
         with wake.Waiter(target.run.conversation_id, target.run.id) as woken:
-            # Registered, then checked, then slept: a commit between the caller's read and
-            # this wait is seen by the check, and one after it wakes the sleep.
             while (remaining := until - loop.time()) > 0:
                 async with tenant_session(
                     self.source.context, maker=conversation_stream_service.async_session
@@ -397,19 +379,14 @@ async def ag_ui_run_response(
     after: str | None = None,
 ) -> StreamingResponse:
     reader = _Reader(ReadRequest(request, context, conversation_id, public_run_id))
-    # Preflight scope before response.start so an inaccessible resource is a real 404.
     first = await reader.poll(after=after)
     if reader.start_position is not None:
-        # The normal SDK starts a new lifecycle verifier per connection; never feed
-        # it a suffix that begins in the middle of a message or tool invocation.
         cursor = reader.start_position
         current = first
         while not any(frame.matches(cursor) for frame in current.frames):
             if not current.more:
                 raise snapshot_required()
             current = await reader.poll()
-        # Validation may have consumed later pages. Always restart the SDK
-        # verifier with a newly authorized full stream and RUN_STARTED.
         if current is not first:
             reader = _Reader(reader.source)
             first = await reader.poll(after=after)

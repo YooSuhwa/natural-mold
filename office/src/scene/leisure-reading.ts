@@ -88,8 +88,6 @@ export function readingArt(
         ? MathUtils.smoothstep(p, 0.03, 0.17) *
           (1 - MathUtils.smoothstep(p, 0.85, 1))
         : 1;
-    // Open the book on the way off the shelf. A seated reader arrives with both
-    // covers spread across their lap, including the first frame of the sitting pose.
     const opening = magazine
       ? lift * MathUtils.smoothstep(p, 0.03, 0.17)
       : collecting
@@ -106,8 +104,6 @@ export function readingArt(
       0,
     );
 
-    // Bindings keep their physical size across employees. Add half a page in
-    // world units beyond the front of even a thick scarf or bow.
     const forward = 0.57 + (magazine ? 0.22 : 0.255) / actor.root.scale.z;
     const carried = actorPoint(actor, 0, 0.23 + opening * 0.022, forward);
     loan.dock.getWorldQuaternion(worldBasis).multiply(loan.basis);
@@ -120,7 +116,6 @@ export function readingArt(
     loan.root.quaternion
       .copy(stage.getWorldQuaternion(new Quaternion()).invert())
       .multiply(worldBasis.slerp(handBasis, lift));
-    // The same two leaves open at the binding after the reader sits down.
     const angle = MathUtils.lerp(closedCoverAngle, 0.14, opening);
     loan.left.rotation.z = -angle;
     loan.right.rotation.z = angle;

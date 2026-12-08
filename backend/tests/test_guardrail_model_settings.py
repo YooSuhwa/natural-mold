@@ -100,7 +100,6 @@ async def test_saving_overrides_the_environment_and_is_audited(
 
     assert resp.status_code == 200, resp.text
     assert (resp.json()["source"], resp.json()["url"]) == ("saved", "http://10.0.0.5:8095/")
-    # Saving clears the cache: the next check already uses the new address.
     assert await model_settings.current() == model_settings.ModelService(
         True, "http://10.0.0.5:8095/", "saved"
     )
@@ -362,7 +361,7 @@ async def test_other_workers_see_a_change_within_the_cache_window(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert (await model_settings.current()).source == "environment"
-    async with TestSession() as db:  # another worker saved it
+    async with TestSession() as db:
         db.add(GuardrailModelSetting(id=SINGLETON_ID, enabled=False, url=""))
         await db.commit()
 

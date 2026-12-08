@@ -8,18 +8,6 @@ import {
 import { capture, captureLocator, DESKTOP_VIEWPORT, settle, warmUpChatRoute } from './_capture-helpers'
 import { isSeededScriptedModel } from '../helpers/scripted-model'
 
-/**
- * Wave 1 시나리오 캡처 — "에이전트 팀의 하루" 스토리로 Wave 1 기능을 순서대로 시연:
- *
- *  1막 온보딩  : OpenWiki 템플릿 원클릭 에이전트 → 빈 화면 능력 칩 + usage_example 스타터
- *  2막 미션    : E2E_LANGGRAPH_V3 런 — 미션 컨트롤 라이브 → HITL 승인 →
- *               런 종료 후에도 남는 체크리스트, 서브에이전트 pill 결과 요약,
- *               아티팩트 코드 하이라이트(wave1_demo.py)
- *  3막 커서    : E2E_SLOW_STREAM 미드스트림 타이핑 캐럿
- *  4막 다이제스트: 스케줄 활동 배지(밤샘 다이제스트) — E2E activity 헬퍼로 시뮬레이션
- *
- * Gated by E2E_CAPTURE_TOUR=1 (+ E2E_TEST_HELPERS_ENABLED, scripted model).
- */
 
 const WAVE = 'wave1-scenario'
 const OPENWIKI_TEMPLATE_NAME = 'OpenWiki 문서화 에이전트'
@@ -132,15 +120,10 @@ test.describe('Wave 1 scenario captures', () => {
     await settle(page)
     await capture(page, WAVE, '02-mission-control-live.png')
 
-    // HITL 승인 2회 — code_artifact 흐름은 write_file → execute_in_skill 순으로
-    // 순차 인터럽트되고, 프론트는 연속 승인 카드를 그룹으로 묶어 보여준다.
     await expect(page.getByText(/승인이 필요합니다|Approval Required/).last()).toBeVisible({
       timeout: 90_000,
     })
     await approveExecuteInSkill(page)
-    // 두 번째 승인(스킬 실행)이 그룹 카드에 합류한 순간을 캡처. 그룹(compact)
-    // 모드에서는 개별 "승인이 필요합니다" 헤드라인이 없으므로 헬퍼 대신 남은
-    // 승인 버튼을 직접 클릭한다.
     await expect(page.getByText(/승인 대기 2건/)).toBeVisible({ timeout: 90_000 })
     const pendingApprove = page.getByTestId('approval-approve-button')
     await expect
@@ -171,7 +154,6 @@ test.describe('Wave 1 scenario captures', () => {
     const codeArtifactButton = rail.getByRole('button', { name: new RegExp(CODE_ARTIFACT) }).last()
     await expect(codeArtifactButton).toBeVisible({ timeout: 30_000 })
     await codeArtifactButton.click()
-    // 하이라이터가 토큰 단위 span으로 코드를 렌더한다 — dataclass 토큰 가시성으로 검증.
     await expect(rail.getByText('dataclass').first()).toBeVisible({ timeout: 30_000 })
     await settle(page)
     await capture(page, WAVE, '06-artifact-code-highlight.png')
@@ -186,7 +168,6 @@ test.describe('Wave 1 scenario captures', () => {
     await sendMessage(page, '느린 답변으로 스트리밍을 보여줘 E2E_SLOW_STREAM')
     const stopButton = page.locator('[data-moldy-stop-button="true"]:visible').last()
     await stopButton.waitFor({ state: 'visible', timeout: 30_000 })
-    // slow stream은 청크당 0.75초 — 두 청크쯤 흐른 시점에 캐럿을 캡처.
     await page.waitForTimeout(1_800)
     await capture(page, WAVE, '07-streaming-caret.png')
     await stopButton.waitFor({ state: 'hidden', timeout: 90_000 })

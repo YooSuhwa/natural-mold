@@ -83,7 +83,6 @@ async def measure_window(
             await asyncio.sleep(min(1, remaining))
             samples.append(await stack.measure())
 
-    # Count only this disposable postmaster, including its live and reaped backends.
     pg_pid = int(os.environ["ROOMS_TEST_PG_PID"])
     start_pg_seconds = await asyncio.to_thread(process_cpu_seconds, pg_pid, children=True)
     pg_begin = time.monotonic()

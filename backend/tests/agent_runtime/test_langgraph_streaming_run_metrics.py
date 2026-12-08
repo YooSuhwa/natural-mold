@@ -97,7 +97,6 @@ async def test_stream_observes_original_usage_and_synthesized_tool_events() -> N
     metrics.finish_model_generation("model-1")
     snapshot = metrics.finalize("completed")
 
-    # Then: current usage and the synthesized tool call reach one replay-safe collector.
     assert snapshot.prompt_tokens == 7
     assert snapshot.completion_tokens == 3
     assert snapshot.root_tool_calls == 1
@@ -142,7 +141,6 @@ async def test_runner_callback_preserves_partial_metrics_when_producer_is_cancel
             pass
     snapshot = metrics.finalize("canceled")
 
-    # Then: partial usage survives and generation closes at the callback error boundary.
     assert snapshot.terminal_state == "canceled"
     assert snapshot.prompt_tokens == 5
     assert snapshot.completion_tokens == 2
@@ -186,7 +184,6 @@ async def test_runner_callback_preserves_partial_metrics_when_producer_fails(
     ]
     snapshot = metrics.finalize("failed")
 
-    # Then: failure is emitted and the callback-closed partial metrics remain measured.
     assert any(sse_payload(chunk)["method"] == "error" for chunk in chunks)
     assert snapshot.terminal_state == "failed"
     assert snapshot.prompt_tokens == 5
@@ -231,7 +228,6 @@ async def test_empty_usage_message_does_not_claim_first_token_timing() -> None:
         if payload["method"] == "custom" and payload["params"]["data"]["name"] == "usage"
     )
 
-    # Then: generation elapsed is available, but TTFT/TPS are not fabricated.
     assert "generation_ms" in usage_payload
     assert "ttft_ms" not in usage_payload
     assert "tokens_per_second" not in usage_payload

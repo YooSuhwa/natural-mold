@@ -34,8 +34,6 @@ _B08_ADDED_COLUMN_NULLABILITY = {
         "assistant_creation_digest": True,
         "workflow_edit_target_id": True,
     },
-    # tool-governance (i36, plan 3.3): the tool's / server's own approval default.
-    # i38 (plan 3.7): registration review state; a server keeps the approved fingerprint.
     "tools": {**_F04_MODES, "approval_default": True, "registration_state": False},
     "mcp_servers": {
         **_F04_MODES,
@@ -44,11 +42,11 @@ _B08_ADDED_COLUMN_NULLABILITY = {
         "registration_fingerprint": True,
     },
     "skills": {"approval_default": True},
-    "message_attachments": {"content_sha256": True},  # i44: existing attachments have no digest
+    "message_attachments": {"content_sha256": True},
     "credentials": {"allowed_hosts": True},
     "agents": {
         "llm_credential_delegated_by": True,
-        "office_appearance": True,  # i100: an uncustomized agent uses its default appearance.
+        "office_appearance": True,
         "office_appearance_version": False,
     },
     "agent_triggers": {"approval_policy": False},
@@ -68,7 +66,6 @@ _B08_ADDED_COLUMN_NULLABILITY = {
         "revoke_reason": True,
         "last_recalled_at": True,
         "recall_count": False,
-        # 순번 15 (i22, memory plan 5.4-11): Korean terms for keyword recall.
         "search_tokens": True,
         "search_tokens_analyzer": True,
     },
@@ -84,7 +81,6 @@ _B08_ADDED_COLUMN_NULLABILITY = {
 _B08_ADDED_COLUMNS = {name: set(columns) for name, columns in _B08_ADDED_COLUMN_NULLABILITY.items()}
 _B08_NULLABILITY_CHANGES = {
     "conversation_artifacts": {"agent_id": (False, True)},
-    # I-07: another company's installation keeps its copy as ``source_removed``.
     "marketplace_installations": {"item_id": (False, True), "version_id": (False, True)},
 }
 _B08_REMOVED_FOREIGN_KEYS = {

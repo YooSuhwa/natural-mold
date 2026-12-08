@@ -1,11 +1,6 @@
 # syntax=docker/dockerfile:1
-# OpenSearch (Apache-2.0) with the Nori Korean analyzer (analysis-nori), for memory recall's
-# Korean terms (memory-policy-plan 5.4-11). Moldy only calls `_analyze`: it keeps no index
-# and no memory text here. Elasticsearch is not used (licence).
 FROM opensearchproject/opensearch:2.19.1
 
-# The optional extra_ca build secret is a CA bundle for networks that inspect TLS; a copy of
-# the bundled JDK trust store gets it for the plugin download only and is not kept.
 RUN --mount=type=secret,id=extra_ca,required=false,uid=1000 \
     set -e; \
     JAVA=/usr/share/opensearch/jdk; \

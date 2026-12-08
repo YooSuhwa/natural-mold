@@ -11,10 +11,6 @@ import type {
   TenantRole,
 } from '@/lib/types/tenant-admin'
 
-/**
- * Every company write bumps the company version (`tenants.updated_at`), so it refreshes
- * the overview (the version source of S06 writes) and all company settings caches.
- */
 export function useTenantMutation<Input, Result>(
   tenantId: string,
   run: (input: Input) => Promise<Result>,
@@ -52,7 +48,6 @@ export function useTenantPolicies(tenantId: string) {
   })
 }
 
-/** Runs in progress against the company's concurrent run limit; refreshed while shown. */
 export function useTenantLimits(tenantId: string, enabled = true) {
   return useQuery({
     queryKey: tenantAdminKeys.limits(tenantId),

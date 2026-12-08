@@ -45,9 +45,6 @@ SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
 EVALS_FILE_PATH = "evals/evals.json"
 
-# AD-4 — 세션 동의("이 세션에서 계속 허용")가 허용되는 도구. finalize_skill은
-# 절대 포함 금지(항상 승인 카드), requires_network 드래프트는 런타임에서 재차
-# 차단된다 (``skill_draft_workspace.draft_requires_network``).
 SESSION_CONSENT_ELIGIBLE_TOOLS = frozenset({"test_skill_draft"})
 
 
@@ -127,7 +124,7 @@ def build_skill_builder_tools(
         try:
             files = skill_draft_workspace.load_draft_files(workspace_path)
             result = validate_draft_package(files=files)
-        except Exception:  # noqa: BLE001 — 도구 에러는 모델에게 텍스트로 전달
+        except Exception:
             logger.exception("validate_skill failed (session=%s)", session_id)
             return _json_dumps(
                 {"error": "validation failed unexpectedly; check draft files and retry"}
@@ -191,10 +188,6 @@ def build_skill_builder_tools(
         from app.config import settings
         from app.marketplace.skill_runtime import build_skill_runtime_context
 
-        # 세션 동의 fail-closed 재검증(R2): 동의는 run 시작 시 "requires_network가
-        # 아닌 드래프트"에만 적용되는데, 같은 턴 안에서 에이전트가
-        # agents/moldy.yaml에 requires_network를 추가하면 승인 카드 없이 네트워크
-        # 샌드박스가 열린다 — 실행 시점에 프로필을 다시 읽어 차단한다.
         if "test_skill_draft" in (consented_tools or ()) and (
             skill_draft_workspace.draft_requires_network(workspace_path)
         ):
@@ -206,11 +199,6 @@ def build_skill_builder_tools(
         files = skill_draft_workspace.load_draft_files(workspace_path)
         slug = skill_draft_workspace.draft_slug(files)
         execution_profile = skill_draft_workspace.draft_execution_profile(workspace_path)
-        # fabricated descriptor — DB row 불요 (skill_evaluation_worker_state 선례).
-        # ``agent_runtime_name=None`` 로 non-agent 런타임 루트 레이아웃을 강제해
-        # run_eval_skill_command 의 slug 경로와 일치시킨다. thread_id 를 세션에
-        # 고정하면 재실행이 같은 마운트를 wipe+copy 로 재사용하고, mtime 기반
-        # runtime-root GC 가 자동으로 청소한다.
         sandbox_thread_id = f"skill-draft-{session_id}"
         draft_cfg = AgentConfig(
             provider="evaluation",
@@ -245,7 +233,7 @@ def build_skill_builder_tools(
             ctx.audit_kind = "skill_builder.draft_test"
             ctx.run_id = session_id
             return await run_eval_skill_command(ctx, skill_slug=slug, command=command)
-        except Exception:  # noqa: BLE001 — 도구 에러는 모델에게 텍스트로 전달
+        except Exception:
             logger.exception("test_skill_draft failed (session=%s)", session_id)
             return "Error: draft test execution failed unexpectedly."
 
@@ -281,7 +269,7 @@ def build_skill_builder_tools(
         try:
             async with session_factory() as db:
                 result = await finalize_draft_session(db, session_id=session_uuid, context=context)
-        except Exception:  # noqa: BLE001 — 도구 에러는 모델에게 텍스트로 전달
+        except Exception:
             logger.exception("finalize_skill failed (session=%s)", session_id)
             return _json_dumps(
                 {"error_code": "FINALIZE_FAILED", "message": "finalize failed unexpectedly"}
@@ -299,8 +287,6 @@ def build_skill_builder_tools(
             ),
             args_schema=_TestSkillDraftInput,
         )
-        # AD-4 — execute_in_skill 과 동일한 CODE_EXECUTION 위험 메타. 기본
-        # interrupt 정책이 이 메타에서 승인 카드를 만든다.
         attach_tool_risk(
             sandbox_tool,
             risk_metadata_dict(
@@ -322,8 +308,6 @@ def build_skill_builder_tools(
             ),
             args_schema=_NoArgs,
         )
-        # AD-4 — 항상 승인 카드 (세션 동의 불가; SESSION_CONSENT_ELIGIBLE_TOOLS
-        # 에 절대 포함하지 않는다).
         attach_tool_risk(
             finalize_tool,
             risk_metadata_dict(

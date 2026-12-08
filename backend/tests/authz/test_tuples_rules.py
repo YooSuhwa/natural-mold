@@ -25,21 +25,18 @@ CASES: list[tuple[str, rows.Row, set[RelationTuple]]] = [
     ("tenant_member_removed", rows.TenantMemberRow(T, U, "removed"), set()),
     ("tenant_role_admin", rows.TenantRoleRow(T, U, "admin"), specs("user:U admin tenant:T")),
     ("tenant_role_auditor", rows.TenantRoleRow(T, U, "auditor"), specs("user:U auditor tenant:T")),
-    # organizations -> tenant tenant organization (archive keeps tuples, 7.2.1)
     ("organization", rows.OrganizationRow(ORG, T), specs("tenant:T tenant organization:O")),
     (
         "organization_archived_keeps_tuple",
         rows.OrganizationRow(ORG, T, "archived"),
         specs("tenant:T tenant organization:O"),
     ),
-    # agents -> org, resident_agent (+ owner as a shared resource row)
     ("agent_row", rows.ResourceRow("agent", A, ORG, U), specs(*AGENT)),
     (
         "agent_archived_keeps_owner_org_resident",
         rows.ResourceRow("agent", A, ORG, U, archived_at=NOW),
         specs(*AGENT),
     ),
-    # company-shared credential -> tenant tuple (+ org/owner; allowed orgs are grants)
     (
         "tenant_credential_row",
         rows.CredentialRow(R, ORG, T, U, scope="tenant"),
@@ -54,7 +51,6 @@ CASES: list[tuple[str, rows.Row, set[RelationTuple]]] = [
         rows.CredentialRow(R, None, T, None, scope="tenant", is_system=True),
         specs("tenant:T tenant credential:R"),
     ),
-    # marketplace_items -> org, tenant, owner_user_id; company-public -> tenant#member installer
     ("marketplace_item_org_public", rows.MarketplaceItemRow(R, ORG, T, U), specs(*ITEM)),
     (
         "marketplace_item_company_public",
@@ -74,7 +70,6 @@ CASES: list[tuple[str, rows.Row, set[RelationTuple]]] = [
     ("org_member_active", rows.OrgMemberRow(ORG, U), specs("user:U member organization:O")),
     ("org_member_suspended", rows.OrgMemberRow(ORG, U, "suspended"), set()),
     ("org_member_removed", rows.OrgMemberRow(ORG, U, "removed"), set()),
-    # organization_role_grants -> user | group#member  admin|builder|auditor organization
     (
         "org_role_user_admin",
         rows.OrgRoleRow(ORG, "admin", "user", U),
@@ -92,7 +87,6 @@ CASES: list[tuple[str, rows.Row, set[RelationTuple]]] = [
     ),
     ("group", rows.GroupRow(G, ORG), specs("organization:O org group:G")),
     ("group_member", rows.GroupMemberRow(G, ORG, U), specs("user:U member group:G")),
-    # org_capability_grants -> user | group#member | organization#member  cap_* organization
     (
         "capability_user",
         rows.CapabilityRow(ORG, "cap_create_agent", "user", U),
@@ -108,7 +102,6 @@ CASES: list[tuple[str, rows.Row, set[RelationTuple]]] = [
         rows.CapabilityRow(ORG, "cap_publish_marketplace", "organization", ORG),
         specs("organization:O#member cap_publish_marketplace organization:O"),
     ),
-    # shared resource rows -> org + owner (user_id); is_system rows -> nothing (fanout only)
     *[
         (
             f"shared_{kind}",

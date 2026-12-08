@@ -57,7 +57,6 @@ async def _require_reshare(
     cid = row.credential_id
     company = await db.get(Credential, cid)
     if company is not None and is_company_credential(company, ctx.tenant_id):
-        # The company designates who may use it; sharing the resource adds no one.
         if await company_credential_usable(
             db, company, user_id=ctx.user_id, org_id=ctx.org_id, tenant_id=ctx.tenant_id
         ):
@@ -118,7 +117,7 @@ async def set_mode(
     if isinstance(row, McpServer) and before is not None:
         await registrations.recheck(db, ctx, row, before=before)
     if payload.credential_mode != "per_user":
-        await require_unshared_for_personal(db, ctx, row)  # 10.4: lends the owner's account
+        await require_unshared_for_personal(db, ctx, row)
     kind = kind_of(row)
     await audit_service.record_event(
         db,

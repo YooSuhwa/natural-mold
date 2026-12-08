@@ -44,7 +44,6 @@ export function AgentAccessProvider({
   return <AgentAccessContext.Provider value={access}>{children}</AgentAccessContext.Provider>
 }
 
-/** Full access outside a provider (creation screens edit a draft the caller owns). */
 export function useAgentAccess(): AgentAccess {
   return useContext(AgentAccessContext)
 }

@@ -146,7 +146,7 @@ async def test_delete_user_removes_the_accounts_files_after_commit(
 
     with patch("app.agent_runtime.checkpointer.delete_thread", AsyncMock()):
         deleted = await delete_user(db, user.id)
-    assert all(path.exists() for path in owned)  # nothing is removed before the commit
+    assert all(path.exists() for path in owned)
     await db.commit()
     await remove_user_files(deleted)
 

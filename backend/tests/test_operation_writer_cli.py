@@ -133,7 +133,6 @@ def test_cli_error_redacts_argument_values(tmp_path: Path) -> None:
         check=False,
     )
 
-    # Then: only the exception class is emitted and the value never appears.
     assert result.returncode == 2
     assert result.stdout == ""
     assert result.stderr == "operation ledger rejected: LedgerError\n"
@@ -188,7 +187,6 @@ def test_cli_rejects_embedded_credentials_private_keys_and_traversal(
         check=False,
     )
 
-    # Then: output is redacted and the verified prefix is byte-identical.
     assert result.returncode == 2
     assert result.stdout == ""
     assert result.stderr == "operation ledger rejected: LedgerError\n"

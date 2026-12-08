@@ -132,7 +132,6 @@ class LeaseBoundToolMiddleware(AgentMiddleware):
         if descriptor is None:
             return self._deny(request, DESCRIPTOR_NOT_PREPARED)
         if descriptor.operation_kind == ORCHESTRATION_ADMISSION:
-            # ``task`` must be short-circuited by the prepared task wrapper first.
             return self._deny(request, LIVE_RESOURCE_NOT_PREPARED)
         try:
             async with open_dispatch_permit(

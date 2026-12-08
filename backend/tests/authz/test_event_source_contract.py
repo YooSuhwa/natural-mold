@@ -27,7 +27,6 @@ def test_projection_ordering_is_explicit_for_all_source_events() -> None:
             errors.append(event.source_cells[0] + ": revocation")
         if event.deletes and not event.scopes and event.resolution != "R7":
             errors.append(event.source_cells[0] + ": missing marker")
-    # Then: only the documented gated tenant purge is exempt from per-resource markers.
     assert errors == []
 
 

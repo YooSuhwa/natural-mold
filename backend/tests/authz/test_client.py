@@ -33,7 +33,7 @@ def wire() -> Iterator[tuple[FgaWire, AuthzSettings]]:
     fixture = FgaWire()
 
     class Handler(BaseHTTPRequestHandler):
-        def do_POST(self) -> None:  # noqa: N802 — stdlib HTTP handler protocol
+        def do_POST(self) -> None:
             self.rfile.read(int(self.headers["Content-Length"]))
             fixture.requests.append(self.path)
             fixture.auth_headers.append(self.headers.get("Authorization"))
@@ -45,7 +45,7 @@ def wire() -> Iterator[tuple[FgaWire, AuthzSettings]]:
             try:
                 self.wfile.write(fixture.payload if status == 200 else b'{"code":"internal_error"}')
             except (BrokenPipeError, ConnectionResetError):
-                return  # The timeout scenario intentionally closes the client socket.
+                return
 
         def log_message(self, format: str, *args: str | int) -> None:
             return
@@ -81,7 +81,6 @@ async def test_check_retries_when_server_returns_transient_failure(wire):
 
 
 async def test_check_fails_closed_when_server_never_responds_in_budget(wire):
-    # Given: the server blocks until the test releases it; no arbitrary sleeps.
     fixture, config = wire
     fixture.wait.clear()
     config.openfga_timeout_ms = 40
@@ -108,7 +107,6 @@ async def test_batch_maps_correlation_ids_when_response_order_is_reversed(wire):
 async def test_batch_fails_closed_when_any_check_has_error(wire):
     fixture, config = wire
     fixture.payload = b'{"result":{"0":{"error":{"input_error":"validation_error"}}}}'
-    # When / Then: partial batch errors cannot become a cached allow.
     async with client.open_client(config) as fga:
         with pytest.raises(client.AuthzUnavailable):
             await fga.batch_check(

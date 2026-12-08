@@ -36,8 +36,6 @@ from tests.agent_runtime.langgraph_streaming_fixtures import ProtocolAgent, sse_
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
 
-# Opaque, high-entropy token: no sensitive key prefix, not Bearer/sk-/JWT/DSN,
-# so heuristics cannot mask it — only value-based replacement can.
 OPAQUE_SECRET = "Xq9fGh2KpL8mNvR4tokenvalue"
 
 
@@ -103,9 +101,6 @@ async def _fake_prepare_agent(agent: ProtocolAgent):
 
 @pytest.mark.asyncio
 async def test_protocol_stream_masks_opaque_tool_secret_in_sse_and_persist(monkeypatch) -> None:
-    # Plain prose around the secret: NO sensitive key (``token=``/``api_key=``)
-    # in front of it, so SENSITIVE_ASSIGNMENT_RE / the value heuristics cannot
-    # touch it. Only value-based replacement of the run secret masks it.
     leaky = f"the search returned {OPAQUE_SECRET} as the result"
     agent = ProtocolAgent([_tool_output_event(leaky)])
 
@@ -114,8 +109,6 @@ async def test_protocol_stream_masks_opaque_tool_secret_in_sse_and_persist(monke
         "_prepare_agent",
         await _fake_prepare_agent(agent),
     )
-    # IMPORTANT: do NOT stub stream_agent_response_langgraph — we want the real
-    # emit() → redact_protocol_data() path under the runner's ContextVar.
 
     trace_sink: list[dict[str, Any]] = []
     persisted: list[list[dict[str, Any]]] = []
@@ -148,7 +141,6 @@ async def test_protocol_stream_masks_opaque_tool_secret_in_sse_and_persist(monke
     assert OPAQUE_SECRET not in persist_blob, "opaque tool secret leaked into persistence"
     assert "<redacted>" in persist_blob
 
-    # trace_sink feeds the operator debug trace; must be masked too.
     assert OPAQUE_SECRET not in json.dumps(trace_sink)
 
 
@@ -182,8 +174,6 @@ async def test_protocol_stream_contextvar_resets_after_run(monkeypatch) -> None:
 
     assert get_run_secrets() is None
 
-    # Run 2: a cfg WITHOUT the secret. The same opaque string in the output is
-    # not in run 2's set, so it survives (heuristics can't catch this shape).
     agent2 = ProtocolAgent(
         [_tool_output_event(f"the search returned {OPAQUE_SECRET} as the result")]
     )

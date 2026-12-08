@@ -31,11 +31,6 @@ interface GuardrailRegistrationCardProps {
   isAdmin: boolean
 }
 
-/**
- * Who may register tools, MCP servers, skills and agents, whether an administrator checks
- * what the others register, and whether they may share it (tool-governance-plan 3.6).
- * Company members read it; company admins change it.
- */
 export function GuardrailRegistrationCard({ tenantId, isAdmin }: GuardrailRegistrationCardProps) {
   const t = useTranslations('guardrails.registration')
   const settings = useRegistrationSettings(tenantId)

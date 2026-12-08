@@ -11,11 +11,6 @@ type Choice = 'none' | ToolApprovalToolV1['mode']
 
 const EMPTY_CLAUSE: ToolApprovalClause = { source: 'args', path: '', op: 'exists' }
 
-/**
- * A tool's (or MCP server's) own approval default (tool-governance-plan 3.3): the value an
- * agent starts from when it attaches the tool. It is a default, not a floor — the agent's
- * own setting is more specific, and the company's policy bounds both.
- */
 export function ApprovalDefaultControl({
   id,
   label,
@@ -25,21 +20,16 @@ export function ApprovalDefaultControl({
   compact = false,
   onChange,
 }: {
-  /** Unique per control on the screen (the rule editor keys its inputs by it). */
   id: string
   label: string
-  /** What "no default" means here ("기본값 없음", or "서버 기본값을 따름" for an MCP tool). */
   noneLabel: string
   value: ToolApprovalToolV1 | null | undefined
   disabled?: boolean
   compact?: boolean
-  /** Saves the value; the control shows it until the returned promise settles. */
   onChange: (next: ToolApprovalToolV1 | null) => void | Promise<void>
 }) {
   const t = useTranslations('toolApproval')
-  // A condition is sent once it names an argument; until then it lives here.
   const [draft, setDraft] = useState<ToolApprovalClause | null>(null)
-  // What was just sent, shown until the save (and the refetch behind it) settles.
   const [sent, setSent] = useState<ToolApprovalToolV1 | null | undefined>(undefined)
   const shown = sent === undefined ? value : sent
   const saved = shown?.mode === 'when' ? (shown.rule?.all?.[0] ?? EMPTY_CLAUSE) : null

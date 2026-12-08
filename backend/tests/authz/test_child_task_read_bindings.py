@@ -135,7 +135,6 @@ async def test_bindings_require_private_owner_org_and_requested_run(
     stranger = other.context
     db.add_all(
         [
-            # A stale row in a separate child group must reveal neither its call nor namespace.
             ConversationChildTask(
                 run_id=child_case.run_id,
                 current_run_id=child_case.run_id,
@@ -259,8 +258,6 @@ async def test_resumed_task_requires_both_admitted_identities(
             ),
         )
         run_ids.append(resumed.run_id)
-    # The alternate tip has the same valid actor and participants as the replayed
-    # nested resume chain. Only the durable parent pointers distinguish the branches.
     sibling = run_ids.pop()
     await db.execute(
         update(ConversationRun)
@@ -295,7 +292,6 @@ async def test_legacy_visibility_requires_feature_off_and_no_root_pin_across_con
     graph = child_case.graph
     conversation = await db.get(Conversation, graph.conversation_ids[0])
     assert conversation is not None
-    # A separate historical run in the same conversation precedes the first admission pin.
     old = ConversationRun(
         conversation_id=conversation.id,
         agent_id=graph.agent_id,

@@ -1,12 +1,9 @@
-#!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.12"
 # dependencies = ["anyio>=4,<5", "asyncpg>=0.29,<1", "sqlalchemy[asyncio]>=2,<3"]
 # ///
 
-# 1. Install uv: curl -LsSf https://astral.sh/uv/install.sh | sh
 # 2. Set RLS_DATABASE_URL to a seeded disposable PostgreSQL database.
-# 3. Run: uv run scripts/p0/rls_counter.py
 
 from __future__ import annotations
 
@@ -22,7 +19,6 @@ TA: Final = "aaaaaaaa-0000-0000-0000-000000000001"
 
 
 async def counterexamples(engine: AsyncEngine) -> int:
-    # A: nullif 없이 캐스팅하면 재사용 연결에서 오류
     invalid_uuid = False
     async with engine.connect() as connection:
         await connection.execute(text("select set_config('app.tenant_id', :t, true)"), {"t": TA})
@@ -39,7 +35,6 @@ async def counterexamples(engine: AsyncEngine) -> int:
                 str(error).splitlines()[0][:90],
             )
             await connection.rollback()
-    # B: is_local=false 로 설정하면 풀의 다음 사용자에게 값이 남음
     async with engine.connect() as connection:
         await connection.execute(text("select set_config('app.tenant_id', :t, false)"), {"t": TA})
         await connection.commit()

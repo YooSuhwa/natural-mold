@@ -552,9 +552,7 @@ def _pending_lifecycle_journal(evidence_lock: EvidenceWriterLock) -> dict[str, J
         ):
             raise LedgerError("lifecycle journal directory is unsafe")
         pending: dict[str, JSONValue] | None = None
-        for name in sorted(
-            os.listdir(directory)  # noqa: PTH208 - descriptor-bound enumeration
-        ):
+        for name in sorted(os.listdir(directory)):
             if not name.endswith(".json"):
                 raise LedgerError("lifecycle journal namespace is unsafe")
             descriptor = os.open(

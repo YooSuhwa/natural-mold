@@ -1,7 +1,3 @@
-# /// script
-# requires-python = ">=3.12"
-# dependencies = ["pytest"]
-# ///
 # Run via official wrapper, dedicated PYTHONPATH and -c backend/pyproject.toml -p tests.conftest.
 """Real JWT private API child projection witnesses with ordinary/operator controls."""
 
@@ -58,7 +54,6 @@ async def test_http_api_children_keep_private_scope(
     control = await client.get(path)
     assert control.status_code == 200 and marker not in control.text
     if edge == "deployment_agent":
-        # The foreign Agent must not already have a deployment (agent_id is unique).
         await db.execute(delete(AgentDeployment).where(AgentDeployment.id == api_case.second.id))
         await db.execute(
             update(AgentDeployment)
@@ -93,7 +88,6 @@ async def test_revoke_denies_key_with_foreign_deployment_before_effect(
     await db.commit()
     with pytest.raises(AppError) as captured:
         await service.revoke_api_key(db, own, key.id)
-    # Then the operation is hidden before changing the key.
     assert captured.value.status == 404
     await db.commit()
     await db.refresh(key)

@@ -71,7 +71,7 @@ async def test_enforced_decisions_never_consult_is_super_user(
     target = await _item()
     await place(target, "stranger")
     matrix.as_user(super_user=True)
-    matrix.use(mode)  # no tuples: an operator is an ordinary principal under enforce
+    matrix.use(mode)
     response = await matrix.call(client, Probe(f"GET {BASE}/items/{{item_id}}"), target)
     assert_contract(response, {"legacy": 404, "enforce": 404, "down": 503}[mode])
 

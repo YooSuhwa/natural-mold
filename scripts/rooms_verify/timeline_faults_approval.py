@@ -27,8 +27,6 @@ if TYPE_CHECKING:
 async def _pending_item(
     fx: WorkFixture, assignment: UUID, native_id: UUID, *, reason: str
 ) -> dict[str, Any]:
-    # The worker has reached a durable interrupt. The publisher may still need to
-    # process the committed wait before we append the public end-of-replay marker.
     origin = "approval" if reason == "approval" else "wait"
     async with asyncio.timeout(60):
         while True:
@@ -195,7 +193,6 @@ async def _replay(
             await asyncio.gather(_applied(replay, marker), _applied(public, marker))
             _check_items([e["value"]["item"] for e in replay.received if _wait_item(e)], expected)
             _check_items([e["value"]["item"] for e in public.received if _wait_item(e)], None)
-            # A later public barrier proves both readers drained the same durable prefix.
             peer_view = await _snapshot(manager, room)
             _check_items(peer_view["items"], None)
             assignment = f"/api/rooms/{room}/assignments/{expected['assignmentId']}/snapshot"

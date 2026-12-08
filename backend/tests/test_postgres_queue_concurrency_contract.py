@@ -37,7 +37,6 @@ def test_queue_concurrency_runner_selects_reviewed_queue_and_steering_cases(
 
     exit_code, _output = run_test_child(environment, "queue-concurrency")
 
-    # Then queue locks, steering races and cross-process recovery run together.
     assert exit_code == 0
     assert commands == [
         [

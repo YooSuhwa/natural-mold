@@ -46,8 +46,6 @@ async def resolve_credential_for_model(
         cred = await credential_service.get_for_user(db, explicit_credential_id, context)
         if cred is not None:
             return cred
-        # Explicit but invalid — surface to caller; do not silently fall
-        # through to default. Mismatch likely means a stale UI state.
         return None
 
     if model.default_credential_id is not None:

@@ -19,17 +19,6 @@ import { focusTextareaAtEnd } from './composer-focus'
 
 const HISTORY_SEP = '\u0000'
 
-/**
- * ↑/↓ 컴포저 입력 히스토리 (readline 스타일).
- *
- * - ↑는 캐럿이 첫 줄일 때만, ↓는 마지막 줄일 때만 히스토리로 승격 —
- *   그 외에는 일반 커서 이동을 그대로 둔다(멀티라인 안전).
- * - 탐색 진입 시 작성 중이던 draft를 보관하고, ↓로 최신을 지나 내려오면 복원.
- * - 불러온 항목을 편집하면(외부 setText 포함) 탐색 상태를 리셋한다.
- * - IME 조합 중(isComposing)에는 개입하지 않는다 — 한국어 입력 안전.
- *
- * 히스토리 소스는 현재 스레드의 user 메시지라 리로드 후에도 유지된다.
- */
 export function useComposerHistory(conversationId: string | null): {
   handleHistoryKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void
 } {
@@ -60,7 +49,6 @@ export function useComposerHistory(conversationId: string | null): {
     lastAppliedRef.current = null
   }, [conversationId, policyVersion])
 
-  // 사용자가 항목을 편집(또는 전송으로 비워짐)하면 탐색 이탈 — readline 단순형.
   useEffect(() => {
     if (lastAppliedRef.current !== null && composerText !== lastAppliedRef.current) {
       indexRef.current = -1
@@ -72,7 +60,6 @@ export function useComposerHistory(conversationId: string | null): {
     (textarea: HTMLTextAreaElement, next: string) => {
       lastAppliedRef.current = next
       aui.composer.setText(next)
-      // setText → 외부값 동기화 이후 캐럿을 끝으로.
       requestAnimationFrame(() => focusTextareaAtEnd(textarea))
     },
     [aui],

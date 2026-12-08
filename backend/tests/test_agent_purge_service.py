@@ -51,7 +51,6 @@ async def test_owner_without_org_admin_cannot_start_purge(client: AsyncClient) -
 
 
 async def test_exact_unicode_name_purge_is_idempotent(client: AsyncClient) -> None:
-    # Given: an org-admin archives a stopped Agent with a composed Unicode name.
     await grant_test_org_admin()
     name = "Caf\u00e9 purge"
     async with TestSession() as db:
@@ -66,7 +65,6 @@ async def test_exact_unicode_name_purge_is_idempotent(client: AsyncClient) -> No
         json={"confirmation_name": normalize("NFD", name)},
     )
 
-    # Then: no receipt or deletion is created for the wrong codepoint sequence.
     assert mismatch.status_code == 409
     assert mismatch.json()["error"]["code"] == "AGENT_PURGE_NAME_MISMATCH"
     async with TestSession() as db:
@@ -132,7 +130,6 @@ async def test_restore_conflicts_with_preparing_purge_receipt(client: AsyncClien
 
     restored = await client.post(f"/api/agents/{agent_id}/restore")
 
-    # Then: the same lifecycle lock protects the archived state for transaction B.
     assert restored.status_code == 409
     assert restored.json()["error"]["code"] == "AGENT_LIFECYCLE_EXECUTION_PENDING"
     async with TestSession() as db:
@@ -172,7 +169,6 @@ async def test_purge_materializes_history_before_detaching_agent(
             )
         )
 
-    # Then: a fresh session sees the retained graph detached after a complete manifest.
     assert receipt.state == "completed"
     assert saver.deleted_threads == [str(history.conversation_id)]
     async with TestSession() as db:
@@ -240,7 +236,6 @@ async def test_purge_aborts_when_any_conversation_manifest_is_incomplete(
         )
         await db.commit()
 
-        # When: transaction B uses metadata-only governance SQL and revalidates membership.
         statements: list[str] = []
 
         def capture_statement(*, statement: str, **_: Never) -> None:

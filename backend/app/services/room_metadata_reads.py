@@ -35,13 +35,10 @@ async def _policy(db: AsyncSession, actor: OrgContext) -> GatePolicy | None:
     try:
         return await read_room_publication_policy(db, actor.tenant_id)
     except GateRejected:
-        # Retained room access can still return the envelope when publication is paused.
         return None
 
 
 def _display_when_off(value: str | None) -> str | None:
-    # The Room gate's explicit off policy leaves text unchanged. Protocol secrets
-    # and storage references still cannot be published or selected by a search.
     return value if value is not None and not is_private_egress_identifier(value) else None
 
 
@@ -186,7 +183,6 @@ async def room_detail(
     [source] = await _sources(db, actor, [room])
     instruction = await _instruction(db, actor, room_id)
     policy = await _policy(db, actor)
-    # A remote detector must never occupy a database connection or delay a role change.
     await db.commit()
     summary = await source.publish(policy)
     safe_instruction = await _text(policy, instruction[2])
@@ -203,7 +199,6 @@ async def room_detail(
         visible = await visible_instruction_file_ids(
             db, actor, room_id=room_id, instruction_version_id=instruction[1], authz=authz
         )
-        # Return only IDs bound to the same authenticated version as the text.
         readable_files = tuple(file_id for file_id in instruction[3] if file_id in visible)
     await _require_policy(db, actor, policy)
     return RoomDetail.model_validate(
@@ -258,8 +253,6 @@ async def _page_when_off(
             if (value := _display_when_off(raw))
         )
 
-    # Publication is entirely local for this policy. Filter the exact display
-    # values before the batched authorization immediately preceding delivery.
     rows = await visible_rooms(
         db,
         actor,
@@ -396,8 +389,6 @@ async def room_page(
                 pinned = await source.publish(policy)
                 checked[include_room_id] = source
 
-    # Include skipped matches and the extra match used for has_more. Even their
-    # existence is sensitive if access or the approved search terms changed.
     keys = list(checked)
     for i in range(0, len(keys), 100):
         ids = keys[i : i + 100]

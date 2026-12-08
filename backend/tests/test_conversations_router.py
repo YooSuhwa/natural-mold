@@ -411,8 +411,6 @@ async def test_list_conversations_page_accepts_timezone_aware_cursor(client: Asy
     cursor = first_page.json()["next_cursor"]
     assert cursor
 
-    # Re-encode the cursor with a timezone-aware timestamp ("+00:00" suffix) as
-    # an older/foreign client might send — must normalize, not crash with 500.
     padded = cursor + "=" * (-len(cursor) % 4)
     payload = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
     payload["timestamp"] = f"{payload['timestamp']}+00:00"
@@ -648,7 +646,7 @@ async def test_list_messages_empty(client: AsyncClient):
 
     async def _empty_alist(_config):
         return
-        yield  # pragma: no cover — required to make this a generator
+        yield
 
     with patch("app.agent_runtime.checkpointer.get_checkpointer") as mock_cp:
         mock_cp.return_value.aget_tuple = AsyncMock(return_value=None)
@@ -674,8 +672,6 @@ async def test_list_messages_with_data(client: AsyncClient):
     mock_checkpoint = {"channel_values": {"messages": msgs_list}}
     mock_tuple = type("CT", (), {"checkpoint": mock_checkpoint})()
 
-    # M-CHAT1b — list_messages now drives off ``alist`` (the branch tree
-    # builder). Provide a single checkpoint covering both messages.
     async def _alist(_config):
         yield type(
             "CT",

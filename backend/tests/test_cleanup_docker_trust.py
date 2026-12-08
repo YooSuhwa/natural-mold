@@ -45,7 +45,6 @@ def test_trusted_system_paths_skip_unsafe_optional_prefix(
 
     trusted = docker_trust._trusted_system_paths()
 
-    # Then: the unsafe optional directory cannot enter the Docker lookup path.
     assert trusted == ("/usr/bin", "/bin")
 
 
@@ -70,7 +69,6 @@ def test_trusted_system_paths_reject_unsafe_mandatory_prefix(
     monkeypatch.setattr(docker_trust, "SYSTEM_PATH_CANDIDATES", candidates)
     monkeypatch.setattr(docker_trust, "Path", SystemPath)
 
-    # When/Then: losing a mandatory trust root fails closed.
     with pytest.raises(docker_trust.DockerTrustError, match=r"^docker_preflight_failed$"):
         docker_trust._trusted_system_paths()
 
@@ -97,7 +95,6 @@ def test_trusted_system_paths_reject_optional_stat_error(
     monkeypatch.setattr(docker_trust, "SYSTEM_PATH_CANDIDATES", candidates)
     monkeypatch.setattr(docker_trust, "Path", SystemPath)
 
-    # When/Then: only absent optional directories are skipped; errors still fail closed.
     with pytest.raises(docker_trust.DockerTrustError, match=r"^docker_preflight_failed$"):
         docker_trust._trusted_system_paths()
 
@@ -128,7 +125,6 @@ def test_cleanup_docker_rejects_override_below_omitted_optional_prefix(
     monkeypatch.setattr(docker_trust, "_trusted_system_paths", lambda: ("/usr/bin", "/bin"))
     monkeypatch.setenv(docker_trust.DOCKER_ENVIRONMENT_NAME, "/usr/local/bin/docker")
 
-    # When/Then: an override cannot restore the omitted optional root.
     with pytest.raises(docker_trust.DockerTrustError, match=r"^docker_preflight_failed$"):
         docker_trust.resolve_trusted_docker()
 
@@ -177,7 +173,6 @@ def test_cleanup_docker_rejects_symlink_target_below_omitted_prefix(
         lambda command, *, path: str(launcher) if command == "docker" else None,
     )
 
-    # When/Then: final-target validation rejects the indirect omitted-root executable.
     with pytest.raises(docker_trust.DockerTrustError, match=r"^docker_preflight_failed$"):
         docker_trust.resolve_trusted_docker()
 
@@ -196,7 +191,6 @@ def test_cleanup_docker_resolution_ignores_inherited_path(
 
     selected = docker_trust.resolve_trusted_docker()
 
-    # Then: only the explicitly reviewed system search path participates.
     assert selected == str(trusted)
 
 
@@ -224,7 +218,6 @@ def test_cleanup_docker_resolution_rejects_requested_path_outside_system_prefix(
     monkeypatch.setattr(docker_trust, "_trusted_system_paths", lambda: (str(trusted.parent),))
     monkeypatch.setenv("MOLDY_GATE_DOCKER", str(shadow))
 
-    # When/Then: an inherited executable override cannot expand the trust boundary.
     with pytest.raises(docker_trust.DockerTrustError, match=r"^docker_preflight_failed$"):
         docker_trust.resolve_trusted_docker()
 
@@ -263,7 +256,6 @@ def test_cleanup_docker_probe_drops_endpoint_selectors(
 
     docker_trust.probe_docker(("ps", "-aq"), timeout=10)
 
-    # Then: argv is absolute and the child receives only endpoint-neutral variables.
     assert captured == [
         (
             (trusted, "ps", "-aq"),
@@ -335,7 +327,6 @@ def test_postgres_manifest_probe_uses_shared_trusted_docker_and_fixed_ps(
 
     checker.validate_live_absence(payload)
 
-    # Then: Docker is shared-trusted and ps is a fixed absolute system command.
     assert docker_calls == [("inspect", "a" * 64)]
     assert process_calls[0][0] == "/bin/ps"
 
@@ -381,6 +372,5 @@ def test_gate_environment_overwrites_inherited_docker_executable(tmp_path: Path)
         trusted,
     )
 
-    # Then: only the captured path reaches the cleanup validators.
     assert environment["MOLDY_GATE_DOCKER"] == "/usr/local/bin/docker"
     assert environment["MOLDY_GATE_DOCKER_IDENTITY"] != "f" * 64

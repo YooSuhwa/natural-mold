@@ -34,7 +34,7 @@ async def run_checkpoint_for_steers(
 
     try:
         return await run_checkpoint(conversation_id, run_id, saver=saver, tenant_id=tenant_id)
-    except Exception as exc:  # noqa: BLE001 - storage failure cannot acknowledge a delivery
+    except Exception as exc:
         logger.warning("Steer checkpoint unavailable for run %s (%s)", run_id, type(exc).__name__)
         return None
 

@@ -133,12 +133,10 @@ class TestPerThreadRuntimeRoot:
         assert "thread-a" in str(ctx_a.runtime_root)
         assert "thread-b" in str(ctx_b.runtime_root)
 
-        # Both materialized their own copy of the skill (separate inodes).
         skill_a = ctx_a.descriptors["s1"].runtime_storage_path / "SKILL.md"
         skill_b = ctx_b.descriptors["s1"].runtime_storage_path / "SKILL.md"
         assert skill_a.exists() and skill_b.exists()
         assert skill_a != skill_b
-        # symlinks=False ⇒ writes through one path do NOT mutate the other.
         skill_a.write_text("# THREAD A ONLY\n")
         assert skill_b.read_text() == "# canonical\n", (
             "copytree(symlinks=False) failed — thread-a write leaked into thread-b's runtime root"
@@ -158,7 +156,7 @@ class TestPerThreadRuntimeRoot:
         mount that leaked sibling skills (deletion-analysis §1.(a))."""
 
         src_s1 = _seed_skill_on_disk(tmp_path, slug="s1")
-        _seed_skill_on_disk(tmp_path, slug="s2")  # exists on disk, not attached
+        _seed_skill_on_disk(tmp_path, slug="s2")
 
         cfg = _make_cfg(
             thread_id="thread-only-s1",
@@ -168,8 +166,6 @@ class TestPerThreadRuntimeRoot:
         tool = _create_skill_execute_tool(ctx)
         execute = tool_coroutine(tool)
 
-        # The descriptor map only contains s1 — s2 is filtered out at
-        # build time, so the runtime tool rejects it.
         result = await execute(
             skill_directory="/runtime/thread-only-s1/skills/s2/",
             command="python scripts/run.py",
@@ -200,7 +196,6 @@ class TestPerThreadRuntimeRoot:
         build_skill_runtime_context(cfg_a, data_dir=tmp_path)
         ctx_b = build_skill_runtime_context(cfg_b, data_dir=tmp_path)
 
-        # User B has empty descriptors → every slug rejected.
         assert ctx_b.descriptors == {}
 
         tool_b = _create_skill_execute_tool(ctx_b)
@@ -210,8 +205,6 @@ class TestPerThreadRuntimeRoot:
         )
         assert "not attached" in result
 
-        # And User B's runtime root is a separate dir from User A's.
-        # The thread_id scope is the per-user partition.
         assert "thread-user-a" not in str(ctx_b.runtime_root)
 
     def test_runtime_root_can_be_scoped_by_agent_runtime_name(
@@ -360,8 +353,6 @@ class TestExecuteInSkillPathValidation:
         tool = _create_skill_execute_tool(ctx)
         execute = tool_coroutine(tool)
 
-        # Each payload's final segment is NOT in the descriptor map →
-        # "skill not attached" rejection without running anything.
         for attempt in (
             "/etc/passwd",
             "/etc/",
@@ -419,7 +410,6 @@ class TestExecuteInSkillPathValidation:
 
         tool_a = _create_skill_execute_tool(ctx_a)
         result = await tool_coroutine(tool_a)(
-            # Spoofed prefix points at thread B but slug is still s1.
             skill_directory="/runtime/thread-b/skills/s1/",
             command="python scripts/read_skill.py",
         )

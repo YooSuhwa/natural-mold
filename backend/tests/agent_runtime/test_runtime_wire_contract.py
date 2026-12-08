@@ -181,8 +181,6 @@ async def test_runtime_wire_contract_matches_checked_raw_to_wire_fixture() -> No
 
     manifest = await _collect_manifest()
 
-    # When: every protocol boundary is observed through the same collector.
-    # Then: stored adaptation, SSE wire, canonical input, and persisted data agree with review.
     assert_contract_matches("runtime_wire_v1.json", manifest)
 
 
@@ -195,7 +193,6 @@ async def test_runtime_wire_contract_keeps_stable_delivery_fields_in_persisted_o
     wire_events = manifest["wire_sse"]
     persisted_events = manifest["persistable"]
 
-    # Then: persistence changes data visibility only, never event identity or order.
     assert len(wire_events) == len(persisted_events)
     assert [
         (
@@ -248,7 +245,6 @@ async def test_runtime_wire_contract_reports_precise_mutation_paths() -> None:
     )
     checkpoint_mutation["persistable"][values_index]["checkpoint_ns"] = "wrong-namespace"
 
-    # Then: a replay-affecting checkpoint mutation identifies its exact stored path.
     assert contract_diff_paths(expected, checkpoint_mutation) == [
         f"$.persistable[{values_index}].checkpoint_ns"
     ]

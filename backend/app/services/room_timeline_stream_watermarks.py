@@ -54,7 +54,6 @@ class RoomWatermarks:
                         refreshed.update(await self._read(group))
                 tenant.values = refreshed
                 tenant.tick = tick
-            # Absence/rewind must enter the regular read and authorization paths.
             return tenant.values.get(key) != position
 
     def forget(self, key: RoomStreamKey, active: Sequence[RoomStreamKey]) -> None:

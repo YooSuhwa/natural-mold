@@ -51,7 +51,6 @@ def parent_exists(quote: Quote, child: str, parent: Parent, *, catalog: bool = F
         if catalog:
             allowed = f"({allowed} OR boundary_parent.tenant_id IS NULL)"
         predicate += f" AND ({allowed})"
-    # Identifiers come from the static manifest and are dialect-quoted.
     result = f"EXISTS (SELECT 1 FROM {quote(parent.table)} AS boundary_parent WHERE {predicate})"  # noqa: S608
     return f"({local} IS NULL OR {result})" if parent.optional else result
 
@@ -65,7 +64,7 @@ def _scoped(read: str, write: str) -> tuple[str, str]:
 
 def _identity(name: str) -> TablePolicy:
     own = f"{'id' if name == 'users' else 'user_id'} = {USER}"
-    if name == "users":  # company members see each other's profile rows
+    if name == "users":
         own += (
             " OR EXISTS (SELECT 1 FROM tenant_members AS member "  # noqa: S608 - fixed SQL
             f"WHERE member.user_id = users.id AND member.tenant_id = {TENANT} "
@@ -103,7 +102,7 @@ def _special(quote: Quote, name: str) -> TablePolicy:
     match SpecialTable(name):
         case SpecialTable.TENANTS:
             read, write = _scoped(f"id = {TENANT}", f"id = {TENANT}")
-        case SpecialTable.TEMPLATES:  # 8.9: platform-only agent templates, read by all
+        case SpecialTable.TEMPLATES:
             read, write = f"({PLATFORM}) OR ({TENANT} IS NOT NULL)", PLATFORM
         case SpecialTable.HEALTH_HISTORY:
             kinds = (("model", "models"), ("mcp_server", "mcp_servers"))
@@ -115,8 +114,6 @@ def _special(quote: Quote, name: str) -> TablePolicy:
                     for kind, table in kinds
                 )
 
-            # Companies read the health of platform catalog models/servers; only
-            # the platform health sweep writes it.
             read, write = _scoped(allowed(catalog=True), allowed(catalog=False))
         case SpecialTable.SKILL_USAGE:
             read = write = _skill_usage(quote, name)
@@ -163,8 +160,6 @@ def _goal_policy(quote: Quote, name: str) -> TablePolicy:
 
 
 def _independent_job_policy(quote: Quote, name: str) -> TablePolicy:
-    # A delegated job links two private conversations. Check both run bindings
-    # even when the inserting session knows an otherwise valid foreign UUID.
     job = quote(name)
     bindings = [f"{job}.tenant_id = {TENANT}"]
     for side in ("parent", "child"):
@@ -197,9 +192,6 @@ def _table_policy(quote: Quote, name: str) -> TablePolicy:
         read = f"({write} OR tenant_id IS NULL)" if name in PLATFORM_CATALOG else write
         return TablePolicy(name, *_scoped(read, write))
     if name == AUTHZ_QUEUE:
-        # Request paths (signup on the identity scope, company sessions) enqueue the tuples of
-        # their own membership/share changes in the same transaction; only the platform drain
-        # reads, updates or deletes queue rows.
         return TablePolicy(
             name, PLATFORM, f"({PLATFORM}) OR ({IDENTITY}) OR ({TENANT} IS NOT NULL)"
         )

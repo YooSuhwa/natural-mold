@@ -70,7 +70,7 @@ async def test_enforced_manager_approves_a_lower_level_but_never_a_higher_one(
     obj = f"tool:{tool.id}"
     request_id = await _request(client, authz, "tool", tool.id, "viewer")
     authz.use(tuples(FOREIGN_USER_ID, ("can_use", obj), ("can_share", obj)))
-    with acting_as(test_app, OTHER_USER_ID):  # no tuples: the owner is a stranger here
+    with acting_as(test_app, OTHER_USER_ID):
         assert (await client.post(f"{PATH}/{request_id}/approve", json={})).status_code == 404
     authz.use(tuples(OTHER_USER_ID, ("can_use", obj), ("can_share", obj)))
     with acting_as(test_app, OTHER_USER_ID):

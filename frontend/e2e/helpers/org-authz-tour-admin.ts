@@ -140,8 +140,6 @@ async function removalSteps(t: TourContext): Promise<void> {
     await dialog().getByRole('button', { name: '이전', exact: true }).click()
     await dialog().getByRole('button', { name: '이전', exact: true }).click()
     await settleUi(page)
-    // "Transfer now" is offered only when the caller can govern the resource;
-    // legacy mode hides it by design, so shot 30 exists only in fga mode.
     const transferNow = dialog().getByRole('button', { name: /지금 바로 이전/ })
     if ((await transferNow.count()) > 0) {
       await transferNow.first().click()

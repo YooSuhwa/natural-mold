@@ -19,7 +19,6 @@ from tests.test_conversation_gate_snapshot_projection import (
 
 pytestmark = pytest.mark.asyncio
 
-# The required model saw an ACCOUNT span shaped like "###-####-####" in a UUIDv6.
 _CHECKPOINT = "1fa7bead-a123-6456-8456-abcdefabcdef"
 _SAFE_CHECKPOINT = "1fa7bead-abcd-6ace-8fed-abcdefabcdef"
 _THREAD = "abcdefab-1234-4567-890a-abcdefabcdef"

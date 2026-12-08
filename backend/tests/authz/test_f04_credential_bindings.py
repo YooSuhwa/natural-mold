@@ -30,7 +30,7 @@ async def _scope(db: AsyncSession) -> None:
 KEYS = {"http_request": "http_bearer", "gmail_send": "google_workspace_oauth2"}
 
 
-async def _per_user_tool(db: AsyncSession, *, owner=TEST_USER_ID, definition="http_request"):  # noqa: ANN001, ANN202
+async def _per_user_tool(db: AsyncSession, *, owner=TEST_USER_ID, definition="http_request"):
     tool = await add_tool(db, owner=owner)
     tool.definition_key, tool.credential_mode = definition, "per_user"
     tool.credential_definition_key = KEYS[definition]

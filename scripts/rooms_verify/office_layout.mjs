@@ -21,7 +21,6 @@ try {
     viewport: { width: 1440, height: 900 },
   });
 
-  // Keep the first rendered frame's module versions when other checks rebuild Vite.
   await page.routeWebSocket(
     (socket) => socket.pathname.startsWith("/office/"),
     () => {},
@@ -133,8 +132,6 @@ try {
 
       return samples;
     }
-    // Test the closed entrance as seen on first load, then move its two real
-    // leaves aside to check the aperture. Furniture and foliage remain present.
     const closedDoor = entranceSightlines();
     room.doors.greenhouse.setOpen(1);
     room.root.updateMatrixWorld(true);
@@ -190,8 +187,6 @@ try {
         .footprint()[0],
     ).left;
     const aquariumBack = modelBounds(room.aquarium).max.x;
-    // Local +z is the operating face on both devices. Check the rendered back
-    // as well as the fixture's axis: a single close corner is not a flush back.
     const wallEquipment = [room.arcade, room.water].map((item) => {
       const forward = item.group
         .localToWorld(new Vector3(0, 0, 1))

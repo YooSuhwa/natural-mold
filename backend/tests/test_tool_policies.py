@@ -86,27 +86,23 @@ def _decide(
 @pytest.mark.parametrize(
     ("tools", "kwargs", "expected"),
     [
-        # Switched off: hidden, whatever the level or the agent says.
         (
             {"mcp:t1": {"enabled": False}},
             {"settings": NEVER, "actions": RELAXED},
             ("hidden", "company_tool_disabled"),
         ),
         ({SERVER: {"enabled": False}}, {"level": R}, ("hidden", "company_tool_disabled")),
-        # The tool's own row wins over its server's.
         (
             {SERVER: {"enabled": False}, "mcp:t1": {"enabled": True}},
             {"actions": RELAXED},
             ("ask", "risk_default"),
         ),
-        # Switched on inside a blocked level: usable, and it asks.
         (
             {"mcp:t1": {"enabled": True}},
             {"actions": {"external_mutation": "block"}, "settings": NEVER},
             ("ask", "company_forced"),
         ),
         ({}, {"actions": {"external_mutation": "block"}}, ("hidden", "company_block")),
-        # One allowed mode fixes the tool, for the root and for a child.
         (
             {"mcp:t1": {"allowed_modes": ["always"], "default_mode": "always"}},
             {"settings": NEVER, "actions": RELAXED, "grants": ("mcp:t1",)},
@@ -122,7 +118,6 @@ def _decide(
             {"root": False},
             ("auto", "company_tool_locked"),
         ),
-        # Several allowed modes: a setting outside them is ignored and the default answers.
         (
             {"mcp:t1": {"allowed_modes": ["always", "when"], "default_mode": "always"}},
             {"settings": NEVER, "actions": RELAXED},
@@ -138,7 +133,6 @@ def _decide(
             {"settings": {"paths": {"chat": "auto"}}, "actions": RELAXED},
             ("ask", "company_tool_default"),
         ),
-        # A setting inside the allowed modes counts, even under a forced level.
         (
             {"mcp:t1": {"allowed_modes": ["always", "never"], "default_mode": "always"}},
             {"settings": NEVER},
@@ -149,7 +143,6 @@ def _decide(
             {"settings": NEVER, "root": False},
             ("ask", "company_tool_default"),
         ),
-        # A default alone: it answers where nothing closer does, and never under a forced level.
         (
             {"mcp:t1": {"default_mode": "never"}},
             {"actions": RELAXED},
@@ -234,9 +227,6 @@ def test_a_stored_policy_of_another_shape_is_refused(raw: Any) -> None:
         tool_policy_from_json(raw)
 
 
-# --- what a run reads ---------------------------------------------------------------------
-
-
 async def _row(db: AsyncSession, key: str, **values: Any) -> None:
     db.add(ResourcePolicy(tenant_id=TEST_TENANT_ID, org_id=None, resource_key=key, **values))
     await db.commit()
@@ -263,7 +253,7 @@ async def test_a_run_reads_company_rows_and_an_unreadable_row_is_off(db: AsyncSe
         "mcp:bad": ToolPolicy(False, None, None, None),
     }
     assert policy is not None and policy.blocks(ToolRef("mcp:bad", "x"), R)
-    assert not policy.blocks(ToolRef("mcp:org", "x"), R)  # organization rows are not read yet
+    assert not policy.blocks(ToolRef("mcp:org", "x"), R)
     assert builder is None
 
 
@@ -366,7 +356,6 @@ async def test_a_resume_keeps_the_pinned_policy_but_a_tool_switched_off_since_is
 
 @pytest.fixture
 async def _member(db: AsyncSession, test_app: FastAPI, monkeypatch: pytest.MonkeyPatch):
-    # A refused write is audited in a session of its own; keep it in the test database.
     monkeypatch.setattr(audit_service, "async_session", TestSession)
     await seed_scope(db)
     with acting_as(test_app, MEMBER, TEST_ORG_ID):
@@ -408,7 +397,6 @@ async def test_an_admin_saves_changes_and_removes_a_policy_and_each_step_is_audi
         "resource_name": "Mail-tool",
         "enabled": None,
     }
-    # One allowed mode is the default too: the tool is fixed to it.
     assert (body["policy"]["allowed_modes"], body["policy"]["default_mode"]) == (
         ["always"],
         "always",
@@ -690,7 +678,6 @@ async def test_the_impact_preview_lists_the_agent_settings_that_stop_applying(
         ("B keyed", "Mail-tool", "disabled"),
         ("B keyed", "read", "disabled"),
     ]
-    # A tool with its own restriction keeps it: the server's change does not reach it.
     assert [(a["name"], a["tool_name"]) for a in own_row.json()["agents"]] == [
         ("A named", "Mail-tool"),
         ("B keyed", "Mail-tool"),

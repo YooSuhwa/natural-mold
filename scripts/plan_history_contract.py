@@ -228,7 +228,7 @@ def read_git_history(
 ) -> tuple[CommitRecord, ...]:
     if SHA40.fullmatch(base_sha) is None or (head != "HEAD" and SHA40.fullmatch(head) is None):
         raise PlanHistoryError("git history revisions are invalid")
-    result = subprocess.run(  # noqa: S603 - revisions are strict lowercase SHA values or HEAD
+    result = subprocess.run(
         [
             "/usr/bin/git",
             "log",

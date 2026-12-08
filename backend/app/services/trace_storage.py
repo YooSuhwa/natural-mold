@@ -49,7 +49,6 @@ from app.jobs import wake
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.message_event import MessageEvent, MessageEventChunk
 
-# Status enum for message_events.status — DB CHECK 제약과 일치.
 TraceStatus = Literal["streaming", "completed", "failed"]
 
 logger = logging.getLogger(__name__)
@@ -66,7 +65,6 @@ def _mask_event_body(value: Any) -> Any:
 
 
 def _stored_event(event: dict[str, Any]) -> dict[str, Any]:
-    # Keep envelope IDs intact for resume and deduplication.
     stored = {key: value for key, value in event.items() if key != JOURNAL_GAP_BEFORE}
     if "data" in stored:
         stored["data"] = _mask_event_body(stored["data"])
@@ -100,8 +98,6 @@ def _resolve_linked_ids(
 
 
 def _turn_chunks(record: MessageEvent | type[MessageEvent]) -> ColumnElement[bool]:
-    # Older schemas have three independent references. Validate all three
-    # before using a chunk as either this turn's text or its durable watermark.
     return and_(
         MessageEventChunk.message_event_id == record.id,
         MessageEventChunk.conversation_id == record.conversation_id,
@@ -130,8 +126,6 @@ def _upsert_trace_parent(parent: PgInsert | SqliteInsert) -> Insert:
     ).returning(MessageEvent)
 
 
-# Both dialect-specific upserts have a fixed SQL shape. Cache the compiled
-# statement; the conversation, status and cursor are bound separately per append.
 _PG_TRACE_PARENT = lambda_stmt(
     lambda: select(MessageEvent).from_statement(_upsert_trace_parent(pg_insert(MessageEvent)))
 )
@@ -172,8 +166,6 @@ def _chunk_insert() -> Insert:
 
 
 _INSERT_CHUNK = _chunk_insert()
-# PostgreSQL delivers this notification with the transaction that inserts the row.
-# A rolled-back insertion (including a rolled-back savepoint) sends nothing.
 _PG_INSERT_CHUNK = _INSERT_CHUNK.returning(
     func.pg_notify(wake.CHANNEL, cast(MessageEventChunk.conversation_id, Text))
 )
@@ -215,10 +207,6 @@ async def append_events(
     if not events_chunk:
         return None
 
-    # Acquire the parent row before choosing ordinals. Two connections appending
-    # to the same turn must read the previous tail *after* the earlier writer
-    # commits. A single statement reading the tail while waiting for that row
-    # could use an older READ COMMITTED snapshot.
     new_events = _dedupe_events(events_chunk, known_event_ids)
     event_ids = _event_ids(new_events)
     postgres = is_postgres(db)
@@ -240,8 +228,6 @@ async def append_events(
             record.last_event_id = event_ids[-1]
 
     if new_events:
-        # Legacy inline events occupy the prefix. An evicted retry prefix
-        # reserves one missing ordinal so readers request a fresh snapshot.
         await db.execute(
             _PG_INSERT_CHUNK if postgres else _INSERT_CHUNK,
             {
@@ -481,9 +467,6 @@ async def record_turn(
         external_trace_url=external_trace_url,
         status=status,
         completed_at=now,
-        # ORM-level explicit set — server_default(now())와 별도로 SQLite/PG
-        # 일관성과 회귀 가드. (model의 default lambda + server_default가
-        # 채우지만 이중 안전망.)
         updated_at=now,
     )
     db.add(record)

@@ -1,7 +1,5 @@
 """Verify shared request limits at real admission, delivery, worker and model boundaries."""
 
-# ruff: noqa: S101 -- assertions are the acceptance contract.
-
 from __future__ import annotations
 
 import asyncio
@@ -122,8 +120,6 @@ async def _bounded_delivery(
     *,
     price: Decimal | None = None,
 ) -> None:
-    # Each trial uses the same pristine pending target. A savepoint restores the
-    # policy and assignment after the production dispatcher materializes its decision.
     async with fx.db() as db:
         trial = await db.begin_nested()
         try:
@@ -159,8 +155,6 @@ async def _bounded_delivery(
 
 
 async def _launch(delivery: RoomDelivery) -> None:
-    # Select the real API queue dispatcher's target while its background sweep is
-    # paused so the other pending slot can be tested under four independent limits.
     assert delivery.conversation_id is not None
     input_row = await dispatch_next_for_conversation(delivery.conversation_id)
     assert input_row is not None
@@ -168,7 +162,6 @@ async def _launch(delivery: RoomDelivery) -> None:
 
 
 async def _strict_quote(fx: WorkFixture) -> dict:
-    # Positive and negative use the same priced model, same agent and same observed marker.
     loose = await fx.sibling_room()
     strict = await fx.sibling_room()
     await fx.configure_script(fx.agent_c, "E2E_ROOMS_BUDGET_QUOTE")
@@ -315,7 +308,6 @@ async def verify(fixture: WorkFixture, workers: WorkProcesses) -> dict:
         assert first_run != second_run
         await _price(fx, fresh.id)
         await _bounded_delivery(fx, root.id, waiting, "room_spend", price=2 * paid)
-        # Commit the actual exhaustion outcome and check it again after opening the scheduler.
         refused_delivery = await dispatch(fx, waiting)
         assert refused_delivery.input_id is None
         async with fx.db() as db:

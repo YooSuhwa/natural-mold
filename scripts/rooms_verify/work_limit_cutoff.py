@@ -1,7 +1,5 @@
 """Expire a request between the native queue claim and its worker's first model call."""
 
-# ruff: noqa: S101 -- assertions define the acceptance criteria.
-
 from __future__ import annotations
 
 import os

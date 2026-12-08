@@ -261,6 +261,38 @@ documents:
     lifecycle: decision-record
     status: accepted
     index: adr
+  - path: docs/design-docs/adr-032-verification-isolation.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-033-deployment-boundaries.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-034-scheduler-leadership.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-035-usage-and-billing.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-036-office-rendering.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-037-skill-authoring-and-evaluation.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-038-model-catalog.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-039-research-search.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
   - path: docs/design-docs/agent-edit-workbench.md
     lifecycle: completed-plan
     status: completed

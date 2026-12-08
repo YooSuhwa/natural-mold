@@ -64,7 +64,6 @@ async def role_evidence(db: AsyncSession) -> dict[str, object]:
 
 
 async def turn_evidence(sessions: async_sessionmaker[AsyncSession]) -> dict[str, object]:
-    # Discover fixture IDs in platform scope, then start separate tenant-only read transactions.
     async with sessions.begin() as lookup:
         await lookup.execute(text("SET TRANSACTION READ ONLY"))
         await lookup.execute(text("SET LOCAL app.scope = 'platform'"))
@@ -94,7 +93,6 @@ async def turn_evidence(sessions: async_sessionmaker[AsyncSession]) -> dict[str,
 
 
 async def verify(run: Path, *, turn: bool) -> None:
-    # Only a live private cluster has the app password file. Down removes it with PGDATA.
     passfile = run / "pg/.gate-app.pgpass"
     if (run / "CLEANED").exists() or not passfile.is_file():
         raise RuntimeError("A live verify-moldy --rls stack is required")

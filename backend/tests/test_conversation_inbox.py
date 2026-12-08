@@ -122,7 +122,6 @@ async def test_an_idle_conversation_gets_a_labelled_next_run_input_once(db: Asyn
     (message,) = cast("list[dict[str, str]]", queued.input_payload["messages"])
     assert message["id"] == str(queued.id) and message["role"] == "user"
     text = message["content"]
-    # The model reads who sent it first, and the sender's text cannot close the label.
     assert text.startswith("Another conversation of the same user sent a request.")
     assert "not a message from the user" in text
     assert "결과 &lt;b&gt;를 정리해" in text and "<b>" not in text
@@ -209,7 +208,6 @@ async def test_input_a_run_never_took_becomes_the_next_run_with_its_sender(
     assert steer.status == "queued" and steer.queued_input_id is not None
     queued = await db.get(ConversationRunInput, steer.queued_input_id)
     assert queued is not None
-    # It is the next-run input it would have been had the conversation been idle.
     assert (queued.source, queued.sender_conversation_id) == ("conversation_message", sender)
     again = await admit_inbox_post(db, _message(target, sender))
     assert (again.created, again.placement) == (False, "next_run")
@@ -311,14 +309,12 @@ async def test_a_conversation_starts_only_so_many_runs_nobody_typed_for(
         assert (run.metadata_json or {}).get(automatic.INBOX_SOURCE_KEY) == "conversation_message"
         await _finish(db, started)
 
-    # The third waits: it is not lost, and nothing starts for it.
     assert await _claim(db, target) is None
     waiting = receipts[2].input
     assert waiting is not None
     await db.refresh(waiting)
     assert waiting.status == "pending"
 
-    # What the user sends starts, and clears the count for what waited.
     typed = await admit_inbox_post(
         db,
         UserMessage(
@@ -347,8 +343,6 @@ async def test_approval_resumes_do_not_reset_the_automatic_input_limit(
     started = await _claim(db, target)
     assert started is not None and started.run_id is not None
     await _finish(db, started)
-    # A long approval chain still represents the same automatic turn. A historical
-    # row can lack its approval payload, so the source is what matters to this limit.
     parent_id = started.run_id
     for _ in range(15):
         resumed = ConversationRun(
@@ -442,11 +436,8 @@ def test_inputs_and_instructions_are_written_only_through_the_inbox() -> None:
     }
     assert callers == {
         "conversation_runs/inbox.py",
-        # The queue's own wrapper, and an instruction its run never took becoming the
-        # next-run input: both move what the inbox already accepted.
         "services/conversation_run_queue_persistence.py",
         "services/conversation_run_steer_rollover.py",
-        # The room inbox command transfers a sealed decision to its newly admitted run.
         "services/room_work_resume.py",
     }
 

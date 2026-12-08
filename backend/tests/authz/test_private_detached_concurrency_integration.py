@@ -131,8 +131,6 @@ async def test_concurrent_detached_workers_and_recovery_remain_in_original_compa
                     tasks.start_soon(launch, lane)
                 with anyio.fail_after(30):
                     await boundary.all_started.wait()
-                # The two provider boundaries are genuinely live together. A real
-                # preference switch must not redirect either already-restored scope.
                 switched = await stack.client.post(
                     "/api/me/active-org",
                     headers=scope_headers(stack, second),
@@ -200,7 +198,7 @@ async def test_concurrent_detached_workers_and_recovery_remain_in_original_compa
                     assert queued.run_id is None
             await _assert_private_outputs(stack, first_lane, second)
             await _assert_private_outputs(stack, second_lane, first)
-            assert len(boundary.observed) == 2  # recovery never invokes a provider
+            assert len(boundary.observed) == 2
         finally:
             boundary.release.set()
             await registry.shutdown()

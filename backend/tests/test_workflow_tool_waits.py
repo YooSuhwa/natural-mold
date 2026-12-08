@@ -59,7 +59,7 @@ def paused(monkeypatch: pytest.MonkeyPatch) -> list[PendingInterrupt]:
 
 async def _waiting_step(client: AsyncClient, db: AsyncSession, fake: FakeAgent) -> Any:
     workflow_id, _ = await _published(client, db)
-    fake.answers.append({"category": "bug", "urgent": False})  # never read: the graph paused
+    fake.answers.append({"category": "bug", "urgent": False})
     run = await _start(client, workflow_id)
     assert await _job(run["id"]) == {"outcome": "waiting"}
     step = await db.scalar(sa.select(WorkflowStepRun).where(WorkflowStepRun.node_id == "classify"))
@@ -127,7 +127,6 @@ async def test_the_resumed_step_answers_in_its_schema_and_the_run_continues(
     origin = await db.get(ConversationRun, step.conversation_run_id)
     assert origin is not None
 
-    # The chat resume path rebuilds the config from the agent alone: the hook adds the schema.
     cfg = SimpleNamespace(output_schema=None, unattended_approval=None)
     await tool_waits.adapt_resume(db, origin, cfg)  # type: ignore[arg-type]
     assert (cfg.output_schema, cfg.unattended_approval) == (CLASSIFY_SCHEMA, "wait")
@@ -225,7 +224,7 @@ async def test_settle_ignores_runs_that_are_not_workflow_steps(db: AsyncSession)
 
 
 def test_the_answer_is_read_from_the_last_model_turn_only() -> None:
-    valid = {"category": "bug", "urgent": False}  # valid, but not the last model turn
+    valid = {"category": "bug", "urgent": False}
     stale = AIMessage(content="", tool_calls=[{"name": OUTPUT_TOOL, "args": valid, "id": "a"}])
     later = AIMessage(content="다른 답")
     assert structured_outcome({"messages": [stale, later]}, CLASSIFY_SCHEMA).status == (

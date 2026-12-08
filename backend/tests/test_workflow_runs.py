@@ -138,9 +138,8 @@ async def test_a_run_goes_start_to_output_through_a_real_agent_step(
     assert conversation is not None and conversation.source == "workflow"
     assert conversation.agent_id == agent.id
     listed = (await client.get("/api/conversations")).json()
-    assert str(step.conversation_id) not in str(listed)  # internal, never listed
+    assert str(step.conversation_id) not in str(listed)
 
-    # The envelope binds once: a second acceptance of the same step is refused.
     with pytest.raises(ExecutionOwnershipError):
         await accept_owned_execution(
             db,
@@ -228,7 +227,7 @@ async def test_an_approved_request_continues_the_run(
         {"decision": "approved", "comment": "확인함"},
     )
     assert detail["output"] == {"category": "refund", "note": "분류: refund"}
-    assert len(fake.calls) == 1  # the agent step is not run again after the wait
+    assert len(fake.calls) == 1
 
 
 @pytest.mark.asyncio
@@ -313,7 +312,6 @@ async def test_a_step_cut_off_mid_run_is_unknown_and_never_runs_again(
     assert (detail["status"], detail["current_node"]) == ("unknown", "classify")
     assert detail["steps"][-1]["status"] == "unknown"
     assert await _job(run["id"]) == {"outcome": "unknown"}
-    # Not finished: the runner is asked once, and the audit says which step and why.
     (request,) = (await client.get("/api/approvals")).json()["items"]
     assert (request["kind"], request["workflow_run_id"]) == ("business", run["id"])
     assert request["actions"][0]["name"] == "workflow_unknown_check"
@@ -385,7 +383,7 @@ async def test_cancel_between_nodes_stops_before_the_next_one(
     import app.workflows.agent_step as module
 
     original = module.execute_agent_invoke_structured
-    module.execute_agent_invoke_structured = answer_then_cancel  # type: ignore[assignment]
+    module.execute_agent_invoke_structured = answer_then_cancel
     try:
         assert await _job(run["id"]) == {"outcome": "canceled"}
     finally:
@@ -519,11 +517,11 @@ def _clause(op: str, value: Any = None, path: str = "/v") -> Condition:
     ("value", "op", "operand", "expected"),
     [
         (True, "eq", True, True),
-        (1, "eq", True, False),  # a boolean only equals a boolean
+        (1, "eq", True, False),
         (1, "eq", 1.0, True),
         ("a", "ne", "b", True),
         (5, "gt", 3, True),
-        ("5", "gt", 3, False),  # text is not a number
+        ("5", "gt", 3, False),
         (None, "lte", 3, False),
         ("환불 요청", "contains", "환불", True),
         (["a", "b"], "contains", "b", True),
@@ -728,7 +726,6 @@ async def test_an_agent_archived_after_the_start_is_not_run(
     assert fake.calls == []
     detail = (await client.get(f"/api/workflow-runs/{run['id']}")).json()
     assert (detail["error_code"], detail["steps"][-1]["status"]) == ("agent_archived", "failed")
-    # No step was accepted: no internal conversation run was created for it.
     assert detail["steps"][-1]["conversation_id"] is None
 
 
@@ -771,7 +768,6 @@ async def test_an_agent_no_longer_runnable_during_an_approval_wait_is_not_run(
     fake.answers.append({"category": "refund", "urgent": True})
     run = await _start(client, created["id"])
     assert await _job(run["id"]) == {"outcome": "waiting"}
-    # The agent leaves the runner's reach while the run waits (legacy mode: ownership).
     agent.user_id = uuid.uuid4()
     await db.commit()
     (request,) = (await client.get("/api/approvals")).json()["items"]
@@ -793,7 +789,7 @@ async def test_a_worker_dying_after_a_stored_step_resumes_at_the_next_node(
     real_decision = runner._decision_branch
 
     async def dies_at_the_decision(*args: Any) -> None:
-        raise Crash  # the agent step is stored; the decision is not
+        raise Crash
 
     monkeypatch.setattr(runner, "_decision_branch", dies_at_the_decision)
     with pytest.raises(Crash):

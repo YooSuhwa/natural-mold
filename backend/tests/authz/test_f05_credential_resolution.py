@@ -36,7 +36,7 @@ async def _scope(db: AsyncSession) -> None:
     await seed(db)
 
 
-def _can_run(agent) -> tuple[str, str, str]:  # noqa: ANN001
+def _can_run(agent) -> tuple[str, str, str]:
     return (ME, "can_run", f"agent:{agent.id}")
 
 

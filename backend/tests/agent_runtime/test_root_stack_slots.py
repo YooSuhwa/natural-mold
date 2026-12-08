@@ -67,7 +67,7 @@ def _root_stack(monkeypatch: pytest.MonkeyPatch, middleware: list[Any] | None) -
         interrupt_on={"send_mail": True},
         tool_risk=policy_from_actions({"read_only": "approval"}),
     )
-    return seen[-1]  # the root graph is compiled last, after its children
+    return seen[-1]
 
 
 def test_the_plain_root_stack(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -79,8 +79,6 @@ def test_the_root_stack_with_an_interactive_guard(monkeypatch: pytest.MonkeyPatc
     guard = ConnectionGuardMiddleware(ConnectionGuardPolicy(mode="interrupt"))
     stack = _root_stack(monkeypatch, [guard])
     assert [m.name for m in stack] == SLOTS["interactive_guard"]
-    # The tail's approval slot holds the guard; the approval step asks the final policy,
-    # including what the company's tool risk policy added after ordering.
     assert stack[SLOTS["interactive_guard"].index("HumanInTheLoopMiddleware")] is guard
     [approval] = [m for m in stack if isinstance(m, GuardedApprovalMiddleware)]
     assert set(approval.interrupt_on) >= {"send_mail", "lookup"}

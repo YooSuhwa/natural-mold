@@ -18,7 +18,6 @@ interface TranscriptExpectation {
   readonly forbiddenText?: readonly string[]
 }
 
-/** Decode the exact captured product response without making a second server request. */
 export async function verifyAgUiTranscript(expected: TranscriptExpectation) {
   if (expected.request !== undefined) {
     const input = RunAgentInputSchema.parse(expected.request)
@@ -100,7 +99,6 @@ export async function verifyAgUiTranscript(expected: TranscriptExpectation) {
   if (expected.interruptIds) {
     assert.deepEqual([...interruptIds].sort(), [...expected.interruptIds].sort())
   }
-  // The SDK logs subscriber exceptions. Run the inspection here so a failed assertion rejects.
   if (issuedInterrupts) expected.inspectInterrupts?.(issuedInterrupts)
   if (expected.assistantText !== undefined) {
     assert.ok(

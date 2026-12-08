@@ -24,11 +24,6 @@ function resolveApiBase(configuredBase: string): string {
 
 const API_BASE = resolveApiBase(CONFIGURED_API_BASE)
 
-// Endpoints that own the auth lifecycle themselves. Logout is the only
-// asymmetry: it still needs CSRF (cross-origin POST shouldn't force-logout)
-// but must skip the 401 → refresh chain (refresh attempt with an already-
-// expired token would just fire the session-expired toast mid-logout).
-// Add new auth endpoints here — both arrays derive from this base.
 const AUTH_PREAUTH_ENDPOINTS = [
   '/api/auth/login',
   '/api/auth/register',
@@ -37,7 +32,6 @@ const AUTH_PREAUTH_ENDPOINTS = [
 const CSRF_SKIP_ENDPOINTS = AUTH_PREAUTH_ENDPOINTS
 const REFRESH_SKIP_ENDPOINTS = [...AUTH_PREAUTH_ENDPOINTS, '/api/auth/logout'] as const
 
-/** HTTP methods considered state-changing for CSRF purposes. */
 const MUTATION_METHODS = new Set(['POST', 'PATCH', 'PUT', 'DELETE'])
 
 interface RefreshBody {
@@ -79,8 +73,6 @@ async function tryRefresh(): Promise<boolean> {
   if (Date.now() - lastRefreshFailureAt < REFRESH_FAIL_BACKOFF_MS) {
     return false
   }
-  // Publish the shared flight before suspending readers. A reader may abort its
-  // initiating request as soon as it hears about the 401.
   const flight = Promise.resolve().then(async (): Promise<boolean> => {
     try {
       const res = await fetch(`${API_BASE}/api/auth/refresh`, {
@@ -145,16 +137,6 @@ function buildHeaders(method: string, path: string, init?: HeadersInit): Headers
   return headers
 }
 
-/** Run ``send`` once, retry once after a successful ``/refresh`` if the
- *  response was 401. Endpoints that own the refresh lifecycle skip the
- *  retry (login/register/refresh/logout). If refresh fails, signal the
- *  session-expired latch so the UI surfaces the redirect exactly once.
- *
- *  POST/PATCH/DELETE retry is safe because FastAPI's ``get_current_user``
- *  dependency runs *before* the route handler — a 401 means the request
- *  never touched the resource, so re-sending after a refresh cannot
- *  double-apply the mutation. (Without that invariant we would have to
- *  serialise non-idempotent mutations through a different path.) */
 async function withAuthRetry(
   path: string, signal: AbortSignal | null | undefined, send: () => Promise<Response>,
 ): Promise<Response> {
@@ -171,10 +153,8 @@ async function withAuthRetry(
   return response
 }
 
-/** Return the authenticated response as a stream. The caller owns its body. */
 export async function apiFetchResponse(path: string, options?: RequestInit): Promise<Response> {
   const method = (options?.method ?? 'GET').toUpperCase()
-  // Computed once: a 401 → refresh → retry stays on the issuing org generation.
   const signal = withOrgScopeSignal(path, options?.signal)
   const send = (): Promise<Response> =>
     fetch(`${API_BASE}${path}`, {
@@ -192,7 +172,6 @@ export async function apiFetch<T>(path: string, options?: RequestInit): Promise<
   const response = await apiFetchResponse(path, options)
   if (!response.ok) await throwApiError(response, 'UNKNOWN_ERROR')
   if (response.status === 204) return undefined as T
-  // A body-less 202 (e.g. an access request on a hidden resource, plan 8.4) has no JSON.
   if (response.status === 202) {
     const text = await response.text()
     return (text ? JSON.parse(text) : undefined) as T

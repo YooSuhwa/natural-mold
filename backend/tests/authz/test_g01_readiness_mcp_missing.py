@@ -150,7 +150,6 @@ async def test_an_optional_one_limits_and_listed_tools_add_no_item(
 
 async def test_missing_tools_of_one_server_share_its_item(db: AsyncSession, remote: Remote) -> None:
     agent, server = await linked(db)
-    # Links load in tool id order, so "fetch" comes first: the names are sorted for display.
     await link(db, agent, server, "fetch", tool_id=UUID(int=1), required=False)
     await link(db, agent, server, "crawl", tool_id=UUID(int=2), required=True)
     await poll()
@@ -183,7 +182,7 @@ async def test_a_missing_tool_is_an_item_apart_from_a_switched_off_one(
 
     assert servers(readiness) == [("unavailable", False, ["fetch"]), ("unavailable", True, [])]
     assert readiness.overall == "blocked"
-    body = readiness_service.present(readiness)  # also the 409 ``agent_not_ready`` details
+    body = readiness_service.present(readiness)
     rows = sorted(
         (i["required"], i.get("missing_tools")) for i in body["items"] if i["kind"] == "mcp_server"
     )

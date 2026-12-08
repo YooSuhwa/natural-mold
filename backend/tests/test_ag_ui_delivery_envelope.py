@@ -61,7 +61,6 @@ async def test_only_bound_command_can_read_payload(
     payload = {"interruptIds": ["i-12"], "response": [None, False, "비공개 값", 42]}
     blob = await admit_private_delivery(db, identity, payload)
     assert cipher.blob_version(blob) == (2 if tenant_keys_enabled else 1)
-    # Rollback of the flag still reads work accepted under the other configuration.
     monkeypatch.setattr(settings, "tenant_data_keys_enabled", not tenant_keys_enabled)
     assert await open_delivery(db, identity, blob) == payload
     for moved in (
@@ -94,8 +93,6 @@ async def test_command_and_credential_storage_reject_each_others_ciphertext(
     command_company_key: bool,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The row IDs, principals, and plaintext structure match. Only the authenticated
-    # purpose should distinguish the command from a valid credential on the same row ID.
     row = Credential(
         id=identity.run_id,
         tenant_id=identity.tenant_id,

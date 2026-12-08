@@ -39,10 +39,6 @@ from app.models.organization_base import Identity, Timestamps
 
 APPROVAL_STATUSES: Final = ("pending", "approved", "edited", "rejected", "expired", "canceled")
 APPROVAL_SOURCES: Final = ("chat", "trigger", "api", "subagent", "workflow", "registration", "room")
-# ``tool``: a run paused before a tool call. ``business``: a workflow approval node (순번 23,
-# workflow-plan 3.4), which has no conversation run: it points at the waiting step instead.
-# ``registration``: a tool or MCP server waiting for an administrator (tool-governance-plan
-# 3.7): no run either, it points at the resource and administrators decide it.
 APPROVAL_KINDS: Final = ("tool", "business", "registration")
 APPROVAL_CHANNELS: Final = ("chat", "inbox", "expiry", "emergency_stop")
 _TABLE = "approval_requests"
@@ -155,7 +151,6 @@ class ApprovalRequest(Identity, Timestamps, Base):
         ForeignKey("agents.id", ondelete="SET NULL", name="fk_approval_requests_agent_id_agents")
     )
     agent_name: Mapped[str] = mapped_column(String(200), default="")
-    # Where the run came from (17.3) and, for a scheduled run, which schedule run waits.
     source: Mapped[str] = mapped_column(String(20))
     trigger_id: Mapped[UUID | None] = mapped_column(
         ForeignKey(
@@ -171,7 +166,6 @@ class ApprovalRequest(Identity, Timestamps, Base):
             name="fk_approval_requests_trigger_run_id_agent_trigger_runs",
         )
     )
-    # The Agent API run that waits on this request (a deployment with the inbox policy).
     api_run_id: Mapped[UUID | None] = mapped_column(
         ForeignKey(
             "agent_api_runs.id",
@@ -179,12 +173,8 @@ class ApprovalRequest(Identity, Timestamps, Base):
             name="fk_approval_requests_api_run_id_agent_api_runs",
         )
     )
-    # ``registration`` requests: the resource waiting for an administrator (no FK: the
-    # request outlives a deleted resource as history).
     resource_type: Mapped[str | None] = mapped_column(String(40))
     resource_id: Mapped[UUID | None] = mapped_column()
-    # The run's subject (the person the run acts for) and the person who decides. Step 1
-    # has no decider rules (17.2 "결정자"), so the decider is the subject.
     subject_user_id: Mapped[UUID] = mapped_column(
         ForeignKey(
             "users.id", ondelete="CASCADE", name="fk_approval_requests_subject_user_id_users"
@@ -203,7 +193,6 @@ class ApprovalRequest(Identity, Timestamps, Base):
     decided_by: Mapped[UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL", name="fk_approval_requests_decided_by_users")
     )
-    # [{name, args, allowed_decisions, description}] as the decider sees them (masked).
     actions: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     args_digest: Mapped[str] = mapped_column(String(64))
     edited_args_digest: Mapped[str | None] = mapped_column(String(64))
@@ -214,7 +203,6 @@ class ApprovalRequest(Identity, Timestamps, Base):
     channel: Mapped[str | None] = mapped_column(String(20))
     reason: Mapped[str | None] = mapped_column(String(200))
     decision_no: Mapped[int] = mapped_column(Integer, default=0)
-    # The decision types as made, one per action (no arguments: those stay in the run).
     decisions: Mapped[list[str] | None] = mapped_column(JSON)
     resumed_run_id: Mapped[UUID | None] = mapped_column(
         ForeignKey(

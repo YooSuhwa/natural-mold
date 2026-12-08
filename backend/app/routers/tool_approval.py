@@ -43,7 +43,7 @@ router = APIRouter(tags=["tool-approval"])
 CONVERSATION = PRIVATE("conversations", param="conversation_id")
 
 
-async def _run_agent(db: AsyncSession, context: OrgContext, agent_id: uuid.UUID):  # type: ignore[no-untyped-def]
+async def _run_agent(db: AsyncSession, context: OrgContext, agent_id: uuid.UUID):
     agent = await chat_service.get_run_agent_with_tools(db, agent_id, context)
     if agent is None:
         raise agent_not_found()

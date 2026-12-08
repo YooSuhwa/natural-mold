@@ -3,9 +3,6 @@ import { describe, expect, it } from 'vitest'
 import { findE2eHygieneIssues } from '../../../scripts/check-e2e-hygiene.mjs'
 import { findTypeSafetyIssues } from '../../../scripts/check-type-safety.mjs'
 
-// The type-safety guard scans this tests/ tree with a raw-text regex, so the
-// suppression directives used as fixtures below are assembled at runtime —
-// a literal bare directive in this file would flag the guard on itself.
 const EXPECT_ERROR = '@ts-' + 'expect-error'
 const TS_IGNORE = '@ts-' + 'ignore'
 
@@ -15,8 +12,6 @@ function suppressionRules(source: string, filePath: string): string[] {
     .map((issue) => issue.rule)
 }
 
-// (the describe title also avoids the literal directive — the guard scans
-// this file's raw text, and the exemption under test must not vouch for it)
 describe('type-safety guard: test-file expect-error exemption', () => {
   const reasoned = `// ${EXPECT_ERROR} - SSR 환경 시뮬레이션을 위해 window를 제거한다.\nexport const x = 1\n`
 

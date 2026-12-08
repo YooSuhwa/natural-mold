@@ -51,11 +51,9 @@ async def test_trigger_materializes_then_dispatches_with_exact_terminal_metadata
 
     result = await tkit.execute(seeded)
 
-    # Trigger mode: no HiTL policy (MCP approvals included) and no ask_user tool.
     assert compiled and all(policy is None for policy, _tools in compiled)
     assert all(tkit.MCP_TOOL in tools and "ask_user" not in tools for _p, tools in compiled)
 
-    # Full lease before running: one bounded MCP discovery, zero provider sends.
     assert harness.at_activation == [(0, 1)]
     assert harness.server.discoveries == 1 and harness.server.calls == 1
     assert [seeded.root_model, seeded.root_model] == kit.SENDS
@@ -153,7 +151,6 @@ async def test_archive_wins_before_trigger_activation(
     assert kit.SENDS == [] and harness.server.discoveries == 0 and harness.at_activation == []
     assert get_prepared_run_registry().active_run_ids() == set()
 
-    # While archived the paused trigger creates no run; after restore it is not replayed.
     monkeypatch.setattr(prepared_trigger_resolver, "acquire_execution_proof", real)
     assert await tkit.execute(seeded) is None
     assert len(await tkit.trigger_runs(seeded)) == 1
@@ -195,8 +192,6 @@ async def test_unsupported_agent_falls_back_to_legacy_invoke(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seeded = await tkit.seed_trigger(db, stored_policy=False)
-    # Legacy read-only memos now fit a lease. Use an unsupported runtime option
-    # to verify the trigger still falls back before materialization.
     agent = await db.get(Agent, seeded.graph.agent_id)
     assert agent is not None
     agent.model_params = {"recursion_limit": 50}

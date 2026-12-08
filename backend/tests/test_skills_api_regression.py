@@ -122,8 +122,6 @@ class TestM41ColumnDefaults:
         mislabels existing package skills as 'created_by_me'.
         """
 
-        # Seed pre-m41 snapshots — origin_kind already at 'created_by_me'
-        # (column default), source_kind NULL like a freshly migrated row.
         text_skill = _make_skill_row(name="text-one", kind="text")
         pkg_skill = _make_skill_row(name="pkg-one", kind="package")
         pkg_skill2 = _make_skill_row(name="pkg-two", kind="package")
@@ -196,7 +194,6 @@ class TestLegacyRoutersStillWork:
         )
         assert resp.status_code == 201, resp.text
         body = resp.json()
-        # Legacy SkillResponse contract — these must remain.
         for key in (
             "id",
             "name",
@@ -343,7 +340,6 @@ class TestResponseEmbedsAfterSliceA:
         )
         assert resp.status_code == 201, resp.text
         body = resp.json()
-        # Embed keys must always be present — value can be None.
         for embed_key in (
             "origin_summary",
             "publication_summary",
@@ -368,9 +364,6 @@ class TestResponseEmbedsAfterSliceA:
         publication = body.get("publication_summary")
         assert publication is not None
         assert publication["state"] == "not_published"
-        # Installation embed: key present but value may be None when the
-        # skill has no source_marketplace_item_id (router behaviour —
-        # only populated for marketplace-installed skills).
         assert "installation" in body
 
 
@@ -414,7 +407,7 @@ class TestSkillsPromptBlock:
         from app.skills.prompt import build_skills_prompt
 
         assert build_skills_prompt([]) == ""
-        assert build_skills_prompt([None, None]) == ""  # type: ignore[list-item]
+        assert build_skills_prompt([None, None]) == ""
 
 
 class TestUploadOriginKindForNewUploads:
@@ -445,9 +438,6 @@ class TestUploadOriginKindForNewUploads:
         assert skill.origin_kind == "created_by_me"
         assert skill.is_dirty is False
         assert skill.is_system is False
-        # source_kind is allowed to be NULL on fresh text-skill creation
-        # (the m41 backfill only sets it for *existing* rows at migration
-        # time — Spec §15.2 is silent on the post-migration semantics).
 
     @pytest.mark.asyncio
     async def test_legacy_upload_package_sets_origin_kind_imported_by_me(
@@ -491,8 +481,6 @@ class TestAgentSkillLinkAfterM42:
         with no ``config`` kwarg. The link row must persist with config=None.
         """
 
-        # Seed minimum agent + skill rows. We bypass model_id FK since
-        # aiosqlite doesn't enforce FK in this test harness by default.
         agent = Agent(
             id=uuid.uuid4(),
             user_id=TEST_USER_ID,

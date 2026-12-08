@@ -95,7 +95,6 @@ async def test_auth_interrupt_persists_and_resumes_without_duplicate_tools(messa
     assert initial.value["type"] == "auth_required"
     guard.ready = message == "retry"
     result = await graph.ainvoke(Command(resume={"type": "respond", "message": message}), config)
-    # Then: retry invokes each tool once; skip/cancel invokes neither.
     assert "__interrupt__" not in result
     assert sorted(calls) == (["allowed", "second"] if message == "retry" else [])
     resolved = {m.tool_call_id for m in result["messages"] if isinstance(m, ToolMessage)}
@@ -121,15 +120,12 @@ async def test_auth_guard_runs_before_approval_when_native_hitl_is_composed() ->
             ]
         ),
         tools=[allowed_action],
-        # Separate nodes are essential: the guard consumes its own resume value
-        # before the approval node starts with an independent interrupt index.
         interrupt_on=None,
         middleware=[hitl, guard],
         checkpointer=InMemorySaver(),
     )
     config: RunnableConfig = {"configurable": {"thread_id": "guard-before-approval"}}
     first = await graph.ainvoke({"messages": [HumanMessage(content="act")]}, config)
-    # Then: authentication is requested before approval.
     assert first["__interrupt__"][0].value["type"] == "auth_required"
     guard.ready = True
     second = await graph.ainvoke(Command(resume={"type": "respond", "message": "retry"}), config)
@@ -168,7 +164,6 @@ async def test_partial_denial_retains_approval_for_the_other_tool() -> None:
     config: RunnableConfig = {"configurable": {"thread_id": "partial-approval"}}
     first = await graph.ainvoke({"messages": [HumanMessage(content="act")]}, config)
     actions = first["__interrupt__"][0].value["action_requests"]
-    # Then: the denied tool is absent, and the allowed tool has not executed yet.
     assert [action["name"] for action in actions] == ["allowed_action"]
     assert calls == []
     await graph.ainvoke(Command(resume={"decisions": [{"type": "approve"}]}), config)

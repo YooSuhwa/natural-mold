@@ -12,12 +12,6 @@ import { useActiveOrganization } from '@/lib/hooks/use-organizations'
 import { grantQueryKeys } from '@/lib/query-keys/grants'
 import type { OrgCapability } from '@/lib/types/organization'
 
-/**
- * `my_permissions` of the given rows (plan 13.1 `usePermission`). Under `['grants', type]`,
- * so sharing changes and organization switches drop it with the grant caches.
- * `permissionsOf(id)` is `undefined` until answered, on errors and for rows the server
- * left out — callers then fail closed (owner rule only, `useResourceAccess`).
- */
 export function useResourcePermissions(
   type: PermissionResourceType,
   ids: readonly (string | null | undefined)[],
@@ -52,18 +46,12 @@ export function useResourcePermissions(
   return {
     permissionsOf,
     isLoading: query.isLoading,
-    /** True once the server answered every page (a missing id is then hidden). */
     answered: query.isSuccess,
     error: query.error,
     refetch: query.refetch,
   }
 }
 
-/**
- * Organization capability (`cap_*`, plan 13.1 `useCapability`). While capabilities are not
- * enforced (legacy/shadow) every member may create, so this answers `true`; unknown
- * (still loading) also answers `true` — the server decides.
- */
 export function useCapability(capability: OrgCapability): boolean {
   const { activeOrganization } = useActiveOrganization()
   if (!activeOrganization?.capabilities_enforced) return true

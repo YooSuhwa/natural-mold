@@ -280,7 +280,6 @@ class TestCreateChatModelGpt5Family:
     def test_gpt5_drops_max_tokens_and_forwards_max_completion_tokens(self):
         kwargs = self._patched_create("gpt-5.5-2026-04-23", max_tokens=512)
         assert "max_tokens" not in kwargs
-        # langchain-openai 0.3+ 는 top-level kwarg 로만 forward
         assert kwargs["max_completion_tokens"] == 512
 
     def test_gpt5_drops_non_default_temperature(self):

@@ -56,8 +56,6 @@ def validated_choice(
     fallback = ModelResult("clarify", "ambiguous")
     if len(raw) > 2048:
         return fallback
-    # Some chat providers wrap a single JSON value in a Markdown code block.
-    # Unwrap only that entire block. Prose, extra values and unknown IDs still fail closed.
     raw = raw.strip()
     if raw.startswith("```json\n") and raw.endswith("\n```"):
         raw = raw[len("```json\n") : -len("\n```")]

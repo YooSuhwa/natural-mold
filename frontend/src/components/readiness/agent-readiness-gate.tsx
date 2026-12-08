@@ -14,10 +14,6 @@ import { readinessQueryKeys } from '@/lib/query-keys/readiness'
 import { pendingConnections } from './readiness-actions'
 import { ReadinessDialog } from './readiness-dialog'
 
-/**
- * S21 on the chat screen (plan 13.5): a folded card while the agent is not ready, and
- * the panel opens by itself when a start/send answers `409 agent_not_ready`.
- */
 export function AgentReadinessGate({
   agentId,
   agentName,
@@ -25,7 +21,6 @@ export function AgentReadinessGate({
 }: {
   readonly agentId: string
   readonly agentName?: string | null
-  /** Matches a legacy REST send refusal that only names the conversation. */
   readonly conversationId?: string | null
 }) {
   const t = useTranslations('readiness.panel')

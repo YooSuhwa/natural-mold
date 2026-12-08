@@ -112,7 +112,6 @@ describe('TemplateSelectionPage', () => {
       isLoading: false,
     })
     render(<TemplateSelectionPage />)
-    // Both templates have recommended_tools with "Web Search", shown as badge chips
     const toolTexts = await screen.findAllByText('Web Search')
     expect(toolTexts.length).toBeGreaterThanOrEqual(1)
   })

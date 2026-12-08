@@ -75,15 +75,9 @@ export interface VisualSettingsFlowProps {
   models: Model[]
   tools: Tool[]
   skills: Skill[]
-  /** Undefined until the catalog has loaded. */
   middlewares?: MiddlewareRegistryItem[]
   triggers?: AgentTrigger[]
   mode?: 'create' | 'edit'
-  /**
-   * 워크벤치(`/agents/[id]/settings`) 안에서 inline 렌더할 때 true.
-   * - 내부 Toolbar(별도 Save 버튼) 숨김 → workbench 헤더 단일 Save 사용
-   * - controlledState/controlledHandlers가 함께 제공되면 모든 편집 state는 페이지 owns
-   */
   embedded?: boolean
   controlledState?: ControlledVisualState
   controlledHandlers?: ControlledVisualHandlers
@@ -155,7 +149,6 @@ export function VisualSettingsFlow({
   )
   const isTriggerPending = isCreatingTrigger || isUpdatingTrigger || isDeletingTrigger
 
-  // Internal state (uncontrolled fallback). 사용되지 않을 때도 hooks 규칙상 항상 호출.
   const [internalName, setInternalName] = useState(agent?.name ?? '')
   const [internalDescription, setInternalDescription] = useState(agent?.description ?? '')
   const [internalSystemPrompt, setInternalSystemPrompt] = useState(agent?.system_prompt ?? '')
@@ -341,7 +334,6 @@ export function VisualSettingsFlow({
       setTopP(data.topP)
       setMaxTokens(data.maxTokens)
     },
-    // setX are dynamic (controlled vs internal) — recompute when they swap
     [setName, setDescription, setModelId, setSystemPrompt, setTemperature, setTopP, setMaxTokens],
   )
 
@@ -360,7 +352,6 @@ export function VisualSettingsFlow({
       temperature,
       topP,
       maxTokens,
-      // An edit keeps the params the canvas cannot show.
       saved: mode === 'edit' ? agent : undefined,
     })
 

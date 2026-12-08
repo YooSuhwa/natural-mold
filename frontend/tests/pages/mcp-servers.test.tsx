@@ -27,7 +27,6 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => mockSearchParams.value,
 }))
 
-// The owner sees test/health actions (plan 13.9; legacy owner rule).
 vi.mock('@/lib/auth/session', () => ({ useSession: () => ({ data: { id: 'user-1' } }) }))
 
 vi.mock('@/lib/hooks/use-mcp-servers', () => ({
@@ -158,18 +157,15 @@ describe('McpServersPage', () => {
 
     render(<McpServersPage />)
 
-    // Manage the second card while the deep link still points at mcp-1.
     const otherCard = screen.getByText('Slack MCP').closest('article')
     if (!otherCard) throw new Error('Slack MCP card should render as an article')
     await user.click(within(otherCard).getByRole('button', { name: '관리' }))
 
-    // URL is realigned to the manually opened card (no refresh mismatch).
     expect(mockReplace).toHaveBeenCalledWith('/mcp-servers?detailId=mcp-2')
     expect(mockDetailDialog).toHaveBeenLastCalledWith(
       expect.objectContaining({ serverId: 'mcp-2', open: true }),
     )
 
-    // Close the dialog — must stay closed, never flicker back to the deep link.
     act(() => mostRecentOnOpenChange()(false))
 
     expect(mockDetailDialog).toHaveBeenLastCalledWith(

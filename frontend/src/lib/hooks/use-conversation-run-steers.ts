@@ -44,10 +44,8 @@ export const ChatSteerTargetContext = createContext<ChatSteerTarget | undefined>
 
 const REFRESH_MS = 1500
 export const MAX_STEER_CHARS = 12_000
-/** The server takes at most this many uploads with one instruction. */
 export const MAX_STEER_ATTACHMENTS = 10
 
-/** The user's own supplement; a receipt without a source predates agent input. */
 export function isUserSteer(receipt: Pick<RunSteerReceipt, 'source'>): boolean {
   return (receipt.source ?? 'user_steer') === 'user_steer'
 }
@@ -104,8 +102,6 @@ export function useRunSteerHistory(conversationId: string) {
           .join(',')
       : undefined
   useEffect(() => {
-    // Without a manually queued turn, the existing queue observer is idle.
-    // Refresh it once when a rolled instruction becomes a real queue entry.
     if (queuedInputs) void queue?.refresh()
   }, [queue, queuedInputs])
   const oldest = history.data?.[0]?.sequence
@@ -123,7 +119,6 @@ function isAmbiguous(error: unknown): boolean {
   return !(error instanceof ApiError) || error.status >= 500 || error.status === 408
 }
 
-/** A selected file could not be uploaded, so the instruction never reached the server. */
 class SteerUploadError extends Error {
   constructor(cause: unknown) {
     super('Could not upload an attachment for the instruction', { cause })
@@ -134,12 +129,10 @@ class SteerUploadError extends Error {
 const isComplete = (attachment: Attachment): attachment is CompleteAttachment =>
   attachment.status.type === 'complete'
 
-/** What the user pressed "지금 반영" on; a retry sends exactly this again. */
 interface SteerDraft {
   readonly runId: string
   readonly text: string
   readonly requestId: string
-  /** The composer's attachments at that moment (local IDs until uploaded). */
   readonly attachments: readonly Attachment[]
   readonly references: readonly ResourceContextReference[]
 }
@@ -152,17 +145,10 @@ const referencesKey = (references: readonly ResourceContextReference[]) =>
 type AttachmentReadiness = 'none' | 'ready' | 'not-ready'
 
 export interface RunSteerSubmissionOptions {
-  /** Uploads a selected file that is not uploaded yet, as the queued send does. */
   readonly attachmentAdapter?: AttachmentAdapter
   readonly clearReferences?: () => void
 }
 
-/**
- * Sending the composer's draft to the run that is working now. `enabled` is false where the
- * feature is off or there is no conversation yet; `ready` says the draft can go right now.
- * Attachments and references go along only where the installation allows it; elsewhere
- * `textOnly` is false while the draft has any.
- */
 export function useRunSteerSubmission(
   conversationId: string,
   references: readonly ResourceContextReference[],
@@ -177,8 +163,6 @@ export function useRunSteerSubmission(
   const draft = useAuiState((state) => state.composer.text)
   const attachmentCount = useAuiState((state) => state.composer.attachments.length)
   const attachmentIds = useAuiState((state) => attachmentsKey(state.composer.attachments))
-  // Uploaded ones go by their upload ID; a file still waiting for upload is uploaded on
-  // press when the runtime can. One that is uploading or failed keeps the draft here.
   const readiness = useAuiState((state): AttachmentReadiness => {
     const { attachments } = state.composer
     if (!attachments.length) return 'none'
@@ -199,7 +183,6 @@ export function useRunSteerSubmission(
   })
   const busy = useRef(false)
   const mounted = useRef(false)
-  // A retry of the same request reuses the uploads of its first attempt.
   const uploads = useRef(new Map<string, Promise<readonly string[]>>())
   useEffect(() => {
     mounted.current = true
@@ -244,11 +227,8 @@ export function useRunSteerSubmission(
       try {
         return await conversationRunSteersApi.submit(conversationId, request)
       } catch (error) {
-        // A lost HTTP response can still have a committed receipt. A retry
-        // must identify the same request and the same original run.
         if (isAmbiguous(error)) {
           const rows = await conversationRunSteersApi.list(conversationId).catch(() => [])
-          // A held instruction moves to the run that resumes the one it was sent to.
           const received = rows.find((row) => row.client_request_id === request.requestId)
           if (received) return received
         }
@@ -268,7 +248,6 @@ export function useRunSteerSubmission(
           .slice(-RUN_STEER_PAGE_SIZE)
       })
       void client.invalidateQueries({ queryKey: receiptKey, exact: true })
-      // Only what went with the instruction is cleared; a newer draft stays.
       const composer = aui.composer.getState()
       if (composer.text === steer.text) aui.composer.setText('')
       if (
@@ -288,7 +267,6 @@ export function useRunSteerSubmission(
       if (!mounted.current) return
       void client.invalidateQueries({ queryKey: conversationRunKeys.active(conversationId) })
       void client.invalidateQueries({ queryKey: receiptKey })
-      // The installation stopped taking attachments: show the text-only rule again.
       if (error instanceof ApiError && error.code === 'STEER_ATTACHMENTS_DISABLED') {
         void client.invalidateQueries({ queryKey: featureSettingKeys.mine })
       }
@@ -298,8 +276,6 @@ export function useRunSteerSubmission(
     },
   })
   const activeRun = active.data
-  // A running resume retains the resolved interrupt ID. Pending approvals are
-  // checked by the admission endpoint under the conversation lock.
   const canSteer =
     activeRun?.conversation_id === conversationId &&
     activeRun.steer_enabled !== false &&

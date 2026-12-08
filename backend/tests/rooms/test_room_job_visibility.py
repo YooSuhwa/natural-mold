@@ -86,7 +86,6 @@ async def test_personal_job_http_requires_a_personal_run(
     await db.refresh(hidden)
     assert hidden.state == "queued" and not hidden.cancel_requested
     if job_type in ROOM_JOBS:
-        # A damaged transport reference must never reclassify a Room job as personal.
         for invalid_reference in (private_run_id, "not-a-uuid"):
             hidden.resource_id = hidden.idempotency_key = invalid_reference
             await db.commit()

@@ -20,9 +20,7 @@ interface ClarifyingArgs {
   option_1?: string
   option_2?: string
   option_3?: string
-  /** 선택 만료 timeout (초) — 미지정 시 5분 */
   timeout_seconds?: number
-  /** 식별자 — deadline 리셋 키로 사용 */
   approval_id?: string
 }
 
@@ -61,10 +59,7 @@ export function ClarifyingQuestionUI({
   const fallbackId = useId()
   const approvalId = args?.approval_id ?? `clarifying-${fallbackId}`
 
-  // 만료는 시각적 신호만 — backend가 paused 상태가 아니므로 별도 resume 불필요
-  const handleExpire = useCallback(() => {
-    // no-op: remaining<=0이 picked===null과 함께 disabled 트리거
-  }, [])
+  const handleExpire = useCallback(() => {}, [])
 
   const { remaining, isUrgent, formatted, extend } = useApprovalDeadline({
     approvalId,
@@ -85,7 +80,6 @@ export function ClarifyingQuestionUI({
     extend()
     setPicked(opt)
     if (opt === directInputLabel) {
-      // 사용자가 직접 입력 — disabled 처리만, 입력창에 직접 타이핑
       return
     }
     try {

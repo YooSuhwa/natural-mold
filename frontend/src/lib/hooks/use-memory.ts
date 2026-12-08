@@ -123,7 +123,6 @@ export function useDecideAgentMemoProposal(agentId: string) {
   })
 }
 
-/** The approval mode in force and the tenant's allowed modes (plan 15, 5.11, Q9). */
 export function useMemoryPolicy() {
   return useQuery({
     queryKey: memoryKeys.policy,
@@ -175,7 +174,6 @@ export function useDeleteMemory() {
   })
 }
 
-/** A stale proposal (a source changed) is expired by the server, so the queue refetches. */
 function refetchIfStale(qc: QueryClient, error: unknown) {
   if (error instanceof ApiError && error.code === 'MEMORY_PROPOSAL_STALE') invalidateMemory(qc)
 }
@@ -189,7 +187,6 @@ export function useApproveMemoryProposal() {
   })
 }
 
-/** Approves the unmarked ones; the server skips the rest with a reason (plan 15, 5.6). */
 export function useBulkApproveMemoryProposals() {
   const qc = useQueryClient()
   return useMutation({
@@ -258,7 +255,6 @@ export function useMemoryProposals(status: MemoryProposalStatusFilter = 'pending
   })
 }
 
-/** The count a scoped delete must confirm; always refetched so the number is current. */
 export function useMemoryScopeCount(query: MemoryScopeQuery, enabled: boolean) {
   return useQuery({
     queryKey: memoryKeys.scopeCount(query),
@@ -282,7 +278,6 @@ const EXPORT_FILENAMES: Record<MemoryExportFormat, string> = {
   markdown: 'memories.md',
 }
 
-/** Downloads the export file; the export is an audited event, so activity refreshes. */
 export function useExportMemories() {
   const qc = useQueryClient()
   return useMutation({
@@ -292,10 +287,6 @@ export function useExportMemories() {
   })
 }
 
-/**
- * 내 프로필, plus that agent's 작업 메모 when `agentId` is given and that schedule's
- * 예약 메모 when `triggerId` is (plan 15, 5.12, Q13).
- */
 export function useMemoryProfiles(agentId: string | null, triggerId: string | null = null) {
   return useQuery({
     queryKey: memoryKeys.profiles(agentId, triggerId),
@@ -304,14 +295,12 @@ export function useMemoryProfiles(agentId: string | null, triggerId: string | nu
   })
 }
 
-/** Profile saves and pins change both the profile documents and the records' `pinned`. */
 export function useUpdateMemoryProfile() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: ({ kind, data }: { kind: MemoryProfileKind; data: MemoryProfileUpdate }) =>
       memoryApi.updateProfile(kind, data),
     onSuccess: () => invalidateMemory(qc),
-    // A version conflict means the cached document is stale; fetch the newer one.
     onError: (error) => {
       if (error instanceof ApiError && error.code === 'MEMORY_PROFILE_CHANGED') {
         qc.invalidateQueries({ queryKey: memoryKeys.profilesAll })
@@ -329,14 +318,12 @@ export function usePinMemory() {
   })
 }
 
-/** A dry run of chat recall; it records nothing, so nothing is invalidated. */
 export function useMemoryRecallPreview() {
   return useMutation({
     mutationFn: (data: MemoryRecallPreviewRequest) => memoryApi.previewRecall(data),
   })
 }
 
-/** The company memory vector model and its re-embedding progress (plan 15, Q14). */
 export function useMemoryVectorStatus() {
   return useQuery({
     queryKey: memoryKeys.vector,
@@ -354,7 +341,6 @@ export function useUpdateMemoryVector() {
   const scope = currentOrgScope()
   return useMutation({
     mutationFn: (data: MemoryVectorUpdate) => {
-      // A mutation queued offline may resume after the active organization changes.
       if (!isOrgScopeCurrent(scope)) throw new DOMException(undefined, 'AbortError')
       return memoryApi.updateVector(data)
     },
@@ -366,7 +352,6 @@ export function useUpdateMemoryVector() {
   })
 }
 
-/** The tenant memory policy (company admins; a personal tenant's owner) (plan 15, Q9). */
 export function useMemoryTenantPolicy() {
   return useQuery({
     queryKey: memoryKeys.tenantPolicy,
@@ -381,7 +366,6 @@ export function useUpdateMemoryTenantPolicy() {
     mutationFn: (data: MemoryTenantPolicyValues) => memoryApi.updateTenantPolicy(data),
     onSuccess: (policy) => {
       qc.setQueryData(memoryKeys.tenantPolicy, policy)
-      // The person's effective mode and allowed modes follow the tenant's.
       void qc.invalidateQueries({ queryKey: memoryKeys.tenantPolicy })
       void qc.invalidateQueries({ queryKey: memoryKeys.policy })
     },

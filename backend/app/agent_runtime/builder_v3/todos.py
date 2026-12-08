@@ -20,7 +20,6 @@ from app.agent_runtime.builder_v3.state import (
     initial_todos,
 )
 
-# 진행 상황 카드를 ToolMessage로 표시하기 위한 가짜 도구 이름.
 PHASE_TIMELINE_TOOL = ToolNames.PHASE_TIMELINE
 
 

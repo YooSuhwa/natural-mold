@@ -136,7 +136,6 @@ async def test_queued_supplements_share_the_native_input_byte_limit(
     ids = post.get("assignmentIds")
     assert isinstance(ids, list) and len(ids) == 2
     addressed = str(ids[0])
-    # Each command satisfies the Room field limit independently. UTF-8 is three bytes here.
     piece = "가" * 16000
     for _ in range(5):
         receipt = await _send(

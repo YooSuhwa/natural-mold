@@ -34,7 +34,6 @@ export interface RunActivity {
   readonly endedAt?: string
   readonly toolCallId?: string
   readonly parentId?: string
-  /** Set only when the execution service declares the parent run terminal. */
   readonly terminalRunStatus?: 'completed' | 'canceled' | 'failed' | 'interrupted' | 'stale'
   readonly data?: Record<string, unknown>
 }
@@ -53,7 +52,6 @@ export interface ProtocolEvent {
 }
 
 export interface CompactionMarker {
-  /** Opaque backend reference; never a physical or virtual storage path. */
   readonly historyId?: string
   readonly cutoffIndex?: number
 }

@@ -112,7 +112,6 @@ async def test_room_auxiliary_routes_require_registered_model_before_pricing(
         policy=SimpleNamespace(models=(parent,)),
         context=SimpleNamespace(tenant_id=uuid4()),
     )
-    # An unregistered alias is rejected before a pricing policy or provider is consulted.
     with pytest.raises(AppError):
         await aux.room_auxiliary_models([config], cfg, room_guard)
     model = Model(provider="openai", model_name=name, display_name=name, base_url=cfg.base_url)

@@ -29,7 +29,6 @@ def test_result_schema_drops_non_finite_numbers() -> None:
         raw_benchmark=raw_benchmark,
     )
 
-    # Then: non-finite values cannot leak into stored JSON or pass the case.
     assert case_results[0]["score"] == 0.0
     assert case_results[0]["baseline_score"] is None
     assert case_results[0]["status"] == "failed"
@@ -59,7 +58,6 @@ def test_trigger_accuracy_kpi_uses_case_count_as_total() -> None:
         raw_case_results=raw_case_results,
     )
 
-    # Then: the KPI denominator remains the full case count.
     kpis = summary["kpis"]
     assert isinstance(kpis, dict)
     assert kpis["trigger_accuracy"] == {

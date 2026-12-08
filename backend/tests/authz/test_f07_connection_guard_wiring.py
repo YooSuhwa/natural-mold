@@ -231,7 +231,7 @@ def test_without_an_approval_step_or_interaction_the_order_is_unchanged() -> Non
 def test_settling_rebuilds_the_approval_step_in_place_from_the_final_policy() -> None:
     other, guard, late = object(), _guard(True), object()
     ordered = order_connection_guard([guard, other], interrupt_on={"x": True}, permissions=None)
-    stack = [*ordered, late]  # a later step appended (tool risk, guardrail, ...)
+    stack = [*ordered, late]
     settled = settle_connection_guard_approval(
         stack, interrupt_on={"x": True, "y": True}, permissions=None
     )

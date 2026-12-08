@@ -144,7 +144,6 @@ async def pending_steer(
     run = await _accept(db, conversation)
     await runs.transition_run(db, run, "running", worker_instance_id="first")
     await db.commit()
-    # Even the old table passes every structural check in the revised goal.
     old_table = b"company,country,price\nAcme,KR,20\nBeta,KR,10\nGamma,KR,30\n"
     await _record_table(conversation, run, tmp_path / "old", old_table)
 

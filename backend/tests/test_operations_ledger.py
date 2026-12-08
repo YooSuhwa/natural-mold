@@ -106,7 +106,6 @@ def test_golden_genesis_is_byte_exact() -> None:
     entry = writer.build_genesis(_golden_facts(), clock=_fixed_clock)
     line = writer.canonical_line(entry)
 
-    # Then: both the pre-hash digest and final line match the literals.
     prehash = {key: value for key, value in entry.items() if key != "entry_hash"}
     assert hashlib.sha256(writer.canonical_line(prehash)).hexdigest() == GOLDEN_HASH
     assert line.decode() == GOLDEN_LINE
@@ -125,7 +124,6 @@ def test_bootstrap_rejects_non_exact_facts(mutation: str) -> None:
         assert isinstance(resolved_links, list)
         facts["resolved_links"] = list(reversed(resolved_links))
 
-    # When / Then: no alternate genesis dialect is accepted.
     with pytest.raises(writer.LedgerError):
         writer.build_genesis(facts, clock=_fixed_clock)
 
@@ -135,7 +133,6 @@ def test_bootstrap_refuses_existing_ledger(tmp_path: Path) -> None:
     ledger = tmp_path / "operations.ndjson"
     ledger.touch()
 
-    # When / Then: bootstrap never recreates or truncates it.
     with pytest.raises(writer.LedgerError):
         writer.write_genesis(ledger, writer.build_genesis(_golden_facts(), clock=_fixed_clock))
     assert ledger.read_bytes() == b""
@@ -196,7 +193,6 @@ def test_lock_open_failure_is_not_retried_or_written(
 
     monkeypatch.setattr(implementation.os, "open", fail_lock_open)
 
-    # When / Then: the identity loss fails closed without retrying or changing bytes.
     with pytest.raises(writer.LedgerError, match="writer lock cannot be opened safely"):
         writer.append_operation(
             ledger,
@@ -284,7 +280,6 @@ def test_append_detects_complete_direct_write(tmp_path: Path, corruption: bytes)
     with ledger.open("ab") as handle:
         handle.write(corruption)
 
-    # When / Then: validation rejects the ledger without altering its bytes.
     before = ledger.read_bytes()
     with pytest.raises(writer.LedgerError):
         writer.append_operation(
@@ -322,7 +317,6 @@ def test_interruption_preserves_or_validly_advances_prefix(
             interruption_hook=interrupt,
         )
 
-    # Then: the prior prefix is intact or has advanced by one complete valid entry.
     assert len(writer.verify_ledger(ledger)) == expected_count
 
 
@@ -336,6 +330,5 @@ def test_cli_has_no_timestamp_override() -> None:
         check=False,
     )
 
-    # Then: the clock cannot be supplied by a caller.
     assert result.returncode == 0
     assert "timestamp" not in result.stdout.lower()

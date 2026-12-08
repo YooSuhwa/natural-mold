@@ -184,8 +184,6 @@ async def test_deferred_followup_needs_its_own_receipt_and_current_authorship_pe
         assert delivery.input_id is not None and delivery.conversation_id is not None
         conversation_id, input_id = delivery.conversation_id, delivery.input_id
         if lost == "origin_receipt":
-            # The private control now points to a command for which there is no public receipt.
-            # Membership, admitted supplement, target and root message remain valid.
             origin = (
                 await db.scalars(
                     select(RoomWorkCommand).where(

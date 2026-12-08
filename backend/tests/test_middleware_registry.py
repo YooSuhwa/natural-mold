@@ -113,7 +113,6 @@ def test_resolve_middleware_class_import_failure():
 
 def test_resolve_middleware_class_llm_tool_selector():
     """llm_tool_selector uses patched class."""
-    # This will return None if langchain.agents.middleware is not installed
     result = _resolve_middleware_class("llm_tool_selector")
     assert result is None or isinstance(result, type)
 

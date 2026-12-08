@@ -1,10 +1,6 @@
 import { test, expect } from './fixtures'
 import type { APIRequestContext } from '@playwright/test'
 
-// Memory controls (/settings/memory), real backend, no LLM needed: create a
-// user-scope memory through the form, edit it, and delete it (each step
-// verified via /api/memories), plus persist a memory write-policy change via
-// /api/me/memory-settings. The page is instrumented with data-testids.
 const API = process.env.E2E_API_BASE_URL ?? `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8001'}`
 const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'
 const PASSWORD =
@@ -61,7 +57,6 @@ test.describe('Memory controls', () => {
       }, { timeout: 15_000 })
       .toBe(content)
 
-    // Pin to the record by id so content edits don't move the locator.
     const item = page.getByTestId(`memory-item-${memoryId}`)
     await expect(item).toBeVisible()
 

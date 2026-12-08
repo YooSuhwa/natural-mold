@@ -1,4 +1,3 @@
-// The Python runner owns the frontend, workers, PostgreSQL, and authentication.
 const path = require('node:path')
 const { createRequire } = require('node:module')
 
@@ -24,7 +23,6 @@ module.exports = defineConfig({
   fullyParallel: false,
   timeout: 180000,
   expect: { timeout: 15000 },
-  // Playwright clears its artifact directory before global setup validates the run paths.
   outputDir: path.join(
     frontend,
     'playwright-artifacts',

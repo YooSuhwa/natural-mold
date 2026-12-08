@@ -70,7 +70,6 @@ async def test_company_exit_checks_active_membership_before_company_authority(
             TenantMemberExitRequest(db, fixture.tenant.id, fixture.target.id, actor)
         )
 
-    # Then: membership hides the company and only an active member reaches the role denial.
     assert (captured.value.status, captured.value.code) == expected
 
 
@@ -101,7 +100,6 @@ async def test_denied_company_exit_does_not_autoflush_unrelated_pending_tenant(
     finally:
         event.remove(db.sync_session, "before_flush", flush)
 
-    # Then: denial is typed and no pending write crossed the authority boundary.
     with db.no_autoflush:
         persisted = await db.scalar(select(Tenant.id).where(Tenant.slug == pending.slug))
     assert db.autoflush is True
@@ -138,7 +136,6 @@ async def test_company_exit_reloads_preloaded_actor_role_after_external_revocati
             TenantMemberExitRequest(db, fixture.tenant.id, fixture.target.id, fixture.actor)
         )
 
-    # Then: fresh locked authority denies the revoked administrator without side effects.
     assert (captured.value.status, captured.value.code) == (403, "permission_required")
     assert cached.role == "auditor"
     assert await db.scalar(select(func.count()).select_from(AuditEvent)) == 0
@@ -158,7 +155,6 @@ async def test_company_exit_rejects_suspended_company_under_the_tenant_lock(
             TenantMemberExitRequest(db, fixture.tenant.id, fixture.target.id, fixture.actor)
         )
 
-    # Then: suspended company state blocks removal before any audit or membership write.
     assert (captured.value.status, captured.value.code) == (403, "tenant_suspended")
     tenant_member = await db.get(TenantMember, (fixture.tenant.id, fixture.target.id))
     assert tenant_member is not None and tenant_member.status == "active"

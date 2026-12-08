@@ -29,7 +29,7 @@ from app.security.key_provider import get_active_key_id
 
 logger = logging.getLogger(__name__)
 
-_LOCK_CLASS = 0x4B16  # pg_advisory_lock namespace for company key rotation
+_LOCK_CLASS = 0x4B16
 _local_locks: dict[uuid.UUID, asyncio.Lock] = {}
 
 
@@ -162,7 +162,7 @@ async def _close_legacy_01(
         async with session_factory() as db:
             await tenant_keys.close_legacy_01(db, tenant_id, _has_legacy_rows)
             await db.commit()
-    except Exception:  # noqa: BLE001 — isolate one company's failure
+    except Exception:
         logger.exception("closing format 0x01 failed for tenant %s", tenant_id)
 
 
@@ -175,11 +175,6 @@ async def _re_encrypt_matching(
     still_current: Callable[[AsyncSession], Awaitable[bool]] | None = None,
 ) -> int:
     rotated = 0
-    # Rows that failed re-encryption keep their stale key_id, so without an
-    # exclusion a batch of >=batch_size persistent failures would be
-    # re-fetched forever (the len(rows) < batch guard never trips). Excluding
-    # failed ids guarantees progress: every iteration either rotates a row
-    # (drops out via key_id) or marks it failed (drops out via notin_).
     failed_ids: set[uuid.UUID] = set()
 
     while True:
@@ -197,7 +192,7 @@ async def _re_encrypt_matching(
                 try:
                     await credential_service.re_encrypt_with_active_key(db, cred, key=key)
                     rotated += 1
-                except Exception:  # noqa: BLE001 — keep rotation moving
+                except Exception:
                     failed_ids.add(cred.id)
                     logger.exception("credential %s rotation failed; will retry next run", cred.id)
             await db.commit()

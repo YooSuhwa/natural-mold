@@ -3,7 +3,6 @@ import { isExpectedNextRscPrefetchAbort } from './network-failure-diagnostic'
 export const KNOWN_SHIM_BEACON_URL =
   'https://static.cloudflareinsights.com/beacon.min.js/v31edd6df95cf4e85bb4c19e7a9bdbcba1788362987495'
 
-// Cloudflare rotates the beacon's version segment, so match its shape, not one hash.
 const SHIM_BEACON_PATH = /^\/beacon\.min\.js\/v[0-9a-f]+$/
 
 function isShimBeaconUrl(url: string): boolean {

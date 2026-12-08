@@ -59,7 +59,6 @@ async def test_invitation_acceptance_locks_tenant_before_organization(
 
     await locked_invitation_scope(db, invitation.token_hash)
 
-    # Then: the shared parent is locked before its organization and invitation child.
     assert locked_tables == ["tenants", "organizations", "org_invitations"]
 
 
@@ -105,7 +104,6 @@ async def test_default_registration_locks_tenant_before_organization(
 async def test_cross_company_invited_signup_locks_all_tenants_before_any_organization(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given: first-account bootstrap is possible and an invitation targets another company.
     default = Tenant(
         id=DEFAULT_COMPANY_ID,
         name="Default company",
@@ -171,7 +169,6 @@ async def test_cross_company_invited_signup_locks_all_tenants_before_any_organiz
         ),
     )
 
-    # Then: every company parent precedes every organization and invitation child.
     assert locked_tables == [
         "tenants",
         "tenants",

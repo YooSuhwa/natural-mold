@@ -41,9 +41,7 @@ export function RegisterForm({ onSubmit, isLoading, error }: Props) {
     e.preventDefault()
     setTouched({ display_name: true, email: true, password: true, agreed: true })
     if (formInvalid) return
-    void onSubmit({ display_name: displayName.trim(), email, password }).catch(() => {
-      // Mutation state renders the mapped auth error; avoid a dev overlay.
-    })
+    void onSubmit({ display_name: displayName.trim(), email, password }).catch(() => {})
   }
 
   return (

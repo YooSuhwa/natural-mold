@@ -57,7 +57,6 @@ def test_live_alembic_m80_m83_round_trip_preserves_data_and_semantic_constraints
                 assert scoped.c.agent_id.nullable
             command.downgrade(lab.config, "m80_org_capabilities_invitations")
             with lab.engine.begin() as connection:
-                # Then: actual DDL, user preferences, timestamps and all legacy rows survive.
                 assert relational_contract(connection) == before
                 assert legacy_rows(connection, columns) == original_rows
                 restored = reflect_metadata(connection)
@@ -95,7 +94,6 @@ def test_unresolvable_owner_rolls_back_alembic_version_and_all_backfill_writes()
             connection.execute(metadata.tables["skill_builder_sessions"].delete())
         with pytest.raises(ValueError, match="Cannot resolve conversation owners"):
             command.upgrade(lab.config, "m82_default_org_backfill")
-        # Then: Alembic's PostgreSQL transaction retains m81 and no company/grants/scopes.
         with lab.engine.connect() as connection:
             assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == (
                 "m81_org_scope_columns"
@@ -152,7 +150,6 @@ def test_live_downgrade_locks_second_writer_through_verified_restore(
             finally:
                 release.set()
             pending.result(timeout=10)
-        # Then: the conflicting event did not commit and every original scope is restored.
         with lab.engine.connect() as connection:
             assert connection.scalar(sa.text("SELECT count(*) FROM message_events")) == 0
             assert (
@@ -197,7 +194,6 @@ def test_real_saver_keys_block_rollback_without_recording_private_payload() -> N
             saver.put_writes(saved, [("private", "saver-fixture-secret")], "new-task")
             with pytest.raises(ValueError, match="m82.*checkpoint_writes"):
                 command.downgrade(lab.config, "m81_org_scope_columns")
-            # Then: rejection leaves the Alembic revision and current company scopes intact.
             with lab.engine.connect() as connection:
                 assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == (
                     "m82_default_org_backfill"

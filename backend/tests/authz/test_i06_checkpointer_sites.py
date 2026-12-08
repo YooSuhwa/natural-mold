@@ -104,7 +104,7 @@ async def test_pinned_summary_sources_deny_a_foreign_context(
 ) -> None:
     async with TestSession() as db:
         with pytest.raises(NotFoundError):
-            await conversation_pinned_summaries._load_sources(  # noqa: SLF001
+            await conversation_pinned_summaries._load_sources(
                 seeded[1].id, None, db=db, context=ctx
             )
     assert pool == []

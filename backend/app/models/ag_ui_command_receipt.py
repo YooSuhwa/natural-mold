@@ -47,7 +47,6 @@ class AgUiCommandReceipt(RequiredOrgScope, Base):
     projection_version: Mapped[str] = mapped_column(String(16), default="1", server_default="1")
     checkpoint_id: Mapped[str | None] = mapped_column(String(64))
     parent_public_run_id: Mapped[str | None] = mapped_column(String(200))
-    # Defer until commit so deleting an entire conversation can cascade in either order.
     run_id: Mapped[UUID | None] = mapped_column(
         ForeignKey(
             "conversation_runs.id", ondelete="NO ACTION", deferrable=True, initially="DEFERRED"

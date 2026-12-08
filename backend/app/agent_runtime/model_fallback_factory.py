@@ -23,9 +23,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger("app.agent_runtime.model_factory")
 
 
-# Recoverable error classes — fall back on the next model in the chain.
-# Keep this list narrow: a programming error (e.g., ``TypeError``) should
-# still surface so we don't silently mask bugs as fallbacks.
 _FALLBACK_RECOVERABLE_TYPES: tuple[type[BaseException], ...] = (
     TimeoutError,
     httpx.HTTPError,
@@ -122,7 +119,7 @@ async def _audit_fallback_attempt(
             metadata=metadata,
         )
         await db.commit()
-    except Exception:  # noqa: BLE001 — never break the runtime on audit
+    except Exception:
         logger.warning("fallback audit log write failed", exc_info=True)
 
 
@@ -194,7 +191,7 @@ async def create_chat_model_with_fallback(
                 success=True,
             )
         return model
-    except Exception as exc:  # noqa: BLE001 — fall through to retries
+    except Exception as exc:
         last_error = exc
         logger.info(
             "primary model %s/%s failed; attempting fallback chain (n=%d)",
@@ -239,7 +236,7 @@ async def create_chat_model_with_fallback(
                 success=True,
             )
             return model
-        except Exception as exc:  # noqa: BLE001 — try next
+        except Exception as exc:
             last_error = exc
             await _audit_fallback_attempt(
                 db,

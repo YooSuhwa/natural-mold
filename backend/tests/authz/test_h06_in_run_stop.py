@@ -67,7 +67,7 @@ async def test_guard_is_installed_whenever_a_tier_of_the_subject_has_a_limit(
 
 async def test_child_runtime_uses_the_root_agent_tier(db: AsyncSession, agent_id: UUID) -> None:
     child = (await add_agent(db)).id
-    await set_agent_limit(db, agent_id, "5")  # the root's limit, not the child's
+    await set_agent_limit(db, agent_id, "5")
     (guard,) = await with_usage_guard([], _cfg(child, root_agent_id=agent_id))
     assert isinstance(guard, UsageLimitGuardMiddleware) and guard.subject.agent_id == agent_id
     assert await with_usage_guard([], _cfg(child)) == []

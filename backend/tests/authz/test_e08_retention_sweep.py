@@ -52,7 +52,7 @@ async def test_conversations_past_the_period_are_deleted_and_recent_ones_kept(
     assert results[TEST_ORG_ID].conversations == 1
     assert not await exists(Conversation, old)
     assert await exists(Conversation, recent)
-    assert await exists(Conversation, other_org)  # unlimited by default
+    assert await exists(Conversation, other_org)
     async with TestSession() as session:
         event = await session.scalar(
             select(AuditEvent).where(AuditEvent.action == "retention.purge")
@@ -170,7 +170,7 @@ async def test_company_audit_rows_past_the_period_are_deleted(db: AsyncSession) 
     assert results[TEST_TENANT_ID].audit_events == 1
     assert not await exists(AuditEvent, old.id)
     assert await exists(AuditEvent, recent.id)
-    assert await exists(AuditEvent, platform.id)  # no company: never swept here
+    assert await exists(AuditEvent, platform.id)
 
 
 def _detection(days: int) -> GuardrailEvent:

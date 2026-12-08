@@ -61,11 +61,6 @@ function cardTools(value: unknown): CardTool[] {
   return tools
 }
 
-/**
- * A tool or MCP server waiting for the administrators (tool-governance-plan 3.7). Everything
- * on the card came from the registrant or the remote server, so it is rendered as plain
- * characters: no links, no markup.
- */
 export function RegistrationRequestCard({ request }: { request: ApprovalView }) {
   const t = useTranslations('approvals')
   const tr = useTranslations('approvals.registration')
@@ -104,7 +99,6 @@ export function RegistrationRequestCard({ request }: { request: ApprovalView }) 
         onSuccess: () => toast.success(tr(type === 'approve' ? 'approved' : 'rejected')),
         onError: (error) => {
           const code = error instanceof ApiError ? error.code : ''
-          // 409: the registration changed since this card was drawn; the list refetches.
           toast.error(code === 'approval_stale' ? tr('stale') : t('errors.generic'))
         },
       },

@@ -155,8 +155,6 @@ async def test_only_tool_approval_uses_approval_inbox_and_every_answer_continues
         assert opened.status_code == 200 and opened.json()["goal_id"] == str(goal.id)
         assert await db.scalar(select(ApprovalRequest.id)) is None
 
-    # The HTTP command still builds, authorizes, creates and claims the resumed run.
-    # Keep execution out of this isolated database after its durable acceptance.
     monkeypatch.setattr("app.services.ag_ui_deferred_delivery.dispatch_ag_ui_run", AsyncMock())
 
     async def detach(*_args: Any) -> StreamingResponse:
@@ -193,8 +191,6 @@ async def test_unconfirmed_or_foreign_interrupt_never_creates_input_or_approval_
             unknown if evidence == "unknown" else WRAPPED_QUESTION,
             wrong_id=None if evidence == "unknown" else evidence,
         )
-    # There is no live checkpoint in this isolated lane. The durable transition
-    # must not use an unrelated question as proof of what this thread needs.
     await _interrupt_and_reconcile(db, conversation, run)
     response = await client.get("/api/notifications")
     assert response.status_code == 200

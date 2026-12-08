@@ -41,9 +41,6 @@ def upgrade() -> None:
     bind = op.get_bind()
     dialect = bind.dialect.name
 
-    # Pre-check: 중복이 있으면 fail-fast. silent DELETE는 agent_tools.tool_id
-    # ON DELETE CASCADE를 통해 agent 바인딩까지 함께 사라지게 하므로 위험.
-    # 운영자가 manual repair 후 재실행하는 경로로 유도.
     dup_groups = bind.execute(
         sa.text(
             """
@@ -92,7 +89,6 @@ def upgrade() -> None:
             )
         )
     else:
-        # 알 수 없는 dialect — 안전하게 일반 unique index (전체 행 적용)
         op.create_index(
             INDEX_NAME,
             "tools",

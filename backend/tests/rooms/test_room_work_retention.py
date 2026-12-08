@@ -67,7 +67,6 @@ async def test_preview_and_sweep_preserve_bound_work(
     assert preview.json()["preview"]["conversations"] == 1
     assert preview.json()["preview"]["removed_member_conversations"] == 1
 
-    # Even if a candidate list included the thread, the locked delete rechecks its binding.
     org = targets.OrgIds(TEST_ORG_ID, TEST_TENANT_ID)
     for candidates in (
         targets.expired_conversations(org, 30, NOW),

@@ -102,7 +102,7 @@ async def authz_runtime(
             yield service
         finally:
             _current = None
-            await stop_shadow_recorder()  # drain before the client below closes
+            await stop_shadow_recorder()
 
 
 async def open_authz_runtime(
@@ -129,7 +129,7 @@ def runtime_authz() -> AuthzService:
     """The process service for workers, triggers and queue jobs (same rules as ``get_authz``)."""
     if _current is not None:
         return _current
-    if settings.authz_mode == "legacy":  # not started (tests, scripts)
+    if settings.authz_mode == "legacy":
         return _LEGACY
     raise RuntimeError("AuthzService is not running: authz_runtime was not entered")
 

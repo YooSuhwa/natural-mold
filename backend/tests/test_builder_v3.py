@@ -59,8 +59,8 @@ def test_build_timeline_messages_returns_pair():
     state = {"todos": initial_todos()}
     msgs, todos = build_timeline_messages(state, intro_text="hi")  # type: ignore[arg-type]
     assert len(msgs) == 2
-    assert msgs[0].tool_calls[0]["name"] == PHASE_TIMELINE_TOOL  # type: ignore[attr-defined]
-    assert msgs[1].name == PHASE_TIMELINE_TOOL  # type: ignore[attr-defined]
+    assert msgs[0].tool_calls[0]["name"] == PHASE_TIMELINE_TOOL
+    assert msgs[1].name == PHASE_TIMELINE_TOOL
     assert len(todos) == 8
 
 
@@ -105,7 +105,6 @@ def test_node_targets_topology_consistent():
     for source, dests in targets.items():
         assert source in g.nodes
         for dest in dests:
-            # END는 langgraph 상수 (str로 비교 시 "__end__")
             assert dest in valid_nodes or str(dest) == "__end__"
 
 
@@ -116,7 +115,6 @@ def test_phase_order_enforced_by_topology():
     """
     targets = get_node_targets()
 
-    # Phase 1로 도달 가능한 source 노드들 (router는 직접 가지 않음)
     sources_to_phase1 = [src for src, dests in targets.items() if "phase1_init" in dests]
     assert sources_to_phase1 == []
 
@@ -172,7 +170,6 @@ async def test_phase2_to_phase3_with_intent_confirmed_via_resume(monkeypatch):
     monkeypatch.setattr(phase2_intent, "analyze_intent", _fake_analyze)
     monkeypatch.setattr(phase2_intent, "_suggest_name_options", _fake_suggest)
 
-    # Phase 3 의 LLM도 mock — 도구 추천 빈 리스트 반환 (interrupt에서 멈춤 검증이 목적)
     from app.agent_runtime.builder_v3.nodes import phase3_tools
 
     async def _fake_recommend_tools(intent, catalog):

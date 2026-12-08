@@ -139,7 +139,6 @@ async def test_current_enrolled_child_restores_its_public_issuer_and_protected_t
     case = pending_child
     expected = public_subagent_id(str(case.conversation.id), NATIVE)
     assert await case.restore(db) == {NATIVE: expected}
-    # A tab can restore twice; its single public child must keep exactly one durable handle.
     assert await case.restore(db) == {NATIVE: expected}
     [child] = case.merged.subagents
     assert child["subagentRunId"] == expected

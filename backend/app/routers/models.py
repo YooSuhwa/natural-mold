@@ -55,12 +55,6 @@ from app.services.model_test_run import probe_preview_model, probe_registered_mo
 router = APIRouter(prefix="/api/models", tags=["models"])
 
 
-# Single source of truth for the model wire shape lives in
-# ``app.services.model_service.serialize_model`` — keeping list/single/POST
-# response shapes in lock-step automatically picks up new ORM columns
-# (e.g. ``default_credential_id``) without requiring two separate edits.
-
-
 @router.get("")
 @authz_policy(CANDIDATES("llm_model", "can_use"))
 async def list_models(
@@ -85,7 +79,7 @@ async def list_models(
     rows = await model_service.list_models(
         db, include_hidden=include_hidden, context=context, kind=None if kind == "all" else kind
     )
-    if context is None or include_hidden:  # legacy, or the operator catalog page
+    if context is None or include_hidden:
         return rows
     return await gate_list(authz, context, "llm_model", "can_use", rows, lambda row: row["id"])
 

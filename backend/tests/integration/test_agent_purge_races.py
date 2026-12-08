@@ -91,7 +91,6 @@ async def test_native_pending_remote_ack_blocks_purge_without_receipt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async with registered_lifecycle_fixture(monkeypatch) as fixture:
-        # Given: archive has signaled every owner, but no remote terminal ACK has persisted.
         await _archive(fixture)
 
         blocked = await _purge(fixture)
@@ -132,7 +131,6 @@ async def test_native_legacy_unlinked_envelope_blocks_purge(
             )
             await db.commit()
 
-        # When: every owned run is terminal but a legacy envelope remains active and unlinked.
         blocked = await _purge(fixture)
 
         assert blocked.status_code == 409, blocked.text
@@ -187,7 +185,6 @@ async def test_native_terminal_commit_barrier_and_cleanup_retry_are_truthful(
                     cancellation_ack_worker_id=run.worker_instance_id,
                 )
 
-                # The uncommitted terminal row is invisible to the purge transaction.
                 blocked = await _purge(fixture)
                 assert blocked.status_code == 409, blocked.text
                 await terminal_db.commit()
@@ -205,7 +202,6 @@ async def test_native_terminal_commit_barrier_and_cleanup_retry_are_truthful(
             assert pending.json()["state"] == "cleanup_pending"
             receipt_id = UUID(pending.json()["receipt_id"])
 
-            # Database deletion committed before the failed external cleanup.
             async with fixture.sessions() as db:
                 assert await db.get(Agent, graph.root_agent_id) is None
                 receipt = await db.get(AgentPurgeReceipt, receipt_id)

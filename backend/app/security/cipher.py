@@ -31,8 +31,6 @@ from cryptography.hazmat.primitives.ciphers import algorithms, modes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-# -- Constants (do not change without bumping FORMAT_VERSION) ----------------
-
 FORMAT_VERSION = b"\x01"
 HKDF_INFO = b"moldy-encryption-v1"
 SALT_LEN = 32
@@ -42,8 +40,6 @@ HKDF_OUT_LEN = SALT_LEN + IV_LEN
 AES_KEY_LEN = 32
 HKDF_TOTAL_LEN = AES_KEY_LEN + IV_LEN
 
-# Minimum decoded blob length: version(1) + salt(32) + tag(16). GCM permits a zero-length
-# ciphertext (auth tag still authenticates the empty message), so the minimum is 49 bytes.
 _MIN_BLOB_LEN = 1 + SALT_LEN + AUTH_TAG_LEN
 
 
@@ -67,8 +63,8 @@ class TenantKeyError(DecryptionError):
 class CipherKey:
     """A single encryption key with a deterministic short identifier."""
 
-    raw: bytes  # 32-byte AES key material
-    key_id: str  # sha256(raw)[:8].hex()
+    raw: bytes
+    key_id: str
 
     @classmethod
     def from_hex(cls, hex_str: str) -> CipherKey:
@@ -164,13 +160,6 @@ def identify_active_key_id(keys: list[CipherKey]) -> str:
         raise InvalidKeyError("no keys configured")
     return keys[0].key_id
 
-
-# -- Format 0x02: company data key (envelope encryption, B-16) ---------------
-#
-# ``[0x02][company key id 6B][nonce 12B][authTag 16B][ciphertext]``. The AES-GCM
-# AAD is the header plus ``tenant_aad(...)`` so a blob cannot be moved to another
-# company, table, row or field. The data key itself is wrapped by the instance key
-# (``key_provider.wrap_data_key``) and stored in ``tenants.data_keys``.
 
 TENANT_FORMAT_VERSION = b"\x02"
 TENANT_KEY_ID_LEN = 6

@@ -89,7 +89,6 @@ async def _followup_refused(
 
 
 def _protected_goal_turn(run: ConversationRun, conversation: Conversation) -> bool:
-    # A goal continuation constructs new input from the separately stored title and criteria.
     policy = admission_policy_for_run(run.metadata_json, conversation.tenant_id)
     return policy is not None and policy.mode != "off"
 
@@ -145,7 +144,6 @@ async def _agent_allows_goals(db: AsyncSession, conversation: Conversation) -> b
     try:
         return resolve_runtime_policy(stored).effective.goals_allowed
     except ValueError:
-        # An unreadable policy fails the run elsewhere; it does not decide goals here.
         return True
 
 
@@ -234,8 +232,6 @@ async def save_goal(
         await promote_draft_conversation(
             db, ConversationPromotion(conversation.id, _context(conversation), payload.title)
         )
-    # The owner may accept new conditions mid-run. Reconcile that predecessor
-    # exactly once, solely to start work with fresh conditions at its terminal commit.
     predecessor = await _target_predecessor(db, conversation, goal)
     if goal is None:
         goal = ConversationGoal(
@@ -397,7 +393,6 @@ async def _resume_work(
         await db.flush()
         active.metadata_json = {**(active.metadata_json or {}), "goal_attempt_id": str(receipt.id)}
         return
-    # A never-started goal will bind to its first normal user turn.
     last = await db.scalar(
         select(GoalAttempt)
         .join(ConversationRun, ConversationRun.id == GoalAttempt.run_id)
@@ -459,8 +454,6 @@ async def pause_goal_for_history_change(db: AsyncSession, conversation: Conversa
     if goal is None or goal.status == "canceled":
         return
     await _invalidate_attempts(db, goal)
-    # Old checks must never carry into another history, including a branch
-    # selection made while a user-paused goal is waiting to be resumed.
     goal.version += 1
     goal.status = "paused"
     goal.blocked_reason = "history_changed"
@@ -573,8 +566,6 @@ async def capture_goal_attempt(
     )
     if existing:
         return existing
-    # The terminal callback can be recovered after a newer owner turn has already
-    # claimed the conversation. Only the most recent admitted attempt may decide it.
     await db.execute(
         update(GoalAttempt)
         .where(
@@ -641,7 +632,6 @@ async def _intent(
     from app.services.chat_notification_outbox import enqueue_goal_transition
 
     intent = add_goal_transition(db, goal, attempt.run_id, kind, interrupt_id)
-    # The bell opens the first verified result. The goal card retains every criterion.
     artifact_id = version_id = None
     if kind == "completed" and goal.last_evidence:
         from app.schemas.conversation_goal_criteria import GoalEvidence
@@ -711,7 +701,6 @@ async def _user_input_waits(db: AsyncSession, conversation: Conversation) -> boo
                 owned_input_predicate(conversation),
                 ConversationRunInput.status == "pending",
                 ConversationRunInput.source != "goal_followup",
-                # An agent's input waiting here is not a turn the owner started.
                 ConversationRunInput.source.notin_(AGENT_SOURCES),
             )
             .limit(1)
@@ -763,7 +752,6 @@ async def evaluate_goal_attempt(
     elif marks.has_unresolved:
         reason = "steer_pending"
     elif await _user_input_waits(db, conversation):
-        # A real user turn owns the next judgement. Keep the goal active.
         attempt.status = "superseded"
         await db.flush()
         return None
@@ -771,8 +759,6 @@ async def evaluate_goal_attempt(
         await block_goal(db, goal, reason, attempt=attempt, interrupt_id=run.interrupt_id)
         return None
     if attempt.requires_fresh_run or attempt.steer_seq != marks.latest_received:
-        # The current run may have written its file before the owner's change.
-        # Its content cannot prove the new target; the next bound run must produce it.
         attempt.steer_seq = marks.latest_received
         attempt.requires_fresh_run = True
         goal.last_evidence = None

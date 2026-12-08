@@ -199,8 +199,6 @@ it('keeps a restored mixed approval batch pending when one native interrupt is r
   const pending = () => result.current.runtime.unstable_getPendingInterrupts()
   await waitFor(() => expect(pending()).toEqual([current, readOnly]))
   expect(posts).toHaveLength(0)
-  // Both cards look like known ask_user questions. The backend marked only
-  // the historical slot read-only; neither card can commit the mixed batch.
   const answer = { type: 'respond' as const, message: 'Yes.' }
   await act(async () => {
     const votes = await Promise.allSettled(

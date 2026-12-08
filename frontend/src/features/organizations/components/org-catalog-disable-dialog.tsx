@@ -17,7 +17,6 @@ interface CatalogDisableDialogProps {
   onConfirm: (item: CatalogItemView) => void
 }
 
-/** S09 끄기 확인: affected/required agent counts from `GET .../catalog-policy/impact`. */
 export function CatalogDisableDialog({
   orgId,
   item,
@@ -62,7 +61,6 @@ export function CatalogDisableDialog({
         </Button>
         <Button
           variant="destructive"
-          // Fail closed: no confirmation without the impact preview (S09).
           disabled={!item || !impact.data || isPending}
           onClick={() => {
             if (item) onConfirm(item)

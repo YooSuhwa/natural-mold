@@ -56,7 +56,6 @@ def _orphan(raw: dict[str, Any]) -> None:
 
 
 def _sibling_ref(raw: dict[str, Any]) -> None:
-    # ``fail`` is on no path to ``done``.
     node(raw, "done")["fields"]["why"] = [ref("fail")]
 
 
@@ -70,7 +69,6 @@ def _sibling_ref(raw: dict[str, Any]) -> None:
             ["branch_missing", "edge_unknown_node", "edge_unknown_node"]
             + ["needs_one_next", "no_end"],
         ),
-        # A step that leads back is a loop only from a decision exit (workflow-loop-plan 3.2).
         (_cycle, ["loop_from_not_decision", "needs_one_next"]),
         (_orphan, ["unreachable"]),
         (_drop_edge("is_urgent", "false"), ["branch_missing"]),
@@ -89,7 +87,6 @@ def _sibling_ref(raw: dict[str, Any]) -> None:
         (_set("classify", prompt=[ref("draft", "/text")]), ["ref_not_upstream"]),
         (_set("draft", template=[ref("classify", "/nope")]), ["ref_bad_path"]),
         (_set("draft", template=[ref("is_urgent", "/value")]), []),
-        # ``review`` runs only on the urgent path; ``draft`` also runs without it.
         (_set("draft", template=[ref("review", "/decision")]), ["ref_not_upstream"]),
         (_set("done", fields={"x": [ref("review", "/decision")]}), ["ref_not_upstream"]),
         (_set("fail", reason="x"), []),

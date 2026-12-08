@@ -73,7 +73,7 @@ async def test_mcp_tool_with_retry_returns_error_string_on_final_failure() -> No
         timeout_seconds=0.01,
     )
     object.__setattr__(wrapped, "_original_tool", _tool("unstable"))
-    wrapped._original_tool.coroutine = _call  # type: ignore[method-assign]
+    wrapped._original_tool.coroutine = _call
 
     result = await wrapped.ainvoke({})
 
@@ -429,13 +429,11 @@ async def test_a_selected_tool_the_server_no_longer_lists_becomes_a_stub(
     assert [tool.name for tool in tools] == ["a", "gone"]
     live, stub = tools
     assert isinstance(live, MCPToolWithRetry)
-    # A plain tool: the connection guard and mcp.tool_call decisions skip it.
     assert not isinstance(stub, MCPToolWithRetry)
     assert getattr(stub, "_auth_context", None) is None
     assert getattr(stub, "_decision_context", None) is None
     assert ref_of(stub).key == f"mcp:{gone_id}"
     assert ref_of(stub).name == "gone"
-    # The live tool's risk on an untrusted host: approval is still asked.
     risk = get_tool_risk(stub)
     assert risk.risk_level == ToolRiskLevel.EXTERNAL_MUTATION
     assert risk.risk_level == get_tool_risk(live).risk_level

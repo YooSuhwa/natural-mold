@@ -28,7 +28,6 @@ function CompanyProfileCard({ scope }: { scope: CompanyScope }) {
   const errorMessage = useOrgErrorMessage()
   const { overview, isAdmin, tenantId } = scope
   const rename = useRenameTenant(tenantId)
-  // Shown to those who may read the company's usage; others get no figure, not an error.
   const limits = useTenantLimits(tenantId, overview.access !== 'member')
   const runs = limits.data?.active_runs
   const [name, setName] = useState(overview.name)

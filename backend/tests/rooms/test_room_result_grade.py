@@ -30,7 +30,6 @@ async def test_fixed_root_freezes_recursive_per_user_source_before_config_change
         await db.scalars(select(RoomAssignmentRun).where(RoomAssignmentRun.run_id == run.id))
     ).one()
 
-    # Legacy/synthetic native rows must not be retroactively opened by enabling Rooms text.
     assert not await assignment_output_eligible(db, assignment, request)
     revision = await admit_room_execution_text(db, rows)
     policy = await read_room_publication_policy(db, rows.room.tenant_id)
@@ -94,7 +93,6 @@ async def test_generated_file_and_private_checkpoint_keep_their_requester_audien
     assert not await physical_output_eligible(db, second.assignment, second.request, second.run)
 
     first_link.room_output_public_eligible = True
-    # A later requester's private run sharing this conversation cannot rewrite the first grade.
     assert await current_room_result_is_public(db, assignment=first.assignment, physical=first_link)
     db.add(
         RoomMessageFileOutput(

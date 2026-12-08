@@ -41,18 +41,18 @@ BODY = {"input": {"messages": [{"role": "user", "content": "Hi"}]}, "user": "ext
 
 @pytest.fixture(autouse=True)
 def _worker_mode(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    saved = dict(registry._TYPES)  # noqa: SLF001
+    saved = dict(registry._TYPES)
     site.forget_workers()
     monkeypatch.setattr(settings, "chat_run_execution", "worker")
     yield
     site.forget_workers()
-    registry._TYPES.clear()  # noqa: SLF001
-    registry._TYPES.update(saved)  # noqa: SLF001
+    registry._TYPES.clear()
+    registry._TYPES.update(saved)
 
 
 async def _worker(name: str = "runs-1") -> Worker:
     worker = Worker(worker_id=name, concurrency=2, maker=TestSession, types=(API_JOB,))
-    await worker._beat_worker()  # noqa: SLF001 - what the worker loop does every poll
+    await worker._beat_worker()
     site.forget_workers()
     return worker
 
@@ -144,7 +144,6 @@ async def test_the_api_accepts_and_a_worker_executes(
     [job] = await _jobs()
     run = await _run()
     assert job.state == "succeeded"
-    # References only: the worker read the messages back from the accepted run.
     assert job.payload == {
         "api_run_id": str(run.id),
         "native": True,
@@ -176,7 +175,7 @@ async def test_a_worker_failure_is_the_error_the_request_always_gave(
         "test failure",
     )
     [job] = await _jobs()
-    assert (job.state, job.attempts) == ("succeeded", 1)  # reported, never retried
+    assert (job.state, job.attempts) == ("succeeded", 1)
 
 
 async def test_an_unexpected_failure_is_a_plain_500(
@@ -287,7 +286,7 @@ async def test_a_run_waiting_for_a_worker_counts_against_the_company_limit(
     await set_tenant_limits(db, concurrent_run_limit=1)
     monkeypatch.setattr(settings, "agent_api_wait_seconds", 1)
     first = await _call(client, cleartext, deployment.public_id, None, monkeypatch)
-    assert first.json()["status"] == "pending"  # accepted, not started: it holds the slot
+    assert first.json()["status"] == "pending"
 
     second = await _call(client, cleartext, deployment.public_id, None, monkeypatch)
 
@@ -461,7 +460,6 @@ async def test_a_thread_call_is_executed_by_the_worker_too(
     assert len(seen) == 1
     [job] = await _jobs()
     run = await _run()
-    # The job names the execution run, so the stale sweep leaves a waiting run alone.
     assert job.resource_id == str(run.conversation_run_id)
 
 
@@ -501,7 +499,6 @@ async def test_a_stopped_run_ends_its_job_at_once(
     await asyncio.wait_for(worker.drain(), 10)
     response = await asyncio.wait_for(request, 10)
 
-    # Not left ``running`` until its lease runs out: the waiting call is answered now.
     [job] = await _jobs()
     assert job.state == "succeeded"
     assert job.result is not None and job.result["stopped"] is True

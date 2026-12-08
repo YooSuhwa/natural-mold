@@ -205,7 +205,6 @@ describe('managed child task controls', () => {
   it('hides cached content and controls when the server revokes access to the conversation', async () => {
     serveTasks([{ ...researcher, result: 'Restricted interim report' }])
     const store = createStore()
-    // The persisted rail selection can outlive access to the selected child.
     store.set(chatRightRailAtom, {
       mode: 'subagent',
       subagent: {
@@ -259,8 +258,6 @@ describe('managed child task controls', () => {
     expect(await screen.findByText(completed.brief)).toBeVisible()
     expect(screen.getByText(receipt.text)).toBeVisible()
 
-    // Authorization has removed this child from the new, complete list.
-    // A subsequent individual read cannot complete before the old details disappear.
     api.listChildTasks.mockResolvedValue({ ...page, items: [] })
     api.getChildTask.mockImplementation(() => new Promise(() => undefined))
     await act(async () => {
@@ -319,7 +316,6 @@ describe('managed child task controls', () => {
 
   it('recovers a selected task after a temporary read failure without issuing a command', async () => {
     const user = userEvent.setup()
-    // Make only the selected resource unavailable. Its id is older than the loaded page.
     api.listChildTasks.mockResolvedValue({
       items: [researcher],
       enabled: true,

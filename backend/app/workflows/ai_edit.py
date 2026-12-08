@@ -50,8 +50,6 @@ MAX_PLAN: Final = 20
 MAX_TEXT: Final = 2_000
 MAX_AGENTS: Final = 100
 MAX_DESCRIPTION: Final = 300
-# Up to two more model turns after a reply that does not validate, apply or pass the checks
-# (the nodes plan doubled the schema; gpt-5.4-mini needed a second repair in the eval).
 REPAIRS: Final = 2
 NO_CHANGE: Final = (
     "the commands change nothing in the draft: send the add_node/update_node/connect/... "
@@ -297,8 +295,6 @@ def apply_commands(
     def index(node_id: str) -> int | None:
         return next((i for i, node in enumerate(nodes) if node["id"] == node_id), None)
 
-    # Node commands first, then edge commands (each kept in order): a model often connects a
-    # node it adds later in the same reply (eval: gpt); the result is the same graph.
     numbered = list(enumerate(commands, start=1))
     ordered = [item for item in numbered if not isinstance(item[1], Connect | Disconnect)] + [
         item for item in numbered if isinstance(item[1], Connect | Disconnect)
@@ -328,7 +324,7 @@ def apply_commands(
         elif isinstance(command, RemoveNode):
             position = index(command.node_id)
             if position is None:
-                continue  # already absent: the result is the same (eval: a model "clears" first)
+                continue
             if nodes[position]["type"] == "start":
                 problems.append(f"{where}: the start node cannot be removed")
             else:
@@ -353,7 +349,7 @@ def apply_commands(
                     and (command.when is None or edge["when"] == command.when)
                 )
             ]
-            edges[:] = kept  # an edge that is not there is already disconnected
+            edges[:] = kept
         elif isinstance(command, SetInputs):
             raw["inputs"] = [item.model_dump(mode="json") for item in command.inputs]
     if problems:
@@ -481,7 +477,6 @@ async def propose(
                     f"node ids after your node commands: {_ids(definition, reply.commands)}",
                 ]
             if proposed is not None and proposed.dump() == definition.dump():
-                # The message says what changes, the commands change nothing (eval: gpt).
                 proposed, problems = None, [NO_CHANGE]
             if proposed is not None:
                 graph = graph_issues(proposed)
@@ -602,7 +597,7 @@ async def assist(
 
     workflow = await service.get_workflow(db, context, workflow_id, permission="can_edit")
     if workflow.archived_at is not None:
-        raise service.archived_workflow()  # the same 409s as a draft save
+        raise service.archived_workflow()
     if workflow.draft_revision != revision:
         raise service.stale_draft(workflow.draft_revision)
     if await memory_consolidation.usage_limited(db, context):

@@ -64,7 +64,6 @@ function mountPreview(
   const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 20);
   camera.position.set(0.85, 1.86, 4.2);
   camera.lookAt(0, 1.07, 0);
-  // A fixed scale makes the difference between the four bodies visible as you edit.
   function resize() {
     const { width, height } = canvas.getBoundingClientRect();
     if (!width || !height) return;
@@ -152,7 +151,6 @@ export default function AppearancePreview({
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (!host.current) return;
-    // Disposing a renderer loses its WebGL context, including on an effect replay.
     const canvas = document.createElement("canvas");
     host.current.append(canvas);
     try {

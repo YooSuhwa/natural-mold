@@ -49,7 +49,7 @@ def install(test_app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> Iterator:
 def _enforce(agent_id: UUID, *perms: str, unavailable: bool = False) -> AuthzService:
     allowed: Iterable = {(ME, perm, f"agent:{agent_id}") for perm in perms}
     client = RecordingClient(allowed=frozenset(allowed), unavailable=unavailable)
-    return AuthzService(client, mode="enforce")  # type: ignore[arg-type]
+    return AuthzService(client, mode="enforce")
 
 
 async def _agent() -> UUID:

@@ -88,7 +88,6 @@ class RoomWorkCommand(_RoomChild, Created, Base):
     result_assignment_id: Mapped[UUID | None] = mapped_column()
     operation: Mapped[str] = mapped_column(String(24))
     status: Mapped[str] = mapped_column(String(24))
-    # Immutable request arguments, consent terms and the receipt returned on first acceptance.
     snapshot: Mapped[dict[str, object]] = mapped_column(JSON)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     next_check_at: Mapped[datetime] = mapped_column(

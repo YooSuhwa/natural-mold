@@ -36,7 +36,6 @@ describe('the remaining node kinds (workflow-nodes-plan)', () => {
           : node,
       ),
     }
-    // insertOnEdge wired the first exit (case_1) to done; the rest are free.
     expect(freeExits(definition, 'route')).toEqual(['news', 'default'])
     definition = appendAfter(definition, 'route', 'news', newNode('ask', 'ask'))
     expect(freeExits(definition, 'ask')).toEqual(['answered', 'timeout'])

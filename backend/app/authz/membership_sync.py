@@ -66,7 +66,7 @@ _PRIORITY: tuple[RevocationScope, ...] = (
     "grant",
 )
 Key = tuple[str, str, str]
-MarkerKey = tuple[UUID, str]  # (organization, subject)
+MarkerKey = tuple[UUID, str]
 
 
 def _key(item: RelationTuple) -> Key:
@@ -100,14 +100,14 @@ def _scopes(
     is every organization of the company when the event is company-wide (role revocation,
     company suspension), else empty."""
     kind = item.object.split(":", 1)[0]
-    if kind == "tenant" and item.relation != "member":  # admin/auditor: every organization
+    if kind == "tenant" and item.relation != "member":
         return [(org, "role") for org in tenant_orgs]
-    if kind == "tenant":  # company membership: suspension marks all, an exit its own orgs
+    if kind == "tenant":
         return [(org, "membership") for org in tenant_orgs or _member_orgs(item.user, before)]
     if kind == "group" and item.relation == "member":
         org = before.group_orgs.get(_ref_id(item.object))
         return [] if org is None else [(org, "group_member")]
-    if item in before.grant_orgs:  # a direct grant dropped by admission (suspension)
+    if item in before.grant_orgs:
         return [(before.grant_orgs[item], "grant")]
     if kind != "organization":
         return []
@@ -117,7 +117,7 @@ def _scopes(
         return [(_ref_id(item.object), "role")]
     if item.relation.startswith("cap_"):
         return [(_ref_id(item.object), "capability")]
-    return []  # ``organization:O org group:G``, ``tenant:T tenant organization:O``
+    return []
 
 
 def _member_orgs(user: str, before: Projection) -> list[UUID]:
@@ -132,10 +132,10 @@ def _member_orgs(user: str, before: Projection) -> list[UUID]:
 def _subjects(item: RelationTuple, before: Projection) -> list[str]:
     if item.user.startswith("user:"):
         return [item.user]
-    if item.user.startswith("group:"):  # every member of the group loses the role
+    if item.user.startswith("group:"):
         group = item.user.split("#", 1)[0]
         return sorted(t.user for t in before.tuples if t.object == group and t.relation == "member")
-    return [ANY_SUBJECT]  # organization:O#member: refuse the organization object
+    return [ANY_SUBJECT]
 
 
 def plan_markers(

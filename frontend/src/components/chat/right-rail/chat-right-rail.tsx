@@ -175,7 +175,6 @@ export function ChatRightRail({ className, conversationId }: Props) {
         ) : null}
       </aside>
 
-      {/* mobile/tablet: artifact는 독립 full-screen layer, 그 외 rail은 기존 drawer */}
       {isOpen ? (
         <div
           className={cn('fixed inset-0 z-40', isInlineRailAvailable && 'xl:hidden')}

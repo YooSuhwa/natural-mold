@@ -28,7 +28,7 @@ from app.services.platform.tenant_purge_rows import delete_company
 from tests.authz.head_template_database import alembic_config
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
 from tests.integration.room_work_graph import insert_work_graph
-from tests.integration.test_room_schema_migration import _reject  # noqa: PLC2701
+from tests.integration.test_room_schema_migration import _reject
 
 BEFORE = "i75_room_metadata"
 TARGET = "i76_room_results"
@@ -95,7 +95,6 @@ def upgraded(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[RlsLab, list[dic
         command.downgrade(config, BEFORE)
         with lab.admin.begin() as db:
             graphs = [insert_work_graph(db, tenant) for tenant in (lab.tenant_a, lab.tenant_b)]
-        # Round-trip pre-existing work without manufacturing publication evidence.
         command.upgrade(config, TARGET)
         command.downgrade(config, BEFORE)
         command.upgrade(config, TARGET)
@@ -119,7 +118,6 @@ def test_room_result_requires_one_exact_source_and_an_immutable_requester_approv
         trace, other_trace = _source(db, first), _source(db, foreign)
         candidate = _write(first, trace)
         _reject(db, candidate.values(trace_id=other_trace), "23503")
-        # A second trace in this same hidden conversation still belongs to another physical run.
         _reject(db, candidate.values(trace_id=_source(db, first, uuid4())), "23503")
         _reject(db, candidate.values(run_id=foreign["conversation_runs"]), "23503")
         _reject(db, candidate.values(tenant_id=foreign["tenants"]), "23503")
@@ -136,7 +134,6 @@ def test_room_result_requires_one_exact_source_and_an_immutable_requester_approv
         db.execute(approval.values(approved_receipt_id=_receipt(db, first, "room_publish")))
         _reject(db, change.values(approved_body="different"), "23514")
         _reject(db, change.values(approved_receipt_id=None), "23514")
-        # Either a human post or a scoped agent result can be the original reply target.
         reply = sa.update(RoomMessage).where(RoomMessage.id == foreign["room_messages"])
         _reject(db, reply.values(reply_to_result_id=result), "23503")
         own = sa.update(RoomMessage).where(RoomMessage.id == first["room_messages"])

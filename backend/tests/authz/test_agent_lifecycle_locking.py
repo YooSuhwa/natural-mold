@@ -107,13 +107,11 @@ async def test_history_loader_keeps_archived_tree_available(db: AsyncSession) ->
 
     snapshot = await load_agent_tree_for_history(db, root_id)
 
-    # Then: it returns the archived participant without an execution fence.
     assert snapshot.agent_ids == tuple(sorted((root_id, child_id), key=lambda item: item.bytes))
     assert any(member.archived for member in snapshot.members)
 
 
 async def test_maintenance_loader_keeps_archived_tree_available(db: AsyncSession) -> None:
-    # Given: maintenance must cancel work after archive.
     root_id, child_id = await _seed_tree(db, archived_child=True)
 
     snapshot = await load_agent_tree_for_maintenance(db, root_id)
@@ -161,7 +159,6 @@ async def test_lifecycle_lock_rejects_staged_orm_writes(db: AsyncSession) -> Non
     assert root is not None
     root.name = "Uncommitted mutation"
 
-    # When/Then: locking refuses to risk discarding the caller's pending write.
     with pytest.raises(AgentLifecycleTransactionDirtyError):
         await lock_agent_tree(db, root_id)
 
@@ -319,7 +316,6 @@ async def test_graph_retry_restarts_with_changed_complete_tree(
 
     snapshot = await lock_agent_tree(db, root_id)
 
-    # Then: it rolls back and locks the newly complete tree on a fresh transaction.
     assert snapshot == after
     retried_ids = tuple(sorted((root_id, child_id), key=lambda item: item.bytes))
     assert acquisitions == [(root_id,), retried_ids]

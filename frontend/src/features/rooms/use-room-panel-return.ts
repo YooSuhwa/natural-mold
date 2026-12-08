@@ -12,7 +12,6 @@ function validPanel(value: string | null) {
   return id ? match[1] + ':' + id : null
 }
 
-/** Restore a room selected from Projects only after its current membership has been checked. */
 export function useRoomPanelReturn(
   roomId: string,
   scope: string | null | undefined,
@@ -23,7 +22,6 @@ export function useRoomPanelReturn(
     if (!ready || !scope || location.pathname.replace(/\/$/, '') !== '/projects/' + roomId) return
     const url = new URL(location.href)
     const params = url.searchParams
-    // History and explicit notification destinations take precedence over a saved panel.
     const panels = visitRoomPanels(roomId, scope)
     if (panels.enter && !params.size) {
       const saved = new URLSearchParams(panels.read())

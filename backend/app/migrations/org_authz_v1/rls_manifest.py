@@ -29,12 +29,12 @@ DIRECT_TENANT: Final = frozenset(
         "access_requests",
         "ag_ui_command_receipts",
         "agent_api_keys",
-        "agent_api_runs",  # I-07 tenant_id: runs outlive their deployment
+        "agent_api_runs",
         "agent_blueprints",
         "agent_deployments",
         "agent_guardrail_bindings",
         "agent_purge_receipts",
-        "agent_trigger_runs",  # I-07 tenant_id: runs outlive their trigger
+        "agent_trigger_runs",
         "agent_triggers",
         "agents",
         "approval_requests",
@@ -58,8 +58,8 @@ DIRECT_TENANT: Final = frozenset(
         "group_members",
         "groups",
         "guardrail_events",
-        "guardrail_pseudonyms",  # conversation pseudonym maps (encrypted values)
-        "guardrail_template_versions",  # published company templates (immutable)
+        "guardrail_pseudonyms",
+        "guardrail_template_versions",
         "guardrail_templates",
         "independent_chat_jobs",
         "jobs",
@@ -68,14 +68,14 @@ DIRECT_TENANT: Final = frozenset(
         "mcp_servers",
         "memory_consolidation_runs",
         "memory_embeddings",
-        "memory_erasures",  # deleted memory digests (plan 15, 5.7)
-        "memory_profile_docs",  # profile and work memo documents (plan 15, 5.12)
+        "memory_erasures",
+        "memory_profile_docs",
         "memory_proposals",
-        "memory_recall_runs",  # what recall did per run chain (plan 15, 5.4)
-        "memory_recalls",  # memories put in front of a run (plan 15, 5.4)
+        "memory_recall_runs",
+        "memory_recalls",
         "memory_records",
         "memory_revisions",
-        "memory_sources",  # derived memory evidence (plan 15, 5.1)
+        "memory_sources",
         "message_attachments",
         "models",
         "notifications",
@@ -87,7 +87,7 @@ DIRECT_TENANT: Final = frozenset(
         "resource_credential_bindings",
         "resource_grants",
         "research_search_usage",
-        "resource_policies",  # company policy per tool or MCP server (tool-governance 3.4)
+        "resource_policies",
         "rooms",
         "room_agents",
         "room_assignment_runs",
@@ -126,16 +126,16 @@ DIRECT_TENANT: Final = frozenset(
         "sso_connections",
         "system_llm_settings",
         "tenant_domains",
-        "tenant_exports",  # I-07 operator export jobs (platform sessions)
+        "tenant_exports",
         "tenant_invitations",
         "tenant_members",
-        "tenant_purges",  # I-07 receipts that outlive the company (platform reads)
+        "tenant_purges",
         "tenant_role_grants",
         "token_usages",
         "tools",
         "workflow_runs",
         "workflow_schedules",
-        "workflow_step_runs",  # workflow steps and agent step envelopes (workflow-plan 3.4)
+        "workflow_step_runs",
         "workflow_versions",
         "workflow_webhooks",
         "workflows",
@@ -159,8 +159,7 @@ PLATFORM_ONLY: Final = frozenset(
         "authz_reconcile_runs",
         "authz_shadow_diffs",
         "guardrail_model_settings",
-        "job_workers",  # running background worker processes and their heartbeats
-        # Historical migration artefacts that may still exist physically.
+        "job_workers",
         "_m11_dedup_connection_snapshot",
         "_m11_dedup_tool_remap",
         "_m11_tool_backfill_provenance",
@@ -169,9 +168,6 @@ PLATFORM_ONLY: Final = frozenset(
     }
 )
 GLOBAL_IDENTITY: Final = frozenset({"refresh_tokens", "user_identities", "users"})
-# The account directory the identity gateway (``app.scope=identity``: login,
-# registration, refresh, SSO sign-in, org-context resolution) reads and writes
-# before a company is bound. No conversation/agent/credential payload is here.
 IDENTITY_DIRECTORY: Final = frozenset(
     {
         "audit_events",

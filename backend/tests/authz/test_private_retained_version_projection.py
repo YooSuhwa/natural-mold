@@ -66,7 +66,6 @@ async def test_reuse_retained_version_matches_current_source(
         json={"credential_bindings": {key: str(credential.id)}},
     )
     assert initial.status_code == 201, initial.text
-    # A newer source version makes the retained installation version a distinct read.
     requirements = version.credential_requirements
     assert requirements is not None
     latest = MarketplaceVersion(

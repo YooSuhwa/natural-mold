@@ -91,7 +91,7 @@ async def _delete_tables(db: AsyncSession, tables: list[CompanyTable]) -> dict[s
 async def _finish_rows(
     db: AsyncSession, tenant: Tenant, receipt: TenantPurge, metadata: dict[str, object]
 ) -> None:
-    await destroy_tenant_keys(db, tenant.id)  # crypto-shred, then the row goes too
+    await destroy_tenant_keys(db, tenant.id)
     await db.execute(
         delete(AuditEvent).where(
             AuditEvent.target_type == "tenant", AuditEvent.target_id == str(tenant.id)

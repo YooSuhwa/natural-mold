@@ -46,7 +46,6 @@ async def answer_secrets(
     try:
         secrets = await collect_strict_history_secrets(db, agent_id, conversation_id)
     except HistorySecretSourceError:
-        # The displayed choices cannot be verified against all current credentials.
         raise GateRejected(GateReason.POLICY_BLOCKED) from None
     return prepare_secret_values(secrets)
 

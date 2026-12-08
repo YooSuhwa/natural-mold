@@ -98,7 +98,6 @@ def build_tool_link_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             if not lower_names:
                 return "모든 MCP 도구가 이미 추가되어 있습니다."
 
-            # MCP 도구는 사용자 소유 server에 묶여 있음 → server.user_id 필터.
             result = await session.execute(
                 select(McpTool)
                 .join(McpServer, McpServer.id == McpTool.server_id)

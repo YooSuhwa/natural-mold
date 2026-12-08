@@ -62,7 +62,6 @@ async def submit_ag_ui_run(
     try:
         digest = ag_ui_request_digest(wire_input if wire_input is not None else run_input)
         worker_available = False
-        # Reservation acquires the same execution proof reused by forks and approvals.
         props = run_input.forwarded_props
         controls = props.get("moldy") if isinstance(props, dict) else None
         if run_input.resume or (
@@ -80,8 +79,6 @@ async def submit_ag_ui_run(
             except (AppError, HTTPException):
                 if not isinstance(controls, dict) or controls.get("operation") != "retry":
                     raise
-                # Another client may have committed this retry and advanced the latest run
-                # during the detached check. Only the original, authorized receipt can win.
                 await db.rollback()
                 if not await has_command_receipt(db, context, conversation_id, run_input.run_id):
                     raise
@@ -124,8 +121,6 @@ async def submit_ag_ui_run(
                     checked=checked,
                 )
             if worker_available and binding.input_id is None and binding.run_id is not None:
-                # Forks and resumes already have a physical run. Its job and sealed
-                # delivery must survive the same commit, including a lost local wake.
                 await enqueue_run(db, context, run_id=binding.run_id)
         await db.commit()
     except GateRejected as exc:
@@ -138,8 +133,6 @@ async def submit_ag_ui_run(
         raise
 
     if admission.existing is None:
-        # Both paths are durable. A failed local wake leaves work for the existing
-        # recovery sweep, including a server restart immediately after the commit.
         try:
             if binding.input_id is not None:
                 await wake_queued_start(request, conversation_id)
@@ -148,8 +141,6 @@ async def submit_ag_ui_run(
 
                 await dispatch_ag_ui_run(binding.run_id)
         except Exception as exc:
-            # The request is committed. Response attachment can now observe execution
-            # by another process. Avoid exposing runtime payloads from exception strings.
             logger.warning(
                 "Committed AG-UI command awaits worker recovery (%s)",
                 type(exc).__name__,

@@ -122,7 +122,6 @@ async def test_render_replay_and_revocation(
     wire = AsyncMock(return_value=("파란색 사각형입니다.", 19, 7))
     monkeypatch.setattr(provider, "open_values", AsyncMock(return_value={"api_key": "test-dummy"}))
     monkeypatch.setattr(provider, "send_image_description", wire)
-    # Merely opening a file list (including reconnect before first model call) cannot start a run.
     assert (await _files(db, case)).image_description.status == "unavailable"
     wire.assert_not_awaited()
     seen = await _send(middleware, ref, QUESTION)
@@ -235,8 +234,6 @@ async def test_reused_image_captions_follow_their_own_questions(
         attachment_ids=[case.attachment.id],
     )
     await db.commit()
-    # LangGraph also accepts a new human message without an id; the server supplies
-    # the stable id the history renderer will receive on reconnect.
     payload, inputs = await prepare_attachment_inputs(
         db,
         run_id=fork.id,
@@ -263,8 +260,6 @@ async def test_reused_image_captions_follow_their_own_questions(
     }
     assert wire.await_count == 2
 
-    # An API client can reuse a message id on different branches. Withhold both
-    # captions if the message identity alone could refer to either question.
     await db.refresh(fork)
     metadata = fork.metadata_json or {}
     fork.metadata_json = {

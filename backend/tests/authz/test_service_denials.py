@@ -23,14 +23,13 @@ from tests.authz.authz_service_testkit import (
 )
 
 
-# 8.4 row 1: missing, foreign-organization, or not even min_visible -> 404 (existing code).
 @pytest.mark.parametrize(
     ("resource_org", "allowed", "consulted"),
     [
         (None, grants("can_run", "can_edit"), False),
         (OTHER_ORG, grants("can_run", "can_edit"), False),
         (ORG, frozenset(), True),
-        (ORG, grants("can_edit"), True),  # action without visibility still hides existence
+        (ORG, grants("can_edit"), True),
     ],
 )
 async def test_hidden_resource_is_existing_not_found(resource_org, allowed, consulted):
@@ -52,7 +51,6 @@ async def test_hidden_resource_defaults_to_generic_not_found_without_details():
     )
 
 
-# 8.4 row 2: visible but action missing -> 403 permission_required with details.
 @pytest.mark.parametrize("request_access", [True, False])
 async def test_visible_without_action_is_permission_required(request_access):
     client = RecordingClient(grants("can_run"))
@@ -72,7 +70,6 @@ async def test_visible_with_action_is_allowed_in_one_batch():
     ]
 
 
-# 8.4 row 3: access request to an invisible resource -> 202 always; created only if visible.
 @pytest.mark.parametrize(
     ("resource_org", "allowed", "unavailable", "expected"),
     [
@@ -80,7 +77,7 @@ async def test_visible_with_action_is_allowed_in_one_batch():
         (ORG, frozenset(), False, False),
         (OTHER_ORG, grants("can_run"), False, False),
         (None, grants("can_run"), False, False),
-        (ORG, grants("can_run"), True, False),  # outage never creates a request
+        (ORG, grants("can_run"), True, False),
     ],
 )
 async def test_access_request_created_only_for_visible(
@@ -119,7 +116,6 @@ async def test_granted_capability_passes():
     await service(client).require_cap(ctx, "cap_create_agent", legacy=False)
 
 
-# 8.4 rows 4-7: remaining responses have the exact typed envelope.
 @pytest.mark.parametrize(
     ("error", "status", "code", "details"),
     [
@@ -211,7 +207,6 @@ async def test_error_envelope_renders_details_only_when_present(monkeypatch):
     assert cap_response.json()["error"]["details"] == {"capability": "cap_create_agent"}
     assert gone_response.status_code == 503
     assert "details" not in gone_response.json()["error"]
-    # capability denials are audited like permission_required; outages are not.
     assert [event["reason_code"] for event in audited] == ["capability_required"]
 
 

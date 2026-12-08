@@ -111,8 +111,6 @@ async def test_independent_result_requires_its_parent_and_completed_resume_chain
     monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "storage"))
     run.status, run.is_active = "completed", False
     if invalidation == "wrong_run":
-        # A later message from the same actor in the same conversation has every
-        # scope ID in common, but isn't a continuation of the independent job.
         run = ConversationRun(
             user_id=context.user_id,
             org_id=context.org_id,

@@ -77,7 +77,7 @@ def public_url_for(session_id: str, filename: str) -> str:
 
 def resolve_local_path(session_id: str, filename: str) -> Path | None:
     """공개 URL의 filename으로 디스크 경로를 찾는다 (라우터에서 서빙용)."""
-    safe = Path(filename).name  # path traversal 방어
+    safe = Path(filename).name
     candidate = _builder_image_dir(session_id) / safe
     if candidate.exists() and candidate.is_file():
         return candidate

@@ -22,7 +22,6 @@ def test_explicit_v1_defaults_are_behavior_equivalent_to_legacy_null() -> None:
     legacy = resolve_runtime_policy(None)
     stored = resolve_runtime_policy(explicit)
 
-    # Then only provenance differs; the effective policy and digest are identical.
     assert legacy.source == "legacy_compat"
     assert stored.source == "stored"
     assert legacy.effective == stored.effective == RuntimePolicyV1(version=1)
@@ -35,7 +34,6 @@ def test_explicit_false_survives_strict_parse_and_canonical_serialization() -> N
 
     resolved = resolve_runtime_policy(raw)
 
-    # Then false remains false and is never collapsed by truthiness.
     assert resolved.effective.todo.enabled is False
     assert resolved.effective.model_dump(mode="json")["todo"] == {"enabled": False}
     assert '"enabled":false' in resolved.canonical_json
@@ -47,8 +45,6 @@ def test_runtime_policy_rejects_missing_or_non_exact_version(version: JsonValue)
 
     with pytest.raises(ValidationError):
         resolve_runtime_policy(raw)
-
-    # Then invalid non-null policy fails closed.
 
 
 @pytest.mark.parametrize(
@@ -76,8 +72,6 @@ def test_runtime_policy_rejects_unknown_or_malformed_nested_values(
     with pytest.raises(ValidationError):
         resolve_runtime_policy(raw)
 
-    # Then the policy cannot enter trusted runtime state.
-
 
 def test_canonical_json_and_hash_are_deterministic_for_equivalent_input_order() -> None:
     left = {
@@ -97,7 +91,6 @@ def test_canonical_json_and_hash_are_deterministic_for_equivalent_input_order() 
     right_resolved = resolve_runtime_policy(right)
     encoded = left_resolved.canonical_json.encode("utf-8")
 
-    # Then bytes, compact sorted JSON, and SHA-256 are identical.
     assert left_resolved.canonical_json == right_resolved.canonical_json
     assert left_resolved.policy_hash == right_resolved.policy_hash
     assert left_resolved.canonical_json == (
@@ -116,7 +109,6 @@ def test_an_agent_is_connected_to_past_conversations_unless_its_policy_says_no()
 
     assert plain.effective.past_conversations and connected.effective.past_conversations
     assert off.effective.past_conversations is False
-    # The default is not stored: existing policies keep their canonical JSON and hash.
     assert "reference" not in plain.canonical_json
     assert connected.canonical_json == plain.canonical_json
     assert connected.policy_hash == plain.policy_hash != off.policy_hash

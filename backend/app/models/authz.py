@@ -263,5 +263,4 @@ class AuthzShadowDiff(Identity, Created, Base):
     count: Mapped[int] = mapped_column(Integer, server_default="1")
 
 
-# The model-version contract lives with the bootstrap CLI; register it for create_all/autogen.
 authz_model_versions = model_versions.to_metadata(Base.metadata)

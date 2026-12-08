@@ -9,7 +9,6 @@ interface MemberInvitation {
   readonly token: string
 }
 
-/** Keep profile mutations away from the shared suite login. The lane owns this DB. */
 export async function registerMember(page: Page, invitation?: MemberInvitation) {
   const body = await apiJson(
     await page.request.post(`${API_BASE}/api/auth/register`, {
@@ -30,10 +29,6 @@ export async function registerMember(page: Page, invitation?: MemberInvitation) 
     .parse(body)
 }
 
-/**
- * Register a member into the inviter's active organization. A plain signup joins the default
- * company, which is not the seeded suite login's company, and company-scoped reads hide it.
- */
 export async function registerOrgMember(
   page: Page,
   inviter: APIRequestContext,

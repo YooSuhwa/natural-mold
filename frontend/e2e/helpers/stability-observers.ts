@@ -9,11 +9,6 @@ type StabilityWindow = Window & {
   __moldyShUserTextExpected?: string[]
 }
 
-/**
- * Start observing that every text in `texts` (a user message) STAYS visible.
- * Call before the action that streams an assistant reply, then assert with
- * {@link expectNoUserTextFlicker}.
- */
 export async function installUserTextStabilityObserver(
   page: Page,
   texts: readonly string[],
@@ -52,10 +47,6 @@ export async function installUserTextStabilityObserver(
   }, texts)
 }
 
-/**
- * Assert the user message text never disappeared/flickered for `durationMs`
- * after first becoming fully visible. Fails with the captured frames.
- */
 export async function expectNoUserTextFlicker(page: Page, durationMs = 1500): Promise<void> {
   await page.waitForFunction(
     (stableDurationMs) => {

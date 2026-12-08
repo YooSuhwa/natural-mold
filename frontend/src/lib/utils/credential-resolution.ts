@@ -1,11 +1,6 @@
 import type { Credential } from '@/lib/types/credential'
 import type { Model } from '@/lib/types/model'
 
-/**
- * Credential definition keys that supply LLM API access. Used by the picker
- * to filter out non-LLM rows (Naver search, Google search, MCP OAuth, ...).
- * Kept in one place so a new provider only needs touching here.
- */
 export const LLM_DEFINITION_KEYS = [
   'openai',
   'anthropic',
@@ -23,10 +18,6 @@ export function filterLlmCredentials(
   return credentials.filter((c) => llm.has(c.definition_key))
 }
 
-/**
- * Pick the credential to use for a model. Returns ``undefined`` only when
- * the user has zero LLM credentials.
- */
 export function resolveCredentialForModel(
   model: Pick<Model, 'default_credential_id' | 'provider'>,
   llmCredentials: readonly Credential[],

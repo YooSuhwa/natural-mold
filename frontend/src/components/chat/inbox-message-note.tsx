@@ -13,14 +13,12 @@ const ICONS = {
   conversation_reply: MessagesSquareIcon,
 } as const
 
-/** "서브에이전트 결과 · 리서처 · 완료": who sent the input and how it ended. */
 export function useInboxMessageHeader() {
   const t = useTranslations('chat.inboxMessage')
   return (message: Omit<InboxMessage, 'body'>): string =>
     [
       t(`source.${message.source}`),
       message.source === 'subagent_result' ? message.agentName : message.fromTitle,
-      // The status tag is the sender's text: an unknown one is shown as it came.
       message.status && STATUSES.has(message.status)
         ? t(`status.${message.status}`)
         : message.status,
@@ -38,7 +36,6 @@ export function InboxSourceBadge({ source }: { readonly source: AgentInboxSource
   )
 }
 
-/** An input an agent sent, shown apart from what the user typed. */
 export function InboxMessageNote({
   message,
   className,

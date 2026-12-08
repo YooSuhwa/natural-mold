@@ -149,9 +149,7 @@ async def test_list_available_middlewares(db: AsyncSession):
     assert len(data) > 0
     types = [item["type"] for item in data]
     assert "tool_retry" in types
-    # Host shells and the test-only emulator are never proposed to the assistant.
     assert not {"shell_tool", "anthropic_bash_tool", "llm_tool_emulator"} & set(types)
-    # Neither is what the runtime installs itself: the settings screen hides it.
     assert "summarization" not in types
 
 
@@ -256,7 +254,6 @@ async def test_list_available_subagents(db: AsyncSession, patch_read_session):
 
     result = await tool.ainvoke({})
     data = json.loads(result)
-    # Our agent is the only one, and it should be excluded from subagent list
     assert isinstance(data, list)
     assert len(data) == 0
 
@@ -297,7 +294,6 @@ async def test_get_agent_required_secrets(db: AsyncSession, patch_read_session):
     data = json.loads(result)
     assert "required" in data
     assert "missing" in data
-    # Web Search doesn't need special keys
     assert data["required"] == []
 
 

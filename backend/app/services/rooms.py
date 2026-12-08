@@ -97,8 +97,6 @@ async def list_page(
 
 
 def _creation_receipt(room: Room, context: OrgContext) -> RoomCreateResult:
-    # A retry may find a room whose name or other content has since changed.
-    # Until read authority is confirmed, acknowledge only the original creation.
     return RoomCreateResult(
         id=room.id,
         owner_user_id=context.user_id,
@@ -146,8 +144,6 @@ async def create(
     await require_room_creation(db, context, authz=authz)
     room_id = uuid4()
     if request_id is not None:
-        # Scope a retried creation to its original actor and organization. A lost
-        # response or delayed tuple projection must not create a second room.
         room_id = uuid5(context.org_id, f"room:{context.tenant_id}:{context.user_id}:{request_id}")
         previous = await db.scalar(
             org_scoped(select(Room), Room, context).where(Room.id == room_id)
@@ -175,7 +171,6 @@ async def create(
 async def _room_for_change(
     db: AsyncSession, context: OrgContext, authz: AuthzService, room_id: UUID, permission: str
 ) -> Room:
-    # Membership changes and agent lifecycle writes acquire these parent locks first.
     await lock_execution_prefix(db, ExecutionLockCursor(), context)
     return await authorize_room(db, context, room_id, permission, for_update=True, authz=authz)
 

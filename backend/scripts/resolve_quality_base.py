@@ -1,11 +1,7 @@
-#!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = []
 # ///
 
-# 1. Export the QUALITY_EVENT_NAME and event-specific QUALITY_* variables.
-# 2. Run from the repository: uv run python backend/scripts/resolve_quality_base.py
 
 """Resolve one explicit full commit SHA for changed-file CI ratchets."""
 

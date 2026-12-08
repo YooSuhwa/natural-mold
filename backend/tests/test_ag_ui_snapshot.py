@@ -468,7 +468,6 @@ async def test_old_generated_user_id_requires_the_receipt_of_its_checkpoint_run(
     view = await case.load()
     assert view.messages[0].id == str(legacy_id)
 
-    # The same string on a user row without that checkpoint/run proof is untrusted.
     del case.selection.message_runs[str(legacy_id)]
     with pytest.raises(GateRejected) as rejected:
         await case.load()

@@ -108,7 +108,7 @@ async def resource_scope(
     db: AsyncSession, resource_type: str, resource_id: UUID
 ) -> ResourceScope | None:
     """The stored scope of a grant target; types without a table yet are unknown (``None``)."""
-    if resource_type == "llm_model":  # platform or company catalog row, fanout only
+    if resource_type == "llm_model":
         found = await db.execute(select(Model.tenant_id).where(Model.id == resource_id))
         row = found.first()
         return None if row is None else ResourceScope(None, row[0])

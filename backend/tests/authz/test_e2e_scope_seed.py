@@ -88,7 +88,6 @@ async def test_seed_does_not_reactivate_suspended_scope(
     await db.commit()
     with pytest.raises(AppError) as captured:
         await seed_e2e_user(db)
-    # Then: startup cannot silently undo the administrative boundary.
     assert captured.value.code == "e2e_scope_unavailable"
 
 

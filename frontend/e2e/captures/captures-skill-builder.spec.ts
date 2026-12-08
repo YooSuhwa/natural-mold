@@ -1,17 +1,6 @@
 import { test, expect, loginApi } from '../fixtures'
 import { capture, DESKTOP_VIEWPORT, settle, warmUpChatRoute } from './_capture-helpers'
 
-/**
- * 스킬 빌더 챗 캡처 투어 (skill-studio phase 1, 스펙 §2 시각 증빙).
- *
- * UI 진입부터 전 플로우를 실제 화면으로 남긴다:
- * 진입(스킬 목록 → 대화로 만들기) → 빌더 라우트 → 점진 편집 → 검증 레일 →
- * 시험 승인 카드+세션 동의 → 동의 후 무카드 재실행 → finalize 카드 → 완료
- * 배너/딥링크 → 리로드 replay → 생성 스킬 상세 → 대화로 개선(improve 시드) →
- * 세션 unavailable 상태. E2E_CAPTURE_TOUR=1 게이트 (일반 실행에선 skip).
- *
- * 전제: throwaway 스택 + scripted system LLM (E2E_LLM_* 비움 — CHECKPOINT M6 참조).
- */
 
 const WAVE = 'skill-builder-chat'
 
@@ -31,13 +20,11 @@ test.describe('스킬 빌더 챗 — 전 화면 캡처 투어', () => {
 
     const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
 
-    // M8-1 이후 Enter 전송은 런 직후에도 즉시 동작한다 (skill-builder-chat.spec 계약).
     const sendMessage = async (text: string) => {
       await composer.fill(text)
       await composer.press('Enter')
       await expect(composer).toHaveValue('', { timeout: 10_000 })
     }
-    // M8-2 이후 승인은 재시도 없이 한 번에 수락된다 (skill-builder-chat.spec 계약).
     const approve = async () => {
       await page.getByTestId('approval-approve-button').last().click()
       await expect(
@@ -64,7 +51,6 @@ test.describe('스킬 빌더 챗 — 전 화면 캡처 투어', () => {
     const sessionId = new URL(page.url()).pathname.split('/').pop() as string
     await expect(page.getByTestId('skill-builder-rail')).toBeVisible({ timeout: 60_000 })
     await expect(composer).toBeVisible({ timeout: 60_000 })
-    // Phase 1.5 — 다이얼로그 요청이 자동 첫 메시지로 발화된다. 응답 완료 후 캡처.
     await expect(page.getByText('E2E scripted document model is ready.').last()).toBeVisible({
       timeout: 60_000,
     })
@@ -127,7 +113,6 @@ test.describe('스킬 빌더 챗 — 전 화면 캡처 투어', () => {
     await settle(page)
     await capture(page, WAVE, '08-retest-no-card.png')
 
-    // ── 9. finalize — 항상 승인 카드 (동의 옵션 없음) ──────────────────
     await sendMessage('E2E_SKILL_BUILDER_FINALIZE')
     await expect(page.getByText('finalize_skill').last()).toBeVisible({ timeout: 45_000 })
     await expect(page.getByTestId('approval-session-consent')).toHaveCount(0)
@@ -159,7 +144,6 @@ test.describe('스킬 빌더 챗 — 전 화면 캡처 투어', () => {
     await page.waitForURL(/\/skills\/builder\/[0-9a-f-]{36}/, { timeout: 120_000 })
     await expect(page.getByTestId('skill-builder-rail')).toBeVisible({ timeout: 60_000 })
     await expect(page.getByText('개선', { exact: true }).first()).toBeVisible({ timeout: 15_000 })
-    // Phase 1.5 — improve 기본 요청("기존 스킬을 개선하고 싶어요.")도 자동 발화.
     await expect(page.getByText('E2E scripted document model is ready.').last()).toBeVisible({
       timeout: 60_000,
     })

@@ -11,7 +11,6 @@ export function useRoomRoleLabel() {
   }
 }
 
-/** Derive only from this reader's projection, including its public disambiguating suffix. */
 export function useRoomParticipantLabel() {
   const t = useTranslations('roomTimeline.profile')
   const roleLabel = useRoomRoleLabel()

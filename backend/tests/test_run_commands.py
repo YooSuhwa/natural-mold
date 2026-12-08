@@ -45,7 +45,7 @@ EDIT = {
 
 @pytest.fixture(autouse=True)
 def _isolated(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    saved = dict(registry._TYPES)  # noqa: SLF001
+    saved = dict(registry._TYPES)
     site.forget_workers()
     conversation_run_worker.reset_run_task_registry_for_tests(
         conversation_run_worker.RunTaskRegistry(worker_instance_id="this-process")
@@ -53,13 +53,13 @@ def _isolated(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(settings, "chat_run_execution", "worker")
     yield
     site.serve_runs(False)
-    registry._TYPES.clear()  # noqa: SLF001
-    registry._TYPES.update(saved)  # noqa: SLF001
+    registry._TYPES.clear()
+    registry._TYPES.update(saved)
 
 
 async def _run_worker() -> Worker:
     worker = Worker(worker_id="runs-1", concurrency=2, maker=TestSession, types=(RUN_JOB,))
-    await worker._beat_worker()  # noqa: SLF001 - what the worker loop does every poll
+    await worker._beat_worker()
     site.forget_workers()
     return worker
 
@@ -131,7 +131,6 @@ async def test_an_inbox_decision_is_recorded_here_and_resumed_by_the_worker(
     assert (result.json()["status"], result.json()["channel"]) == ("edited", "inbox")
     [resumed] = await resume_runs(db, conversation)
     await db.refresh(row)
-    # The decision, the resumed run and its job were committed together by the API.
     assert (row.resumed_run_id, row.decided_by) == (resumed.id, TEST_USER_ID)
     [job] = await _jobs()
     assert job.payload["run_id"] == str(resumed.id) and seen["resume"] == []
@@ -159,8 +158,6 @@ async def test_the_worker_resumes_with_the_configuration_the_accepting_process_u
     real_resolve = conversation_run_queue_worker.resolve_agent_context
 
     async def adapt(db_: AsyncSession, run: ConversationRun, cfg: Any) -> None:
-        # Only the process that starts the run reads this binding at call time; the
-        # accepting route holds its own import and its configuration is discarded.
         adapted.append(run.id)
         await real_adapt(db_, run, cfg)
 
@@ -182,6 +179,5 @@ async def test_the_worker_resumes_with_the_configuration_the_accepting_process_u
     assert cfg.run_path == "trigger"
     assert adapted == [parent.id]
     assert resolved[-1]["checkpoint_id"] is None and "include_subagents" not in resolved[-1]
-    # A goal follow-up's resume runs without child agents, as the follow-up itself did.
     parent.metadata_json = {"goal_followup_input_id": "an-input"}
     assert StoredCommand("resume", {}, None, [], parent).restricted is True

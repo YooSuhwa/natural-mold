@@ -31,7 +31,6 @@ async def _fixed_agent_tree(db: AsyncSession, assignment: RoomAssignment) -> boo
         .join(tree, tree.c.agent_id == links.parent_agent_id)
         .where(links.link_status == "active")
     )
-    # A missing or unresolvable member of the tree counts against publication.
     total, eligible = (
         await db.execute(
             select(func.count(tree.c.agent_id), func.count(Agent.id)).select_from(
@@ -52,7 +51,6 @@ async def _fixed_agent_tree(db: AsyncSession, assignment: RoomAssignment) -> boo
 
 
 def _assignment_supplements(assignment: RoomAssignment) -> Select[tuple[UUID]]:
-    # A supplemental instruction is requester-only, regardless of its text or detector result.
     return select(RoomSupplement.id).where(
         RoomSupplement.tenant_id == assignment.tenant_id,
         RoomSupplement.org_id == assignment.org_id,
@@ -64,8 +62,6 @@ def _assignment_supplements(assignment: RoomAssignment) -> Select[tuple[UUID]]:
 
 
 async def _private_model_input(db: AsyncSession, assignment: RoomAssignment, run_id: UUID) -> bool:
-    # A running steer can arrive after claim. An instruction accepted during an
-    # interrupt belongs to the specific resumed child, never to the interrupted parent.
     supplement = RoomSupplement
     affected = _assignment_supplements(assignment).where(
         or_(
@@ -115,7 +111,6 @@ async def _plan_input_version(
         tenant_id=request.tenant_id, org_id=request.org_id, user_id=request.requester_user_id
     )
     for ref, earlier in zip(refs, expected, strict=True):
-        # Verify the backward edge before entering the recursive visibility projection.
         record = await db.get(RoomAssignmentResult, ref.result_id)
         if record is None or (record.request_id, str(record.assignment_id), record.version) != (
             request.id,
@@ -146,8 +141,6 @@ async def _public_input_policy(
         != (request.id, request.room_id, request.org_id, request.tenant_id)
     ):
         return None
-    # A queued instruction enters the immutable initial delivery for this attempt.
-    # In contrast a next_attempt record on its predecessor only affects its consumer above.
     queued = _assignment_supplements(assignment).where(RoomSupplement.placement == "queued")
     if await db.scalar(select(queued.exists())):
         return None
@@ -174,8 +167,6 @@ async def _public_input_policy(
         room_result_sources_public,
     )
 
-    # S17 requires the requester to inspect the generated file before its bytes or
-    # identical final assistant text may leave the private preview.
     if await result_file_format_for_row(db, assignment=assignment) is not None:
         return None
 
@@ -210,8 +201,6 @@ async def physical_output_eligible(
     *,
     before_number: int | None = None,
 ) -> bool:
-    # Every Room resume consumes a requester-only question answer or tool approval.
-    # The durable resume intent is linked later in the admission transaction.
     if (
         not assignment.room_output_public_eligible
         or run.source != "chat"
@@ -225,8 +214,6 @@ async def physical_output_eligible(
     semantics = await _public_input_policy(db, assignment, request)
     if semantics is None or semantics != room_policy_semantic_digest(pin):
         return False
-    # Any inherited private or unaccounted physical turn may have contributed to the
-    # checkpoint used by this model. A later fixed assignee cannot widen that audience.
     physical = RoomAssignmentRun
     if request.run_count:
         retained = await db.scalar(

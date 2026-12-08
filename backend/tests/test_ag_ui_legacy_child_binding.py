@@ -89,8 +89,6 @@ async def test_parallel_delegates_are_bound_to_their_own_issued_calls(
         and b.checkpoint_ns == f"tools:{owners[ident]}"
         for ident, b in bound.items()
     )
-    # A different child head, a foreign tenant, or a swapped tool call may never
-    # authorize its sibling. The .32 child legitimately did not stamp a tool-call id.
     ident, one = next(iter(bound.items()))
     other = next(key for key in bound if key != ident)
     read_tuple = saver.aget_tuple

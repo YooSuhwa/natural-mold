@@ -49,7 +49,6 @@ def test_snapshot_validator_rejects_partial_or_mismatched_tuple(
     with pytest.raises(RuntimePolicySnapshotError) as exc:
         validate_runtime_policy_snapshot(*values)
 
-    # Then the bounded error exposes no persisted values.
     assert str(exc.value) == "RUNTIME_POLICY_SNAPSHOT_INVALID"
 
 
@@ -67,9 +66,6 @@ def test_compatibility_sources_reject_non_default_policy(source: str) -> None:
 
 
 def test_server_owned_policies_are_distinct_named_immutable_values() -> None:
-    # Given the two server-owned runtime surfaces.
-    # When their policy values are inspected.
-    # Then both use the canonical compatibility behavior but remain separately named objects.
     assert ASSISTANT_RUNTIME_POLICY is not SKILL_BUILDER_RUNTIME_POLICY
     assert ASSISTANT_RUNTIME_POLICY.source == "server_owned"
     assert SKILL_BUILDER_RUNTIME_POLICY.source == "server_owned"

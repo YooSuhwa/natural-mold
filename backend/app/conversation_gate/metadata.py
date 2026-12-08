@@ -89,8 +89,6 @@ class VisibleTitles:
         if not raw or policy is None:
             return raw
         if raw not in self._checked:
-            # Historical auto-titles used the first 37 characters, which can end
-            # halfway through a sensitive value. Those rows have no title-specific pin.
             if (
                 len(raw) == 40
                 and raw.endswith("...")
@@ -122,8 +120,6 @@ class VisibleTitles:
         if not term or self.policy is None:
             return await load(limit=limit, cursor=cursor, q=q, sort=sort)
 
-        # Searching SQL over the stored title would reveal pre-policy values by
-        # matching fragments. Scan a bounded private keyset page and carry its cursor.
         candidates, next_cursor, has_more = await load(limit=100, cursor=cursor, q=None, sort=sort)
         matches = []
         for row in candidates:

@@ -116,8 +116,6 @@ async def load_thread_state_snapshot(
             parent_checkpoint_by_message_id=parent_checkpoint_by_message_id,
         )
 
-    # Materialise once — the set is consumed for the values payload plus every
-    # message below; a one-shot generator would be exhausted after the first.
     secrets = tuple(secret_values) if secret_values is not None else None
     try:
         checkpointer = await loaded_conversation_checkpointer(
@@ -246,9 +244,6 @@ async def _checkpoint_maps_by_message_id(
                 checkpoint_by_message_id[alias] = checkpoint.checkpoint_id
                 if checkpoint.parent_checkpoint_id is not None:
                     parent_checkpoint_by_message_id[alias] = checkpoint.parent_checkpoint_id
-    # The normal history reader falls back to its newest leaf when a stored
-    # branch no longer exists. Partial provider output has no checkpointed
-    # message, so require that the requested branch truly reaches this leaf.
     selected = conversation.active_branch_checkpoint_id
     selection_proven = selected is None
     if selected is not None and active_tip is not None:

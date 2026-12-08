@@ -85,7 +85,6 @@ def recallable_memory_record_predicate(
                 MemoryRecord.approved_at.is_not(None),
                 MemoryRecord.approval_channel.in_(MEMORY_APPROVAL_CHANNELS),
             ),
-            # Migrated records predate the approval ledger; partial attestations do not.
             and_(
                 MemoryRecord.origin == "legacy",
                 MemoryRecord.approved_by.is_(None),

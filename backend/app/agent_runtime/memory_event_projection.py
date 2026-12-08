@@ -14,7 +14,7 @@ MEMORY_EVENT_NAMES: Final[frozenset[str]] = frozenset(
         event_names.MEMORY_SAVED,
         event_names.MEMORY_REJECTED,
         event_names.MEMORY_DELETED,
-        event_names.AGENT_MEMO_PROPOSED,  # F-09: registered so redaction matches it
+        event_names.AGENT_MEMO_PROPOSED,
     }
 )
 

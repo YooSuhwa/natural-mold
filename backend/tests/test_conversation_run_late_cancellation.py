@@ -140,7 +140,6 @@ async def test_owner_finalizer_honors_remote_cancel_after_executor_exhaustion(
     with anyio.fail_after(2):
         await executor_exhausted.wait()
 
-    # When a remote session durably cancels after exhaustion but before owner finalization.
     async with session_factory() as remote_db:
         durable = await remote_db.get(ConversationRun, predecessor_id, with_for_update=True)
         assert durable is not None
@@ -171,7 +170,6 @@ async def test_owner_finalizer_honors_remote_cancel_after_executor_exhaustion(
     with anyio.fail_after(2):
         await owner_task
 
-    # Then raw durable state, projections, and dispatch all reflect owner cancellation.
     async with session_factory() as verification_db:
         durable = await verification_db.get(ConversationRun, predecessor_id)
         metrics = await verification_db.get(ConversationRunMetrics, predecessor_id)

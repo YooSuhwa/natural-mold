@@ -1,7 +1,5 @@
 """Exercise actual worker recovery, checkpoint persistence, billing and per-call authorization."""
 
-# ruff: noqa: S101 -- assertions are the acceptance criteria.
-
 from __future__ import annotations
 
 import asyncio
@@ -106,7 +104,6 @@ async def _charge(
         raise AssertionError(f"Room run ended as {status} ({code})")
     job_query = select(Job).where(Job.resource_id == str(run))
     if attempts:
-        # The run is committed before the job's next poll records its final state.
         async with asyncio.timeout(15):
             while True:
                 async with fx.db() as db:
@@ -168,7 +165,6 @@ async def _charge(
             charge.completion_tokens,
             charge.total_tokens,
         ) == (30, 12, 42)
-        # These are the positive test prices configured on the isolated scripted model.
         assert charge.estimated_cost == Decimal("0.00054")
         spent = await room_spend(db, room_id=fx.room_id, request_id=root)
         assert (
@@ -235,8 +231,6 @@ async def _crash_and_recover(fx: WorkFixture, workers: WorkProcesses, directory:
     legacy = workers.history[-1]
     assert "conversation.run" in legacy["heartbeat_types"]
     assert claimed.type not in legacy["heartbeat_types"]
-    # Use the queue's actual database clock. The old claim must remain untouched
-    # while a worker advertising only earlier chat job types is polling.
     async with asyncio.timeout(60):
         while True:
             async with fx.db() as db:
@@ -264,7 +258,6 @@ async def _crash_and_recover(fx: WorkFixture, workers: WorkProcesses, directory:
     pids = {event["pid"] for event in events}
     assert len(pids) == 1
     assert record["pid"] not in pids
-    # _stream enters _generate for this fixture and produces one billed generation.
     assert sum(event["method"] == "_generate" for event in events) == 1
     return {
         "kill_signal": "SIGKILL",
@@ -291,8 +284,6 @@ async def verify(fixture: WorkFixture, workers: WorkProcesses) -> dict[str, Any]
     assert sum(row["method"] == "_generate" for row in fallback_calls) == 1
     assert {row["process"] for row in fallback_calls} == {"uvicorn"}
     await workers.start()
-    # The fixed and per-user agents have the same owner. Their caller and cost stay
-    # identical while the credential subject must change with the selected agent.
     root = await _submit(fixture, fixture.agent_b, "E2E_TOKEN_USAGE_STREAM_ROOMS_RUNTIME_CONTROL")
     control = await _charge(
         fixture,

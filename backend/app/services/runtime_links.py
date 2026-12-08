@@ -20,7 +20,7 @@ from app.services import chat_service
 async def runnable_agent(db: AsyncSession, agent: Agent, context: OrgContext) -> Agent:
     require_legacy_runtime_tree(agent, context)
     use_runtime_link_view(db)
-    if has_broken_links(agent):  # loaded before the view: reload without them (shared too)
+    if has_broken_links(agent):
         agent = await chat_service.get_run_agent_with_tools(db, agent.id, context) or agent
     await require_runnable_links(db, agent.id)
     return agent

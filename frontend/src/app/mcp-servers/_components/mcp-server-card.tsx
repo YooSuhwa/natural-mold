@@ -35,9 +35,7 @@ type McpServerCardProps = {
   readonly onPublish: (server: McpServer) => void
   readonly onCheckNow: (id: string) => void
   readonly checking: boolean
-  /** Server `can_edit`: health check (a test) is hidden from runners (plan 13.9). */
   readonly canEdit: boolean
-  /** Server `can_share`: marketplace publication. */
   readonly canShare: boolean
   readonly myPermissions?: readonly string[]
 }

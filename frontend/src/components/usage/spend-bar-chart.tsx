@@ -11,7 +11,6 @@ import { UsageChartEmpty, UsageChartFrame } from './usage-chart-frame'
 interface SpendBarChartProps {
   data: UsageDailyEntry[]
   metric: UsageMetric
-  /** Number of top targets to render. Defaults to 10. */
   limit?: number
   className?: string
   label?: string

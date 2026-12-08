@@ -98,8 +98,6 @@ async def test_agent_step_records_the_guard_outcome(
 
     monkeypatch.setattr(agent_stream_runner, "_prepare_agent", prepare)
     run = await _start(client, workflow_id)
-    # Start the payer outside the waiting graph so its events and hook accounting
-    # belong to an independent root run, just as they would for a second user request.
     step = asyncio.create_task(_job(run["id"]))
     try:
         if charge:

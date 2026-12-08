@@ -86,7 +86,7 @@ async def test_rotation_holding_token_lock_cannot_outlive_company_exit(
     async with maker() as setup:
         tenant, actor, target, token = await _seed(setup)
     locked, release = asyncio.Event(), asyncio.Event()
-    original = auth_service._perform_rotation  # noqa: SLF001
+    original = auth_service._perform_rotation
 
     async def paused(*args: object, **kwargs: object) -> tuple[str, str, str]:
         locked.set()
@@ -113,7 +113,6 @@ async def test_rotation_holding_token_lock_cannot_outlive_company_exit(
     release.set()
     await asyncio.wait_for(asyncio.gather(rotation, removal), 20)
 
-    # Then: no refresh leg survives, including the one minted by the racing rotation.
     async with maker() as db:
         active = await db.scalar(
             select(func.count())

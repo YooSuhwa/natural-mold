@@ -221,7 +221,6 @@ async def test_an_upload_is_checked_and_linked_when_the_instruction_is_accepted(
     assert mine.conversation_id == run.conversation_id
     receipt = ConversationRunSteerResponse.model_validate(row)
     assert receipt.attachment_ids == [mine.id] and receipt.resources == []
-    # The same request again is the same instruction; with other uploads it is not.
     assert (await _send(db, run, attachment_ids=[mine.id], request_id=request_id)).id == row.id
     with pytest.raises(HTTPException) as conflict:
         await _send(db, run, attachment_ids=[], request_id=request_id)
@@ -263,7 +262,6 @@ async def test_the_run_takes_the_attachments_in_the_form_its_model_reads(
     [ref] = staged[row.id].refs
     assert (ref["id"], ref["form"], ref["filename"]) == (str(upload.id), form, "file.bin")
     assert staged[row.id].context_text is None
-    # Shown with the instruction's own message, as a sent message's uploads are.
     await db.refresh(upload)
     assert upload.message_id == message_id
 
@@ -298,7 +296,6 @@ async def test_references_are_frozen_then_authorized_again_when_the_run_takes_th
     assert row.resource_context is not None
     assert row.resource_context["resources"][0]["text"] == "reference"
     receipt = ConversationRunSteerResponse.model_validate(row)
-    # The client sees what it named, never the frozen text.
     assert receipt.resources == [{"kind": "file", "id": str(source.id)}]
 
     [claimed] = await claim_steers_for_model(db, conversation_id=run.conversation_id, run_id=run.id)
@@ -381,8 +378,6 @@ async def test_an_image_description_is_allowed_for_the_instruction_as_for_a_run_
     )
     await db.commit()
 
-    # The run's own admission record now allows the image; the run pins its description
-    # with the instruction's text as the question, as it does for a run's input.
     await db.refresh(run)
     assert (run.metadata_json or {})[ADMISSION_KEY]["images"] == admission["images"]
     [call] = pinned.await_args_list
@@ -681,7 +676,6 @@ async def test_a_working_run_confirms_only_the_input_seen_by_the_model(
         thread_id=str(run.conversation_id),
         agent_id=str(run.agent_id),
         user_id=str(TEST_USER_ID),
-        # As the run's start sets it (conversation_run_owned_start).
         attachment_inputs=inputs,
     )
 
@@ -792,7 +786,6 @@ async def test_a_worker_that_cannot_project_attachments_leaves_them_for_the_next
         db,
         tmp_path,
         body=b"the supplier list from the file",
-        # A reference names a file the conversation already holds.
         conversation_id=run.conversation_id if worker == "references_switched_off" else None,
     )
     started, finish = asyncio.Event(), asyncio.Event()

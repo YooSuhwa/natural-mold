@@ -16,7 +16,6 @@ import { LimitField, parseLimit } from './tenant-limit-field'
 
 const text = (value: number | null) => (value === null ? '' : String(value))
 
-/** S04 한도(수정): name and company limits, saved with the company's version. */
 export function TenantLimitsForm({ tenant }: { tenant: PlatformTenant }) {
   const t = useTranslations('appSettings.platformTenants.limits')
   const errorMessage = useTenantErrorMessage()

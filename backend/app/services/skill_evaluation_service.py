@@ -170,9 +170,6 @@ async def get_run(
     return result.scalar_one_or_none()
 
 
-# Token heuristics for the pre-run cost estimate (spec §5.2). Deliberately
-# coarse — chars/4 plus flat per-call constants for prompt framing (grader
-# system prompt, skill payload) and completions (arm answers, grader JSON).
 _ESTIMATE_CHARS_PER_TOKEN = 4
 _ESTIMATE_PROMPT_OVERHEAD_TOKENS_PER_CALL = 800
 _ESTIMATE_COMPLETION_TOKENS_PER_CALL = 400
@@ -187,11 +184,6 @@ def _estimated_case_tokens(evaluation_set: SkillEvaluationSet) -> int:
             value = case.get(field)
             if value is None:
                 continue
-            # Structured (dict/list) inputs are serialized into the arm prompt,
-            # so count their serialized length too — a str-only heuristic reports
-            # near-zero cost for structured eval sets. Match the runtime encoding
-            # (ensure_ascii=False, like with_arm_user_content) so Korean glyphs
-            # count as 1 char, not the 6 of an escaped \uXXXX over-estimate.
             chars += (
                 len(value) if isinstance(value, str) else len(json.dumps(value, ensure_ascii=False))
             )
@@ -211,9 +203,6 @@ def effective_run_timeout_seconds(case_count: int, *, uses_baseline_comparison: 
     arms_per_case = 3 if uses_baseline_comparison else 2
     floor = settings.skill_evaluation_run_timeout_seconds
     workload = case_count * arms_per_case * settings.skill_evaluation_case_timeout_seconds
-    # Clamp the ceiling to be at least the floor so a misconfigured
-    # ``_max_seconds < run_timeout_seconds`` can't yield a timeout BELOW the
-    # configured base.
     ceiling = max(floor, settings.skill_evaluation_run_timeout_max_seconds)
     return min(ceiling, max(floor, workload))
 
@@ -304,8 +293,6 @@ async def create_run(
     evaluation_set: SkillEvaluationSet,
     run_config: dict[str, Any] | None = None,
 ) -> SkillEvaluationRun:
-    # The persisted estimate must match the run the worker will actually
-    # execute — a baseline-off run makes 2 calls/case, not 3 (spec §4.1).
     estimate = await estimate_run_priced(
         db,
         evaluation_set,

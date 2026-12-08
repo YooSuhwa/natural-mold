@@ -22,8 +22,6 @@ from app.security.key_provider import get_active_key
 
 @dataclass(slots=True)
 class _RoutingScope:
-    # Tasks inherit the scope object. Revoking it also clears the key in a
-    # child task that captured this context and outlived the parent run.
     key: str | None
 
 

@@ -56,14 +56,12 @@ CASES: list[tuple[str, rows.Row, set[RelationTuple]]] = [
     ),
     ("revoking", grant("skill", "viewer", "user", U, state="revoking"), set()),
     ("revoked", grant("skill", "viewer", "user", U, state="revoked"), set()),
-    # expires_at -> non_expired_grant(grant_time, grant_duration); expired -> nothing
     ("expired_at_now", grant("agent", "consumer", "user", U, expires_at=NOW), set()),
     (
         "expiring",
         grant("agent", "consumer", "user", U, expires_at=IN_30_DAYS),
         {spec("user:U consumer agent:R", "non_expired_grant", **EXPIRY)},
     ),
-    # MCP server agent delegation always carries allowed_run_source (default: every source)
     (
         "mcp_delegation_chat_only",
         grant(
@@ -104,7 +102,6 @@ CASES: list[tuple[str, rows.Row, set[RelationTuple]]] = [
         grant("credential", "consumer", "organization", ORG),
         specs("organization:O#member consumer credential:R"),
     ),
-    # system marketplace item x org -> organization#member viewer (C-01 backfill: installer)
     (
         "system_marketplace_viewer",
         fanout("marketplace_item", "viewer", tenant_id=ID["T"]),
@@ -122,7 +119,7 @@ CASES: list[tuple[str, rows.Row, set[RelationTuple]]] = [
             ORG,
             grant_kind="migration",
             tenant_id=ID["T"],
-        ),  # fmt: skip
+        ),
         specs(
             "organization:O#member installer marketplace_item:R",
             "tenant:T tenant marketplace_item:R",

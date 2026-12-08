@@ -1,7 +1,3 @@
-/**
- * Readiness check types — mirror backend `app/schemas/readiness.py` (plan 12.1–12.3, S21).
- */
-
 export type ReadinessResult =
   | 'ready'
   | 'no_permission'
@@ -19,11 +15,8 @@ export type ReadinessKind =
 
 export interface ReadinessCredential {
   mode: string
-  /** active | auth_needed | expired | missing | unusable */
   status: string
-  /** Only the caller's own credential. */
   credential_id?: string
-  /** `connect_by_me` only: the credential type the caller connects (S23). */
   definition_key?: string
 }
 
@@ -32,7 +25,6 @@ export interface ReadinessAction {
   via?: string
 }
 
-/** `id`/`name` are absent on items the caller may not see; `count` is set instead. */
 export interface ReadinessItem {
   kind: ReadinessKind
   required: boolean
@@ -43,12 +35,10 @@ export interface ReadinessItem {
   count?: number
   credential?: ReadinessCredential
   action?: ReadinessAction | null
-  /** `unavailable` `mcp_server` items: the linked tools the server no longer lists. */
   missing_tools?: string[]
 }
 
 export interface AgentReadiness {
-  /** Only for a caller who may view the agent's settings. */
   agent_id?: string
   overall: ReadinessOverall
   identity_mode?: string
@@ -62,10 +52,8 @@ export interface ReadinessSummary {
 
 export type BindableResourceType = 'tool' | 'mcp_server'
 
-/** How a tool or MCP server gets its account (plan D15): none, the resource's own, or each caller's. */
 export type CredentialMode = 'none' | 'shared' | 'per_user'
 
-/** `PUT /api/{tools|mcp-servers}/{id}/credential-mode` response. */
 export interface CredentialModeResult {
   resource_type: BindableResourceType
   resource_id: string

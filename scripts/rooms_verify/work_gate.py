@@ -1,6 +1,5 @@
 """Exercise Rooms assignment execution on a pinned API, worker, PostgreSQL and OpenFGA."""
 
-# ruff: noqa: E402 -- the standalone CLI adds the repository's shared acceptance helpers first.
 from __future__ import annotations
 
 import argparse
@@ -168,8 +167,6 @@ def run_stack(
 def run_isolated_cases(
     repo: Path, root: Path, output: Path, cases: list[str], receipt: dict
 ) -> None:
-    # Paused approvals and intentionally interrupted jobs remain durable in their
-    # own cluster. They must never run inside another scenario's worker or observer.
     if len(cases) == 1:
         run_stack(repo, root, output, cases, receipt)
         return

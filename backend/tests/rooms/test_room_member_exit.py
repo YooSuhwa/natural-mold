@@ -205,8 +205,6 @@ async def test_read_only_exit_moves_owned_rooms_and_revokes_held_access(
         (shared.id, TEST_USER_ID): {"owner": None},
     }
 
-    # The injected FGA still allows the previous owner. Current database membership
-    # is required on every read, including the views retained during rollback.
     with acting_as(test_app, OTHER_USER_ID):
         for room in (leaving, shared):
             denied = await client.get(f"/api/rooms/{room.id}")

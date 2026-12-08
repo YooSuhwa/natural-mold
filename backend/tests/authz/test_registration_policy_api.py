@@ -47,7 +47,6 @@ async def test_default_signup_joins_default_org_and_bootstraps_first_administrat
                 "name": "First",
             },
         )
-    # Then: platform authority, default org/company admin grants and cookie commit together.
     assert response.status_code == 201
     user_id = UUID(response.json()["user"]["id"])
     assert response.json()["user"]["is_super_user"] is True
@@ -98,7 +97,6 @@ async def test_restricted_signup_without_link_creates_no_account_or_session(
                 "name": "Denied",
             },
         )
-    # Then: neither the user nor refresh whitelist is created.
     assert response.status_code == 403
     assert await db.scalar(select(User.id).where(User.email == "denied-policy@example.com")) is None
     assert list((await db.scalars(select(RefreshToken))).all()) == []
@@ -127,7 +125,6 @@ async def test_invitation_only_signup_consumes_link_and_joins_only_invited_org(
                 "invitation_token": created.json()["token"],
             },
         )
-    # Then: account and invitation commit together, without default-company enrollment.
     assert result.status_code == 201
     user_id = UUID(result.json()["user"]["id"])
     row = await db.get(OrgInvitation, UUID(created.json()["id"]))
@@ -158,7 +155,6 @@ async def test_invalid_signup_link_rolls_back_account_creation(
                 "invitation_token": "unknown-link",
             },
         )
-    # Then: the invalid token does not leave behind an unscoped account.
     assert result.status_code == 404
     assert await db.scalar(select(User.id).where(User.email == "invalid-link@example.com")) is None
 
@@ -179,7 +175,6 @@ async def test_default_company_identity_survives_a_slug_rename(
             "name": "Renamed",
         },
     )
-    # Then: stable company identity, rather than its mutable slug, determines enrollment.
     assert result.status_code == 201
     user_id = UUID(result.json()["user"]["id"])
     assert await db.get(TenantMember, (tenant.id, user_id)) is not None
@@ -199,7 +194,6 @@ async def test_missing_default_refuses_signup_instead_of_creating_an_unscoped_ac
             "name": "Missing",
         },
     )
-    # Then: no account/session is created and initialization is explicitly required.
     assert result.status_code == 503
     assert result.json()["error"]["code"] == "organization_bootstrap_required"
     assert await db.scalar(select(User.id).where(User.email == "unscoped@example.com")) is None
@@ -222,7 +216,6 @@ async def test_org_cannot_reopen_company_signup(db: AsyncSession, raw_client: As
                 "name": "Closed",
             },
         )
-    # Then: the stricter company policy wins.
     assert result.status_code == 403
     assert (
         await db.scalar(select(User.id).where(User.email == "company-closed@example.com")) is None

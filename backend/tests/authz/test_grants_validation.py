@@ -37,14 +37,14 @@ def invalid_cases(world: World) -> list[tuple[str, GrantRequest]]:
     member = world.member
     return [
         ("agent", GrantRequest("installer", "user", member)),
-        ("agent", GrantRequest("owner", "user", member)),  # not a grant relation
-        ("agent", GrantRequest("viewer", "user", member, expires_at=later)),  # model: no expiry
+        ("agent", GrantRequest("owner", "user", member)),
+        ("agent", GrantRequest("viewer", "user", member, expires_at=later)),
         ("agent", GrantRequest("consumer", "user", member, expires_at=Clock().now)),
         ("agent", GrantRequest("viewer", "user", world.outsider)),
         ("agent", GrantRequest("viewer", "group", uuid4())),
         ("agent", GrantRequest("viewer", "organization", world.other_ctx.org_id)),
         ("mcp", GrantRequest("consumer", "agent", world.agent, grant_kind="delegation")),
-        ("agent", GrantRequest("consumer", "agent", world.agent)),  # delegation kind required
+        ("agent", GrantRequest("consumer", "agent", world.agent)),
         ("agent", GrantRequest("viewer", "user", member, grant_kind="migration")),
         ("agent", GrantRequest("viewer", "user", member, condition_name="nope")),
     ]
@@ -128,7 +128,7 @@ async def test_concurrent_first_share_is_a_conflict(
     await grants.grant(db, world.ctx, target, request)
     await db.commit()
 
-    async def unseen(*args: object) -> None:  # the other transaction's insert is invisible
+    async def unseen(*args: object) -> None:
         return None
 
     monkeypatch.setattr(grants_module, "_active", unseen)

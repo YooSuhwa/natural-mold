@@ -82,7 +82,7 @@ class SkillEvaluationAccessPlanner:
                 f"skill:{run.skill_id}",
                 min_visible=SKILL_MIN_VISIBLE,
                 resource_org_id=target.skill.org_id,
-                legacy=Verdict.ALLOW,  # the owner-scoped load above
+                legacy=Verdict.ALLOW,
             )
         except AppError as denied:
             if denied.code == "authz_unavailable":

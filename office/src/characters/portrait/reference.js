@@ -1,12 +1,3 @@
-/*
- * moldy.js — 몰디 3D 렌더러
- * WebGL2 한 장(사각형 하나)에 SDF 레이마칭으로 젤리 몸체·양손·표정·소품을 그린다.
- * 외부 라이브러리·이미지·모델 파일을 쓰지 않는다. WebGL2가 없으면 같은 look을 2D SVG로 그린다.
- * 정면 모습은 기준 그림(몰디 8종)의 비율을 따른다: 키와 폭이 같은 젤리 방울, 얼굴은 위쪽 3분의 1.
- *
- *   const m = new Moldy(canvas, { look: { tint:'#97e1ca', top:'sprout' }, expr:'neutral' });
- *   m.setLook({ hat:'beret' });  m.setExpr('happy');  m.setState('think');  m.destroy();
- */
 export default (function (global) {
   'use strict';
 
@@ -19,7 +10,6 @@ export default (function (global) {
   // 표정: [왼눈, 오른눈, 눈 크기, 눈썹(-1 실망 · 0 없음 · 1 집중), 입, 땀]
   // 눈 0 점 · 1 웃는 호(^) · 2 감은 호(‿) · 3 X · 4 고리
   // 입 0 미소 · 1 활짝 · 2 오 · 3 일자 · 4 한쪽으로 다문 입 · 5 물결 · 6 시무룩 · 7 작은 타원
-  // 표정이 바뀌면 모양별 가중치가 부드럽게 옮겨 가며 섞인다(SDF 보간).
   var EXPRS = {
     neutral:   [0, 0, 1.00, 0, 0, 0],
     happy:     [1, 1, 1.00, 0, 1, 0],
@@ -46,7 +36,6 @@ export default (function (global) {
     sleep: { expr: 'sleep',   motion: 'sleep' }
   };
 
-  // One-shot motions sit on top of the current conversation pose; durations include recovery.
   var GESTURES = [
     { key: 'wave', label: '손 인사', duration: 1600 },
     { key: 'finger_heart', label: '손가락 하트', duration: 2850, face: { name:'wink', start:.40, end:.77 } },
@@ -68,14 +57,11 @@ export default (function (global) {
 
   var DEFAULT_LOOK = { tint: '#97e1ca', top: 'sprout', hat: 'none', face: 'none', neck: 'none', hand: 'none' };
 
-  var opticalBytes; // lazily decoded once; texture belongs to each WebGL context
+  var opticalBytes;
   var VERT = '#version 300 es\nin vec2 a;out vec2 v;void main(){v=a;gl_Position=vec4(a,0.,1.);}';
 
-  // Both the raymarched jelly and the wardrobe meshes use this exact camera.
   var Nursery = global.MoldyNursery;
   var Seed = Nursery && global.MoldyNurserySeed;
-  // A fixed shot lets the viewer see the actor lift and land. The tabletop shot also
-  // exposes the top of the keys and the page, without rotating the user's chosen angle.
   // Camera rise, focus height, framing scale, and horizontal focus (X, Z).
   var officeShots = {
     standing: [.42, .31, 1.065, 0, 0], seated: [1.04, .235, 1.08, 0, .055],
@@ -107,12 +93,11 @@ export default (function (global) {
   }
   var CAMERA = [
     Nursery ? 'uniform vec4 uNurseryCamera;' : '',
-    'uniform vec2 uOrbit;', // Camera azimuth as (sin, cos); gaze stays in body space.
+    'uniform vec2 uOrbit;',
     'uniform vec2 uPortraitFraming;',
-    'uniform vec4 uOfficeCamera;', // Blend, camera rise, look-at height, fixed framing.
+    'uniform vec4 uOfficeCamera;',
     'uniform vec2 uOfficeFocus;',
     'void moldyCamera(out vec3 ro,out vec3 f,out vec3 rt,out vec3 up,out float scale,out float lateral){',
-    // The artwork is off-centre in front view. At oblique angles frame the full hand/prop silhouette.
     '  float turned=smoothstep(0.,0.78,length(uOrbit-vec2(0.,1.)));',
     '  vec3 ta=vec3(mix(-0.092,0.05*uHold,turned),0.315,0.12*uHold*turned);',
     '  ta.y+=0.64*max(0.,uSquash-1.032)+0.12*uHop;',
@@ -120,11 +105,10 @@ export default (function (global) {
     Nursery ? '  ta.xy+=uNurseryCamera.wx;' : '',
     '  ro=ta+vec3(CAMD*uOrbit.x,1.42-ta.y+uOfficeCamera.x*uOfficeCamera.y,CAMD*uOrbit.y);',
     Nursery ? '  ro.y+=uNurseryCamera.y;' : '',
-    // The office orbits above the desks. Keep the SDF inside its fixed march interval.
     '  if(uOfficeCamera.x==1.)ro=ta+CAMD*normalize(ro-ta);',
     '  f=normalize(ta-ro);rt=normalize(cross(f,vec3(0.,1.,0.)));up=cross(rt,f);',
     '  float frame=uPortraitFraming.x;',
-    '  frame*=1.+0.04*uFaceCompact;', // 작은 무대에서도 쉬는 손끝에 한 픽셀 정도 여백을 둔다.
+    '  frame*=1.+0.04*uFaceCompact;',
     '  frame*=1.+turned*(0.095+0.11*uHold);',
     '  frame=mix(frame,uOfficeCamera.w*(1.+.045*turned),uOfficeCamera.x);',
     Nursery ? '  frame*=1.+uNurseryCamera.z;' : '',
@@ -139,26 +123,24 @@ export default (function (global) {
     'uniform float uTime,uPx,uBlink,uSquash,uTilt,uHop,uShake,uArmL,uArmR,uAngL,uAngR,uHold,uEyeS,uSweat,uBrow,uDim,uSproutBend;',
     'uniform float uEL[5];uniform float uER[5];uniform float uMW[8];',
     'uniform vec2 uGaze;uniform float uGelLean,uFaceCompact;',
-    'uniform vec3 uPalmL,uPalmR;uniform vec4 uOfficeL,uOfficeR;uniform vec3 uOfficeTransform;', // pitch, scale, weight on floor or seat
-    'uniform vec4 uOfficeActing;', // office blend, softness of the mouth, upper lid, upper-body turn in radians
-    'uniform vec4 uOfficeTraits;', // listening leaf, left/right contact pressure, juvenile cheeks
-    'uniform float uSharedScene;', // shared room supplies its own ground and seat contact shadows
-    'uniform bool uHeroPortrait,uPropGrip;uniform vec4 uHeroIndex;', // local fingertip offset from the left palm, extension
-    'uniform vec3 uShoulderL,uShoulderR;', // meeting and doorway shoulders follow the reach along the body
-    'uniform vec4 uOfferWrist;', // local wrist and directional grip weight for the envelope presenter
-    'uniform vec4 uMassageFace;', // eyelid closure, pursed exhale, cheek lift, commute sigh
-    'uniform vec3 uFingerHeart;', // forward reach, crossed fingertips, free side (-1 or +1)
-    'uniform float uPrivacyCover,uPrivacyReveal;', // cupped hands, then a one-handed glance away
-    'uniform vec4 uHabit;', // kind, free palm reach, frame lift/crown angle, mug lift
-    'uniform vec3 uBubble;', // Jelly-local centre (x,y) and air-pocket radius; zero during ordinary use.
+    'uniform vec3 uPalmL,uPalmR;uniform vec4 uOfficeL,uOfficeR;uniform vec3 uOfficeTransform;',
+    'uniform vec4 uOfficeActing;',
+    'uniform vec4 uOfficeTraits;',
+    'uniform float uSharedScene;',
+    'uniform bool uHeroPortrait,uPropGrip;uniform vec4 uHeroIndex;',
+    'uniform vec3 uShoulderL,uShoulderR;',
+    'uniform vec4 uOfferWrist;',
+    'uniform vec4 uMassageFace;',
+    'uniform vec3 uFingerHeart;',
+    'uniform float uPrivacyCover,uPrivacyReveal;',
+    'uniform vec4 uHabit;',
+    'uniform vec3 uBubble;',
     'uniform vec3 uTint;uniform sampler2D uGelOptics;',
     Nursery ? Nursery.uniforms : '',
     Nursery ? 'uniform float uNurseryProgress;uniform vec4 uNurserySeed,uNurseryCrown;uniform float uNurseryBladeHeight;' : '',
     'uniform int uTop,uHat,uFace,uNeck,uHand;uniform float uHandVisibility;',
-    // 몸체 치수: 바닥 BASE, 아래 구(CY0, R1)에서 위 구(CY0+BH, R2)로 좁아지는 둥근 원뿔. 꼭대기 TOP.
     'const float BASE=-0.586, OFFICE_PIVOT=-0.60;const float CAMD=16.0;const float ZOOM=0.0748;const float CY0=-0.35;const float BH=0.622;const float R1=0.795;const float R2=0.705;const float TOP=0.977;',
     'const vec2 EYE=vec2(0.216,0.546);const float MOUTHY=0.387;',
-    // 요리사 모자일 때 머리 위 장식의 자리: 밑동 TOPC, 기울기 TOPA, 크기 TOPS
     'const vec2 TOPC=vec2(-0.30,0.905);const float TOPA=0.30;const float TOPS=0.80;',
     'mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}',
     'float smin(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);}',
@@ -177,8 +159,6 @@ export default (function (global) {
     '  float k=dot(q,vec2(-b,a));',
     '  float d=k<0.?length(q)-R1:(k>a*BH?length(q-vec2(0.,BH))-R2:dot(q,vec2(a,b))-R1);',
     '  float sole=BASE-p.y;',
-    // A planted jelly can lean over its sole. Bring the support plane back
-    // through the body's pitch and squash before rounding the underside.
     '  if(uOfficeTransform.z>0. && uOfficeTransform.x!=0.){',
     '    float soleHeight=BASE+uHop-OFFICE_PIVOT;',
     '    float depth=(rot(uGaze.x*.30*.14)*p.xz).y*inversesqrt(uSquash);',
@@ -186,15 +166,12 @@ export default (function (global) {
     '    sole=mix(sole,(soleHeight-upright.x)/uSquash,uOfficeTransform.z);',
     '  }',
     '  float mature=smax(d,sole,0.25);',
-    // The hatchling has a round rump, full cheeks and a domed forehead. Its shoulders grow in later.
     Nursery ? '  if(uNurseryForm.y>0.){' : '',
     Nursery ? '    vec3 b=p-vec3(0.,.19,.006);float height=(p.y-.015)/.38;float cheek=exp(-height*height);' : '',
     Nursery ? '    b.x/=1.+.135*cheek;b.z-=.050*cheek;float juvenile=sdEll(b,vec3(.807,.792,.73));' : '',
     Nursery ? '    return mix(mature,smax(juvenile,BASE-p.y,.11),uNurseryForm.y);}' : '',
     '  if(uOfficeTraits.w>0.){vec3 cheek=p-vec3(0.,.172,.008);',
     '    float cheekHeight=(p.y-.07)/.36;cheek.x/=1.+.12*exp(-cheekHeight*cheekHeight);',
-    // Both ages settle onto the same rounded base. The young cheeks and dome
-    // take over gradually above it, so the sides flow into the supporting belly.
     '    float side=p.x*p.x/max(.0001,dot(p.xz,p.xz));',
     '    float fullness=.164*smoothstep(-.59,.16,p.y)*side;',
     '    float contour=mix(d-fullness,sdEll(cheek,vec3(.805,.812,.739)),smoothstep(.03,.29,p.y));',
@@ -202,7 +179,6 @@ export default (function (global) {
     '    return mix(mature,juvenile,uOfficeTraits.w);}',
     '  return mature;',
     '}',
-    // y 높이에서 몸체의 가로 반지름(소품을 표면에 붙일 때 쓴다)
     'float bodyR(float y){float h=clamp((y-CY0)/BH,0.,1.);float r=mix(R1,R2,h);float dy=y-(CY0+BH*h);return sqrt(max(r*r-dy*dy,0.0001));}',
     'vec2 U(vec2 a,vec2 b){return a.x<b.x?a:b;}',
     Seed ? Seed.geometry : '',
@@ -221,8 +197,6 @@ export default (function (global) {
     '  vec2 b=abs(p)-vec2(0.184+0.160*p.y,0.125)+corner;',
     '  return length(max(b,0.))+min(max(b.x,b.y),0.)-corner;',
     '}',
-    // Intersect the bounded, curved lens. Extending a flat-lens approximation at grazing angles
-    // can otherwise paint a second, detached lens on the far side of the character.
     'float lensIntersection(vec3 a,vec3 b,int face,out vec3 q,out float edge){',
     '  vec3 ray=b-a;float A=0.24*dot(ray.xy,ray.xy);',
     '  float B=ray.z+0.48*dot(a.xy,ray.xy),C=a.z-0.006+0.24*dot(a.xy,a.xy);',
@@ -236,7 +210,6 @@ export default (function (global) {
     '    if(t<CAMD-2.||t>CAMD+2.2)continue;q=a+ray*f;edge=eyewearOutline(q.xy,face);',
     '    if(edge<0.)return t;}return 1e6;',
     '}',
-    // 밑동은 머리에 박고 윗부분만 휘도록 한다. 헤드폰일 때는 띠보다 앞에 단다.
     'vec3 crownLocal(vec3 p,vec3 actorP){',
     '  if(uHat==5)p.xy=rot(TOPA)*(p.xy-TOPC)/TOPS+vec2(0.02,0.95);',
     '  if(uHat==1){p.z-=0.18;p.y-=0.012;}',
@@ -244,7 +217,6 @@ export default (function (global) {
     Nursery ? '    vec3 root=vec3(.044,uNurseryCrown.z,0.);p=vec3(.044,.938,0.)+(p-root)/uNurseryCrown.xyx;}' : '',
     '  p.x-=uSproutBend*(uTop==3?0.35:1.)*max(0.,p.y-0.95);return p;',
     '}',
-    // 잎맥을 따라 양쪽 면이 부드럽게 접힌다. x축은 두 잎 모두 가지에서 바깥쪽을 향한다.
     'vec3 blade(vec3 q,bool right){',
     '  float ear=uOfficeTraits.x;',
     '  if(ear!=0.){vec2 fork=vec2(.093,1.142);float lead=(right==(ear>0.))?1.:.14;',
@@ -256,7 +228,6 @@ export default (function (global) {
     '  b.xy=rot(right?0.47:-0.53)*b.xy;if(!right)b.x=-b.x;',
     '  float u=clamp(0.5+b.x/(right?0.404:0.353),0.,1.);',
     '  b.y-=0.024*4.*u*(1.-u)+(right?-0.10:0.07)*uSproutBend*u*u;',
-    // 두 잎이 서로 다른 각도로 비틀리며, 접힌 면은 밑동에서 시작해 끝에서 펴진다.
     '  b.yz=rot((right?-0.12:0.20)+(right?0.53:-0.44)*u+0.11*uSproutBend*u)*b.yz;',
     '  b.z-=(right?-0.034:0.025)*u+0.028*4.*u*(1.-u);',
     '  return b;',
@@ -268,22 +239,17 @@ export default (function (global) {
     '  b.z-=0.024*(1.-smoothstep(0.64,1.,u))*(1.-exp(-crease*crease/0.00094));',
     '  return sdEll(b,vec3(len,width,0.066-0.015*u));',
     '}',
-    // 손끝 위치. 팔은 어깨를 축으로 돌며 내려간 자세(0)에서 든 자세(1)로 간다. 물건을 들면 오른손은 몸 앞으로 온다.
     'vec3 shL(){return uShoulderL.x<0.?uShoulderL:vec3(-mix(0.715,0.70,uArmL),mix(0.20,0.28,uArmL),0.10);}',
     'vec3 shR(){return uShoulderR.x>0.?uShoulderR:mix(vec3(mix(0.715,0.70,uArmR),mix(0.17,0.20,uArmR),0.10),vec3(0.70,0.04,0.26),uHold);}',
     'vec3 tipL(){return uPalmL;}vec3 tipR(){return uPalmR;}',
-    // 물건과 손바닥을 같은 손목 좌표계에 둔다. 가볍게 까딱여도 손잡이가 손을 벗어나지 않는다.
     'vec3 gripLocal(vec3 q){q.xy=rot(-uAngR*0.65)*q.xy;q.yz=rot(uAngR*0.30)*q.yz;return q;}',
     'vec3 heldObjectSpace(vec3 q){if(uHandVisibility>=1.)return q;',
     '  return (q+vec3(.44,.095,.68)*(1.-uHandVisibility))/mix(.72,1.,uHandVisibility);}',
-    // 장면: x=거리, y=재질
-    // 0 젤리 1 잎 2 줄기 3 검정 4 빨강 5 노랑 6 흰색 7 분홍 8 뜨개 9 금 10 라벤더 11 몸 색 구슬 12 커피 13 금속 14 나무 15 심 16 지우개 17 노트북
     'vec3 handAt(vec3 world,vec3 tip);vec3 toLocal(vec3 p);',
     'vec3 pencilSpace(vec3 hand){vec3 m=hand-vec3(0.060,0.246,0.18);m.xy=rot(-0.355)*m.xy;return m/vec3(1.13,1.018,1.13);}',
     'vec3 cupSpace(vec3 hand){vec3 q=hand-vec3(-0.224,0.066,0.343);q.xy=rot(-0.058)*q.xy;q.yz=rot(0.16)*q.yz;return q;}',
     'vec3 scarfLoop(vec3 p){p-=vec3(0.,0.067,0.);p.xy=rot(0.065)*p.xy;p.yz=rot(0.135)*p.yz;return p;}',
     'vec3 scarfTail(vec3 p){p-=vec3(0.402,-0.220,bodyR(-0.21)*0.90+0.022);p.xy=rot(-0.075)*p.xy;p.z+=0.035*p.y;p.z+=0.16*p.x;return p;}',
-    // Three rows of yarn wrap the neck; the hanging end has a different grain and six tassels.
     'vec2 scarfProfile(vec3 p){vec3 s=scarfLoop(p);float around=length(s.xz),rad=bodyR(0.03)+0.028;',
     '  float row=clamp(floor((s.y+0.105)/0.070),0.,2.)-1.;',
     '  float belt=length(vec2((around-rad)*0.88,max(abs(s.y)-0.057,0.)))-0.072;',
@@ -293,8 +259,6 @@ export default (function (global) {
     '  vec3 q=t-vec3(strand*0.054,-0.198+0.014*cos(strand*1.4),0.);',
     '  float fringe=sdCap2(q,vec3(0.,0.045,0.),vec3(0.007,-0.043,0.007),0.023,0.019);',
     '  return vec2(belt,min(tail,fringe));}',
-    // The portrait keeps the same tapered capsule and round end while posing.
-    // Only its centre line rolls forward as the palm moves around the belly.
     'float portraitArm(vec3 p,vec3 root,vec3 tip,float side,float t,float reaching){',
     '  vec2 radii=side<0.?vec2(.130,.142):vec2(.132,.141);',
     '  vec3 axis=tip-root,offset=p-root;float len2=dot(axis,axis);',
@@ -303,8 +267,6 @@ export default (function (global) {
     '  float freeSkin=sdCap2(p-nativeBow*t*(1.-t),root,tip,radii.x,radii.y);',
     '  float roll=uPropGrip?reaching*smoothstep(.23,.72,tip.z):0.;',
     '  if(roll<=0.)return freeSkin;',
-    // Find the nearest point on the posed spine. Keeping the cross sections
-    // perpendicular to the tangent avoids a crease where the round end starts.
     '  vec3 bow=vec3(.088*side,-.15,.45);',
     '  bow=nativeBow+roll*(bow-axis*dot(bow,axis)/len2);',
     '  for(int i=0;i<2;i++){',
@@ -313,24 +275,18 @@ export default (function (global) {
     '    t=clamp(t-dot(residual,tangent)/max(.18*len2,dot(tangent,tangent)-2.*dot(residual,bow)),0.,1.);}',
     '  float skin=length(offset-t*axis-t*(1.-t)*bow)-mix(radii.x,radii.y,t);',
     '  return mix(freeSkin,skin,roll);}',
-    // One curved sweep from the body into the mitten. Its tangent and thickness
-    // stay continuous even when a long reach points straight at the viewer.
     'float officeArm(vec3 p,vec3 shoulder,vec3 tip,float side,float reaching){',
     '  vec3 chord=tip-shoulder,offset=p-shoulder;',
     '  float len2=dot(chord,chord);if(len2<1.e-5)return length(offset)-.142;',
     '  vec3 bend=mix(vec3(.10*side,-.035,.055),vec3(.32*side,-.12,.38),reaching);',
     '  bool shortArm=uShoulderR.x>0.;',
     '  if(shortArm)bend=vec3(.18*side,-.055,.21)*reaching;',
-    // An underhand serve is offered from below: the wrist stays at the ball,
-    // while the forearm curves under the face instead of sweeping over the grin.
     '  float across=uSharedScene*smoothstep(.03,.39,-side*tip.x)*smoothstep(.56,.99,tip.z)*smoothstep(-.03,.26,tip.y);',
     '  if(!shortArm)bend.y-=1.35*across;',
     '  float offering=(side==uFingerHeart.z)?uFingerHeart.x:0.;',
     '  bend+=vec3(-.48*side,-.095,-.07)*offering;',
     '  bend-=chord*(dot(bend,chord)/len2);',
     '  bend*=min(1.,1.6*sqrt(len2));',
-    // Place the last control point behind the pad. The whole arm then arrives
-    // along the edge of the paper, even when the shoulder is well above it.
     '  float give=side<0.?uOfferWrist.w:0.;',
     '  vec3 heading=vec3(1.,0.,0.);',
     '  if(give>0.){vec3 palm=tip-uOfferWrist.xyz;',
@@ -338,14 +294,11 @@ export default (function (global) {
     '    vec3 control=tip-heading*min(1.45*handLength,.76*sqrt(len2));',
     '    bend=mix(bend,2.*(control-shoulder)-chord,give);}',
     '  float t=clamp(dot(offset,chord)/len2,0.,1.);',
-    // A folded arm can be closer to the second half of the curve even when
-    // its projection onto the shoulder-to-tip line lies near the shoulder.
     '  if(give>0.){vec3 mid=.5*chord+.25*bend,last=chord-mid;',
     '    float a=clamp(dot(offset,mid)/max(.00001,dot(mid,mid)),0.,1.);',
     '    float b=clamp(dot(offset-mid,last)/max(.00001,dot(last,last)),0.,1.);',
     '    vec3 da=offset-a*mid,db=offset-mid-b*last;',
     '    t=mix(t,.5*(dot(da,da)<dot(db,db)?a:1.+b),give);}',
-    // Project onto the centre line rather than unioning capsules at elbow and wrist.
     '  for(int i=0;i<2;i++){vec3 tangent=chord+bend*(1.-2.*t);',
     '    vec3 residual=t*chord+t*(1.-t)*bend-offset;',
     '    t=clamp(t-dot(residual,tangent)/max(mix(.30,.06,give)*len2,dot(tangent,tangent)-2.*dot(residual,bend)),0.,1.);}',
@@ -353,15 +306,11 @@ export default (function (global) {
     '  if(shortArm)radius=mix(.151,.144,smoothstep(.12,.92,t));',
     '  radius-=offering*.061*smoothstep(.33,.97,t);',
     '  vec3 radial=offset-t*chord-t*(1.-t)*bend;',
-    // A smooth, flattened end gives the mitten a back and a rounded leading
-    // edge. It is part of the arm sweep so the wrist never forms a second lump.
     '  if(give>0.){float pad=give*smoothstep(.52,.91,t);',
     '    vec3 up=vec3(0.,1.,0.)-heading*heading.y;',
     '    up/=max(.001,length(up));',
     '    radial+=up*dot(radial,up)*(.31*pad)-heading*dot(radial,heading)*(.13*pad);',
     '    return (length(radial)-radius)/(1.+.31*pad);}',
-    // A palm meeting the glass yields at its pad. The outer fingers broaden
-    // sideways as thickness is displaced; its shoulder and other hand stay still.
     '  float press=(side<0.?uOfficeTraits.y:uOfficeTraits.z)*smoothstep(.47,.96,t);',
     '  if(press>0.){vec3 shape=vec3(1.+.19*press,1.+.12*press,1.-.42*press);',
     '    return (length(radial/shape)-radius)*shape.z;}',
@@ -371,8 +320,6 @@ export default (function (global) {
     '  if(!uPropGrip)return officeArm(p,root,tip,side,reach);',
     '  vec3 axis=tip-root;float t=clamp(dot(p-root,axis)/max(1.e-5,dot(axis,axis)),0.,1.);',
     '  return portraitArm(p,root,tip,side,t,reach);}',
-    // The endpoint is a wrist. The thumb root stays on the radial (outer) edge
-    // of the closed hand, with the broad back turning toward the receiver.
     'vec3 heartPalm(vec3 rest){float reach=uFingerHeart.x,side=uFingerHeart.z;',
     '  vec3 goal=vec3(side*.783,.096-.032*uOfficeTraits.w,.95);',
     '  return mix(rest,goal,reach)+vec3(side*.091,-.081,.120)*sin(3.14159*reach);}',
@@ -382,8 +329,6 @@ export default (function (global) {
     '  float turn=smoothstep(.05,.91,.38*uFingerHeart.x+.62*uFingerHeart.y);',
     '  q.xz=rot(mix(-1.04,.18,turn))*q.xz;',
     '  q.yz=rot(mix(-.41,.14,turn))*q.yz;q.xy=rot(-.085)*q.xy;return q;}',
-    // Two tapered quadratic sweeps. At rest the index curls back into the fist;
-    // only the distal thumb comes around its outer side during the pinch.
     'float heartDigit(vec3 q,vec3 a,vec3 b,vec3 c,float base,float end){',
     '  vec3 line=c-a,curve=2.*b-a-c;',
     '  float t=clamp(dot(q-a,line)/max(.0001,dot(line,line)),0.,1.);',
@@ -398,8 +343,6 @@ export default (function (global) {
     '  return vec2(heartDigit(q,i0,i1,it,.071,.049),heartDigit(q,t0,t1,tt,.061,.048));}',
     'float heartFingers(vec3 p,vec3 wrist,float side,float arm){',
     '  vec3 q=heartSpace(p,wrist,side);vec3 h=q-vec3(-.013,.088,.037);',
-    // The little-finger side slopes down toward the wrist. A single softly
-    // flattened knuckle plane leaves the three tucked fingers on the far side.
     '  h.y-=.16*h.x;h.x/=mix(.70,1.04,smoothstep(-.12,.07,h.y));',
     '  float back=mix(sdEll(h,vec3(.150,.143,.094)),sdBox(h,vec3(.087,.077,.028),.067),.55);',
     '  float knuckles=sdCap2(q,vec3(-.101,.119,.024),vec3(-.108,.158,.007),.055,.058);',
@@ -413,7 +356,6 @@ export default (function (global) {
     Nursery ? '  age+=2.62*uNurseryForm.y;' : '',
     '  vec3 eye=vec3(.02+side*EYE.x*(1.+.08*age),EYE.y-.077*age+.038+.035*frames,.705+.043*frames+.024*min(age,1.));',
     '  if(side>0.)eye+=vec3(.21,-.24,-.065)*uPrivacyReveal;',
-    // The wrists travel past the outside of the cheeks before turning inward.
     '  return mix(rest,eye,reach)+vec3(.075*side,-.035,.21)*sin(3.14159*reach);',
     '}',
     'float privacyArm(vec3 p,vec3 root,vec3 palm,float side){',
@@ -434,7 +376,6 @@ export default (function (global) {
     '  float body=sdBody(p);',
     '  vec3 tl=tipL();vec3 tr=tipR();',
     '  vec3 sl=shL(),sr=shR();',
-    // The baby supports itself on the rolled lip; its palms stay round throughout the jump.
     Nursery ? '  if(uNurseryForm.y>0.){float young=uNurseryForm.y,grip=uNurseryGrip.w;' : '',
     Nursery ? '    sl=mix(sl,vec3(-.63,.10,.26),young);sr=mix(sr,vec3(.63,.095,.25),young);' : '',
     Nursery ? '    vec3 babyL=vec3(-.82-.105*uArmL,-.055+.30*uArmL+.08*uAngL,.37+.075*uArmL);' : '',
@@ -447,7 +388,6 @@ export default (function (global) {
     '    if(side<0.)tl=reach;else tr=reach;}',
     '  float coverL=uPrivacyCover,coverR=uPrivacyCover;',
     '  if(uPrivacyCover>0.){',
-    // The hand carrying equipment sets it down before lifting towards the cheek.
     '    coverR=smoothstep(.22*clamp(uHold,0.,1.),1.,uPrivacyCover);',
     '    tl=privacyPalm(tl,-1.,coverL);tr=privacyPalm(tr,1.,coverR);',
     '    sl=mix(sl,vec3(-.56,.29,.34),coverL);sr=mix(sr,vec3(.56,.28,.34),coverR);}',
@@ -462,10 +402,8 @@ export default (function (global) {
     '  }',
     '  vec3 ul=vec3(0.177,-0.037,0.034)*smoothstep(0.45,1.,uArmL);',
     '  vec3 ur=vec3(-0.177,-0.037,0.034)*smoothstep(0.45,1.,uArmR)*(1.-uHold);',
-    // 손목이 꺾일 때 엄지의 방향도 손바닥을 따른다. 정면의 기본 자세는 그대로다.
     '  ul.xy=rot(uAngL+2.305*(clamp(uArmL,0.,1.)-1.))*ul.xy;',
     '  ur.xy=rot(-uAngR-2.305*(clamp(uArmR,0.,1.)-1.))*ur.xy;',
-    // Bend the elbow around the jelly surface; the palm reaches the outer edge of the worn item.
     '  if(uHabit.y>0.){',
     '    vec3 elbow=mix(sl,tl,0.52);elbow+=uHabit.y*(uHabit.x==3.?vec3(-0.115,-0.118,0.165):vec3(-0.089,-0.045,0.094));',
     '    float bend=smin(sdCap2(p,sl,elbow,0.125,0.110),sdCap2(p,elbow,tl,0.110,0.120),0.042);',
@@ -473,23 +411,17 @@ export default (function (global) {
     '  }',
     '  if(uOfficeActing.x>0. && !uPropGrip){',
     '    armL=mix(armL,officeArm(p,sl,tl,-1.,uOfficeL.w),uOfficeActing.x);',
-    // Continue towards the centre of the gripping palm in the same wrist frame as the prop.
     '    vec3 grip=vec3(.075,-.015,.176);grip.yz=rot(-uAngR*.30)*grip.yz;grip.xy=rot(uAngR*.65)*grip.xy;',
     '    vec3 gripEnd=tr+(uHand>0?grip*vec3(sqrt(uSquash),1./uSquash,sqrt(uSquash))*uHold:vec3(0.));',
     '    armR=mix(armR,officeArm(p,sr,gripEnd,1.,uOfficeR.w),uOfficeActing.x);',
-    // The art has a single little thumb inside an upright waving hand. A lowered
-    // or reaching mitten has a continuous rounded end, with the thumb tucked in.
     '    float openL=smoothstep(.24,.61,tl.y)*smoothstep(.48,.85,-tl.x);',
     '    float openR=smoothstep(.24,.61,tr.y)*smoothstep(.48,.85,tr.x);',
     '    ul=mix(ul,mix(vec3(.047,.015,.018),vec3(.155,-.055,.046),openL),uOfficeActing.x);',
     '    ur=mix(ur,mix(vec3(-.047,.015,.018),vec3(-.155,-.055,.046),openR),uOfficeActing.x);',
     '    if(uHand>0)ur*=1.-uOfficeActing.x*uHold;}',
-    // Curl the portrait's existing thumb toward the object and let it open again
-    // as that hand rises to wave. The thumb geometry below is shared at all times.
     '  if(uPropGrip){',
     '    ul=mix(ul,vec3(.068,.069,.052),uOfficeL.w*smoothstep(.26,.70,tl.z));',
     '    ur=mix(ur,vec3(-.068,.069,.052),uOfficeR.w*smoothstep(.26,.70,tr.z));}',
-    // A flattened sucking-pad and a tucked thumb curl over the front quarter of the rim.
     Nursery ? '  if(uNurseryForm.y>0.){float young=uNurseryForm.y;float grip=uNurseryGrip.w;' : '',
     Nursery ? '    vec3 pad=mix(vec3(.148,.139,.136),vec3(.169,.116,.157),grip);' : '',
     Nursery ? '    vec3 bend=vec3(.037,.108,-.046)*grip,el=mix(sl,tl,.5)-bend,er=mix(sr,tr,.5)-bend*vec3(-1.,1.,1.);' : '',
@@ -511,8 +443,6 @@ export default (function (global) {
     '  if(uPrivacyCover>0.){',
     '    armL=mix(armL,privacyArm(p,sl,tl,-1.),coverL);',
     '    armR=mix(armR,privacyArm(p,sr,tr,1.),coverR);}',
-    // The shoulder grows out of the body. Farther along, the mitten can slide
-    // in front of the belly; fusing the entire arm erases its contact silhouette.
     '  float rootL=1.-smoothstep(.22,.77,kl),rootR=1.-smoothstep(.22,.77,kr);',
     '  float blendL=mix(.083,mix(.024,.178,rootL),uPropGrip?0.:uOfficeActing.x);',
     '  if(uOfferWrist.w>0.)blendL+=.075*uOfferWrist.w*smoothstep(.18,.43,length(p-tl));',
@@ -548,7 +478,6 @@ export default (function (global) {
     '    }',
     '  }',
     '  if(uHat==1){',
-    // 머리띠의 안쪽 쿠션과 양끝이 귀덮개의 뒤까지 이어진다.
     '    vec3 h=p-vec3(0.,0.281,0.);h.z-=0.035+0.195*abs(h.x);',
     '    vec2 rail=vec2(length(h.xy)-0.773,h.z);',
     '    float band=max(sdBox(vec3(rail,0.),vec3(0.026,0.041,0.03),0.030),0.242-h.y);',
@@ -561,7 +490,6 @@ export default (function (global) {
     '    shell=mix(shell,sdEll(cap,vec3(0.077,0.213,0.154)),0.48);',
     '    r=U(r,vec2(pad,24.));r=U(r,vec2(shell,25.));',
     '  }else if(uHat==2){',
-    // Both the outer shell and its rolled brim follow the same level seat around the forehead.
     '    vec3 h=p-vec3(0.,.855,0.);h.y+=.205*h.x*h.x+.045*h.z*h.z;',
     '    float dome=max(sdEll(h,vec3(0.539,0.466,0.535)),-h.y);',
     '    float t=clamp(h.y/0.466,0.,1.),hx=abs(h.x);',
@@ -641,7 +569,6 @@ export default (function (global) {
     '  }else if(uNeck==2){',
     '    vec2 wool=scarfProfile(p);r=U(r,vec2(min(wool.x,wool.y),8.));',
     '  }',
-    // 손에 든 물건 바로 옆, 몸보다 앞에 손바닥이 보이도록 쥔 손의 마디를 잇는다.
     '  vec3 hand=vec3(0.);if(uHand>0)hand=handAt(world,tr);',
     '  if(uHand>0){',
     '    vec3 kn=vec3(0.088,-0.016,0.220),bend=vec3(0.093,-0.018,0.102);',
@@ -649,13 +576,11 @@ export default (function (global) {
     '    float palm=smin(wrist,sdEll(hand-kn,vec3(0.146,0.144,0.128)),0.041);',
     '    vec3 thumb=kn+vec3(-0.080,0.045,0.038);',
     '    palm=smin(palm,sdEll(hand-thumb,vec3(0.095,0.070,0.097)),0.036);',
-    // The office arm already reaches into the grip. Add only the front pad there.
     '    if(uOfficeActing.x>0. && r.y<.5){',
     '      float pad=sdEll(hand-kn,vec3(.141,.140,.126));',
     '      palm=mix(palm,pad,uOfficeActing.x);r.x=smin(r.x,palm,.042*uOfficeActing.x);}',
     '    else r=U(r,vec2(palm,0.));',
     '  }',
-    // While changing tools the old one tucks behind the palm and the new one comes forward.
     '  vec2 article=vec2(1e5,0.);hand=heldObjectSpace(hand);',
     '  if(uHand==1){',
     '    vec3 m=cupSpace(hand);',
@@ -705,13 +630,10 @@ export default (function (global) {
     '  article.x*=mix(.72,1.,uHandVisibility);r=U(r,article);',
     '  return r;',
     '}',
-    // 몸체 좌표계 변환(숨쉬기·기울임·튐·시선 방향)
     'vec3 officeInverse(vec3 p){if(uOfficeTransform.x!=0.||uOfficeTransform.y!=1.){',
     '  p.y-=OFFICE_PIVOT;p/=uOfficeTransform.y;p.yz=rot(uOfficeTransform.x)*p.yz;p.y+=OFFICE_PIVOT;}return p;}',
     'vec3 localAtHeight(vec3 p,float upper){',
     '  p.x-=uShake;p.y-=uHop;p.y-=BASE;',
-    // 거리는 물체의 역변환으로 구한다. 바라보는 쪽의 부호와 반대여야 얼굴이 포인터를 따라간다.
-    // 아랫면은 바닥에 두고, 어깨와 얼굴까지 서서히 비틀고 밀어 젤리의 무게를 남긴다.
     '  p.x-=uGelLean*upper;',
     '  p.xy=rot(-uTilt*upper)*p.xy;',
     '  p.xz=rot(-uGaze.x*0.30*mix(0.14,1.,upper)-uOfficeActing.w*upper*upper)*p.xz;',
@@ -720,7 +642,6 @@ export default (function (global) {
     '  p.y/=s;p.xz/=w;p.y+=BASE;return p;',
     '}',
     'vec3 toLocal(vec3 p){p=officeInverse(p);return localAtHeight(p,smoothstep(0.04,1.10,p.y-uHop-BASE));}',
-    // 같은 손목 높이에서 회전시켜 연필과 노트북은 곧게 둔다. 쥔 손과 물건은 함께 움직인다.
     'vec3 handAt(vec3 p,vec3 tip){',
     '  float h=(tip.y-BASE)*uSquash;',
     '  float upper=smoothstep(0.04,1.10,h);',
@@ -732,27 +653,20 @@ export default (function (global) {
     Nursery ? 'vec2 scene(vec3 worldP){if(uNurseryActor.w==1. && uNurseryPot.w==0.)return moldyDistance(worldP);vec2 actor=moldyDistance(nurseryModel(worldP));actor.x*=uNurseryActor.w*uNurseryForm.x;vec2 sceneHit=U(actor,flowerpot(worldP));' + (Seed ? 'sceneHit=U(sceneHit,nurserySeed(worldP));' : '') + 'return sceneHit;}' :
       'vec2 scene(vec3 p){return moldyDistance(p);}',
     'vec3 nrm(vec3 p){vec2 e=vec2(1.,-1.)*0.0014;return normalize(e.xyy*scene(p+e.xyy).x+e.yyx*scene(p+e.yyx).x+e.yxy*scene(p+e.yxy).x+e.xxx*scene(p+e.xxx).x);}',
-    // 2D 얼굴 도형. 모양별 거리값을 가중치로 섞어 표정 사이를 부드럽게 잇는다.
     'float seg(vec2 p,vec2 a,vec2 b){vec2 pa=p-a,ba=b-a;float h=clamp(dot(pa,ba)/dot(ba,ba),0.,1.);return length(pa-ba*h);}',
-    // 원호의 끝점 밖에서는 끝점까지의 거리를 써서 입꼬리와 웃는 눈이 둥글게 끝난다.
     'float arc(vec2 p,float w,float bend){float h=abs(bend),cy=(w*w-h*h)/(2.*h);vec2 q=vec2(abs(p.x),-sign(bend)*p.y-cy);return q.x*cy>-q.y*w?length(q-vec2(w,-cy)):abs(length(q)-(cy+h));}',
     'float eye(vec2 p,float w[5],float s,out float hl){',
     '  vec2 q=p;q.y/=max(1.-uBlink,0.08);',
-    // The upper lid travels farther than the lower. Keep the soft bean-shaped ink
-    // contour while studying; a clipped horizontal edge looks like a scowl.
     '  q.y=(q.y+.029*s*uOfficeActing.z)/(1.-.54*uOfficeActing.z);',
     '  float d0=(length(q/vec2(0.069,0.067))-s)*0.067;',
     '  vec2 shine=(q/s-vec2(-0.022,0.030))*vec2(0.94,1.18);',
     '  hl=(1.-smoothstep(0.006,0.030,length(shine)))*w[0]*(1.-uBlink);',
-    // The pupil narrows into the curved eyelid. Its centreline stays inked all
-    // the way through the change and lifts slightly with the cheek.
     '  float closeEye=uMassageFace.x;',
     '  if(closeEye>.001){',
     '    float span=.078*closeEye, radius=mix(.069*s,.021,closeEye);',
     '    float halfY=mix(.067*s*(1.-.54*uOfficeActing.z)*max(1.-uBlink,.08),.021,closeEye);',
     '    float along=clamp(p.x/max(span,.0001),-1.,1.);',
     '    float ends=mix(-.029*s*uOfficeActing.z,.012,closeEye)+.010*uMassageFace.z;',
-    // A nearly open eye keeps a single rounded contour as the other hand drops.
     '    float curve=closeEye*mix(1.,smoothstep(.24,.85,closeEye),uPrivacyCover);',
     '    float mid=ends-.041*curve*(1.-along*along);',
     '    float dy=(p.y-mid)*radius/halfY;',
@@ -770,8 +684,6 @@ export default (function (global) {
     '  float cx0=.012*soft,base0=-.017*soft,lipSize=.028-.005*soft;',
     '  vec2 resting=p-vec2(cx0,base0);resting.y-=.080*soft*resting.x;',
     '  float d0=arc(resting,span,bend)-lipSize;',
-    // Both lips start on the same smile. Their corners narrow together, then
-    // the upper and lower lip part around the same opening as air comes out.
     '  float exhale=uMassageFace.y;',
     '  if(exhale>.001){',
     '    float width=mix(span,.049+.012*uFaceCompact,exhale);',
@@ -782,20 +694,16 @@ export default (function (global) {
     '    float lowerLip=arc(lipPoint,width,bottom);',
     '    d0=min(upperLip,lowerLip)-mix(lipSize,.0145-.004*uFaceCompact,exhale);',
     '  }',
-    // 웃을 때도 양 입꼬리가 가운데보다 높다. 윗입술과 볼이 만나는 끝을 둥글린다.
     '  float lip=0.026*pow(min(abs(p.x)/0.175,1.),2.)-0.004;',
     '  float d1=smax(length(p*vec2(1.,1.1)-vec2(0.,0.01))-0.175,p.y-lip,0.040)-0.012;',
     '  tongue=(1.-smoothstep(0.,0.014,length((p-vec2(0.,-0.13))*vec2(1.,1.5))-0.07))*step(d1,0.)*w[1];',
     '  float d2=length((p-vec2(0.,-0.035))*vec2(1.,0.86))-0.066;',
     '  float d3=seg(p-vec2(0.,-0.03),vec2(-0.085,0.),vec2(0.085,0.))-0.028;',
-    // 생각할 때는 옆으로 살짝 다문 입. 작은 화면에서도 눈 아래의 세 번째 점처럼 보이지 않는다.
     '  float d4=seg(p,vec2(0.041,-0.051),vec2(0.120,-0.033))-0.030;',
     '  float d5=max(abs(p.y+0.03-0.024*sin(p.x*46.)),abs(p.x)-0.15)-0.024;',
     '  float d6=arc(p-vec2(0.,-0.075),0.150,0.062)-0.028;',
     '  float d7=length((p-vec2(0.,-0.03))*vec2(1.,1.35))-0.044;',
     '  float lines=d0*w[0]+d3*w[3]+d4*w[4]+d5*w[5]+d6*w[6];',
-    // Move the centreline when switching between thin mouths. Blending the distance
-    // fields of opposing curves erases their middle well before their corners meet.
     '  float total=w[0]+w[3]+w[4]+w[5]+w[6],other=total-max(max(w[0],w[3]),max(w[4],max(w[5],w[6])));',
     '  float sigh=uMassageFace.w;',
     '  if(other>.0005||(sigh>.0005&&total>.99)){',
@@ -806,8 +714,6 @@ export default (function (global) {
     '    float y=((base0+bend*(1.-u2)+.080*soft*span*u)*w[0]+(-.015+.015*u)*w[3]+(-.042+.009*u)*w[4]',
     '      +(-.03+.024*sin(6.9*u))*w[5]+(-.013-.062*u2)*w[6])/total;',
     '    float slope=((-2.*bend*u+.080*soft*span)*w[0]+.015*w[3]+.009*w[4]+.1656*cos(6.9*u)*w[5]-.124*u*w[6])/(width*total);',
-    // A commuter can breathe out through a frown. The lips keep the existing
-    // centreline, draw in at the corners and part around the same opening.
     '    y=mix(y,-.040,sigh);slope*=1.-sigh;',
     '    vec2 delta=p-vec2(cx+width*u,y);',
     '    float dist=length(vec2(delta.x,abs(delta.y)-.057*sigh*(1.-u2)));',
@@ -826,8 +732,6 @@ export default (function (global) {
     '  if(id<13.5)return vec3(0.68,0.70,0.74);if(id<14.5)return vec3(0.95,0.80,0.62);if(id<15.5)return vec3(0.16,0.16,0.18);',
     '  if(id<16.5)return vec3(0.95,0.55,0.55);return vec3(0.72,0.73,0.76);',
     '}',
-    // Two translucent filaments share the coffee surface. Their bends and denser
-    // parcels travel upward at different speeds and disperse as they rise.
     'float mugVapor(vec3 start,vec3 ray,float limit,float time){',
     '  float projected=dot(ray.xz,ray.xz);',
     '  if(projected<0.001)return 0.;',
@@ -870,8 +774,6 @@ export default (function (global) {
     '    t+=h.x;if(t>CAMD+2.2)break;',
     '  }',
     '  vec3 col=vec3(0.);float al=0.;float jal=1.;',
-    // A grazing pixel sees the same leaf, jelly or metal as the adjacent surface.
-    // Shade its closest sample and apply coverage to the premultiplied silhouette.
     '  float edgeAlpha=0.;',
     '  if(uHeroPortrait&&!hit){',
     '    float threshold=.0012/(uPx*nearestT*ZOOM);',
@@ -887,16 +789,11 @@ export default (function (global) {
     '    vec3 rf=reflect(rd,n);',
     '    float sp=pow(max(dot(rf,L),0.),60.);',
     '    if(h.y<0.5){',
-    // 정면의 대표색은 원화에서 보이는 색이다. 밝은 종이 위에 합성될 몫을 먼저 빼고,
-    // 얇은 팔·가장자리에서는 뒤의 실제 화면이 더 많이 비치도록 한다.
     '      float ndv=clamp(dot(n,-rd),0.,1.);',
     '      float limb=smoothstep(-0.055,0.075,sdBody(lp));',
-    // A palm held in front of the belly transmits the character's dye. Only an
-    // outstretched palm has the bright, translucent edge of a thin piece of jelly.
     '      float bellyBehind=0.;',
     '      float officeSkin=uPropGrip?0.:uOfficeActing.x;',
     '      float handPose=max(officeSkin,uPrivacyCover);',
-    // The resting hand keeps its own light while its partner reaches.
     '      if(uPropGrip && limb>.01){',
     '        float left=uOfficeL.w*smoothstep(.23,.72,tipL().z);',
     '        float right=uOfficeR.w*smoothstep(.23,.72,tipR().z);',
@@ -916,7 +813,6 @@ export default (function (global) {
     '      c-=dye*(edge*0.65+flank*0.19+smoothstep(-0.1,0.8,-ndl)*0.32);',
     '      float scatter=(1.-smoothstep(0.18,0.9,depth))*(0.45+0.55*max(ndl,0.));',
     '      c=mix(c,vec3(1.,0.99,0.95),0.16*scatter);',
-    // 바닥을 돌아 나오는 빛: 앞쪽은 부드럽게 겹치고 모서리와 팔다리는 더 밝다.
     '      float body=1.-limb;',
     '      float dome=smoothstep(0.09,0.93,lp.y);',
     '      c=mix(c,vec3(1.,0.995,0.95),dome*(0.09+0.18*max(0.,-n.x)));',
@@ -941,14 +837,12 @@ export default (function (global) {
     '      c=mix(c,vec3(0.97,1.,0.98),body*(exp(-dot(fleck,fleck))*0.64+exp(-dot(lowerFleck,lowerFleck))*0.40));',
     '      float sideGlow=exp(-pow(abs(band-0.07)/0.055,2.))*pow(abs(n.x),2.)*body;',
     '      c=mix(c,vec3(1.),sideGlow*0.75);',
-    // 주광은 왼쪽 위의 비스듬한 소프트박스. 가장자리에는 그 뒤의 작은 반사광이 돈다.
     '      vec2 keyUV=rot(0.66)*(n.xy-vec2(-0.36,0.56));',
     '      float key=1.-smoothstep(0.52,1.30,length(keyUV/vec2(0.24,0.15)));',
     '      key*=smoothstep(0.3,0.64,n.z);',
     '      float fres=pow(1.-ndv,3.1);',
     '      float rim=fres*(0.10+0.66*smoothstep(-0.55,0.88,dot(n,normalize(vec3(-0.55,0.75,0.)))));',
     '      float shoulder=exp(-pow(abs(ndv-0.32)/0.11,2.))*max(0.,dot(n,normalize(vec3(-0.68,0.71,0.))));',
-    // 옆광이 손바닥에 닿으면 부드러운 안쪽 그림자와 작은 반사광이 함께 보인다.
     '      float palm=limb*(0.5+0.5*smoothstep(-0.4,0.9,n.y));',
     '      float palmShade=exp(-pow(abs(ndv-0.46)/0.21,2.))*limb*(1.-.68*officeSkin);',
     '      c-=vec3(0.095,0.086,0.09)*palmShade;',
@@ -962,8 +856,6 @@ export default (function (global) {
     '      vec2 palmUV=(n.xy-vec2(-0.26,0.62))/vec2(0.29,0.23);',
     '      float palmKey=exp(-dot(palmUV,palmUV))*palm;',
     '      float reflection=clamp(0.30*softbox+0.45*palmKey+key*0.80+rim+shoulder*0.47,0.,0.94);',
-    // A forward hand reflects the belly along its underside; the small
-    // exposed palm still catches the portrait softbox.
     '      if(uPropGrip && bellyBehind>0.){float palmDist=min(length(lp-tipL()),length(lp-tipR()));',
     '        reflection*=1.-.72*bellyBehind*limb*smoothstep(.07,.29,palmDist);}',
     '      if(officeSkin>0.){',
@@ -974,8 +866,6 @@ export default (function (global) {
     '        float lowerSide=1.-smoothstep(-.65,.42,n.y);',
     '        float density=.045+(.085+.14*pad)*lowerSide+.13*(1.-smoothstep(.04,.64,ndv));',
     '        c*=1.-arm*bellyBehind*density;jal=mix(jal,.94,arm*bellyBehind*.65);',
-    // A continuous, soft reflection reads as stretched jelly. Independent tight
-    // highlights at the elbow, wrist and tip made each section read as a muscle.
     '        float faceLight=smoothstep(-.04,.56,n.z);',
     '        vec2 padUV=keyUV/vec2(.32,.235);float padLight=exp(-dot(padUV,padUV));',
     '        float mittenLight=(.30*wideKey+(.16+.46*pad)*padLight)*faceLight+(.26+.18*pad)*rim;',
@@ -990,7 +880,6 @@ export default (function (global) {
     '          c*=1.-hand*uFingerHeart.y*(.23*crease+(.17+.12*uFaceCompact)*under);',
     '          reflection*=1.-.49*hand;jal=mix(jal,.91,.55*hand);}}',
     '      c=mix(c,vec3(1.,0.998,0.976),reflection);jal=mix(jal,1.,reflection);',
-    // 정면의 몸통 안쪽에만 원화에서 잰 흡광·산란량을 적용한다. 눈, 팔, 실루엣과 알파는 독립적으로 그린다.
     '      const vec3 artF=normalize(vec3(0.,0.315-1.42,-CAMD));',
     '      vec3 ray=lp-vec3(-0.092,1.42,CAMD);vec2 uv=vec2(ray.x,dot(ray.yz,vec2(-artF.z,artF.y)))/(dot(ray,artF)*ZOOM);',
     '      vec2 art=(vec2(0.5+uv.x*0.5,0.5-uv.y*0.5)*350.+vec2(1.,-2.)-vec2(73.,75.))/239.;',
@@ -1001,13 +890,10 @@ export default (function (global) {
     '      vec3 optical=clamp((target-(1.-jal)*paper)/max(0.05,jal),0.,1.);',
     '      float interior=(1.-smoothstep(0.004,0.070,sdBody(lp)))*smoothstep(0.01,0.40,n.z)*smoothstep(0.04,0.24,lp.z);',
     '      interior*=mix(0.56,0.99,smoothstep(0.,0.27,-lp.y));',
-    // 사진에서 샘플한 어깨의 밝은 무늬는 회전 때 약해지고 실제 표면 방향에 따른 반사광이 드러난다.
     '      float moving=clamp(length(uGaze*vec2(0.68,0.39))+abs(uGelLean)*4.0,0.,0.75);',
     '      interior*=1.-moving*smoothstep(-0.21,0.53,lp.y);',
     Nursery ? '      interior*=1.-.68*uNurseryForm.y;' : '',
     '      c=mix(c,optical,interior*smoothstep(0.05,0.97,uOrbit.y));',
-    // The short, soft contact shadow belongs on the belly under a forward arm.
-    // A rim drawn around the arm would also outline the outer silhouette.
     '      if(uOfficeActing.x>0. && limb<.65 && abs(lp.y-.14)<.57){',
     '        vec3 probe=toLocal(p+normalize(.52*L-.48*rd)*.25);',
     '        float leftGap=armShadowDistance(probe,shL(),tipL(),-1.,uOfficeL.w);',
@@ -1016,8 +902,6 @@ export default (function (global) {
     '        vec3 shadowTint=mix(vec3(.65,.68,.71),uTint*.4+.60,.34);',
     '        float shadow=uPropGrip?.37*max(uOfficeL.w,uOfficeR.w):.76;',
     '        c=mix(c,c*shadowTint,shadow*contact*uOfficeActing.x);}',
-    // The air pocket is seen through the jelly surface. Use the camera ray in body space
-    // so the pocket stays inside the character when seen from either side or from the back.
     '      if(uBubble.z>0.002){',
     '        vec3 centre=vec3(uBubble.xy,0.19);',
     '        vec3 rayLocal=normalize(toLocal(nurseryModel(worldP+rd*0.52))-lp);',
@@ -1038,8 +922,6 @@ export default (function (global) {
     '          c=mix(c,inner,mask*mix(.95,.78,smoothstep(.05,.90,depth)));',
     '        }',
     '      }',
-    // 얼굴
-    // A lifted jelly hand can pass in front of the mouth. Keep the ink on the face.
     '      if(n.z>0.15&&lp.z>0.&&(max(handPose,uFingerHeart.x)<.001||sdBody(lp)<.024)){',
     '        vec2 fp=lp.xy-vec2(0.020,0.);vec2 gz=uGaze*vec2(0.032,0.024);',
     '        if(uOfficeTraits.w>0.){float age=uOfficeTraits.w;fp.y+=.077*age;fp.x/=1.+.08*age;',
@@ -1056,11 +938,9 @@ export default (function (global) {
     '        float eyeScale=1.+sm*((uFace==1||uFace==3)?0.065:0.14);',
     '        float dl=eye((fp-vec2(-EYE.x,EYE.y)-gz)/eyeScale,uEL,uEyeS,hlL)*eyeScale-sm*0.005;',
     '        float dr=eye((fp-vec2(EYE.x,EYE.y)-gz)/eyeScale,uER,uEyeS,hlR)*eyeScale-sm*0.005;',
-    // 윤곽은 유지하되 축소 시 얇은 펜 선은 한 단계 굵게, 자주 묻히는 입은 아래로 조금 더 띄운다.
     '        vec2 mouthPt=(fp-vec2(0.,MOUTHY-sm*0.030)-gz*0.6)/vec2(1.+sm*0.14,1.+sm*0.16);',
     Nursery ? '        mouthPt/=vec2(1.-.42*uNurseryForm.y,1.-.08*uNurseryForm.y);' : '',
     '        float dm=mouth(mouthPt,uMW,tg)-sm*0.012;',
-    // A hatchling's resting mouth is a softly parted lip; the familiar smile forms as the jaw widens.
     Nursery ? '        float babyLip=uNurseryForm.y*uMW[0];if(babyLip>0.){vec2 lip=mouthPt+vec2(0.,.023);' : '',
     Nursery ? '          lip.y+=.024*exp(-lip.x*lip.x/.009801);float parted=(length(lip/vec2(.139,.062))-1.)*.062;dm=mix(dm,parted-sm*.009,babyLip);}' : '',
     '        float eyeDist=min(dl,dr),eyeInk=1.-smoothstep(-aa,aa,eyeDist);float ink=eyeInk;',
@@ -1073,7 +953,6 @@ export default (function (global) {
     '        float ponder=arc(fp-gz-vec2(-0.216,browY+0.014),0.080,0.020)-0.018-sm*0.010;',
     '        ink=max(ink,(1.-smoothstep(-aa,aa,ponder))*uMW[4]);',
     '        vec3 inkc=vec3(0.055,0.062,0.063);',
-    // 짙은 몸색에서 점 눈은 검은 중심과 밝은 가장자리, 눈썹과 다문 입은 크림색 선으로 읽힌다.
     '        float tintLuma=dot(uTint,vec3(0.2126,0.7152,0.0722));',
     '        float darkFace=1.-smoothstep(0.16,0.43,tintLuma);',
     '        vec3 openMouth=vec3(0.32,0.11,0.12);float openW=clamp(uMW[1]+uMW[2]+uMW[7],0.,1.);',
@@ -1126,7 +1005,6 @@ export default (function (global) {
     '      }else if(h.y>34.5&&h.y<35.5){',
     '        col=mix(vec3(0.51,0.38,0.27),vec3(0.98,0.84,0.64),smoothstep(-0.59,0.8,ndl));',
     '      }',
-    // 금관은 흰 천장과 좌우의 반사판, 낮은 곳의 따뜻한 그늘을 비춘다. 보석·도자기·커피는 다른 광택으로 분리한다.
     '      if(h.y>8.5&&h.y<9.5){',
     '        float sky=smoothstep(-0.53,0.55,rf.y);',
     '        float stripL=exp(-pow(abs((rf.x+0.68-0.16*rf.y)/0.27),2.))*smoothstep(-0.70,0.65,rf.z);',
@@ -1168,7 +1046,6 @@ export default (function (global) {
     '        col*=1.-0.20*crease;float silk=exp(-dot((n.xy-vec2(-0.42,0.40))/vec2(0.40,0.34),(n.xy-vec2(-0.42,0.40))/vec2(0.40,0.34)));',
     '        col=mix(col,vec3(1.,0.66,0.65),clamp(0.40*silk+0.14*loft,0.,0.54));',
     '      }',
-    // 이어컵·펠트·면직물은 젤리의 점광 반사 대신 넓은 반사와 접힘 그늘로 구분한다.
     '      if(h.y>23.5&&h.y<28.5){',
     '        float soft=smoothstep(-0.80,0.95,ndl);float face=smoothstep(-0.10,0.95,n.z);',
     '        vec2 lb=(n.xy-vec2(-0.39,0.54))/vec2(0.54,0.39);float windowLight=exp(-dot(lb,lb));',
@@ -1201,7 +1078,6 @@ export default (function (global) {
     '        vec3 q=crownLocal(lp,p);bool right=q.x>0.091;vec3 b=blade(q,right);',
     '        float u=clamp(0.5+b.x/(right?0.404:0.354),0.,1.),v=b.y/0.105;',
     '        float l=clamp(0.52+0.36*ndl+0.18*n.z,0.,1.);',
-    // 왼쪽은 위쪽 가장자리에서, 말린 오른쪽 잎은 아래쪽 면에서 빛을 받는다.
     '        float arch=right?(-0.30+0.27*u):(0.31-0.17*u);',
     '        vec2 patchUV=vec2((u-(right?0.52:0.60))/(right?0.48:0.50),(v-arch)/(right?0.43:0.79));',
     '        float lifted=exp(-dot(patchUV,patchUV));',
@@ -1244,7 +1120,6 @@ export default (function (global) {
     '        vec2 softbox=(n.xy-vec2(-0.46,0.47))/vec2(0.55,0.49);',
     '        col=mix(col,vec3(0.96,1.,0.97),0.94*exp(-dot(softbox,softbox)));',
     '      }',
-    // 안전모의 사출 플라스틱, 연필의 도장, 단조강과 노트북의 금속은 서로 다른 빛을 받는다.
     '      if(h.y>17.5&&h.y<18.5){',
     '        float sky=smoothstep(-0.84,0.84,ndl);',
     '        col=mix(vec3(0.68,0.405,0.082),vec3(1.,0.825,0.295),sky);',
@@ -1278,8 +1153,6 @@ export default (function (global) {
     '        col=mix(col,vec3(0.88,0.85,0.84),badge*0.89);',
     '      }',
     '    }',
-    // 주변 표면이 채광을 막는 곳만 짧게 샘플링한다. 손가락과 잔, 모자와 이마 사이에
-    // 얕은 접촉 그늘이 생기고, 떨어진 소품에는 몸 위의 고정된 얼룩이 남지 않는다.
     '    if(uTop!=0||uHat!=0||uFace!=0||uNeck!=0||uHand!=0){',
     '      vec3 hemi=normalize(n*0.78+L*0.22);',
     '      float nearD=scene(worldP+hemi*0.043).x,farD=scene(worldP+hemi*0.118).x;',
@@ -1291,18 +1164,14 @@ export default (function (global) {
     '  }else{',
     '    al=uHeroPortrait?0.:1.-smoothstep(0.,1.6,cov);',
     '    col=mix(uTint,vec3(1.),0.6);',
-    // Partially covered silhouette pixels use the same fired clay as the vessel.
     Nursery ? '    if(nearestMat>55.5)col=vec3(.82,.76,.59);' : '',
     Nursery ? '    else if(nearestMat>51.5&&nearestMat<52.5)col=vec3(.43,.33,.23);' : '',
     Nursery ? '    else if(nearestMat>49.5)col=firedClay(nearestMat,.54);' : '',
-    // Project the soft contact ellipse onto a vertical plane facing the current camera.
     '    vec3 floorCenter=vec3(uShake,BASE,0.);',
     '    float padT=dot(floorCenter.xz-ro.xz,uOrbit)/dot(rd.xz,uOrbit);',
     '    vec3 padWorld=ro+rd*padT-floorCenter;vec2 floorPoint=vec2(dot(padWorld,rt),padWorld.y);',
     '    vec2 pad=(floorPoint+vec2(0.,0.014))/vec2(1.04,0.079);',
     '    float sh=0.46*exp(-dot(pad,pad)*1.23)*(1.-smoothstep(0.78,0.99,abs(v.x)))*(1.-clamp(uHop*1.8,0.,0.72));',
-    // The portrait shadow faces its camera. In an office shot it lies on the floor,
-    // with a tighter contact patch at rest and a softer footprint as the jelly rises.
     '    if(uOfficeCamera.x>0. && rd.y<-.001){',
     '      vec2 foot=(ro+rd*((BASE-.013-ro.y)/rd.y)).xz-vec2(uShake,0.);',
     '      float lift=clamp(uHop*3.,0.,1.);',
@@ -1316,7 +1185,6 @@ export default (function (global) {
     '    sh*=1.-uSharedScene;',
     '    col=mix(vec3(0.28,0.22,0.17),col,al/max(al+sh*(1.-al),1e-4));al+=sh*(1.-al);',
     '  }',
-    // Lens transmission is applied at its own depth so real eyes and blinks stay visible through the glass.
     '  float surfaceT=hit?t:CAMD+3.;',
     '  if(uFace==1||uFace==2){',
     '    float nearT=CAMD-1.36;',
@@ -1340,13 +1208,11 @@ export default (function (global) {
     '          float card=exp(-pow((q.y+0.33*side*q.x-0.097+0.06*rr.y)/0.035,2.))*(0.55+0.45*sky);',
     '          vec3 glass=mix(smoke,through,0.29)+vec3(0.225,0.246,0.263)*light+vec3(0.109,0.132,0.147)*card;',
     '          col=mix(col,glass,inside);al=max(al,inside*0.92);',
-    '          if(inside>0.5)surfaceT=lensT;', // Wardrobe meshes behind dark glass share the same occlusion depth.
+    '          if(inside>0.5)surfaceT=lensT;',
     '        }',
     '      }',
     '    }',
     '  }',
-    // Place the source on the liquid, then shear into world-up coordinates so
-    // the vapor can rise vertically even as a wrist tips the mug to smell it.
     '  if(uHand==1){',
     '    float nearT=CAMD-1.25;vec3 origin=ro+rd*nearT,tip=tipR();',
     '    vec3 start=cupSpace(heldObjectSpace(handAt(nurseryModel(origin),tip)));',
@@ -1388,7 +1254,6 @@ export default (function (global) {
       pointer.x = e.clientX; pointer.y = e.clientY; pointer.active = true; pointer.at = performance.now();
     }, options);
     document.documentElement.addEventListener('pointerleave', function () { pointer.active = false; }, options);
-    // 터치 기기에서는 손가락을 댄 동안만 따라본다(떼면 바로 정면으로)
     var lift = function (e) { if (e.pointerType !== 'mouse') pointer.active = false; };
     global.addEventListener('pointerup', lift, options); global.addEventListener('pointercancel', lift, options);
     document.addEventListener('visibilitychange', function () {
@@ -1419,7 +1284,6 @@ export default (function (global) {
     };
     var c = hexToRgb(this.look.tint);
     this.s.r.x = this.s.r.t = c[0]; this.s.g.x = this.s.g.t = c[1]; this.s.b.x = this.s.b.t = c[2];
-    // 표정 가중치(지금 값). 목표는 매 프레임 this.expr에서 읽는다.
     this.wEL = oneHot(5, e[0]); this.wER = oneHot(5, e[1]); this.wM = oneHot(8, e[4]);
     this.eyeS = e[2]; this.brow = e[3]; this.sweat = e[5];
     this.blink = 0; this.blinkAt = 0; this.nextBlink = 1.5 + Math.random() * 3;
@@ -1496,7 +1360,6 @@ export default (function (global) {
     var pr = gl.createProgram(); gl.attachShader(pr, vs); gl.attachShader(pr, fs); gl.linkProgram(pr);
     if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) { console.error('[moldy] link', gl.getProgramInfoLog(pr)); return false; }
     gl.useProgram(pr);
-    // 48 × 48 RG8: 원화 몸통에서 눈·입·외곽선을 제외한 흡광량과 중성광. 생성기는 generate-gel-optics.py.
     var tex = this.opticsTexture = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
     if (!opticalBytes) opticalBytes = Uint8Array.from(atob('3zTfNN803zTfNN803zTfNN803zTfNN803zTfNN803zTfNOEz4TPfNN032zbVOrtfjGRvSpZOokuiTaJNokugTKBMoEygTKBMoEygTKBMoEygTKBMoEygTKBMoEygTKBM6EroSuhK6EroSuhK6EroSuhK6EroSuhK6EroSuhK6knqS+hI10nBVKhhmFuIXIVbeVxrWopTnE6eV7BOt065ULdQt1C3ULdQt1C3ULdQt1C3ULdQt1C3ULdQt1C3ULdQ9lL2UvZS9lL2UvZS9lL2UvZS9lL2UvZS9lL2UvhS8lLdV7lmmneIbnFuY3VhdmV0cXCFa3tqb2hrZnddhV+UX6JVolWiVaJVolWiVaJVolWiVaJVolWiVaJVolWiVaJV/1z/XP9c/1z/XP9c/1z/XP9c/1z/XP9c/1z/XP5h32i2b5x+kn6Ob4F5gX2BhYWDiH6IeId3iHCHbYhoiGKIYpRboFKeVZ5VnlWeVZ5VnlWeVZ5VnlWeVZ5VnlWeVZ5V/3P/c/9z/3P/c/9z/3P/c/9z/3P/c/9z/3H6d+N/w4CkfqB8onmifZ6DmoWahZaGkIWOg5CBjn+QeZB1jHCMaI5hjmGQYZJglF2UXZRdlF2UXZRdlF2UXZRdlF2UXZRd/3T/dP90/3T/dP90/3T/dP90/3T/dP92/nflhNWIuYSmgKZ8pH6igaKBnISahZqDkoaQh5KEkIOQf5B9jnuOd5BvkGmQYZRZkF2OXY5djl2OXY5djl2OXY5djl2OXY5d/3X/df91/3X/df91/3X/df91/3T+c/J27nrdfcl/w3i9ert/tn+ogaKBon+UiZaGnn+agZaCkIWQg5B/kH2Qe5B3kHOObZBjjl2OW45bjluOW45bjluOW45bjluOW45b/2f/Z/9n/2f/Z/9n/2f/Z/9m/mXjb9d303nNd81714nbkNmTz5fFj7Z/oIKUiZSHmIGafZZ+kIGQgZB/kH+QfZB5knaUcZJulmKWVpZUllSWVJZUllSWVJZUllSWVJZU/mX+Zf5l/mX+Zf5l/mX+Zfpl32jBdrR+tnnTg+eN45HfkN2R15XVlL+NooWSipSHlIWYfZZ8kH+Qf5B/kH2QfZB7knqWcpZwlG2WYpRXkliSWJJYkliSWJJYkliSWJJY/mP+Y/5j/mP+Y/5j/mP+YeNlv3Oyea52y3zhkd2T2ZHdj92R2ZPPmbmSooWSipSFkIWOg4yCkH2OfYiCjn2QfZB9knyUd5B3kHWUb5JokFuSWJJYkliSWJJYkliSWJJY/1j/WP9Y/1j/WP9Y/1jsXLtxtHS2bb1y2ZHfktuS25DZk9uU15XLkLaDoHqUg5SBjoOMgoqBjH6MfoeDjH6OfZB9kH2UeZB7kHeWcJJwjmWOW45bjluOW45bjluOW45b+E74TvhO+E74TvhO+k3FX5x2pniodbuF2ZXfkNuQ247di9uQzZW2j5qHln6Qg5B/ioOKgYiAin+MfoeBin+MfpB7lHmUeZB9kHuYcZJ0kG+QY5BhkGGQYZBhkGGQYZBh6E7oTuhO6E7oTupNz1OWapJ4oHacfLaN1ZTbjtOLzYnPh8+JvZSuiJSDiIiOgZB9iIKHgYd/h3+IgIeBjH6MfpB7lHmOfYx+jn2Qe455jneOa5BjkGOQY5BjkGOQY5BjqGGoYahhqGGoYaZih2+Be5B9nneeebaJ05HbkMuMv4W/g8GErpKkhpR9h4eQfY57iH6Hf4d9hX2HgYeBjn+MfpB7kHuMfox+jn2QfZB9jn2Oc5JmlGWUZZRllGWUZZRldW51bnVudW51bnVwf3SBf45/ln6geKyBu5HJlb+JsoOyf7KBoo2WiIqBh4OKf4p/h3+IfIh6gYGFgYeBkH+Mfo57jn+Kg4qDjIKQf5B/kH+QeZZimluaW5pbmluaW5pbb4Zvhm+Gb4ZxhnGEf36Dfo57kH+UgZSJnoumhKaApoCgfKR6lImMhoWFg4SFg4WDh3+Hf4V9gYGDgoeBkoCKgY57jn+KhYqFioWMgoyCjn+QfZRlnlmeWZ5ZnlmeWZ5Zg6yDrIOsg6yDrIOcgYGFfYx6jn2SgJSDmH+Uf5p7mnuSeJZ2hYeBh4WBhYGFgYWBh3+Ff4N+gYGBg4eBlH+KgY57kH+KhYqFioWKg4qDioOQf5J0oGCkXKRcpFykXKRcjJqMmoyajJqMmpKUg4SDgI55jH6MgJCBkIGQf5R7knqKeY53f4h/hIV/hX+Ff4V/h32He4F/gYGBg4eBkoCKgYx+jIKKhYeJh4mKhYeJh4mQgZJ+nnGib6Jvom+ib6JvfYt9i32LfYt9i4OIf4SFf455jH6Mfo59jnuOeYh+h4OKeYx4gYV/hIGBgYGDgIV9hX2Fe4F/gYGBg4eBkIGKgYqBjIKKhYeJh4mIhoeHiIiQhZCDmHeic6RypHKkcqRyb4RvhG+Eb4RvhH2DfYWFf457jH6Mfox6jHqMeIOAg4KKeYx4gYN/goF/gX+DfoV9h3uFe4F/gYGBg4eBjoGIhIeHioWKhYyCioGBh4eDiISMiI6Fjn2ib65qrGusa6xrbYNtg22DbYNtg3mEgYOFgYp/ioGIgox8inuHfYN+g4CIeoh6g4B9g3+Af4B/gIV7hXuFeX+AgYGDgoWDioOHhYiEioWKhYiEhYN/hoOCg4qHj46HioOibbRmtGa0ZrRmb35vfm9+b35tgXeFg4KFgYiCiISIgox8inuFf4N+g4CHe4d7gYF9g39+f36BfYN8hXmFeX+AgYGDgoWDiISHhYiEioWKhYeJh4N/hIN+g4iFjYyGiISabbBgsGKwYrBicXhxeHF4cXhtf3WGg4CFf4iCioOMfoeDh4GIfoGDgYOFe4V7g35/gHuAe4B9f4N6g3qFeX+AgYGDgoOGh4WFh4qFioeKh4iIhYd7in+Cg4KDhoWFiHyMbp5hnGKcYpxicXRxdHF0cXRzd3uAgX+Hf4eFjICOfYeFh4GHf4OChX+FfYN+g359g32Bf35/foF9gX2DfIF/f4SBhYOGhYWHh4iIiIqKiYqJh4mDhoWBg4CDhIWBg3yIao5fjl2OXY5de2x7bHtse2x9bX92gX2IgIiEjICMgIiEh4WHgYd/h3+Hf4V9g35/gn+Cf4J/gn+Cf4SBg4OAf4R/hoOEh4WIhoeJiIqMiIyIioeIhoeDhYGDhIV9g3iBa39ef1h/WH9Yil2KXYpdil2DZH1zgX2Fg4qDiISIhIiEh4WHg4eBh4GHgYV/g36DfoN+f4J/gn+CgYOBg4OAg4CFgYOEh4WIhoeJiIyMioePh4uKg4WFg4SDhIN+hXN7bnNhd1F3UXdRnleeV55XnlWDZH1zgX2Fg4qDiISIhIiEh4WHg4eBh4GHgYV/g36DfoN+f4J/gn+Cg4CDgIOAg4CFgYOEhYWIhoeJiIyMioiOh42KhYWHhYODgoN6g25/Zm1jaVlpWWlZrFusW65aplqBZ31xgXuFgYyAjICMgIyAioGHg4eBh4GHgYV/hX+Ff4OAf4J/gn+Cg36DfoN+g4CFf4WBhYOIhIeJiIyMjIyKiomIhoiEiICIeoN4g2yDYm1hZWBnYGdguVy5XLtbqlqBY31zf36FgYyCioOKg4qDiIKHg4eBh4GHgYOEg4SBhX+Gf4J/gn+Cf4J/gn+Cg4CFf4WBhYOFh4OMiIqMioiMiIqHiYiEh4OIeoV1gW19Z2doZWBjY2NjxVvFW8dcqFt/Zn15gYGIhIyEioWIhoiGiISIhIeDh4GHgYOEg4R9iX2Hf4J/gn+Cf4J/gn+Cg4CFf4WBhYODiIGNiIqMioeNh4uHiYiEh4OIeoV1f257aGtiZV5jYWNh1VjVWNNZplyFZYN2jHqMhIyKjoeMhoiIiIaIhIqBiIKHgYWBf4Z/hH+EgX99g3uEe4R7hHuEf4J/gn+Eg4KFg4OIh4mIioiMiIiHh4eDiHyDfIVzgW17aHFiZWBjYWVg31rhWdVcnGSDbIN6h4OKiY6JiouKi4eNiIiFiYWHhYWFg4OEf4Z/hH+Cf357gnmCe4R7hHuEe4R9gX+CfYWBhX+Kg4qHiYeLh4eIgoeBh32FeYVxf259ZXdja1hpU2tS5VjoVtFclmR/cIN6g4SHjY6Lh5GHj4eLh4eBi3+IfYd7iH2Ff4R/gn+Ae4B3g3WEcYZ1hHuAeYJ5gnWId4l5iH2He4x5jn+Mg4SHgYd/h32IeoV3f3Z/aHVmbVlrVG1T6FTqU8ldmmOBcYN6h3+IjoySjJCKj4iKiIR9h3mId4d1iHeDeYBzhXOFc4Nvhm+GcYJxgnOBc4Nxhm+Ic4V1hHeDd4V3h32FgYGBg4V/h4GKf4x8jnmIeIdpfV91WHVY7FruWsNglmqDeoWBiIiKl46bjJyOl4qTh4t9iXeHd4N3g3WCdYJ1gHOBcYJxgnGCcYBxgHN/cYJxgnGCc4F1gHeBd4F7gH2DgYGDgoWDioOQf5CBkn6WeJhtjGJ/WIFX6FroVrdekHOFfYeHkIeSlpChkJ+Smo6Xh5N/jnuKeYZ7gnWGdYR7gHmAdYRxiHGIcYhzhXWEcYhxiHWEdYR3hXmGeYh5iH2Hf4iBiYeHlH+cfJqBmn2aeZ5vkGd9WX9Y217XV6xfkHGIeIeFkIWUk5SflJ2UmY6Zg5aBj3+Ke4p9h3mId4l7hnmGd4l1inWKd4d3h3eHdYp1inmGeYZ5iHuKf4aBh4GJgYmBi4WHjoGUgZSDlIOUg5R7gW1tY21l1V7JW6JdhWt5en2Fh4WKk46ZlJWWlpCZhZV/lIGNgYt/in+If4iBhX+EeYp5inmKe4h7iHuIeYp5inmKeYx7jH+MgZGDloWZh5uFoYqhh6F9n3mad5N3i3V+XXJCcz51z1m9Xppfd2tjdWl1Z4BrhG+MdZJ7kHeVeZB9jX2Pf459j32PfY99j3uQd5N1lHOTdY51jnWOc5FzkXORd493k3mYd6V3rYWrh7OHtYO2cbphulapVJZSkVKFTnZAcjp2wV63YJpffWVbdlJ7VHxUflKFUotUiFCNVIpbhl2KWY9bjFuQW5BbjleSVpNUlFKTTpRQk1CTUJVQmVKZVJ5UqlSwV7ZdtmO1Y7lfu1u6Sr4+uTyjQpdAlkKRVndrZHFirlisX5ZofW9lfGF8YYBfh12KV45UkFKLTopMh0yFQIw4jTiNOI04iTSNLJAujS6LKo8qkSySJpomojCkMKwwujbCRsVUxmPBZ8Bnwl/FTMs6wj6tQptAmEKRV3x9Y45VolWkWJppjHCIbnd7bYVvim2RZ5hfnV+XW5JSl1CXQp84oTybOJcwnC6dJp4mniWdH6IfpCOiIacjqiOyJrQmwjDEPslKylbFWcddyFvITshAujquMqo8mVCFZWp5VIVLqlSoVaZcrGmsb5J+gYl9i2+WaZtlmmOdXaBSpVCjSKlIpUSmOqoysC6tKLAqrSqrI64jsCOyI7IlsyO4Jroowi7FPMdGx07GUstUzFTGSrxCq0SiQp9Sj3dvgVt/VoFVskuyS7RIuU6scZ6JkpKUkY6VgZ1/mH+Qb5hjnVmjWZ9SoUinQKw6rjqqNqwwriywJbMltSW1JrQmuCjALMA4wUDIUsVbwFnDW7xduF2uW6RrnI6JkImQf5JokFOOT5BPrE2sTaxNqk6kVppxmH+ah5iLlI+SkIqTg5h1nG+ga6BdpluiV6ZWpVajUqNKqEapQqtCrUSuRK5Is1K3W7Rhumu0c6t5pnOpe6B9n4iYjpeUlZaUip2Qh5xgqE+oT6hPoFqgWqBaoFqiV6JVmmGKc32Je455jneReZZzmXWYdZptn22da5xpoWugcZprnGmdZaBnoGuca55pn3Gcc51vonOhc6FzoXOjfaF/pHuue7SBrYGfknSyM8cYyRfFG8Ubty63Lrcuty63Lrcuty63LKw5nkmKW39meXBzeXF+d39xhmuQa4xrkGuUa5ZlmmWaY5tjm2Waa5ZpmWmZbZdxmHGYc5dxnHeXgY2Kf4xysEbHHM0D4QDlAOEA4QDhAOEAojGiMaIxojGiMaIxojGkMKYuqC2kMqI1njuOTYpTjFaFX3dvc29zc3N9c39vgm2Da4ZriG+Ec4Fzg3eFf3yHc4dtiGaSWqBCpDSuIrYVvQq9DL0Stxq3Grcatxq3Grca'), function (x) { return x.charCodeAt(0); });
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RG8,48,48,0,gl.RG,gl.UNSIGNED_BYTE,opticalBytes);
@@ -1528,7 +1391,6 @@ export default (function (global) {
     if (!offscreen && this.look.hand === 'mug') animateFlatSteam(this);
   };
 
-  // 스튜디오만 수평 드래그를 받는다. 손을 댄 쪽의 탭과 세로 스크롤은 그대로 쓸 수 있다.
   Moldy.prototype.setOrbitInput = function (onTurn) {
     this.orbitInput = this.gl && typeof onTurn === 'function' ? onTurn : null;
     this.canvas.classList.toggle('orbit-input', !!this.orbitInput);
@@ -1560,7 +1422,6 @@ export default (function (global) {
       var x = (e.clientX - r.left) / r.width * 2 - 1, y = (e.clientY - r.top) / r.height * 2 - 1;
       var inside = Math.abs(x) <= 0.96 && Math.abs(y) <= 0.94;
       if (!inside && !self.orbitInput) return;
-      // At the rear, the arm under the pointer is on the opposite side of the screen.
       var screenX = x;
       if (self.orbitInput && self.rotation) {
         var yaw = self.rotation * Math.PI / 180;
@@ -1568,7 +1429,7 @@ export default (function (global) {
       }
       var p = contact = { id: e.pointerId, cx: e.clientX, cy: e.clientY, x: x, screenX: screenX, y: y, inside: inside,
         lastX: e.clientX, turning: false, degreesPerPixel: 200 / Math.max(100, r.width) };
-      try { node.setPointerCapture(p.id); } catch (_) { /* Synthetic events have no pointer to capture. */ }
+      try { node.setPointerCapture(p.id); } catch (_) {   }
       if (!inside) return;
       if (self.orbitInput) holdTimer = setTimeout(function () { if (contact === p && !p.turning) showPress(p); }, 120);
       else showPress(p);
@@ -1666,8 +1527,6 @@ export default (function (global) {
     point[i] = c * a - s * b; point[j] = s * a + c * b;
   }
 
-  // Match the bottom of each soft pad to a point in furniture space, even
-  // while the body leans over the keys or settles against the backrest.
   function placeSupportedPalm(model, target, hand, blend, shake, radius = .142) {
     var base = -.586, s = model.s;
     var p = [target[0], target[1] - radius + .60, target[2]];
@@ -1690,7 +1549,6 @@ export default (function (global) {
     var key = model.officeAction;
     var pose = global.MoldyOfficeActions.pose(key, seconds, model.officeOptions);
     if (model.officeStage === 'desk' && key === 'leaf_notice' && global.MoldyOfficeProps) {
-      // The typing stops before the eyes turn. Leave the pads on their own keys.
       var keys = global.MoldyOfficeProps.keyboardTargets;
       var pause = Math.abs(pose.bodyTurn);
       pose.keyIndexL = 0; pose.keyIndexR = 2;
@@ -1702,15 +1560,12 @@ export default (function (global) {
       pose.squash -= .05;
       pose.lift = 0;
     } else if (model.officeStage === 'lounge' && key !== 'recline' && key !== 'massage') {
-      // Keep the seated weight on the same cushion as the hands put the mug down.
       pose.squash -= .035;
       pose.pitch -= .055;
       pose.lift = 0;
     }
     var props = global.MoldyOfficeProps;
     if (!props || model.look.hand === 'none' || props.handBusy(key)) return pose;
-    // A cup or a laptop stays in the carrying hand. Give the greeting to the free hand,
-    // including its gaze and lean, so a clothed worker can still signal across the room.
     if (key === 'wave' || key === 'point' || key === 'raise_hand') {
       pose.left = pose.right; pose.wristL = pose.wristR;
       pose.palmL = pose.palmR ? [-pose.palmR[0], pose.palmR[1], pose.palmR[2]] : null;
@@ -1766,7 +1621,6 @@ export default (function (global) {
     var privacy = this.privacyPose;
     if (privacy.lids > 0 || privacy.cover > 0)
       this._drawPrivacyFlat(privacy.cover, privacy.lids, privacy.dip, privacy.reveal);
-    // 손이 물건을 쥔 경우에는 같은 SVG 그룹에서 작게 움직여 손잡이를 놓치지 않는다.
     var m = this.motion, talk = this.talking;
     if (!talk && m !== 'tilt' && m !== 'work' && m !== 'listen') return;
     var held = this.look.hand !== 'none', poses =
@@ -1815,7 +1669,6 @@ export default (function (global) {
     var contact = 'rgb('+rgb.map(function (v) { return Math.round(v*137); }).join(',')+')';
     var skin = limb.cloneNode(true);
     skin.id += '-privacy';
-    // Light travels through the thin rim; the thick, folded pad reads against the face.
     Array.from(skin.children).forEach(function (stop, i) {
       var white = [.49,.10,.008,.17][i], value = [1,.97,.76,.93][i];
       stop.setAttribute('stop-color','rgb('+rgb.map(function (v) {
@@ -1872,8 +1725,6 @@ export default (function (global) {
         var y = palmY+((young?70.7:67.5)-palmY)*p-(i?12:4)*arc;
         if (i) { x += 10.4*peek*p; y += 8*peek*p; }
         var dx = x-sx, dy = y-sy, len = Math.hypot(dx,dy) || 1;
-        // A continuous, rounded teardrop folds from the flank over each eye.
-        // Build it in screen space to keep the softbox on the same side of both pads.
         function pt(u,v) {
           return (sx+(u*dx-v*dy)/len).toFixed(3)+' '+(sy+(u*dy+v*dx)/len).toFixed(3);
         }
@@ -1929,8 +1780,6 @@ export default (function (global) {
     if (rig) rig.draw(coverage,lids,dip,peek || 0);
   };
 
-  // Sample the same motion curves as WebGL. The floor shadow stays put while every
-  // attached accessory travels with the jelly; the grip group pivots as one piece.
   Moldy.prototype._playFlatGesture = function (name, duration) {
     var active = this.gesture, svg = this.fallbackEl && this.fallbackEl.querySelector('svg');
     if (!active || active.key !== name || this.reduced || !svg || !svg.animate) return;
@@ -1952,7 +1801,6 @@ export default (function (global) {
     var held = this.look.hand !== 'none', elapsed = Math.max(0, performance.now() - active.start);
     var bodyFrames = [], leftFrames = [], rightFrames = [], gazeFrames = [], floorFrames = [];
     var sampleCount = Math.ceil(duration / 32);
-    // Folding elbows shorten the wide silhouette as the wrist crosses shoulder height.
     function reach(angle) { return 1 - .19 * Math.abs(Math.sin(angle * Math.PI / 180)); }
     for (var i = 0; i <= sampleCount; i++) {
       var p = gesturePose(active, active.start + duration * Math.min(i / sampleCount, .999999));
@@ -1985,8 +1833,6 @@ export default (function (global) {
     if (name === 'hop') run(shadow, '60px 119px', floorFrames);
     if (active.moment && name === 'bubble') this._playFlatBubble(svg, active, run);
 
-    // Temporary facial expressions fade independently of the physical frames and
-    // of any saved expression. Referenced eye gradients are scoped to this portrait.
     var self = this, baseOpacity = [{ opacity: 1, offset: 0 }];
     function expressionAt(fraction, start, end) {
       var expr = self._faceAt(active.start + duration * fraction);
@@ -2013,7 +1859,6 @@ export default (function (global) {
       if (active.moment && name === 'bubble') {
         expressionAt(.45, .18, .745);
         expressionAt(.80, .70, .90);
-        // Dissolve straight from surprise into the smile without flashing the resting mouth.
         var surprisedBase = this.expr === 'surprised' ? 1 : 0, happyBase = this.expr === 'happy' ? 1 : 0;
         baseOpacity = [
           {opacity:1, offset:0}, {opacity:1, offset:.18}, {opacity:surprisedBase, offset:.225},
@@ -2033,7 +1878,6 @@ export default (function (global) {
     }
   };
 
-  // The shoulder stays underneath the jelly while the reaching palm passes in front of it.
   Moldy.prototype._playFlatReach = function (svg, active, left, right, run) {
     var cheek = active.key === 'sheepish';
     var kind = cheek ? 'cheek' : active.detail.kind, mug = kind === 'mug', crown = kind === 'crown';
@@ -2041,8 +1885,6 @@ export default (function (global) {
     var prefix = body.getAttribute('fill').slice(5, -1) + '-reach';
     var defs = svg.querySelector('defs'), ns = 'http://www.w3.org/2000/svg';
     var resting = this.expr === 'sleep', fingersY = resting ? 99 : 54;
-    // The clone supplies the same pigment and gloss as the back layer. Feather
-    // its anchored end so the shoulder joins the body without a hard seam.
     defs.insertAdjacentHTML('beforeend', '<clipPath id="' + prefix + '-outline"><path d="' + body.getAttribute('d') + '"/></clipPath>' +
       '<linearGradient id="' + prefix + '-fade" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="' + fingersY + '" y2="77"><stop offset="' + (cheek ? '.67' : '.30') + '" stop-color="white"/><stop offset="' + (cheek ? '1' : '.95') + '" stop-color="black"/></linearGradient>' +
       '<mask id="' + prefix + '-joint" maskUnits="userSpaceOnUse" x="0" y="0" width="120" height="132"><rect width="120" height="132" fill="url(#' + prefix + '-fade)"/></mask>');
@@ -2050,8 +1892,6 @@ export default (function (global) {
     foreground.setAttribute('clip-path', 'url(#' + prefix + '-outline)');
     if (mug) right.parentNode.insertBefore(foreground, right);
     else left.parentNode.appendChild(foreground);
-    // The resting silhouette ends on a diagonal hidden under the belly. Complete
-    // that end as a rounded elbow before rotating it out from behind the body.
     if (!resting) left.querySelector('path').setAttribute('d',
       'M29 78 C25.8 79.3 22.7 75.6 19.8 71.5 C15.8 65.9 8.4 57.3 9.7 52 C10.8 47.5 15.7 46.9 19 49.3 C21.1 50.8 21.6 53 21.5 55 C23.2 51.5 26.1 51.9 26.9 54.2 C27.6 56.7 24.8 60.5 26.8 64.2 C29.4 68.2 32.6 72.6 31.3 75.8 Q30.7 77.5 29 78Z');
     var palm = left.cloneNode(true), painted = palm.firstElementChild;
@@ -2102,7 +1942,6 @@ export default (function (global) {
       '<path d="M-.81 -.40 Q-.57 -.90 .02 -.88" fill="none" stroke="#fff" stroke-opacity=".59" stroke-width=".13" stroke-linecap="round"/>' +
       '<ellipse cx="-.36" cy="-.43" rx=".17" ry=".10" fill="#fff" opacity=".75"/>' +
       '<path d="M.24 .75 Q.49 .73 .66 .52" fill="none" stroke="#fff" stroke-opacity=".34" stroke-width=".09" stroke-linecap="round"/>';
-    // Place the air below the surface reflections and all facial and clothing layers.
     interior.appendChild(air); body.insertBefore(interior, outline.nextElementSibling);
     var rise = [], leaves = [], samples = Math.ceil(active.duration / 45);
     for (var i = 0; i <= samples; i++) {
@@ -2116,7 +1955,6 @@ export default (function (global) {
     if (sprout) run(sprout, '61px 47px', leaves);
   };
 
-  // 한 박자에 들어갔다가 부드럽게 되돌아온다. 박자 사이의 멈춤까지 동작에 포함한다.
   function beat(time, start, end) {
     var p = (time - start) / (end - start);
     return p > 0 && p < 1 ? Math.pow(Math.sin(Math.PI * p), 2) : 0;
@@ -2133,7 +1971,6 @@ export default (function (global) {
     return { index:4, reach:reach, adjust:rub, carry:0 };
   }
 
-  // The free hand first finds the outer fitting. The prop moves under its palm, then settles.
   function gearHabitTiming(kind, p) {
     var reach = ease01((p - .10) / .29) * ease01((.86 - p) / .31);
     var settle = ease01(p / .17) * (1 - ease01((p - .35) / .16));
@@ -2145,8 +1982,6 @@ export default (function (global) {
     return { reach: reach, adjust: kind === 'glasses' ? -.048 * settle + .017 * nudge : -.165 * settle + .033 * nudge, carry: 0 };
   }
 
-  // Targets use the same springs, wrist frame, and bottom-anchored squash as conversation.
-  // A null arm target keeps that arm's existing activity (for example, a nod mid-reply).
   function gesturePose(action, now) {
     if (!action || action.key === 'cover_eyes') return null;
     var p = Math.max(0, (now - action.start) / action.duration);
@@ -2194,7 +2029,7 @@ export default (function (global) {
         pose.bubbleRadius = (.090 - .025 * ease01((rise - .86) / .14)) * visible;
         var attentive = ease01((seconds - .62) / .42) * (1 - ease01((seconds - 2.95) / .44));
         var elevated = ease01((seconds - 1.05) / 1.56);
-        pose.attention = attentive; // Stay on the pocket even if a pointer-follow target is active.
+        pose.attention = attentive;
         pose.gazeX = attentive * (.89 - .58 * elevated);
         pose.gazeY = attentive * (-.84 + 1.81 * elevated);
         var since = seconds - 2.72;
@@ -2262,7 +2097,6 @@ export default (function (global) {
         pose.wristL = -.13 * stroke; pose.wristR = -.09 * stroke;
         break;
       case 'droop':
-        // Look down first. The hands and the weight of the jelly follow a beat later.
         stroke = ease01((p - .13) / .43);
         pose.gazeY = -.96 * ease01(p / .31); pose.gazeX = -.19 * stroke;
         pose.squash = -.143 * stroke; pose.tilt = .077 * stroke; pose.shift = .018 * stroke;
@@ -2271,7 +2105,6 @@ export default (function (global) {
         pose.wristL = -.22 * stroke; pose.wristR = -.16 * stroke;
         break;
       case 'hesitate':
-        // Two unfinished offers, separated by a pause and a glance the other way.
         stroke = beat(p, .07, .45); reply = beat(p, .49, .84);
         pose.left = .22 + .48 * stroke - .10 * reply; pose.right = .11 + .42 * reply;
         pose.wristL = -.16 * stroke + .09 * reply; pose.wristR = .18 * reply;
@@ -2280,7 +2113,6 @@ export default (function (global) {
         pose.gazeY = -.37 * (1 - .65 * stroke); pose.squash = -.053 - .023 * reply;
         break;
       case 'sigh':
-        // A short inhalation lifts the shoulders; a longer exhalation lowers both palms.
         stroke = ease01((p - .04) / .25) * ease01((.60 - p) / .24);
         reply = ease01((p - .35) / .38);
         pose.squash = .092 * stroke - .123 * reply; pose.tilt = -.029 * stroke + .047 * reply;
@@ -2300,8 +2132,6 @@ export default (function (global) {
     return pose;
   }
 
-  // Focus and the studio preview drive the same two reversible tracks. Start
-  // a new transition from its current sample if focus or visibility changes.
   var privacyCloseMs = 690, privacyOpenMs = 630;
   function privacyAmount(track, target, now, travel, reduced) {
     var value = track.duration ? track.from + (track.to-track.from)*ease01((now-track.at)/track.duration) : track.to;
@@ -2335,7 +2165,6 @@ export default (function (global) {
     if (this.duoFrame || this.raf || this.dead || (!this.gl && !flatPrivacy && (!this.flatOfficeDraw || this.reduced))) return;
     var self = this;
     this.raf = requestAnimationFrame(this._frame);
-    // rAF가 멈춘 환경(백그라운드에서 열린 웹뷰 등)에서도 정지 화면이 비지 않게 한다
     clearTimeout(this.wd);
     this.wd = setTimeout(function () {
       if (self.raf) { cancelAnimationFrame(self.raf); self.raf = 0; self._frame(performance.now()); }
@@ -2344,8 +2173,6 @@ export default (function (global) {
 
   Moldy.prototype._size = function () {
     var c = this.canvas, cw = c.clientWidth, ch = c.clientHeight;
-    // 저밀도 화면의 작은 안경테가 점선처럼 끊기지 않게 그린 뒤 실제 무대 크기로 줄인다.
-    // 이 보정은 최대 2배·긴 변 128px까지이며 큰 무대는 원래 픽셀 비율을 쓴다.
     var detailDpr = Math.min(2, 128 / Math.max(1, cw, ch));
     var dpr = Math.min(this.maxDpr, Math.max(global.devicePixelRatio || 1, detailDpr));
     var w = Math.max(1, Math.round(cw * dpr)), h = Math.max(1, Math.round(ch * dpr));
@@ -2376,10 +2203,7 @@ export default (function (global) {
     var pose = office ? officePoseFor(this, this.getOfficePhase(now)) : heartStill
       ? gesturePose(this.gesture, this.gesture.start + this.gesture.duration * .57) : (!this.reduced && gesturePose(this.gesture, now));
     this.officePose = office ? pose : null;
-    // The renderer and the temporary prop both use the same eased palm contacts.
     var officeBlend = this.reduced ? 1 : 1 - Math.exp(-dt * 20);
-    // The companion can start a result notice on the very event that puts a
-    // prop down. Let the still-visible native arm rotate into its first IK pose.
     var palmEntry = this.officeFromProp && !this.reduced ? ease01((now-this.officeChangeAt)/360) : 1;
     for (var side = 0; side < 2; side++) {
       var palm = office && pose && (side === 0 ? pose.palmL : pose.palmR);
@@ -2429,7 +2253,6 @@ export default (function (global) {
     var margin = pose ? pose.margin * pose.weight : 0;
     if (pose && pose.heartReach) {
       var outward = ease01((-pose.heartSide*this.orbitXZ[0]-.06)/.41);
-      // The same forward wrist reaches the opposite screen edge in the rear three-quarter view.
       var rearward = ease01((-.05-this.orbitXZ[1])/.40)*ease01((pose.heartSide*this.orbitXZ[0]-.17)/.58);
       var smallStage = ease01((140-this.canvas.clientWidth)/92);
       margin += (.025+.15*smallStage)*Math.max(outward,rearward)*pose.heartReach;
@@ -2441,8 +2264,6 @@ export default (function (global) {
     var speech = Math.max(0, (now - this.speakingAt) / 1000), phrase = speech % 2.65;
     var explain = speaking || mo === 'explain', gesture = beat(phrase, 0.04, 0.90) + 0.64 * beat(phrase, 1.08, 1.87);
 
-    // 시선: 포인터를 따라가다가 3초 넘게 멈추면 정면으로
-    // 글을 쓰는 동안은 입력창 쪽을 본다(lookAt). 포인터보다 앞선다
     var tx = 0, ty = 0, look = this.lookPt && now - this.lookPt.at < 3000 ? this.lookPt : null;
     if (this.follow && (look || (pointer.active && now - pointer.at < 3000))) {
       var r = this.canvas.getBoundingClientRect(), px = look ? look.x : pointer.x, py = look ? look.y : pointer.y;
@@ -2469,8 +2290,6 @@ export default (function (global) {
     }
     s.gx.t = tx; s.gy.t = ty;
 
-    // 몸: 숨쉬기·들썩임·기울임
-    // 들숨보다 날숨을 길게 두고 두 숨 사이에 잠시 쉰다.
     var phase = (t % 3.8) / 3.8;
     var breath = phase < 0.34 ? phase / 0.34 : Math.max(0, (0.90 - phase) / 0.56);
     breath = breath * breath * (3 - 2 * breath);
@@ -2481,7 +2300,7 @@ export default (function (global) {
     if (explain) { sq -= 0.011 * gesture; tilt = 0.024 * gesture; }
     else if (mo === 'sleep') { sq = 0.975 + Math.sin(t * 1.1) * 0.015; tilt = 0.035; }
     if (now < this.shakeUntil && !this.reduced) shake = Math.sin(t * 46) * 0.035 * ((this.shakeUntil - now) / 500);
-    if (this.reduced) { sq = mo === 'sleep' ? 0.975 : 1; tilt = mo === 'tilt' ? -0.07 : mo === 'sleep' ? 0.035 : 0; }      // 움직임 줄이기: 들썩임·기울임을 멈춘 자세로
+    if (this.reduced) { sq = mo === 'sleep' ? 0.975 : 1; tilt = mo === 'tilt' ? -0.07 : mo === 'sleep' ? 0.035 : 0; }
     if (!this.reduced && contact) {
       sq += this.press ? -0.065 : recoil * 0.038;
       tilt += contact.x * (this.press ? -0.066 : recoil * 0.04);
@@ -2503,7 +2322,6 @@ export default (function (global) {
     s.squash.t = sq-.030*privacy.dip;
     s.tilt.t = tilt-.024*privacy.dip+.071*privacy.reveal;
 
-    // 양손: 든 정도(0 내림 ~ 1 듦)와 흔드는 각도
     var both = !this.reduced && now < this.bothUntil;
     var aL = 1, aR = 0, angL = Math.sin(t * 1.6) * 0.045 * still, angR = Math.sin(t * 1.3 + 1.1) * 0.06 * still;
     if (this.loginPosture) {
@@ -2530,7 +2348,6 @@ export default (function (global) {
       if (pose.right !== null) aR += (pose.right - aR) * pose.weight;
       angL += pose.wristL * pose.weight; angR += pose.wristR * pose.weight;
     }
-    // 한 손을 건드리면 그 손이 먼저 움츠리고 반대 손으로 균형을 잡는다.
     if (contact && !this.reduced) {
       var lean = (contact.x + 1) * 0.5;
       var gather = this.press ? 0.85 : Math.pow(1 - age / 0.92, 2);
@@ -2567,10 +2384,8 @@ export default (function (global) {
       if (elapsed >= 195) this.blinkAt = 0;
     }
 
-    // 표정: 모양별 가중치를 목표로 부드럽게 옮긴다
     var e = EXPRS[this._faceAt(now)] || EXPRS.neutral, k = stillNursery ? 1 : 1 - Math.exp(-dt * 16);
     for (i = 0; i < 5; i++) { this.wEL[i] += ((e[0] === i ? 1 : 0) - this.wEL[i]) * k; this.wER[i] += ((e[1] === i ? 1 : 0) - this.wER[i]) * k; }
-    // 실제 음소가 없는 미리보기: 두 구절과 사이의 숨. 벌린 입과 오므린 입의 세기가 연속적으로 변한다.
     var open = 0, round = 0;
     if (this.duoFrame && this.duoFrame.speech) {
       round = this.duoFrame.speech.round || 0;
@@ -2590,10 +2405,8 @@ export default (function (global) {
     this.eyeS += (e[2] - this.eyeS) * k; this.brow += (e[3] - this.brow) * k; this.sweat += (e[5] - this.sweat) * k;
 
     var keys = ['gx', 'gy', 'squash', 'tilt', 'hop', 'armL', 'armR', 'hold', 'r', 'g', 'b'];
-    // 움직임 줄이기: 스프링을 끄고 바로 자리로(뛰기·눌림도 없음). 색(r·g·b)만 부드럽게 바뀐다
     for (i = 0; i < keys.length; i++) { var sp = s[keys[i]]; if (this.reduced && i < 8) { sp.x = sp.t; sp.v = 0; } else sp.step(dt); }
 
-    // 팔이 먼저 방향을 바꾸고, 어깨가 따라갔다가 제자리로 가라앉는다.
     var lean = this.gelLean;
     if (this.reduced) { lean.x = lean.t = lean.v = 0; }
     else {
@@ -2608,7 +2421,6 @@ export default (function (global) {
     var room = this.duoFrame && this.duoFrame.sceneKind;
     updatePortraitFraming(this, room, dt);
     var roomContact = room === 'meeting' || room === 'commute';
-    // Keep the portrait skin while the remaining hand weights ease back to zero.
     if (office || this.duoFrame || !muscles[0]) this.propPortrait = room === 'file' || room === 'stamp';
     var propGrip = this.propPortrait;
     var fittedReach = roomContact || propGrip;
@@ -2632,8 +2444,6 @@ export default (function (global) {
       Moldy.roomShoulder(shoulders[0], -1, this.officeHands[0], s.armL.x);
       Moldy.roomShoulder(shoulders[1], 1, this.officeHands[1], s.armR.x);
       if (propGrip) {
-        // An untracked hand uses its exact portrait joint, including during the
-        // last frames of release. Stale IK coordinates cannot move the shoulder.
         for (let i = 0; i < 2; i++) {
           const hand = this.officeHands[i], root = shoulders[i], side = i ? 1 : -1;
           const raise = Math.max(-.05, Math.min(1.08, i ? s.armR.x : s.armL.x));
@@ -2654,7 +2464,6 @@ export default (function (global) {
     gl.uniform3fv(u.uShoulderL, shoulders[0]); gl.uniform3fv(u.uShoulderR, shoulders[1]);
     gl.uniform1f(u.uGelLean, lean.x);
     var w = this._size(), c01 = function (x) { return Math.max(0, Math.min(1, x)); };
-    // 실제 보이는 CSS px 기준. 고해상도 폰이나 축소된 미리보기에서도 같은 표정으로 읽힌다.
     var compact = c01((132 - this.canvas.getBoundingClientRect().width) / 96);
     gl.uniform1f(u.uFaceCompact, compact * compact * (3 - 2 * compact));
     if (this.nurseryFrame) {
@@ -2671,7 +2480,6 @@ export default (function (global) {
     if (pose && pose.bubbleRadius) gl.uniform3f(u.uBubble, pose.bubbleX, pose.bubbleY, pose.bubbleRadius);
     else gl.uniform3f(u.uBubble, 0, 0, 0);
     gl.uniform1f(u.uTime, this.reduced ? 0 : t); gl.uniform1f(u.uPx, 2 / w);
-    // 줄기 밑동은 붙어 있고, 잎끝이 몸을 늦게 따라온다.
     var sprout = this.sproutBend;
     if (this.reduced) { sprout.x = sprout.v = sprout.t = 0; }
     else {
@@ -2736,7 +2544,6 @@ export default (function (global) {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     if (outfit && outfit.active) this.wardrobe.draw();
     for(var iHand=0;iHand<2;iHand++) {
-      // The nursery and specialty finger poses can use a different palm mesh.
       if (this.nursery!=null || covering>0 || (pose?.heartReach>0 && pose.heartSide===(iHand?1:-1))) {
         this.drawnPalms[iHand]=null;
         continue;
@@ -2755,14 +2562,11 @@ export default (function (global) {
     if (!this.force) this._kick();
   };
 
-  // The cotyledons are one continuous mesh: first rooted in the seed, then carried by the rising dome.
   function crownFrame(frame, progress) {
     if (progress == null) return {frame: [1, 1, .938, 0], bladeHeight: 1};
     var young = frame.proportions[1], size = frame.actor[3], height = size * frame.proportions[0];
     var shoot = frame.seed[2], pin = 1 - ease01((progress - .275) / .17);
     var root = .938, leafWidth = 1 - .39 * young, leafHeight = 1 - .29 * young;
-    // Keep both leaves at their physical size as the forehead rises and envelops the stalk.
-    // Only the length of exposed stem changes between the soil and the branch point.
     var width = Math.max(.01 + .265 * shoot, leafWidth * size * shoot) / size;
     var bladeHeight = Math.max(.01 + .237 * shoot, leafHeight * height * shoot) / height;
     var soilRoot = frame.pot[1] + .805 - .122 * shoot;
@@ -2791,7 +2595,6 @@ export default (function (global) {
     return this;
   };
 
-  // Rotate the viewing camera independently of the pose, pointer gaze or worn accessories.
   Moldy.prototype.setRotation = function (degrees) {
     if (!this.gl || !Number.isFinite(degrees)) return this;
     var yaw = ((degrees % 360) + 360) % 360;
@@ -2835,8 +2638,6 @@ export default (function (global) {
     (this.fallbackEl || this.canvas).dispatchEvent(new CustomEvent('moldypalmcontact',{bubbles:true}));
     return true;
   };
-  // The skin, its accessory and the next reaction all start from this frame's
-  // actual joint, including the spring-driven blend between free and tracked poses.
   function posePortraitPalm(model,index,raise,wrist,hold,habit) {
     var left=index===0, sign=left?-1:1, hand=model.officeHands[index], palm=model.posedPalms[index];
     var a=-1.10+2.305*raise+wrist;
@@ -2863,8 +2664,6 @@ export default (function (global) {
     for(var i=0;i<3;i++) palm[i]+=(hand[i]-palm[i])*hand[3];
   }
 
-  // A hand coming down to a prop passes through the wide-arm wave pose. Keep
-  // the existing shot during the reach, then ease back into the free portrait.
   function updatePortraitFraming(model, room, dt) {
     if (room === 'file' || room === 'stamp') {
       model.resumePortraitFraming = true;
@@ -2885,7 +2684,6 @@ export default (function (global) {
     }
   }
 
-  // Match the wardrobe vertex shader's two height estimates and camera framing.
   function projectActorPoint(m,local,shake,compactWidth,pinnedHeight) {
     var s=m.s, sq=Math.max(.6,s.squash.x), base=-.586;
     function toWorld(upper) {
@@ -2922,13 +2720,9 @@ export default (function (global) {
     return bounds.width && bounds.height ? {x:(point.x-bounds.left)*2/bounds.width-1,
       y:(point.y-bounds.top)*2/bounds.height-1} : null;
   }
-  // Keep the centre of the mitten on its prop as the jelly breathes, twists or lands.
-  // The world-space grip supplies the depth. Solve only across and up in camera space.
   function alignScenePalm(model, hand, anchor, uv, roomShake, retainWeight) {
     if (!anchor) return;
     var p = anchor.slice(), az = model.orbitXZ[0], cz = model.orbitXZ[1], step = .015;
-    // Undo the leaning torso and squash first so the screen fit starts at the
-    // depth of the board marker, tabletop or the correct face of a door lever.
     if (roomShake != null) placeSupportedPalm(model, anchor, p, 1, roomShake, 0);
     for (var i = 0; i < 3; i++) {
       var here = projectActorPoint(model, p);
@@ -2967,8 +2761,6 @@ export default (function (global) {
     var hand = this.officeHands[side === 'L' ? 0 : 1];
     return hand[3] > .5 ? this.projectScenePoint(hand) : null;
   };
-  // The index uncurls diagonally towards the viewer. Both renderers and the
-  // highlight in the hero scene use the center of the same round fingertip.
   Moldy.heroIndexOffset = function (extension) {
     return [-.058-.140*extension, .037+.091*extension, .045+.225*extension];
   };
@@ -3012,14 +2804,11 @@ export default (function (global) {
     }
     var tip=this.officeHands[left?0:1];
     if(tip[3]<.25)return null;
-    // Hidden on the far side of the belly. Reject a tap through the body.
     var across=this.orbitXZ[1]*tip[0]-this.orbitXZ[0]*tip[2];
     var depth=this.orbitXZ[0]*tip[0]+this.orbitXZ[1]*tip[2];
     if(depth<0 && Math.abs(across)<.66)return null;
     return projectActorPoint(this,tip);
   };
-  // The rehearsal is a transient layer over the selected expression, conversation state
-  // and personal outfit. Changing a shirt or rotating the camera keeps the action running.
   Moldy.prototype.setOfficeAction = function (key, stage, options) {
     if (this.eyesCovered && key != null) return this;
     var actions = global.MoldyOfficeActions;
@@ -3062,7 +2851,6 @@ export default (function (global) {
     (this.fallbackEl || this.canvas).dispatchEvent(new CustomEvent('moldyofficechange', {
       bubbles: true, detail: { key: this.officeAction, previous: previous }
     }));
-    // App listeners claim a pending result in a microtask after the release event.
     if (releasedProp) queueMicrotask(()=>{ this.justReleasedProp=false; });
     return this;
   };
@@ -3081,7 +2869,6 @@ export default (function (global) {
     if (slot === 'hand' && id === 'mug') return 'mug';
     if (slot !== 'face') return null;
     if (id === 'glasses' || id === 'sunglasses') return 'glasses';
-    // The two monocles sit on the far side from the free palm.
     if (id === 'watchmaker' || id === 'lapidary') return null;
     var item = global.MoldyWardrobe && global.MoldyWardrobe.get('face', id);
     return item && item.options.framesEyes ? 'glasses' : null;
@@ -3159,9 +2946,7 @@ export default (function (global) {
     }
     return this;
   };
-  // 한 점(화면 좌표)을 잠깐 본다. 3초 안에 다시 부르지 않으면 포인터 따라보기로 돌아간다. null이면 바로 그만본다
   Moldy.prototype.lookAt = function (x, y) { this.lookPt = x == null ? null : { x: x, y: y, at: performance.now() }; this._kick(); return this; };
-  // The form passes only focus and visibility. Typed characters have no part in the gesture.
   Moldy.prototype.setEyesCovered = function (covered, revealed) {
     covered = !!covered; revealed = covered && !!revealed;
     if (this.dead || (this.eyesCovered === covered && this.passwordRevealed === revealed)) return this;
@@ -3202,7 +2987,6 @@ export default (function (global) {
     return this._playOnce(active);
   };
 
-  // Studio-only one-shots share cancellation and never replace a running conversation pose.
   Moldy.prototype.playMoment = function (name, slot) {
     if (this.dead || this.eyesCovered || this.reduced || this.talking || this.state !== 'idle') return this;
     if (name === 'bubble') return this._playOnce({ key: name, duration: 4000, moment: true });
@@ -3263,8 +3047,6 @@ export default (function (global) {
     if (this.gl) { var ext = this.gl.getExtension('WEBGL_lose_context'); if (ext) ext.loseContext(); }
   };
 
-  // Each little curl leaves the coffee, stretches, then dissolves as the next arrives.
-  // All five outlines use the same cubic segments, allowing native SVG interpolation.
   var steamContours = [
     'M0 .6 C-.3 .15 -.5 -.15 -.36 -.6 C-.24 -1.05 .08 -1.15 .04 -1.65 C.64 -.98 .45 -.62 .28 -.32 C.12 -.05 .21 .28 0 .6Z',
     'M-.2 .45 C.65 -1.4 -.98 -2.65 -.82 -4.45 C-.6 -6.34 1.43 -7.21 1.21 -9.17 C3.05 -7.31 1.50 -5.61 .75 -4.13 C.03 -2.32 1.21 -.91 -.2 .45Z',
@@ -3299,13 +3081,10 @@ export default (function (global) {
       path.insertAdjacentHTML('beforeend', '<animate attributeName="d" values="' + steamContours.join(';') + '"' + timing + '/>' +
         '<animate attributeName="opacity" values="0;.77;.67;.30;0"' + timing + '/>');
     });
-    // Moving the held group during a pose or replacing the face renews the SVG timeline.
-    // Start from the same model clock on each rebuild so an emerging wisp keeps travelling.
     var svg = group.ownerSVGElement;
     if (svg.setCurrentTime) svg.setCurrentTime(0);
   }
 
-  // 작은 크기(아바타·알림)와 WebGL이 없는 환경에서 쓰는 2D 몰디. 3D 정면과 같은 비율이다.
   Moldy.svg = function (look, expr, speaking) {
     look = Object.assign({}, DEFAULT_LOOK, look || {});
     var rgb = hexToRgb(look.tint);
@@ -3313,7 +3092,6 @@ export default (function (global) {
       return 'rgb(' + rgb.map(function (v) { return Math.round((v * (1 - white) + white) * value * 255); }).join(',') + ')';
     }
     var c = tone(0, 1), id = 'm' + Math.random().toString(36).slice(2, 8), ink = '#141212';
-    // WebGL과 같은 몸색 구간에서 보정한다. 반투명 선글라스는 이 얼굴 위에 따로 그린다.
     var luminance = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
     var fade = Math.min(1, Math.max(0, (luminance - 0.16) / 0.27));
     var night = 1 - fade * fade * (3 - 2 * fade), rim = '', lip = '';
@@ -3361,9 +3139,7 @@ export default (function (global) {
     }
     else if (look.top === 'antenna' && !covered) top = '<path d="M59.4 47.6 L58.6 37.3" stroke="#7c9392" stroke-width="1.7" stroke-linecap="round"/><ellipse cx="59.4" cy="46.3" rx="2.1" ry=".9" fill="#9ba8a8"/><circle cx="58.4" cy="34" r="4" fill="url(#' + id + 'orb)"/>';
     if (top) top = '<g data-moldy-part="top">' + top + '</g>';
-    // 요리사 모자일 때 머리 위 장식은 3D와 같이 머리 왼쪽으로 옮겨 기울이고 조금 작게 단다
     if (top && look.hat === 'chef') top = '<g transform="translate(46 49.8) rotate(-17.2) scale(.8) translate(-60.9 -47.7)">' + top + '</g>';
-    // 소품(3D 셰이더와 같은 자리·색). 흰 소품은 선 대신 아래로 살짝 비친 그늘로 모양을 낸다
     var shade = function (inner) { return '<g transform="translate(0 1.4)" fill="#d6d1c6" opacity=".9">' + inner.replace(/fill="[^"]*"/g, '') + '</g>' + inner; };
     var shine = function (cx, cy, rx, ry, a) { return '<ellipse cx="' + cx + '" cy="' + cy + '" rx="' + rx + '" ry="' + ry + '" transform="rotate(' + (a || 0) + ' ' + cx + ' ' + cy + ')" fill="#fff" opacity=".32"/>'; };
     var hat = '', face = '', neck = '', held = '', hand = look.hand !== 'none';
@@ -3402,10 +3178,8 @@ export default (function (global) {
       for (var j = 0; j < 6; j++) tassels += '<path d="M' + (70.2 + j * 2.45) + ' 104.7 l.35 ' + (4.6 + .65 * Math.sin(j)) + '" stroke="#e5d7bf" stroke-width="1.85" stroke-linecap="round"/>';
       neck = '<g transform="rotate(-5 79 97)">' + tassels + '<rect x="69.3" y="90.6" width="14.3" height="15.3" rx="1.4" fill="#e6d8c0"/><rect x="69.3" y="90.6" width="14.3" height="15.3" rx="1.4" fill="' + paint('stitch') + '"/></g><path d="' + wrap + '" fill="' + paint('knit') + '"/><path d="' + wrap + '" fill="' + paint('stitch') + '"/>';
     }
-    // 물건을 들면 오른손이 둥근 손으로 몸 앞에 온다
     var grip = '<ellipse cx="91.1" cy="92.2" rx="7.2" ry="8" fill="url(#' + id + 'limb)" opacity=".92"/>' + shine(89.6, 88.6, 2.5, 2, -23);
     if (look.hand === 'mug') {
-      // 김의 끝은 옅게 사라지고, 잔의 안쪽과 손잡이는 손바닥 뒤에 겹친다.
       held = flatSteam(paint('steam'), paint('steamSoft')) +
         '<path d="M83.7 85.9 C92 81.6 94.2 90.1 90.5 94.6 Q88.6 97 83.6 96.3" fill="none" stroke="#baae97" stroke-width="3.6"/><path d="M84 85.3 C91.5 82 93.2 88.4 91.4 92.2" fill="none" stroke="#f6edde" stroke-width="3.1" stroke-linecap="round"/>' +
         '<path d="M62.7 82 C62.1 86.1 61.8 94.5 62.3 99.5 Q62.6 102.7 65.9 103.7 Q72.3 105.5 80.8 104.3 Q84.8 103.8 85.3 100.1 Q86.3 90.7 86.2 83.4Z" fill="' + paint('ivory') + '"/><path d="M62.8 98.2 Q62.9 102.4 66.6 103.3 Q73.4 105.3 82.1 103" fill="none" stroke="#d0bea8" stroke-width=".5"/>' +
@@ -3434,7 +3208,6 @@ export default (function (global) {
       return '<' + type + 'Gradient id="' + id + name + '" ' + coords + '>' + stops + '</' + type + 'Gradient>';
     }
     var radial = 'radial', white = '#fff';
-    // 팔레트 값은 밝은 원화 배경 위에서 보이는 색. 알파 합성 때 한 번 더 희어지지 않도록 안료색을 역산한다.
     var paper = [.99, .97, .94], alpha = .85;
     var basePigment = 'rgb(' + rgb.map(function (v, i) { return Math.max(0, Math.round((v - paper[i] * (1 - alpha)) / alpha * 255)); }).join(',') + ')';
     var defs = gradient(radial, 'fill', 'cx="47%" cy="46%" r="62%"', stop(0, basePigment, alpha) + stop('.64', basePigment, alpha) + stop('.86', tone(.06, .87), .86) + stop('.96', tone(.18, .88), .83) + stop(1, tone(.40, .95), .72)) +
@@ -3489,7 +3262,6 @@ export default (function (global) {
       (hand ? '<g data-moldy-part="arm-right">' + held + '</g>' : '') + '</svg>';
   };
 
-  // 작은 그림이 여러 장 필요할 때(옷장·자라는 길): 숨은 캔버스 하나로 차례로 그려 PNG 주소로 돌려준다.
   // list: [{ look, expr, dim, young }], px: 한 변(CSS px). WebGL이 없으면 null을 채운다.
   Moldy.snapshot = function (list, px) {
     var c = document.createElement('canvas');
@@ -3512,8 +3284,6 @@ export default (function (global) {
     m.destroy(); c.remove(); return out;
   };
 
-  // When a mitten goes up or forward, its root rolls a little way along the
-  // jelly flank. Both renderers leave the end of the mitten on its tool.
   Moldy.roomShoulder = function (out, side, palm, raise) {
     var restY = side < 0 ? .20 + .08*raise : .17 + .03*raise;
     var lift = Math.min(.20, Math.max(0,(palm[1]-restY)*.39));

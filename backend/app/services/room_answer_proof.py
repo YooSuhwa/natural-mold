@@ -30,7 +30,6 @@ def answer_text_scope(
     *,
     custom_option_text: bool = False,
 ) -> RoomTextScope:
-    # Distinguish typed answers on a choice prompt from its existing choice receipts.
     if custom_option_text:
         command_digest = ag_ui_request_digest(["room.answer.option-text.v1", command_digest])
     return RoomTextScope(

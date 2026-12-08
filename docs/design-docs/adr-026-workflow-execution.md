@@ -29,6 +29,8 @@ nodes that come before on **every** path (`ref_not_upstream`), agents that exist
 archived, are runnable by the owner and have a model with tool calling. Values passed to an
 agent are wrapped as data, not instructions (`app/workflows/values.py`).
 
+편집기는 단계 참조를 텍스트로 편집하되 초안에는 구조화된 조각으로 저장한다. 필드 편집을 마칠 때 한 번 반영해 실행 취소도 한 번에 되돌린다. 발행된 버전은 불변이므로 버전 ID로 조회한 결과를 계속 재사용하고 새 발행에서 목록을 갱신한다. [참조 편집](../../frontend/src/features/workflows/components/field-editors.tsx) · [버전별 조회](../../frontend/src/lib/hooks/use-workflows.ts)
+
 ### 2. Agents are pinned by fingerprint (Q1 C)
 
 Publishing stores, per agent node, the agent id and a hash of every agent column and link
@@ -37,6 +39,8 @@ cascades from `agents` is not classified as pinned or excluded). A run starts on
 live agents still match (`WORKFLOW_AGENT_CHANGED` otherwise: publish again). Each agent step
 also checks, as it starts, that the agent is still there, not archived and runnable by the
 runner (`agent_node_issues`); a failed check fails the step with that code.
+
+게시본의 지문에는 에이전트 단계에서 실제로 쓰는 설정만 포함한다. 실행 이력이나 채팅 전용 도구 연결이 바뀌었다는 이유로 같은 워크플로의 시작을 막지 않기 위해서다. 에이전트 구성 변경을 새 실행에 적용하려면 다시 발행한다. [지문 구성](../../backend/app/workflows/pins.py) · [공개 워크플로 연결](../../frontend/src/features/workflows/components/agent-workflow-tools.tsx)
 
 ### 3. The run is a list of step rows, advanced by the `workflow.run` job
 
@@ -56,6 +60,8 @@ acceptance of the same step is refused by the envelope's `conversation_run_id IS
 Workflow steps read the agent's memory and get no memory write tools (Q4,
 `memory_paths._ACCESS["workflow"]`).
 
+실행 화면은 상세 내역을 단계 실행 ID로 연다. 같은 노드가 여러 회차에 등장하고 병렬 자식의 위치도 같을 수 있어 노드 이름이나 위치로는 보고 있는 실행을 구분할 수 없다. [실행 상세 화면](../../frontend/src/app/workflows/%5BworkflowId%5D/runs/%5BrunId%5D/_components/run-detail-client.tsx)
+
 ### 4. Three kinds of waiting, one inbox
 
 | Stop | Request | Decision |
@@ -67,11 +73,11 @@ Workflow steps read the agent's memory and get no memory write tools (Q4,
 Every decision is a compare-and-set on the request row, so a duplicate callback is applied
 once. Canceling a waiting or unknown run cancels its request.
 
-### 5. A step that was running when the worker died is never run again
+승인 요청은 해당 실행의 대기 지점으로 조회한다. 실행이 먼저 대기 상태로 보일 수 있어 화면은 승인함 등록과 다른 화면에서 내린 결정을 다시 읽는다. 도구 승인 뒤에는 원래 단계의 출력 스키마와 대기 방식을 복원하고 체크포인트에 남은 마지막 모델 응답의 도구 인자를 검증한다. 출력 형식이 맞지 않으면 한 번 수정을 허용한 뒤 단계를 실패 처리해 후속 단계가 읽을 수 없는 값을 넘기지 않는다. [승인 조회](../../frontend/src/lib/hooks/use-approvals.ts) · [구조화된 출력](../../backend/app/agent_runtime/structured_output.py) · [재개 검증](../../backend/tests/test_workflow_tool_waits.py)
 
-If the agent execution behind a running step completed, the stored result is used. If not,
-the step and the run become `unknown` and a person decides (section 4). Outside agent steps
-there are no side effects in the first version, so this one rule covers every case.
+### 5. Recovering an interrupted agent step
+
+에이전트 실행을 수락한 흔적이 없으면 수락을 진행할 수 있다. 수락된 실행의 효과를 확인할 수 없으면 사람의 재실행 결정과 이전 실행 ID를 남긴다. 병렬·반복 묶음은 이미 끝난 자식 행을 보존한 채 이어가고, 독립적인 모델·판정·읽기 전용 도구 단계의 중단은 11절의 재실행 규칙을 따른다. [중단 후 단계 판정](../../backend/app/workflows/agent_step.py) · [실행 재개](../../backend/app/workflows/runner.py)
 
 ### 6. No separate run time limit in the first version
 
@@ -94,10 +100,12 @@ ambiguous, or a short plan and edit commands (add, replace or remove a node, con
 disconnect, set the inputs). The server applies the commands to the draft revision the
 person sees, parses the result as a draft and runs the publish checks; a command that does
 not apply, a reply that does not validate or a graph the checks reject goes back to the
-model once. Nothing is saved: accepting is an ordinary draft save, and publishing checks it
+model for up to two correction turns. Nothing is saved: accepting is an ordinary draft save, and publishing checks it
 again. The model sees the draft, the person's runnable agents (id, name, description only)
 and the turns of this screen, never agent prompts, tools, credentials or run data. The call
 is booked to the person (`invoker_type="user"`).
+
+편집기는 가장 최근 리비전에 자동 저장을 하나씩 보낸다. 충돌 시 서버 초안을 다시 받을 때까지 저장을 멈추고, AI 변경안은 생성 당시 리비전이 아직 저장된 상태에서만 사용자가 적용할 수 있다. 서버는 한 제안 안에서 노드 명령을 먼저 처리한 뒤 연결 명령을 적용해 뒤에 정의된 노드도 연결할 수 있게 한다. [편집과 충돌 처리](../../frontend/src/app/workflows/%5BworkflowId%5D/_components/workflow-editor-client.tsx) · [변경안 검증](../../backend/app/workflows/ai_edit.py)
 
 ### 9. Bounded loops: a back-edge from a decision (workflow-loop-plan)
 
@@ -114,7 +122,9 @@ usage limit is reached before a new round, it takes `limit` instead, records the
 step and audits `workflow.loop_limit` once. A reference with `previous: true` reads the last
 round's value of a later step in the same loop (empty in round 1), so a rewrite sees the
 review's feedback. Recovery, the unknown-step check and cancel are unchanged: they work from
-the step rows, and a step cut off mid-round is still never re-run on its own.
+the step rows, and an interrupted agent step follows the recovery rule in section 5.
+
+참조와 루프 대상은 역방향 간선을 뺀 그래프에서 모든 경로가 거치는 노드로 판정한다. 이전 회차 참조를 쓰지 않는 정의에는 해당 키를 저장하지 않아 기존 정의가 같은 형식으로 남는다. 캔버스도 정방향 그래프를 따라 배치하고 되돌아가는 간선은 루프 옆에 그려 다음 단계가 어느 쪽인지 보이게 한다. [루프 참조 검증](../../frontend/src/features/workflows/lib/__tests__/loops.test.ts) · [캔버스 배치](../../frontend/src/features/workflows/components/workflow-canvas.tsx)
 
 ### 10. A published workflow as a chat tool (workflow-tool-plan)
 
@@ -126,6 +136,8 @@ config is built, so preparation stays DB-free. A call finds or starts the run by
 sweep (`chat_resume.resume_finished_chats`) resumes the chat through the same command path an
 expired approval uses, once (`chat_resumed_at`). The chat card shows the run, decides its
 business approval and cancels it. A workflow with a required file input cannot start from chat.
+
+채팅 카드의 승인과 중단은 그 도구 호출이 만든 워크플로 실행에만 적용한다. 워크플로가 채팅의 대기 기록보다 먼저 끝나면 다음 점검에서 다시 확인해 채팅을 재개한다. 대기 기록이 커밋되기 전에 재개를 끝낸 것으로 표시하면 채팅이 영구히 기다릴 수 있다. [채팅 재개](../../backend/app/workflows/chat_resume.py) · [실행 카드](../../frontend/src/components/chat/tool-ui/workflow-tool-ui.tsx)
 
 ### 11. The remaining nodes (workflow-nodes-plan)
 
@@ -143,6 +155,8 @@ child is asked about on its own, and tools that need approval are refused inside
 (no single resume point). Pins cover every agent a node runs (`agent_uses`: node id, or
 `node.branch`). The run's chain is the rows without a parent.
 
+파일 입력은 실행자의 업로드 ID로 확인하고 시작 시 사용 표시를 남겨 정리 작업이 단계 실행 전에 파일을 지우지 않게 한다. 해당 입력을 참조하는 에이전트 단계에만 파일을 첨부한다. 채팅의 모델 도구 호출에는 필수 파일 입력을 공급할 수 없다. 알림 단계는 알림과 단계 행을 함께 커밋해 복구 중 중복 발송을 방지한다. [실행 및 입력 보존](../../backend/app/workflows/runner.py) · [채팅 도구 입력](../../backend/app/workflows/chat_tool.py) · [병렬 단계 검증](../../backend/tests/test_workflow_nodes.py)
+
 ### 12. Schedules, webhooks, sharing and approvers (workflow-starts-sharing-plan)
 
 `workflow_schedules` (interval, cron, once) fire from the leader's 30s sweep; a due row is
@@ -155,6 +169,8 @@ publish); legacy mode keeps owner-only, runs stay the runner's own, and agent st
 shared agent the way a chat run does. An approval node may name its decider: the runner
 (default), the owner, or a person who can run the workflow (checked at publish and again when
 the request is made; without access the runner decides and the request says why).
+
+예약은 생성자가 정한 입력으로 발행본을 실행한다. 공유 워크플로를 다른 사용자가 승인해도 이후 단계는 원래 실행 주체로 이어가며, 승인한 사람은 별도로 기록한다. 웹훅 토큰은 발급 시에만 원문을 보여 주고 이후에는 해시로 확인한다. 예약이 마지막으로 시작한 실행은 ID로 가리키되 외래키는 실행에서 예약으로만 두어 순환 의존성을 피한다. [시작 방식](../../backend/app/workflows/starts.py) · [예약과 실행 관계](../../backend/app/models/workflow_start.py) · [공유 승인 검증](../../backend/tests/authz/test_workflow_sharing.py)
 
 ## Consequences
 

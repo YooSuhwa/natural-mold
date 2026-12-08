@@ -155,8 +155,6 @@ def _org_member(c: OrgContext) -> Update:
     )
 
 
-# name -> (statement, dispatch denial code). Organization-only revocation never
-# touches TenantMember and company exit never touches OrganizationMember.
 MUTATIONS: dict[str, tuple[Callable[[OrgContext], Update], str]] = {
     "tenant_suspended": (lambda c: _tenant(c).values(status="suspended"), "tenant_suspended"),
     "company_member_suspended": (

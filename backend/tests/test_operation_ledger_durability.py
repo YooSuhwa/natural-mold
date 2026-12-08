@@ -104,7 +104,6 @@ def test_public_append_rejects_embedded_credentials_private_keys_and_traversal(
     writer = _load_writer()
     ledger = _ledger(writer, tmp_path / "operations.ndjson")
 
-    # When / Then: recursive validation rejects it before bytes change.
     before = ledger.read_bytes()
     with pytest.raises(writer.LedgerError):
         writer.append_operation(
@@ -153,7 +152,6 @@ def test_append_rejects_unbound_ledger_path_without_changing_target(
         ledger = linked_parent / ledger.name
     before = target.read_bytes()
 
-    # When / Then: append fails before touching the linked target.
     with pytest.raises(writer.LedgerError):
         _append(writer, ledger)
     assert target.read_bytes() == before
@@ -199,7 +197,6 @@ def test_append_rolls_back_partial_or_zero_write(
 
     monkeypatch.setattr(os, "write", failing_write)
 
-    # When / Then: append fails and restores the exact verified prefix.
     with pytest.raises((writer.LedgerError, OSError)):
         _append(writer, ledger)
     assert ledger.read_bytes() == before
@@ -213,7 +210,6 @@ def test_genesis_write_failure_leaves_no_ledger(
     ledger = tmp_path / "operations.ndjson"
     monkeypatch.setattr(os, "write", lambda descriptor, data: 0)
 
-    # When / Then: creation fails and removes only its bound inode.
     with pytest.raises(writer.LedgerError):
         writer.write_genesis(
             ledger,
@@ -230,7 +226,6 @@ def test_append_recovers_only_unterminated_final_suffix(tmp_path: Path) -> None:
 
     _append(writer, ledger)
 
-    # Then: only the suffix is discarded and a valid entry advances the prefix.
     assert len(writer.verify_ledger(ledger)) == 2
 
 
@@ -241,7 +236,6 @@ def test_append_never_repairs_complete_invalid_line(tmp_path: Path) -> None:
         handle.write(b'{"invalid":true}\n')
     before = ledger.read_bytes()
 
-    # When / Then: append rejects it byte-for-byte.
     with pytest.raises(writer.LedgerError):
         _append(writer, ledger)
     assert ledger.read_bytes() == before
@@ -257,7 +251,6 @@ def test_append_detects_valid_ledger_name_swap_before_commit(tmp_path: Path) -> 
         if stage == "before_commit":
             alternate.replace(ledger)
 
-    # When / Then: identity validation rejects the swap and leaves the named target unchanged.
     with pytest.raises(writer.LedgerError):
         writer.append_operation(
             ledger,
@@ -285,7 +278,6 @@ def test_post_file_fsync_validation_failure_rolls_back_and_retry_appends_once(
         _append(writer, ledger, interruption_hook=make_ledger_writable)
     ledger.chmod(0o600)
 
-    # Then: rollback restores exactly the verified prefix and a retry adds one entry.
     assert ledger.read_bytes() == before
     _append(writer, ledger)
     assert len(writer.verify_ledger(ledger)) == 2
@@ -312,7 +304,6 @@ def test_post_file_fsync_parent_fsync_failure_rolls_back_and_retry_appends_once(
     with pytest.raises(OSError, match="parent fsync"):
         _append(writer, ledger)
 
-    # Then: rollback is durable and retry does not duplicate the failed append.
     assert ledger.read_bytes() == before
     monkeypatch.setattr(os, "fsync", original_fsync)
     _append(writer, ledger)
@@ -331,7 +322,6 @@ def test_append_detects_post_parent_fsync_name_swap_without_touching_replacement
         if stage == "after_parent_fsync":
             alternate.replace(ledger)
 
-    # When / Then: the final fd/name proof fails and rollback touches only the opened inode.
     with pytest.raises(writer.LedgerError, match="pathname identity changed"):
         _append(writer, ledger, interruption_hook=swap_after_parent_fsync)
     assert ledger.read_bytes() == alternate_bytes

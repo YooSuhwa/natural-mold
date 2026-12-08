@@ -22,13 +22,10 @@ async def build_protocol_fork(
     stored: dict[str, Any],
     has_attachments: bool,
 ) -> dict[str, Any]:
-    # Render references while messages are still JSON. Rendering after the fork would
-    # replace its LangGraph Overwrite, dropping the branch history and the edited text.
     submitted = messages_from_protocol_input(stored)
     materialized = resource_context_user_message(stored)
     append = submitted if materialized is stored else messages_from_protocol_input(materialized)
     if has_attachments and not submitted:
-        # A file-only edit owns its files even when it also cites a resource excerpt.
         append.append(HumanMessage(content=""))
     return await _fork_overwrite_input(
         db=db,

@@ -66,7 +66,7 @@ async def claim_next_input(
             await db.commit()
         raise
     denial = await queue_dispatch_denial(context, agent_id)
-    if denial is not None:  # the input stays pending; a definite denial pauses (F-08)
+    if denial is not None:
         if isinstance(context, RoomExecutionContext):
             raise denial
         stopped = await stop_reservations_on_denial(db, conversation_id, context, denial)
@@ -106,8 +106,6 @@ async def claim_next_input(
 
     job = None
     if conversation.source == INDEPENDENT_JOB_SOURCE:
-        # A task can be stopped between runs. Serialize with cancellation before either
-        # side locks its pending inputs, then keep the job locked through run admission.
         job = await db.scalar(
             select(IndependentChatJob)
             .where(IndependentChatJob.child_conversation_id == conversation_id)
@@ -117,10 +115,6 @@ async def claim_next_input(
         if job is None or job.cancel_requested_at is not None or job.timed_out_at is not None:
             return None
 
-    # Past its limit of runs nobody typed for, the conversation starts only what its
-    # user sent; an agent's input waits for the user's next run.
-    # A task's own conversation is exempt: only its parent's follow-ups arrive there, and
-    # the parent's runs are counted where they start.
     capped = (
         settings.inbox_agent_sources_enabled
         and not isinstance(context, RoomExecutionContext)
@@ -162,7 +156,6 @@ async def claim_next_input(
     except GateRejected:
         if isinstance(context, RoomExecutionContext):
             raise
-        # Keep an unchecked legacy row out of execution after protection is activated.
         conversation.queue_paused = True
         conversation.queue_paused_at = utc_now_naive()
         await db.flush()
@@ -178,10 +171,7 @@ async def claim_next_input(
     if not await pin_steer_continuation(db, conversation, queued, context):
         return None
     version = await db.scalar(input_projection_version(context, conversation_id, queued.id))
-    # Recorded on the run whatever the installation's switch says now: an input that was
-    # accepted is started as what it is.
     sent_as = queued.source if queued.source in AGENT_SOURCES else None
-    # An agent's input continues the branch the user is looking at, like an AG-UI message.
     pinned = version is not None or queued.source in AGENT_SOURCES
     if pinned and not await pin_selected_queue_head(db, conversation, queued, context):
         return None
@@ -237,7 +227,6 @@ async def claim_next_input(
             raise
         from app.services.conversation_goal_service import block_goal_followup
 
-        # Quota checks precede the insertion of a run and participant rows.
         await block_goal_followup(
             db, conversation=conversation, input_id=queued.id, reason="usage_limit"
         )

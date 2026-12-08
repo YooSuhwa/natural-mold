@@ -12,8 +12,6 @@ from apscheduler.schedulers.background import BackgroundScheduler
 
 class _ServingLoopExecutor(AsyncIOExecutor):
     def _do_submit_job(self, job: Job, run_times: list[datetime]) -> None:
-        # AsyncIOExecutor creates tasks and owns its pending-futures set on the
-        # serving loop. BackgroundScheduler submits from the job-store thread.
         self._eventloop.call_soon_threadsafe(super()._do_submit_job, job, run_times)
 
     def shutdown(self, wait: bool = True) -> None:

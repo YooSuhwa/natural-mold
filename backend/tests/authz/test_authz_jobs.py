@@ -74,7 +74,7 @@ async def test_legacy_runs_touch_neither_openfga_nor_the_database(
 async def test_drain_job_applies_queued_rows(db: AsyncSession, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr("app.database.async_session", TestSession)
     clock = Clock()
-    clock.now -= timedelta(days=365)  # the job runs on the wall clock
+    clock.now -= timedelta(days=365)
     _world, change = await _queued(db, clock)
     store = FakeTupleStore()
 
@@ -103,7 +103,7 @@ async def test_handoff_mid_batch_reapplies_idempotently_and_once(db: AsyncSessio
     with pytest.raises(asyncio.CancelledError):
         await jobs.drain_outbox(TestSession, old, now=clock.tick())
     [row] = await outbox_rows(db)
-    assert row.processed_at is None and row.attempts == 0  # rolled back with the old leader
+    assert row.processed_at is None and row.attempts == 0
     new = FakeTupleStore(tuples=dict(old.tuples))
     run = await jobs.drain_outbox(TestSession, new, now=clock.tick())
     assert run.processed == change.outbox_ids and new.stored() == old.stored()

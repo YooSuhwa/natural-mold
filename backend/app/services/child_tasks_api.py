@@ -91,8 +91,6 @@ async def allow_legacy_child_details(
         db, context
     ):
         return False
-    # The immutable root pin also covers runs that never launched a child. Filtering
-    # on child rows here would expose the existence of a currently inaccessible task.
     accepted_root = (
         select(ConversationRunAgent.id)
         .join(ConversationRun, ConversationRun.id == ConversationRunAgent.run_id)
@@ -118,7 +116,6 @@ async def _candidate_ids(
     raw_offset = 0
     while True:
         ids = (await db.scalars(ordered.offset(raw_offset).limit(batch_size))).all()
-        # Each target's authorization must acquire its own proof and locks.
         await db.rollback()
         for child_id in ids:
             yield child_id
@@ -142,7 +139,6 @@ async def list_child_tasks(
     result: list[ChildTaskResponse] = []
     visible_count = 0
     next_offset = None
-    # The public offset counts authorized children only, including the lookahead.
     async for child_id in _candidate_ids(db, scoped, max(50, limit + 1)):
         open_request_memo()
         try:
@@ -185,8 +181,6 @@ async def _load(
         raise ConflictError(
             "CHILD_TASK_CLOSED", "현재 상태에서는 위임한 작업을 변경할 수 없습니다."
         )
-    # Recheck the binding under the same authorization, including on reads. A
-    # resumed parent can take over a suspended child while its old run is checked.
     with claimed_locks(db):
         child = await db.scalar(stmt.with_for_update(of=ConversationChildTask))
     if child is None:
@@ -202,8 +196,6 @@ async def _require_open(
     child: ConversationChildTask,
     run: ConversationRun,
 ) -> None:
-    # Approval resume creates a new parent run. Never add a command to the consumed
-    # interrupt while the child has not rebound to its successor.
     parent_open = run.is_active and run.status == "running"
     if run.status == "interrupted" and child.status == "awaiting_approval":
         successor = await db.scalar(

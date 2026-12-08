@@ -30,8 +30,6 @@ from app.services.usage_caller_breakdown import own_daily_rows
 TargetKind = Literal["user", "agent", "model"]
 GroupBy = Literal["date", "target"]
 
-# Hard cap on the lookback window so a careless query can't scan the entire
-# spend history. 365 days is enough for a year-over-year dashboard view.
 _MAX_LOOKBACK_DAYS = 365
 
 
@@ -54,7 +52,7 @@ def _resolve_window(
     return from_date, to_date
 
 
-resolve_window = _resolve_window  # shared with the org usage views (H-03)
+resolve_window = _resolve_window
 
 
 async def _label_map(
@@ -142,8 +140,6 @@ async def get_daily_spend(
     if target_kind == "user":
         rows = await _user_rows(db, user_id, target_id, from_date, to_date, group_by, context)
     else:
-        # F-14: agent/model breakdowns are the user's own billed usage (caller_user_id),
-        # so they add up to the user total and never show other callers' cost.
         rows = await own_daily_rows(
             db,
             user_id=user_id,

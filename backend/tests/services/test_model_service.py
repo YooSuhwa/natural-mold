@@ -128,7 +128,6 @@ async def test_resolve_model_default_fallback_tolerates_duplicates(db: AsyncSess
 
     resolved = await resolve_model(db, "no-such-name", strict=False)
     assert resolved is not None
-    # 결정적 순서: is_default desc + created_at asc → older row 선택
     assert resolved.provider == "anthropic"
 
 

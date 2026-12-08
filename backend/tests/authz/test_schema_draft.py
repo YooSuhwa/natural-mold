@@ -7,7 +7,6 @@ from schema_drafts.org_authz.schema import NEW_TABLES, schema_metadata
 
 
 async def test_complete_new_schema_compiles_and_creates_on_sqlite() -> None:
-    # Given: all 63 baseline tables are available only as copied draft metadata.
     metadata = schema_metadata()
     assert len(NEW_TABLES) == 22
     assert len(metadata.tables) == 85

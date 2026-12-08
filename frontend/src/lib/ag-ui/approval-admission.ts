@@ -183,8 +183,6 @@ function currentApprovalBatch(
   state: AgUiChatSessionState,
   pending: readonly AgUiInterrupt[],
 ) {
-  // A terminal event alone does not prove that the worker committed a pause.
-  // Only refreshRepository publishes the selected snapshot and its slot array together.
   if (
     state.readDenied ||
     state.activeRunId ||

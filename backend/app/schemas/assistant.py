@@ -52,7 +52,7 @@ class AgentToolInfo(BaseModel):
 
     name: str
     description: str | None = None
-    tool_type: str = ""  # builtin, prebuilt, custom, mcp
+    tool_type: str = ""
     config: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -115,7 +115,7 @@ class EditSystemPromptInput(BaseModel):
     """edit_system_prompt 도구 입력."""
 
     old_string: str = Field(..., min_length=1)
-    new_string: str  # 빈 문자열 = 삭제
+    new_string: str
     replace_all: bool = False
 
 
@@ -141,7 +141,7 @@ class SearchSystemPromptResult(BaseModel):
 class PromptSearchMatch(BaseModel):
     """프롬프트 내 키워드 매치 결과."""
 
-    text: str  # 매치된 텍스트 (전후 컨텍스트 포함)
+    text: str
     line_number: int = 0
 
 
@@ -159,8 +159,8 @@ class CronScheduleInput(BaseModel):
     """create_cron_schedule 도구 입력."""
 
     schedule_type: str = Field(..., pattern="^(recurring|one_time)$")
-    cron_expression: str | None = None  # recurring일 때 필수
-    scheduled_at: str | None = None  # one_time일 때 필수 (ISO 8601)
+    cron_expression: str | None = None
+    scheduled_at: str | None = None
     timezone: str = "Asia/Seoul"
     message: str = Field(..., min_length=1)
     metadata: dict[str, Any] = Field(default_factory=dict)
@@ -179,7 +179,7 @@ class ClarifyingQuestionOutput(BaseModel):
     """ask_clarifying_question 도구 출력 (프론트엔드에 표시)."""
 
     question: str
-    options: list[str]  # 3개 옵션 + "직접 입력"
+    options: list[str]
 
 
 class RequiredSecretsResult(BaseModel):
@@ -190,5 +190,4 @@ class RequiredSecretsResult(BaseModel):
     missing: list[str]
 
 
-# Pydantic v2 forward reference 해결
 SearchSystemPromptResult.model_rebuild()

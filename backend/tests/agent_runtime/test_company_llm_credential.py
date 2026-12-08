@@ -212,10 +212,9 @@ async def test_enforced_mode_asks_can_use_for_the_user_not_the_agent(
             }
         )
     )
-    monkeypatch.setattr(runtime, "_current", AuthzService(client, mode="enforce"))  # type: ignore[arg-type]
+    monkeypatch.setattr(runtime, "_current", AuthzService(client, mode="enforce"))
     assert await _resolve(db, agent) == "sk-company"
-    # Without the tuple (e.g. a designation removed in OpenFGA) enforced mode refuses it.
-    denied = AuthzService(RecordingClient(allowed=frozenset()), mode="enforce")  # type: ignore[arg-type]
+    denied = AuthzService(RecordingClient(allowed=frozenset()), mode="enforce")
     monkeypatch.setattr(runtime, "_current", denied)
     with pytest.raises(LLMCredentialRequiredError):
         await _resolve(db, agent)

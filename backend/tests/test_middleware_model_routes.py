@@ -85,7 +85,6 @@ def _cfg(
     key: str = "sk-agent-route",
     middleware: list[dict[str, Any]] | None = None,
 ) -> AgentConfig:
-    # Every run entry builds ``provider_api_keys`` from the agent's own model and key.
     return AgentConfig(
         org_context=unit_context(TEST_USER_ID),
         provider=provider,
@@ -425,7 +424,6 @@ def test_another_key_or_route_gets_its_own_moderation_clients(
 async def test_a_run_keeps_its_moderation_clients_through_an_llm_credential_save(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The save re-seeds the env fallback keys; later tests get them back as they were.
     for provider, key in dict(model_factory._ENV_FALLBACK).items():
         monkeypatch.setitem(model_factory._ENV_FALLBACK, provider, key)
     _, pools = _moderation_wire(monkeypatch)
@@ -438,14 +436,13 @@ async def test_a_run_keeps_its_moderation_clients_through_an_llm_credential_save
 
     assert response.status_code == 201, response.text
     _moderation(_cfg())
-    assert len(pools) == 4  # the save dropped the cached pair: the next run gets new clients
-    assert await run.abefore_model(STATE, None) is None  # this run still checks on its own
+    assert len(pools) == 4
+    assert await run.abefore_model(STATE, None) is None
 
 
 async def test_an_evicted_moderation_pair_lasts_until_its_run_ends(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Moderation clients share the chat model cache's bound.
     monkeypatch.setattr(model_client_cache, "_MODEL_CACHE_MAXSIZE", 1)
     _, pools = _moderation_wire(monkeypatch)
     run = _moderation_run(_cfg(key="sk-oldest"))
@@ -453,7 +450,7 @@ async def test_an_evicted_moderation_pair_lasts_until_its_run_ends(
     _moderation(_cfg(key="sk-newest"))
 
     _moderation(_cfg(key="sk-oldest"))
-    assert len(pools) == 6  # the run's pair was evicted: a new run on its key gets new clients
+    assert len(pools) == 6
     assert await run.abefore_model(STATE, None) is None
     assert await _closed(pools[:2]) == [False, False]
     del run
@@ -465,7 +462,7 @@ async def test_cleared_moderation_pairs_close_once_no_run_holds_them(
 ) -> None:
     _, pools = _moderation_wire(monkeypatch)
     run = _moderation_run(_cfg(key="sk-running"))
-    _moderation(_cfg(key="sk-ended"))  # its run is over: only the cache holds it
+    _moderation(_cfg(key="sk-ended"))
 
     clear_model_cache()
 
@@ -517,7 +514,7 @@ def test_a_pool_whose_loop_has_closed_is_left_to_its_transports(
     gc.collect()
 
     assert [pool.is_closed for pool in pools] == [True, False]
-    assert (wire.closed_on, unraisable) == ([], [])  # no close on another loop, no error
+    assert (wire.closed_on, unraisable) == ([], [])
 
 
 def test_the_least_recently_used_moderation_pair_is_the_one_evicted(
@@ -526,7 +523,7 @@ def test_the_least_recently_used_moderation_pair_is_the_one_evicted(
     monkeypatch.setattr(model_client_cache, "_MODEL_CACHE_MAXSIZE", 2)
     reused = _moderation(_cfg(key="sk-reused"))
     idle = _moderation(_cfg(key="sk-idle"))
-    assert _moderation(_cfg(key="sk-reused"))[1] is reused[1]  # another run on that key
+    assert _moderation(_cfg(key="sk-reused"))[1] is reused[1]
 
     _moderation(_cfg(key="sk-new"))
 

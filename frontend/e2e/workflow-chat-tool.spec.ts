@@ -3,11 +3,6 @@ import type { APIRequestContext } from '@playwright/test'
 
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
-// workflow-tool-plan T-d: an agent calls a published workflow as a tool in chat, end to end on
-// the keyless scripted model and the job worker. "E2E_CALL_WORKFLOW" makes the chat model call
-// the workflow tool; "E2E_WORKFLOW_YES" makes the workflow's classifier mark it urgent, so it
-// waits on the runner's approval — decided right in the chat card — and the chat then resumes
-// on its own (the leader's resume sweep) with the workflow's result.
 const API =
   process.env.E2E_API_BASE_URL ?? `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8001'}`
 const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'

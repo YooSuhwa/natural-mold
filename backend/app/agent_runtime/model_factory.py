@@ -82,8 +82,6 @@ __all__ = [
     "is_gpt5_family",
     "sync_env_fallback_from_credentials",
 ]
-# Legacy import/patch targets kept on the facade (tests patch ``ChatOpenAI``
-# and read the env-fallback dicts; callers import ``_is_fallback_recoverable``).
 __all__ += ["BaseChatModel", "ChatAnthropic", "ChatGoogleGenerativeAI", "ChatOpenAI", "settings"]
 __all__ += ["_ENV_DEFAULTS", "_ENV_FALLBACK", "_FALLBACK_RECOVERABLE_STATUS"]
 __all__ += ["_FALLBACK_RECOVERABLE_TYPES", "_GPT5_DEFAULT_COMPLETION_TOKENS"]

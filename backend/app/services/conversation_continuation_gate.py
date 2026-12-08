@@ -52,8 +52,6 @@ async def protected_fork_producers(
     if conversation.source not in {"ui", "draft"}:
         return frozenset()
     await _require_unprotected_web_policy(db, conversation, context, profile)
-    # A company can turn its policy off after a protected turn finished. The root
-    # checkpoint ancestry, including any regenerated answer, identifies the affected fork.
     producers = await db.scalars(
         select(ConversationRun.id).where(
             ConversationRun.conversation_id == conversation.id,

@@ -55,7 +55,7 @@ async def test_admin_creates_a_designated_company_model(
     assert row is not None and row.tenant_id == TEST_TENANT_ID
     listed = {item["id"]: item for item in (await client.get(MODELS)).json()["items"]}
     assert str(foreign.id) not in listed
-    assert listed[str(platform.id)]["allowed_org_ids"] is None  # platform: every org
+    assert listed[str(platform.id)]["allowed_org_ids"] is None
     assert listed[body["id"]]["company_enabled"] is True
     events = [e.action for e in await actions(body["id"])]
     assert events == ["tenant.catalog_update"]

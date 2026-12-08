@@ -13,7 +13,6 @@ from app.models.approval_request import ApprovalRequest
 from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.notification import Notification
 
-# A durable discriminator keeps a deleted assignment or request from becoming a personal bell.
 ROOM_APPROVAL_TARGET = "room_approval"
 
 

@@ -114,7 +114,7 @@ async def settle(
 ) -> None:
     """End the API run a resumed run answered (no-op for every other run)."""
     if status == "interrupted":
-        return  # waiting again: the new requests carry the API run on
+        return
     async with tenant_session(context, maker=async_session) as db:
         await settle_in_transaction(db, run_id, status, context, secret_values)
         await db.commit()
@@ -141,7 +141,7 @@ async def settle_in_transaction(
         return
     api_run = await db.get(AgentApiRun, row.api_run_id, with_for_update=True)
     if api_run is None or api_run.status != WAITING or row.conversation_id is None:
-        return  # an API run only waits on tool requests, which always have a conversation
+        return
     if row.status == "expired":
         _fail(api_run, EXPIRED_CODE, "the approval request expired")
     elif status == "completed":

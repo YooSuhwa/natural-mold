@@ -52,7 +52,7 @@ async def test_enforced_operator_without_tuples_gets_404_on_item_routes(
     client: AsyncClient, db: AsyncSession, authz: AuthzSwitch, index: int
 ) -> None:
     item = await add_item(db, visibility="private")
-    authz.use(CAPS)  # org capabilities held: only the item decision is under test
+    authz.use(CAPS)
     method, path, body = _item_routes(item.id)[index]
     response = await _send(client, method, path, body)
     assert response.status_code == 404, response.text
@@ -189,7 +189,6 @@ async def test_shadow_answers_legacy_and_samples(
     authz.use(mode="shadow")
     assert (await client.get(f"{BASE}/items/{visible.id}")).status_code == 200
     assert (await client.get(f"{BASE}/items/{hidden.id}")).status_code == 404
-    # Not a management candidate (other owner): the legacy 404 stands.
     patched = await client.patch(f"{BASE}/items/{visible.id}", json={"description": "x"})
     assert patched.status_code == 404
     decided = {(s.obj, s.permission): s.legacy for s in authz.samples}

@@ -8,7 +8,6 @@ import {
 } from "three";
 import type { ModelKit } from "./model";
 
-/** Inverted carboy with a narrow shoulder, pressed ribs and a domed base. */
 function carboy(g: Group, glass: MeshStandardMaterial) {
   const profile = [
     [0, 1.455],

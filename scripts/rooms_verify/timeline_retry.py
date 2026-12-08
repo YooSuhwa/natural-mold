@@ -1,6 +1,5 @@
 """R19: edit a live two-target post and explicitly reissue just one immutable input."""
 
-# ruff: noqa: S101 -- these assertions define the acceptance gate.
 from __future__ import annotations
 
 import asyncio

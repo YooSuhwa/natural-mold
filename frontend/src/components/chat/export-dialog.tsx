@@ -30,7 +30,6 @@ export function ExportDialog({ open, onOpenChange, conversationId }: ExportDialo
         title={t('title')}
         description={t('description')}
       />
-      {/* Body is inert when closed (DialogPortal unmounts), so it can fetch freely. */}
       {open ? (
         <ExportDialogBody conversationId={conversationId} onDone={() => onOpenChange(false)} />
       ) : null}
@@ -75,7 +74,6 @@ function ExportDialogBody({
   const disabled = isFetching || !envelope || messageCount === 0
 
   async function download(format: 'md' | 'json') {
-    // Recheck ownership, the selected branch and its policy decisions at click time.
     const result = await refetch()
     if (result.isError || !result.data?.messages.length) {
       if (!isExportWaiting(result.error)) toast.error(t('error'))

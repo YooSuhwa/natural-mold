@@ -62,7 +62,7 @@ __all__ = ["SOURCE_TABLE", "ReconcileReport", "reconcile_sessions", "reconcile_s
 logger = logging.getLogger(__name__)
 Mode = Literal["dry_run", "fill", "repair"]
 Sessions = Callable[[], AbstractAsyncContextManager[AsyncSession]]
-Progress = Callable[[int, int], Awaitable[None]]  # (partitions done, total); H-04 S27
+Progress = Callable[[int, int], Awaitable[None]]
 SAMPLE = 20
 REPAIR_LOCK_ID = 0x4D4F4C4459524543
 
@@ -87,7 +87,7 @@ class ReconcileReport(BaseModel):
     held: int = 0
     queued: int = 0
     failed: int = 0
-    skipped: bool = False  # another repair run held the lock
+    skipped: bool = False
     outbox_ids: list[UUID] = []
     sample_missing: list[str] = []
     sample_extra: list[str] = []
@@ -199,7 +199,7 @@ async def reconcile_store(
     scope = (tenant_id, org_id)
     if mode != "repair":
         return await _run(sessions, store, mode, scope, drain, job_id, now, progress, authz)
-    async with sessions() as guard:  # held open for the run: the lock is transaction-scoped
+    async with sessions() as guard:
         if not await _try_repair_lock(guard):
             logger.warning("authz_reconcile_skipped", extra={"reason": "repair_in_progress"})
             return ReconcileReport(scope="store", mode=mode, skipped=True)

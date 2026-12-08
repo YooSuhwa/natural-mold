@@ -1,6 +1,5 @@
 """S14 acceptance for native Room writes, the Korean detector, and live recipient boundaries."""
 
-# ruff: noqa: S101 -- assertions are acceptance criteria for this scenario.
 from __future__ import annotations
 
 import asyncio
@@ -99,7 +98,6 @@ async def _recover(
         other = post(fx.room_id, "같은 명령으로 복구 " + RAW[2])
         with detector_outage(url):
             await _refused(fx, writer, other, 503)
-        # Drop the first success response at the transport, after the server committed.
         before = await durable_counts(fx)
         async with writer.stream(
             "POST",
@@ -126,7 +124,6 @@ async def _recover(
             },
         )
         await _refused(fx, writer, different, 409)
-        # A private attachment field and the unbounded text body both fail before a receipt.
         await _refused(
             fx,
             writer,
@@ -140,7 +137,6 @@ async def _recover(
         _safe(stale.json(), RAW)
         _same(prior, await durable_counts(fx))
         await policies.publish("enforce")
-        # The same failed targeted command now becomes the physical-worker positive control.
         return {
             "rejected_command": command,
             "recovered_message": UUID(replay["messageId"]),
@@ -373,7 +369,6 @@ async def verify(fixture: WorkFixture, stack: TimelineStack, output: Path) -> di
     evidence: dict[str, Any] = {}
 
     def record(stage: str, result: object) -> None:
-        # Retain completed, body-free checks if a later browser or worker operation fails.
         evidence[stage] = result
         interim = output / "policy-checks.tmp"
         interim.write_text(json.dumps(evidence, indent=2) + "\n")
@@ -386,8 +381,6 @@ async def verify(fixture: WorkFixture, stack: TimelineStack, output: Path) -> di
         try:
             result = await work
         except Exception as exc:
-            # All diagnostics are classifications or source positions. Exception messages, URLs,
-            # database values, UUIDs and tokens are deliberately excluded.
             frames = [
                 {"file": Path(frame.filename).name, "line": frame.lineno, "function": frame.name}
                 for frame in traceback.extract_tb(exc.__traceback__)

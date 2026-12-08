@@ -39,7 +39,6 @@ async def settle(
 
 async def settle_reclaimed(run_id: uuid.UUID, status: str, context: OrgContext) -> None:
     if status == "completed":
-        # API/step outputs commit with the resume. A schedule needs only the status.
         await triggers.settle(run_id, status, context)
     elif status in {"stale", "failed", "canceled"}:
         await settle(run_id, status, context)

@@ -5,7 +5,6 @@ import { useTranslations } from 'next-intl'
 import { useCredentialAuditLogs } from '@/lib/hooks/use-credentials'
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
 
-/** Recent audit rows; only mounted for callers who may edit the credential (13.9). */
 export function CredentialAuditSection({ credentialId }: { credentialId: string }) {
   const t = useTranslations('credentials.detail')
   const { data: auditLogs } = useCredentialAuditLogs(credentialId, 10)

@@ -12,10 +12,6 @@ interface WittyLoadingMessageProps {
   className?: string
 }
 
-// 모듈 레벨 상태 — 컴포넌트가 streaming 중 remount 되더라도 (assistant-ui 가
-// 청크마다 메시지 트리를 재구성하면 발생) 메시지 텍스트와 다음 rotate 시각이
-// 유지된다. 이전엔 ``useState(() => pickRandom(...))`` 초기값이 mount 마다
-// 새로 추첨되어 스트리밍 청크 타이밍에 메시지가 휘둘렸다.
 let _currentMessage: string | null = null
 let _recent: string[] = []
 let _nextRotateAt = 0
@@ -44,9 +40,6 @@ export function WittyLoadingMessage({ className }: WittyLoadingMessageProps) {
     messagesRef.current = messages
   }, [messages])
 
-  // setInterval 이 아니라 setTimeout 체이닝으로 다음 rotate 시각을 모듈 상태에
-  // 묶어둔다. 컴포넌트가 remount 되어도 ``_nextRotateAt`` 까지 남은 시간만큼만
-  // 대기하므로, 청크가 빈번해도 회전 주기는 일정하게 ~3 초로 유지된다.
   useEffect(() => {
     let cancelled = false
 

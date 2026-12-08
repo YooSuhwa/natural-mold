@@ -19,8 +19,8 @@ from tests.e2e_port_fixtures import reserved_e2e_ports as reserved_e2e_ports
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-import e2e_cleanup_lifecycle as lifecycle  # noqa: E402
-from e2e_cleanup_checker import (  # noqa: E402
+import e2e_cleanup_lifecycle as lifecycle
+from e2e_cleanup_checker import (
     ManifestValidationError,
     load_and_validate,
     validate_payload,
@@ -662,7 +662,6 @@ def test_validate_payload_rejects_playwright_failure_without_own_diagnostics(
 def test_validate_payload_accepts_exporter_smoke_receipt_without_playwright_dotfile(
     tmp_path: Path,
 ) -> None:
-    # Given a real exporter input containing Playwright's internal dotfile.
     payload = _manifest(tmp_path)
     run_root = tmp_path / ".moldy-test-run.dotfile-export"
     result_directory = run_root / "frontend/test-results/scripted-smoke"
@@ -706,7 +705,6 @@ def test_validate_payload_accepts_exporter_smoke_receipt_without_playwright_dotf
 
     validate_payload(payload, repository_root=tmp_path)
 
-    # Then the internal dotfile is neither persisted nor declared.
     paths = [entry["path"] for entry in receipt["files"]]
     assert "results/playwright-artifacts/.last-run.json" not in paths
     assert not (
@@ -717,13 +715,11 @@ def test_validate_payload_accepts_exporter_smoke_receipt_without_playwright_dotf
 def test_validate_payload_rejects_cross_lane_project_pairing(tmp_path: Path) -> None:
     payload = _manifest(tmp_path, project="live-manual")
 
-    # When the receipt is checked, then pairing cannot be forged.
     with pytest.raises(ManifestValidationError, match="project_lane"):
         validate_payload(payload, repository_root=tmp_path)
 
 
 def test_validate_payload_accepts_exact_live_cases(tmp_path: Path) -> None:
-    # Given the live lane's exact selected and executed cases plus aggregate egress.
     payload = _manifest(tmp_path, lane="live", project="live-manual")
     nodes = list(_LIVE_NODES)
     payload.update(
@@ -754,8 +750,6 @@ def test_validate_payload_accepts_exact_live_cases(tmp_path: Path) -> None:
     )
 
     validate_payload(payload, repository_root=tmp_path)
-
-    # Then the exact-case and aggregate-only policy is accepted.
 
 
 def test_validate_payload_rejects_live_egress_with_only_rate_limits(tmp_path: Path) -> None:
@@ -807,8 +801,6 @@ def test_validate_payload_rejects_forged_live_set(tmp_path: Path) -> None:
     with pytest.raises(ManifestValidationError, match="live_selection"):
         validate_payload(payload, repository_root=tmp_path)
 
-    # Then matching only the count is insufficient.
-
 
 def test_validate_payload_accepts_reconnect_in_scripted_smoke(tmp_path: Path) -> None:
     payload = _manifest(tmp_path)
@@ -829,11 +821,8 @@ def test_validate_payload_rejects_non_smoke_scripted_smoke_node(tmp_path: Path) 
     with pytest.raises(ManifestValidationError, match="smoke_selection"):
         validate_payload(payload, repository_root=tmp_path)
 
-    # Then generic e2e paths cannot stand in for smoke coverage.
-
 
 def test_validate_payload_accepts_manifest_first_scripted_capture_export(tmp_path: Path) -> None:
-    # Given the exporter order: manifest first, then artifact paths in lexical order.
     payload = _manifest(tmp_path, project="scripted-capture")
     nodes = ["scripted-capture::e2e/captures/dashboard.spec.ts::captures dashboard"]
     payload["selected_ids"] = nodes
@@ -871,8 +860,6 @@ def test_validate_payload_accepts_manifest_first_scripted_capture_export(tmp_pat
 
     validate_payload(payload, repository_root=tmp_path)
 
-    # Then its manifest-first receipt order matches the exporter contract.
-
 
 @pytest.mark.parametrize("mutation", ["hash", "extra_file", "symlink", "hardlink"])
 def test_validate_payload_rejects_export_tampering(tmp_path: Path, mutation: str) -> None:
@@ -900,7 +887,6 @@ def test_validate_payload_rejects_export_tampering(tmp_path: Path, mutation: str
 def test_validate_payload_fails_closed_on_export_ancestor_swap_back(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    # Given a valid export and a deterministic rename-away/replace/restore traversal attack.
     payload = _manifest(tmp_path)
     export = payload["export"]
     assert isinstance(export, dict)
@@ -925,14 +911,12 @@ def test_validate_payload_fails_closed_on_export_ancestor_swap_back(
     with pytest.raises(ManifestValidationError, match="export_tree"):
         validate_payload(payload, repository_root=tmp_path)
 
-    # Then the checker rejects the receipt and the attacker tree was never traversed.
     assert marker.read_text() == "must remain untouched"
     assert not saved.exists()
     assert (directory / "export-manifest.json").is_file()
 
 
 def test_validate_payload_rejects_secret_shaped_persistent_content(tmp_path: Path) -> None:
-    # Given a listed file whose checksum matches but whose content resembles a secret.
     payload = _manifest(tmp_path)
     export = payload["export"]
     assert isinstance(export, dict)
@@ -965,7 +949,6 @@ def test_validate_payload_rejects_secret_shaped_persistent_content(tmp_path: Pat
 def test_validate_payload_rejects_per_file_export_size_before_read(
     tmp_path: Path, mutation: str
 ) -> None:
-    # Given a file whose receipt or lstat size exceeds the exporter policy before content is read.
     payload = _manifest(tmp_path)
     export = payload["export"]
     assert isinstance(export, dict)
@@ -985,7 +968,6 @@ def test_validate_payload_rejects_per_file_export_size_before_read(
 
 
 def test_validate_payload_rejects_export_total_size_before_tree_read(tmp_path: Path) -> None:
-    # Given three individually bounded files whose declared aggregate exceeds the export policy.
     payload = _manifest(tmp_path)
     export = payload["export"]
     assert isinstance(export, dict)
@@ -1006,11 +988,8 @@ def test_validate_payload_rejects_export_total_size_before_tree_read(tmp_path: P
             }
         )
 
-    # When the total receipt size is evaluated before the export tree is read.
     with pytest.raises(ManifestValidationError, match="export_total_size"):
         validate_payload(payload, repository_root=tmp_path)
-
-    # Then aggregate memory pressure cannot be hidden behind individually valid entries.
 
 
 @pytest.mark.parametrize(
@@ -1025,7 +1004,6 @@ def test_validate_payload_rejects_export_total_size_before_tree_read(tmp_path: P
 def test_validate_payload_accepts_expected_self_test_receipts(
     tmp_path: Path, self_test: str, status: str, reason: str, exit_code: int
 ) -> None:
-    # Given an expected forced-failure or SIGINT receipt with cleanup/export proof.
     payload = _manifest(tmp_path)
     payload.update(
         {
@@ -1040,14 +1018,11 @@ def test_validate_payload_accepts_expected_self_test_receipts(
 
     validate_payload(payload, repository_root=tmp_path)
 
-    # Then the deliberate receipt remains checker-valid.
-
 
 @pytest.mark.parametrize("exit_code", [0, 130])
 def test_validate_payload_rejects_server_failure_without_bounded_server_start_exit(
     tmp_path: Path, exit_code: int
 ) -> None:
-    # Given a server-failure receipt with a successful or signal-shaped child exit.
     payload = _manifest(tmp_path)
     payload.update(
         {
@@ -1063,11 +1038,8 @@ def test_validate_payload_rejects_server_failure_without_bounded_server_start_ex
     with pytest.raises(ManifestValidationError, match="self_test"):
         validate_payload(payload, repository_root=tmp_path)
 
-    # Then only a bounded non-signal server-start failure is accepted.
-
 
 def test_validate_payload_accepts_normal_playwright_failure_receipt(tmp_path: Path) -> None:
-    # Given a normal E2E run that selected and executed one case before Playwright failed.
     payload = _manifest(tmp_path)
     payload.update(
         {
@@ -1094,8 +1066,6 @@ def test_validate_payload_accepts_normal_playwright_failure_receipt(tmp_path: Pa
     )
 
     validate_payload(payload, repository_root=tmp_path)
-
-    # Then the non-forced Playwright failure remains checker-valid.
 
 
 def test_validate_payload_rejects_normal_playwright_failure_without_diagnostics(
@@ -1205,8 +1175,6 @@ def test_validate_payload_rejects_normal_playwright_failure_contract_mutations(
     with pytest.raises(ManifestValidationError):
         validate_payload(payload, repository_root=tmp_path)
 
-    # Then wrong status, reason, and exit semantics cannot masquerade as normal failure.
-
 
 @pytest.mark.parametrize(
     ("selected", "executed"),
@@ -1241,8 +1209,6 @@ def test_validate_payload_rejects_normal_playwright_execution_mismatch(
     with pytest.raises(ManifestValidationError, match="node_execution_mismatch"):
         validate_payload(payload, repository_root=tmp_path)
 
-    # Then a normal failure must prove a nonempty exact selected/executed set.
-
 
 def test_validate_payload_rejects_execution_startup_failure_without_logs(tmp_path: Path) -> None:
     payload = _manifest(tmp_path)
@@ -1263,7 +1229,6 @@ def test_validate_payload_rejects_execution_startup_failure_without_logs(tmp_pat
 def test_main_dispatches_mixed_postgres_and_e2e_manifests(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    # Given one manifest per supported runner, already parsed by the shared read boundary.
     script_path = Path(__file__).resolve().parents[2] / "scripts/check-isolation-cleanup.py"
     spec = importlib.util.spec_from_file_location("cleanup_cli", script_path)
     assert spec is not None and spec.loader is not None
@@ -1293,7 +1258,6 @@ def test_main_dispatches_mixed_postgres_and_e2e_manifests(
 
     exit_code = module.main()
 
-    # Then each remains on its own checker without changing PostgreSQL validation.
     assert exit_code == 0
     assert calls == ["postgres", "postgres_live", "e2e", "e2e_live"]
 
@@ -1322,12 +1286,9 @@ def test_validate_live_absence_rejects_actual_loopback_listener(
 
 
 def test_validate_live_absence_accepts_bound_non_listener(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Given a locally bound but non-listening port, analogous to TIME_WAIT bind contention.
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as bound_socket:
         bound_socket.bind(("127.0.0.1", 0))
         port = bound_socket.getsockname()[1]
         payload = _configure_live_absence_probe(monkeypatch, port)
 
         lifecycle.validate_live_absence(payload)
-
-    # Then bind availability is not mistaken for an active E2E listener.

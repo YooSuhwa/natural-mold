@@ -30,7 +30,6 @@ function savedTurn(id: string, content: string, response: string, parent: string
     uiMessageId: message.id + '-stored',
     parentMessageId: index === 0 ? parent : id,
     checkpointId: id + '-head',
-    // A canonical head need not itself be an editable message.
     parentCheckpointId: index === 0 ? id + '-parent' : null,
     siblingCheckpointIds: [] as string[],
   }))

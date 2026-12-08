@@ -72,7 +72,6 @@ async def test_private_agent_metadata_never_serializes_foreign_linked_content(
     api_case.client.cookies.set(ACTIVE_ORG_COOKIE, str(own.org_id))
     endpoint = f"/api/agents/{api_case.first.agent_id}" if surface == "detail" else "/api/agents"
     response = await api_case.client.get(endpoint)
-    # Then metadata from company B cannot be included in a successful company A response.
     leaked = foreign_marker in response.text
     await db.rollback()
     assert not leaked, response.text
@@ -133,7 +132,6 @@ async def test_republication_denial_keeps_pending_sql_unflushed(
         stored = await db.scalar(select(Agent.name).where(Agent.id == pending_id))
     staged = pending in db.dirty
     await db.rollback()
-    # Then complete target authorization precedes private SQL effects.
     assert denied
     assert flush.call_count == 0
     assert stored == original

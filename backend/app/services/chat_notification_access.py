@@ -102,7 +102,6 @@ async def _authorized_destinations(
 ) -> dict[UUID, ChatNotificationDestination]:
     if not ids:
         return {}
-    # The delivery worker and both GET routes must use the same live membership check.
     try:
         await require_private_actor(db, ctx)
     except AppError as exc:
@@ -222,8 +221,6 @@ async def resolve_work_destination(
     if ref.goal_id is not None:
         if not await lock_active_notice_recipient(db, ctx):
             return None
-        # The decision and bell commit together. An edit uses conversation -> goal;
-        # if it is already writing, the outbox retries after its transaction finishes.
         conversation = await db.scalar(
             select(Conversation.id)
             .where(

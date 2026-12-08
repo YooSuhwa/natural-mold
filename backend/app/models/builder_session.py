@@ -26,14 +26,12 @@ class BuilderSession(RequiredOrgScope, Base):
     current_phase: Mapped[int] = mapped_column(default=0, nullable=False)
     project_path: Mapped[str] = mapped_column(String(500), default="", nullable=False)
 
-    intent: Mapped[dict | None] = mapped_column(JSON)  # type: ignore[type-arg]
-    tools_result: Mapped[list | None] = mapped_column(JSON)  # type: ignore[type-arg]
-    middlewares_result: Mapped[list | None] = mapped_column(JSON)  # type: ignore[type-arg]
+    intent: Mapped[dict | None] = mapped_column(JSON)
+    tools_result: Mapped[list | None] = mapped_column(JSON)
+    middlewares_result: Mapped[list | None] = mapped_column(JSON)
     system_prompt: Mapped[str | None] = mapped_column(Text)
-    draft_config: Mapped[dict | None] = mapped_column(JSON)  # type: ignore[type-arg]
+    draft_config: Mapped[dict | None] = mapped_column(JSON)
 
-    # ``ON DELETE SET NULL`` — agent 가 삭제돼도 builder session 은 감사/
-    # 히스토리 트레일 보존을 위해 살아남고 reference 만 끊는다. cascade 아님.
     agent_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("agents.id", ondelete="SET NULL"), nullable=True
     )

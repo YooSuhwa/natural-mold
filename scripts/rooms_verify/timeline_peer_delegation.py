@@ -1,6 +1,5 @@
 """Exercise the real Room queue, two workers' turns, and one private peer reply."""
 
-# ruff: noqa: S101 -- executable acceptance checks against isolated product services.
 import asyncio
 from dataclasses import replace
 from pathlib import Path

@@ -103,7 +103,6 @@ async def test_live_catalog_scope_and_serialized_invitation_retries(
                     json={"items": [{"type": "tool", "id": str(tool.id), "enabled": False}]},
                     headers={**login.headers(), "If-Match": original.headers["etag"]},
                 )
-                # Then: one durable audit and override commit atomically.
                 assert changed.status_code == 200
                 async with sessions() as db:
                     events = list(
@@ -133,12 +132,9 @@ async def test_live_catalog_scope_and_serialized_invitation_retries(
                         )
                     )
 
-                # Given: two HTTP retries for the same pending invitation.
-                # When: separate PostgreSQL request transactions race.
                 async with anyio.create_task_group() as tasks:
                     tasks.start_soon(invite)
                     tasks.start_soon(invite)
-                # Then: the organization lock prevents duplicate rows and token hashes.
                 assert sorted(reply.status_code for reply in replies) == [200, 201]
                 assert replies[0].json()["id"] == replies[1].json()["id"]
                 assert replies[0].json()["token"] == replies[1].json()["token"]
@@ -153,7 +149,6 @@ async def test_live_catalog_scope_and_serialized_invitation_retries(
                     assert len(rows) == 1
                     assert rows[0].id == UUID(replies[0].json()["id"])
 
-                # Reissuing the same original link is also serialized across request sessions.
                 resent: list[Response] = []
 
                 async def resend() -> None:

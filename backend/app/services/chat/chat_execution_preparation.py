@@ -162,8 +162,6 @@ async def prepare_executable_conversation(
     except RuntimePolicySnapshotError as exc:
         raise ConflictError(exc.code, exc.code) from None
     if not commit_policy_snapshot:
-        # Config hydration refreshes this row with populate_existing and autoflush disabled.
-        # Persist the snapshot inside the admission transaction before that refresh.
         await db.flush([conversation])
         return agent_id
     await db.commit()

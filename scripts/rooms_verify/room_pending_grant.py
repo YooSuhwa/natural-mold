@@ -1,6 +1,5 @@
 """Verify delayed membership grants on a single real FastAPI, PostgreSQL and OpenFGA stack."""
 
-# ruff: noqa: S101 -- assertions are the acceptance criteria for this test.
 from __future__ import annotations
 
 import argparse

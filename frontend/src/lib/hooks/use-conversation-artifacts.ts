@@ -15,8 +15,6 @@ export function useConversationArtifacts(conversationId: string | null | undefin
     staleTime: 15_000,
   })
 
-  // A failed refetch can retain old rows in the query cache. Keep the rail and
-  // its download actions in sync with the current viewer's lookup before paint.
   const data = query.isError ? undefined : query.data
   useLayoutEffect(() => {
     if (conversationId && (query.isError || data)) {

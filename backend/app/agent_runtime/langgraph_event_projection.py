@@ -86,7 +86,6 @@ def compaction_cutoff(event: StoredProtocolEvent) -> tuple[int, str | None] | No
     index = summarization.get("cutoff_index")
     if not isinstance(index, int) or index <= 0:
         return None
-    # Newer checkpoints retain the message ID across deletions before the cutoff.
     message_id = summarization.get("cutoff_message_id")
     return index, message_id if isinstance(message_id, str) else None
 

@@ -12,10 +12,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-import e2e_failure_diagnostics as diagnostics  # noqa: E402
-import e2e_runner_playwright as playwright  # noqa: E402
-from e2e_cleanup_export import validate_export  # noqa: E402
-from postgres_cleanup_checker import ManifestValidationError  # noqa: E402
+import e2e_failure_diagnostics as diagnostics
+import e2e_runner_playwright as playwright
+from e2e_cleanup_export import validate_export
+from postgres_cleanup_checker import ManifestValidationError
 
 
 def _sha256(content: bytes) -> str:
@@ -163,7 +163,6 @@ def test_execution_parse_reports_only_unexpected_terminal_failures(tmp_path: Pat
 
     execution = playwright.parse_playwright_execution_json(receipt)
 
-    # Then only the unexpected failure can enter sanitized export diagnostics.
     assert len(execution.nodes) == 2
     assert [
         (item.node_id, item.status, item.location, item.network_failure_codes)
@@ -274,16 +273,11 @@ def test_execution_parse_bounds_unexpected_failure_diagnostics(tmp_path: Path) -
     with pytest.raises(playwright.PlaywrightReceiptError, match="unexpected_outcome_limit"):
         playwright.parse_playwright_execution_json(receipt)
 
-    # Then unbounded failed-test metadata cannot reach the persistent export.
-
 
 def test_validate_export_accepts_manifest_only_sanitized_source_rejection(tmp_path: Path) -> None:
-    # Given an empty export whose manifest records only allowlisted failure metadata.
     export = _write_fallback_export(tmp_path, _source_rejection())
 
     validate_export(export, "scripted-full", tmp_path)
-
-    # Then the failed run retains safe diagnostics without retaining raw artifacts.
 
 
 def test_validate_export_accepts_manifest_only_rejection_without_failed_tests(
@@ -334,8 +328,6 @@ def test_validate_export_rejects_untrusted_source_rejection_metadata(
     with pytest.raises(ManifestValidationError):
         validate_export(export, "scripted-full", tmp_path)
 
-    # Then unknown rules, unsafe paths, extra fields, and untrusted diagnostics fail closed.
-
 
 @pytest.mark.parametrize("mutation", ["omitted", "mismatch"])
 def test_validate_export_requires_receipt_manifest_rejection_parity(
@@ -357,7 +349,6 @@ def test_validate_export_requires_receipt_manifest_rejection_parity(
 def test_validate_export_rejects_source_rejection_with_persisted_raw_artifact(
     tmp_path: Path,
 ) -> None:
-    # Given a source-rejection manifest that also declares an otherwise valid raw artifact.
     rejection = _source_rejection()
     export = _write_fallback_export(tmp_path, rejection)
     directory = tmp_path / str(export["export_directory"])
@@ -384,5 +375,3 @@ def test_validate_export_rejects_source_rejection_with_persisted_raw_artifact(
 
     with pytest.raises(ManifestValidationError):
         validate_export(export, "scripted-full", tmp_path)
-
-    # Then manifest-only fallback cannot accidentally retain a raw diagnostic file.

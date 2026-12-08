@@ -140,7 +140,6 @@ function Comparison({
   }
   if (!target.data) return null
   const version = target.data
-  // "Previous": what this version changed. "Draft": what restoring it would change.
   const base = mode === 'draft' ? workflow.draft_definition : (previous.data?.definition ?? EMPTY)
   const diff = diffDefinitions(base, version.definition)
   const agentNames = new Map((agents.data ?? []).map((agent) => [agent.id, agent.name]))

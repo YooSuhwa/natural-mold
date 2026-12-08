@@ -106,6 +106,21 @@ class CommentScanTest(unittest.TestCase):
                 self.assertTrue(row["protected"])
                 self.assertEqual(row["whole_lines"], [])
 
+    def test_eslint_globals_require_a_block_directive(self):
+        source = (
+            b"// global chat navigator (in the root layout shell), which is outside the chat\n"
+            b"// globals widget:readonly\n"
+            b"/** global options for this component */\n"
+            b"/*global widget */\n"
+            b"/*\n globals widget:readonly, host:writable */\n"
+        )
+        rows = scan_file("layout.tsx", source)
+        self.assertEqual(
+            [row["protected"] for row in rows],
+            ["", "", "", "tool directive", "tool directive"],
+        )
+        self.assertEqual([line for row in rows for line in row["whole_lines"]], [1, 2, 3])
+
     def test_selected_scope_and_exclusions(self):
         self.assertEqual(language_for(".husky/pre-commit"), "bash")
         self.assertEqual(language_for("office/tsconfig.json"), "json")

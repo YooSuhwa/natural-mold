@@ -32,7 +32,7 @@ async def test_queue_claim_rechecks_agent_can_run(db, install) -> None:
     assert queued.status == "pending"
     conversation = await db.get(Conversation, conversation_id)
     assert conversation is not None and conversation.queue_paused
-    conversation.queue_paused = False  # what POST …/run-inputs/resume does
+    conversation.queue_paused = False
     await db.commit()
     install(_service("shadow", samples=samples))
     claimed = await conversation_run_queue_service.claim_next_input(

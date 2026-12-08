@@ -44,7 +44,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # messages 테이블 재생성 (데이터는 복원 불가)
     op.create_table(
         "messages",
         sa.Column("id", sa.Uuid(), nullable=False),

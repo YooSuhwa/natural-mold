@@ -134,7 +134,7 @@ async def create_tool(
         },
     )
     await db.commit()
-    await apply_lifecycle(change, authz)  # read-your-writes before responding (8.6)
+    await apply_lifecycle(change, authz)
     return _to_response(tool)
 
 

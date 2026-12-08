@@ -112,7 +112,6 @@ async def check_queued_followup_size(
     )
     parts.append(text)
     combined = compose_room_input_text(root, parts)
-    # Protected ordinary Room graph IDs are canonical, hyphenated UUIDs at dispatch.
     validate_queue_input_payload(
         {"messages": [{"role": "user", "id": str(assignment.id), "content": combined}]}
     )

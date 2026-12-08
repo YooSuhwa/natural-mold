@@ -12,7 +12,6 @@ def _memo_path(path: str, *, search: bool = False) -> bool:
     parts = path.casefold().split("/")
     if len(parts) < 2 or parts[1] != "agents":
         return False
-    # A search of the /agents mount or the agent's own directory intersects its memo.
     return (search and len(parts) in (2, 3)) or (len(parts) == 4 and parts[3] == "agents.md")
 
 
@@ -29,7 +28,7 @@ def private_memo_file_call(name: str, args: object) -> bool:
     key, other = ("path", "file_path") if name == "grep" else ("file_path", "path")
     target = args.get(key)
     if name == "grep" and target is None:
-        target = "/"  # The native grep default. Filter file groups from its output below.
+        target = "/"
     if not isinstance(target, str) or (other in args and args[other] != target):
         return True
     try:
@@ -46,16 +45,12 @@ def public_grep_result(content: object) -> str:
     retained: list[str] = []
     hiding = False
     removed = False
-    # Deep Agents emits an absolute file heading and indents every matched/context
-    # line. Split only on its actual separator, treating other Unicode characters
-    # as data within a line.
     for line in content.split("\n"):
         if line.startswith("/"):
             path, separator, suffix = line.partition(":")
             try:
                 path = canonicalize_virtual_path(path)
             except UnsafeFilesystemPath:
-                # Its following rows have no trustworthy file attribution.
                 hiding = removed = True
             else:
                 if _memo_path(path):

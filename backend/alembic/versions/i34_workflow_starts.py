@@ -126,7 +126,6 @@ def upgrade() -> None:
         )
         batch.create_check_constraint("ck_workflow_runs_started_from", _in("started_from", _STARTS))
         batch.create_index("ix_workflow_runs_webhook_id", ["webhook_id"])
-    # Runs a chat tool started before this column existed.
     op.execute(
         sa.text(
             "UPDATE workflow_runs SET started_from = 'chat_tool' "

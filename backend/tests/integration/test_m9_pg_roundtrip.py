@@ -177,7 +177,6 @@ def test_m9_roundtrip_preserves_user_created_mcp_connections(
             {"uid": user_id},
         ).fetchone()
         assert migrated is not None
-        # Critical: extra_config matches ConnectionExtraConfig (extra='forbid')
         assert set(migrated[2].keys()) == {
             "url",
             "auth_type",
@@ -218,7 +217,6 @@ def test_m9_roundtrip_preserves_user_created_mcp_connections(
             },
         )
 
-    # Downgrade → only the sentinel row should disappear
     command.downgrade(alembic_config, "m8_add_connections")
 
     with pg_engine.connect() as conn:
@@ -230,8 +228,6 @@ def test_m9_roundtrip_preserves_user_created_mcp_connections(
         assert user_conn_id in ids, "user-created MCP connection was wiped"
         assert len(ids) == 1
 
-    # Re-upgrade to verify the migration remains idempotent. The isolated
-    # database fixture owns cleanup and drops the whole database afterward.
     command.upgrade(alembic_config, "m9_migrate_mcp_to_connections")
 
     with pg_engine.connect() as conn:

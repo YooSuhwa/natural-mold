@@ -152,8 +152,6 @@ async def test_shared_agent_revocation_denies_existing_run_while_room_request_re
         assert captured.credential_subject_user_id == expected_subject
         await worker.commit()
 
-        # The requester still owns the room and the agent still belongs to its roster.
-        # Only the independent right to run the agent disappears at this boundary.
         await fga.delete([consumer])
         principal = Principal.for_user(owner)
         assert await authz.check(principal, "can_request", room, consistency="HIGHER_CONSISTENCY")

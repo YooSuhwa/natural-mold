@@ -40,8 +40,6 @@ export function ChatImage({
     loadedImageSources.has(displaySrc) ? displaySrc : null,
   )
   const [errorSrc, setErrorSrc] = useState<string | null>(null)
-  // API images load through apiFetchBinary + object URLs (plan 13.10);
-  // external and data: URLs stay direct.
   const isApiImage = resolvedSrc.startsWith(`${API_BASE}/`)
   const displayBinary = useApiObjectUrl(isApiImage ? displaySrc : null)
   const originalBinary = useApiObjectUrl(isApiImage && open ? resolvedSrc : null)

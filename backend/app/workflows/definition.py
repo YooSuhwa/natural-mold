@@ -30,7 +30,6 @@ from app.conditions import Clause, Condition
 
 SCHEMA_VERSION: Final = "moldy.workflow.v1"
 INPUT_REF: Final = "input"
-# Inside a ``for_each`` node's prompt: the current item (workflow-nodes-plan 3.2).
 ITEM_REF: Final = "item"
 MAX_NODES: Final = 50
 MAX_EDGES: Final = 200
@@ -45,7 +44,6 @@ MAX_CASES: Final = 10
 Identifier = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")]
 Pointer = Annotated[str, Field(pattern=r"^(/[^/]{1,64}){0,8}$")]
 Label = Annotated[str, Field(max_length=80)]
-# Fixed exits (decision, approval, ask, loop limit, switch default) or a switch case name.
 EdgeWhen = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")]
 FIXED_EXITS: Final = frozenset(
     {"true", "false", "approved", "rejected", "limit", "answered", "timeout", "default"}
@@ -60,8 +58,6 @@ class _Strict(BaseModel):
 class Ref(_Strict):
     node: Identifier
     path: Pointer = ""
-    # A loop (workflow-loop-plan 3.1): the previous round's value of a later step in the
-    # same loop; empty in the first round. Stored only when set.
     previous: bool = False
 
     @model_serializer(mode="wrap")
@@ -86,7 +82,6 @@ Template = Annotated[list[Segment], Field(max_length=MAX_SEGMENTS)]
 
 class WorkflowInput(_Strict):
     name: Identifier
-    # ``file``: an upload id; agent steps that reference it get the file attached (N8).
     type: Literal["string", "number", "integer", "boolean", "file"] = "string"
     required: bool = True
     label: Label | None = None
@@ -142,13 +137,9 @@ class Repeat(_Strict):
 
 class DecisionNode(_Node):
     type: Literal["decision_bool"]
-    # ``rule`` compares values (``condition``); ``llm`` asks the system model ``question``
-    # (workflow-nodes-plan N3/N4). The judgment-model evaluator waits for item 22 (N9).
     evaluator: Literal["rule", "llm"] = "rule"
     condition: Condition | None = None
     question: Template | None = None
-    # Set when one exit goes back to an earlier step; the ``limit`` exit is then taken
-    # once ``max_rounds`` rounds have run. Stored only when set.
     repeat: Repeat | None = None
 
     @model_validator(mode="after")
@@ -305,7 +296,6 @@ class ApprovalNode(_Node):
     title: Template
     body: Template = []
     timeout_minutes: int | None = Field(default=None, ge=1, le=MAX_APPROVAL_MINUTES)
-    # The runner when unset (stored only when set).
     approver: Approver | None = None
 
     @model_serializer(mode="wrap")

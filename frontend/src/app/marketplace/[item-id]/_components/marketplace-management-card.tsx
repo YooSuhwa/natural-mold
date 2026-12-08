@@ -23,7 +23,6 @@ import type {
 
 interface Props {
   item: MarketplaceItem
-  /** `can_manage` (owner or manager grant): visibility, unpublish, ACL (plan 13.9). */
   canManage: boolean
   isSuperUser: boolean
   onManageAcl: () => void
@@ -81,7 +80,6 @@ export function MarketplaceManagementCard({ item, canManage, isSuperUser, onMana
   }
 
   async function handleVisibilityChange(next: MarketplaceVisibility) {
-    // ``system`` 은 super_user 시드만 — PATCH 로는 변경 불가.
     if (!item || next === item.visibility || next === 'system') return
     await runMutation(
       () => patchItem.mutateAsync({ visibility: next } satisfies MarketplaceItemPatchBody),
@@ -111,7 +109,6 @@ export function MarketplaceManagementCard({ item, canManage, isSuperUser, onMana
               onValueChange={(v) => v && handleVisibilityChange(v as MarketplaceVisibility)}
             >
               <SelectTrigger className="w-56" aria-label={t('management.visibility')}>
-                {/* The trigger shows the label, never the raw value ("restricted"). */}
                 <SelectValue>
                   {(selected: unknown) =>
                     VISIBILITIES.find((value) => value === selected)

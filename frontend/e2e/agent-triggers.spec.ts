@@ -28,8 +28,6 @@ test.describe('Agent schedule triggers', () => {
       id: string
       provider: string
     }[]
-    // Scheduled triggers require a "fixed"-identity agent; its credential is
-    // resolved from the model's default (the seeded LiteLLM model is bound).
     const litellmModel = models.find((m) => m.provider === 'openai_compatible')
     if (!litellmModel) throw new Error('openai_compatible LiteLLM model should be seeded')
     const agent = (await (

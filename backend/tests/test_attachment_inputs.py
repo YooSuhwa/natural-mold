@@ -124,7 +124,6 @@ def _call(middleware: AttachmentInputMiddleware, messages: list[Any]) -> list[An
     [
         ("image/png", True, "image"),
         ("image/png", False, "image_no_vision"),
-        # Unknown support never sends an image: a text-only model would fail every turn.
         ("image/jpeg", None, "image_no_vision"),
         ("image/svg+xml", True, "unsupported"),
         ("text/plain; charset=utf-8", None, "text"),
@@ -192,8 +191,8 @@ def test_middleware_expands_image_and_text_without_touching_state(tmp_path: Path
     assert "안녕 첨부" in file_block["text"]
     assert "doc.zip" in archive_note["text"] and "application/zip" in archive_note["text"]
     assert sent.id == state_message.id
-    assert ATTACHMENT_REFS_KEY not in sent.additional_kwargs  # not sent to the provider
-    assert state_message.content == "look"  # the checkpointed message keeps references only
+    assert ATTACHMENT_REFS_KEY not in sent.additional_kwargs
+    assert state_message.content == "look"
 
 
 def test_middleware_rechecks_vision_and_missing_rows(tmp_path: Path) -> None:
@@ -204,7 +203,6 @@ def test_middleware_rechecks_vision_and_missing_rows(tmp_path: Path) -> None:
         "mime_type": "image/png",
         "form": "image",
     }
-    # Pinned as an image, but the agent's model no longer has vision.
     middleware = AttachmentInputMiddleware(AttachmentInputs({image.id: image}, False))
 
     (sent,) = _call(middleware, [_human("hi", [_ref(image, "image"), gone])])
@@ -250,7 +248,6 @@ def test_middleware_downscales_large_images_and_caps_text(tmp_path: Path) -> Non
 
 def test_middleware_sends_pdf_text_not_the_file(tmp_path: Path) -> None:
     pdf = _file(tmp_path, "report.pdf", "application/pdf", _pdf("First page", "", "Third page"))
-    # Vision does not matter: only the extracted text is sent.
     middleware = AttachmentInputMiddleware(AttachmentInputs({pdf.id: pdf}, None))
 
     (sent,) = _call(middleware, [_human("read", [_ref(pdf, "pdf")])])
@@ -377,7 +374,6 @@ def upload_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     from app import database
 
     monkeypatch.setattr(settings, "upload_dir", str(tmp_path / "uploads"))
-    # The runtime opens its own company session (``runtime_db_session_factory``).
     monkeypatch.setattr(database, "async_session", TestSession)
     return tmp_path / "uploads"
 
@@ -430,7 +426,6 @@ async def test_prepare_tags_input_and_records_the_run(
         (str(pdf_id), "pdf"),
     ]
     assert inputs is not None
-    # this conversation only
     assert set(inputs.files) == {str(text_id), str(image_id), str(pdf_id)}
     assert inputs.supports_vision is vision
     async with TestSession() as db:
@@ -620,7 +615,7 @@ async def test_worker_runs_with_tagged_input_and_attachment_inputs(upload_dir: P
 
     async def capture(run_cfg: Any, payload: Any, **_kwargs: Any) -> AsyncGenerator[str, None]:
         captured["cfg"], captured["payload"] = run_cfg, payload
-        if False:  # pragma: no cover - async generator shape
+        if False:
             yield ""
 
     registry = conversation_run_worker.RunTaskRegistry(worker_instance_id="attachment-worker")
@@ -670,7 +665,6 @@ async def test_file_list_shows_the_latest_recorded_form(upload_dir: Path) -> Non
             .values(is_active=False, status="completed")
         )
         await db.commit()
-    # A regenerate after the model gained vision records the image again.
     second = await _seed_run(conversation_id, supports_vision=True)
     await _prepare(second, conversation_id, [image_id], payload)
 

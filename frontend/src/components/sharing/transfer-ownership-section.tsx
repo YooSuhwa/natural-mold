@@ -16,10 +16,8 @@ import { shareErrorMessage, transferBlockers, type TransferBlocker } from './sha
 interface TransferOwnershipSectionProps {
   backend: ShareBackend
   resourceName: string
-  /** Governors (not the owner) must give a reason (10.7). */
   isOwner: boolean
   ownerKey: string | null
-  /** Called when the transfer leaves the caller without sharing rights. */
   onLostAccess: () => void
 }
 
@@ -48,7 +46,6 @@ export function TransferOwnershipSection({
 
   async function run() {
     if (!owner || !transfer) return
-    // Only an owner who keeps a manager grant stays in a dialog that still applies.
     const keepsAccess = isOwner && keepManager
     try {
       await transfer({

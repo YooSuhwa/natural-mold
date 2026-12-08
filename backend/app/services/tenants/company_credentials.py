@@ -161,7 +161,7 @@ async def update_company_credential(
         metadata={"changed_fields": changed},
     )
     await _audit(mutation, tenant, credential, audit_actions.TENANT_CREDENTIAL_UPDATE, orgs)
-    await mutation.db.flush()  # stamps updated_at for the view
+    await mutation.db.flush()
     view = credential_view(credential, tenant)
     await commit_company_change(mutation, tenant, "credential", credential.id)
     return view
@@ -176,7 +176,6 @@ async def delete_company_credential(
     tenant.settings = with_designation(tenant.settings, CREDENTIAL_ORGS_KEY, credential.id, None)
     await _audit(mutation, tenant, credential, audit_actions.TENANT_CREDENTIAL_DELETE, None)
     await mutation.db.delete(credential)
-    # The delete hook already retired the row's grants; the re-derive then finds none.
     await commit_company_change(mutation, tenant, "credential", credential.id, deleted)
 
 

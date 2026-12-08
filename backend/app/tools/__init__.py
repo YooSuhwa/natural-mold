@@ -8,7 +8,6 @@ Public surface:
   ``ToolRunContext`` and invokes the definition's runner coroutine.
 """
 
-# Side-effect import — definitions register themselves at import time.
 from app.tools import definitions as definitions
 from app.tools.domain import ToolDefinition, ToolRunContext
 from app.tools.parameters import FieldDef, FieldKind

@@ -48,7 +48,7 @@ async def test_transfer_now_follows_the_callers_can_govern(
 ) -> None:
     agent = await add_agent(db, owner=OTHER_USER_ID)
     tool = await add_tool(db, owner=OTHER_USER_ID)
-    authz.use(mode="legacy")  # legacy: only the owner governs; an admin cannot transfer now
+    authz.use(mode="legacy")
     assert set((await _flags(client)).values()) == {False}
     counting = CountingAuthz(allow(("can_govern", f"agent:{agent.id}")))
     authz.use(client=counting)  # type: ignore[arg-type]

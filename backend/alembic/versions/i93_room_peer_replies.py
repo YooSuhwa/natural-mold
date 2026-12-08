@@ -16,7 +16,6 @@ def _kinds(allowed: str) -> None:
         batch.drop_constraint("ck_room_question_waits_kind", type_="check")
         batch.create_check_constraint("ck_room_question_waits_kind", f"kind IN ({allowed})")
     if op.get_bind().dialect.name == "sqlite":
-        # Batch table replacement removes these table-local triggers.
         for ddl in sqlite_trigger_sql():
             if "ON room_question_waits" in ddl:
                 op.execute(sa.text(ddl))

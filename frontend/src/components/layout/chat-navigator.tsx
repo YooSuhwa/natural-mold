@@ -150,7 +150,6 @@ export function ChatNavigator() {
   const toggleAgentExpanded = useCallback(
     (agentId: string) => {
       if (isAgentExpanded(agentId)) {
-        // 활성 에이전트의 기본 펼침은 collapse override로만 덮을 수 있다
         if (agentId === activeAgentId) {
           setCollapsedAgentIds((current) =>
             current.includes(agentId) ? current : [...current, agentId],

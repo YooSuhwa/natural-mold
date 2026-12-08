@@ -95,7 +95,6 @@ async def test_old_child_badge_tracks_actual_consumption_selected_branch_and_liv
             )
         assert (await _snapshot(client, case.conversation_id))["approvalDecisions"] == [badge]
 
-        # Select a sibling of the original pending checkpoint that never consumed its decision.
         issuing = await saver.aget_tuple(
             {
                 "configurable": {

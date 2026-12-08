@@ -57,7 +57,6 @@ def test_strips_execute_in_skill_from_moldy_eval_file_metadata() -> None:
 
     normalized = normalize_evaluation_file_payload(payload)
 
-    # Then: portable metadata remains, but imported execution commands are removed.
     normalized_evals = normalized["evals"]
     assert isinstance(normalized_evals, list)
     normalized_case = normalized_evals[0]

@@ -22,7 +22,6 @@ import type { PlatformTenant } from '@/lib/types/platform-tenant'
 import { useTenantErrorMessage } from '../lib/messages'
 import { TenantRiskyDialog, type TenantRiskyAction } from './tenant-risky-dialog'
 
-/** Undoable or harmless actions (resume, cancel a deletion, start an export) with toasts. */
 export function useTenantQuickActions() {
   const t = useTranslations('appSettings.platformTenants.actions')
   const errorMessage = useTenantErrorMessage()
@@ -44,10 +43,6 @@ export function useTenantQuickActions() {
   }
 }
 
-/**
- * S03 row menu: details, suspend/resume, export, schedule/cancel deletion. There is no
- * entry into the company's own content (agents, conversations).
- */
 export function TenantActionsMenu({
   tenant,
   showDetail = true,

@@ -48,14 +48,11 @@ export function useChildTasks(conversationId: string, parentRunning = false) {
       ),
     ...retries,
   })
-  // A failed background refetch can leave TanStack's last successful data in
-  // the cache. A previous read cannot authorize showing or targeting a child.
   const error = query.failureReason ?? query.error
   const pages = query.isFetchedAfterMount && !error ? query.data?.pages : undefined
   const tasks = useMemo(() => {
     const byId = new Map<string, ChildTask>()
     for (const page of pages ?? []) {
-      // Active tasks can change position between fetching two offset pages.
       for (const task of page.items) {
         if (!byId.has(task.id)) byId.set(task.id, task)
       }
@@ -87,8 +84,6 @@ export function useChildTask(conversationId: string, childId: string) {
       childId,
     ),
     queryFn: ({ signal }) => getChildTask(conversationId, childId, signal),
-    // The selected panel can remain open after the task finishes. Reauthorize
-    // its stored result while it is visible, even with no new parent events.
     refetchInterval: ({ state }) =>
       !state.error && state.data && !isActiveChildTask(state.data)
         ? 30_000

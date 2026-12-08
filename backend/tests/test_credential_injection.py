@@ -181,8 +181,6 @@ class TestMissingRequiredCredential:
         assert resolved == {}
         assert missing == ["srt_account"]
 
-        # build_runtime_env converts the same input into the documented
-        # 409 — chat_service uses this before any LLM tokens are spent.
         from app.exceptions import ConflictError
 
         with pytest.raises(ConflictError) as exc_info:
@@ -212,8 +210,6 @@ class TestMissingRequiredCredential:
         resolved, missing = await resolve_credential_bindings(
             db_session, skill=skill, context=unit_context(seeded_user)
         )
-        # Optional requirement with no binding → not in resolved, not in
-        # missing. The skill executes; the env-var simply isn't set.
         assert resolved == {}
         assert missing == []
 
@@ -253,8 +249,6 @@ class TestEnvInjectionScope:
         )
         db_session.add(skill)
         await db_session.flush()
-        # Bind both — only srt should be consulted (the requirement list
-        # has no ktx_account entry).
         db_session.add_all(
             [
                 SkillCredentialBinding(
@@ -314,11 +308,6 @@ class TestEnvInjectionScope:
         )
         assert "SECRET_PASTE" not in env, "host env var leaked through build_runtime_env"
         assert env == {}
-
-
-# ===========================================================================
-# Override priority — agent_skills.config > SkillCredentialBinding
-# ===========================================================================
 
 
 class TestOverridePrecedence:
@@ -450,7 +439,6 @@ class TestValueConfinement:
         assert plaintext_marker not in row.data_encrypted, (
             "plaintext credential value leaked into data_encrypted column"
         )
-        # field_keys is a list of field NAMES, never the values.
         assert plaintext_marker not in (row.field_keys or [])
         assert plaintext_marker not in row.name
 
@@ -473,9 +461,6 @@ class TestOwnershipMismatchSilentMissing:
             definition_key="srt_account",
             data={"username": "leak-me", "password": "leak-me-pw"},
         )
-        # Skill belongs to seeded_user, but binding row (which we forge
-        # to simulate corruption / re-assignment after the fact) points
-        # at the other user's credential.
         skill = _make_skill(
             user_id=seeded_user,
             requirements=[_srt_requirement_dict(required=True)],

@@ -15,8 +15,6 @@ import type { Decision, StandardInterruptPayload } from '@/lib/types'
 const EMPTY: readonly AgUiInterrupt[] = []
 const getEmpty = () => EMPTY
 
-// AG-UI records the outcome on the owning assistant message. It also owns
-// refresh after a resume, so the coordinator needs no separate UI journal.
 const finish = async () => {}
 const ignoreResolved = () => {}
 
@@ -47,8 +45,6 @@ export function moldyAgUiInterruptPayloads(
   for (const interrupt of interrupts) {
     const value = interrupt.metadata?.moldy
     if (!interrupt.id.trim() || !isActionable(interrupt.reason, value)) continue
-    // Native ask_user passes its fields through to the tool UI. Keep the
-    // checkpoint's access markers only on the original AG-UI interrupt.
     const toolInput = { ...value }
     delete toolInput.actionable
     delete toolInput.legacyInterruptAccess
@@ -122,8 +118,6 @@ export function useAgUiHitlActions({
     [runtime, conversationId, agentId, readyBatchKey],
   )
   const activeOwner = useRef<typeof owner | null>(null)
-  // The graph can replace a slot while a card is open or the user is still
-  // reviewing another card. Do not enqueue even a partial vote for that batch.
   const currentBatch = useCallback(() => {
     const current = getPending()
     if (
@@ -168,8 +162,6 @@ export function useAgUiHitlActions({
         }
         return { interruptId: interrupt.id, status: 'resolved', payload: { decisions } }
       })
-      // The SDK may wait for a draining stream before it clears its pending set.
-      // A second click in that window must never start another resume.
       const key = JSON.stringify([conversationId, agentId, current])
       if (submissions.current.has(key)) throw inactive()
       const submission = Promise.resolve().then(() => {
@@ -203,8 +195,6 @@ export function useAgUiHitlActions({
     refreshLifecycle: finish,
     updateResolvedInterrupts: ignoreResolved,
   })
-  // The coordinator resets before paint. The first click on a newly enabled
-  // button then observes its matching generation and cannot inherit prior votes.
   useLayoutEffect(() => {
     activeOwner.current = owner
     return () => {

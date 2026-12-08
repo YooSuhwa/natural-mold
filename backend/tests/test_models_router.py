@@ -160,7 +160,6 @@ async def test_patch_model_updates_pricing(client: AsyncClient, db: AsyncSession
     assert response.status_code == 200
     body = response.json()
     assert body["supports_reasoning"] is True
-    # Decimal round-trips through whatever JSON form FastAPI picks.
     from decimal import Decimal
 
     assert Decimal(str(body["cost_per_input_token"])) == Decimal("0.0000025")

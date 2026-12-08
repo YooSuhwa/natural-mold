@@ -63,8 +63,6 @@ class CurrentUser:
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
-    # Unbound company session (B-13): ``get_org_context`` binds it once the
-    # caller's company is resolved; every later transaction re-applies it.
     session = tenant_session(None)
     try:
         yield session
@@ -109,7 +107,7 @@ async def _resolve_user(token: str, db: AsyncSession) -> CurrentUser | None:
     except (TypeError, ValueError):
         return None
     with db.no_autoflush:
-        async with identity_scope(db, user_id):  # I-06: token user before any company
+        async with identity_scope(db, user_id):
             user = await user_service.get_by_id(db, user_id)
     if user is None or not user.is_active:
         return None
@@ -183,7 +181,7 @@ async def get_org_context(
     user: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> OrgContext:
-    async with identity_scope(db, user.id):  # I-06: own memberships before the company
+    async with identity_scope(db, user.id):
         context = await resolve_org_context(
             db,
             user,

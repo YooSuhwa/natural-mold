@@ -105,8 +105,6 @@ async def active_assignments(
     for event in events:
         if event.assignment_id in rows:
             continue
-        # A formerly entitled requester can still have a newer private journal entry.
-        # If it fails current projection, try the public status for that attempt.
         entry = await project_assignment(
             db,
             actor,
@@ -156,8 +154,6 @@ async def active_assignments(
                     or rows[assignment_id].attempt_no != event.attempt_no
                 ):
                     continue
-                # A pending journal event alone does not establish decision authority.
-                # The issuer checks the live interrupt and its recipient before projecting it.
                 item = await project_item(db, actor, scope, event)
                 if item is not None and item.can_decide:
                     rows[assignment_id].can_decide = True

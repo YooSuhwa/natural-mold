@@ -5,7 +5,6 @@ import { honey, oak } from "./furniture";
 
 type Cover = "linen" | "leather";
 
-// One neutral tile per hide or cloth. The coloured panels share its weave and relief.
 function coverMap(kind: Cover) {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 128;
@@ -198,7 +197,6 @@ export function loungeSeating(k: ModelKit, lounge: T.Group) {
     0.34,
     0.9,
   );
-  // The carriage advances as the back reclines, keeping the rear aisle clear.
   const carriage = k.group(recliner, 0, 0.55, -0.20);
   carriage.name = "massage-back-hinge";
   const back = cushion(

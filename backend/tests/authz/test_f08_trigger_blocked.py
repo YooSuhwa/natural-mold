@@ -206,7 +206,6 @@ async def test_permitted_child_of_another_member_runs(db, monkeypatch) -> None:
         (f"user:{THIRD_USER_ID}", "can_use", f"llm_model:{child.model_id}"),
     }
     _install(monkeypatch, "enforce", allowed)
-    # Patched: this test pins the plan; the unpatched child build has its own test below.
     children = AsyncMock()
     monkeypatch.setattr("app.agent_runtime.trigger_executor._configure_trigger_subagents", children)
     (await _fire(trigger)).assert_called_once()

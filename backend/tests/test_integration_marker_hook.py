@@ -46,8 +46,6 @@ def _collected_count(stdout: str) -> int:
 
 
 def test_every_integration_test_gets_the_marker_auto_applied() -> None:
-    # `-m integration` keeps only marked tests; the hook must cover the whole
-    # directory, so selecting by marker and selecting by path must agree.
     marked = _collect_only("tests/integration", "-m", "integration")
     unfiltered = _collect_only("tests/integration", "-m", "integration or not integration")
     assert marked.returncode == 0, marked.stdout + marked.stderr
@@ -57,17 +55,10 @@ def test_every_integration_test_gets_the_marker_auto_applied() -> None:
         f"{n_all - n_marked} test(s) in tests/integration/ escaped the auto marker "
         "— the conftest hook regressed"
     )
-    # More than the single hand-marked m9 test → the hook (not pytestmark) did it.
     assert n_marked > 1, marked.stdout
 
 
 def test_plain_serial_invocation_collects_nothing_and_is_loud() -> None:
-    # Without `-m integration` the addopts filter deselects the whole
-    # directory and pytest exits 5 (NO_TESTS_COLLECTED) — a dir-scoped CI
-    # step would fail loudly, which is why the serial step carries the
-    # explicit `-m`. Pin both halves of the contract: zero collection AND
-    # the non-zero exit (measured without a pipeline — `cmd | tail` eats
-    # the exit code).
     plain = _collect_only("tests/integration")
     assert plain.returncode == 5, plain.stdout + plain.stderr
     assert _collected_count(plain.stdout) == 0, (

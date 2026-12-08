@@ -1,11 +1,5 @@
 import type { Page, Route } from '@playwright/test'
 
-/**
- * In-memory side of the S21/S23 scenarios (plan 16.5 E2E #4/#5): one per-user MCP server
- * the caller must connect, one credential of the accepted type, and the binding flag.
- * Org-authz enforce fixtures (16.5 role users + OpenFGA) do not exist yet, so the
- * readiness, credential and binding routes are played over `page.route`.
- */
 export const SERVER_ID = '00000000-0000-4000-8000-0000000000d1'
 export const CREDENTIAL_ID = '00000000-0000-4000-8000-0000000000d2'
 

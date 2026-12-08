@@ -86,7 +86,6 @@ async def test_reparented_checkpoint_key_blocks_rollback(
     )
     await connection.run_sync(execute, m82.upgrade)
     await connection.execute(sa.update(table).values(parent_checkpoint_id="new-parent"))
-    # When: only reference keys, rather than payload bytes, are compared.
     with pytest.raises(ValueError, match="m82.*checkpoints"):
         await connection.run_sync(execute, m82.downgrade)
     await assert_scopes_preserved(connection)

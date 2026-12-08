@@ -9,7 +9,6 @@ const defaultBases = {
   openai_compatible: '',
 }
 
-/** Only offer a model that can bind a credential, a price ceiling and one HTTPS destination. */
 export function imagePolicyDestination(model: Model): Destination | null {
   if (
     model.kind !== 'chat' ||

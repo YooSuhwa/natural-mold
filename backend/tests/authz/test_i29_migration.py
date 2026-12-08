@@ -29,7 +29,6 @@ def test_chain_and_checks_match_the_model() -> None:
     i29, i38 = _load("i29_workflow_approvals"), _load("i38_registration_review")
     assert (i29.revision, i29.down_revision) == ("i29_workflow_approvals", "i28_workflow_runs")
     assert (i38.revision, i38.down_revision) == ("i38_registration_review", "i37_resource_policies")
-    # Registration was added at i38. Rooms added its approval category at i72.
     assert i38._SOURCES_BEFORE == i29._SOURCES_AFTER
     assert i38._SHAPE_BEFORE == i29._SHAPE
     assert (*i29._SOURCES_AFTER, "registration") == i38._SOURCES_AFTER

@@ -42,10 +42,10 @@ async def owned_agent(db: AsyncSession, agent_id: UUID, context: OrgContext) -> 
 async def _shared_agent(db: AsyncSession, agent_id: UUID, context: OrgContext) -> Agent | None:
     try:
         return await load_shared_run_agent(db, agent_id, context, [])
-    except AppError as denied:  # hidden or not runnable: the memory path's own "not found"
+    except AppError as denied:
         if denied.status in _DENIED:
             return None
-        raise  # OpenFGA down stays 503
+        raise
 
 
 async def memory_agent(db: AsyncSession, agent_id: UUID, context: OrgContext) -> Agent | None:
@@ -145,5 +145,5 @@ async def memo_agent(
         not_found=agent_not_found(),
     )
     if not is_owner(agent, context) and agent.runtime_profile != AGENT_RUNTIME_PROFILE_STANDARD:
-        raise agent_not_found()  # hidden (builder) agents are never shared
+        raise agent_not_found()
     return agent

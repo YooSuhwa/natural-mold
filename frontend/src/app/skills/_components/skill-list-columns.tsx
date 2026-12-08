@@ -57,7 +57,6 @@ export function buildSkillColumns({
     {
       id: 'evaluation',
       header: t('columns.evaluation'),
-      // 목업 계약(통과율 정렬) — 요약 pass_rate 기준, 미평가는 최하단.
       accessorFn: (skill) => skill.latest_evaluation_summary?.pass_rate ?? -1,
       cell: ({ row }) => (
         <SkillEvaluationSummaryBadge summary={row.original.latest_evaluation_summary} />

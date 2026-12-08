@@ -30,7 +30,6 @@ _PRESTART_DENIALS = frozenset(
         "room_execution_unavailable",
     }
 )
-# Some cleanup paths load only the columns needed to finish an ordinary run.
 _TERMINAL_FIELDS = frozenset(
     {
         "started_at",
@@ -85,7 +84,6 @@ async def _project(
     unmatched_cancel = run.cancel_requested_at is not None and (
         run.cancellation_acknowledged_at is None
     )
-    # A lost unjournaled owner may have dispatched even when it wrote no receipt.
     lost_owner = run.status == "stale" and previous_status != "queued" and run.owner_generation == 0
     if (
         unmatched_cancel
@@ -131,9 +129,6 @@ async def observe_room_run(db: AsyncSession, run: ConversationRun, *, previous_s
     if not isinstance(tenant_id, UUID) or session_tenant(db) not in {None, tenant_id}:
         return
     async with room_run_projection_tenant(db, tenant_id):
-        # Consume the actual persisted terminal status once, including a historical attempt.
-        # The same interrupted run may be replayed after its decision has reclaimed the
-        # assignment slot and before the new physical resume has been registered.
         claimed = await db.scalar(
             update(physical)
             .where(

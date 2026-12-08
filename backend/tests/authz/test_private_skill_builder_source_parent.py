@@ -70,7 +70,6 @@ async def test_foreign_improvement_source_denied_before_validation_write(
     except SkillBuilderValidationError:
         validation_reached = True
     await db.commit()
-    # Then authorization must reject before validation/status can be persisted.
     stored = (
         await db.execute(
             select(SkillBuilderSession.validation_result, SkillBuilderSession.status).where(

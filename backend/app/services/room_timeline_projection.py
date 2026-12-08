@@ -168,8 +168,6 @@ def _latest(
         else_=e.origin_id,
     )
     partition = (kind, subject)
-    # A later public copy enters shared history when it is published. Its earlier
-    # private preview must not reveal relative activity through the position of that copy.
     public_start = func.min(case((e.audience == "room", e.seq))).over(partition_by=partition)
     first_seen = func.min(e.seq).over(partition_by=partition)
     source = _scope_events(scope).where(e.seq <= through)
@@ -256,7 +254,6 @@ async def _page_bundle(
     bundle = await _bundle(db, actor, scope, event)
     if bundle or event.kind != "assignment.status" or event.audience != "requester":
         return bundle
-    # The viewer can still read a public work card after their private run grant has expired.
     e = RoomEvent
     public = await db.scalar(
         _scope_events(scope)
@@ -292,7 +289,6 @@ async def _take(
     visible: list[tuple[int, Bundle]] = []
     while len(visible) < count:
         rows = (await db.execute(window.order_by(order).limit(64))).tuples().all()
-        # Do not verify sources beyond the requested page while looking past invisible rows.
         needed = count - len(visible)
         candidates = [event.id for event, _ in rows[:needed] if event.kind == "message.posted"]
         posts = (
@@ -533,7 +529,6 @@ async def project_timeline_page(
     if not page.assignments:
         work = await _take(db, actor, scope, query.where(RoomEvent.kind == "assignment.status"), 1)
         if not work:
-            # A detail snapshot requires a journaled work status within its own watermark.
             raise room_not_found()
         page.assignments.extend(_page(scope, work, next_before=None).assignments)
     if page.assignments[0].status == "running" and not page.progress:
@@ -719,10 +714,6 @@ async def project_common_public_posts(
         ):
             continue
         frames = []
-        # Tabs of one recipient can request the same immutable post concurrently.
-        # The digest binds membership, permissions, policy semantics and author visibility.
-        # Keep this reuse inside one admitted event. Each tab seals its own cursor and
-        # rechecks its own live subscription before writing every frame.
         tab_frames: dict[tuple[OrgContext, str], list[dict[str, object]]] = {}
         for recipient, access in viewers:
             tab = (recipient, access.visibility_digest)

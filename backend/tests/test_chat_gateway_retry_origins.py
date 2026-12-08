@@ -91,9 +91,6 @@ async def gateways(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[tuple[Gatew
         monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", InMemorySaver)
         monkeypatch.setattr(model_provider_builders, "_MODEL_CACHE", OrderedDict())
         monkeypatch.setenv("OPENAI_BASE_URL", f"{a.origin}/v1")
-        # Honor explicit base URLs and keep CI proxy configuration out of both servers.
-        # Opt into redirect following so the SDK's final request origin can differ from
-        # the model's effective base origin. Lease production clients do not follow redirects.
         with httpx.Client(trust_env=False) as sync_client:
             async with httpx.AsyncClient(trust_env=False, follow_redirects=True) as async_client:
                 monkeypatch.setattr(
@@ -173,8 +170,6 @@ async def test_fallback_candidate_requires_its_own_verified_origin(
     gateways: tuple[Gateway, Gateway],
 ) -> None:
     a, b = gateways
-    # The ordinary HTTP failure may select an existing fallback. The in-band
-    # frame on that unverified fallback must not cause another send.
     a.first_status = 503
     with pytest.raises(openai.APIError) as failed:
         await _consume("direct", a, fallback=b)

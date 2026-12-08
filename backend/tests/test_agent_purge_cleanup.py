@@ -24,7 +24,6 @@ async def test_unavailable_checkpoint_store_stays_cleanup_pending(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given: DB deletion committed and a complete manifest authorizes raw cleanup.
     conversation_id = uuid4()
     receipt, item = await seed_cleanup_receipt(db, "raw_checkpoint", str(conversation_id))
     monkeypatch.setattr(
@@ -36,7 +35,6 @@ async def test_unavailable_checkpoint_store_stays_cleanup_pending(
     result = await process_agent_purge_cleanup(db, receipt.id)
     await db.commit()
 
-    # Then: absence is never fabricated and only a stable redacted error is stored.
     assert result.state == "cleanup_pending"
     stored = await db.get(AgentPurgeCleanupItem, item.id)
     assert stored is not None
@@ -65,7 +63,6 @@ async def test_failed_checkpoint_cleanup_replays_same_item_once(
     result = await process_agent_purge_cleanup(db, receipt.id)
     await db.commit()
 
-    # Then: the existing item completes without replacement or duplicate calls.
     assert result.state == "completed"
     stored = await db.get(AgentPurgeCleanupItem, item.id)
     assert stored is not None
@@ -93,7 +90,6 @@ async def test_checkpoint_cleanup_requires_matching_manifest_digest(
     result = await process_agent_purge_cleanup(db, receipt.id)
     await db.commit()
 
-    # Then: raw deletion is not attempted and the same item remains retryable.
     assert result.state == "cleanup_pending"
     assert saver.deleted_threads == []
     stored = await db.get(AgentPurgeCleanupItem, item.id)

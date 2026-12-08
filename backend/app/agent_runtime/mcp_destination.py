@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 def mcp_destination_error(config: dict[str, Any]) -> str | None:
     destination = CredentialDestination.from_config(config.get("credential_destination"))
-    if destination is None:  # fail closed: a credential without a destination never goes out
+    if destination is None:
         return "credential destination missing" if config.get("credentials") else None
     url = str(config.get("mcp_server_url") or "")
     try:

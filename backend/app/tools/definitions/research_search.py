@@ -76,7 +76,7 @@ def _source_url(value: Any) -> str | None:
         return None
     try:
         url = urlsplit(value)
-        _ = url.port  # Reject malformed ports.
+        _ = url.port
         if url.scheme in {"http", "https"} and url.hostname and url.username is None:
             return value
     except ValueError:
@@ -100,8 +100,6 @@ def _normalized_results(
         published = _date(
             item.get("published_date") if provider == "tavily" else item.get("publishedDate")
         )
-        # SearXNG backends may ignore time_range. Undated or out-of-range
-        # results cannot substantiate a time-qualified citation.
         if earliest and (published is None or not earliest <= published <= now):
             continue
         seen.add(url)
@@ -152,8 +150,6 @@ async def _search(
             },
         )
         if not data["results"] and data.get("unresponsive_engines"):
-            # Different engines may report authorization, quota, or connection failures
-            # inside HTTP 200. Only recognized transient failures permit another request.
             errors = data["unresponsive_engines"]
             if isinstance(errors, list) and all(
                 isinstance(row, list)

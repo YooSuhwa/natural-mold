@@ -1,9 +1,5 @@
 'use client'
 
-// Last-resort boundary: this replaces the crashed root layout, so the
-// next-intl provider is unavailable — copy stays static English (the base
-// i18n guard only flags Korean) and the stylesheet is imported directly
-// because the root layout's import no longer applies.
 import './globals.css'
 
 import { Button } from '@/components/ui/button'

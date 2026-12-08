@@ -47,8 +47,6 @@ def _measure_service(fn: AsyncOperation, name: str) -> AsyncOperation:
 def _sample_id(reader: Any, run: Any) -> str | None:
     preview = vars(run).get("input_preview")
     if not isinstance(preview, str) or "E2E_SLOW_STREAM" not in preview:
-        # Native queue claims intentionally have no preview. FastAPI already parsed
-        # the authorized POST; do not read a body from the socket or look up a row.
         request = reader.source.request
         payload = vars(request).get("_json")
         if (
@@ -95,7 +93,6 @@ def _measure_reader(
         end = time.monotonic_ns()
         epoch_end = time.time_ns()
         target = reader.target
-        # Access only already-loaded scalar values; the observer never performs a query.
         run = target.run if target is not None else None
         sample = _sample_id(reader, run) if run is not None else None
         if sample is None:
@@ -116,7 +113,6 @@ def _measure_reader(
             frames = args[:1]
 
         row["frame_count"] = len(frames)
-        # Keep ordinals of the fixed test-model strings only. Never log content or event data.
         row["text_ordinals"] = [
             ordinal
             for frame in frames
@@ -143,7 +139,6 @@ def observe_read_durations(ledger: Path) -> Iterator[None]:
     from app.agent_runtime.e2e_scripted_model import SLOW_STREAM_PARTS
     from app.services import ag_ui_read
 
-    # Several committed provider tokens may be projected in a single text frame.
     parts = {
         "".join(SLOW_STREAM_PARTS[start:stop]): tuple(range(start + 1, stop + 1))
         for start in range(len(SLOW_STREAM_PARTS))

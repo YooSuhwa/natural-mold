@@ -75,7 +75,7 @@ def _catalog_view_stmt(
     user: CurrentUser, context: OrgContext, gate: ListGate | None = None
 ) -> Select[tuple[MarketplaceItem]]:
     """Match persisted visibility before any authorized read can flush staged edits."""
-    if gate is not None and gate.enforced:  # D-05: candidates, no operator bypass
+    if gate is not None and gate.enforced:
         return select(MarketplaceItem).where(gate.view_predicate())
     return select(MarketplaceItem).where(
         catalog_view_candidate_predicate(context),
@@ -142,7 +142,6 @@ def _base_catalog_query(
         MarketplaceItem.visibility == "public",
     )
     if public_listed_only:
-        # Default — only listed public items count toward catalog visibility.
         public_path = and_(public_path, MarketplaceItem.is_listed.is_(True))
 
     visibility_clauses = [
@@ -241,8 +240,6 @@ def _catalog_rows_stmt(
 def _has_post_load_filters(
     filters: MarketplaceItemListFilters, gate: ListGate | None = None
 ) -> bool:
-    # Enforced pages are confirmed row by row (BatchCheck), so they paginate like
-    # post-load filters.
     enforced = gate is not None and gate.enforced
     return bool(filters.install_state or filters.support_level or filters.category or enforced)
 
@@ -280,10 +277,6 @@ async def _apply_post_load_filters(
 ) -> list[MarketplaceItem]:
     filtered = list(rows)
 
-    # ``installed`` 는 위에서 이미 SQL 로 처리됨. ``install_state`` (active /
-    # needs_setup / disabled) 는 derive_installation_summary 가 결정하는
-    # 동적 상태(예: credential gap 으로 active → needs_setup 승급) 이므로
-    # 여전히 post-load 단계에서만 정확히 적용 가능.
     if filters.install_state:
         installation_summaries = await bulk_derive_installation_summaries(
             db, items=filtered, context=context
@@ -311,7 +304,7 @@ async def _apply_post_load_filters(
             for i in filtered
             if isinstance(i.categories, list) and any(c in i.categories for c in filters.category)
         ]
-    if gate is not None:  # shadow: sample and keep; enforce: OpenFGA can_view
+    if gate is not None:
         filtered = await gate.filter(filtered)
 
     return filtered
@@ -343,12 +336,6 @@ async def _project_item(
         await derive_installation_summary(db, item=item, context=context)
     )
 
-    # publication_summary는 viewer 본인이 publish한 자기 리소스인지 보여주는 정보.
-    # owner 일치만으로 published 상태를 그리면 — 사용자가 source skill을 삭제한
-    # 직후에도 marketplace_item.owner_user_id는 남아있어 카탈로그가 "Manage"
-    # CTA를 노출. 그 결과 자기 publish 백업본을 다시 install 불가능. PRD §6
-    # 정신상 source resource를 잃은 owner는 marketplace 원본에서 재install이
-    # 합리적이므로, publication_link 존재 여부까지 함께 확인해야 한다.
     owner_view = is_owner(item, user) and (item.org_id, item.tenant_id) == (
         context.org_id,
         context.tenant_id,
@@ -410,10 +397,6 @@ async def _project_item(
         origin_summary=None,
         publication_summary=publication,
         installation=installation,
-        # owner / super_user 만 ACL user_id 목록을 본다. ResourcePublicationSummaryOut.
-        # shared_user_count 는 모든 viewer 에게 노출되지만 user id 자체는 leak
-        # 하지 않는다 — 다른 user 가 본인이 ACL 에 있는지 알 수 있게 되어
-        # information leak 발생.
         acl_user_ids=(
             [a.user_id for a in (item.acl_entries or [])]
             if (
@@ -609,7 +592,7 @@ async def list_items_page(
         )
         has_more = len(raw_rows) > limit
         rows = raw_rows[:limit]
-        if gate is not None:  # shadow sample of the page (legacy rows kept)
+        if gate is not None:
             rows = await gate.filter(rows)
         total = await _count_catalog_items(db, user=user, filters=filters, context=context)
 
@@ -669,9 +652,6 @@ async def _legacy_get_item(
             selectinload(MarketplaceItem.latest_version),
             selectinload(MarketplaceItem.acl_entries),
         )
-        # Publish/update routes may have loaded this item earlier in the same
-        # session. Refresh relationships so the response cannot project the
-        # previous latest_version from the identity map.
         .execution_options(populate_existing=True)
     )
     item = (await db.execute(stmt)).scalar_one_or_none()
@@ -745,9 +725,6 @@ async def get_version(
     version = await load_item_version(db, item.id, version_id)
     if version is None:
         return None
-    # Install permission required to reveal full payload? Spec §10.2 says
-    # any viewer may read version metadata, so use can_view_item gate
-    # only — install_service handles material download.
     return MarketplaceVersionDetail.model_validate(version)
 
 

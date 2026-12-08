@@ -30,8 +30,6 @@ async def test_native_queue_claims_only_the_input_admitted_to_the_current_room_s
     delivery = await db.scalar(select(RoomDelivery).where(RoomDelivery.request_id == request.id))
     assert delivery and delivery.input_id and delivery.conversation_id
     conversation_id, input_id = delivery.conversation_id, delivery.input_id
-    # An arbitrary native queue row can share the same actor, agent and conversation.
-    # Even at a higher priority it does not come from the room's accepted delivery.
     unrelated = ConversationRunInput(
         conversation_id=conversation_id,
         user_id=work.actor.user_id,

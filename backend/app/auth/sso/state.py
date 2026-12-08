@@ -71,7 +71,7 @@ def set_transaction_cookie(response: Response, transaction: LoginTransaction) ->
         path=CALLBACK_PATH,
         httponly=True,
         secure=settings.cookie_secure,
-        samesite="lax",  # the IdP returns with a top-level cross-site GET
+        samesite="lax",
     )
 
 

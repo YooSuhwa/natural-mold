@@ -18,7 +18,6 @@ import { handleId, WorkflowNodeCard, type WorkflowFlowNode } from './workflow-no
 
 const NODE_TYPES = { workflow: WorkflowNodeCard }
 const EDGE_TYPES = { workflow: WorkflowEdgeLine, loop: WorkflowLoopEdge }
-// How far the loop lane runs right of the widest step in the loop.
 const LANE_GAP = 40
 
 export interface CanvasProps {
@@ -28,14 +27,11 @@ export interface CanvasProps {
   issueCounts: Map<string, number>
   selectedId: string | null
   onSelect: (nodeId: string | null) => void
-  /** Without these the canvas is read only (the version comparison): no "+" buttons. */
   onInsert?: (edge: WorkflowEdge) => void
   onAddAfter?: (nodeId: string, when: EdgeWhen | null) => void
-  /** Colours each node and connection by how it differs from the compared version. */
   diff?: { nodes: Map<string, DiffStatus>; edges: Map<string, DiffStatus> }
 }
 
-/** Auto-laid-out canvas (Q7): nodes are not dragged, the layout is the reading order. */
 export function WorkflowCanvas(props: CanvasProps) {
   const colorMode = useFlowColorMode()
   const {
@@ -131,8 +127,6 @@ export function WorkflowCanvas(props: CanvasProps) {
       nodesConnectable={false}
       fitView
       fitViewOptions={{ padding: 0.25 }}
-      // Below the 0.5 default so a long workflow still fits (the version comparison
-      // draws the base's removed steps too).
       minZoom={0.2}
       proOptions={{ hideAttribution: true }}
       onNodeClick={(_, node) => onSelect(node.id)}

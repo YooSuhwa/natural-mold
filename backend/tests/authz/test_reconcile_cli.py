@@ -68,7 +68,7 @@ async def test_exit_codes_follow_the_remaining_difference(
     fx = await seed_fixture(db)
     sessions = reconcile.reconcile_sessions(TestSession)
     dry = Arguments(command="reconcile", as_json=True)
-    assert await sync(dry, fx.store, sessions) == 1  # bootstrap not run yet: missing tuples
+    assert await sync(dry, fx.store, sessions) == 1
     report = json.loads(capsys.readouterr().out)
     assert report["mode"] == "dry_run" and report["missing"] > 0 and report["queued"] == 0
     assert await sync(Arguments(command="reconcile", apply=True), fx.store, sessions) == 0
@@ -85,7 +85,7 @@ async def test_rebuild_apply_repairs_through_the_outbox(db: AsyncSession, capsys
     assert await sync(args, fx.store, sessions) == 0
     report = json.loads(capsys.readouterr().out)
     assert report["mode"] == "repair" and report["failed"] == 0
-    assert len(report["outbox_ids"]) == report["queued"] > 0  # writes go through the outbox
+    assert len(report["outbox_ids"]) == report["queued"] > 0
 
 
 async def test_failed_outbox_drain_exits_nonzero(db: AsyncSession, capsys):

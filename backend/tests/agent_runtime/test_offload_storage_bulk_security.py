@@ -76,7 +76,7 @@ def test_hashed_route_bulk_search_rejects_root_symlink_swap(
 ) -> None:
     backend = _backend(tmp_path)
     route, logical_path = _routes(backend)[route_index]
-    physical = route._resolve_path(logical_path)  # noqa: SLF001
+    physical = route._resolve_path(logical_path)
     parked = route.cwd.with_name(f"{route.cwd.name}-parked")
     route.cwd.rename(parked)
     outside = tmp_path / f"outside-{route_index}"
@@ -98,7 +98,7 @@ def test_hashed_route_bulk_search_rejects_directory_rename_swap(
 ) -> None:
     backend = _backend(tmp_path)
     route, logical_path = _routes(backend)[route_index]
-    physical = route._resolve_path(logical_path)  # noqa: SLF001
+    physical = route._resolve_path(logical_path)
     parked = route.cwd.with_name(f"{route.cwd.name}-parked")
     route.cwd.rename(parked)
     sibling = tmp_path / f"sibling-{route_index}"

@@ -25,7 +25,7 @@ export function schemaToRows(schema: Record<string, unknown>): FieldRow[] | null
     else if (property.type === 'array' && property.items?.type === 'string') type = 'string_list'
     else if (['string', 'number', 'integer', 'boolean'].includes(property.type ?? '')) {
       type = property.type as FieldType
-    } else return null // nested objects or other arrays: not a table
+    } else return null
     rows.push({
       name,
       type,
@@ -56,7 +56,6 @@ export function rowsToSchema(rows: readonly FieldRow[]): Record<string, unknown>
   }
 }
 
-/** "facts[], sources[]": the one-line output contract a node card shows. */
 export function contractLine(schema: Record<string, unknown>): string {
   const properties = (schema.properties ?? {}) as Record<string, Property>
   return Object.entries(properties)

@@ -31,19 +31,16 @@ from app.database import (
 TENANT = uuid.UUID("00000000-0000-0000-0000-0000000000a1")
 USER = uuid.UUID("00000000-0000-0000-0000-0000000000c3")
 APP = Path(__file__).resolve().parents[2] / "app"
-# Every place that may open the identity scope (account gateway only).
 IDENTITY_SITES = {
-    # token user, org-context resolution, get_company_db's active company
     ("dependencies.py", "identity_scope"): 3,
-    ("dependencies.py", "bind_identity"): 1,  # get_identity_db
+    ("dependencies.py", "bind_identity"): 1,
     ("routers/auth.py", "get_identity_db"): 1,
     ("routers/auth_sso.py", "get_identity_db"): 1,
-    ("routers/me_orgs.py", "get_identity_db"): 2,  # own memberships in every company
-    # own settings: the user's row is written on the account scope
+    ("routers/me_orgs.py", "get_identity_db"): 2,
     ("routers/me_settings.py", "get_identity_db"): 3,
-    ("routers/invitation_accept.py", "get_identity_db"): 1,  # joins a company directory
-    ("tenancy/context.py", "identity_scope"): 1,  # path company: own membership, then bind
-    ("authz/org_control.py", "identity_scope"): 1,  # path organization picks the company
+    ("routers/invitation_accept.py", "get_identity_db"): 1,
+    ("tenancy/context.py", "identity_scope"): 1,
+    ("authz/org_control.py", "identity_scope"): 1,
     ("authz/org_oversight.py", "identity_scope"): 1,
     ("authz/membership_sync.py", "identity_membership_tenant"): 2,
 }
@@ -79,7 +76,7 @@ async def test_identity_scope_applies_now_and_clears_before_the_tenant_binding(
     engine, calls = recorded
     maker = async_sessionmaker(engine, expire_on_commit=False)
     async with tenant_session(None, maker=maker) as db:
-        await db.execute(text("SELECT 1"))  # unbound transaction already open
+        await db.execute(text("SELECT 1"))
         async with identity_scope(db, USER):
             assert db.info[SCOPE_INFO_KEY] == {"app.scope": "identity", "app.user_id": str(USER)}
             await db.execute(text("SELECT 1"))

@@ -12,11 +12,6 @@ import { canShowArtifactSource } from './source-capabilities'
 interface ArtifactPreviewProps {
   artifact: ArtifactSummary | null
   previewMode?: 'preview' | 'code'
-  /**
-   * Override the text-content fetch. Attachments are not artifacts, so their
-   * text body must be read from `/api/uploads/{id}/content` rather than the
-   * artifact content endpoint (which 404s on an upload id).
-   */
   textLoader?: (() => Promise<ArtifactTextContent>) | null
 }
 
@@ -49,7 +44,6 @@ export function ArtifactPreview({
   }
 
   if (textQuery.isError) {
-    // A foreign/deleted artifact id (other organization) is a plain not-found (13.9).
     return <ApiErrorState error={textQuery.error} onRetry={() => void textQuery.refetch()} />
   }
 

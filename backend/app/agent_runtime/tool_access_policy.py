@@ -66,30 +66,17 @@ class ToolAccess:
 
 _GENERATED: Mapping[str, ToolAccess] = MappingProxyType(
     {
-        # deepagents FilesystemMiddleware reads go to the snapshot backend.
         "ls": ToolAccess("snapshot_safe"),
         "read_file": ToolAccess("snapshot_safe"),
         "glob": ToolAccess("snapshot_safe"),
         "grep": ToolAccess("snapshot_safe"),
-        # Mutations are confined to the exact run roots by the snapshot backend.
         "write_file": ToolAccess("run_output"),
         "edit_file": ToolAccess("run_output"),
         "delete": ToolAccess("run_output"),
-        # Run-local graph state.
         "write_todos": ToolAccess("run_output"),
-        # Child launch is a typed live operation owned by the prepared task wrapper.
         "task": ToolAccess("live_application_resource", ORCHESTRATION_ADMISSION),
     }
 )
-# Known tools that are never dispatchable under a lease: name -> (only legitimate
-# source, denial code). The census records them as denied (no descriptor) and the
-# leaf guard returns the code without opening a permit or entering the handler.
-# * ``execute``: shell execution has no snapshot/run-root confinement.
-# * ``compact_conversation``: performs a provider send inside a tool handler that
-#   is not routed through a lease-owned model, so no provider permit would admit it.
-# * ``execute_in_skill``: ``skill_executor`` runs a subprocess in the *live* skill
-#   directory with injected credentials and network. Remapping it onto
-#   snapshot-materialised skill bytes is future work; until then it is denied.
 DENIED_TOOLS: Mapping[str, tuple[ToolSource, str]] = MappingProxyType(
     {
         "execute": ("generated", "descriptor_not_prepared"),

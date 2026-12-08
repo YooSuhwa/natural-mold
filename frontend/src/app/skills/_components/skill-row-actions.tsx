@@ -18,27 +18,19 @@ import type { Skill } from '@/lib/types/skill'
 
 export type SkillPermissionCheck = (skill: Skill, permission: string) => boolean
 
-/** 구 SkillCard와 동일한 게시 가드 — 이미 게시된 스킬에는 게시 진입점을 숨긴다. */
 export function canPublishSkill(skill: Skill): boolean {
   return !skill.publication_summary?.state || skill.publication_summary.state === 'not_published'
 }
 
 export interface SkillRowActionHandlers {
-  /** Plan 13.9: improve needs can_edit, evaluation/versions can_view, publish can_share. */
   readonly can: SkillPermissionCheck
   readonly onImprove: (skillId: string) => void
   readonly improvePending: boolean
   readonly onPublish: (skill: Skill) => void
   readonly onDelete: (skill: Skill) => void
-  /** Plan 13.4: sharing needs can_share (the dialog lives outside the table rows). */
   readonly onShare: (skill: Skill) => void
 }
 
-/**
- * Handlers reach the action cell through context so the table's columns stay memoized:
- * a new `columns` identity remounts DataTable's selection checkboxes and drops a click
- * that lands while the page re-renders (e.g. a permissions answer arriving).
- */
 export const SkillRowActionsContext = createContext<SkillRowActionHandlers | null>(null)
 
 export function SkillRowActions({ skill }: { readonly skill: Skill }) {
@@ -51,8 +43,6 @@ export function SkillRowActions({ skill }: { readonly skill: Skill }) {
   const router = useRouter()
   const canPublish = useCanPublishMarketplace()
 
-  // 행 클릭(소스 이동)과 겹치지 않게 각 인터랙티브 요소에서 전파를 끊는다
-  // (DataTable 체크박스 컬럼과 동일 선례 — 정적 wrapper 핸들러는 a11y 위반).
   return (
     <div className="flex items-center justify-end gap-1">
       {can(skill, 'can_edit') ? (

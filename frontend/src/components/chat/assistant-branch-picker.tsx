@@ -38,7 +38,6 @@ function canRenderBranchPicker(
   )
 }
 
-/** Keeps branch selection side effects ordered: switch, active-query refetch, then runtime event. */
 export function BranchPicker() {
   const t = useTranslations('chat.branch')
   const conversationId = useChatConversationId()

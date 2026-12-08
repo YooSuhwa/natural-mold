@@ -19,7 +19,6 @@ import type { Agent, AgentSummary } from '@/lib/types'
 interface AgentCardProps {
   agent: Agent | AgentSummary
   onPublish?: (agent: Agent | AgentSummary) => void
-  /** Opens the resource share dialog; shown only with `can_share` (plan 13.4). */
   onShare?: (agent: Agent | AgentSummary) => void
 }
 
@@ -59,13 +58,11 @@ export function AgentCard({ agent, onPublish, onShare }: AgentCardProps) {
   const fallbackCount =
     'fallback_count' in agent ? agent.fallback_count : (agent.model_fallback_ids?.length ?? 0)
   const toolCount = 'tool_count' in agent ? agent.tool_count : agent.tools.length
-  // Shadow/enforce bodies carry `my_permissions`; legacy lists hold own agents only.
   const permissions = agent.my_permissions
   const canPublish = useCanPublishMarketplace()
   const canShare =
     !!onShare && canShareResource({ myPermissions: permissions, currentUserId: null })
   const canViewConfig = !permissions || permissions.includes('can_view_config')
-  // Only owners and administrators govern; anyone else reached it through a share.
   const sharedWithMe = !!permissions && !permissions.includes('can_govern')
 
   return (

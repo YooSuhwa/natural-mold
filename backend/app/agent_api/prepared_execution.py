@@ -126,7 +126,7 @@ SEAMS = PreparedApiSeams()
 @dataclass(frozen=True, slots=True)
 class PreparedApiRun:
     handle: PreparedRunHandle
-    cfg: AgentConfig  # secret-stripped Langfuse/cost metadata only
+    cfg: AgentConfig
 
 
 def _ownership(request: ApiOwnedExecution) -> owned.RuntimeOwnershipRequest:
@@ -182,7 +182,6 @@ async def materialize_api_run(request: ApiOwnedExecution, scope: ApiScope) -> Pr
             resolve_config=config,
             run_root_base=_run_root_base(),
             messages_history=tuple(request.messages),
-            # Legacy parity: wait = invoke runner (trigger mode), stream = interactive.
             is_trigger_mode=scope == "invoke",
         ),
         memory=seams.memory,
@@ -191,8 +190,6 @@ async def materialize_api_run(request: ApiOwnedExecution, scope: ApiScope) -> Pr
     ownership = _ownership(request)
     try:
         with fresh_decision_scope():
-            # D-06: re-decide the key owner's can_deploy before the gateway locks; the
-            # locked resolver's authorize_deployment reuses this decision (no call under locks).
             await require_can_deploy(
                 request.context,
                 request.root_agent_id,
@@ -200,7 +197,7 @@ async def materialize_api_run(request: ApiOwnedExecution, scope: ApiScope) -> Pr
                 opaque=True,
                 fresh=True,
             )
-            async with predecided_run(  # F-06: the run's decisions, before the locks too
+            async with predecided_run(
                 request.context, request.root_agent_id, source=AgentRunSource.CHANNEL
             ):
                 lease = await owned.materialize_prepared_execution(
@@ -225,7 +222,6 @@ async def materialize_api_run(request: ApiOwnedExecution, scope: ApiScope) -> Pr
         raise public from exc
     cfg = prepare.execution_cfg
     if cfg is None:
-        # Activated but unusable: never leave the ACTIVE lease behind (I24 H4).
         await abandon_activated_lease(execution_target(ownership), lease.digest)
         await remove_run_root(_run_root_base() / str(ownership.run_id))
         raise PreparedApiRunError(METADATA_MISSING)
@@ -245,14 +241,13 @@ async def _prepared_ownership(
 
     async def locally_owned() -> None:
         nonlocal owns_root
-        owns_root = False  # the live local owner still uses this run root
+        owns_root = False
         await abandon_activated_lease(execution_target(runtime.request), digest, LOCALLY_OWNED)
 
     async def failed(owner: OwnedRuntime, error: BaseException) -> None:
         await fail_owned_run(owner, error, digest)
 
     try:
-        # Cancel poll + heartbeat so another worker's stale sweep spares us (M4).
         async with supervise_owned_run(
             runtime, heartbeat=True, on_failure=failed, on_locally_owned=locally_owned
         ):
@@ -291,7 +286,6 @@ async def stream_prepared_run(
                     continue
                 yield chunk
         if errors:
-            # Chained so the shared error-code table sees a mid-run denial (M2).
             raise RuntimeError(errors[0].message) from errors[0].error
         if saw_error_event:
             raise RuntimeError("Agent run failed")

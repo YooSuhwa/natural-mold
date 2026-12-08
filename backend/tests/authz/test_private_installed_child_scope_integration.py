@@ -112,7 +112,6 @@ async def test_native_foreign_installed_child_is_absent_and_cannot_be_removed(
                     context=context,
                     delete_resource=True,
                 )
-            # Then neither mutation is allowed and the foreign private child remains intact.
             assert reuse.value.status == removal.value.status == 404
             await db.refresh(skill)
             await db.refresh(installation)

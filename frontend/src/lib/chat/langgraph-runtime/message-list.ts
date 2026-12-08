@@ -52,10 +52,6 @@ export function langChainMessageFingerprint(message: BaseMessage): string {
     invalid_tool_calls: source.invalid_tool_calls,
     tool_call_id: source.tool_call_id,
     usage_metadata: source.usage_metadata,
-    // Generative UI data parts are injected post-conversion from this attached
-    // property; include it so a late ``moldy.ui_data`` arrival invalidates the
-    // memoized converter output (otherwise the data part never renders — the
-    // H4 fingerprint-drift hazard).
     uiData: source.uiData,
   })
 }
@@ -210,10 +206,6 @@ export function useStableConvertedMessages<T extends MessageWithId>(
   isRunning: boolean,
 ): readonly T[] {
   const deduped = useMemo(() => dedupeThreadMessagesById(messages), [messages])
-  // Perf: the fingerprint is a full serialization of every source message, so
-  // recomputing it unconditionally every render is expensive on the streaming
-  // hot path. It only depends on `sourceMessages`/`isRunning`, so memoize it on
-  // those — correctness is identical (same value for the same inputs).
   const fingerprint = useMemo(
     () =>
       stableString({

@@ -71,9 +71,7 @@ function LdapForm({
   function submit(event: FormEvent) {
     event.preventDefault()
     if (!username || !password) return
-    void onSubmit(option, username, password).catch(() => {
-      // The mutation state renders the uniform error.
-    })
+    void onSubmit(option, username, password).catch(() => {})
   }
 
   return (

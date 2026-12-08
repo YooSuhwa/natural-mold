@@ -43,7 +43,6 @@ from app.services.sso.discovery import refuse_sso_domain_signup
 
 logger = logging.getLogger(__name__)
 
-# I-06: every account gateway route runs its session in the identity scope.
 router = APIRouter(prefix="/api/auth", tags=["auth"], dependencies=[Depends(get_identity_db)])
 
 
@@ -63,7 +62,7 @@ async def register_endpoint(
     operational guidance on disabling this in production.
     """
 
-    await refuse_sso_domain_signup(db, payload.email)  # H-08: company domains use SSO
+    await refuse_sso_domain_signup(db, payload.email)
     registration = await auth_service.register(db, payload, request)
     user = registration.user
     access, refresh, csrf = await auth_service.issue_tokens(db, user, request)
@@ -104,7 +103,7 @@ async def register_endpoint(
     await db.commit()
     if registration.personal_org_id is not None:
         await fan_out_personal_catalog(request, user.id, registration.personal_org_id)
-    await apply_for_request(request, db)  # 7.2.1: the new member's tuples now
+    await apply_for_request(request, db)
     set_auth_cookies(
         response,
         access_token=access,
@@ -145,7 +144,7 @@ async def login_endpoint(
         await db.commit()
         raise
     method = await pending_link_method(db, request, user)
-    await login_gate(db, user, request, method)  # H-08 SSO required / break-glass
+    await login_gate(db, user, request, method)
     access, refresh, csrf = await auth_service.issue_tokens(db, user, request, method)
     await user_service.record_login_success(db, user, ip=auth_service.client_ip(request))
     await audit_service.record_event(
@@ -163,7 +162,7 @@ async def login_endpoint(
         request=request,
     )
     await db.commit()
-    await apply_for_request(request, db)  # a confirmed SSO link may have joined the company
+    await apply_for_request(request, db)
     clear_link_cookie(response)
     set_auth_cookies(
         response,
@@ -263,7 +262,6 @@ async def me_endpoint(
 
     db_user = await user_service.get_by_id(db, user.id)
     if db_user is None:
-        # Should be impossible — ``get_current_user`` already loaded the row.
         raise AppError(code="not_authenticated", message="인증이 필요합니다", status=401)
     return UserResponse.model_validate(db_user)
 

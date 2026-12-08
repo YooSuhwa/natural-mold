@@ -56,7 +56,6 @@ export const E2E_PASSWORD =
   process.env.E2E_USER_PASSWORD ?? process.env.E2E_PASSWORD ?? 'correct horse battery staple 42'
 
 export type CsrfHeaders = Record<string, string>
-// Browser responses and APIRequestContext responses share this read-only contract.
 type JsonResponse = Pick<APIResponse, 'ok' | 'status' | 'text' | 'json'>
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -140,8 +139,6 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
   ],
   authMock: [
     async ({ page }, use) => {
-      // Resource journeys start after onboarding. Fresh throwaway users must
-      // not open a modal over their settings, regardless of the host timezone.
       await page.addInitScript(
         ({ onboarding, welcome }) => {
           if (window.top !== window) return
@@ -179,7 +176,6 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
     }
     const mainFrameRequestGenerations = new WeakMap<Request, number>()
     let mainFrameNavigationGeneration = 0
-    // Classify deferred disconnects only after the replacement document commits.
     const documentCommits = createDocumentCommitTracker()
     const requestDocumentGenerations = new WeakMap<Request, number>()
 
@@ -252,8 +248,6 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
       )
       const url = req.url()
       const errorText = req.failure()?.errorText ?? 'unknown'
-      // A POST that received a matching durable receipt can outlive the page that
-      // opened it. Bind this abort to the specific replacement already underway.
       const acceptance = acceptedAgUiRuns.get(req)
       acceptedAgUiRuns.delete(req)
       const acceptedRunReplacement =
@@ -262,8 +256,6 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
         nextStaticChunkProvenance.startedBeforeCurrentMainFrameNavigation
           ? documentCommits.latestNavigation
           : undefined
-      // Chromium can report an aborted fetch after the app has already read the
-      // terminal frame and EOF. Keep the failure until that exact response proves both.
       let delivered = false
       const completedInCurrentDocument =
         acceptance?.physical &&
@@ -295,10 +287,6 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
           /\/api\/conversations\/[^/]+\/run-message-links(?:\?.*)?$/.test(url) ||
           /\/api\/conversations\/[^/]+\/run-inputs(?:\?.*)?$/.test(url) ||
           /\/api\/agents\/[^/]+(?:$|\/conversations(?:\/page)?(?:\?.*)?$)/.test(url))
-      // Follow-up generation is an auxiliary request started after a completed
-      // turn. An explicit page reload can cancel it before navigation finishes.
-      // Only suppress the browser transport abort; HTTP failures are still
-      // captured by the response listener above.
       const expectedFollowupTransitionAbort =
         errorText.includes('net::ERR_ABORTED') &&
         req.method() === 'POST' &&
@@ -307,14 +295,6 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
         errorText.includes('net::ERR_ABORTED') &&
         req.method() === 'POST' &&
         /\/api\/conversations\/[^/]+\/messages\/switch-branch(?:\?.*)?$/.test(url)
-      // Owner DELETE on a conversation-scoped resource (deleting the conversation,
-      // or revoking its share link): the server completes the DELETE (confirmed by
-      // a follow-up GET that returns 404), but the in-flight client request is
-      // observed to abort around completion — a benign transport artifact,
-      // mirroring the GET route-transition aborts. The functional outcome is still
-      // asserted server-side via the 404 poll, so this only suppresses the
-      // transport-level ERR_ABORTED, never a real 4xx/5xx (those surface via the
-      // response handler above).
       const expectedConversationDeleteAbort =
         errorText.includes('net::ERR_ABORTED') &&
         req.method() === 'DELETE' &&
@@ -427,9 +407,6 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
 
     await use(errors)
 
-    // Finalize deferred candidates after all request/navigation events have
-    // arrived. A later main-frame navigation proves prior-document provenance;
-    // otherwise retain the real abort code.
     for (const candidate of deferredDocumentAborts) {
       const code = deferredDocumentAbortCode(candidate, documentCommits.generation)
       if (code !== undefined) {

@@ -21,7 +21,6 @@ class AgentTriggerRun(Base):
         ForeignKey("agents.id", ondelete="SET NULL"), nullable=True
     )
     trigger_name_snapshot: Mapped[str] = mapped_column(String(120), nullable=False)
-    # I-07: the trigger's company, so export/purge reach runs whose trigger is gone.
     tenant_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("tenants.id", ondelete="CASCADE", name="fk_agent_trigger_runs_tenant_id"),
         nullable=True,

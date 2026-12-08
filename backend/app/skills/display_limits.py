@@ -8,5 +8,4 @@
 
 DISPLAY_TEXT_SNIFF_BYTES = 8192
 
-# 표시 계층이 읽어주는 파일당 최대 바이트 (초과분은 fail-closed).
 MAX_DISPLAY_TEXT_BYTES = 2 * 1024 * 1024

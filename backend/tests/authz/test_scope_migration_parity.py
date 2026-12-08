@@ -81,7 +81,6 @@ def test_promoted_schema_and_v2_backfill_match_frozen_review_contract() -> None:
                 results.append((m81_schema, normalized, relational_contract(connection)))
         finally:
             engine.dispose()
-    # Then: DDL semantics and every captured original/expected row and dependency match.
     assert results[0][0] == results[1][0]
     assert results[0][2] == results[1][2]
     assert_json_parity(results[0][1], results[1][1], "snapshot")

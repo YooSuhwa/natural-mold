@@ -66,9 +66,7 @@ _KNOWN_E2E_PROJECTS: Final = frozenset(
 
 
 def _run_probe(argv: tuple[str, ...], timeout: float) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(  # noqa: S603 - fixed internal argv, never a shell command
-        argv, capture_output=True, text=True, timeout=timeout, check=False
-    )
+    return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
 
 
 def _port_has_listener(port: int) -> bool:

@@ -37,8 +37,6 @@ function visible(object: Object3D | null): boolean {
   return true;
 }
 
-// Walls, screens and tall cabinets can hide an employee. Test their actual faces
-// without traversing the room's decorative meshes once per person and frame.
 function furniture(root: Object3D): Mesh[] {
   const meshes: Mesh[] = [];
   const size = new Vector3();
@@ -302,7 +300,6 @@ export function createRoomLabels(
     }
     sizesChanged = false;
     if (checkOcclusion) lastOcclusion = now;
-    // A focused label stays reachable while another employee walks past it.
     const focused = document.activeElement;
     candidates.sort(
       (a, b) =>

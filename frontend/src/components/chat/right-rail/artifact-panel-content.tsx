@@ -97,7 +97,6 @@ function GeneratedFileRow({
   )
 }
 
-/** 사용자 첨부 1개 카드 — 읽기 전용(제거/수정 없음). 클릭 시 commit-5 미리보기 다이얼로그. */
 function AttachedFileCard({ file }: { file: FileItem }) {
   const t = useTranslations('chat.rightRail.artifacts')
   const tFiles = useTranslations('chat.files')

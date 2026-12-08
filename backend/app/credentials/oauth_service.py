@@ -123,7 +123,6 @@ async def start_oauth(
     data = await open_values(cred, "refresh")
     redirect_uri = data.get("redirect_uri") or fallback_redirect_uri
     code_verifier: str | None = None
-    # RFC 9207: the issuer travels with the state/PKCE row (plan 11.4.1).
     state_metadata: dict[str, Any] = {"definition_key": cred.definition_key}
     if cred.definition_key == "mcp_oauth2":
         prepared = await prepare_mcp_oauth_data(data, redirect_uri=redirect_uri)
@@ -223,7 +222,6 @@ async def handle_callback(
         received=iss,
         required=state_metadata.get("iss_required") is True,
     ):
-        # One-shot: the state can't be replayed with another iss (caller commits).
         pending.consumed_at = now
         await db.flush()
         raise OAuthResponseRejected()
@@ -233,9 +231,6 @@ async def handle_callback(
     cred = result.scalar_one_or_none()
     if cred is None:
         raise credential_not_found()
-    # Verify the credential belongs to the user who started the OAuth flow.
-    # Prevents a scenario where an attacker with a known state token could
-    # complete another user's OAuth flow and update their credential.
     if cred.user_id != pending.user_id:
         raise credential_forbidden()
     if cred.org_id is None or cred.tenant_id is None:
@@ -252,9 +247,6 @@ async def handle_callback(
         )
 
     data = await open_values(cred, "refresh")
-    # Use the authorization-code grant: hand the code off to pre_authentication
-    # by stashing it in the data payload; definition implementations switch on
-    # presence of ``authorization_code``.
     data["authorization_code"] = code
     data["redirect_uri"] = pending.redirect_uri
     if pending.code_verifier:
@@ -267,7 +259,7 @@ async def handle_callback(
     data.update(refreshed)
     requested_scope = state_metadata.get("requested_scope")
     if isinstance(requested_scope, str) and "scope" not in refreshed:
-        data["scope"] = requested_scope  # step-up applies only on success
+        data["scope"] = requested_scope
     if previous_refresh_token and not data.get("refresh_token"):
         data["refresh_token"] = previous_refresh_token
     data["oauth_connected_at"] = datetime.now(UTC).isoformat()

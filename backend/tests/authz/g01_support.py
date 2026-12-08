@@ -20,7 +20,7 @@ AS_CALLER = f"user:{CALLER}"
 
 def enforce(monkeypatch: pytest.MonkeyPatch, *allowed: tuple[str, str, str]) -> AuthzService:
     """Enforce every type; the run loader reads the same service (``runtime._current``)."""
-    service = AuthzService(RecordingClient(allowed=frozenset(allowed)), mode="enforce")  # type: ignore[arg-type]
+    service = AuthzService(RecordingClient(allowed=frozenset(allowed)), mode="enforce")
     monkeypatch.setattr(runtime, "_current", service)
     return service
 

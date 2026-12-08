@@ -14,7 +14,6 @@ from tests.conftest import TEST_USER_ID, TestSession
 
 @pytest.mark.asyncio
 async def test_retained_artifact_summary_uses_conversation_agent_name_when_agent_is_null() -> None:
-    # Given: retained artifact history whose Agent FK was detached by purge.
     conversation_id = uuid4()
     artifact_id = uuid4()
     version_id = uuid4()
@@ -65,5 +64,4 @@ async def test_retained_artifact_summary_uses_conversation_agent_name_when_agent
 
         summaries = await _summaries_from_artifacts(db, [artifact], include_names=True)
 
-    # Then: the nullable identity and immutable Conversation name both survive.
     assert [(item.agent_id, item.agent_name) for item in summaries] == [(None, "Retained Agent")]

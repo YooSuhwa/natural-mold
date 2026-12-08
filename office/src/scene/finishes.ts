@@ -4,7 +4,6 @@ import type { OfficeSkin } from "./office-skin";
 import { paintWindowPanorama } from "./window-panorama";
 import * as T from "three";
 
-/** Broad window reflections give metal, varnish and glass a shared light source. */
 export function reflectedInterior() {
   const sky = document.createElement("canvas");
   sky.width = 512;

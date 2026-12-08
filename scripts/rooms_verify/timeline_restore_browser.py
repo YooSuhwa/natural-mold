@@ -29,7 +29,6 @@ async def verify_size(fixture: WorkFixture, stack: TimelineStack, folder: Path, 
             )
     ids: list[str] = []
     root = count // 2 - 39
-    # Populate through the product post command, one request at a time without observers.
     for start in range(0, count, 250):
         async with fixture.client("manager") as owner:
             for i in range(start, min(start + 250, count)):

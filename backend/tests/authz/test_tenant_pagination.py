@@ -60,7 +60,6 @@ def test_cursor_rejects_other_tenant_list_kind_and_filter(
     )
     with pytest.raises(AppError) as raised:
         decode_cursor(encode_cursor(cursor), requested_scope)
-    # Then: the existing invalid-cursor contract denies without exposing the position.
     assert (raised.value.status, raised.value.code) == (422, "invalid_cursor")
     assert str(cursor.position) not in raised.value.message
 

@@ -32,10 +32,8 @@ logger = logging.getLogger(__name__)
 async def _history(
     saver: BaseCheckpointSaver[Any], root: RunnableConfig
 ) -> AsyncIterator[CheckpointTuple]:
-    # The Postgres saver materializes each alist query. Release its cursor after
-    # a bounded page instead of loading the entire conversation into memory.
     before = None
-    page_size = 1  # The source run is usually still the head.
+    page_size = 1
     while True:
         page = [item async for item in saver.alist(root, before=before, limit=page_size)]
         for item in page:
@@ -56,8 +54,6 @@ async def _continuation(
     if selected is not None:
         required.add(selected)
 
-    # alist is newest first. Propagate the newest descendant's rank to each
-    # parent, keeping just ids. No message or tool history is replayed.
     parents: dict[str, str | None] = {}
     newest: dict[str, tuple[int, str]] = {}
     head = None
@@ -101,7 +97,6 @@ async def _continuation(
         required.discard(cursor)
         if not required:
             return tip
-        # Removing visited entries also makes a corrupt cycle fail closed.
         cursor = parents.pop(cursor, None)
     return None
 
@@ -121,8 +116,6 @@ async def _pin(
     if source is not None:
         anchors.add(source.checkpoint["id"])
     else:
-        # A queued run can terminate before any worker ever starts it. Its
-        # admission branch, or a verified still-empty thread, is sufficient.
         never_started = await db.scalar(
             select(ConversationRun.id).where(
                 ConversationRun.id == steer.run_id,
@@ -176,7 +169,7 @@ async def pin_steer_continuation(
                 return True
         except SQLAlchemyError:
             raise
-        except Exception as exc:  # noqa: BLE001 - an unproven branch cannot start a new run
+        except Exception as exc:
             logger.warning("Steer branch unavailable for %s (%s)", steer.id, type(exc).__name__)
         steer.status = "needs_review"
         steer.queued_input_id = None

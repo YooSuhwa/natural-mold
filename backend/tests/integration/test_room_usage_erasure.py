@@ -100,8 +100,6 @@ async def test_account_cascade_preserves_request_subtotal_once(
                 assert before.pending_count == 1
                 assert before.total_tokens > 5
                 async with sessions() as settlement:
-                    # A provider is already settling its durable claim. Erasure must yield
-                    # before touching checkpoints and can retry after settlement releases it.
                     await settlement.execute(
                         select(ImageDescriptionCharge.id)
                         .where(ImageDescriptionCharge.run_id == rows.run.id)

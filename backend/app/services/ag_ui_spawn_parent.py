@@ -65,10 +65,7 @@ async def spawned_parent_public_id(
             if public_id is not None:
                 return None
         elif binding.run_id != parent_run:
-            # An opaque public ID can look like an older native run's physical UUID.
             return None
-        # This proof checks both agents' current grants and the parent run's exact
-        # private thread. Re-read the relation after remote authorization as well.
         visible = await readable_job_conversations(db, context, job_ids=[job_id])
         if visible.get(job_id) != conversation.id or (await db.execute(origin)).all() != rows:
             return None

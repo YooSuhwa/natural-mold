@@ -34,7 +34,6 @@ interface PeopleProps {
 
 function Avatar({ author }: { author: RoomRosterEntry }) {
   const [failed, setFailed] = useState<string>();
-  // The roster parser has validated the photo's room, author type and ID.
   const src = author.avatarRef;
   return (
     <span

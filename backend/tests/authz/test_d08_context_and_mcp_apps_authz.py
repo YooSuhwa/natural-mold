@@ -96,7 +96,7 @@ async def test_context_skill_enforce_decides_shared_and_denied(monkeypatch):
     allowed = await _decide(agent_id, skill, owned=False)
     assert allowed is not None and allowed.id == skill.id
     _runtime(monkeypatch, _enforce((ME, "can_use", obj), types=types))
-    assert (await _decide(agent_id, skill, owned=False)) is None  # 403 -> uniform not found
+    assert (await _decide(agent_id, skill, owned=False)) is None
     _runtime(monkeypatch, AuthzService(DownAuthz(), mode="enforce", enforce_types=types))
     with pytest.raises(AppError) as raised:
         await _decide(agent_id, skill, owned=False)
@@ -121,7 +121,7 @@ async def test_mcp_app_command_needs_can_invoke(
     me = f"user:{case.context.user_id}"
     obj = f"mcp_tool:{tool_id}"
     types = frozenset({"mcp_tool"})
-    assert (await _list(case)).status_code == 200  # legacy: the linked-tool lookup decides
+    assert (await _list(case)).status_code == 200
     _runtime(monkeypatch, _enforce(types=types))
     denied = await _list(case)
     assert denied.status_code == 403

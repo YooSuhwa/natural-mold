@@ -109,7 +109,6 @@ async def test_list_credentials_does_not_leak_data(client: AsyncClient) -> None:
     assert len(body) >= 1
     item = next(b for b in body if b["definition_key"] == "openai")
     assert item["field_keys"] == ["api_key"]
-    # The decrypted payload must NEVER appear in a list response.
     assert "data" not in item
     assert "data_encrypted" not in item
 

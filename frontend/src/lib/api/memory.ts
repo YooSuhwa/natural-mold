@@ -42,7 +42,6 @@ export interface MemoryListParams {
   scope?: MemoryScopeFilter
   agentId?: string | null
   q?: string | null
-  /** Omitted = the backend default (`active`). */
   status?: MemoryStatusFilter
 }
 
@@ -63,7 +62,6 @@ function buildScopeSearch(query: MemoryScopeQuery, extra?: Record<string, string
   return `?${search.toString()}`
 }
 
-/** `GET /api/memories/export` path (a file download, fetched with credentials). */
 export function memoryExportPath(format: MemoryExportFormat, query: MemoryScopeQuery): string {
   return `/api/memories/export${buildScopeSearch(query, { format })}`
 }

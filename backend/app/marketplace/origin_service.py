@@ -98,7 +98,7 @@ def derive_origin_summary_for_skill(skill: Skill, user: CurrentUser) -> Resource
         kind = "created_by_me"
 
     return ResourceOriginSummaryOut(
-        kind=kind,  # type: ignore[arg-type]
+        kind=kind,
         label=_ORIGIN_LABELS[kind],
         source_name=None,
         source_user_id=skill.origin_user_id,
@@ -127,7 +127,6 @@ def _derive_publication_state(
             return "published_public_listed" if item.is_listed else "published_public_unlisted"
         if item.visibility == "unlisted":
             return "published_unlisted"
-    # Deprecated etc. fall back to draft semantics for the summary.
     return "draft"
 
 
@@ -302,8 +301,6 @@ async def derive_installation_summary(
     )
 
     dirty = bool(installation.is_dirty)
-    # ``status`` from the DB row is authoritative for disabled/uninstalled;
-    # we may upgrade ``active`` → ``needs_setup`` based on credential gaps.
     status = installation.install_status
     if installation.installed_skill_id is not None:
         from app.marketplace.credential_requirements import missing_required_keys
@@ -317,10 +314,6 @@ async def derive_installation_summary(
         if skill is not None and skill.is_dirty:
             dirty = True
         if skill is not None and status == "active":
-            # Only flip if currently active — disabled/uninstalled retain
-            # their explicit state. Spec §10.5: active + missing required
-            # bindings is the canonical ``needs_setup`` trigger.
-
             missing = await missing_required_keys(
                 db,
                 skill=skill,
@@ -434,7 +427,7 @@ async def _mcp_installation_missing_required_credentials(
         return False
 
     if installation.item_id is None or installation.version_id is None:
-        version = None  # source_removed (I-07): the publishing company was deleted
+        version = None
     elif prefetch is not None:
         version = prefetch.versions.get(installation.version_id)
     else:
@@ -502,7 +495,7 @@ async def _agent_blueprint_installation_state(
         return True, False
 
     if installation.item_id is None or installation.version_id is None:
-        version = None  # source_removed (I-07): the publishing company was deleted
+        version = None
     elif prefetch is not None:
         version = prefetch.versions.get(installation.version_id)
     else:
@@ -818,7 +811,7 @@ def derive_credential_summary(
         status = "none"
 
     return CredentialSummaryOut(
-        status=status,  # type: ignore[arg-type]
+        status=status,
         required_count=required,
         optional_count=optional,
         missing_required_count=missing_required_count,

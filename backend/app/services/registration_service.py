@@ -37,7 +37,7 @@ from app.services.tenants.invitation_acceptance import (
 @dataclass(frozen=True, slots=True)
 class Registration:
     user: User
-    personal_org_id: UUID | None  # set when the signup created the account's own company
+    personal_org_id: UUID | None
 
 
 async def register_user(db: AsyncSession, payload: RegisterRequest, request: Request) -> User:
@@ -64,7 +64,6 @@ async def register(db: AsyncSession, payload: RegisterRequest, request: Request)
     personal_org_id = None
     match scope:
         case PersonalRegistrationScope(default=default) if promote:
-            # The first account still administers the installation's default company.
             await enroll_default_organization(db, DefaultEnrollment(default, user, True), request)
         case PersonalRegistrationScope():
             personal = await create_personal_tenant(db, user, request)

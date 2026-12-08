@@ -108,7 +108,7 @@ async def test_invalid_approval_and_sibling_owners_never_reach_recall(db: AsyncS
     kept = []
     for i, changes in enumerate(
         [
-            {},  # direct approval from the write path
+            {},
             {"approval_channel": "proposal"},
             {"approval_channel": "auto_policy"},
             {

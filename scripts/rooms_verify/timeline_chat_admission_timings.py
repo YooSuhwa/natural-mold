@@ -17,7 +17,6 @@ from sqlalchemy.engine import Engine
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 T = TypeVar("T")
-# Only emit existing model table names, never SQL statements or parameters.
 _RELATION = re.compile(r'\b(?:FROM|UPDATE|INTO)\s+(?:public\.)?"?([a-z_]+)\b', re.I)
 
 
@@ -63,7 +62,7 @@ class ChatAdmissionTimings:
 
         event.listen(Engine, "before_cursor_execute", before)
         event.listen(Engine, "after_cursor_execute", after)
-        original = FgaClient._run  # noqa: SLF001 -- measure the actual replica client
+        original = FgaClient._run
 
         async def timed(self: FgaClient, operation: str, call: Awaitable[T]) -> T:
             trace = _current.get()
@@ -77,7 +76,7 @@ class ChatAdmissionTimings:
                 trace.fga_calls += 1
                 trace.fga_checks += int(operation == "check")
 
-        FgaClient._run = timed  # noqa: SLF001 -- installed only in the disposable replica
+        FgaClient._run = timed
 
     async def observe(self, app: ASGIApp, scope: Scope, receive: Receive, send: Send) -> None:
         start = time.monotonic_ns()

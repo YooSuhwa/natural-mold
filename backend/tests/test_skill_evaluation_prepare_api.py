@@ -79,7 +79,6 @@ async def test_manual_prepare_respects_ownership(client: AsyncClient) -> None:
         json={"allow_llm_generation": False},
     )
 
-    # Then: the endpoint returns the same collapsed 404 as other skill APIs.
     assert response.status_code == 404
 
 

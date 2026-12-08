@@ -31,11 +31,8 @@ async def test_read_context_never_authorizes_direct_policy_service_call(
         request=Request({"type": "http", "method": "PATCH", "path": "/direct", "headers": []}),
         expected_version=etag(context.organization.updated_at),
     )
-    # Given: a legitimate read context with a correct version but no governance grant.
-    # When: an internal caller attempts the mutation directly, without a router dependency.
     with pytest.raises(AppError) as denied:
         await update_organization_info(mutation, context, OrganizationPatch(name="Unauthorized"))
-    # Then: the shared service itself denies the write and leaves the data unchanged.
     assert denied.value.code == "permission_required"
     await db.refresh(context.organization)
     assert context.organization.name == original

@@ -40,14 +40,10 @@ from sqlalchemy import (
 from sqlalchemy.schema import sort_tables_and_constraints
 
 ROOT: Final = "tenants"
-# ``tenant_purges`` is the purge receipt that outlives the company (no FK).
 GLOBAL: Final = frozenset({ROOT, "users", "tenant_purges"})
 REDACTED: Final = "<redacted>"
-# Secret material never leaves the instance in an export (credentials, envelope keys,
-# token digests, MCP env/header values); every ``*_encrypted`` column is added too.
 SECRET_COLUMNS: Final[Mapping[str, frozenset[str]]] = {
     "conversation_runs": frozenset({"owner_token"}),
-    # Company export has no recipient-specific room content authorization.
     "rooms": frozenset({"name", "purpose"}),
     "room_automations": frozenset(
         {"name", "token_hash", "consent_digest", "allowed_credential_ids", "schedule"}
@@ -118,8 +114,6 @@ def metadata() -> MetaData:
 
 
 def _link(fk: ForeignKeyConstraint, where: ColumnElement[bool]) -> ColumnElement[bool]:
-    # MATCH SIMPLE requires all columns to identify one parent row. In particular,
-    # a shared source value such as "room" cannot identify a company's conversation.
     columns = [element.parent for element in fk.elements]
     parents = [element.column for element in fk.elements]
     return and_(
@@ -170,9 +164,9 @@ def _outside_rows(
 ) -> ColumnElement[bool] | None:
     """Rows of ``table`` that are not the company's (``None``: the table has none)."""
     if table.name not in known:
-        return true()  # users and other company-less tables
+        return true()
     if "tenant_id" not in table.c:
-        return None  # reached through a company parent: deleted with the company
+        return None
     column = table.c.tenant_id
     if not column.nullable:
         return column != tenant_id
@@ -213,7 +207,6 @@ def cycle_breaks(tables: list[CompanyTable]) -> list[Detach]:
         if table is not None:
             continue
         for constraint in constraints:
-            # A deferred Room supplement pin stays immutable through the deletion transaction.
             if constraint.name == "fk_room_assignment_supplement":
                 continue
             owner = constraint.table

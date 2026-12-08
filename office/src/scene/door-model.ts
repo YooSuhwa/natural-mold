@@ -30,7 +30,6 @@ function glazingOutline(path: Path, sill: number) {
   path.closePath();
 }
 
-/** One continuous moulded sash encloses the pane, including its curved upper corners. */
 function sash(sill: number) {
   const outline = new Shape();
   const side = leafWidth / 2 - 0.008;
@@ -87,7 +86,6 @@ export function officeDoor(
       }),
   );
 
-  // Rails face the room so both leaves retract in front of the fixed wall.
   k.box(anchor, "#735d45", 3.77, 0.066, 0.089, 0, 2.55, 0.238, 0.02);
   k.box(anchor, brass, 3.75, 0.02, 0.018, 0, 2.575, 0.289, 0.007);
   k.box(anchor, brass, 1.78, 0.009, 0.047, 0, 0.079, 0.155, 0.003);

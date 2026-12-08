@@ -64,8 +64,6 @@ function threadMessage(message: RoomTimelineMessage): ThreadMessageLike {
   }
 }
 
-// A shared timeline accepts only server-admitted projections. The ordinary
-// assistant-ui append action has neither a room command ID nor recipients.
 async function rejectUnscopedAppend() {
   throw new Error('Room posts require a structured room command')
 }

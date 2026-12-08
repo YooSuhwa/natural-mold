@@ -16,7 +16,6 @@ const response = z.strictObject({
     .max(batchSize),
 })
 
-/** Reauthorize historical rows within one organization generation, including rows that disappeared. */
 export async function readOfficeHistoricalAssignments(
   roomId: string,
   ids: readonly string[],

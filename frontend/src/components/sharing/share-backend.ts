@@ -19,7 +19,6 @@ import type {
 } from '@/lib/types/grant'
 import type { PrincipalSearchType } from '@/lib/types/organization'
 
-/** Marketplace items use a separate ACL adapter. */
 export type ShareSurface = ShareResourceType | 'marketplace_item'
 
 export interface ShareSubject {
@@ -30,7 +29,6 @@ export interface ShareSubject {
 
 export interface ShareEntry {
   key: string
-  /** Revoke handle (`grant_id` or the marketplace ACL user id). */
   revokeId: string | null
   principal: {
     type: GrantPrincipalType
@@ -38,7 +36,6 @@ export interface ShareEntry {
     displayName: string | null
     memberCount: number | null
   }
-  /** `null` when the backend does not report a level (marketplace ACL rows). */
   level: AccessLevel | null
   source: AccessSource
   revocable: boolean
@@ -50,7 +47,6 @@ export interface ShareSnapshot {
   canShare: boolean
   canRevoke: boolean
   canGovern: boolean
-  /** Accounts an agent lends (D17), confirmed before sharing; empty for other types. */
   delegations?: DelegatedAccount[]
 }
 
@@ -61,35 +57,27 @@ export interface ShareRequest {
   confirmDelegation: boolean
 }
 
-/**
- * What the dialog needs from a sharing API. `useResourceShareBackend` speaks the
- * E-01 grants API; marketplace items keep their ACL endpoints until I-04.
- */
 export interface ShareBackend {
   surface: ShareSurface
   snapshot: ShareSnapshot | undefined
   isLoading: boolean
   error: unknown
   refetch: () => void
-  /** `false` → list and revoke only (marketplace ACL until I-04). */
   allowsAdd: boolean
   levels: readonly string[]
   principalTypes: readonly PrincipalSearchType[]
   allowsExpiry: (level: string) => boolean
   share: (request: ShareRequest) => Promise<'confirmed' | 'pending' | 'unverified'>
   revoke: (entry: ShareEntry) => Promise<void>
-  /** `null` when the surface has no ownership transfer. */
   transfer: ((body: OwnershipTransfer) => Promise<void>) | null
   pending: boolean
 }
 
 const FULL_LEVELS: readonly ShareLevel[] = ['consumer', 'viewer', 'editor', 'manager']
 const CREDENTIAL_LEVELS: readonly ShareLevel[] = ['consumer', 'manager']
-// Workflows: run it, or edit and publish it (workflow-starts-sharing-plan S6).
 const WORKFLOW_LEVELS: readonly ShareLevel[] = ['consumer', 'editor']
 const ROOM_LEVELS: readonly ShareLevel[] = ['member', 'editor', 'manager']
 
-/** 10.1 levels per resource type (backend `share_targets.SHARE_TYPES`). */
 export function shareLevelsFor(type: ShareResourceType): readonly ShareLevel[] {
   if (type === 'credential') return CREDENTIAL_LEVELS
   if (type === 'workflow') return WORKFLOW_LEVELS

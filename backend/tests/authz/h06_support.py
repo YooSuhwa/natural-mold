@@ -78,7 +78,7 @@ async def spend(
     org_id: UUID = TEST_ORG_ID,
 ) -> None:
     """Add ``cost`` to today's rows of the user (and the agent) in ``org_id``."""
-    today = datetime.now(UTC).date()  # always inside the current counted window
+    today = datetime.now(UTC).date()
     common = {"tenant_id": TEST_TENANT_ID, "org_id": org_id, "date": today}
     targets: list[tuple[type[DailySpendUser] | type[DailySpendAgent], dict[str, UUID]]] = [
         (DailySpendUser, {"user_id": user_id})
@@ -86,9 +86,7 @@ async def spend(
     if agent_id is not None:
         targets.append((DailySpendAgent, {"agent_id": agent_id}))
     for table, key in targets:
-        row = await db.scalar(
-            select(table).filter_by(org_id=org_id, date=today, **key)  # type: ignore[arg-type]
-        )
+        row = await db.scalar(select(table).filter_by(org_id=org_id, date=today, **key))
         if row is None:
             db.add(table(**common, **key, total_cost_usd=Decimal(cost), request_count=1))
         else:

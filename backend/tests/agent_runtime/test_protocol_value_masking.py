@@ -40,8 +40,6 @@ def test_mask_known_values_recurses_nested_dict_and_list() -> None:
 
 
 def test_mask_known_values_does_not_overmask_short_values() -> None:
-    # Values < 5 chars are dropped by the shared core → no over-masking of
-    # benign text fragments.
     out = _mask_known_values("id=42 count=7 abcd", ["42", "7", "abcd"])
     assert out == "id=42 count=7 abcd"
 
@@ -53,8 +51,6 @@ def test_mask_known_values_noop_without_secrets() -> None:
 
 
 def test_mask_masks_secret_dict_keys() -> None:
-    # ADR-021 review #2 — a secret echoed as a dict KEY must be masked too, not
-    # just its occurrence inside values. Value-only masking leaked the key.
     out = _mask_known_values({"my-secret-token": "my-secret-token at end"}, ["my-secret-token"])
     assert "my-secret-token" not in out
     assert out == {REDACTED_SENSITIVE_FIELD: f"{REDACTED_SENSITIVE_FIELD} at end"}
@@ -67,9 +63,6 @@ def test_mask_preserves_non_secret_keys() -> None:
 
 
 def test_mask_secret_key_collision_collapses_without_leak() -> None:
-    # ADR-021 re-review #2 — two DISTINCT secret keys both mask to the
-    # placeholder and collapse to one entry (documented egress behavior). No
-    # leak: both keys are masked; the surviving value is also masked if secret.
     out = _mask_known_values(
         {"secretAAAAA": "vA", "secretBBBBB": "vB"}, ["secretAAAAA", "secretBBBBB"]
     )
@@ -118,15 +111,11 @@ def test_no_leak_across_runs() -> None:
     secret = "run-one-only-secret-value"
     token = set_run_secrets([secret])
     reset_run_secrets(token)
-    # Second run never set this secret → it must NOT be masked anymore.
     result = redact_protocol_data("custom", {"detail": f"value {secret}"})
     assert secret in json.dumps(result)
 
 
 def test_unset_contextvar_is_pure_noop_for_value_layer() -> None:
-    # Without a run set, an arbitrary opaque token survives the value layer
-    # (heuristics may still touch keyed values, but a bare prose token does
-    # not match any value-mask). Confirms value masking is gated on the set.
     assert get_run_secrets() is None
     token = "totallyrandomopaquetokenstring1234567890"
     result = redact_protocol_data("custom", {"note": f"saw {token}"})

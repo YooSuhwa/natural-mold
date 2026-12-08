@@ -114,5 +114,4 @@ async def test_private_creator_denies_revoked_captured_membership(
     except AppError:
         denied = True
     after_files = {path async for path in Path(settings.data_root).rglob("SKILL.md")}
-    # Then neither a durable row nor a new private Skill file may have been produced.
     assert denied and created_id is None and after_files == before_files

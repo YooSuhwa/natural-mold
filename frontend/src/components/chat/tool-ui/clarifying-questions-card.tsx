@@ -3,7 +3,6 @@
 import { useTranslations } from 'next-intl'
 
 export interface ClarifyingQuestionsCardProps {
-  /** 헤더 라벨. 기본 `확인이 필요해요`. */
   label?: string
   items: Array<string | { text: string; hint?: string }>
 }

@@ -11,16 +11,6 @@ interface PatternMatch {
   transition: PhaseTransition
 }
 
-/**
- * Phase narration 패턴 — 우선순위 순으로 적용. 각 정규식은 1번 캡처에 phase id.
- *
- * 완료 패턴:
- *   - `[Phase N 완료]` + 후행 narration (`프로젝트 초기화 완료.` 같은 redundant 한 줄)
- * 시작 패턴:
- *   - `이제 Phase N: <name>을 시작합니다 / 진행하겠습니다`
- *   - `이제 Phase N ... 시작/진행`
- *   - `Phase N: <name>` (단독 헤더)
- */
 const COMPLETED_PATTERNS: RegExp[] = [/\[Phase\s+(\d+)\s+완료\][^\n.!?]*[.!?]?\s*/g]
 
 const STARTED_PATTERNS: RegExp[] = [
@@ -51,13 +41,6 @@ function collectMatches(
   return matches
 }
 
-/**
- * 텍스트를 phase narration / 일반 텍스트 세그먼트로 분리.
- *
- * - 패턴들은 phase 전환 마커로 추출 → SystemEvent로 렌더링.
- * - 매칭 사이의 평문은 trim 후 텍스트 세그먼트로 유지.
- * - 동일 phase + transition이 연속으로 추출되면 dedup.
- */
 export function parsePhaseNarration(text: string): PhaseSegment[] {
   if (!text) return []
 
@@ -67,7 +50,6 @@ export function parsePhaseNarration(text: string): PhaseSegment[] {
   ]
   if (all.length === 0) return [{ kind: 'text', text }]
 
-  // 시작 위치 오름차순. 겹치는 것은 longer 우선 → 앞 패턴 보존
   all.sort((a, b) => a.start - b.start || b.end - a.end)
   const merged: PatternMatch[] = []
   let lastEnd = -1

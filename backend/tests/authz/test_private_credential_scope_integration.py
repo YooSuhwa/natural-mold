@@ -99,7 +99,6 @@ async def test_m83_resource_scope_survives_same_owner_company_switch(
         )
         assert switched.status_code == 200, switched.text
         response = await stack.client.get(f"{endpoint}/{credential_id}")
-        # Then: the physical scope and real request guard deny the foreign-company ID.
         assert response.status_code == 404, response.text
         created_second = await stack.client.post(endpoint, json=payload, headers=headers)
         assert created_second.status_code == 201, created_second.text

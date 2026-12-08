@@ -86,7 +86,6 @@ async def test_upload_package_without_evals_succeeds_without_run(
             files={"file": ("upload.skill", package, "application/zip")},
         )
 
-    # Then: upload still succeeds and no run is created.
     assert response.status_code == 201, response.text
     assert await _run_count(db) == 0
 
@@ -164,7 +163,6 @@ async def test_upload_package_succeeds_when_auto_prepare_fails(
             files={"file": ("upload.skill", package, "application/zip")},
         )
 
-    # Then: upload succeeds, no run starts, and a failed preparation audit remains.
     assert response.status_code == 201, response.text
     skill_id = uuid.UUID(response.json()["id"])
     assert await _latest_evaluation_set(db, skill_id) is None

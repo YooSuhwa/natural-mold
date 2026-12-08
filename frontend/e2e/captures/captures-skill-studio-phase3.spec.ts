@@ -3,17 +3,6 @@ import { capture, DESKTOP_VIEWPORT, settle } from './_capture-helpers'
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
 import type { CsrfHeaders } from '../fixtures'
 
-/**
- * Phase 3 — 실측 평가 지표 **기능별 검증 투어** (8장).
- *
- * 실 백엔드에서 평가 런을 두 버전에 걸쳐 실제로 실행(llm-2 scripted arm)하고,
- * A/B 벤치마크 실측 배지·런 실비용·버전별 통과율·히스토리 배지·케이스/스킬
- * 휴먼 피드백·실단가 estimate를 하나씩 조작·단언하며 캡처한다.
- *
- * 게이트: E2E_CAPTURE_TOUR=1 + **E2E_SKILL_EVALUATION_ENABLED=true**
- * (playwright webServer가 backend SKILL_EVALUATION_ENABLED로 전달).
- * scripted system LLM 전제(E2E_LLM_* 비움 + fresh throwaway DB).
- */
 
 const WAVE = 'skill-studio-phase3'
 
@@ -69,7 +58,6 @@ test.describe('Skill studio phase 3 captures', () => {
     const csrfHeaders = await loginApi(request)
     const skillIds: string[] = []
 
-    // 멱등성 — 직전 타임아웃 런의 잔존 시드를 정리.
     const existingSkills = (await apiGetJson(request, `${API_BASE}/api/skills`)) as Array<
       Record<string, unknown>
     >
@@ -107,7 +95,6 @@ test.describe('Skill studio phase 3 captures', () => {
 
       await createEvaluationRunAndWait(request, csrfHeaders, skillId, setId)
 
-      // ── 버전 올리고(1.1.0 + 본문 v2) 런 2 — 버전별 통과율 축 생성 ──────
       const contentUpdated = await request.put(`${API_BASE}/api/skills/${skillId}/content`, {
         headers: csrfHeaders,
         data: { content: SKILL_BODY_V2 },
@@ -141,7 +128,6 @@ test.describe('Skill studio phase 3 captures', () => {
       await expect(benchmark.getByTestId('benchmark-measured')).toBeVisible({ timeout: 15_000 })
       await expect(benchmark).toContainText('스킬 사용')
       await expect(benchmark).toContainText('스킬 없이')
-      // scripted grader: with=pass(0.95), without=fail(0.3) — 양수 델타 실측.
       await expect(benchmark).toContainText('통과율 차이')
       await shot(page, '03-ab-benchmark.png')
 

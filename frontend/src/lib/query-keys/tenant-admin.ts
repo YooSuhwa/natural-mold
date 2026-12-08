@@ -1,4 +1,3 @@
-/** Company settings caches (S05–S07). Keyed by company; an org switch purges them (13.11). */
 export const tenantAdminKeys = {
   all: (tenantId: string) => ['tenant-admin', tenantId] as const,
   policies: (tenantId: string) => ['tenant-admin', tenantId, 'policies'] as const,

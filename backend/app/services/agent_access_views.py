@@ -170,7 +170,7 @@ async def list_agent_views(
     for row in rows:
         if row.id in owned:
             base = to_response(row)
-        else:  # owner-scoped links differ per owner, so shared rows load one by one
+        else:
             base = _base(to_response, await _shared_presentation(db, ctx, row))
         items.append(_access_item(base, row, perms[row.id], favorites[row.id]))
     return items

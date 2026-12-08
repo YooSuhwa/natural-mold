@@ -22,7 +22,6 @@ from app.guardrails.pseudonyms import TOKEN as PSEUDONYM_TOKEN
 
 Sensitivity = Literal["normal", "contact", "sensitive"]
 
-# ko-pii label -> reason code, in the order a rejection is reported.
 _REJECT_CODES = {
     "RRN": "MEMORY_PII_RRN",
     "FRN": "MEMORY_PII_FRN",
@@ -47,14 +46,11 @@ _KO_DIGITS = {
     "팔": "8",
     "구": "9",
 }
-# Six or more digit syllables (single spaces or hyphens allowed between), so "일이 많다" stays.
 _KO_DIGIT_RUN = re.compile(r"[공영일이삼사오육칠팔구](?:[ -]?[공영일이삼사오육칠팔구]){5,}")
-# Digit groups split by a space, hyphen or dot. Joined only when the run holds 9+ digits
-# (phone, RRN, card, account lengths), so dates and version numbers keep their shape.
 _SPLIT_DIGITS = re.compile(r"\d+(?:(?: ?[-.] ?| )\d+)+")
 _MIN_JOINED_DIGITS = 9
 
-_KO = r"(?<![가-힣])"  # a Korean keyword starts a word (particles may follow)
+_KO = r"(?<![가-힣])"
 _SENSITIVE_PATTERNS = (
     re.compile(
         _KO + r"(질병|질환|병원|진단|투병|입원|수술|처방|복용|정신과|우울증|공황|불면증|"
@@ -100,7 +96,6 @@ _HONORIFICS = (
     r"(씨|님|팀장|부장|과장|차장|대리|사원|주임|대표|이사|상무|전무|사장|실장|본부장|"
     r"센터장|선생님|교수)"
 )
-# Common surnames + 1-2 syllables + honorific ("김철수 팀장", "박부장님", "민수씨" needs a surname).
 _NAME_HONORIFIC = re.compile(
     _KO + r"[김이박최정강조윤장임한오서신권황안송류홍전고문양손배백허유남심노하곽성차주우구"
     r"민진나지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국어은편용]"
@@ -188,7 +183,7 @@ def check_memory_text(text: str) -> MemoryCheck:
 
 
 _NEGATIONS = (
-    re.compile(r"(?<![가-힣])안(?= )"),  # "안 해" (안녕/안내 untouched)
+    re.compile(r"(?<![가-힣])안(?= )"),
     re.compile(r"않"),
     re.compile(r"(?<![가-힣잘])못"),
     re.compile(r"없"),
@@ -226,7 +221,7 @@ def _claim_markers(text: str) -> Counter[str]:
         markers["amt:" + m.group(0).replace(" ", "")] += 1
     for m in _DATE_WORDS.finditer(text):
         markers["date:" + m.group(0).replace(" ", "")] += 1
-    return +markers  # drop zero counts
+    return +markers
 
 
 def claim_markers(text: str) -> Counter[str]:

@@ -133,7 +133,7 @@ class ShadowRecorder:
             try:
                 await self._process(batch)
             except asyncio.CancelledError:
-                self._counters.dropped += len(batch)  # in flight when stop gave up
+                self._counters.dropped += len(batch)
                 raise
             except Exception:
                 self._counters.write_errors += 1
@@ -161,7 +161,7 @@ class ShadowRecorder:
         try:
             async with self._slots:
                 decision = await asyncio.wait_for(self._decide(sample), self._decision_seconds)
-        except Exception:  # OpenFGA outage or timeout (8.5: record, ignore)
+        except Exception:
             self._counters.errors += 1
             logger.warning("authz shadow decision failed", exc_info=True)
             return None

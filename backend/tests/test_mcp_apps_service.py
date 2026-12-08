@@ -322,7 +322,7 @@ async def test_authorize_binding_hides_cross_user_and_rejects_stale_or_revoked(
     assert stale.value.code == "mcp_app_context_stale"
 
     seeded.origin.metadata_json = {"ui": {"resourceUri": "ui://weather/dashboard"}}
-    seeded.origin.review_state = "pending"  # D11: an unreviewed tool takes no app calls
+    seeded.origin.review_state = "pending"
     await db.flush()
     with pytest.raises(McpAppsError) as unreviewed:
         await mcp_apps_service.authorize_binding(

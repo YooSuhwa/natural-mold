@@ -1,14 +1,5 @@
 import { test, expect } from './fixtures'
 
-// E2E: M11 — Model rankings column on /models.
-//
-// Mocks the FastAPI backend so the spec runs with PW_SKIP_BACKEND=1. Coverage:
-// 1. The DataTable surfaces LMArena / LiveBench / AA columns, missing
-//    rankings render as a muted em-dash, and the LMArena header sort pushes
-//    populated rows above unranked ones.
-// 2. ModelEditDialog (row click) shows the Rankings section with each score
-//    rendered in its formatted shape (integer for LMArena, 1-decimal for
-//    LiveBench / AA Index).
 
 const NOW = new Date().toISOString()
 
@@ -167,7 +158,6 @@ test.describe('M11 — Model ranking column', () => {
   }) => {
     await page.goto('/models')
 
-    // Wait for the catalog rows before interacting with the client-side filter.
     await expect(page.getByRole('row', { name: /Claude 3\.5 Sonnet/ })).toBeVisible()
     await expect(page.getByRole('row', { name: /GPT-4o/ })).toBeVisible()
     const mysteryRow = page.getByRole('row', { name: /Mystery Preview/ })

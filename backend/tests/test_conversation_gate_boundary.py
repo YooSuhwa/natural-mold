@@ -13,7 +13,6 @@ from app.services.ag_ui_start_input import StartOperation
 
 APP = Path(__file__).resolve().parents[1] / "app"
 
-# The handing-off function determines the sender, field role and destination.
 CALLERS = {
     "admit_unenforced": {
         "conversation_runs/inbox:admit_inbox_post",
@@ -86,8 +85,6 @@ CALLERS = {
     },
 }
 
-# Legacy queues can be claimed, completed and redacted under their original contracts.
-# Goal continuations and the non-chat surfaces below have their own first-write owners.
 FIRST_WRITERS = {
     "Admitted": {"conversation_gate/ingress:_proof"},
     "AdmittedRoomText": {"conversation_gate/room_text:inspect_room_text"},
@@ -124,7 +121,6 @@ FIRST_WRITERS = {
     "admit_steer": {"conversation_runs/inbox:_record_post"},
     "admit_agent_steer": {"conversation_runs/inbox:_post_agent_input"},
     "input_payload=": {
-        # The queue reader assigns the protected payload to a detached response DTO.
         "services/conversation_gate_queue_display:visible_queue_inputs",
         "conversation_runs/commands:discard_command",
         "services/conversation_run_delivery:_forget_refused_input",
@@ -154,8 +150,6 @@ FIRST_WRITERS = {
     "WorkflowSchedule": {"workflows/starts:create_schedule"},
 }
 
-# Shared column names are checked in modules importing the relevant model. A workflow
-# approval's output is scoped further to code holding both the request and its step.
 COLUMN_OWNERS = {
     "title": {"Conversation"},
     "comment": {"MessageFeedback"},
@@ -280,7 +274,6 @@ class WriterCalls(ast.NodeVisitor):
             self.sites.add((symbol, self.owner))
 
     def visit_Name(self, node: ast.Name) -> None:
-        # Also catch a gated function passed as a callback instead of directly called.
         symbol = self._name(node)
         if isinstance(node.ctx, ast.Load) and symbol in REFERENCES:
             self._register(symbol)

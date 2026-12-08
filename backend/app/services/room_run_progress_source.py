@@ -66,7 +66,6 @@ async def _released_prefix(
         if page.generation != str(trace_id) or page.gap or not page.entries:
             return None
         if end is None:
-            # Pin one committed horizon; a fast worker may append while we read it.
             end = page.high_water
         if end > page.high_water or ordinal is None and page.trace_status != "streaming":
             return None
@@ -74,7 +73,6 @@ async def _released_prefix(
             if entry.ordinal > end:
                 break
             generation = entry.room_owner_generation
-            # Only the canonical StoredProtocolEvent path projects exactly one frame.
             if (
                 generation is None
                 or generation < previous_generation
@@ -98,8 +96,6 @@ async def _released_prefix(
                 ):
                     last_delta = entry.ordinal
                 else:
-                    # A completion is final output. Never cross a worker handover
-                    # by concatenating either owner's text onto the other's prefix.
                     last_delta = None
                     answer_generation = None
             after = entry.ordinal
@@ -113,13 +109,10 @@ def _redact_progress(text: str, secrets: set[str]) -> str | None:
     safe = project_and_redact_protocol_data("messages", text, secret_values=prepared)
     if not isinstance(safe, str):
         return None
-    # Current credentials can have rotated since the worker released this text.
-    # Hold any unfinished match at the right edge, even across two stored deltas.
     end = len(safe)
     for secret in prepared:
         start = max(0, len(safe) - len(secret) + 1)
         if len(secret) > 1024:
-            # For unusually long keys bound work and conservatively hold the suffix.
             end = min(end, start)
             continue
         start = safe.find(secret[0], start)
@@ -197,8 +190,6 @@ async def load_room_run_progress_source(
         or conversation.agent_id is None
     ):
         return None
-    # Genuine Room traces begin empty and append chunks. Never source progress from
-    # the historical JSON prefix, reconstructed checkpoints or a retained transcript.
     trace_query = select(MessageEvent.id).where(
         MessageEvent.conversation_id == conversation.id,
         MessageEvent.assistant_msg_id == str(run_id),

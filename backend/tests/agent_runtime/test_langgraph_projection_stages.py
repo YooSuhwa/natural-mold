@@ -45,7 +45,6 @@ async def test_ingestion_preserves_arrival_order_and_bounds_malformed_raw_values
         )
     ]
 
-    # Then: arrival order is retained and malformed input becomes a bounded envelope.
     assert [item.event["upstream_event_id"] for item in ingested[:2]] == [
         "arrival-first",
         "arrival-second",
@@ -68,7 +67,6 @@ def test_stable_projection_separates_live_and_persisted_redaction_views() -> Non
 
     projected = project_stable_event(event, next_seq=1)
 
-    # Then: both views hide secrets while persistence additionally masks memory content.
     live_payload = projected.wire_event["data"]["payload"]
     persisted_payload = projected.persistable_event["data"]["payload"]
     assert live_payload == {"content": "remember me", "api_key": "<redacted>"}
@@ -100,7 +98,6 @@ async def test_delivery_resequences_out_of_order_events_without_sorting_or_dedup
     chunks = [await delivery.emit(first), await delivery.emit(second)]
     await delivery.close()
 
-    # Then: neither record is removed or sorted, but local sequences are monotonic.
     payloads = [sse_payload(chunk) for chunk in chunks]
     assert [payload["params"]["data"]["chunk"] for payload in payloads] == [
         "first",

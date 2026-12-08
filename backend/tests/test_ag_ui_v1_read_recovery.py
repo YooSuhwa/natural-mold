@@ -57,7 +57,7 @@ async def _seed(db: AsyncSession, client: AsyncClient, *, finished: bool = True)
     for index, text in enumerate(("one", "two"), start=1):
         event = stored_protocol_event(
             id=f"source-{index}",
-            seq=index * 10,  # Framework event numbers can legally jump.
+            seq=index * 10,
             run_id=str(run.id),
             thread_id=str(conversation.id),
             method="messages",
@@ -125,8 +125,6 @@ async def test_completed_chat_prefix_and_every_subframe_resume_exactly_once(
         assert resumed.status_code == 200
         assert _sse(resumed.text) == full
 
-    # The underlying journal has three source rows. Splitting after *each* frame also
-    # reconnects between TEXT_MESSAGE_START and CONTENT from the same source.
     page_params = {**params, "limit": "1"}
     for remaining, expected in enumerate(full, start=1):
         response = await raw_client.get(f"{chat.url}/events", params=page_params)
@@ -235,8 +233,6 @@ async def test_missing_final_source_after_two_committed_answers_requires_snapsho
     full = await raw_client.get(f"{chat.url}/events", params=params)
     assert full.status_code == 200, full.text
     assert full.json()["frames"][-1]["event"]["type"] == "RUN_FINISHED"
-    # Simulate truncating just the last committed journal source. Status is
-    # completed and the two remaining message sources have contiguous ordinals.
     chunk = MessageEventChunk
     await db.execute(
         delete(chunk).where(chunk.assistant_msg_id == str(chat.run_id), chunk.seq_start == 3)
@@ -260,7 +256,6 @@ async def test_missing_final_source_after_two_committed_answers_requires_snapsho
 async def test_reads_of_a_silent_worker_leave_stale_decisions_to_the_worker(
     raw_client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # ASGITransport skips lifespan. Supply a real empty saver behind the usual scope gate.
     monkeypatch.setattr(checkpointer, "_checkpointer", InMemorySaver())
     chat = await _seed(db, raw_client, finished=False)
     params = {"runId": str(chat.run_id)}

@@ -101,7 +101,6 @@ def test_callback_measures_each_model_interval_without_retaining_messages() -> N
     clock.now = 15.0
     callback.on_llm_error(RuntimeError("provider failed"), run_id=second_run_id)
 
-    # Then: only actual model intervals are measured and prompt/error content is absent.
     assert accumulator.snapshot().generation_ms == 4_000.0
     assert "secret" not in repr(vars(callback))
     assert "provider failed" not in repr(vars(callback))
@@ -117,7 +116,6 @@ def test_callback_preserves_existing_callback_list_without_mutating_input() -> N
         accumulator,
     )
 
-    # Then: the original callback survives and caller-owned config/list stay untouched.
     assert configured is not None
     assert configured["callbacks"][0] is existing
     assert len(configured["callbacks"]) == 2
@@ -134,7 +132,6 @@ def test_callback_copies_existing_callback_manager_before_adding_handler() -> No
         RunMetricsAccumulator(started_at=0.0),
     )
 
-    # Then: the provider is preserved in a copy and the original manager is unchanged.
     configured_manager = configured["callbacks"]
     assert configured_manager is not manager
     assert configured_manager.handlers[0] is existing
@@ -171,5 +168,4 @@ def test_callback_keeps_overlapping_model_invocations_distinct() -> None:
     clock.now = 4.0
     callback.on_llm_end(None, run_id=child_run_id)
 
-    # Then: both provider intervals contribute, including their overlap.
     assert accumulator.snapshot().generation_ms == 4_000.0

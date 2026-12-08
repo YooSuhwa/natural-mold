@@ -31,7 +31,6 @@ async def test_denied_when_persisted_decision_changes_after_caching(
     private_scopes: PrivateScopes,
     kind: Literal["blueprint", "model", "credential"],
 ) -> None:
-    # Given: cached accepted state, followed by a real database-only change.
     own = private_scopes.first
     model = Model(provider="openai", model_name="fixture", display_name="Fixture")
     credential = Credential(
@@ -69,7 +68,6 @@ async def test_denied_when_persisted_decision_changes_after_caching(
             assert_never(unreachable)
     await db.execute(statement.execution_options(synchronize_session=False))
     await db.commit()
-    # When: cached ORM objects remain, but the service must use persisted decisions.
     caught = None
     with materialization_sql(db) as dml:
         try:
@@ -83,7 +81,6 @@ async def test_denied_when_persisted_decision_changes_after_caching(
             )
         except AppError as error:
             caught = error
-    # Then: the current rejected state wins before any materialization SQL.
     assert caught is not None, dml
     assert caught.status == (409 if kind == "credential" else 422)
     assert dml == []
@@ -95,7 +92,6 @@ async def test_control_when_cached_candidate_spec_is_outdated(
     private_scopes: PrivateScopes,
     kind: Literal["tool", "mcp"],
 ) -> None:
-    # Given: same-name cached candidate no longer matches the persisted spec.
     own = private_scopes.first
     model = Model(provider="openai", model_name="fixture", display_name="Fixture")
     root = blueprint(own, {"tools": new_tool()})
@@ -139,7 +135,6 @@ async def test_control_when_cached_candidate_spec_is_outdated(
     await create_agent_from_blueprint(
         db, blueprint_id=root.id, context=own, body=CreateAgentFromBlueprintIn(model_id=model.id)
     )
-    # Then: it creates a matching row rather than reusing an obsolete cached spec.
     if kind == "tool":
         ids = list(await db.scalars(select(Tool.id)))
     else:

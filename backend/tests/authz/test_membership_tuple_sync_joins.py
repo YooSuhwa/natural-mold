@@ -101,7 +101,6 @@ async def test_jit_sso_login_projects_company_and_mapped_organization_role(
         ("member", org),
         ("builder", org),
     }
-    # A repeat login that changes nothing captures (reads) and queues nothing.
     queued = await outbox_rows()
 
     async def no_capture(*_args: object, **_kwargs: object) -> None:

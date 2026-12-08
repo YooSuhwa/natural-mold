@@ -14,8 +14,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # The release download fails during GitHub incidents (504, dropped connections), so the
-      # checksum-pinned tarball is cached and only fetched (with retries) on a cache miss.
       - name: Cache OpenFGA CLI 0.8.1
         id: fga-cache
         uses: actions/cache@v4
@@ -59,8 +57,6 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
-      # --all-extras: ruff lives in [project.optional-dependencies].dev,
-      # not in the default dev dependency-group.
       - run: uv sync --frozen --all-extras
       - run: uv run ruff check .
       - name: Browser chat route contract
@@ -107,8 +103,6 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
-      # Backend isolation tests exercise the real prepared frontend mirror and
-      # Next type-generation boundary, so the clean runner needs workspace deps.
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -154,10 +148,6 @@ jobs:
         working-directory: backend
         run: uv run python ../scripts/combine_backend_coverage.py "$RUNNER_TEMP/unit-receipts"
 
-  # Each shard provisions its own PostgreSQL 16, migrates twice,
-  # forces INTEGRATION_DATABASE_URL, verifies exact node execution, and
-  # proves owned-resource cleanup from its immutable manifest. It runs in
-  # parallel with the backend job and needs only the backend environment.
   postgres-shard:
     strategy:
       fail-fast: false
@@ -253,8 +243,6 @@ jobs:
           print(f"{len(nodes)} integration tests passed across both databases")
           PYTHON
 
-  # Project-wide Pyright is a blocking basic-mode gate. Keep standard-mode
-  # promotion as a separate decision so the zero-error baseline stays stable.
   backend-typecheck:
     runs-on: ubuntu-latest
     defaults:
@@ -272,8 +260,6 @@ jobs:
 
   external-services:
     runs-on: ubuntu-latest
-    # The shared MCP runtime's own tests, then the backend against a real runtime and a
-    # real S3-compatible server (tests/external/ skips without them).
     timeout-minutes: 20
     env:
       MCP_RUNTIME_TEST_URL: http://127.0.0.1:8096
@@ -352,10 +338,8 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      # Workspace install must run from the repo root (single lockfile).
       - run: pnpm install --frozen-lockfile
         working-directory: .
-      # Script tests invoke backend/.venv/bin/python through the E2E runner.
       - run: uv sync --frozen --all-extras
         working-directory: backend
       - run: pnpm lint
@@ -379,7 +363,6 @@ jobs:
 
   pr-scripted-smoke:
     if: github.event_name == 'pull_request'
-    # Pinned: Playwright has no Chromium build for ubuntu-latest (26.04) yet.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

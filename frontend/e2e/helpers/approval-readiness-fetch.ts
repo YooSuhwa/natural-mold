@@ -7,7 +7,6 @@ declare global {
   }
 }
 
-/** Withhold the original response at the point where product code awaits fetch. */
 export async function observeSelectedApprovalReads(
   page: Page,
   snapshotUrl: string,
@@ -31,7 +30,6 @@ export async function observeSelectedApprovalReads(
       const request = input instanceof Request ? input : undefined
       const url = new URL(request?.url ?? String(input), location.href)
       const method = (init?.method ?? request?.method ?? 'GET').toUpperCase()
-      // Receipt lookups with ?runId, other conversations, and writes pass through.
       const selected =
         url.origin === snapshot.origin &&
         ((url.pathname === snapshot.pathname && !url.searchParams.has('runId')) ||
@@ -51,7 +49,6 @@ export async function observeSelectedApprovalReads(
           .catch(() => undefined)
         signal?.throwIfAborted()
         if (body && typeof body === 'object' && !Array.isArray(body)) {
-          // The browser binding needs only the public selection and the outstanding form.
           const keep = [
             'threadId',
             'runId',

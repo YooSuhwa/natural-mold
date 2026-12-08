@@ -158,9 +158,6 @@ class MarketplaceItem(NullableOrgScope, Base):
         ForeignKey(
             "marketplace_versions.id",
             ondelete="SET NULL",
-            # SAWarning: circular FK between marketplace_items and
-            # marketplace_versions. ``use_alter=True`` defers FK creation
-            # until both tables exist (SQLite create_all + Alembic ALTER).
             use_alter=True,
             name="fk_marketplace_items_latest_version",
         ),
@@ -170,8 +167,6 @@ class MarketplaceItem(NullableOrgScope, Base):
     tags: Mapped[list | None] = mapped_column(JSON, nullable=True)
     categories: Mapped[list | None] = mapped_column(JSON, nullable=True)
     locale: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    # Column name kept as ``metadata`` per Spec; attribute name renamed
-    # because SQLAlchemy reserves ``metadata`` on the declarative base.
     metadata_json: Mapped[dict | None] = mapped_column("metadata", JSON, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
@@ -275,10 +270,6 @@ class MarketplaceVersion(Base):
     payload_kind: Mapped[str] = mapped_column(String(40), nullable=False)
     payload: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
 
-    # ADR-018 — relative to ``settings.data_root``. k-skill imports land at
-    # ``marketplace/k-skill/<vid>``; user publishes land at
-    # ``skills/_marketplace_versions/<vid>``. Read sites must resolve via
-    # ``app.storage.paths.resolve_data_path``.
     storage_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -351,8 +342,6 @@ class MarketplaceInstallation(RequiredOrgScope, Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    # NULL only for ``source_removed``: the publishing company was permanently deleted
-    # (I-07) and the installed copy stays with the installer's company.
     item_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("marketplace_items.id", ondelete="CASCADE"), nullable=True
     )

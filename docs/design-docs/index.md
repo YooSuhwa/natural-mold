@@ -34,3 +34,11 @@
 | ADR-029 | [룸과 Office에서 열람 권한이 바뀔 때의 표시 기준](adr-029-room-visibility-on-refresh.md) | 적용됨 |
 | ADR-030 | [채팅 URL을 바꿀 때 사이드바 선택 유지](adr-030-chat-navigator-route.md) | 적용됨 |
 | ADR-031 | [기능을 삭제할 때 의존성이 남았는지 확인하는 범위](adr-031-removed-feature-dependencies.md) | 적용됨 |
+| ADR-032 | [검증 환경의 격리와 실행 증거](adr-032-verification-isolation.md) | 적용됨 |
+| ADR-033 | [설치 환경별 배포와 장애 처리](adr-033-deployment-boundaries.md) | 적용됨 |
+| ADR-034 | [스케줄러 리더 인수와 예약 작업 실행](adr-034-scheduler-leadership.md) | 적용됨 |
+| ADR-035 | [사용량 집계와 예산 한도](adr-035-usage-and-billing.md) | 적용됨 |
+| ADR-036 | [Office에서 캐릭터와 공간을 그리는 기준](adr-036-office-rendering.md) | 적용됨 |
+| ADR-037 | [스킬 스튜디오의 편집과 평가](adr-037-skill-authoring-and-evaluation.md) | 적용됨 |
+| ADR-038 | [모델 카탈로그의 출처와 선택 기준](adr-038-model-catalog.md) | 적용됨 |
+| ADR-039 | [리서치 검색의 기간 검증과 공급자 호출](adr-039-research-search.md) | 적용됨 |

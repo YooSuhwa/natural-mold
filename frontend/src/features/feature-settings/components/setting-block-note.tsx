@@ -7,7 +7,6 @@ import { useMySetting } from '@/lib/hooks/use-feature-settings'
 import { cn } from '@/lib/utils'
 import { type SettingBlock, settingBlock } from '../lib/setting-block'
 
-/** Feature keys the screens have copy for; an unknown key is shown by its key. */
 export const KNOWN_FEATURES = new Set([
   'projects.rooms',
   'projects.rooms.office',
@@ -45,7 +44,6 @@ export function useFeatureLabel() {
   return (key: string) => (KNOWN_FEATURES.has(key) ? t(`features.${key}.label`) : key)
 }
 
-/** What keeps a feature from working for me, as the user's settings or the agent editor see it. */
 export function useMySettingBlock(key: string, screen: 'user' | 'agent'): SettingBlock | null {
   const setting = useMySetting(key)
   return setting ? settingBlock(setting, screen) : null
@@ -64,7 +62,6 @@ function useSettingBlockText() {
       case 'here_admin':
         return t(`unavailable.hereAdmin.${block.layer}`, { feature: featureLabel(block.feature) })
       case 'above':
-        // The screen and section are named by the labels the navigation and the section use.
         return t(`unavailable.above.${block.layer}`, {
           feature: featureLabel(block.feature),
           screen: nav(block.layer === 'company' ? 'companyPolicies' : 'organizationSettings'),
@@ -80,10 +77,6 @@ function useSettingBlockText() {
   }
 }
 
-/**
- * Visible on the setting's row so it reads the same with a mouse, a keyboard and a touch
- * screen. The control it explains points here with `aria-describedby={id}`.
- */
 export function SettingBlockNote({
   id,
   block,

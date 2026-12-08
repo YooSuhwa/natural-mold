@@ -104,7 +104,6 @@ async def test_approval_bell_rechecks_the_independent_job(
         )
         assert decided.status == "approved" and decided.resumed_run_id == resumed.id
     (stored,) = await _publish(db, context, kind, target, actor.id)
-    # Another delivery after the loss of authority would create a new row, even with deduplication.
     stored.created_at = datetime.now(UTC) - timedelta(days=2)
     notice_id, actor_id = stored.id, actor.id
     await db.commit()
@@ -149,7 +148,6 @@ async def test_ordinary_approval_retains_its_target_even_with_a_delegated_source
 ) -> None:
     context, parent, _, _ = delegation
     row = await _approval(db, parent, "chat")
-    # The notification reader also serves ordinary rows written by older producers.
     row.source = source
     await db.flush()
     (stored,) = await notify(

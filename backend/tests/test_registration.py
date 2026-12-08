@@ -306,8 +306,6 @@ async def test_a_template_makes_the_agent_without_a_skill_the_member_may_not_reg
     assert owned == 0
 
 
-# Rows the registration rule does not govern: seeds, the E2E fixture server and the hidden
-# agent a skill builder session runs on (never listed, never attached by a person).
 _UNGOVERNED = (
     "seed/",
     "models/",

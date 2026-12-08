@@ -55,7 +55,7 @@ async def test_owner_favorite_stays_on_the_legacy_column(client: AsyncClient):
         agent = await db.get(Agent, uuid.UUID(agent_id))
         prefs = (await db.scalars(select(AgentUserPreference))).all()
     assert agent is not None and agent.is_favorite is True
-    assert prefs == []  # owners never write preference rows (column is the truth until P8)
+    assert prefs == []
 
 
 @pytest.mark.parametrize("mode", ["shadow", "enforce"])
@@ -145,7 +145,7 @@ def test_d02_migration_creates_an_empty_table_and_downgrades() -> None:
             rows = connection.execute(
                 text("SELECT agent_id, user_id, is_favorite FROM agent_user_preferences")
             ).all()
-            assert rows == []  # owners stay on agents.is_favorite until P8
+            assert rows == []
             migration.downgrade()
             assert "agent_user_preferences" not in {
                 r[0] for r in connection.execute(text("SELECT name FROM sqlite_master"))

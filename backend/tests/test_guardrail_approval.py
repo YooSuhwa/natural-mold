@@ -141,7 +141,7 @@ def test_the_answer_is_the_same_for_the_same_arguments() -> None:
     [
         {"stages": ["llm_send"], "packs": ["kr"]},
         {"stages": ["tool_args", "output"], "packs": ["kr"]},
-        {"stages": ["tool_args"], "packs": ["kr_model"]},  # a service answer can change
+        {"stages": ["tool_args"], "packs": ["kr_model"]},
     ],
 )
 def test_approval_is_for_tool_arguments_with_rule_packs_only(rule: dict[str, Any]) -> None:

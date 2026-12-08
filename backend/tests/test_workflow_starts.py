@@ -71,7 +71,6 @@ def test_next_fire_follows_the_kind_and_time_zone() -> None:
     assert starts.next_fire("interval", {"minutes": 30}, "Asia/Seoul", noon) == datetime(
         2026, 11, 9, 3, 30
     )
-    # 09:00 every day in Seoul is 00:00 UTC: tomorrow's, since today's has passed.
     daily = starts.next_fire("cron", {"expression": "0 9 * * *"}, "Asia/Seoul", noon)
     assert daily == datetime(2026, 11, 10, 0, 0)
     later = (noon + timedelta(hours=1)).replace(tzinfo=UTC).isoformat()
@@ -147,7 +146,6 @@ async def test_a_due_schedule_fires_once_and_moves_on(
     seen = row.next_run_at
     assert seen is not None
     assert await starts.fire_due() == {"started": 1}
-    # A second sweep that read the same time (a second leader) does not start it again.
     async with TestSession() as other:
         assert await starts.fire_one(other, unit_context(TEST_USER_ID), row.id, seen) == "skipped"
     await db.refresh(row)
@@ -234,7 +232,6 @@ async def test_a_webhook_starts_runs_and_reads_only_its_own(
     assert read.json()["output"] == {"category": "other", "note": "분류: other"}
     run = await db.get(WorkflowRun, uuid.UUID(run_id))
     assert run is not None and (run.started_from, str(run.webhook_id)) == ("webhook", hook["id"])
-    # A run it did not start reads as missing.
     manual = (
         await client.post(f"{BASE}/{workflow_id}/runs", json={"inputs": {"inquiry": "y"}})
     ).json()

@@ -83,7 +83,6 @@ async def test_http_denied_when_late_payload_invalid(
             json=body,
             headers={"X-CSRF-Token": csrf},
         )
-    # Then: the established response is preserved and no materialization SQL ran.
     assert response.status_code == status, response.text
     assert response.json()["error"]["code"] == code, response.text
     assert dml == []
@@ -165,7 +164,6 @@ async def test_http_control_when_complete_payload_is_accepted(
             },
             headers={"X-CSRF-Token": csrf},
         )
-    # Then: exact accepted bindings, scope and payload survive persistence.
     assert response.status_code == 201, response.text
     agent = await db.get(Agent, UUID(response.json()["id"]))
     assert agent is not None

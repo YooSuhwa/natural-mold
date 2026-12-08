@@ -49,7 +49,6 @@ def receipt_digests(
     try:
         keys = key_provider.get_keys()
     except RuntimeError:
-        # Preexisting SHA-256 receipts need no key. Any keyed selection must fail closed.
         keys = []
     for index, key in enumerate(keys):
         version = f"tenant-hmac-v1:{key.key_id}"
@@ -67,8 +66,6 @@ def receipt_digests(
 
 def _json_value(value: object) -> JsonValue:
     if isinstance(value, BaseModel):
-        # The SDK intentionally elides optional nulls on output. Read only fields
-        # the caller actually supplied, including explicit nulls and extensions.
         explicit = value.model_fields_set
         members = {
             field.serialization_alias or name: getattr(value, name)

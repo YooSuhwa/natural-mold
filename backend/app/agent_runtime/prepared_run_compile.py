@@ -179,7 +179,6 @@ def _guarded_child(
         [spec] = apply_to_agent(
             tool_risk, tools=[], interrupt_on=None, middleware=[], subagents=[spec]
         ).subagents
-    # Without a guard only the summarizer is wrapped, to read provider refusals as placeholders.
     stack = partial(guard_stack, guard=guard) if guard is not None else refusal_copy_stack
     model = spec["model"]
     return {
@@ -232,7 +231,7 @@ def compile_root(
         child_controls=child_controls,
     )
     bindings = DeepAgentFactoryBindings(
-        create_deep_agent=create_deep_agent,  # type: ignore[arg-type]
+        create_deep_agent=create_deep_agent,
         with_compatibility=_as_is,
         normalize_subagents=_never_normalize,
     )

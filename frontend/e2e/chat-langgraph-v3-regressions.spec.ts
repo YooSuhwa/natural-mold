@@ -212,8 +212,6 @@ function countMessages(
 }
 
 async function expectPersistedRunSummary(page: Page, runId: string): Promise<void> {
-  // Live activity shares this test id; only the transcript summary proves the
-  // browser consumed the persisted run-detail response before a deliberate reload.
   const summary = page.locator(
     `[data-testid="run-summary"][data-run-id="${runId}"]:not([data-testid="run-activity-strip"] *)`,
   )
@@ -335,16 +333,7 @@ test.describe('LangGraph v3 regression coverage', () => {
   }) => {
     test.setTimeout(180_000)
     const setup = await setupLangGraphV3Agent(request)
-    // G10: the subagent pill shows the human-readable child agent name, not the
-    // raw runtime name (`agent_<8hex>`). The backend ships a runtime_name ->
-    // display_name map over the `moldy.subagent_names` side-channel and the card
-    // substitutes it at the display layer; the SDK's raw `subagent_type` snapshot
-    // is untouched. This chip must stay the display name across live / reload /
-    // HITL resume / pure-hydration reload.
     const subagentChip = page.getByText(setup.childName).first()
-    // The delegated subagent's scoped final report. It renders inside the
-    // subagent card body, so it is only visible when that card is expanded —
-    // exactly the state the reload-hydration regression collapsed.
     const subagentResult = page.getByText('E2E subagent scoped result ready.').first()
     try {
       await page.goto(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`)
@@ -358,12 +347,6 @@ test.describe('LangGraph v3 regression coverage', () => {
       await expect(subagentChip).toBeVisible()
       await expect(subagentResult).toBeVisible()
 
-      // The subagent finished before the HITL interrupt, so on reload its
-      // discovery snapshot is seeded asynchronously from getState. Regression:
-      // CollapsiblePill read `defaultExpanded` only at mount, so the card mounted
-      // collapsed and never re-expanded once the snapshot landed — hiding the
-      // scoped result after reload. Wait for the subagent state to persist first
-      // so getState actually carries it.
       await waitForThreadStateText(
         request,
         setup.conversationId,
@@ -377,13 +360,9 @@ test.describe('LangGraph v3 regression coverage', () => {
       await waitForArtifact(request, setup.conversationId, REPORT_FILE)
       await expectFinalTextVisible(page)
 
-      // After reload + resume the scoped result is back inline in the transcript
-      // (no right-rail click) — this is the assertion the fix restores.
       await expect(subagentChip).toBeVisible()
       await expect(subagentResult).toBeVisible({ timeout: 30_000 })
 
-      // A second reload of the now-completed thread exercises the pure hydration
-      // path (no live stream at all): the subagent card must rehydrate expanded.
       await page.reload()
       await expectFinalTextVisible(page)
       await expect(subagentChip).toBeVisible()
@@ -392,9 +371,6 @@ test.describe('LangGraph v3 regression coverage', () => {
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])
     } finally {
-      // Stop background hydration before deleting the displayed conversation.
-      // Otherwise its final reads race the cascading agent cleanup and report
-      // expected 404 responses as product network failures.
       await page.close()
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.parentAgentId}`, setup.csrfHeaders)
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.childAgentId}`, setup.csrfHeaders)

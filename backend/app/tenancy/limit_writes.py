@@ -210,7 +210,7 @@ async def save_limits(
         _reject_fields(payload, COMPANY_ONLY)
     if target.scope != "user":
         _reject_fields(payload, ("weekly_spend_limit",))
-    _reject_fields(payload, ("default_member_limit",))  # organization policy: /orgs/{id}/limits
+    _reject_fields(payload, ("default_member_limit",))
     await _apply(write, target, payload)
     return await limit_view(write.db, target)
 

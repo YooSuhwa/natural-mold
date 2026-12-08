@@ -118,7 +118,6 @@ async def test_prepare_branch_swaps_prompt_tools_and_mounts_draft() -> None:
     assert "placeholder — must be replaced" not in components.system_prompt
     assert f"/skill-drafts/{session_id}" in components.system_prompt
 
-    # 드래프트 마운트: 자기 세션 write allow, sibling deny.
     assert (
         _check_fs_permission(
             components.permissions, "write", f"/skill-drafts/{session_id}/SKILL.md"
@@ -153,7 +152,6 @@ async def test_resolve_agent_context_builder_branch(client, db: AsyncSession) ->
     assert cfg.runtime_policy is SKILL_BUILDER_RUNTIME_POLICY
 
     assert cfg.runtime_profile == "skill_builder"
-    # ADR-019 — 모델은 seed FK가 아니라 System LLM(text_primary) 재해석.
     assert cfg.provider == "openai"
     assert cfg.model_name == "gpt-5.4"
     assert cfg.api_key == "sk-test"
@@ -272,7 +270,6 @@ async def test_streaming_emits_skill_draft_at_head_with_stable_id() -> None:
     draft_event = payloads[1]["params"]["data"]
     assert draft_event["name"] == "moldy.skill_draft"
     assert draft_event["payload"] == brief
-    # replay/reload dedup — stable event id (memory_recalled와 동일 계약).
     assert payloads[1]["event_id"] == "run-draft:skill_draft"
 
 

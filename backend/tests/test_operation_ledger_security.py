@@ -119,7 +119,6 @@ def test_append_rejects_raw_paths_and_embedded_assignments_under_ordinary_keys(
     ledger = _ledger(writer, tmp_path)
     original = ledger.read_bytes()
 
-    # When / Then: public append rejects it without changing the verified prefix.
     with pytest.raises(writer.LedgerError):
         writer.append_operation(
             ledger,
@@ -157,7 +156,6 @@ def test_append_preserves_safe_prose_and_exact_size_boundary(tmp_path: Path) -> 
         status="passed",
     )
 
-    # Then: only the payload beyond the canonical byte limit is rejected.
     assert len(writer.canonical_line(exact)) == 16_384
     with pytest.raises(writer.LedgerError):
         writer.append_operation(

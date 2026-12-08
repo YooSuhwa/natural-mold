@@ -61,7 +61,7 @@ async def record_evaluation_usage_nonfatal(
                 cost_usd=cost,
             )
             await db.commit()
-    except Exception:  # noqa: BLE001 — ledger write must not fail the run
+    except Exception:
         logger.warning(
             "skill evaluation usage ledger write failed run_id=%s",
             evaluation_run_id,

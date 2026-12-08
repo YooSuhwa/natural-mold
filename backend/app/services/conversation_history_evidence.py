@@ -135,8 +135,6 @@ def _history_reference(
         if leaf == f"{conversation.id}.md":
             return _Reference(leaf, "legacy_markdown", ("conversation_history",))
         if SESSION_FILE.fullmatch(leaf) and isinstance(session, str) and leaf == f"{session}.md":
-            # The flat session directory has no owner namespace. A client-writable
-            # session id is insufficient; use the verified, owner-scoped migrated copy.
             return _Reference(
                 token("history-path", leaf),
                 "scoped_markdown",
@@ -171,8 +169,6 @@ def _public_text(
     redacted = project_and_redact_protocol_data("messages", source, secret_values=secrets)
     if not isinstance(redacted, str) or not redacted:
         return None
-    # Human previews are the owner's already-visible submitted input (max 500
-    # chars). Only assistant text has write-time and current-secret redaction.
     return EvidenceExcerpt(
         role=display_role,
         text=redacted[:1500],
@@ -182,8 +178,6 @@ def _public_text(
 
 
 def _legacy_messages(raw: bytes, values: Mapping) -> Iterator[dict]:
-    # A session Markdown file was mutable across checkpoints. Only quote messages
-    # confirmed by this checkpoint *and* its archived XML. Never render raw Markdown.
     messages = values.get("messages", ())
     event = values["_summarization_event"]
     cutoff = event.get("cutoff_index")
@@ -276,7 +270,6 @@ def _read_evidence(
     next_offset = None
     index = 0
     for record in records:
-        # Keep reading to verify the complete archive even after filling the page.
         if next_offset is not None:
             continue
         message = json.loads(record) if isinstance(record, bytes) else record
@@ -337,8 +330,6 @@ async def _exact_checkpoint(
 async def _introducing_checkpoint(
     saver: BaseCheckpointSaver, thread_id: str, checkpoint: CheckpointTuple
 ) -> tuple[str, CheckpointTuple]:
-    # API state updates may set arbitrary channels. Follow *this branch* to
-    # the graph loop that first produced the reference, ignoring copied values.
     identity = _event_identity(checkpoint)
     seen: set[str] = set()
     while identity:
@@ -398,8 +389,6 @@ async def run_history_reference(
         "source": "loop",
         **checkpoint_tenant(context.tenant_id),
     }
-    # Postgres holds its saver lock while its iterator is yielding. Finish this one-row
-    # query before opening another cursor to verify the checkpoint's ancestors.
     checkpoints = [entry async for entry in saver.alist(config, filter=metadata, limit=1)]
     if not checkpoints:
         return None
@@ -479,8 +468,6 @@ async def read_history_evidence(
     introducing_parent, origin = await _introducing_checkpoint(saver, thread_id, checkpoint)
     values = origin.checkpoint["channel_values"]
     if ref.kind != "jsonl" and not isinstance(values.get("messages"), list):
-        # DeltaChannel checkpoints can omit the message list or wrap its snapshot.
-        # Reconstruct only the trusted originating branch before matching legacy XML.
         origin_id = origin.config.get("configurable", {})["checkpoint_id"]
         messages = await materialize_messages_at_checkpoint(saver, thread_id, origin_id)
         values = {**values, "messages": messages}

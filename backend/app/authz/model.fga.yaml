@@ -46,7 +46,6 @@ tuples:
   - { user: organization:acme, relation: org, object: credential:bob-slack }
   - { user: user:bob, relation: owner, object: credential:bob-slack }
   - { user: agent:hr-bot, relation: consumer, object: credential:bob-slack }
-  # MCP 서버와 도구, 채팅 전용 위임
   - { user: organization:acme, relation: org, object: mcp_server:slack }
   - { user: user:bob, relation: owner, object: mcp_server:slack }
   - { user: group:hr#member, relation: consumer, object: mcp_server:slack }
@@ -59,7 +58,6 @@ tuples:
   - { user: mcp_server:slack, relation: server, object: mcp_tool:slack-post }
   - { user: mcp_server:slack, relation: server, object: mcp_tool:slack-delete }
   - { user: group:hr#member, relation: blocked, object: mcp_tool:slack-delete }
-  # 시스템 도구: 조직 구성원 전체에 부여 (조직 생성 시 팬아웃)
   - { user: organization:acme, relation: allowed_org, object: tool:sys-web-search }
   - { user: organization:acme#member, relation: consumer, object: tool:sys-web-search }
   - { user: organization:acme, relation: org, object: skill:hwp }
@@ -83,35 +81,28 @@ tuples:
   - { user: organization:acme, relation: org, object: marketplace_item:hr-pack }
   - { user: user:bob, relation: owner, object: marketplace_item:hr-pack }
   - { user: organization:acme#member, relation: viewer, object: marketplace_item:hr-pack }
-  # 하위 에이전트에만 위임된 자격 증명 (상위 에이전트로 전이되면 안 됨)
   - { user: organization:acme, relation: org, object: credential:sub-cred }
   - { user: user:bob, relation: owner, object: credential:sub-cred }
   - { user: agent:policy-sub, relation: consumer, object: credential:sub-cred }
-  # MCP 서버 위임: 모든 실행 출처 허용 기본값
   - user: agent:policy-sub
     relation: consumer
     object: mcp_server:slack
     condition:
       name: allowed_run_source
       context: { allowed_sources: ["CHAT", "TRIGGER", "API", "SUBAGENT", "CHANNEL"] }
-  # 경계 밖 주체에게 잘못 기록된 튜플 (모델이 거부해야 함)
   - { user: user:eve, relation: consumer, object: agent:policy-sub }
   - { user: user:eve, relation: viewer, object: knowledge_base:rules }
   - { user: user:sam, relation: editor, object: skill:hwp }
   - { user: user:tara, relation: viewer, object: agent:hr-bot }
   - { user: user:eve, relation: viewer, object: document:leave }
-  # 다른 회사 에이전트
   - { user: organization:beta, relation: org, object: agent:beta-bot }
   - { user: agent:beta-bot, relation: resident_agent, object: organization:beta }
   - { user: agent:beta-bot, relation: consumer, object: credential:bob-slack }
-  # 조직에서 제거됐지만 소유 튜플이 남은 사용자
   - { user: organization:acme, relation: org, object: agent:left-bot }
   - { user: user:lena, relation: owner, object: agent:left-bot }
-  # 회사를 떠난 마켓플레이스 항목 소유자
   - { user: organization:acme, relation: org, object: marketplace_item:old-pack }
   - { user: tenant:t-acme, relation: tenant, object: marketplace_item:old-pack }
   - { user: user:lena, relation: owner, object: marketplace_item:old-pack }
-  # MCP 서버: 채팅 전용 위임 (트리거·API·하위 에이전트 거부 확인용)
   - { user: organization:acme, relation: org, object: mcp_server:chat-only }
   - { user: user:bob, relation: owner, object: mcp_server:chat-only }
   - user: agent:policy-sub
@@ -120,12 +111,10 @@ tuples:
     condition:
       name: allowed_run_source
       context: { allowed_sources: ["CHAT"] }
-  # 회사 공용 자격증명: 영업 조직에만 허용
   - { user: tenant:t-acme, relation: tenant, object: credential:tenant-llm }
   - { user: organization:sales, relation: allowed_org, object: credential:tenant-llm }
   - { user: organization:sales#member, relation: consumer, object: credential:tenant-llm }
   - { user: organization:acme#member, relation: consumer, object: credential:tenant-llm }
-  # 워크플로: bob 소유, dave 실행, carol 편집, 다른 조직 eve에게 잘못 기록된 실행 튜플
   - { user: organization:acme, relation: org, object: workflow:intake }
   - { user: user:bob, relation: owner, object: workflow:intake }
   - { user: user:dave, relation: consumer, object: workflow:intake }
@@ -137,7 +126,6 @@ tuples:
   - { user: user:manager, relation: manager, object: room:design }
   - { user: user:carol, relation: editor, object: room:design }
   - { user: group:hr#member, relation: member, object: room:design }
-  # 다른 조직·회사의 잔존 튜플은 룸에 접근할 수 없어야 한다.
   - { user: user:sam, relation: manager, object: room:design }
   - { user: user:eve, relation: member, object: room:design }
   - { user: organization:acme, relation: org, object: room:budget }

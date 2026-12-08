@@ -50,8 +50,6 @@ logger = logging.getLogger(__name__)
 
 
 def _agent_runtime_load_options() -> list[Any]:
-    # Scalar relationships can join their owner without multiplying collection rows.
-    # Keep independent collections in separate SELECTs even for a broad agent tree.
     resources = [
         joinedload(Agent.model),
         joinedload(Agent.llm_credential),
@@ -187,7 +185,7 @@ async def build_tools_config(
     for link in plan.tool_links if plan is not None else agent.tool_links:
         tool = link.tool
         if tool is None or not tool.enabled or not registered(tool):
-            continue  # switched off, or still waiting for an administrator (3.7)
+            continue
         resolved = await resolver.tool(tool)
         configs.append(
             {
@@ -208,7 +206,6 @@ async def build_tools_config(
         )
 
     mcp_links = list(plan.mcp_tool_links if plan is not None else agent.mcp_tool_links)
-    # A tool this person (or one of their teams) is kept from is not loaded (plan 3.6).
     blocked = (
         await tool_blocks.blocked_tool_ids(
             db,
@@ -238,21 +235,17 @@ async def build_tools_config(
                 "name": mcp_tool.name,
                 "description": mcp_tool.description,
                 "parameters": {},
-                # _build_mcp_tools branches on these keys (``mcp_server_url``).
                 "mcp_server_url": server.url,
                 "mcp_server_id": str(server.id),
                 "mcp_server_name": server.name,
                 "mcp_tool_id": str(mcp_tool.id),
                 "mcp_tool_name": mcp_tool.name,
-                # D11: the model is shown the reviewed definition, not what the server
-                # lists now (a changed version waits for review).
                 "mcp_approved_definition": review.approved_definition(mcp_tool),
                 "mcp_reviewed_fingerprint": mcp_tool.approved_fingerprint,
                 **default_config(mcp_tool.approval_default, server.approval_default),
                 "org_id": str(context.org_id),
                 "mcp_transport_headers": resolution.headers,
                 "credentials": resolution.credentials,
-                # F-12: cache identity + typed auth errors (who can re-authorize).
                 **mcp_auth_fields(server, resolution.resolved, runtime_actor_user_id, identity),
                 **room_connection_fields(context, server, resolution.resolved),
                 "credential_destination": destination_config(

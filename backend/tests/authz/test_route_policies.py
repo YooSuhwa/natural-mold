@@ -33,7 +33,6 @@ def test_legacy_route_set_cannot_grow_when_an_endpoint_is_added(all_routes):
         if policy_kind(route.endpoint) == "LEGACY"
         for method in route.methods
     }
-    # Then: replacing an old route with a new legacy route also fails, even at equal counts.
     assert legacy <= allowed
     assert len(legacy) <= 0
 
@@ -53,7 +52,6 @@ def test_missing_policy_is_detectable_when_new_route_is_registered():
 
     register_legacy_policies(app)
     routes = [route for route in app.routes if isinstance(route, APIRoute)]
-    # Then: registration does not silently assign a default policy.
     assert [r.path for r in routes if policy_of(r.endpoint) is None] == ["/unclassified"]
 
 

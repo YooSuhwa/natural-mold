@@ -206,8 +206,6 @@ async def list_library_artifacts(
                     )
                 )
             else:
-                # Backward compatibility for timestamp-only cursors issued before
-                # the id tiebreaker was added.
                 filters.append(ConversationArtifact.created_at < cursor_dt)
 
     filters.append(

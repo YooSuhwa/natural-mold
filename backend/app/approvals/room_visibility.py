@@ -144,7 +144,6 @@ async def pending_room_approval_tool(
         try:
             slots = await room_checkpoint_interrupts(db, run, context)
         except (CheckpointError, OSError, RuntimeError):
-            # The independently authorized inbox card still has its ordinary opaque actions.
             return None
         if len(slots) != 1:
             return None
@@ -155,7 +154,6 @@ async def pending_room_approval_tool(
     if actions and len(actions) == 1:
         name = actions[0].get("name")
         if name == "current_datetime" or name == "naver_search_news":
-            # Reading the checkpoint may outlast membership, a lease, or the pending decision.
             fresh = await room_context_for_approval(
                 db, row.id, actor=viewer, stage="decision", authz=authz
             )
@@ -173,8 +171,6 @@ async def approval_views(
     locations = await room_approval_locations(
         db, [row.id for row in rows if row.room_assignment_id is not None]
     )
-    # News queries vary. Filter by the physical run's pin before opening a checkpoint
-    # for each item in the inbox. This marker by itself never authorizes a label.
     other_runs = {
         row.run_id
         for row in rows
@@ -209,10 +205,7 @@ async def approval_views(
                     if tool is not None:
                         actions = [{**room_action_metadata(("approve", "reject")), "name": tool}]
             except AppError:
-                # The original requester must still be able to view this Room approval.
                 continue
-            # Tool arguments can contain a path such as /conversations/<hidden id>/file.
-            # Apply the existing value masker to dictionary keys as well as display values.
             internal = {
                 value
                 for ref in (row.conversation_id, row.run_id, row.resumed_run_id)

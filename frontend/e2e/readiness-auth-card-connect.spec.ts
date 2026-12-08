@@ -3,11 +3,6 @@ import { readinessServer } from './helpers/readiness-server'
 import { installAuthPause } from './helpers/ag-ui-auth-card'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
-// Plan 16.5 E2E #5 (G-04 card side): "대화 중 토큰 만료 → 인증 카드 → 연결 → 이어서 실행".
-// The conversation is real. Its AG-UI history projects the pending auth interrupt left
-// after a mocked MCP 401. The card's 연결하기 opens the S21 check, S23 connects my
-// account and the card resumes with `respond: retry`. The run itself (scripted model +
-// mock MCP 401) needs the 16.5 enforce fixtures. Opt in with E2E_ORG_AUTHZ=1.
 
 interface IdRow {
   id: string

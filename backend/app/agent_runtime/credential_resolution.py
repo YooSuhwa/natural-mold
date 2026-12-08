@@ -232,7 +232,6 @@ async def resolve_llm_api_key_for_agent(
                 )
                 return key
 
-    # 4th tier — a company shared key for the provider, designated to the run's org.
     if model is not None and model.provider in PROVIDER_TO_DEFINITION_KEY:
         definition_key = PROVIDER_TO_DEFINITION_KEY[model.provider]
         for company_cred in await company_credentials_for(db, subject.tenant_id, definition_key):
@@ -297,7 +296,7 @@ async def llm_credential_delegated(
         return False
     subject = subject_for_agent(agent, context, access.identity)
     try:
-        await require_decided(  # F-06: memoized, so a lease decides it before its locks
+        await require_decided(
             authz or runtime_authz(),
             subject.principal,
             "can_use",
@@ -339,7 +338,7 @@ async def _decrypt_api_key(cred: Credential) -> str | None:
 
     try:
         payload = await open_values(cred, "run")
-    except Exception:  # noqa: BLE001 — surface as missing key
+    except Exception:
         logger.exception("LLM credential %s decryption failed", cred.id)
         return None
     api_key = payload.get("api_key") or payload.get("token")

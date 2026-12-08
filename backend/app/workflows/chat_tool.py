@@ -67,7 +67,7 @@ async def _published(db: AsyncSession, workflow: Workflow) -> WorkflowDefinition
 
 def _broken_reason(workflow: Workflow | None) -> str | None:
     if workflow is None:
-        return "workflow_unavailable"  # deleted, or not the person's (owners only, T6)
+        return "workflow_unavailable"
     if workflow.archived_at is not None:
         return "workflow_archived"
     if workflow.published_version_no is None:
@@ -157,8 +157,6 @@ def args_model(workflow_id: uuid.UUID, inputs: list[WorkflowInput]) -> type[Base
     fields: dict[str, Any] = {"tool_call_id": (Annotated[str, InjectedToolCallId], ...)}
     for item in inputs:
         if item.type == "file":
-            # A chat model has no upload to give: a required file input makes the run
-            # refuse to start, and the tool answers why (workflow-nodes-plan N8).
             continue
         kind = _TYPES[item.type]
         constraints: dict[str, Any] = {"description": item.label or item.name}
@@ -296,7 +294,7 @@ def build_tool(
                     tool_call_id=tool_call_id,
                     conversation_run_id=conversation_run_id,
                 )
-            except AppError as exc:  # unpublished, bad inputs, changed agents: no wait
+            except AppError as exc:
                 return json.dumps(
                     {"status": "failed", "error": exc.message, "code": exc.code},
                     ensure_ascii=False,
@@ -312,7 +310,6 @@ def build_tool(
                 "workflow_name": spec.name,
             }
         )
-        # Resumed before the run ended (someone answered the wait by hand): report as it is.
         async with tenant_session(context, maker=async_session) as db:
             current = await db.get(WorkflowRun, run_id)
             result = run_result(current) if current else {"status": "gone"}

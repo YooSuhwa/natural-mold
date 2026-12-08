@@ -41,12 +41,10 @@ export type SkillRollbackResponse = {
 export type SkillRevisionFileEntry = {
   readonly path: string
   readonly size: number
-  /** 앞 8KB sniff에 널바이트 — 내용 조회는 404(fail-closed). */
   readonly is_binary: boolean
 }
 
 export type SkillRevisionFilesResponse = {
-  /** 리텐션이 스냅샷을 정리한 리비전 — 파일 목록/내용 없음. */
   readonly snapshot_pruned: boolean
   readonly files: readonly SkillRevisionFileEntry[]
 }

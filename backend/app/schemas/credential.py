@@ -31,7 +31,7 @@ class CredentialDefinitionSchema(BaseModel):
     icon_id: str | None = None
     documentation_url: str | None = None
     category: str = "general"
-    personal: bool = False  # 10.4 personal account type: never shared or transferred
+    personal: bool = False
     extends: list[str] = Field(default_factory=list)
     properties: list[CredentialFieldSchema] = Field(default_factory=list)
     has_test: bool = False
@@ -77,15 +77,11 @@ class CompanySharedCredentialResponse(BaseModel):
 
 class CredentialResponse(BaseModel):
     id: uuid.UUID
-    # ``None`` for system credentials (operator-managed, ``is_system=True``);
-    # m36 relaxed the NOT NULL constraint to support that ownership model.
     user_id: uuid.UUID | None = None
     definition_key: str
     name: str
     field_keys: list[str]
     is_shared: bool
-    # ``True`` for operator-managed system keys (Fix Agent / builder /
-    # image generation). User-facing pickers MUST filter these out.
     is_system: bool = False
     status: str
     key_id: str
@@ -95,7 +91,7 @@ class CredentialResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def personal(self) -> bool:
         """10.4 personal account type (from the definition): sharing is disabled."""

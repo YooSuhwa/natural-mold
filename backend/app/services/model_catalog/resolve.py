@@ -43,19 +43,14 @@ def resolve_model(
     provider_models = catalog.get("provider_models") or {}
     aliases = catalog.get("aliases") or {}
 
-    # Resolve the canonical name once — used for both model-default lookup
-    # and as the fallback overlay key.
     canonical = canonicalize_model_id(model_name, aliases)
 
     base: dict[str, Any] = {}
 
-    # Step 1: provider defaults (only the metadata that can affect a model
-    # request — base url etc. live alongside the result for the caller).
     provider_meta = providers.get(provider) if provider else None
     if isinstance(provider_meta, dict):
         base["provider"] = provider_meta
 
-    # Step 2: model defaults — try canonical first, fall back to raw.
     for try_name in (canonical, model_name):
         model_defaults = models.get(try_name)
         if isinstance(model_defaults, dict):
@@ -64,9 +59,6 @@ def resolve_model(
                     base[key] = value
             break
 
-    # Step 3: provider-specific overrides (most specific layer wins).
-    # Tiered: exact raw key wins (snapshot with distinct pricing), canonical
-    # second (snapshot is alias-only — base pricing is correct).
     if provider:
         overlay_keys: list[str] = [f"{provider}/{model_name}"]
         if canonical != model_name:
@@ -83,19 +75,14 @@ def resolve_model(
                     "enabled",
                 }:
                     base[ok] = ov
-            # ``provider_model_id`` is the wire identifier — surface it under
-            # a distinct key so the caller can use it without overwriting
-            # ``model_name`` of the registry row.
             if overlay.get("provider_model_id"):
                 base["provider_model_id"] = overlay["provider_model_id"]
-            break  # First hit wins; raw exact takes precedence over canonical.
+            break
 
     return base
 
 
-def list_models_by_provider(
-    catalog: dict[str, Any], provider: str
-) -> list[str]:
+def list_models_by_provider(catalog: dict[str, Any], provider: str) -> list[str]:
     """Return canonical model names registered for ``provider`` via ``provider_models``."""
 
     out: list[str] = []

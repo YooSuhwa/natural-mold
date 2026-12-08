@@ -98,8 +98,6 @@ def test_multi_key_decrypts_with_old_key_when_first() -> None:
     old = _make_key()
     new = _make_key()
     ct = encrypt("legacy data", old)
-    # During rotation, candidate list is [active_new, old, ...]; old must still
-    # decrypt because its IV was derived from its own key material.
     assert decrypt(ct, [new, old]) == "legacy data"
 
 
@@ -193,7 +191,6 @@ def test_blob_structure() -> None:
     ct = encrypt("abc", key)
     raw = base64.b64decode(ct)
     assert raw[0:1] == FORMAT_VERSION
-    # GCM ciphertext length equals plaintext length; the tag is stored separately.
     assert len(raw) == 1 + SALT_LEN + AUTH_TAG_LEN + len("abc")
 
 

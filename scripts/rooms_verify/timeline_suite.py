@@ -112,7 +112,6 @@ async def run(folder: Path, case: str, policy: str) -> None:
         verified = False
         try:
             async with stack.authority(faultable=case in ("faults", "policy", "office_live")):
-                # Concurrent first-start seeding is outside the observation test.
                 await stack.start_replica(0)
                 await stack.start_replica(
                     1,

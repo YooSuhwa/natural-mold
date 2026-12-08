@@ -38,8 +38,6 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # Preflight: stale legacy row가 남아 있으면 upgrade를 abort한다. drop은
-    # 데이터 영구 상실이므로 docstring의 pre-check를 실행 가능한 assertion으로.
     _assert_no_stale_legacy_rows()
 
     op.drop_constraint("fk_tools_credential_id", "tools", type_="foreignkey")
@@ -80,10 +78,6 @@ def _assert_no_stale_legacy_rows() -> None:
 
 
 def downgrade() -> None:
-    # downgrade: structure only — DATA LOSS IS PERMANENT.
-    # tools.auth_config / tools.credential_id, agent_tools.config 의 원본
-    # 데이터는 복구되지 않는다. 프로덕션 롤백이 필요하면 alembic downgrade
-    # 대신 DB 스냅샷 복원을 사용하라.
 
     op.add_column(
         "agent_tools",

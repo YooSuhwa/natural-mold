@@ -67,7 +67,6 @@ async def test_m71_nullable_json_column_roundtrips_without_backfill(
 
             migration.upgrade()
 
-            # Then the additive JSON column exists, legacy data stays NULL, and old writes work.
             columns = {
                 column["name"]: column for column in inspect(connection).get_columns("agents")
             }
@@ -123,7 +122,6 @@ def test_postgres_roundtrip_downgrades_one_revision_then_restores_exact_schema(
 
     result = alembic_migration_roundtrip(environment, "m71_runtime_policy", "after")
 
-    # Then it uses only the disposable lane and proves the restored schema is exact.
     assert result is True
     assert [[Path(command[0]).name, *command[1:]] for command in commands] == [
         ["alembic", "downgrade", "-1"],
@@ -224,6 +222,6 @@ def test_postgres_cli_dispatches_migration_roundtrip_as_one_owned_scenario(
         postgres_test_runner._early_interrupt_outcome,
     )
 
-    assert exit_code == 1  # incomplete fake cleanup is correctly not reported as success
+    assert exit_code == 1
     assert calls == ["migration-roundtrip"]
     assert captured[0]["mode"] == "migration-roundtrip"

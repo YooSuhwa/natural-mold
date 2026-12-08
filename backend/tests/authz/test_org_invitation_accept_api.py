@@ -33,7 +33,6 @@ async def test_acceptance_joins_company_org_group_role_and_selects_org_atomicall
         json={"token": invitation.token},
         headers=invitation.session.headers(),
     )
-    # Then: all membership facts and current selection are durable.
     assert result.status_code == 200
     assert result.json()["org_id"] == str(org_fixture.first)
     assert result.json()["tenant_id"] == str(org_fixture.tenant)
@@ -109,7 +108,6 @@ async def test_unusable_link_never_creates_membership(
     result = await raw_client.post(
         "/api/invitations/accept", json={"token": token}, headers=invitation.session.headers()
     )
-    # Then: no member, company membership or consumption is committed.
     assert result.status_code == (410 if state == "expired" else 404)
     assert await db.get(OrganizationMember, (org_fixture.first, invitation.recipient_id)) is None
     assert await db.get(TenantMember, (org_fixture.tenant, invitation.recipient_id)) is None
@@ -125,7 +123,6 @@ async def test_other_email_cannot_accept_link_or_learn_target_email(
     result = await raw_client.post(
         "/api/invitations/accept", json={"token": invitation.token}, headers=wrong.headers()
     )
-    # Then: the email binding is enforced without disclosing the invitation's email.
     assert result.status_code == 403
     assert result.json()["error"]["code"] == "invitation_email_mismatch"
     assert "recipient@example.com" not in result.text
@@ -147,7 +144,6 @@ async def test_company_suspension_and_csrf_refuse_acceptance_before_mutation(
     missing_csrf = await raw_client.post(
         "/api/invitations/accept", json={"token": invitation.token}
     )
-    # Then: neither creates the membership, while authentication remains valid.
     assert denied.status_code == 403
     assert denied.json()["error"]["code"] == "tenant_suspended"
     assert missing_csrf.status_code == 403
@@ -164,7 +160,6 @@ async def test_invalid_token_length_never_echoes_the_secret_in_validation_detail
         json={"token": invitation.token + "x" * 300},
         headers=invitation.session.headers(),
     )
-    # Then: the error identifies the field without copying the secret back to clients/logs.
     assert result.status_code == 422
     assert invitation.token not in result.text
 
@@ -172,7 +167,6 @@ async def test_invalid_token_length_never_echoes_the_secret_in_validation_detail
 async def test_existing_invitation_hash_survives_signing_secret_rotation(
     db: AsyncSession, raw_client: AsyncClient, org_fixture: OrgFixture
 ) -> None:
-    # Given: a pending link issued before the installation signing secret is rotated.
     invitation = await pending_invitation(db, raw_client, org_fixture)
     with pytest.MonkeyPatch.context() as rotation:
         rotation.setattr(settings, "jwt_secret", "dummy-new-signing-secret-for-acceptance-42")
@@ -185,7 +179,6 @@ async def test_existing_invitation_hash_survives_signing_secret_rotation(
             json={"token": invitation.token},
             headers={"X-CSRF-Token": logged_in.json()["csrf_token"]},
         )
-    # Then: the stored hash, rather than the current MAC signer, proves link possession.
     assert result.status_code == 200
     row = await db.get(OrgInvitation, invitation.id)
     assert row is not None and row.accepted_by == invitation.recipient_id

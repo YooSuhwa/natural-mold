@@ -25,7 +25,6 @@ interface OrgInviteDialogProps {
   onClose: () => void
 }
 
-/** S11 구성원 초대: several emails, one role and an optional group; 7-day one-time links. */
 export function OrgInviteDialog({ orgId, defaultRole, onClose }: OrgInviteDialogProps) {
   const t = useTranslations('orgAdmin.members.invite')
   const tRole = useTranslations('orgAdmin.members.role')

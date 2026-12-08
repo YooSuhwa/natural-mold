@@ -54,9 +54,6 @@ class Exclusion:
     kind: str
     resource_id: UUID
     reason: Reason
-    # The excluded tool's own name (and tool definition), captured while the link is in
-    # hand: the run's connection guard names it without touching ORM relationships, which
-    # are not loaded in the worker's session (lazy IO there raised MissingGreenlet).
     name: str | None = None
     definition_key: str | None = None
 
@@ -74,7 +71,6 @@ class RuntimeAccessPlan:
     skill_links: tuple[Any, ...]
     sub_agent_links: tuple[Any, ...]
     excluded: tuple[Exclusion, ...] = ()
-    # FGA objects confirmed here (``RunCredentialResolver`` does not ask them again).
     decided: frozenset[str] = frozenset()
 
     @property
@@ -98,7 +94,7 @@ class _Pending:
     principal: Principal
     required: bool
     implied: tuple[str, ...] = ()
-    never: bool = False  # never runnable, never asked (foreign, broken, type not enforced)
+    never: bool = False
     reason: Reason = "denied"
 
 
@@ -157,7 +153,6 @@ class RuntimeAccessPlanner:
         draft, allowed = await self._assess(agent, subject, root)
         blocked = [item for item in draft.pending if item.obj not in allowed]
         if any(item.required for item in blocked):
-            # F-03's shape ({overall, items}); items carry no resource id (L2).
             raise agent_not_ready([_blocked_item(agent, item) for item in blocked])
         decided: set[str] = set()
         for item in draft.pending:
@@ -219,7 +214,7 @@ class RuntimeAccessPlanner:
             return
         holder = row.server if kind == "mcp_tool" and row is not None else row
         if holder is None or not getattr(row, "enabled", True):
-            draft.kept[kind].append(link)  # downstream skips missing/disabled rows as before
+            draft.kept[kind].append(link)
             return
         ctx, enforced = self.context, self.authz.enforces(kind)
         implied = (f"mcp_server:{holder.id}",) if kind == "mcp_tool" else ()
@@ -234,7 +229,6 @@ class RuntimeAccessPlanner:
             draft.kept[kind].append(link)
             return
         elif not enforced:
-            # Partial enforcement: the type keeps the owner answer, so the run is not ready.
             principal, foreign, required = account, True, True
         else:
             principal, foreign = subject.principal, False

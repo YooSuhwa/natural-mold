@@ -65,7 +65,6 @@ async def test_native_side_chat_policy_and_promotion_keep_parent_scope(
             headers=headers,
         )
         assert promoted.status_code == 200, promoted.text
-        # Then the physical side row and immutable policy tuple match the persisted parent.
         async with stack.sessions() as db:
             parent = await db.get(Conversation, parent_id)
             side = await db.get(Conversation, side_id)

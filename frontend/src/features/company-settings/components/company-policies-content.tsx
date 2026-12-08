@@ -35,7 +35,6 @@ const REFUSAL_RETRY_MODES: readonly ModelRefusalRetryMode[] = [
 const MIN_RETENTION = 90
 const MAX_RETENTION = 3650
 
-/** S05 "정책" and "공개 승인": company members read, company admins edit and decide. */
 export function CompanyPoliciesContent() {
   const t = useTranslations('orgAdmin.companySettings.policies')
   return (
@@ -81,7 +80,6 @@ function PolicyForm({ scope, policies }: { scope: CompanyScope; policies: Tenant
       (limit == null || (Number.isSafeInteger(limit) && limit >= 1)))
   const days = Number(retention)
   const retentionValid = Number.isInteger(days) && days >= MIN_RETENTION && days <= MAX_RETENTION
-  // The server keeps only the providers of `allowed_providers`, in sorted order.
   const retry: ModelRefusalRetry = {
     mode: refusalRetry.mode,
     providers: refusalRetry.mode === 'allowed_providers' ? [...refusalRetry.providers].sort() : [],
@@ -222,7 +220,6 @@ function PolicyForm({ scope, policies }: { scope: CompanyScope; policies: Tenant
   )
 }
 
-/** The providers of the company's models; a refused request may only go to one of these. */
 function RefusalRetryProviders({
   tenantId,
   selected,

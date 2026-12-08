@@ -1,6 +1,5 @@
 """Regression checks for the pinned Playwright JSON report projection."""
 
-# ruff: noqa: S101 -- pytest assertion statements.
 import base64
 import json
 from pathlib import Path

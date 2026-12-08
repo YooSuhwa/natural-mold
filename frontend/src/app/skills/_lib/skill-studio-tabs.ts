@@ -1,13 +1,3 @@
-/**
- * 스킬 스튜디오 6탭 IA — pathname에서 활성 탭/컨텍스트를 파생하는 순수 헬퍼.
- *
- * 라우트 계약 (Phase 2 스펙 AD-1):
- *   /skills                                 → list
- *   /skills/builder(/[sessionId])           → builder
- *   /skills/[skillId]/{evaluation,versions,source,settings} → 해당 탭
- *   /skills/[skillId]                       → source (서버 redirect와 동일 해석)
- */
-
 export type SkillStudioTab = 'list' | 'builder' | 'evaluation' | 'versions' | 'source' | 'settings'
 
 export const SKILL_STUDIO_TABS: readonly SkillStudioTab[] = [
@@ -34,7 +24,6 @@ export function isSkillScopedStudioTab(value: string): value is SkillScopedStudi
 
 export type SkillStudioContext = {
   readonly activeTab: SkillStudioTab
-  /** 스킬 스코프 라우트의 skillId (빌더/목록에서는 null). */
   readonly skillId: string | null
   readonly sessionId: string | null
 }
@@ -55,11 +44,6 @@ export function deriveSkillStudioContext(pathname: string | null | undefined): S
   }
 }
 
-/**
- * 탭 이동 대상 URL. 스킬 스코프 탭은 컨텍스트 스킬이 없으면 null(비활성).
- * 빌더 탭은 컨텍스트 스킬이 있으면 인덱스에 skillId를 넘겨 해당 스킬의
- * 세션 이력/개선 CTA로 스코프한다.
- */
 export function skillStudioTabHref(tab: SkillStudioTab, skillId: string | null): string | null {
   if (tab === 'list') return '/skills'
   if (tab === 'builder') {
@@ -69,7 +53,6 @@ export function skillStudioTabHref(tab: SkillStudioTab, skillId: string | null):
   return `/skills/${encodeURIComponent(skillId)}/${tab}`
 }
 
-/** 레거시 `?detailId=&tab=` 딥링크의 탭 값 → 스튜디오 세그먼트 매핑 (M2b redirect). */
 export function legacyDetailTabToStudioTab(tab: string | null | undefined): SkillScopedStudioTab {
   switch (tab) {
     case 'evaluation':

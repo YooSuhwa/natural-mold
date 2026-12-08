@@ -17,7 +17,6 @@ from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1] / "app"
 DATABASE = APP / "database.py"
-# ``company_session`` (H-07) picks tenant_session or platform_session for a skill's company.
 SCOPED = frozenset(
     {
         "tenant_session",
@@ -113,9 +112,6 @@ UNBOUND_TENANT_SITES: Counter[str] = Counter(
     }
 )
 
-# (file, call) -> count. 8.8: advisory-lock leader election and migrations. The wake
-# listener holds one connection per process for LISTEN: it reads no table and its payload
-# is a key, never data.
 ENGINE_ALLOWLIST: Counter[tuple[str, str]] = Counter(
     {
         ("scheduler.py", "engine.connect"): 1,
@@ -130,8 +126,6 @@ ENGINE_ALLOWLIST: Counter[tuple[str, str]] = Counter(
 ENGINE_CALLS = frozenset(
     {"AsyncSession", "Session", "async_sessionmaker", "sessionmaker", "create_async_engine"}
 )
-# SQL text: is_local must be the literal ``true`` (not ``false`` nor a bind
-# parameter); ``SET [LOCAL] app.*`` is never used.
 SESSION_SETTING = re.compile(
     r"set_config\(\s*'[^']*'\s*,[^,)]*,(?!\s*true\s*\))[^)]*\)|\bSET\s+(LOCAL\s+)?app\.", re.I
 )

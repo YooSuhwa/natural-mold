@@ -1,5 +1,4 @@
 """Contract tests for the tracked documentation inventory checker."""
-# allow: SIZE_OK — fixture-driven inventory, link, index, filesystem, and CLI matrix.
 
 from __future__ import annotations
 
@@ -131,7 +130,6 @@ def test_actual_repository_is_consistent() -> None:
 def test_complete_fixture_accepts_external_mailto_and_code_links(
     fixture_repository: Path,
 ) -> None:
-    # Given external links and broken-looking Markdown inside code spans and fences.
     checker = _load_checker()
     readme = fixture_repository / "README.md"
     readme.write_text(
@@ -146,7 +144,6 @@ def test_complete_fixture_accepts_external_mailto_and_code_links(
 
     summary = checker.inspect_documentation(fixture_repository)
 
-    # Then only tracked documentation participates in the summary.
     assert summary.document_count == 12
 
 
@@ -185,7 +182,6 @@ def test_registered_html_plan_requires_tracking_and_valid_navigation(
 def test_four_character_fence_does_not_close_on_inner_three_character_fence(
     fixture_repository: Path,
 ) -> None:
-    # Given a four-backtick fence containing a literal triple-backtick example and link.
     checker = _load_checker()
     readme = fixture_repository / "README.md"
     readme.write_text(
@@ -195,7 +191,6 @@ def test_four_character_fence_does_not_close_on_inner_three_character_fence(
 
     summary = checker.inspect_documentation(fixture_repository)
 
-    # Then the nested example remains code and its link is ignored.
     assert summary.document_count == 12
 
 
@@ -383,7 +378,6 @@ def test_cli_reports_bounded_relative_failure_without_traceback(
         text=True,
     )
 
-    # Then it fails concisely without leaking an absolute path or traceback.
     assert result.returncode == 1
     assert "README.md" in result.stderr
     assert str(fixture_repository) not in result.stderr

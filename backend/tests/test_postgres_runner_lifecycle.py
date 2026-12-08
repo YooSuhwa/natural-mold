@@ -40,7 +40,6 @@ def test_lane_dsns_round_trip_when_generated_for_loopback() -> None:
 
     parsed = parse_lane_dsns(raw)
 
-    # Then their non-driver target identity is exactly the same.
     assert parsed.host == "127.0.0.1"
     assert parsed.port == 49152
     assert parsed.database == "moldy_pg_lane_a1"
@@ -84,7 +83,6 @@ def test_lane_dsn_rejects_unsafe_or_mismatched_input_without_url(
     with pytest.raises(DsnContractError) as caught:
         parse_lane_dsns(broken)
 
-    # Then only a stable reason code is exposed.
     assert str(caught.value) == reason
     assert "postgresql" not in str(caught.value)
 
@@ -95,7 +93,6 @@ def test_lane_env_does_not_inherit_provider_credentials(tmp_path: Path, monkeypa
 
     child = lane_env(dsns, tmp_path, tmp_path / "receipt.json")
 
-    # Then the canary is absent while internally generated DSNs remain.
     assert "OPENAI_API_KEY" not in child
     assert child["DATABASE_URL"] == dsns.async_url
 
@@ -107,7 +104,6 @@ def test_docker_argv_uses_environment_reference_not_password_value() -> None:
     argv = build_docker_run_argv(owner)
     environment = build_docker_env(password)
 
-    # Then the secret crosses only the Docker-client environment boundary.
     assert "POSTGRES_PASSWORD" in argv
     assert all(password not in argument for argument in argv)
     assert not any(argument.startswith("POSTGRES_PASSWORD=") for argument in argv)
@@ -122,7 +118,6 @@ def test_docker_env_does_not_inherit_provider_key(monkeypatch) -> None:
 
     child = build_docker_env("database-dummy")
 
-    # Then only the database bootstrap secret crosses this boundary.
     assert child == {"POSTGRES_PASSWORD": "database-dummy"}
 
 
@@ -145,7 +140,6 @@ def test_runner_selects_all_marked_integration_nodes_not_only_directory(monkeypa
 
     exit_code, _output = run_test_child(environment, "all")
 
-    # Then it selects all repository integration markers, including nodes outside tests/integration.
     assert exit_code == 0
     assert commands[0][-3:] == ["tests", "-m", "integration"]
     assert "tests/integration" not in commands[0]
@@ -233,7 +227,6 @@ def test_parent_signal_after_container_create_emits_progressive_cleanup_receipt(
     finally:
         signal.signal(signal.SIGINT, previous)
 
-    # Then it preserves acquired identity and proves cleanup without inventing later observations.
     assert outcome["status"] == "interrupted"
     assert outcome["child_exit_code"] == 130
     assert outcome["container_id"] == container_id
@@ -293,7 +286,6 @@ def test_cleanup_failure_overrides_child_success(monkeypatch, tmp_path: Path) ->
 
     outcome = _run_scenario("success", process_id=999999, process_identity="d" * 64)
 
-    # Then cleanup failure cannot be represented as a passed scenario.
     assert outcome["process_group_stopped"] is False
     assert outcome["status"] == "failed"
     assert outcome["failure_reason"] == "cleanup_failed"
@@ -345,7 +337,6 @@ def test_second_signal_during_cleanup_is_deferred_until_all_cleanup_finishes(mon
         signal.signal(signal.SIGINT, previous_int)
         signal.signal(signal.SIGTERM, previous_term)
 
-    # Then cleanup completes and the stronger deferred signal determines the interrupt exit.
     assert cleanup_steps == ["container", "verify"]
     assert outcome["status"] == "interrupted"
     assert outcome["child_exit_code"] == 143

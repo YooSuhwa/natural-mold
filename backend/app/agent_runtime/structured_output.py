@@ -28,7 +28,6 @@ MAX_PROPERTIES: Final = 50
 MAX_ENUM: Final = 50
 MAX_SCHEMA_BYTES: Final = 16_384
 MAX_DESCRIPTION: Final = 500
-# One extra model turn after a mismatch; the second mismatch fails the step.
 RETRIES: Final = 1
 
 _NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
@@ -39,7 +38,6 @@ _KEYS: Final = {
     "scalar": {"type", "description", "enum"},
 }
 _TRUNCATED: Final = {"length", "max_tokens", "MAX_TOKENS"}
-# The response tool ``ToolStrategy`` gives the model: the output model's class name.
 OUTPUT_TOOL: Final = "WorkflowOutput"
 
 
@@ -161,7 +159,7 @@ def _annotation(node: Mapping[str, Any], name: str) -> Any:
     if kind == "object":
         return _model(node, name)
     if kind == "array":
-        return list[_annotation(node["items"], f"{name}_item")]  # type: ignore[misc]
+        return list[_annotation(node["items"], f"{name}_item")]
     if "enum" in node:
         return Literal[tuple(node["enum"])]
     return _SCALARS[kind]
@@ -196,8 +194,6 @@ def structured_outcome(result: Mapping[str, Any], schema: Mapping[str, Any]) -> 
         return StructuredOutcome("quota_exceeded")
     raw = result.get("structured_response")
     if raw is None:
-        # A resumed run's state comes back through the checkpoint: read the answer from
-        # the response tool call itself (the same arguments ``ToolStrategy`` validated).
         raw = _response_tool_args(result.get("messages") or [])
     if raw is not None:
         data = raw.model_dump(mode="json") if isinstance(raw, BaseModel) else raw
@@ -223,7 +219,7 @@ def _response_tool_args(messages: list[Any]) -> dict[str, Any] | None:
         for call in reversed(getattr(message, "tool_calls", None) or []):
             if call.get("name") == OUTPUT_TOOL and isinstance(call.get("args"), dict):
                 return call["args"]
-        return None  # only the last model turn counts
+        return None
     return None
 
 

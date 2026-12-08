@@ -56,12 +56,12 @@ async def toggle_favorite(db: AsyncSession, agent: Agent, context: OrgContext) -
 async def update_agent(
     db: AsyncSession, agent: Agent, data: AgentUpdate, *, context: OrgContext
 ) -> Agent:
-    assert_no_runtime_view(db)  # F-03: a run-prep session hides broken links
+    assert_no_runtime_view(db)
     if any(
         v is not None
         for v in (data.tool_ids, data.mcp_tool_ids, data.skill_ids, data.sub_agent_ids)
     ):
-        mark_org_writer(db)  # F-02: the prefix takes the org row FOR UPDATE (no upgrade)
+        mark_org_writer(db)
     await load_agent_tree_for_execution(db, AgentExecutionTarget(agent.id, context))
     scoped = await get_agent(db, agent.id, context)
     if scoped is None:
@@ -73,7 +73,6 @@ async def update_agent(
     await _validate_agent_binding_ids(
         db, _without_kept_broken(data, agent, heal), context, current=agent
     )
-    # D17 (E-06): added account resources need can_share; a shared agent re-confirms.
     await require_attachable(
         db,
         context,
@@ -82,7 +81,7 @@ async def update_agent(
     )
     relinks = (data.tool_ids, data.mcp_tool_ids, data.skill_ids, data.sub_agent_ids)
     before = await attach_baseline(db, agent.id) if any(v is not None for v in relinks) else None
-    if before is not None:  # E-02 order: org row before the agent/link/grant writes
+    if before is not None:
         await lock_delegations(db, context)
     added = await added_keys(
         db,
@@ -167,7 +166,6 @@ async def update_agent(
             heal,
         )
     if data.sub_agent_ids is not None:
-        # 자기참조 방어: DB CHECK 제약과 이중 가드
         agent.sub_agent_links = relink(
             agent.sub_agent_links,
             data.sub_agent_ids,
@@ -177,7 +175,7 @@ async def update_agent(
         )
         for idx, link in enumerate(agent.sub_agent_links):
             link.position = idx
-    if data.required_link_ids is not None:  # S29: after the relinks, over every link
+    if data.required_link_ids is not None:
         required = set(data.required_link_ids)
         for link, target in linked_targets(agent):
             link.required = target in required
@@ -187,7 +185,7 @@ async def update_agent(
         lent = await require_shared_attach(
             db, context, agent.id, before, confirm=data.confirm_delegation
         )
-        if lent and data.confirm_delegation:  # D17 audit: what the actor confirmed
+        if lent and data.confirm_delegation:
             await audit_delegation_confirm(db, context, agent, lent)
         await sync_agent_delegations(db, context, agent.id, added=added)
     await db.refresh(

@@ -56,7 +56,6 @@ async def test_promote_pending_input_requests_predecessor_cancel_atomically(
         expected_revision=1,
     )
 
-    # Then priority/revision and predecessor cancellation intent coexist before commit.
     assert result.input.priority == 100
     assert result.input.revision == 2
     assert result.predecessor_run_id == active.id
@@ -79,7 +78,6 @@ async def test_promote_pending_input_without_active_run_is_dispatchable(
         expected_revision=1,
     )
 
-    # Then the router can dispatch after commit without a cancellation side effect.
     assert result.input.priority == 100
     assert result.predecessor_run_id is None
 
@@ -119,7 +117,6 @@ async def test_promote_pending_input_rejects_replay_before_canceling_again(
             expected_revision=2,
         )
 
-    # Then it fails before changing revision or cancellation intent.
     assert exc.value.status_code == 409
     assert queued.revision == 2
     assert active.cancel_requested_at == first_cancel_requested_at
@@ -146,7 +143,6 @@ async def test_promote_pending_input_rejects_paused_queue(
             expected_revision=1,
         )
 
-    # Then stop semantics remain authoritative and the input is unchanged.
     assert exc.value.status_code == 409
     assert queued.priority == 0
     assert queued.revision == 1
@@ -168,7 +164,6 @@ async def test_promote_pending_input_hides_foreign_conversation(
             expected_revision=1,
         )
 
-    # Then ownership is enumeration-safe and the durable input is untouched.
     assert exc.value.status_code == 404
     assert queued.priority == 0
     assert queued.revision == 1
@@ -183,7 +178,6 @@ async def test_promote_route_requires_csrf(raw_client: AsyncClient) -> None:
         json={"expected_revision": 1},
     )
 
-    # Then the mutation is rejected at the CSRF boundary before resource lookup.
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "csrf_mismatch"
 
@@ -212,7 +206,6 @@ async def test_promote_route_dispatches_idle_input_after_commit(
         json={"expected_revision": 1},
     )
 
-    # Then the committed promotion is returned and idle dispatch is triggered exactly once.
     assert response.status_code == 200
     assert response.json()["priority"] == 100
     assert response.json()["revision"] == 2

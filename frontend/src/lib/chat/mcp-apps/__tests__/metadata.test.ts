@@ -61,7 +61,6 @@ describe('MCP App metadata projection', () => {
 
     const projected = attachMcpAppsMetadata(messages)
 
-    // Then the renderer metadata carries a local route token, not backend authority.
     const part = projected[0]?.content[0]
     expect(part?.type).toBe('tool-call')
     if (typeof part === 'string' || part?.type !== 'tool-call') {

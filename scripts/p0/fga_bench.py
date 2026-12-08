@@ -1,10 +1,7 @@
-#!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.12"
 # dependencies = ["anyio>=4", "httpx>=0.27", "pydantic>=2"]
 # ///
-# 1. Install uv: curl -LsSf https://astral.sh/uv/install.sh | sh
-# 2. Run: OPENFGA_URL=http://127.0.0.1:18095 uv run scripts/p0/fga_bench.py
 # 3. Optional FGA_BENCH_OUTPUT_DIR overrides the unique ignored output directory.
 """A-12 artificial workload benchmark; exit 1 when CURRENT fails its contract.
 
@@ -89,7 +86,6 @@ async def run_benchmark(base_url: str, output_dir: Path) -> int:
                         )
                     print(name, round_number, result.model_dump_json(), flush=True)
         finally:
-            # Persistent journal permits cleanup even if a delete fails or the run is interrupted.
             await anyio.Path(output_dir / "stores.json").write_text(
                 StoreJournal(store_ids=store_ids).model_dump_json(indent=2),
                 encoding="utf-8",

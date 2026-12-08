@@ -58,7 +58,6 @@ async def test_history_checks_each_current_principal_after_revocation(
     ) -> tuple[bool, ...]:
         seen.update((q.user, consistency) for q in queries)
         answers = await batch(client, queries, consistency=consistency)
-        # The replica may still return its previous allow for this one grant.
         return tuple(
             allowed
             and not (

@@ -135,7 +135,6 @@ async def test_conversation_mutation_requires_own_active_company(
         row.active_branch_checkpoint_id,
         row.source,
     )
-    # Then foreign/revoked writes leave data unchanged, while authorized writes take effect.
     if mutation_conversation.denied:
         assert after == before
         assert row.last_activity_at.replace(tzinfo=None) == before_activity
@@ -177,7 +176,6 @@ async def test_side_chat_promotion_requires_current_private_scope(
             )
             is True
         )
-    # Then only an authorized active owner can change the source.
     await db.flush()
     await db.refresh(row)
     assert row.source == ("side_chat" if mutation_conversation.denied else "ui")

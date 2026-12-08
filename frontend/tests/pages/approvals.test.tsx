@@ -369,7 +369,6 @@ describe('registration requests in the approval inbox', () => {
     expect(screen.getByText('https://mcp.example.test/mcp')).toBeInTheDocument()
     expect(screen.getByText('Authorization')).toBeInTheDocument()
     expect(screen.getByText(/메일 계정/)).toBeInTheDocument()
-    // Text from the remote server: characters only, nothing clickable or loadable.
     expect(screen.getByText(/\[여기\]\(javascript:alert\(1\)\)를 <img src=x/)).toBeInTheDocument()
     expect(container.querySelector('img, a[href^="javascript"], a[href^="https://mcp"]')).toBeNull()
     expect(screen.queryByRole('group', { name: 'registration_review 결정' })).toBeNull()

@@ -50,7 +50,6 @@ function AddNodeDialogInner({
     onOpenChange(false)
   }
   const AgentIcon = NODE_ICONS.agent
-  // Kinds that run an agent start on the first agent the person can use (changed in settings).
   const firstAgent = agents.data?.[0]
   return (
     <DialogShell open={open} onOpenChange={onOpenChange} size="md">

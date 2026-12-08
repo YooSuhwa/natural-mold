@@ -102,6 +102,6 @@ async def test_a_no_op_or_lower_share_does_not_ask_again(
     same = await client.post(path, json={**_share(), "level": "editor"})
     assert same.status_code == 200, same.text
     lower = await client.post(path, json=_share())
-    assert lower.status_code == 201, lower.text  # consumer < editor: no new account exposure
+    assert lower.status_code == 201, lower.text
     raised = await client.post(path, json={**_share(), "level": "manager"})
     assert raised.json()["error"]["code"] == "confirm_required"

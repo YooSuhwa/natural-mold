@@ -64,8 +64,6 @@ async def _sources(
         source = _Source(result.id, result.thread_id, result.version, True, result.body)
     if source.thread_id == source.id:
         return (source,)
-    # A receipt also discloses the root thread UUID. Its public row has a distinct
-    # rendition and policy decision from the selected reply or agent result.
     root = await _human(db, actor, room_id, source.thread_id)
     if root is None or root.id != root.thread_id:
         raise room_not_found()

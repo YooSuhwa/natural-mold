@@ -74,7 +74,7 @@ async def settle(
 ) -> None:
     """The resumed run of a waiting step ended: store its answer and continue the run."""
     if status == "interrupted":
-        return  # waiting again: the new requests carry the step on
+        return
     async with tenant_session(context, maker=async_session) as db:
         await settle_in_transaction(db, run_id, status, context, secret_values)
         await db.commit()

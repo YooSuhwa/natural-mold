@@ -29,7 +29,7 @@ from app.models import (
 from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from app.services.conversation_run_state import transition_run
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
-from tests.authz.test_goal_rls_integration import _actor  # noqa: PLC2701
+from tests.authz.test_goal_rls_integration import _actor
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 _INTERRUPT = "document-approval"

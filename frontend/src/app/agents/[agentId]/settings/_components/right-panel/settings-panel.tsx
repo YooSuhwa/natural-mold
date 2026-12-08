@@ -25,7 +25,6 @@ interface SettingsPanelProps {
   onRuntimePolicyChange?: (value: RuntimePolicyV1 | null) => void
   modelContextWindow: number | null
   showSharedMemo: boolean
-  /** The draft's connected subagents, for the background-run settings. */
   subAgentIds?: ReadonlySet<string>
 }
 

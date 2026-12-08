@@ -53,7 +53,6 @@ describe('model kind selector (Q14)', () => {
 
     const dimensions = screen.getByLabelText(/차원/)
     expect(dimensions).toHaveValue(1024)
-    // An embedding model is tested by embedding one text at the chosen width.
     hooks.test.mockResolvedValue({ success: true, response: 'vector of 1024 dimensions' })
     await userEvent.click(screen.getByTestId('custom-test-button'))
     await waitFor(() =>
@@ -156,7 +155,6 @@ describe('model kind selector (Q14)', () => {
     await userEvent.click(screen.getByTestId('e-kind-trigger'))
     await userEvent.click(await screen.findByRole('option', { name: '임베딩 모델' }))
     expect(screen.getByRole('checkbox', { name: /기본/ })).not.toBeChecked()
-    // Base UI checkboxes mark disabled with aria-disabled.
     expect(screen.getByRole('checkbox', { name: /기본/ })).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByText('임베딩 모델은 기본 모델로 정할 수 없습니다.')).toBeInTheDocument()
 

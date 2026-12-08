@@ -111,7 +111,6 @@ async def _discover(routes: dict[str, dict[str, object]], url: str):
                 )
             },
         ),
-        # found only via the origin-root fallback, claiming the origin as issuer
         (
             f"{ISSUER}/tenant",
             {f"{ISSUER}/.well-known/oauth-authorization-server": _as_metadata(ISSUER)},

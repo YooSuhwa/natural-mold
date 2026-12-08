@@ -30,13 +30,12 @@ async def test_sealed_command_pins_branch_through_worker_claim(
     other = ConversationBranchMutation(case.conversation_id, case.context, str(uuid4()))
     with pytest.raises(ConflictError, match="접수된"):
         await set_active_branch(db, other)
-    await db.rollback()  # Separate requests have separate lifecycle proofs.
+    await db.rollback()
     prepare = AsyncMock()
     monkeypatch.setattr(state, "_prepare_agent", prepare)
     conversation = await db.get(Conversation, case.conversation_id)
     user = await db.get(User, case.context.user_id)
     assert conversation is not None and user is not None
-    # The saver writes immediately; even graph preparation must occur after the guard.
     with pytest.raises(ConflictError, match="접수된"):
         await state.update_thread_state_response(
             db,

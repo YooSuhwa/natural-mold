@@ -70,8 +70,6 @@ async def test_two_resumes_using_one_public_id_claim_one_decision(
                 ],
             }
 
-        # Observe acceptance before the physical worker starts. Only its wake and the
-        # open-ended SSE attachment are stubbed; claims/receipts/checkpoints stay in PG.
         wake = AsyncMock()
         monkeypatch.setattr(ag_ui_deferred_delivery, "dispatch_ag_ui_run", wake)
         monkeypatch.setattr(
@@ -84,8 +82,6 @@ async def test_two_resumes_using_one_public_id_claim_one_decision(
             ),
         )
         endpoint = f"/api/conversations/{chat.conversation_id}/ag-ui/runs"
-        # A native interrupt can already be in the journal while its physical run is
-        # still running. The user may submit immediately after receiving this event.
         (event,) = await pending_input_requested_events(
             graph,
             {"configurable": config},
@@ -106,7 +102,6 @@ async def test_two_resumes_using_one_public_id_claim_one_decision(
         assert (early.status_code, early.json()["error"]["code"]) == (409, "STALE_INTERRUPT")
         wake.assert_not_awaited()
         async with chat.sessions() as db:
-            # A failed submission released its transaction and left no decision behind.
             parent = await db.get(ConversationRun, chat.run_id, with_for_update={"nowait": True})
             assert parent is not None and parent.status == "running"
             assert (
@@ -141,8 +136,6 @@ async def test_two_resumes_using_one_public_id_claim_one_decision(
             await db.commit()
 
         votes = ["approve", second_vote]
-        # Hold the first lock used by the execution gateway until both HTTP request
-        # transactions are waiting. Even a fast local backend must encounter the race.
         async with (
             asyncio.timeout(30),
             asyncio.TaskGroup() as callers,

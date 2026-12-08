@@ -80,8 +80,6 @@ async def constrain_legacy_child_visibility(
     historical = await historical_child_visibility(db, conversation, context, run)
     if historical is not None:
         return historical
-    # The default legacy journal policy predates recipient-level grants. A
-    # superseding turn cannot authorize frames belonging to this old physical run.
     proof = await _read_run_proof(db, conversation, context, run)
     if not proof.interrupts or proof.child_authority_denied:
         return ChildVisibility(False, frozenset(), frozenset())
@@ -137,16 +135,12 @@ async def _read_run_proof(
             ns = ns or native
             bindings[ident] = binding
         elif ident in checkpoint.legacy_child_bindings and not ns:
-            # An unanswered root Pregel task can represent an entire child graph.
-            # Its interrupt never becomes a root card solely because the journal expired.
             denied = True
             actionable = False
             continue
         kind = checkpoint.native_kinds.get(ident)
         value = slot["value"]
         if kind in ("ask_user", "auth_required"):
-            # Only a typed, unanswered native interrupt can supply either form.
-            # An approval that happens to invoke ask_user keeps its review policy.
             value = checkpoint.native_prompt_values.get(ident, {"type": "unknown"})
             if value.get("type") != kind:
                 actionable = False
@@ -154,8 +148,6 @@ async def _read_run_proof(
             actionable = False
         slots.append(ProtocolInterrupt(id=ident, value=value, ns=list(ns)))
     if denied:
-        # A batch denial is deliberately anonymous. Preserve genuine root
-        # declarations, and disclose no child's prompt, expiry, or grant marker.
         slots = [
             s for s in slots if not s["ns"] and s["id"] not in checkpoint.legacy_child_bindings
         ]

@@ -48,7 +48,6 @@ def _cleanup_receipt(
 def test_interrupted_receipt_rejects_missing_after_snapshot() -> None:
     scenario = _cleanup_receipt(foreign_observed=True, foreign_preserved=None)
 
-    # When cleanup completeness is evaluated, then early-unobserved allowance does not apply.
     assert cleanup_receipt_succeeded(scenario) is False
 
 
@@ -82,7 +81,6 @@ def test_main_writes_checker_eligible_parent_interrupt_receipt(
 
     exit_code = postgres_test_runner.main()
 
-    # Then it retains signal status instead of recasting it as an ordinary failure.
     assert exit_code == 130
     assert captured[0]["status"] == "interrupted"
     assert captured[0]["scenarios"] == [interrupted]
@@ -127,7 +125,6 @@ def test_run_cli_recasts_passed_scenario_when_after_snapshot_is_unavailable(
         postgres_test_runner._early_interrupt_outcome,
     )
 
-    # Then incomplete post-cleanup verification forces a failed top-level receipt.
     assert exit_code == 1
     assert captured[0]["status"] == "failed"
 
@@ -172,7 +169,6 @@ def test_cleanup_run_root_refuses_symlink_replacement(tmp_path: Path) -> None:
 
     removed = cleanup_run_root(run_root, identity.st_dev, identity.st_ino)
 
-    # Then it refuses the replacement and preserves foreign content.
     assert removed is False
     assert run_root.is_symlink()
     assert sentinel.read_text() == "preserve"
@@ -210,7 +206,6 @@ def test_initial_outcome_records_process_identity_before_docker_observation(tmp_
         "all", "a" * 24, tmp_path, process_id=999999, process_identity="d" * 64
     )
 
-    # Then process identity is available while storage and port facts remain unobserved.
     assert outcome["process_id"] == 999999
     assert outcome["process_identity_sha256"] == "d" * 64
     assert outcome["tmpfs_storage"] is False
@@ -236,7 +231,6 @@ def test_write_manifest_rejects_replaced_evidence_root(tmp_path: Path) -> None:
     finally:
         close_evidence_directory(trusted)
 
-    # Then neither the attacker-controlled replacement nor the displaced root receives the file.
     assert not (evidence / "result.json").exists()
     assert not (displaced / "result.json").exists()
 
@@ -275,7 +269,6 @@ def test_write_manifest_removes_partial_leaf_after_interruption(
     finally:
         close_evidence_directory(trusted)
 
-    # Then no incomplete destination survives through the pinned directory.
     assert not destination.exists()
 
 
@@ -300,13 +293,11 @@ def test_write_manifest_preserves_attacker_swap_after_parent_fsync(
 
     monkeypatch.setattr(postgres_manifest_io.os, "fsync", swap_after_parent_fsync)
     try:
-        # When the writer completes the former parent-fsync window, then its final fd binding fails.
         with pytest.raises(ManifestPathError, match="manifest_file"):
             write_manifest(destination, {"status": "passed"}, trusted)
     finally:
         close_evidence_directory(trusted)
 
-    # Then cleanup leaves the substituted attacker inode in place.
     assert destination.read_text(encoding="utf-8") == "attacker-owned"
 
 
@@ -343,7 +334,6 @@ def test_load_manifest_reads_once_from_nofollow_descriptor(
 
     loaded = load_manifest(manifest)
 
-    # Then JSON comes from the single opened regular-file descriptor.
     assert loaded == {"schema_version": 1}
 
 
@@ -353,7 +343,6 @@ def test_load_manifest_rejects_symlink_leaf(tmp_path: Path) -> None:
     linked = tmp_path / "linked.json"
     linked.symlink_to(target)
 
-    # When the checker opens the leaf with no-follow semantics, then it rejects the redirect.
     with pytest.raises(ManifestValidationError, match="manifest_file"):
         load_manifest(linked)
 

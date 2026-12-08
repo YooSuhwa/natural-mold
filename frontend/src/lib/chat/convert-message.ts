@@ -6,9 +6,6 @@ export type MessageForRender = Message & { readonly terminalNoticeBoundary?: boo
 
 type ConvertedMessage = useExternalMessageConverter.Message
 
-/** P1-A — branch metadata is identical for user/assistant. Returns ``null``
- * when the message has no branching info so callers can skip the metadata
- * write entirely. */
 function buildBranchMeta(message: Message): Record<string, unknown> | null {
   if (!message.siblings || message.siblings.length <= 1) return null
   return {
@@ -39,13 +36,6 @@ export const convertMessage: useExternalMessageConverter.Callback<MessageForRend
       content: message.content,
       createdAt: parseTimestamp(message.created_at),
     }
-    // NOTE: attachments are intentionally NOT mapped onto the converted message.
-    // Inline display is data-driven — UserMessageAttachments looks them up by
-    // message id from /files — so attaching a CompleteAttachment shape here would
-    // be dead for rendering and would only risk flattening `[attachment](url)`
-    // text into the message body.
-    // M-CHAT1b — surface branch info via metadata.custom so the inline
-    // BranchPicker UI can read it from useAuiState.
     const userBranchMeta = buildBranchMeta(message)
     if (userBranchMeta || message.is_inbox_input) {
       ;(userMsg as unknown as { metadata: unknown }).metadata = {
@@ -82,9 +72,6 @@ export const convertMessage: useExternalMessageConverter.Callback<MessageForRend
     content: parts.length > 0 ? (parts as ThreadMessageLike['content']) : '',
     createdAt: new Date(message.created_at),
   }
-  // M-CHAT1b — branch info on assistant messages (sibling regenerations).
-  // ``message.usage`` (W7)도 같은 metadata.custom 슬롯에 함께 hoist하여 ActionBar
-  // 옆 TokenUsagePopover가 ``useAuiState``로 직접 읽는다.
   const assistantBranchMeta = buildBranchMeta(message)
 
   const isStreamingMessage = message.id.startsWith('stream-')
@@ -100,9 +87,6 @@ export const convertMessage: useExternalMessageConverter.Callback<MessageForRend
     artifacts ||
     isRecoveryNotice
   ) {
-    // assistant-ui treats `metadata.submittedFeedback.type` as the active
-    // rating — the FeedbackPositive/Negative buttons render highlighted when
-    // it matches their type. We co-locate branch info + usage in `metadata.custom`.
     const customMeta: Record<string, unknown> = { ...(assistantBranchMeta ?? {}) }
     if (isRecoveryNotice) customMeta.terminalNotice = 'failed'
     if (isStreamingMessage) {

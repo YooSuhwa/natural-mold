@@ -104,8 +104,6 @@ def test_mapping_redacts_secrets_and_keeps_metrics() -> None:
 
 
 def test_serialized_header_value_pair_is_masked() -> None:
-    # ``{name: 'authorization', value: 'Bearer xyz'}`` serialization leaks the
-    # token under the generic ``value`` key — the Bearer value mask catches it.
     payload = {"name": "authorization", "value": "Bearer eyJabc.def.ghi"}
     result = redact_protocol_data("values", payload)
     assert "eyJabc.def.ghi" not in json.dumps(result)
@@ -169,8 +167,6 @@ def test_assignment_secret_in_string_is_masked() -> None:
     ],
 )
 def test_m2_bearer_tightened_still_masks_real_tokens(raw: str) -> None:
-    # The M2 tightening narrowed the body from ``\S+`` to the base64url/JWT
-    # alphabet; every legitimate bearer token shape must still be fully masked.
     token = raw.split("Bearer ", 1)[1]
     result = redact_protocol_data("debug_traces", raw)
     assert token not in result
@@ -180,25 +176,19 @@ def test_m2_bearer_tightened_still_masks_real_tokens(raw: str) -> None:
 @pytest.mark.parametrize(
     ("raw", "preserved_tail"),
     [
-        # ``\S+`` used to swallow the trailing ``;`` and following text.
         ('header "Bearer abc123token"; next=value', '"; next=value'),
-        # ``\S+`` ate the comma + next list element.
         ("Bearer abc123token,next-element", ",next-element"),
         ("(Bearer eyJabc.def.ghi)", ")"),
         ("{Bearer sometoken12345}", "}"),
     ],
 )
 def test_m2_bearer_tightened_preserves_trailing_delimiters(raw: str, preserved_tail: str) -> None:
-    # M2 false-positive reduction: a token-shaped, terminator-aware body no
-    # longer eats ``;`` / ``,`` / ``)`` / ``}`` / quotes after the token.
     result = redact_protocol_data("debug_traces", raw)
     assert "Bearer <redacted>" in result
     assert result.endswith(preserved_tail)
 
 
 def test_m2_bearer_does_not_eat_following_json_field() -> None:
-    # In a serialized blob the token must be masked without consuming the
-    # adjacent JSON punctuation / next field (a concrete ``\S+`` over-eat).
     raw = '{"auth":"Bearer abc123tokenvalue","next":"keep-me"}'
     result = redact_protocol_data("debug_traces", raw)
     assert "abc123tokenvalue" not in result
@@ -206,8 +196,6 @@ def test_m2_bearer_does_not_eat_following_json_field() -> None:
 
 
 def test_m2_bearer_body_is_linear_on_adversarial_run() -> None:
-    # The Bearer body is a single negative character class with no overlapping
-    # quantifier — it must stay linear even on a 60KB token run.
     blob = "Bearer " + "aA0-_." * 12000
     start = time.perf_counter()
     redact_protocol_data("custom", {"detail": blob})
@@ -215,19 +203,9 @@ def test_m2_bearer_body_is_linear_on_adversarial_run() -> None:
     assert elapsed < 1.0, f"Bearer redaction took {elapsed:.2f}s — possible ReDoS regression"
 
 
-# --- Bearer special-char body regression (M2 narrowing leak) ----------------
-#
-# M2 narrowed the Bearer body from ``\S+`` to a positive base64url/JWT class
-# ``[A-Za-z0-9._~+/=-]+``. That under-masked: token bodies with chars outside
-# the class stopped the match early, leaking the tail in plaintext. The fix is a
-# NEGATIVE class that stops only at true delimiters, restoring full coverage.
-
-
 @pytest.mark.parametrize(
     ("raw", "leaked_tail"),
     [
-        # ``#`` is outside the base64url class — the positive M2 class masked
-        # only up to ``#``, leaving ``#sha256sum`` in plaintext.
         ("... Bearer v2.local.abcDEF#sha256sum and then", "#sha256sum"),
         ("Bearer tok%enWith%percent next", "%percent"),
         ("Bearer a&b&c&d after", "&b&c&d"),
@@ -238,26 +216,16 @@ def test_m2_bearer_body_is_linear_on_adversarial_run() -> None:
     ],
 )
 def test_bearer_special_char_body_is_fully_masked(raw: str, leaked_tail: str) -> None:
-    # The whole token body — including chars outside the base64url alphabet —
-    # must be masked. The previously-leaking tail must NOT survive in the output.
     result = redact_protocol_data("debug_traces", raw)
     assert "Bearer <redacted>" in result
     assert leaked_tail not in result
 
 
 def test_bearer_leading_quote_in_prose_is_residual_not_masked() -> None:
-    # Documented residual (ADR §6 "Low"): a token that *starts* with a quote in
-    # prose is NOT masked by the Bearer heuristic because the quote is a
-    # terminator (handling it would reintroduce delimiter over-eating). The
-    # realistic leak cases are covered by value-based masking + the sensitive
-    # ``Authorization`` key heuristic; this asserts the known boundary so any
-    # future change to it is intentional.
     raw = 'Bearer "opaquetoken123" downstream'
     result = redact_protocol_data("debug_traces", raw)
     assert result == raw
 
-    # But when the same value sits under a sensitive key, the key heuristic
-    # redacts it regardless of the Bearer body shape — the real defence.
     keyed = redact_protocol_data("values", {"authorization": 'Bearer "opaquetoken123"'})
     assert keyed["authorization"] == REDACTED_SENSITIVE_FIELD
 
@@ -302,8 +270,6 @@ CAMEL_CASE_SENSITIVE_KEYS = [
     "accessToken",
     "refreshToken",
     "csrfToken",
-    # Acronym-prefixed keys (uppercase run before the fragment) must also
-    # redact — a naive lowercase-only camelCase split would leak these.
     "IDToken",
     "SSOToken",
     "JWTSecret",
@@ -314,8 +280,6 @@ CAMEL_CASE_SENSITIVE_KEYS = [
 
 @pytest.mark.parametrize("key", CAMEL_CASE_SENSITIVE_KEYS)
 def test_camel_case_sensitive_keys_are_redacted(key: str) -> None:
-    # Word-boundary matching must not regress vs. the old substring matcher:
-    # camelCase keys (common in JS/HTTP header payloads) carry real secrets.
     assert _is_sensitive_protocol_key(key) is True
 
 
@@ -349,17 +313,11 @@ def test_plain_url_without_credentials_is_preserved() -> None:
     "blob",
     [
         "token" + "a0_" * 20000,
-        # Pure delimiter-less run — exercises the DSN scheme scanner, which a
-        # naive ``[a-z0-9+.\-]*://`` generalization turned O(n^2) (~23s at 96KB).
         "a" * 60000,
-        # Hex blob (common in traces: hashes/UUIDs) — same DSN hot path.
         "deadbeef" * 12000,
     ],
 )
 def test_redaction_is_not_quadratic(blob: str) -> None:
-    # All redaction regexes must stay linear on attacker-controlled trace
-    # blobs reaching the persistence/streaming hot path. Both the assignment
-    # leak regex and the value-mask (esp. DSN scheme) patterns are covered.
     start = time.perf_counter()
     redact_protocol_data("custom", {"detail": blob})
     elapsed = time.perf_counter() - start

@@ -12,7 +12,7 @@ from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.room_work import RoomAssignment
 from app.models.room_work_execution import RoomAssignmentRun
-from app.services.room_assignment_inbox import _bind_attempt  # noqa: PLC2701
+from app.services.room_assignment_inbox import _bind_attempt
 from tests.rooms.room_execution_fixture import ExecutionRows, seed_unit_room_execution
 
 
@@ -60,7 +60,6 @@ async def test_retry_binding_requires_same_identity_and_clean_conversation(
     rows.run.status = "completed"
     current = await _next_attempt(db, rows)
     if case == "mode_changed":
-        # Both modes resolve to the same user for their owner's own agent.
         rows.agent.identity_mode = "per_user"
         current.identity_mode = rows.agent.identity_mode
     elif case == "policy_changed":

@@ -130,7 +130,7 @@ async def test_removal_transfers_stops_entry_points_and_revokes_grants(
     agent = await add_agent(db, owner=OTHER_USER_ID)
     agent_row = await db.get(Agent, agent.id)
     assert agent_row is not None
-    agent_row.llm_credential_id = credential.id  # moves with the agent: credentials first
+    agent_row.llm_credential_id = credential.id
     await db.commit()
     trigger, deployment, key = await add_entry_points(db, agent)
     shared = await add_tool(db)
@@ -156,7 +156,7 @@ async def test_removal_transfers_stops_entry_points_and_revokes_grants(
     assert stopped_trigger.status == "paused"  # type: ignore[attr-defined]
     assert stopped_deployment.status == "disabled"  # type: ignore[attr-defined]
     assert revoked_key.revoked_at is not None  # type: ignore[attr-defined]
-    assert [g.state for g in await grants(shared.id)] == ["revoking"]  # until OpenFGA applies
+    assert [g.state for g in await grants(shared.id)] == ["revoking"]
     revoke = await audit_event(shared.id, "grant.revoke")
     assert revoke.event_metadata is not None and revoke.event_metadata["member_exit"] is True
     transfer = await audit_event(agent.id, "ownership.transfer")
@@ -232,7 +232,7 @@ async def test_resolution_must_name_a_resource_the_leaver_owns_and_a_member(
     assert not_owned.json()["error"]["details"] == {"reason": "not_owned"}
     item = {**_transfer("tool", theirs.id), "new_owner_id": str(FOREIGN_USER_ID)}
     outsider = await remove(client, {"reason": "x", "resolutions": [item]})
-    assert outsider.status_code == 422  # the new owner must be an active member (D21)
+    assert outsider.status_code == 422
     assert (await _get(Tool, theirs.id)).user_id == OTHER_USER_ID  # type: ignore[union-attr]
     assert await _member_status() == "active"
 

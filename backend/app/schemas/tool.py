@@ -71,9 +71,7 @@ class ToolInstanceResponse(BaseModel):
     credential_mode: CredentialMode = "none"
     credential_definition_key: str | None = None
     enabled: bool = True
-    # The tool's own approval default (``{"mode", "rule"}``), or none.
     approval_default: dict[str, Any] | None = None
-    # ``pending``/``rejected``: waits for an administrator; agents cannot use it (3.7).
     registration_state: Literal["approved", "pending", "rejected"] = "approved"
     last_used_at: datetime | None = None
     created_at: datetime

@@ -11,10 +11,6 @@ interface Props {
   className?: string
 }
 
-/**
- * Lightweight Alert — local replacement until shadcn `Alert` is added.
- * Mirrors ADR-010 token usage; no raw palette colors.
- */
 export function AuthAlert({ variant = 'destructive', children, className }: Props) {
   const isDestructive = variant === 'destructive'
   const Icon = isDestructive ? AlertCircleIcon : InfoIcon

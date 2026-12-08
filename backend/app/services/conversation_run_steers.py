@@ -80,7 +80,6 @@ def _conflict(code: str) -> HTTPException:
 
 
 def _require_steer_admission(run: ConversationRun, context: OrgContext) -> None:
-    # An unchecked steer cannot enter a run whose ordinary web turn was inspected.
     policy = admission_policy_for_run(run.metadata_json, context.tenant_id)
     if policy is not None and policy.mode != "off":
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
@@ -94,7 +93,6 @@ async def lock_steer_conversation(
     ``job_child``: an independent job's own conversation is acceptable. Only an agent's
     input reaches one (``app.conversation_runs.inbox``); what a user types never does.
     """
-    # Check the relation before the canonical execution gate locks the agent and conversation.
     candidate = await db.scalar(
         select(Conversation.agent_id).where(
             Conversation.id == conversation_id, private_scope_predicate(Conversation, context)
@@ -117,8 +115,6 @@ async def lock_steer_conversation(
 async def _lock_target_run(
     db: AsyncSession, conversation_id: UUID, run_id: UUID, agent_id: UUID, context: OrgContext
 ) -> ConversationRun | None:
-    # Caller already holds the private parent. Unattributed legacy rows inherit the
-    # parent's scope, but an explicit different owner, agent, or company cannot.
     return await lock_query(
         db,
         LockClass.RUN,
@@ -250,8 +246,6 @@ async def release_held_steers(
     Anything else that starts instead (a new message, another branch) leaves them for the
     user to review: they were written about work that did not continue.
     """
-    # The caller holds the conversation lock every admission and claim takes first, so the
-    # rows cannot change underneath; no further row lock is taken here.
     waiting = ConversationRunSteer.conversation_id == conversation.id
     typed = run_feature(run, CHAT_STEER) is not False
     from_agents = run_feature(run, INBOX_DELIVERY) is True
@@ -272,9 +266,6 @@ async def release_held_steers(
                 .execution_options(populate_existing=True)
             )
         )
-        # Approvals are claimed immediately after child creation. At this boundary the
-        # original batch must still be open, including when an AG-UI rejection abandons
-        # an expired sibling. A retired decision only leaves its instructions for review.
         live_batch = await pending_approval_batch(db, interrupted_parent) if receipts else []
         for receipt in receipts:
             if not batch or live_batch != batch:
@@ -293,7 +284,6 @@ async def release_held_steers(
         await db.flush()
     left = ConversationRunSteer.status == "held"
     if interrupted_parent is not None:
-        # Nothing the stopped run had not yet been given follows a resume it did not move to.
         left = or_(
             left,
             and_(
@@ -302,9 +292,6 @@ async def release_held_steers(
                 ConversationRunSteer.run_id == interrupted_parent.id,
             ),
         )
-    # A user's abandoned instruction keeps its approval evidence for review. An agent's
-    # unclaimed instruction returns to pending for terminal rollover, including when the
-    # installation stopped accepting new agent inputs after this receipt was stored.
     user_instruction = ConversationRunSteer.source == USER_STEER
     await db.execute(
         update(ConversationRunSteer)
@@ -337,7 +324,6 @@ async def review_held_steers(db: AsyncSession, run_id: UUID | None, interrupt_id
     ).all()
     affected = [(key, source) for key, batch, source in held if not batch or interrupt_id in batch]
     for typed, status in ((True, "needs_review"), (False, "pending")):
-        # An agent's input goes back to waiting: the terminal rollover queues it.
         keys = [key for key, source in affected if (source == USER_STEER) is typed]
         if keys:
             await db.execute(
@@ -428,7 +414,6 @@ async def admit_steer(
         )
     )
     if existing is not None:
-        # A held instruction moves to the run that resumes the one it was sent to.
         same_run = existing.run_id == run_id or await _resumed_from(db, existing.run_id, run_id)
         same_text = (
             matches_refused_text(existing.id, existing.refused_text_digest, text)
@@ -461,7 +446,6 @@ async def admit_steer(
         raise HTTPException(status_code=404, detail="Run steering is disabled")
     late = queue_if_completed and not run.is_active and run.status == "completed"
     if late:
-        # Only a raced submission for the latest completed work may become the next turn.
         latest = await conversation_run_service.latest_run_for_conversation(
             db, conversation_id=conversation_id, context=context
         )
@@ -547,7 +531,6 @@ async def admit_agent_steer(
     if candidate is None:
         return None
     run = await _lock_target_run(db, conversation.id, candidate.id, agent_id, context)
-    # A run accepted before agent input existed has no delivery point for it.
     if run is None or run_feature(run, INBOX_DELIVERY) is not True:
         return None
     working = run.is_active and run.status in ("queued", "running") and not run.cancel_requested_at
@@ -632,7 +615,6 @@ async def list_steers(
 
 
 def _require_worker_ownership(run: ConversationRun) -> None:
-    # The caller already holds the scoped run row lock until its steer write commits.
     fence = current_run_fence()
     if fence is not None and fence_for_run(run) != fence:
         raise RunOwnershipLost("Chat run ownership has changed")
@@ -683,8 +665,6 @@ async def claim_steers_for_model(
     if actor is None:
         return []
     context = await resolve_private_actor(db, PrivateResourceActor(*actor))
-    # This detached worker may have inherited the request's memo while the user still
-    # had can_run. Recheck the relation for this model boundary.
     try:
         with fresh_run_decision_scope():
             agent_id = await lock_steer_conversation(db, conversation_id, context, job_child=True)
@@ -698,7 +678,6 @@ async def claim_steers_for_model(
             raise
         return []
     room = await lock_owned_conversation(db, conversation_id=conversation_id, context=context)
-    # An independent job is given only what the agent that started it sends.
     job_room = room.source == INDEPENDENT_JOB_SOURCE
     rows = await lock_many(
         db,
@@ -764,7 +743,6 @@ async def confirm_applied_steers(
     if target is None:
         return
     _require_worker_ownership(target)
-    # Settlement locks its rows directly: it holds no execution proof to extend.
     rows = await db.scalars(
         select(ConversationRunSteer)
         .where(
@@ -800,9 +778,6 @@ async def get_conversation_steer_watermarks(
         )
         or 0
     )
-    # Directly applied receipts already have a durable model checkpoint. Only pending
-    # receipts and rollovers require inspection. Page the mutable queue payloads by
-    # sequence so an old conversation never loads its entire instruction text history.
     outstanding = (
         select(
             receipt.sequence,
@@ -843,7 +818,6 @@ async def get_conversation_steer_watermarks(
             receipt.conversation_id == conversation_id,
             receipt.sequence <= latest,
             receipt.status != "applied",
-            # A goal follows what its owner typed, not what an agent sent.
             receipt.source == USER_STEER,
         )
         .order_by(receipt.sequence)
@@ -854,8 +828,6 @@ async def get_conversation_steer_watermarks(
         if not rows:
             break
         for row in rows:
-            # A queued input can be edited or canceled by its owner. The successor
-            # must have claimed the exact message; a later unrelated success is no proof.
             bound = (
                 row.status == "queued"
                 and row.successor_id is not None
@@ -908,7 +880,6 @@ async def _completed_rollover_resume(
             run.org_id == chain.c.org_id,
         )
     )
-    # More than one resume for a predecessor is ambiguous, even if one completed.
     rows = (
         await db.execute(
             select(chain.c.parent_run_id, chain.c.status).where(chain.c.id != successor_id)

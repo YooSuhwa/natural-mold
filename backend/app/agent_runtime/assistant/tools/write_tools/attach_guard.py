@@ -55,7 +55,7 @@ async def commit_links(
 ) -> str | None:
     """Commit appended links, or roll back and return the D17 refusal message."""
     try:
-        await lock_delegations(session, ctx)  # E-02 order: org row before the link writes
+        await lock_delegations(session, ctx)
         added = await claim_new_links(session, ctx.user_id)
         with session.no_autoflush:
             before = await attach_baseline(session, agent_id)
@@ -65,7 +65,7 @@ async def commit_links(
     except AppError as error:
         message = _REFUSED.get(error.code)
         if message is None:
-            raise  # e.g. authz_unavailable: fail closed as every other tool call
+            raise
         await session.rollback()
         return message.format(names=_names(error))
     await commit_relinked(session, ctx, agent_id, added=added)

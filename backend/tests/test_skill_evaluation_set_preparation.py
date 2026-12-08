@@ -133,7 +133,6 @@ async def test_prepare_skips_duplicate_payload(
             allow_llm_generation=False,
         )
 
-    # Then: the second attempt reports a duplicate and does not create a set.
     assert first.status is SkillEvaluationPreparationStatus.CREATED
     assert second.status is SkillEvaluationPreparationStatus.SKIPPED_DUPLICATE
     assert await _evaluation_set_count(db, skill) == 1
@@ -165,7 +164,6 @@ async def test_prepare_skips_duplicate_payload_across_prepare_sources(
             allow_llm_generation=False,
         )
 
-    # Then: force=false treats the same eval content as a duplicate.
     assert first.status is SkillEvaluationPreparationStatus.CREATED
     assert second.status is SkillEvaluationPreparationStatus.SKIPPED_DUPLICATE
     assert await _evaluation_set_count(db, skill) == 1
@@ -250,7 +248,6 @@ async def test_prepare_does_not_create_run(
             allow_llm_generation=False,
         )
 
-    # Then: no evaluation run is created or enqueued.
     run_count = await db.scalar(select(func.count()).select_from(SkillEvaluationRun))
     assert run_count == 0
 

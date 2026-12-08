@@ -47,7 +47,6 @@ async function readSource() {
   })
 }
 
-// Keep session, room access, initial timeline and the successful message response on the real API.
 async function trial(target, mode, forbidden) {
   return withUser('requester', async (context) => {
     const page = await context.newPage()
@@ -128,7 +127,6 @@ async function trial(target, mode, forbidden) {
       await panel.getByRole('button', { name: '룸 대화로 돌아가기', exact: true }).click(timing)
       await expect(page).toHaveURL(new URL(projectsPath, app_url).href, timing)
       await expect(panel).toHaveCount(0)
-      // After the server's one-second admission interval, the closed panel must still be idle.
       const next = await page
         .waitForRequest((req) => isThread(new URL(req.url())), { timeout: 2_000 })
         .catch((error) => {

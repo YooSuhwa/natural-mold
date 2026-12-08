@@ -1,6 +1,5 @@
 import type { ExcludedCapabilityGroup } from '@/lib/stores/chat-excluded-capabilities'
 
-/** Backend `event_names.EXCLUDED_CAPABILITIES` (v3 custom name and legacy SSE event name). */
 export const EXCLUDED_CAPABILITIES_EVENT = 'moldy.excluded_capabilities'
 
 interface ProtocolCustomEvent {
@@ -18,7 +17,6 @@ function text(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value : undefined
 }
 
-/** Parse `{items: [{type, reason, count}]}`; `null` when nothing usable was excluded. */
 export function parseExcludedCapabilities(value: unknown): ExcludedCapabilityGroup[] | null {
   if (!isRecord(value) || !Array.isArray(value.items)) return null
   const groups: ExcludedCapabilityGroup[] = []
@@ -40,7 +38,6 @@ function customName(event: ProtocolCustomEvent): string | undefined {
   return text(event.params.data.name) ?? text(event.params.data.channel)
 }
 
-/** v3 protocol custom event → groups (or `null` for any other event). */
 export function protocolExcludedCapabilities(
   event: ProtocolCustomEvent,
 ): ExcludedCapabilityGroup[] | null {
@@ -50,14 +47,12 @@ export function protocolExcludedCapabilities(
   return parseExcludedCapabilities(isRecord(data) && isRecord(data.payload) ? data.payload : data)
 }
 
-/** The run id prefix of a backend protocol event id (`<run_id>:<suffix>`). */
 export function protocolEventRunId(event: ProtocolCustomEvent): string | undefined {
   const id = text(event.event_id)
   const separator = id?.indexOf(':') ?? -1
   return id && separator > 0 ? id.slice(0, separator) : undefined
 }
 
-/** Root `lifecycle` `running` event → its run id (the run start that clears the banner). */
 export function protocolRunStart(event: ProtocolCustomEvent): string | undefined {
   if (event.method !== 'lifecycle') return undefined
   const data = event.params?.data

@@ -2,13 +2,6 @@ import { test, expect } from './fixtures'
 import type { APIRequestContext } from '@playwright/test'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
-// Message attachments (P1-7): attach a file in the chat composer, send a turn
-// against the keyless scripted model, and verify the file is uploaded and
-// persisted. The composer's paperclip opens a native file chooser; the upload
-// goes through POST /api/uploads during send. (The row is linked to the
-// conversation, not the message — `message_id` is intentionally left null per
-// chat_service.link_attachments_to_conversation — so verification asserts the
-// real upload write + that the stored file is retrievable.)
 const API =
   process.env.E2E_API_BASE_URL ?? `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8001'}`
 const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'

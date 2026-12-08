@@ -17,7 +17,6 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
 vi.mock('next-themes', () => ({ useTheme: () => ({ theme: 'system', setTheme: vi.fn() }) }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
-/** The steer feature as it applies to me: on, or off because of `blockedBy`. */
 function steerFeature(blockedBy: SettingLayer | null): MySetting {
   return {
     key: CHAT_STEER,
@@ -196,7 +195,6 @@ describe('과거 대화 참조 설정', () => {
     const locked = past(false, 'organization')
     api.mine.mockResolvedValue({ settings: [{ ...locked.settings[0], stored: null }] })
     const { unmount } = render(<AppearanceSettingsContent />)
-    // I follow the organization: it comes back on once the organization allows it.
     const toggle = await screen.findByTestId('past-conversations-switch')
     await waitFor(() => expect(toggle).toBeChecked())
     expect(toggle).toHaveAttribute('aria-disabled', 'true')

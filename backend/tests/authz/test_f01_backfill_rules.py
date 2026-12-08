@@ -46,7 +46,7 @@ def test_cross_org_objects_and_archived_subagents_get_a_delegator_but_no_grant(
 
     lane.migration.upgrade()
 
-    assert _delegations(lane.connection) == []  # D21: the F-02 ``_grantable`` rule
+    assert _delegations(lane.connection) == []
     for table in ("agent_tools", "agent_subagents"):
         owner = lane.connection.scalar(text(f"SELECT delegated_by FROM {table}"))  # noqa: S608
         assert UUID(str(owner)) == lane.owner

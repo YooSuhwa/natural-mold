@@ -68,7 +68,6 @@ describe('InboxMessageNote', () => {
     expect(screen.getByText('다른 대화의 요청 · 3분기 보고')).toBeInTheDocument()
     expect(screen.getByText('다른 대화의 회신 · 3분기 보고 · 실패')).toBeInTheDocument()
     expect(screen.getByText('부모 에이전트의 후속 지시')).toBeInTheDocument()
-    // A reply that is still arriving has no text yet.
     expect(screen.getByText('내용 없음')).toBeInTheDocument()
   })
 })

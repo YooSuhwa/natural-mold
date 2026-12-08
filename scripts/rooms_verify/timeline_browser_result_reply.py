@@ -1,6 +1,5 @@
 """Reconcile three contextual replies to a published result with their actual work in PostgreSQL."""
 
-# ruff: noqa: S101 -- assertions define the browser acceptance contract.
 from __future__ import annotations
 
 import asyncio

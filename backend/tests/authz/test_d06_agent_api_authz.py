@@ -147,7 +147,6 @@ async def test_shadow_answers_legacy_and_samples_can_deploy(client, db, install)
         json={"agent_id": deployment.public_id},
     )
     assert response.status_code == 201
-    # resolve + authorize_deployment share one memoized decision per request
     assert [(s.permission, s.obj, s.min_visible, s.legacy) for s in samples] == [
         ("can_deploy", f"agent:{agent.id}", "can_deploy", Verdict.ALLOW)
     ]

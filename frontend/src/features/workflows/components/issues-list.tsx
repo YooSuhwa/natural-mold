@@ -5,7 +5,6 @@ import { useTranslations } from 'next-intl'
 
 import type { WorkflowIssue } from '@/lib/types/workflow'
 
-/** The "확인할 것" list: every server check result; a node issue selects its node. */
 export function IssuesList({
   issues,
   onSelect,

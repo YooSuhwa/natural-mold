@@ -11,7 +11,6 @@ function orgPath(orgId: string): string {
   return `/api/orgs/${encodeURIComponent(orgId)}`
 }
 
-/** Registered feature settings: what applies to me, and the company and organization layers. */
 export const featureSettingsApi = {
   mine: () => apiFetch<MySettings>('/api/me/settings'),
   patchMine: (values: Record<string, SettingValue | null>) =>

@@ -183,7 +183,6 @@ async def create_organization(
             )
             db.add(organization)
             await db.flush()
-            # 7.2.1 "조직 생성": tenant:T tenant organization:O before its members
             await queue_created(db, organization.tenant_id, [OrgSubject(organization.id)])
             administrator = await assign_initial_administrator(
                 db, mutation.request, organization, mutation.actor, payload.administrator
@@ -202,7 +201,7 @@ async def create_organization(
             request=mutation.request,
             metadata={"tenant_id": str(fresh.tenant.id), "slug": organization.slug},
         )
-        if authz is not None:  # E-03: allowed catalog items fan out to the new organization
+        if authz is not None:
             fanout = await sync_organization(db, organization, fresh.actor.id, mode=authz.mode)
         await db.commit()
     except (AppError, SQLAlchemyError):

@@ -10,11 +10,6 @@ import { conversationGateFailureFromError } from '@/lib/chat-runs/conversation-g
 type RetryAction = ChatCommandActions['retryLastFailedInput']
 
 export interface FailedMessageRetryContextValue {
-  /**
-   * Presence of this provider marks a recovery-aware surface. A missing current
-   * failure is intentionally different from an older surface that has no
-   * provider at all: its terminal failure bubbles must remain unavailable.
-   */
   readonly failedRunId?: string
   readonly partialOutput?: PartialModelOutput | null
   readonly retryAction: RetryAction

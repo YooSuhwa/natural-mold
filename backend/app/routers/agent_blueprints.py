@@ -51,7 +51,6 @@ async def get_agent_blueprint(
 
 
 @router.post("/{blueprint_id}/create-agent", response_model=AgentResponse, status_code=201)
-# PRIVATE blueprint + CAP(cap_create_agent) inside (plan 9.1).
 @authz_policy(PRIVATE("agent_blueprints", param="blueprint_id"))
 async def create_agent_from_blueprint(
     blueprint_id: uuid.UUID,
@@ -64,7 +63,7 @@ async def create_agent_from_blueprint(
     authz: AuthzService = Depends(get_authz),
 ) -> AgentResponse:
     await authz.require_cap(context, "cap_create_agent", legacy=True)
-    mark_org_writer(db)  # F-02: prefix takes the org row FOR UPDATE (delegation writes)
+    mark_org_writer(db)
     agent = await agent_blueprint_service.create_agent_from_blueprint(
         db,
         blueprint_id=blueprint_id,
@@ -86,5 +85,5 @@ async def create_agent_from_blueprint(
         added = {("credential", agent.llm_credential_id)}
         await sync_agent_delegations(db, context, agent.id, added=added)
     created = await on_resource_created(db, agent, mode=authz.mode)
-    await commit_and_apply(db, authz, created)  # read-your-writes before responding (8.6)
+    await commit_and_apply(db, authz, created)
     return await _scoped_agent_response(db, agent.id, context)

@@ -47,7 +47,6 @@ COMMAND_SOURCES: Final = ("edit", "regenerate", "resume")
 _PURPOSE: Final = "conversation_run_inputs.command.v1"
 _SEALED: Final = "sealed"
 _RESPOND_FIELDS: Final = frozenset({"interrupt_id", "namespace", "response", "responses"})
-# Run metadata of a run accepted through the legacy SSE routes and handed to a worker.
 PROTOCOL_KEY: Final = "protocol"
 LEGACY_PROTOCOL: Final = "sse"
 LEGACY_METADATA: Final[dict[str, JsonValue]] = {PROTOCOL_KEY: LEGACY_PROTOCOL}
@@ -279,7 +278,6 @@ async def load_command(
     parent = None
     if row.parent_run_id is not None:
         if isinstance(context, RoomExecutionContext):
-            # The typed worker has proven this exact input, child and linked parent above.
             parent = await db.get(ConversationRun, row.parent_run_id)
         else:
             parent = await db.scalar(
@@ -434,14 +432,9 @@ async def _respond_input(
 
         if cfg.run_path != "chat" or cfg.org_context != context:
             raise CommandUnavailable("the room resume has a different execution scope")
-        # Room checkpoints are selected by the physical parent, even for sibling interrupts.
         return await prepare_room_resume_answer(db, context, parent, resume, command.payload)
-    # The answer was checked against these interrupts when it was accepted. It is checked
-    # again: the checkpoint is what the resumed graph will actually read.
     interrupts = await load_run_interrupts(db, conversation, context, parent.id)
     if command.legacy:
-        # The legacy resume route's own rule: the named interrupt, else the only pending
-        # one, and the decisions are passed on as they were submitted.
         target = next((i for i in interrupts if i["id"] == resume.interrupt_id), None)
         if target is None and len(interrupts) == 1:
             target = interrupts[0]
@@ -463,9 +456,7 @@ async def _respond_input(
             )
         except RedactedResumeArgsUnavailable as exc:
             raise CommandUnavailable("masked arguments cannot be restored") from exc
-    # Plan 15 (5.2): a resumed schedule or API run keeps its path.
     cfg.run_path = await origin_run_path(db, parent)
-    # 순번 23 W2c: a workflow step keeps its output schema and keeps waiting for the inbox.
     await adapt_resume(db, parent, cfg)
     return answer
 

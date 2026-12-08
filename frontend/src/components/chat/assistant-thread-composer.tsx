@@ -141,8 +141,6 @@ export function ThreadComposer({
     if (serverQueueSend) void serverQueueSend(steer)
     else aui.composer.send({ steer })
   }
-  // "지금 반영": the running work takes the draft when it can; otherwise the user is shown
-  // that the work will be stopped and confirms it.
   const runSteer = useRunSteerSubmission(
     conversationId ?? '',
     resourceContext.references,
@@ -152,7 +150,6 @@ export function ThreadComposer({
   )
   const [applyNowOpen, setApplyNowOpen] = useState(false)
   const applyNow = () => {
-    // A second press while the first is still on its way must not offer to stop the run.
     if (aui.composer.getState().isEmpty || runSteer.submitting) return
     if (runSteer.ready) runSteer.send()
     else if (enableMessageQueue && !approvalRunId) setApplyNowOpen(true)
@@ -161,7 +158,6 @@ export function ThreadComposer({
     (s) => enableMessageQueue && s.thread.isRunning && s.thread.capabilities.queue,
   )
   const steerOnly = !enableMessageQueue && enableRunSteer && steerAllowed && isRunning
-  // The choice belongs to the work that was running when it was opened.
   if (applyNowOpen && !steerOnly && !approvalRunId && !serverQueueSend && !runtimeQueue)
     setApplyNowOpen(false)
   const runningEnter = useMySettingValue(CHAT_RUNNING_ENTER) === 'steer' ? 'steer' : 'queue'

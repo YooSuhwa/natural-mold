@@ -89,7 +89,6 @@ function AvailableRoomDirectory({ canCreate }: { canCreate: boolean }) {
     mapApiErrorToUiState(create.error).retryable
 
   function createRoom() {
-    // A new mutation clears the last receipt while the same request is being checked.
     setCheckingPendingReceipt(awaitingAccess)
     create.mutate(undefined, {
       onSuccess: (room) => {

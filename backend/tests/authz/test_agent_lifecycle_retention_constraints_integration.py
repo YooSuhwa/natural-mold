@@ -114,7 +114,6 @@ async def test_native_constraints_and_retention_boundaries(
                         },
                     )
 
-            # Then the catalog keeps retained references nullable SET NULL and roots CASCADE.
             for table_name in (
                 "conversation_artifacts",
                 "conversation_run_inputs",
@@ -133,7 +132,6 @@ async def test_native_constraints_and_retention_boundaries(
                     "CASCADE",
                     "NO",
                 )
-            # i24 (memory plan 5.6): a background job's model call has no conversation.
             assert fk_contract[("token_usages", "conversation_id", "conversations")] == (
                 "CASCADE",
                 "YES",

@@ -115,20 +115,8 @@ from app.models.message_event import MessageEvent, MessageEventChunk
 
 logger = logging.getLogger("backfill.message_event_redaction")
 
-# Heuristics-only: never read the run-scoped ContextVar. Past runs' injected
-# plaintext is gone, so we force value-based masking off and rely on the
-# (now-improved) key/value heuristics. ``()`` (not ``None``) is what disables
-# the ContextVar lookup in ``redact_protocol_data``.
 _NO_VALUES: tuple[str, ...] = ()
 
-# Mask opaque runs so raw secrets never reach stdout in dry-run diffs.
-# Threshold matches ``_MIN_REDACT_LEN`` (5) in ``app/marketplace/redaction.py``:
-# the redactor catches secrets as short as 5 chars, so a 12-char floor here would
-# let a 5–11 char secret print in plaintext in the before/after sample.
-# The class includes DSN/secret special chars (``:@#%!&|~?``) so a credential
-# like ``usr:p@ss!word@host`` elides as ONE run instead of leaving ``p@ss!word``
-# fragments between class breaks (ADR-021 re-review A3). JSON quotes/whitespace
-# are NOT in the class, so structural delimiters still bound each run.
 _ELIDE_RE = re.compile(r"[A-Za-z0-9+/=_.:@#%!&|~?-]{5,}")
 
 
@@ -213,10 +201,6 @@ def redact_events(events: Any) -> tuple[list[dict[str, Any]] | Any, int]:
 
 
 def _elide(text: str) -> str:
-    # Elide the WHOLE run — no leading-char preview. Keeping a prefix leaked up
-    # to the first 4 chars of a 5-char secret (and one prefix per special-char
-    # segment) into the dry-run sample, violating the "raw plaintext never
-    # reaches stdout" contract (ADR-021 review).
     return _ELIDE_RE.sub(lambda m: f"<elided:{len(m.group(0))}>", text)
 
 

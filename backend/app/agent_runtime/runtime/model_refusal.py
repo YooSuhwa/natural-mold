@@ -41,7 +41,7 @@ from app.guardrails.history import (
 
 RefusalRetryMode = Literal["off", "same_provider", "allowed_providers"]
 MODEL_REFUSAL = "moldy_model_refusal"
-RETRY_SETTING = "model_refusal_retry"  # ``tenants.settings`` key
+RETRY_SETTING = "model_refusal_retry"
 RUN_ERROR_CODE = "model_refused"
 _MAX_CHAIN = 8
 _FILTERED_FINISH = frozenset(
@@ -118,15 +118,12 @@ def refusal_in_message(message: BaseMessage) -> Refusal | None:
         return Refusal(kind, finish.lower())
     feedback = meta.get("prompt_feedback")
     reason = feedback.get("block_reason") if isinstance(feedback, dict) else None
-    # The SDK reports an enum; only its member name says why (``BlockedReason.SAFETY``).
     name = str(getattr(reason, "name", reason)).rsplit(".", 1)[-1].lower()
     if reason is not None and name not in _UNSPECIFIED_BLOCK:
         return Refusal("content_filter", name)
     explicit = _text(message.additional_kwargs.get("refusal"))
     if explicit:
         return Refusal("refusal", explanation=explicit)
-    # A partially streamed Anthropic tool block can lack fields required by the
-    # content-block translator. Provider finish metadata above stays authoritative.
     if isinstance(message, AIMessage) and message.tool_calls:
         return None
     for block in message.content_blocks:
@@ -199,7 +196,6 @@ def raise_if_filtered[T](response: T) -> T:
     return response
 
 
-# Inner empty-response and transient retries share the single company-authorized resend.
 resending_refused_request: ContextVar[bool] = ContextVar("resending_refused_request", default=False)
 type ResendObserver = Callable[[str | None, str], Awaitable[None]]
 
@@ -224,7 +220,6 @@ class RefusalAwareFallbackMiddleware(ModelFallbackMiddleware):
         self.single_send_model: Callable[[BaseChatModel], BaseChatModel] | None = None
 
     def wrap_model_call(self, request: Any, handler: Any) -> Any:
-        # Synchronous callers cannot establish an audited policy exception.
         refused: Exception | None = None
 
         def once(attempt: ModelRequest) -> Any:
@@ -311,7 +306,6 @@ class RefusalNoticeMiddleware(AgentMiddleware):
                 hint = "대체 모델에 사용할 수 있는 자격증명을 연결해 주세요."
                 notice.content = f"{notice.content} {hint}"
             if first_call:
-                # Later in the turn the cause may be a tool result, not what the user wrote.
                 note_refused_input(request.messages)
             return ModelResponse(result=[notice])
 

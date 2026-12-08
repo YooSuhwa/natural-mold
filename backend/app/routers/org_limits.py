@@ -54,7 +54,6 @@ async def org_limit_writer(
     user: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> LimitTarget:
-    # The save locks company → organization itself (``limit_writes``).
     target = OrgControlTarget(org_id, "can_manage_policy", lock_organization=False)
     control = await load_org_control(db, user, target)
     return await _bound(

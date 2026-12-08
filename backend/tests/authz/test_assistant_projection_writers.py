@@ -39,7 +39,6 @@ async def test_normal_assistant_writer_controls_preserve_hidden_physical_links(
     visible = await create_binding(db, replace(binding_target, marker="visible-marker"), own)
     await visible.rename_visible(db, "current-visible-marker")
     candidate = await create_binding(db, replace(binding_target, marker="candidate-marker"), own)
-    # Detach the candidate via the same normal callback used later for remove controls.
     tools = {
         tool.name: tool for tool in write_tools.build_write_tools(db, binding_target.agent_id, own)
     }
@@ -71,7 +70,6 @@ async def test_normal_assistant_writer_controls_preserve_hidden_physical_links(
     assert await hidden.persisted_ids(db) == expected
     assert "완료" in await tools["update_agent_metadata"].ainvoke({"name": "updated-parent"})
     assert await hidden.persisted_ids(db) == expected
-    # Hidden targets are omitted from write metadata/removal without deleting their links.
     await tools[remove_name].ainvoke(hidden_args)
     assert await hidden.persisted_ids(db) == expected
     assert "추가" in await tools[add_name].ainvoke(candidate_args)

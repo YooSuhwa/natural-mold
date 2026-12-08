@@ -92,10 +92,10 @@ async def test_shadow_wires_recorder_hook_overlay_and_long_lived_client() -> Non
         assert svc.mode == "shadow" and svc._client is client
         assert svc._shadow_hook == recorder.submit
         assert isinstance(svc._overlay, DbRevocationOverlay)
-        decide_owner = recorder._decide.__self__  # type: ignore[attr-defined]
+        decide_owner = recorder._decide.__self__
         assert type(decide_owner) is AuthzDecisions
         assert decide_owner._client is client and decide_owner._overlay is svc._overlay
-        assert decide_owner._shadow_hook is None  # no service <-> recorder cycle
+        assert decide_owner._shadow_hook is None
         assert events == ["open"]
     assert events == ["open", "close"]
     assert shadow._recorder is None

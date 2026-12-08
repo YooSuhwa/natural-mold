@@ -24,7 +24,6 @@ def _install_fake_checkpointer_modules(monkeypatch, pool_cls: type, saver_cls: t
     aio_module.AsyncPostgresSaver = saver_cls
     monkeypatch.setitem(sys.modules, "psycopg_pool", psycopg_pool_module)
     monkeypatch.setitem(sys.modules, "langgraph.checkpoint.postgres.aio", aio_module)
-    # Fake pools have no connections; I-06's migration-version probe is covered elsewhere.
     monkeypatch.setattr(mod, "_needs_setup", AsyncMock(return_value=True))
     gate = AsyncMock()
     gate.transaction = MagicMock()
@@ -101,7 +100,6 @@ async def test_init_checkpointer_passes_configured_pool_bounds(monkeypatch):
         assert pool_kwargs["max_size"] == 12
         assert pool_kwargs["open"] is False
         assert pool_kwargs["kwargs"] == {"autocommit": True, "prepare_threshold": 0}
-        # A connection closed while it sat in the pool is replaced when it is taken out.
         assert pool_kwargs["check"] is mod._check_connection
         assert isinstance(mod._pool, FakePool)
         assert mod._pool.opened is True
@@ -282,10 +280,8 @@ async def test_delete_thread_with_pool():
     mock_tx = MagicMock()
     mock_tx.__aenter__ = AsyncMock(return_value=None)
     mock_tx.__aexit__ = AsyncMock(return_value=False)
-    # transaction() is called as a regular function, not awaited
     mock_conn.transaction = MagicMock(return_value=mock_tx)
 
-    # pool.connection() returns an async context manager
     mock_conn_cm = MagicMock()
     mock_conn_cm.__aenter__ = AsyncMock(return_value=mock_conn)
     mock_conn_cm.__aexit__ = AsyncMock(return_value=False)

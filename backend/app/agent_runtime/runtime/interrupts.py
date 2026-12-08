@@ -80,13 +80,10 @@ def _build_interrupt_on_policy(
     interrupt_on: dict[str, Any] = _default_interrupt_on_from_tools(tools)
     explicit = saved_interrupt_on(middleware_configs)
     if explicit:
-        # Deep Agents' own tools (``write_file``…) are not in ``tools``.
         named = [*tools, *default_deepagents_interrupt_policy()]
         interrupt_on = merge_interrupt_policies(interrupt_on, under_run_names(explicit, named))
 
     policy = dict(interrupt_on or {})
-    # A Room question interrupts inside its server-owned tool. A generic HITL
-    # responder would park before the tool and would have no native question to answer.
     if include_ask_user and not any(is_room_question_tool(tool) for tool in tools):
         policy.setdefault("ask_user", {"allowed_decisions": ["respond"]})
     return policy or None

@@ -38,8 +38,6 @@ class _Binding(NamedTuple):
 async def _page_epoch(
     db: AsyncSession, conversation: Conversation, context: OrgContext, run_id: UUID
 ) -> int | None:
-    # Recheck the authenticated actor's actual membership on both sides of a remote
-    # decision. Compare the persisted source too, since it controls delegated access.
     scope = (
         active_memberships(context.user_id)
         .join(User, User.id == context.user_id)
@@ -160,16 +158,12 @@ async def readable_child_task_visibility(
         if epoch != await _page_epoch(db, conversation, context, run_id):
             return _HIDDEN
 
-    # A resume can rebind a task during the FGA request. Only unchanged rows can
-    # contribute a public identifier. An ambiguous identifier cannot grant access.
     seen = candidates | latest
     calls = Counter(binding.tool_call_id for binding in seen)
     namespace_counts = Counter(binding.checkpoint_ns for binding in seen)
     visible_calls = frozenset(row.tool_call_id for row in allowed if calls[row.tool_call_id] == 1)
     namespaces = {tuple(row.checkpoint_ns.split(NS_SEP)) for row in allowed}
     hidden = {tuple(row.checkpoint_ns.split(NS_SEP)) for row in seen - allowed}
-    # Projectors accept descendants of an allowed namespace. Suppress a prefix
-    # that would otherwise give access to a hidden sibling's nested invocation.
     visible_ns = frozenset(
         ns
         for ns in namespaces

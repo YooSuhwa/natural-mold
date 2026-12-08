@@ -109,7 +109,6 @@ function ImagePolicyEditor({
     timeout_seconds: String(initial?.timeout_seconds ?? limits.timeout_seconds.initial),
     max_cost_usd: String(initial?.max_cost_usd ?? limits.max_cost_usd.initial),
   })
-  // Require a new selection if the catalog changes the destination for a saved model ID.
   const choice = choices.find(
     ({ destination }) =>
       destination.model_id === target?.model_id &&

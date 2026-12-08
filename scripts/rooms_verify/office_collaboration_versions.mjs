@@ -1,4 +1,3 @@
-// Follow one genuine handoff from the 3D envelope to the exact Rooms result as three users.
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { writeFile } from 'node:fs/promises'
@@ -14,8 +13,6 @@ const message = (page, id) => page.locator(`[data-moldy-message-id="${id}"]`)
 export async function followOriginal(page, roomId, handoff, output, role) {
   const action = page.locator('[data-office-collaboration-open]')
   await expect(action).toBeEnabled(wait)
-  // Document navigation can release the old renderer's response bodies. Re-read the
-  // same authorized resource for the content oracle, keeping the real UI HTTP status.
   async function responseBody(response) {
     assert.equal(response.status(), 200)
     try { return await response.json() } catch {

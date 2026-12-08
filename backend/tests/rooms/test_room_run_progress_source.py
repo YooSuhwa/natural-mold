@@ -41,7 +41,6 @@ _PROSE = "The weather is pleasant today. " * 12
 
 @pytest.fixture(autouse=True)
 def progress_wake(monkeypatch: pytest.MonkeyPatch) -> Mock:
-    # This suite examines the committed source before the independent recovery consumer runs.
     wake = Mock()
     monkeypatch.setattr("app.services.room_progress_dispatcher.notify_room_progress", wake)
     return wake
@@ -120,8 +119,6 @@ async def _open(
     await db.commit()
     with run_fence_scope(fence):
         rid, cid = str(rows.run.id), rows.conversation.id
-        # The worker's ordinary callback locks the live generation and commits each
-        # checked frame. The shared SQLite fixture supplies its session factory.
         writer = ProtocolEventDelivery(
             run_id=rid,
             thread_id=str(cid),
@@ -237,8 +234,6 @@ async def test_full_inspection_releases_no_progress_before_final_result(
         version = _version(True, "http://127.0.0.1:9444")
         policy = replace(_POLICY, required_detector="kr_model", detector_version=version)
 
-        # Only the external sidecar is substituted. The native gate still selects
-        # its strict hold and inspects the complete output at message finish.
         async def no_findings(text: str, detector_version: str) -> list[Any]:
             assert detector_version == version
             inspected.append(text)

@@ -18,17 +18,13 @@ interface AskUserArgs {
   mode?: 'question_flow' | 'option_list'
   title?: string
   questions?: UserInputQuestion[]
-  /** 단일 질문 폴백 */
   question?: string
   type?: UserInputQuestion['type']
   options?: Array<string | UserInputOption>
   minSelections?: number
   maxSelections?: number
-  /** 입력 만료 timeout (초) — 미지정 시 5분 */
   timeout_seconds?: number
-  /** 입력 식별자 — deadline 리셋 키로 사용 */
   approval_id?: string
-  /** 표준 HiTL interrupt 내 action index */
   hitl_action_index?: number
   hitl_total_actions?: number
   hitl_interrupt_id?: string | null
@@ -188,8 +184,6 @@ function CompletedBadge({ result }: { result: unknown }) {
   )
 }
 
-/** string[] → {label}[] 변환. 스트리밍 부분 args에선 배열이 아닐 수 있어
- * Array.isArray로 가드한다 (문자열 조각은 length>0을 통과해 map에서 크래시). */
 function normalizeOptions(options?: Array<string | UserInputOption>): UserInputQuestion['options'] {
   if (!Array.isArray(options) || options.length === 0) return undefined
   return options.flatMap((o) =>
@@ -238,8 +232,6 @@ export function UserInputForm(props: UserInputFormProps) {
   const hitl = useHiTL()
   const args = props.args
   const generation = useApprovalGeneration(hitl)
-  // A replacement interrupt can be rendered in the same tool call. Its answer
-  // and local submission state belong to the newly confirmed action slot.
   const action =
     hitl?.canRespond !== undefined
       ? JSON.stringify([
@@ -335,7 +327,6 @@ function UserInputFormBody({
       }
     })
 
-    // 질문이 1개면 값만 전송, 복수면 객체 전송
     const payload = questions.length === 1 ? Object.values(response)[0] : response
 
     const displayText = questions

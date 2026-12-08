@@ -55,7 +55,7 @@ async def test_blocked_trigger_notifies_its_owner_once_per_streak(db, monkeypatc
     )
     db.add(trigger)
     await db.commit()
-    service = AuthzService(RecordingClient(allowed=frozenset()), mode="enforce")  # type: ignore[arg-type]
+    service = AuthzService(RecordingClient(allowed=frozenset()), mode="enforce")
     monkeypatch.setattr(runtime, "_current", service)
     await _fire(trigger.id)
     await _fire(trigger.id)
@@ -137,7 +137,7 @@ async def test_org_less_credential_resolves_the_owners_only_org(db: AsyncSession
     from app.models.credential import Credential
 
     loose = Credential(user_id=OTHER_USER_ID, tenant_id=TEST_TENANT_ID, org_id=None)
-    assert await events._personal_org(db, loose) == TEST_ORG_ID  # noqa: SLF001
+    assert await events._personal_org(db, loose) == TEST_ORG_ID
     await join_other_org(db, OTHER_USER_ID)
     assert await events._personal_org(db, loose) is None
 
@@ -160,4 +160,4 @@ async def test_owner_notice_is_retried_after_a_failed_or_slow_write(monkeypatch)
     monkeypatch.setattr(items, "owner_needed", slow)
     monkeypatch.setattr(items, "OWNER_NOTIFY_TIMEOUT", 0.05)
     await items.notify_owner([item], run="h02-slow")
-    assert ("h02-slow", "c-retry") not in items._NOTIFIED  # noqa: SLF001
+    assert ("h02-slow", "c-retry") not in items._NOTIFIED

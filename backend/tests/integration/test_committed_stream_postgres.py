@@ -78,7 +78,6 @@ async def test_reader_follows_commits_across_separate_connections(separate_close
                 is_active=True,
             )
             writer.add(run)
-            # Older turns keep a prefix on the parent row followed by ordinary chunks.
             writer.add(
                 MessageEvent(
                     conversation_id=conversation_id,
@@ -90,7 +89,6 @@ async def test_reader_follows_commits_across_separate_connections(separate_close
             await writer.commit()
             await append(writer, 1)
             writer_pid = (await writer.execute(text("SELECT pg_backend_pid()"))).scalar_one()
-            # The open writer transaction pins its connection during this first read.
             async with aclosing(follow(target)) as first:
                 assert (await anext(first))["id"] == events[0]["id"]
                 assert reader_pids and writer_pid not in reader_pids
@@ -117,7 +115,6 @@ async def test_reader_follows_commits_across_separate_connections(separate_close
                 async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
                     tail = tasks.create_task(read_to_end())
                     if separate_close:
-                        # The API writer has committed the run's end, but not its last frame.
                         await read_finished.wait()
                         assert not tail.done()
                     await append(writer, 2)

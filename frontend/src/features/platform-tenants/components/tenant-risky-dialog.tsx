@@ -21,11 +21,6 @@ interface TenantRiskyDialogProps {
   onClose: () => void
 }
 
-/**
- * 13.12.2 "회사 정지, 삭제 예약 (S04)": shows the member and active run counts, and the
- * operator types the company slug. Deletion is permanent after the 30-day grace period
- * (the I-07 purge job); "재개" and "예약 취소" undo within it.
- */
 export function TenantRiskyDialog({ tenant, action, onClose }: TenantRiskyDialogProps) {
   const t = useTranslations('appSettings.platformTenants.risky')
   const errorMessage = useTenantErrorMessage()

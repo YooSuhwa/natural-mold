@@ -58,7 +58,6 @@ def test_discovery_ignores_unrecognized_metadata_shapes(
 
     summary = discovery.discover_and_probe(root)
 
-    # Then: a lone generic field does not claim the PostgreSQL lifecycle contract.
     assert summary.receipts == ()
 
 
@@ -83,7 +82,6 @@ def test_discovery_accepts_legacy_receipt(tmp_path: Path, absent_probes: Path) -
 
     summary = discovery.discover_and_probe(root)
 
-    # Then: the safe legacy claim participates without retrospective validation.
     assert summary.receipts == ("legacy.json",)
 
 
@@ -133,7 +131,6 @@ def test_discovery_rejects_unsafe_json_entries(
         case _ as unreachable:
             assert_never(unreachable)
 
-    # When/Then: unsafe evidence is rejected before probing.
     with pytest.raises(ManifestValidationError, match=r"^discovery_file$"):
         discovery.discover_and_probe(root)
 
@@ -157,7 +154,6 @@ def test_discovery_detects_same_size_file_rewrite_at_race_seam(
     root.mkdir(mode=0o700)
     write_payload(root, "e2e.json", e2e_payload("a" * 24))
 
-    # When/Then: post-read metadata revalidation detects the changed file identity.
     with pytest.raises(ManifestValidationError, match=r"^discovery_file_changed$"):
         discovery.discover_and_probe(
             root,
@@ -194,7 +190,6 @@ def test_discovery_enforces_bounded_aggregate_reads(
     write_payload(root, "two.json", {"padding": "b" * 32})
     monkeypatch.setattr("cleanup_discovery.MAX_TOTAL_BYTES", 40)
 
-    # When/Then: bounded discovery rejects the aggregate before probes run.
     with pytest.raises(ManifestValidationError, match=r"^discovery_limit$"):
         discovery.discover_and_probe(root)
 
@@ -235,7 +230,6 @@ def test_discovery_bounds_merged_claims(
     write_payload(root, "two.json", two)
     monkeypatch.setattr(claim_parser, "MAX_CLAIMS", 3)
 
-    # When/Then: the merged claim set fails closed before any live probes.
     with pytest.raises(ManifestValidationError, match=r"^discovery_limit$"):
         discovery.discover_and_probe(root)
 
@@ -251,7 +245,6 @@ def test_discovery_bounds_all_direct_directory_entries(
         entry.chmod(0o600)
     monkeypatch.setattr("cleanup_discovery.MAX_FILES", 2)
 
-    # When/Then: non-JSON names cannot force unbounded enumeration work.
     with pytest.raises(ManifestValidationError, match=r"^discovery_limit$"):
         discovery.discover_and_probe(root)
 

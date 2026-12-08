@@ -65,7 +65,7 @@ usable = registration_state.registered
 
 def owner_context(resource: Resource) -> OrgContext | None:
     if resource.user_id is None or resource.org_id is None or resource.tenant_id is None:
-        return None  # a system row: registered by the platform, not by a member
+        return None
     return OrgContext(
         org_id=resource.org_id, tenant_id=resource.tenant_id, user_id=resource.user_id
     )
@@ -100,7 +100,6 @@ def _tool_entry(tool: McpTool, server: McpServer, *, every: bool) -> dict[str, A
     return {
         "id": str(tool.id),
         "name": tool.name,
-        # Text from outside: stored as plain characters and shown as such.
         "description": str(shown.get("description") or "")[:DESCRIPTION_LIMIT],
         "read_only": str(getattr(risk.risk_level, "value", risk.risk_level)) == "read_only",
         "fingerprint": shown.get("fingerprint"),
@@ -217,7 +216,6 @@ async def last_request(db: AsyncSession, resource: Resource) -> ApprovalRequest 
             ApprovalRequest.resource_type == resource_type(resource),
             ApprovalRequest.resource_id == resource.id,
         )
-        # The request that waits is the one to show, whatever the clock says of two rows.
         .order_by(
             (ApprovalRequest.status == "pending").desc(),
             ApprovalRequest.created_at.desc(),
@@ -304,7 +302,6 @@ async def submit(
         source="registration",
         subject_user_id=context.user_id,
         requester_user_id=context.user_id,
-        # Administrators decide it (``deciders``); the column only keeps the row's shape.
         decider_user_id=context.user_id,
         actions=actions,
         args_digest=service.digest(actions),
@@ -371,7 +368,6 @@ async def recheck(db: AsyncSession, context: OrgContext, server: McpServer, *, b
             )
         return
     if server.registration_fingerprint is not None:
-        # Changed by someone who registers for the company: the change is the approval.
         server.registration_fingerprint = after
     row = await pending_request(db, server)
     if row is not None:
@@ -392,7 +388,7 @@ async def tools_changed(db: AsyncSession, server: McpServer) -> bool:
         return True
     if not await registration.review_needed(db, context, "mcp_server"):
         return False
-    if usable(server):  # otherwise the registrant asks again and that card shows them
+    if usable(server):
         await submit(db, server, reason="tools", actor_id=None)
     return True
 
@@ -420,12 +416,11 @@ async def request_again(
     scope = await registration.decider_scope(db, context)
     decides = scope == "company" or (scope == "organization" and owner.org_id == context.org_id)
     if decides or not await registration.review_needed(db, owner, resource_type(resource)):
-        # An administrator, or review is off now, or the registrant registers for the company.
         await cancel_pending(db, resource, "no_longer_needed")
         await _approve(db, resource, actor_id=context.user_id, row=None)
         return None
     row = await pending_request(db, resource)
-    if row is not None:  # already asked: the card follows the resource, nobody is told twice
+    if row is not None:
         await refresh(db, row, resource)
         return row
     resource.registration_state = "pending"
@@ -484,7 +479,7 @@ async def _decide_tools(
                 server_url=server.url,
                 expected_fingerprint=shown[str(tool.id)],
             )
-        except review.ReviewConflict as exc:  # the digest check makes this unreachable
+        except review.ReviewConflict as exc:
             raise RegistrationStale(str(exc)) from exc
         done += 1
     return done
@@ -524,7 +519,6 @@ async def decide(
             db, resource, row, "approve" if decision == "approve" else "reject", actor_id
         )
     if decision == "approve" and reason == "tools":
-        # Only the tool versions were asked about: the server stays as it was approved.
         await _audit(
             db,
             resource,
@@ -536,7 +530,7 @@ async def decide(
     elif decision == "approve":
         await _approve(db, resource, actor_id=actor_id, row=row)
     else:
-        if reason != "tools":  # a rejected tool change leaves the approved server as it is
+        if reason != "tools":
             resource.registration_state = "rejected"
         await _audit(
             db,

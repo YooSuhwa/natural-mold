@@ -161,12 +161,10 @@ def test_a_skill_follows_the_whole_tool_until_something_names_the_skill() -> Non
     assert _part() == ("ask", "risk_default")
     assert _part(company=_company()) == ("ask", "company_forced")
     assert _part(company=_company(ALLOW)) == ("auto", "risk_default")
-    # What was said about ``execute_in_skill`` (by key or by name) reaches every skill…
     by_key = _settings(**{"builtin:execute_in_skill": {"mode": "never"}})
     by_name = _settings(execute_in_skill={"mode": "never"})
     assert _part(settings=by_key) == ("auto", "tool_never")
     assert _part(settings=by_name) == ("auto", "tool_never")
-    # …and the skill's own setting wins over it, either way round.
     asks = _settings(**{"skill:a1": {"mode": "always"}, "execute_in_skill": {"mode": "never"}})
     lifts = _settings(**{"skill:a1": {"mode": "never"}, "execute_in_skill": {"mode": "always"}})
     assert _part(settings=asks) == ("ask", "tool_always")
@@ -187,7 +185,6 @@ def test_grants_and_the_older_always_list_reach_a_skill_through_its_tool_or_its_
     assert _part(grants=("execute_in_skill",)) == ("auto", "conversation_grant")
     assert _part(grants=("skill:b1",)) == ("ask", "risk_default")
     assert _part(company=_company(ALLOW), legacy=("execute_in_skill",)) == ("ask", "tool_always")
-    # Under the company's own default nothing an agent or a conversation says lifts the ask.
     forced = _company()
     assert _part(company=forced, grants=("skill:a1",)) == ("ask", "company_forced")
     assert _part(company=forced, settings=_settings(**{"skill:a1": {"mode": "never"}})) == (
@@ -207,11 +204,9 @@ def test_the_company_decides_a_skill_before_anything_below_it() -> None:
         "company_tool_locked",
     )
     assert _part(company=locked, root=False) == ("ask", "company_tool_locked")
-    # The company may let one skill run without asking inside a level it forces.
     free = _company({}, {"skill:a1": _policy(allowed_modes=["never"])})
     assert _part(company=free) == ("auto", "company_tool_locked")
     assert _part(SKILL_B, company=free) == ("ask", "company_forced")
-    # A policy on ``execute_in_skill`` itself is every skill's, unless the skill has its own.
     whole = _company(RELAXED, {"builtin:execute_in_skill": _policy(default_mode="always")})
     assert _part(settings=never, company=whole) == ("auto", "tool_never")
     assert _part(SKILL_B, company=whole) == ("ask", "company_tool_default")
@@ -230,7 +225,6 @@ def test_a_skills_own_default_asks_but_lifts_only_for_the_root_agent() -> None:
     assert _part(free, root=False) == ("ask", "risk_default")
     assert _part(free, company=_company()) == ("ask", "company_forced")
     assert _part(broken, company=allow) == ("ask", "tool_default")
-    # The agent's own word about the skill comes before the skill's default.
     assert _part(asking, settings=_settings(**{"skill:a1": {"mode": "never"}})) == (
         "auto",
         "tool_never",
@@ -255,7 +249,6 @@ def test_a_switched_off_skill_is_not_given_to_a_run() -> None:
     assert skills_on(_company(RELAXED), skills) == skills
     assert one_off.switched_off(SKILL_A) and not one_off.switched_off(SKILL_B)
     assert not asking.switched_off(SKILL_A)
-    # A blocked level alone is not "this very skill was switched off".
     assert not _company({"code_execution": "block"}).switched_off(SKILL_A)
 
 
@@ -274,7 +267,6 @@ def _child(
 
 def test_delegation_asks_only_where_someone_said_so() -> None:
     assert _child() == ("auto", "risk_default")
-    # The company's risk actions are about tools; handing work over has no level of its own.
     assert _child(company=_company()) == ("auto", "risk_default")
     assert _child(company=_company({"read_only": "approval", "unknown": "block"})) == (
         "auto",
@@ -337,11 +329,11 @@ def test_one_skill_runs_without_asking_and_the_others_still_ask() -> None:
 
     assert when(_skill_call("alpha")) is False
     assert when(_skill_call("beta")) is True
-    assert when(_skill_call("gamma")) is True  # not one of this run's skills: the tool's answer
+    assert when(_skill_call("gamma")) is True
     assert when(_call("execute_in_skill", command="ls")) is True
     assert when(SimpleNamespace(tool_call={"name": "execute_in_skill", "args": "alpha"})) is True
-    assert when(SimpleNamespace(tool_call=None)) is True  # unreadable: asks
-    assert when(_skill_call("alpha")) is False  # the same answer when a resume asks again
+    assert when(SimpleNamespace(tool_call=None)) is True
+    assert when(_skill_call("alpha")) is False
     assert entry["allowed_decisions"] == ["approve", "reject"]
     text = entry["description"](
         {"name": "execute_in_skill", "args": {"skill_directory": "/skills/beta"}}, None, None
@@ -387,7 +379,6 @@ def test_skills_that_say_nothing_leave_the_tools_entry_as_it_was() -> None:
     assert "execute_in_skill" not in (lifted.interrupt_on or {})
     assert lifted.auto_allowed == {"execute_in_skill": "tool_never"}
     assert lifted.auto_parts == {}
-    # Every skill set free one by one: a call naming none of them still asks.
     each = _apply(every, SKILL_A, SKILL_B)
     when = each.interrupt_on["execute_in_skill"]["when"]  # type: ignore[index]
     assert (when(_skill_call("alpha")), when(_skill_call("gamma"))) == (False, True)
@@ -415,19 +406,16 @@ def test_a_child_agent_gets_the_asks_a_skill_adds_and_none_of_the_lifts() -> Non
         company=_company(RELAXED),
         grants=frozenset({"skill:a1"}),
     )
-    # The child asks already: nothing the root's settings or a skill's default say lifts it.
     kept = _apply(lifting, SKILL_A, free, root=False)
     assert kept.interrupt_on == {"execute_in_skill": ENTRY}
     assert kept.auto_parts == {} and kept.auto_allowed == {}
 
-    # The child does not ask (the company allows the level): a skill's default adds the ask.
     allow = ToolApprovalPlan("chat", settings=None, company=_company(ALLOW), defaults=True)
     added = _apply(allow, asking, free, interrupt_on={}, root=False)
     when = added.interrupt_on["execute_in_skill"]["when"]  # type: ignore[index]
     assert (when(_skill_call("alpha")), when(_skill_call("beta"))) == (True, False)
     assert when(_skill_call("gamma")) is False
 
-    # The company's own word about one skill reaches the child either way.
     company = _company(
         RELAXED,
         {"skill:a1": _policy(allowed_modes=["never"]), "skill:b1": _policy(enabled=False)},
@@ -435,11 +423,9 @@ def test_a_child_agent_gets_the_asks_a_skill_adds_and_none_of_the_lifts() -> Non
     fixed = _apply(ToolApprovalPlan("chat", company=company), SKILL_A, SKILL_B, root=False)
     when = fixed.interrupt_on["execute_in_skill"]["when"]  # type: ignore[index]
     assert when(_skill_call("alpha")) is False
-    assert when(_skill_call("beta")) is True  # switched off since: never runs unasked
+    assert when(_skill_call("beta")) is True
     assert when(_skill_call("gamma")) is True
 
-    # …also where the child had no entry: the switched-off skill asks, and what was not
-    # asked before stays unasked (only the company and a default add an ask).
     off = _company(ALLOW, {"skill:b1": _policy(enabled=False)})
     bare = _apply(
         ToolApprovalPlan("chat", company=off), SKILL_A, SKILL_B, interrupt_on={}, root=False
@@ -475,7 +461,6 @@ def test_delegation_gets_an_entry_only_when_a_child_asks() -> None:
     by_company = _apply(company, children=children).interrupt_on["task"]["when"]  # type: ignore[index]
     assert by_company(_call("task", subagent_type="writer")) is True
     assert by_company(_call("task", subagent_type="researcher")) is False
-    # Delegation is never reported as a risky call that ran unasked.
     assert _apply(asks, children=children).auto_parts == {}
 
 
@@ -669,7 +654,7 @@ async def test_a_skill_editor_sets_and_clears_the_skills_default(
     ]
     assert {(str(row.target_id), row.outcome) for row in rows} == {(str(skill.id), "success")}
     assert all(meta["scope"] == "skill" for meta in metas)
-    assert "corp.com" not in str(metas)  # modes, never the rule
+    assert "corp.com" not in str(metas)
 
 
 async def test_another_persons_skill_keeps_its_default(
@@ -715,7 +700,7 @@ async def test_the_agents_table_lists_its_skills_and_child_agents(
 
     forced = (await client.get(f"/api/agents/{agent.id}/tool-approval")).json()
     parts = {part["key"]: part for part in forced["parts"]}
-    assert list(parts) == [skill_key, child_key]  # skills first; a hidden agent is no child
+    assert list(parts) == [skill_key, child_key]
     assert f"agent:{hidden.id}" not in parts
     assert (parts[skill_key]["name"], parts[skill_key]["kind"], parts[skill_key]["level"]) == (
         "Report",
@@ -758,14 +743,12 @@ async def test_the_agents_table_lists_its_skills_and_child_agents(
         ("ask", "company_tool_default")
     }
     assert parts[child_key]["allowed_modes"] == ["always", "when"]
-    # The key entry is the skill's; the name "Report" means no tool of this agent.
     assert view["settings"]["tools"] == {skill_key: {"mode": "never"}}
     assert view["unresolved"] == ["Report"]
 
 
 @pytest.fixture
 async def _member(db: AsyncSession, test_app: FastAPI, monkeypatch: pytest.MonkeyPatch):
-    # A refused write is audited in a session of its own; keep it in the test database.
     monkeypatch.setattr(audit_service, "async_session", TestSession)
     await seed_scope(db)
     with acting_as(test_app, MEMBER, TEST_ORG_ID):

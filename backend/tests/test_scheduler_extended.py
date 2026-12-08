@@ -54,7 +54,7 @@ from tests.conftest import TEST_USER_ID, TestSession
 async def running_scheduler():
     """Create a scheduler with MemoryJobStore that is running (async context)."""
     sched = AsyncIOScheduler(jobstores={"default": MemoryJobStore()})
-    sched.start(paused=True)  # needs an event loop; async fixture provides one
+    sched.start(paused=True)
     yield sched
     sched.shutdown(wait=False)
 
@@ -91,7 +91,6 @@ async def test_a_fired_date_is_not_registered_again(running_scheduler: AsyncIOSc
     due = _fixture_datetime.now(_FIXTURE_UTC) - timedelta(seconds=30)
     config = {"scheduled_at": due.isoformat()}
 
-    # Reconciliation cannot revive a date beyond the scheduler's misfire grace.
     assert add_trigger_job(trigger_id, "one_time", config) is None
     assert running_scheduler.get_job(f"trigger_{trigger_id}") is None
 
@@ -224,7 +223,7 @@ def test_evict_expired_brokers_drops_closed_past_ttl() -> None:
     b = custom.get_or_create("run-x")
     b.close()
     assert b.closed_at is not None
-    b.closed_at = b.closed_at - timedelta(seconds=600)  # > 300s TTL
+    b.closed_at = b.closed_at - timedelta(seconds=600)
 
     with patch("app.agent_runtime.event_broker.registry", custom):
         evict_expired_brokers()

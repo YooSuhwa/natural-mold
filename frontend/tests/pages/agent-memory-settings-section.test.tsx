@@ -31,7 +31,6 @@ async function openWritePolicy() {
   await screen.findByTestId('agent-memory-write-policy-option-inherit')
 }
 
-/** The popup ignores pointers until it has finished opening. */
 async function clickOption(testId: string) {
   const option = await screen.findByTestId(testId)
   await waitFor(() => expect(option.closest('[style*="pointer-events: none"]')).toBeNull())

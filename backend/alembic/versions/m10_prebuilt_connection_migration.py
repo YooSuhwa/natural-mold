@@ -46,8 +46,6 @@ depends_on = None
 
 logger = logging.getLogger("alembic.m10")
 
-# downgrade에서 lifespan seed가 만든 credential/connection 행을 식별할 때 사용.
-# 사용자가 UI로 만든 행은 마커가 없으므로 보존된다.
 M10_SEED_MARKER = "[m10-auto-seed]"
 
 
@@ -74,7 +72,6 @@ def _backfill_provider_name(bind) -> None:
             {"p": provider},
         )
 
-    # 매핑 실패 row 경고 — NULL로 남으면 런타임 legacy fallback 경로가 동작 (tolerance).
     leftovers = bind.execute(
         sa.text("SELECT id, name FROM tools WHERE type = 'prebuilt' AND provider_name IS NULL")
     ).fetchall()
@@ -89,7 +86,6 @@ def _backfill_provider_name(bind) -> None:
 
 
 def upgrade() -> None:
-    # 1) tools.provider_name 컬럼 추가 — SQLite 호환을 위해 batch_alter_table
     with op.batch_alter_table("tools") as batch_op:
         batch_op.add_column(sa.Column("provider_name", sa.String(length=50), nullable=True))
 
@@ -97,15 +93,10 @@ def upgrade() -> None:
 
     _backfill_provider_name(bind)
 
-    # env → credential → connection 시드는 app.seed.prebuilt_connections가 lifespan에서
-    # 수행한다 (mock user가 lifespan에서 생성되므로 migration 시점엔 존재하지 않음).
-
 
 def downgrade() -> None:
     bind = op.get_bind()
 
-    # m10이 만든 connection만 역삭제 — display_name에 마커가 들어간 행만 선별.
-    # 사용자가 UI에서 만든 connection/credential은 마커가 없으므로 보존.
     marker_like = f"{M10_SEED_MARKER}%"
     bind.execute(
         sa.text("DELETE FROM connections WHERE type = 'prebuilt' AND display_name LIKE :m"),
@@ -116,6 +107,5 @@ def downgrade() -> None:
         {"m": marker_like},
     )
 
-    # provider_name 컬럼 drop — SQLite 호환 위해 batch_alter_table
     with op.batch_alter_table("tools") as batch_op:
         batch_op.drop_column("provider_name")

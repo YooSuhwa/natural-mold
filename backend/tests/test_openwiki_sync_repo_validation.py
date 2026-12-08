@@ -38,7 +38,7 @@ def sync_repo() -> ModuleType:
     [
         "https://github.com/langchain-ai/openwiki.git",
         "http://internal.example/repo.git",
-        "HTTPS://Github.com/Org/Repo.git",  # scheme is case-insensitive (RFC 3986)
+        "HTTPS://Github.com/Org/Repo.git",
     ],
 )
 def test_valid_repo_urls_pass(sync_repo: ModuleType, url: str) -> None:
@@ -48,14 +48,14 @@ def test_valid_repo_urls_pass(sync_repo: ModuleType, url: str) -> None:
 @pytest.mark.parametrize(
     "url",
     [
-        "--upload-pack=touch /tmp/pwned",  # git option injection
+        "--upload-pack=touch /tmp/pwned",
         "-o=evil",
-        "ext::sh -c id",  # command-executing transport
-        "file:///etc/passwd",  # local file read
-        "git@github.com:a/b.git",  # ssh — no keys in the skill sandbox
+        "ext::sh -c id",
+        "file:///etc/passwd",
+        "git@github.com:a/b.git",
         "https://host/repo with space",
-        "https://host/re\x00po",  # embedded NUL — clean-fail instead of subprocess ValueError
-        "httpſ://host/repo",  # U+017F case-folds to "s" without re.ASCII
+        "https://host/re\x00po",
+        "httpſ://host/repo",
         "",
     ],
 )
@@ -72,7 +72,7 @@ def test_valid_refs_pass(sync_repo: ModuleType, ref: str | None) -> None:
 @pytest.mark.parametrize(
     "ref",
     [
-        "--upload-pack=/tmp/x",  # option injection via ref
+        "--upload-pack=/tmp/x",
         "-b",
         "a b",
         "ref;rm -rf /",

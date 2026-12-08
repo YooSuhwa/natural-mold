@@ -21,7 +21,6 @@ from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.test_trigger_executor import _seed_full_setup
 
-# The heartbeat and approval writer must not share a SQLite transaction.
 pytestmark = pytest.mark.usefixtures("concurrent_sqlite_sessions")
 
 CONTEXT = OrgContext(org_id=TEST_ORG_ID, tenant_id=TEST_TENANT_ID, user_id=TEST_USER_ID)
@@ -71,7 +70,6 @@ async def test_a_paused_schedule_run_waits_for_the_inbox(monkeypatch: pytest.Mon
     assert (run.status, run.output_preview, run.finished_at) == ("waiting", "승인 대기 중", None)
     assert trigger.last_status == "waiting"
     assert trigger.failure_count == 0 and trigger.run_count == 0
-    # The run released its slot: interrupted, only the checkpoint remains.
     assert (conversation_run.status, conversation_run.is_active) == ("interrupted", False)
     assert conversation_run.interrupt_id == "intr-t"
     [row] = approvals

@@ -26,7 +26,6 @@ export function toShareSubject(view: PrincipalSearchView): ShareSubject {
 
 interface PrincipalPickerProps {
   types: readonly PrincipalSearchType[]
-  /** `principalKey()` values already holding access; hidden from the results. */
   excludeKeys?: ReadonlySet<string>
   label: string
   disabled?: boolean
@@ -34,7 +33,6 @@ interface PrincipalPickerProps {
   onPick: (subject: ShareSubject) => void
 }
 
-/** Org-scoped user / group / organization search as an ARIA 1.2 combobox (plan 13.3). */
 export function PrincipalPicker({
   types,
   excludeKeys,
@@ -87,7 +85,6 @@ export function PrincipalPicker({
       event.preventDefault()
       pick(results[activeIndex])
     } else if (event.key === 'Escape') {
-      // Close the list only; the dialog stays open.
       event.preventDefault()
       event.stopPropagation()
       setQuery('')

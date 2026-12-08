@@ -154,7 +154,6 @@ class ChatResourceContextResolver:
                     conversation, db=self._db, context=self._scope.context
                 )
                 if require_refusal_record and not transcript.has_refusal_record:
-                    # An older checkpoint may lack the markers needed to redact its messages.
                     raise ResourceContextNotFoundError()
                 text = _truncate_utf8(transcript.text, MAX_RESOURCE_CONTEXT_ITEM_BYTES)
                 digest = hashlib.sha256(text.encode()).hexdigest()
@@ -227,7 +226,6 @@ async def _conversation_transcript(
         include_refusal_records=True,
     )
     lines: list[str] = []
-    # The transcript becomes model input of another run: refused turns are left out.
     messages = [node.message for node in tree.nodes]
     for message in model_copy(messages, branch_records=tree.refusal_records):
         message_type = getattr(message, "type", None)

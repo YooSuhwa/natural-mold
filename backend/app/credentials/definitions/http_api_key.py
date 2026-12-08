@@ -15,10 +15,6 @@ from app.credentials.domain import CredentialDefinition
 from app.credentials.field import FieldDef, FieldKind
 from app.credentials.interpolation import resolve
 
-# Default authenticate recipe — the header name is interpolated separately at
-# runtime by ``apply_with_dynamic_header`` because GenericAuth maps fixed
-# header names to interpolated values.
-
 definition = CredentialDefinition(
     key="http_api_key",
     display_name="HTTP API Key",
@@ -41,9 +37,6 @@ definition = CredentialDefinition(
             type_options={"password": True},
         ),
     ],
-    # Placeholder static auth — replaced at apply-time by
-    # :func:`apply_with_dynamic_header` because header names themselves are
-    # user-configurable.
     authenticate=GenericAuth(properties={}),
 )
 
@@ -61,9 +54,5 @@ def apply_with_dynamic_header(
     header_name = resolve("={{ $credentials.header_name }}", credentials)
     if not header_name:
         header_name = "X-API-Key"
-    auth = GenericAuth(
-        properties={
-            "headers": {str(header_name): "={{ $credentials.api_key }}"}
-        }
-    )
+    auth = GenericAuth(properties={"headers": {str(header_name): "={{ $credentials.api_key }}"}})
     return apply_authentication(auth, request_options, credentials)

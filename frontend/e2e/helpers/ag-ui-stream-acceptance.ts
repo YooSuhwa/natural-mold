@@ -71,7 +71,6 @@ export function acceptedAgUiStream(
   return receipt
 }
 
-/** Read only the command identity and receipt when headers arrive, before requestfailed fires. */
 export function hasAcceptedAgUiFetch(
   request: Pick<Request, 'url' | 'method' | 'resourceType' | 'postData' | 'redirectedFrom'>,
   response: Pick<Response, 'status' | 'headers' | 'fromServiceWorker'>,

@@ -27,12 +27,10 @@ class ApprovalView(BaseModel):
     agent_id: uuid.UUID | None
     agent_name: str
     kind: str = "tool"
-    # ``None`` for a workflow approval node (``kind="business"``), which has no conversation.
     conversation_id: uuid.UUID | None
     room_id: uuid.UUID | None = None
     assignment_id: uuid.UUID | None = None
     workflow_run_id: uuid.UUID | None = None
-    # ``kind="registration"``: the tool or MCP server waiting for an administrator.
     resource_type: str | None = None
     resource_id: uuid.UUID | None = None
     trigger_id: uuid.UUID | None
@@ -110,7 +108,6 @@ class RegistrationRequestView(BaseModel):
 
     id: uuid.UUID
     status: str
-    # The administrator's note on a rejection; a short code when the request was retired.
     reason: str | None = None
     requested_at: datetime
     decided_at: datetime | None = None
@@ -121,6 +118,5 @@ class RegistrationStatus(BaseModel):
 
     state: RegistrationState
     can_request: bool
-    # An MCP server whose tool versions administrators review instead of its managers.
     administrators_review_tools: bool = False
     request: RegistrationRequestView | None = None

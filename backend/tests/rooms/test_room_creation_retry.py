@@ -96,8 +96,6 @@ async def projection(
         return service
 
     monkeypatch.setitem(raw_test_app.dependency_overrides, get_authz, authorized)
-    # The signer has already joined their organization. Apply that registration
-    # before testing delays introduced specifically by the creation operation.
     landed = await process_outbox(TestSession, remote, authz=service)
     assert not landed.failed
     return remote
@@ -159,7 +157,6 @@ async def test_postcommit_tuple_failure_and_recovery_use_same_room(
         assert pending_receipt(pending_again, owner) == receipt
 
     projection.fail_calls = 0
-    # Release the test delivery backoff without advancing the membership clock.
     await db.execute(
         update(AuthzOutbox)
         .where(AuthzOutbox.processed_at.is_(None))

@@ -72,7 +72,7 @@ class TestInspector:
         에서 TypeError, 깨진 YAML은 yaml.YAMLError를 던지던 케이스."""
 
         for broken in (
-            "---\non: pushed\nname: x\ndescription: y\n---\nbody\n",  # bool 키 → TypeError
+            "---\non: pushed\nname: x\ndescription: y\n---\nbody\n",
             "---\n2020-01-01: x\nname: n\ndescription: d\n---\nbody\n",
             "---\nname: [unclosed\n---\nbody\n",
         ):
@@ -465,7 +465,6 @@ class TestIsolation:
         await ensure_unit_scope(
             db, CurrentUser(id=TEST_USER_ID, email="skill-reader@test.dev", name="Fixture")
         )
-        # Seed a skill for OTHER_USER_ID directly (no FK enforcement on aiosqlite).
         other = Skill(
             id=uuid.uuid4(),
             user_id=OTHER_USER_ID,

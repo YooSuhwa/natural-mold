@@ -43,12 +43,10 @@ async def test_collector_refreshes_conversation_before_decryption(
     agent.llm_credential_id = credential.id
     await db.execute(update(Tool).values(credential_id=credential.id))
     await db.commit()
-    # Genuine owned control exercises the actual collector, not a mocked return.
     control = await collect_conversation_secret_values(db, conversation, own)
     assert "B06_CACHED_ROOT_DUMMY" in control
     with pytest.raises(AppError):
         await collect_conversation_secret_values(db, conversation, foreign)
-    # Persist a malformed root/parent without modifying the cached Conversation.
     match edge:
         case "root_scope":
             mutation = update(Conversation).values(

@@ -78,7 +78,6 @@ async def test_each_tier_blocks_at_100_percent_with_its_scope(
     assert (details["kind"], details["scope"]) == ("monthly_spend", scope)
     resets_at = details["resets_at"]
     assert isinstance(resets_at, datetime) and resets_at.tzinfo is not None
-    # A plain member sees amounts only for their own limit.
     assert ("limit" in details, "used" in details) == ((scope == "user"),) * 2
     await grant_company_role(db, TEST_USER_ID, "auditor")
     details = (await _refused(db, agent.id)).details or {}
@@ -130,12 +129,12 @@ async def test_cache_is_skipped_at_80_percent(db: AsyncSession, agent: Agent) ->
     await db.execute(update(DailySpendAgent).values(total_cost_usd=Decimal("8")))
     await db.commit()
     (cached,) = await limits.UsageLimits.states(db, subject)
-    assert cached.used == 1  # below 80%: the 10 s cache answers
+    assert cached.used == 1
     limits.reset_cache()
     assert (await limits.UsageLimits.states(db, subject))[0].used == 8
     await db.execute(update(DailySpendAgent).values(total_cost_usd=Decimal("10")))
     await db.commit()
-    assert ((await _refused(db, agent.id)).details or {})["scope"] == "agent"  # ≥ 80%: fresh
+    assert ((await _refused(db, agent.id)).details or {})["scope"] == "agent"
 
 
 async def test_concurrent_runs_and_request_rate(
@@ -194,7 +193,7 @@ async def test_chat_start_answers_429_with_the_scope(
         "blocking_reasons": ["agent"],
         "recovery": "reset",
         "retry_at": details["resets_at"],
-    }  # owner without oversight receives recovery metadata only
+    }
     assert (
         await db.scalar(select(Conversation.source).where(Conversation.id == UUID(conversation_id)))
         == "draft"

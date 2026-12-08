@@ -8,9 +8,6 @@ from app.agent_runtime.protocol_usage import collect_protocol_usage_event
 
 
 def test_usage_reachable_when_living_in_messages_stream_metadata() -> None:
-    # The v3 messages adapter flattens the SDK ``[payload, metadata]`` tuple into a
-    # single mapping, nesting the stream metadata (which carries usage) under
-    # ``payload["metadata"]``. Usage must remain reachable through that nesting.
     event = adapt_v3_protocol_event(
         {
             "type": "event",
@@ -157,7 +154,6 @@ def test_usage_sink_receives_same_timing_snapshot_as_emitted_event() -> None:
         first_token_at=11.0,
     )
 
-    # Then: the incremental sink and emitted payload share one completed snapshot.
     assert usage_event is not None
     payload = usage_event["data"]["payload"]
     assert usage_sink["ttft_ms"] == payload["ttft_ms"]

@@ -30,7 +30,6 @@ def test_m72_revision_chain_and_default_literal_match_runtime_resolver() -> None
 
     migration_json = json.dumps(migration._DEFAULT_POLICY, separators=(",", ":"), sort_keys=True)
 
-    # Then M72 is linear and backfills the exact resolver-owned canonical policy.
     assert migration.revision == "m72_runtime_policy_snapshot"
     assert migration.down_revision == "m71_runtime_policy"
     assert runtime_policy_to_json(LEGACY_RUNTIME_POLICY.effective) == migration._DEFAULT_POLICY
@@ -72,7 +71,6 @@ def test_m72_backfills_existing_rows_keeps_new_rows_nullable_and_downgrades(
 
         migration.upgrade()
 
-        # Then existing rows and runs receive exact source/hash/version tuples.
         conversation_rows = connection.exec_driver_sql(
             "SELECT id, runtime_policy_version, runtime_policy_hash, runtime_policy_source "
             "FROM conversations ORDER BY id"
@@ -94,7 +92,6 @@ def test_m72_backfills_existing_rows_keeps_new_rows_nullable_and_downgrades(
             "INSERT INTO conversations (id, agent_id) VALUES ('c3', 'standard')"
         )
 
-        # Then additive fields remain nullable and have no server defaults.
         assert connection.exec_driver_sql(
             "SELECT runtime_policy_snapshot, runtime_policy_version, runtime_policy_hash, "
             "runtime_policy_source FROM conversations WHERE id='c3'"

@@ -36,7 +36,6 @@ export function RunSteerHistory({ conversationId }: { readonly conversationId: s
   const { history, inaccessible, hasOlder, older, newer, recent, pageDepth } =
     useRunSteerHistory(conversationId)
   if (inaccessible) return null
-  // What an agent sent to the run is listed with the waiting messages, not as my supplement.
   const receipts = (history.data ?? []).filter(isUserSteer)
   if (!receipts.length && !history.isError && pageDepth === 0) return null
 
@@ -125,10 +124,6 @@ export function RunSteerHistory({ conversationId }: { readonly conversationId: s
   )
 }
 
-/**
- * One way to act on running work. The confirmation says what will happen: the draft goes to
- * the same run when it can, and stopping the run to start over is always the other choice.
- */
 export function ApplyNowControl({
   open,
   onOpenChange,
@@ -186,8 +181,6 @@ export function ApplyNowControl({
               disabled={isEmpty || pending}
               aria-label={t('restart')}
               data-moldy-queue-send-now-new
-              // From the keyboard, Enter confirms only when stopping is the one way there is.
-              // While the running work may still take the message, nothing is preselected.
               autoFocus={!steer.visible}
               onClick={() => {
                 onInterrupt()

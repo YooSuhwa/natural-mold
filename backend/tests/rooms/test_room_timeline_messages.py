@@ -136,7 +136,6 @@ async def test_admitted_posts_show_self_and_exact_reply_after_redaction(
     await db.flush()
     assert await project_message(db, actor, scope, tombstone_event) is None
 
-    # A valid withdrawal alone cannot publish a slot when its original post was not published.
     command.request_digest = valid_digest
     post_command = await db.get_one(RoomCommandReceipt, original_event.origin_id)
     post_command.result = None
@@ -186,7 +185,6 @@ async def test_wrong_origin_stale_scope_and_substituted_data_never_form_a_public
     reply = await project_message(db, actor, scope, reply_event)
     assert reply is not None and reply.reply_to_id is None and reply.thread_id == reply.id
 
-    # Even another real roster member cannot be projected as a chip without a signed mention.
     version.body = "The checked public body."
     version.mentioned_user_ids = [str(actor.user_id)]
     await db.flush()
@@ -283,7 +281,6 @@ async def test_group_loads_public_posts_once_and_checks_output_in_each_receivers
     assert normal is not None and normal.body is not None
     assert await render_group_public_post(actor, scope, post) == normal
 
-    # The current receiver's active run-secret context is never cached in the shared source.
     previous = set_run_secrets(["opal orchard"])
     try:
         masked = await render_group_public_post(actor, scope, post)

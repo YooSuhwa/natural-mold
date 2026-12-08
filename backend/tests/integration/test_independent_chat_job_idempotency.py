@@ -111,7 +111,6 @@ async def test_duplicate_handoffs_after_rollback_allocate_only_one_child(
             request_id=uuid4(), target_id=target_id, instruction="Read the second source."
         )
 
-        # A process lost before COMMIT leaves no reusable job or runnable input.
         async with sessions() as db:
             parent = await db.get(Conversation, parent_id)
             assert parent is not None
@@ -146,8 +145,6 @@ async def test_duplicate_handoffs_after_rollback_allocate_only_one_child(
             assert conflict.value.status_code == 409
             await db.rollback()
 
-        # Count every child of this target, including any orphaned by a rollback
-        # or a losing request. The same original request is still recoverable.
         async with sessions() as db:
             job = (
                 await db.scalars(
@@ -308,13 +305,11 @@ async def test_preparing_independent_job_twice_recalls_locally_before_marker(
                 == 0
             )
 
-        # Even knowing the exact child run ID cannot expose the receipt in another company.
         other_company = replace(context, tenant_id=recall_lab.tenant_b)
         async with tenant_session(other_company, maker=sessions) as outsider:
             assert await outsider.scalar(audit) is None
             assert await outsider.scalar(recalls) is None
 
-        # A normal chat with the same target and probes can use both remote services.
         probes.assert_unused()
         await verify_ordinary_preparation(sessions, context, target_id, tmp_path, probes)
     finally:

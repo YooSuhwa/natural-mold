@@ -96,7 +96,6 @@ def written_tuples(row: rows.GrantRow) -> tuple[RelationTuple, ...]:
 
 
 def _safe(row: rows.Row, now: datetime) -> tuple[RelationTuple, ...]:
-    # Another row's bad data must never block a revocation; reconcile reports it.
     try:
         return tuples_for(row, now=now)
     except TupleRuleError:

@@ -31,11 +31,6 @@ export type AgentSettingsDraft = {
   selectedMiddlewareTypes: Set<string>
   openerQuestions: string[]
   runtimePolicy: RuntimePolicyV1 | null
-  /**
-   * What the agent has stored. The editors only choose middleware types and
-   * set three model params, so a save sends the other params back from here
-   * (for example human_in_the_loop interrupt_on, or recursion_limit).
-   */
   storedMiddlewareConfigs: MiddlewareConfigEntry[]
   storedModelParams: ModelParams | null
 }
@@ -54,7 +49,6 @@ function cloneRuntimePolicy(policy: RuntimePolicyV1 | null | undefined): Runtime
   return copy
 }
 
-/** The background subagents in a fixed order, with the server's defaults filled in. */
 function asyncSubagentsKey(policy: RuntimePolicyV1): string {
   return JSON.stringify(
     Object.entries(policy.async_subagents?.agents ?? {})

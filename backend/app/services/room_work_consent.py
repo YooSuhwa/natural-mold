@@ -306,7 +306,6 @@ async def _actor_terms(
         .where(AgentWorkflowLink.agent_id == agent.id, AgentWorkflowLink.link_status == "active")
         .order_by(AgentWorkflowLink.workflow_id)
     )
-    # An add-on can reach a provider that the chat model's two token rates do not price.
     extensions = {
         "workflows": [str(workflow_id) for workflow_id in workflow_ids],
         "middleware": agent.middleware_configs or [],
@@ -391,7 +390,6 @@ async def room_connection_terms(
     else:
         identity = chat_identity(root, requester)
     actors = [await _actor_terms(db, requester, root, identity, authz, unattended=unattended)]
-    # Custom subagents are built one hop deep; per-user children keep the original caller.
     children = await db.scalars(
         query.join(AgentSubAgentLink, AgentSubAgentLink.sub_agent_id == Agent.id)
         .where(

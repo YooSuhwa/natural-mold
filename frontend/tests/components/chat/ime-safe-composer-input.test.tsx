@@ -145,7 +145,6 @@ describe('ImeSafeComposerInput', () => {
     fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true })
     fireEvent.keyDown(input, { key: 'Enter', metaKey: true })
     fireEvent.keyDown(input, { key: 'Enter' })
-    // Shift+Enter stays a line break, with or without a modifier.
     fireEvent.keyDown(input, { key: 'Enter', shiftKey: true, ctrlKey: true })
 
     expect(mocks.send.mock.calls).toEqual([

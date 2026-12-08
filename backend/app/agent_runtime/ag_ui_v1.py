@@ -167,8 +167,6 @@ class AgUiV1Projector:
                 frames = self._open_child(namespace, data)
                 return [*self.start(), *frames] if frames else []
             if status == "interrupted" and native and not self._children.historical_only(namespace):
-                # 1.2.x sweeps still-open graph scopes on GraphInterrupt. The
-                # durable task receipt and pending slots arrive at the root boundary.
                 self._children.record_pause(namespace)
                 return []
             if status in {"completed", "failed", "interrupted", "canceled", "cancelled"}:
@@ -189,7 +187,6 @@ class AgUiV1Projector:
         return []
 
     def _hide_interrupt(self, interrupt_id: str) -> None:
-        # A serializer may first repeat a child slot without its namespace.
         self._hidden_interrupts.add(interrupt_id)
         self._pending.discard(interrupt_id)
 
@@ -243,9 +240,6 @@ class AgUiV1Projector:
             ):
                 return []
         if method in {"values", "updates", "tasks"} and isinstance(data, Mapping):
-            # Checkpoints can contain a full historical transcript, attachments and
-            # private agent state. Only current todos and interrupt slots have a
-            # wire representation here.
             data = {
                 key: data[key] for key in ("todos", "interrupts", "__interrupt__") if key in data
             }
@@ -258,8 +252,6 @@ class AgUiV1Projector:
         for item in protocol_interrupts_from_event(safe_event):
             ns = tuple(item["ns"]) or namespace
             if not self._children.visible(ns) or self._children.historical_only(ns):
-                # A read-only relation proves where old tool results belong,
-                # never that the former approval slot can still be answered.
                 self._hide_interrupt(item["id"])
             elif item["id"] not in self._hidden_interrupts:
                 owner = self._children.owner(ns)
@@ -283,16 +275,11 @@ class AgUiV1Projector:
             )
         )
         if namespace and namespace not in self._children.active and method in {"values", "updates"}:
-            # The first checkpoint can precede the lifecycle carrying the
-            # actual caller. Retain its latest public todo state until then.
             if frames:
                 self._early_state[namespace] = frames
             return []
         if not frames:
             return []
-        # On an actual approval continuation the runtime can synthesize a
-        # child's native tool-start from its checkpoint immediately before the
-        # lifecycle that identifies the caller. Keep that short public preamble.
         if (
             namespace
             and namespace not in self._children.active
@@ -305,8 +292,6 @@ class AgUiV1Projector:
             return []
         headers = self.start()
         if namespace:
-            # Fallback streams can have child messages but no lifecycle. Open
-            # the invocation before its first *visible* frame, never on raw state.
             headers.extend(self._open_child(namespace, {}))
         return [*headers, *frames]
 
@@ -375,8 +360,6 @@ class AgUiV1Projector:
                     or self._children.historical_only(tuple(item["ns"]))
                     or item["id"] in self._hidden_interrupts
                 ):
-                    # Resume must resolve ALL current slots. A partial set would
-                    # present actions the caller cannot submit successfully.
                     passive = True
                     continue
                 safe_value = project_and_redact_protocol_data(

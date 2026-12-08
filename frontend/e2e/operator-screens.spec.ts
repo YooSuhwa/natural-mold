@@ -1,10 +1,6 @@
 import { test, expect } from './fixtures'
 import type { APIRequestContext } from '@playwright/test'
 
-// Operator-only screens (super_user). The seeded E2E user is a super_user, so
-// both render. System LLM is seed-configured (LiteLLM), so its slots show as
-// configured. System Credentials is exercised with a real create + delete
-// through the shared catalog modal, verified via /api/system-credentials.
 const API =
   process.env.E2E_API_BASE_URL ?? `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8001'}`
 const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'
@@ -49,7 +45,6 @@ test.describe('Operator screens (super_user)', () => {
 
     await expect(page.getByText('운영자 전용')).toBeVisible()
     await expect(page.getByText('텍스트 기본 모델')).toBeVisible()
-    // The seed wired LiteLLM into text_primary/fallback → "설정됨" + cred name.
     await expect(page.getByText('설정됨').first()).toBeVisible()
     await expect(page.getByText('[e2e] LiteLLM').first()).toBeVisible()
 

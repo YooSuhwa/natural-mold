@@ -17,7 +17,6 @@ from sqlalchemy import select
 
 from app.models.message_event import MessageEvent
 
-# scripts/ isn't a package on the import path — load the module by file path.
 _SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
 _SCRIPT_PATH = _SCRIPTS_DIR / "backfill_message_event_redaction.py"
 _spec = importlib.util.spec_from_file_location("backfill_message_event_redaction", _SCRIPT_PATH)
@@ -60,7 +59,6 @@ async def test_backfill_masks_secret_and_leaves_clean_row_untouched(db) -> None:
             },
         )
     ]
-    # Already clean: no secret, must be returned byte-identical.
     clean_events = [_event("message_end", {"content": "all good", "usage": {"total_tokens": 12}})]
 
     leaky_id = await _make_row(db, events=leaky_events)

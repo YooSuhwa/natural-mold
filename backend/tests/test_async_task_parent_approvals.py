@@ -127,7 +127,6 @@ async def test_the_parent_conversation_lists_only_its_own_tasks_requests(
         db, OWNER, pending=True, limit=10, parent_conversation_id=parent.scope.conversation_id
     )
     assert [item.id for item in mine] == [row.id]
-    # What the user is asked is the task's own request, shown as the inbox shows it.
     assert (mine[0].conversation_id, mine[0].run_id) == (
         jobs[0].child_conversation_id,
         jobs[0].child_run_id,
@@ -140,7 +139,6 @@ async def test_the_parent_conversation_lists_only_its_own_tasks_requests(
             )
             == []
         )
-    # Naming someone else's conversation shows another member nothing.
     stranger = unit_context(uuid.uuid4())
     assert (
         await service.list_for_decider(
@@ -189,7 +187,6 @@ async def test_a_decision_in_the_parent_conversation_resumes_that_task_once(
     [(resumed, kinds)] = resumes
     assert kinds == ["approve"] and decided.resumed_run_id == resumed
     assert await _working(db, parent) == {resumed}
-    # A second click, another tab or the inbox: the request was decided once.
     for _ in range(2):
         with pytest.raises(inbox.InboxError) as stale:
             await _decide(db, row, "reject")
@@ -220,7 +217,6 @@ async def test_a_rejection_reaches_only_the_task_that_asked(
 
     decided = await _decide(db, row, "reject")
 
-    # The tool's own rejection path: the run resumes with the refusal and never sends.
     assert (decided.status, list(decided.decisions or [])) == ("rejected", ["reject"])
     [(resumed, kinds)] = resumes
     assert kinds == ["reject"]
@@ -325,7 +321,6 @@ async def test_work_notices_switched_off_stop_the_notices_and_nothing_else(
 
     async def end_as_worker(job: IndependentChatJob, run_id: uuid.UUID) -> None:
         await _finish(db, run_id)
-        # The worker's terminal transition also leaves the user's notice of finished work.
         await project_job_terminal(db, await _run(db, run_id))
         await db.commit()
 
@@ -342,7 +337,6 @@ async def test_work_notices_switched_off_stop_the_notices_and_nothing_else(
         CHAT_WORK_NOTIFICATIONS,
         replace(setting, defaults={"personal": True, "company": False}),
     )
-    # New work does not depend on the notices: it is still accepted and settled below.
     jobs.append(await _start(db, parent, call="after-switch-off"))
 
     row = await _ask(db, jobs[0], monkeypatch)

@@ -1,9 +1,6 @@
-#!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.12"
 # ///
-# cd backend && uv run python ../scripts/check_docs_consistency.py
-# allow: SIZE_OK — the stdlib-only repository gate is intentionally self-contained.
 """Validate tracked Markdown, registered HTML execution plans, and their navigation."""
 
 from __future__ import annotations
@@ -76,7 +73,7 @@ def _fail(message: str) -> Never:
 def _tracked_documents(root: Path, entries: tuple[DocumentEntry, ...]) -> tuple[PurePosixPath, ...]:
     registered = {entry.path for entry in entries}
     try:
-        result = subprocess.run(  # noqa: S603 -- fixed /usr/bin/git, no user-controlled argv
+        result = subprocess.run(
             [GIT, "ls-files", "-z", "--", "*.md", "*.mdx", "docs/exec-plans/*/*.html"],
             cwd=root,
             check=True,
@@ -310,8 +307,6 @@ def _validate_links(
             destinations = [_link_destination(raw) for raw in LINK.findall(_without_code(text))]
         for destination in destinations:
             split, _decoded_path, _decoded_fragment = _validated_destination(source, destination)
-            # Root-relative links are product routes or historical local-path citations,
-            # rather than portable repository-document links.
             if split.scheme in EXTERNAL_SCHEMES or destination.startswith("/"):
                 continue
             target, fragment = _relative_target(source, destination)

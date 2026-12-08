@@ -190,7 +190,6 @@ async def test_someone_unrelated_cannot_stop_an_agent_but_a_company_admin_can(
         allowed = await _stop(client, "agent", work["agent_id"])
     assert allowed.status_code == 201, allowed.text
 
-    # The owner hears about a stop someone else made.
     async with TestSession() as check:
         [note] = list(
             await check.scalars(
@@ -232,7 +231,6 @@ async def test_only_the_owner_or_a_company_admin_releases(
 
     _conversation, work = await _agent_with_work(db)
     await seed_outsider(db)
-    # An organization admin of the agent's organization may stop it, not release it.
     db.add(
         OrganizationRoleGrant(
             org_id=TEST_ORG_ID,

@@ -59,7 +59,6 @@ def _defer_room_start(error: Exception, source: str, expected_run_id: uuid.UUID 
     if source != ROOM_SOURCE or not isinstance(error, AppError) or not room_start_deferred(error):
         return False
     if expected_run_id is not None:
-        # Give back this physical job's lease until the Room can accept work again.
         raise JobDeferred from error
     return True
 
@@ -135,7 +134,6 @@ async def _launch_claimed_input(
             if _defer_room_start(exc, identity.conversation_source, expected_run_id) or (
                 exc.code == "authz_unavailable"
             ):
-                # Keep the committed claim for the existing recovery sweep.
                 return None
             from app.services.conversation_goal_worker import stop_reservations_on_denial
 
@@ -149,7 +147,6 @@ async def _launch_claimed_input(
                 error_code = (
                     "queue_user_unavailable" if is_active is not True else "queue_rehydrate_failed"
                 )
-            # Terminal cleanup opens its own session and locks this conversation again.
             await db.commit()
             await _fail_claimed_input(
                 input_id, error_code=error_code, expected_run_id=identity.run_id
@@ -182,8 +179,6 @@ async def _launch_claimed_input(
             )
         ).one_or_none()
         if row is None or user is None or row[0].agent_id is None:
-            # Cleanup takes the same locks in a fresh session. Keep the identity
-            # returned to the caller readable after rolling back those locks.
             db.expunge(run)
             await db.rollback()
             await _fail_claimed_input(
@@ -193,16 +188,13 @@ async def _launch_claimed_input(
         queued, selected, source = row
         context = target.context
         if leave_to_workers and await requires_task_worker(db, queued.conversation_id, source):
-            # A prior version could accept a child input without a job during an outage.
             await enqueue_run(db, context, run_id=run.id, input_id=input_id)
             await db.commit()
             return None
         current_user = metadata.queue_current_user(user)
         input_payload: Any = queued.input_payload
-        # An edit, a regeneration or an interrupt answer was stored as a sealed command.
         command = None
         config_transform = None
-        # A run accepted through the legacy SSE routes is executed as those routes do.
         run_metadata = await db.scalar(
             select(ConversationRun.metadata_json).where(ConversationRun.id == run.id)
         )
@@ -295,7 +287,6 @@ async def _launch_claimed_input(
         )
         conversation_id = queued.conversation_id
         run_id = run.id
-        # A verified peer delivery starts a chat turn in its own Room conversation.
         peer_turn = (
             isinstance(context, RoomExecutionContext)
             and source == ROOM_SOURCE
@@ -310,8 +301,6 @@ async def _launch_claimed_input(
         )
         executor = "resume_agent_stream" if queued.source == "resume" else "execute_agent_stream"
         if queued.source in AGENT_SOURCES and error_code is None:
-            # Only the durable inbox writer can assign these sources. Never infer the
-            # author from text: the user may quote a complete task notification.
             [message] = input_payload["messages"]
             input_payload = {
                 **input_payload,
@@ -324,7 +313,6 @@ async def _launch_claimed_input(
                 ],
             }
         if legacy and command is None and error_code is None:
-            # The legacy send routes pass the message list itself to their executor.
             input_payload = input_payload.get("messages")
         elif not legacy:
             executor += "_langgraph"
@@ -421,8 +409,6 @@ async def _fail_claimed_input(
             error_code=error_code,
             error_message="Queued input could not be reconstructed.",
         )
-        # A decision can already be committed when execution authority is withdrawn.
-        # Use the terminal run's bound identity to close dependent work.
         context = None
         if (
             identity.conversation_source != ROOM_SOURCE

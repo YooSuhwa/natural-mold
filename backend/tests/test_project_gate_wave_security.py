@@ -339,7 +339,6 @@ def _check_term_ignoring_group(
                 assert child.poll() is None, "child exited before publishing its PID"
                 assert time.monotonic() < deadline, "child did not publish its PID"
                 time.sleep(0.01)
-            # The gate is in its wait block and the ignoring process is ready.
             started = time.monotonic()
             os.kill(os.getpid(), signal.SIGTERM)
         return real_wait(child, timeout=timeout)
@@ -354,7 +353,6 @@ def _check_term_ignoring_group(
         if number:
             forwarded.append(number)
         if number == signal.SIGTERM:
-            # Deliver the caller's second signal inside cleanup, after the group's TERM.
             os.kill(os.getpid(), signal.SIGTERM)
 
     def raise_signal(number: int, _frame: FrameType | None) -> None:

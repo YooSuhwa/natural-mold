@@ -25,11 +25,6 @@ const EDITABLE_KEYS = [
   'trigger_memory_policy_override',
 ] as const
 
-/**
- * Whether the company lets this agent store new memories as `override` (D3-b): `inherit`
- * and `off` only follow or narrow, `ask` needs the company to reach at least "approve",
- * `auto` needs it to reach "auto".
- */
 function overrideAllowed(
   override: AgentMemoryPolicyOverride,
   ceiling: CompanyRecordsCeiling,
@@ -79,7 +74,6 @@ function AgentMemorySettingsForm({
     label: t(`writePolicyOptions.${value}`),
     disabled: !overrideAllowed(value, ceiling),
   }))
-  // Only a stored value can be out of range: the chooser never offers a wider one.
   const writeNote = !overrideAllowed(draft.memory_policy_override, ceiling)
     ? 'notApplied'
     : writeOptions.some((option) => option.disabled)
@@ -209,7 +203,6 @@ function PanelSelect({
   testId: string
   value: string
   options: Array<{ value: string; label: string; disabled?: boolean }>
-  /** Why some options cannot be chosen, shown under the control. */
   note?: ReactNode
   noteId?: string
   onChange: (value: string) => void

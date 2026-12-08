@@ -6,10 +6,6 @@ import { readinessServer } from './helpers/readiness-server'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 import { sendMessage } from './langgraph-v3-helpers'
 
-// Plan 16.5 E2E #4 (G-04): "per_user MCP가 붙은 에이전트: 점검 패널에서 연결하기 → 시작".
-// The agent and the chat run are real (scripted model); the readiness, credential and
-// binding answers are played by `readinessServer` until the 16.5 enforce-mode role
-// fixtures exist. Opt in with E2E_ORG_AUTHZ=1; NOT run in the default lanes yet.
 
 interface IdRow {
   id: string

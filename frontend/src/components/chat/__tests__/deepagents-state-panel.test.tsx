@@ -123,7 +123,6 @@ describe('DeepAgentsStatePanel', () => {
   it('hides the todos section but keeps files when showTodos is false', () => {
     render(<DeepAgentsStatePanel state={state} showTodos={false} />)
 
-    // Todos are deferred to the message "Plan" card, so they do not render here.
     expect(screen.queryByText('작업 목록')).not.toBeInTheDocument()
     expect(screen.queryByText('Plan work')).not.toBeInTheDocument()
     expect(screen.getByText('파일')).toBeInTheDocument()

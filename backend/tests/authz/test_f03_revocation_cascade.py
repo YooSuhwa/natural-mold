@@ -67,7 +67,7 @@ async def test_share_revoke_breaks_the_subagent_link_and_refuses_the_parent_run(
     fake = GraphFake()
     _, parent, child, tool, grant = await _chain(db, monkeypatch, fake)
     await require_runnable_links(db, parent.id)
-    authz.use(client=fake)  # the route decides with the same OpenFGA stand-in
+    authz.use(client=fake)
 
     response = await client.delete(f"/api/grants/{grant.id}")
     assert response.status_code == 204, response.text
@@ -82,13 +82,13 @@ async def test_share_revoke_breaks_the_subagent_link_and_refuses_the_parent_run(
         )
     assert "delegation.broken" in actions
     with pytest.raises(AppError) as refused:
-        await require_runnable_links(db, parent.id)  # through the active P → A link
+        await require_runnable_links(db, parent.id)
     assert refused.value.code == "agent_not_ready" and refused.value.status == 409
     assert refused.value.details == {
         "overall": "blocked",
         "items": [
             {
-                "kind": "tool",  # no "id": runner-visible details (F-06 L2)
+                "kind": "tool",
                 "agent_id": str(child.id),
                 "required": True,
                 "result": "delegation_broken",
@@ -107,7 +107,7 @@ async def test_daily_sweep_breaks_what_no_event_reported(
 ) -> None:
     fake = GraphFake()
     service, _, child, tool, _ = await _chain(db, monkeypatch, fake)
-    fake.tuples.clear()  # access lost without an event (e.g. a group change)
+    fake.tuples.clear()
     reports = await run_delegation_sweep(service, maker=TestSession)
     assert [b.link.obj for r in reports.values() for b in r.broken] == [("tool", tool.id)]
     assert await link_state(child.id, tool.id) == ("broken", "delegator_lost_access")

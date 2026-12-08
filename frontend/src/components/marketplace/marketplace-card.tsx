@@ -45,10 +45,6 @@ export function derivePrimaryCta(item: MarketplaceItem, canInstall = true): Prim
     return { kind: 'disabled', variant: 'outline', disabled: true }
   }
 
-  // Owner of a published item should not "install" their own source — the
-  // skill row already exists on their side as the publication origin
-  // (PRD §6: install creates a copy from someone else's marketplace version).
-  // Route them to detail/management instead.
   if (publicationState && publicationState !== 'not_published' && !installation?.installed) {
     return { kind: 'manage', variant: 'outline' }
   }

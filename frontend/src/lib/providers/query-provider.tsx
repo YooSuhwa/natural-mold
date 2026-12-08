@@ -36,10 +36,6 @@ export function QueryProvider({ children }: { children: ReactNode }) {
         const isAuthRoute = path.startsWith('/login') || path.startsWith('/register')
         if (!isAuthRoute) {
           const callback = encodeURIComponent(path)
-          // Hard reload — same AppLayout shell is shared across all routes,
-          // so SPA push leaves mounted hooks refetching against empty cookies,
-          // which prevents navigation from completing. (Same reason useLogout
-          // uses window.location.href.)
           window.location.href = `/login?callbackUrl=${callback}`
         }
       }

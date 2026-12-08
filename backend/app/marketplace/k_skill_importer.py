@@ -59,9 +59,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-# Spec §5.3 — directory names we never recurse into. Mirrors upstream's
-# own ``.skillignore`` plus the local meta dirs that may appear when an
-# operator clones the repo with their own editor / CI configs in place.
 _EXCLUDED_DIRS: frozenset[str] = frozenset(
     {
         ".git",
@@ -102,8 +99,6 @@ def discover_skills(repo_dir: Path) -> list[Path]:
         if not entry.is_file():
             continue
         skill_dir = entry.parent
-        # Reject any path component that lives under an excluded dir
-        # — protects against deeply-nested SKILL.md inside ``docs/``.
         try:
             rel_parts = skill_dir.relative_to(repo_dir).parts
         except ValueError:
@@ -133,7 +128,7 @@ def validate_skill(skill_dir: Path) -> tuple[bool, dict[str, Any] | None, str | 
         parsed = parse_skill_md(md.read_bytes(), require_metadata=True)
     except SkillMetadataError as exc:
         return False, None, str(exc)
-    except Exception as exc:  # noqa: BLE001 — frontmatter library throws broadly
+    except Exception as exc:
         return False, None, f"frontmatter parse failed: {exc}"
     metadata = parsed.get("metadata") or {}
     name = str(metadata.get("name") or "").strip()
@@ -199,10 +194,6 @@ def infer_execution_profile(skill_dir: Path) -> dict[str, Any]:
         runners.append("ready_python")
         support_level = "ready_python"
     else:
-        # Pure SKILL.md skills (instructions only) — LLM이 read_file로
-        # SKILL.md를 직접 따라가는 케이스라 marketplace 관점에서는 "ready".
-        # 외부 앱/브라우저 로그인이 필요한 진짜 manual 케이스는 curated
-        # map에서 명시적으로 ``manual_only``로 지정한다.
         support_level = "ready_python"
 
     return {
@@ -419,8 +410,6 @@ async def import_skill(
             detail=reason or "validation failed",
         )
 
-    # Secret scan BEFORE we touch storage / DB so a leak doesn't leave
-    # a partial copy behind.
     findings = scan_package(skill_dir)
     if findings:
         summary = ", ".join(f"{f.path} ({f.kind})" for f in findings[:5])
@@ -471,9 +460,6 @@ async def import_skill(
             db.add(item)
             await db.flush()
     else:
-        # Re-publish: nudge metadata fields that the upstream may have
-        # updated. Description + name kept in sync; visibility stays
-        # ``system`` regardless of what frontmatter claims.
         if metadata.get("description"):
             item.description = str(metadata["description"])[:1024]
         if metadata.get("display_name"):
@@ -481,7 +467,6 @@ async def import_skill(
         if metadata.get("category"):
             item.categories = [str(metadata["category"])]
 
-    # Reuse an existing version when content hash matches — Spec §5.4.
     existing_version: MarketplaceVersion | None = None
     if not is_new_item:
         existing_version = (
@@ -495,7 +480,6 @@ async def import_skill(
         ).scalar_one_or_none()
 
     if existing_version is not None:
-        # Only metadata moved. Skip version + storage writes.
         item.updated_at = _now()
         return ImportResult(
             name=upstream_name,
@@ -543,8 +527,6 @@ async def import_skill(
     )
 
     if dry_run:
-        # Discard the version row but report the would-be IDs so the
-        # operator can see what the real run would do.
         return ImportResult(
             name=upstream_name,
             action=ImportAction.CREATED if is_new_item else ImportAction.NEW_VERSION,
@@ -608,7 +590,7 @@ async def run_sync(
                 db=db,
                 dry_run=dry_run,
             )
-        except Exception as exc:  # noqa: BLE001 — single skill must not abort
+        except Exception as exc:
             logger.exception("k-skill import failed unexpectedly: %s", skill_dir)
             result = ImportResult(
                 name=skill_dir.name,
@@ -617,9 +599,6 @@ async def run_sync(
             )
         report.results.append(result)
 
-    # Deprecation pass — any pre-existing k-skill item whose upstream
-    # source disappeared. ``only`` filtering disables the pass so a
-    # partial sync doesn't deprecate the rest of the world.
     if not only:
         existing = (
             (
@@ -640,8 +619,6 @@ async def run_sync(
                 item.updated_at = _now()
                 report.deprecated.append(upstream_name)
             elif keep_deprecated and item.status == "published":
-                # Soft-deprecate but keep listing for backwards-compat.
-                # No state change — just record it in the report.
                 report.deprecated.append(upstream_name)
 
     return report

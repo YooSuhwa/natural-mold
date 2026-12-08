@@ -3,7 +3,6 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { chromium, expect } from './office_live_session.mjs'
 
-// Run against a single-use acceptance gateway and its private timeline fixture.
 const [origin, fixtureFile, output] = process.argv.slice(2)
 assert.ok(origin && fixtureFile && output, 'Usage: office_login_portrait.mjs GATEWAY PRIVATE_FIXTURE OUTPUT')
 const fixture = JSON.parse(await readFile(fixtureFile, 'utf8'))
@@ -141,7 +140,6 @@ try {
     await expect(email).toHaveValue(demoAddress)
     assert.ok(await password.evaluate(el => el.value.length > 0), 'Login failure cleared form')
     await checkLoginResources()
-    // The fixture's real password is used once, after all screenshots are complete.
     await email.fill(account.email)
     await password.fill(account.password)
     await Promise.all([

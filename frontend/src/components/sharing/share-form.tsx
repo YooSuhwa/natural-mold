@@ -26,17 +26,14 @@ const PERSONAL_TYPES = new Set(['credential', 'tool', 'mcp_server', 'agent', 'sk
 interface ShareFormProps {
   backend: ShareBackend
   excludeKeys: ReadonlySet<string>
-  /** 10.4: a shared-account tool/MCP server makes recipients call with the owner's account. */
   requiresAccountAck: boolean
 }
 
-/** The date input uses the browser's local calendar. */
 function localDate(date: Date): string {
   const pad = (value: number) => String(value).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
-/** End of the picked local day, as an ISO instant. */
 function endOfDay(date: string): string {
   return new Date(`${date}T23:59:59`).toISOString()
 }
@@ -55,7 +52,6 @@ export function ShareForm({ backend, excludeKeys, requiresAccountAck }: ShareFor
   const [delegations, setDelegations] = useState<DelegatedAccount[] | null>(null)
   const [personal, setPersonal] = useState<PersonalAccountUse[]>([])
   const expiryAllowed = backend.allowsExpiry(level)
-  // D17 (E-06): accounts the agent lends, confirmed before the share request is sent.
   const preview = backend.snapshot?.delegations ?? []
   const canSubmit =
     !!subject && !backend.pending && (!requiresAccountAck || acknowledged) && !delegations
@@ -77,7 +73,6 @@ export function ShareForm({ backend, excludeKeys, requiresAccountAck }: ShareFor
   async function submit(confirmDelegation: boolean) {
     if (!subject) return
     try {
-      // Updating only a Room role must preserve even an API-supplied sub-day deadline.
       const expiresAt =
         previousExpiry && expiry === localDate(new Date(previousExpiry))
           ? previousExpiry
@@ -252,7 +247,6 @@ export function ShareForm({ backend, excludeKeys, requiresAccountAck }: ShareFor
         />
       ) : null}
 
-      {/* Sticky so the submit never hides below the fold of the scrolling dialog body. */}
       <div
         data-testid="share-form-actions"
         className="sticky bottom-0 -mx-4 flex justify-end border-t border-border/60 bg-popover px-4 py-3 sm:-mx-6 sm:px-6"

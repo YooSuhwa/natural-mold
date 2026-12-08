@@ -9,7 +9,6 @@ import { useChatConversationId } from '@/components/chat/conversation-context'
 import { useMemories } from '@/lib/hooks/use-memory'
 import { chatMemoryRecallAtom, type RecalledMemoryBrief } from '@/lib/stores/chat-memory-recall'
 
-/** 영속 이벤트의 기억 내용 마스킹 값 (backend protocol_redaction 계약). */
 const REDACTED_CONTENT = '<redacted>'
 
 function MemoryRecallList({ memories }: { readonly memories: readonly RecalledMemoryBrief[] }) {
@@ -64,12 +63,6 @@ function MemoryRecallListWithJoin({
   return <MemoryRecallList memories={resolved} />
 }
 
-/**
- * MemoryRecallChip — 이번 런의 system prompt에 주입된 장기 기억(회상)을
- * 보여주는 상시 칩. 데이터는 `moldy.memory_recalled` stream-head 이벤트
- * (memory-recall-events.ts)가 대화 단위 atom에 채운다. 회상이 없는 대화에선
- * 렌더하지 않는다. 펼치면 scope 배지 + 기억 미리보기 목록.
- */
 export function MemoryRecallChip() {
   const t = useTranslations('chat.memoryRecall')
   const conversationId = useChatConversationId()

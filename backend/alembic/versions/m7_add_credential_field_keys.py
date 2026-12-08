@@ -27,13 +27,6 @@ def upgrade() -> None:
         sa.Column("field_keys", sa.JSON(), nullable=True),
     )
 
-    # Legacy ``app.services.encryption`` was removed in M5 along with the in-DB
-    # Fernet keys. Fresh DB roll-ups iterate zero credential rows here, and any
-    # production DB has already executed this migration (head is past m7).
-    # Keeping the backfill loop as a self-contained inline Fernet would only be
-    # exercised by a hypothetical DB stuck pre-m7 with legacy ciphertext — at
-    # which point the lazy fallback path in ``credential_resolution`` recovers
-    # the keys on first use anyway.
     bind = op.get_bind()
     row_count = bind.execute(sa.text("SELECT COUNT(*) FROM credentials")).scalar() or 0
     if row_count:

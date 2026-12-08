@@ -132,9 +132,7 @@ async def test_shadow_keeps_the_legacy_answer(
     improve_session: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(
-        "app.authz.runtime._current", AuthzService(FakeAuthz(), mode="shadow")
-    )  # nothing granted: shadow must still answer like legacy
+    monkeypatch.setattr("app.authz.runtime._current", AuthzService(FakeAuthz(), mode="shadow"))
     monkeypatch.setattr(system_models, "resolve_system_model", AsyncMock(side_effect=ReachedModel))
     decide = AsyncMock()
     monkeypatch.setattr(run_access, "authorize_builder_target", decide)

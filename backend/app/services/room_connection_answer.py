@@ -41,8 +41,6 @@ async def verify_connection_answer(
     *,
     context: RoomExecutionContext,
 ) -> InputRespondEntry:
-    # Bind the finite choice to its original command. Sharing an attempt number
-    # across different native slots does not make their choices interchangeable.
     try:
         answer = RoomConnectionAnswer.model_validate(
             {key: decision.get(key) for key in ("kind", "action", "attempt")}

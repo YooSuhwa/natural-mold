@@ -23,7 +23,6 @@ class DailySpendAgent(NullableOrgScope, Base):
     __tablename__ = "daily_spend_agent"
     __table_args__ = (
         *resource_scope_constraints("daily_spend_agent", system=False),
-        # F-14 (6.2, 8.7): spend is booked per organization.
         UniqueConstraint("org_id", "date", "agent_id", name="uq_daily_spend_agent_org_date_agent"),
         Index("ix_daily_spend_agent_date", "date"),
         Index("ix_daily_spend_agent_agent_date", "agent_id", "date"),

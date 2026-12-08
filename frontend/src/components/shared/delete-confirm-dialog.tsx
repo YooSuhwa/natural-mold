@@ -20,18 +20,12 @@ interface DeleteConfirmDialogProps {
   onOpenChange: (open: boolean) => void
   title: string
   description?: string
-  /** With `confirmText`, receives the text the user typed (send it to the server check). */
   onConfirm: (typed?: string) => void
   isPending?: boolean
   cancelLabel?: string
   confirmLabel?: string
-  /**
-   * Plan 13.12.2 "이름 입력" variant: the confirm button stays disabled until this
-   * exact text (a group name, an organization name, a company slug) is typed.
-   */
   confirmText?: string
   confirmTextLabel?: string
-  /** Inline error (e.g. a failed request), under the confirmation input when present. */
   error?: string | null
 }
 
@@ -62,7 +56,6 @@ export function DeleteConfirmDialog({
             </AlertDialogDescription>
           )}
         </AlertDialogHeader>
-        {/* Keyed by `open`: the typed text never survives a close. */}
         <ConfirmTextFooter
           key={open ? 'open' : 'closed'}
           onConfirm={onConfirm}

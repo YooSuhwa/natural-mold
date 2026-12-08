@@ -40,7 +40,7 @@ def _enforce(
     types = frozenset({"tool", "skill", "mcp_tool", "agent"})
     service = AuthzService(FakeAuthz(allowed=tuples), mode="enforce", enforce_types=types)
     monkeypatch.setattr("app.authz.runtime._current", service)
-    if app is not None:  # the route itself stays legacy for the agent (owner) check
+    if app is not None:
 
         async def legacy() -> AuthzService:
             return AuthzService(FakeAuthz(), mode="legacy")

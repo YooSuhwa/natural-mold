@@ -83,8 +83,6 @@ def test_only_an_unspent_provider_send_can_write_a_dispatch_receipt() -> None:
     "model", ["RoomCommandReceipt", "RoomAssignment", "RoomRequest", "RoomMessage"]
 )
 def test_queued_supplement_with_an_incomplete_witness_reaches_the_verifier(model: str) -> None:
-    # The reader verifies every selected row. An inner join would hide the bad instruction
-    # and let the remaining instructions through as a successful partial delivery.
     function = source_function(APP, "conversation_gate.room_supplements._sources")
 
     def retained() -> set[str]:

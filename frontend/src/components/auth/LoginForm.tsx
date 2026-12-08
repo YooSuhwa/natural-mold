@@ -20,7 +20,6 @@ interface Props {
   error: unknown
   defaultEmail?: string
   showCallbackNotice?: boolean
-  /** Email-first SSO discovery (plan 10.10) runs when the email field is left. */
   onEmailBlur?: (email: string) => void
 }
 
@@ -48,9 +47,7 @@ export function LoginForm({
     e.preventDefault()
     setTouched({ email: true, password: true })
     if (!email.includes('@') || password.length === 0) return
-    void onSubmit(email, password).catch(() => {
-      // Mutation state renders the mapped auth error; avoid a dev overlay.
-    })
+    void onSubmit(email, password).catch(() => {})
   }
 
   return (

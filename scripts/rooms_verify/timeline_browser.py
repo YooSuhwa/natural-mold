@@ -1,6 +1,5 @@
 """Drive two signed-in browsers through the real Room timeline and reconcile their work in PG."""
 
-# ruff: noqa: S101 -- the database and browser assertions are the acceptance contract.
 from __future__ import annotations
 
 import asyncio
@@ -44,8 +43,6 @@ class BrowserStack(Protocol):
 
 
 def _fixture_agent_photo(agent_id: UUID) -> Path:
-    # Fixture assets use the same disposable storage and format as generated agent pictures.
-    # The measured path is the real authenticated Room avatar endpoint in Chromium.
     root = agent_image_dir()
     assert root == Path(settings.data_root).resolve() / "agents"
     assert root.parent.parent.name == "services"
@@ -148,14 +145,12 @@ async def _reconcile(fixture: WorkFixture, browser: dict[str, Any], agent_b: str
                 .where(RoomRequest.room_id == fixture.room_id)
             )
         ).all()
-        # All other posts, ordinary replies, moderation, refresh and reconnect are zero-run writes.
         assert len(rows) == 2
         assert {(r.message_id, r.requester_user_id, r.agent_id, r.status) for r in rows} == {
             (direct[0], fixture.requester_id, fixture.agent_a, "completed"),
             (direct[1], fixture.manager_id, UUID(agent_b), "completed"),
         }
         assert {str(row.id) for row in rows} == set(browser["assignments"]["assignmentIds"])
-        # The author edits the long-running request to version two before it completes.
         assert all(row.input_version == 1 for row in rows)
         assert all(row.started_at and row.completed_at for row in rows)
         assert max(row.started_at for row in rows) < min(row.completed_at for row in rows)

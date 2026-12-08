@@ -56,10 +56,6 @@ async def restore_redacted_resume_payload(
 
 
 def _resume_contains_edit(value: Any) -> bool:
-    # redacted 유무와 무관하게 edit decision이 하나라도 있으면 index 해석 경로를
-    # 타야 한다. edit는 secret placeholder 복원뿐 아니라 ``edited_action.name``을
-    # pending action index로 채우는 작업도 필요하기 때문이다(프론트는 name을
-    # 보내지 않는다). 비-edit(approve/reject/respond) resume은 그대로 short-circuit.
     if isinstance(value, Mapping):
         if value.get("type") == "edit":
             return True
@@ -106,8 +102,6 @@ async def _raw_latest_tool_calls(
     )
     from app.services.thread_branch_service import build_message_tree
 
-    # Gate outside the try (a foreign thread is a 404, not a failed restore); the
-    # saver itself still fails inside it, as before.
     saver = await conversation_checkpointer(
         str(conversation.id), context, db=db, saver=deferred_saver
     )
@@ -117,7 +111,7 @@ async def _raw_latest_tool_calls(
             str(conversation.id),
             active_checkpoint_id=conversation.active_branch_checkpoint_id,
         )
-    except Exception:  # noqa: BLE001 - restore failure is reported as a protocol error later
+    except Exception:
         return []
 
     for node in reversed(tree.nodes):

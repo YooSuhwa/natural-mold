@@ -97,11 +97,6 @@ export interface BrowserDictation {
   readonly resetFailure: () => void
 }
 
-/**
- * Uses the installed assistant-ui Web Speech adapter only when the browser
- * advertises SpeechRecognition. Recognition processing is browser/vendor
- * provided; Moldy does not add a transcription backend or credential flow.
- */
 export function useBrowserDictation(): BrowserDictation {
   const [failureController] = useState(() => new DictationFailureController())
   const supported = useSyncExternalStore(

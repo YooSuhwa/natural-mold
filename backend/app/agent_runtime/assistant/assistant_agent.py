@@ -73,9 +73,6 @@ async def build_assistant_agent(
     Returns:
         CompiledStateGraph — build_agent의 반환값
     """
-    # ADR-019: the assistant text model is the operator-selected ``text_primary``
-    # role. Raises ``SystemModelNotConfiguredError`` if unset (surfaced by the
-    # caller) — no silent ``.env`` fallback.
     if await get_agent_with_eager_load(db, agent_id, context, permission=WRITE) is None:
         raise agent_not_found()
     resolved = await resolve_system_model(db, "text_primary")

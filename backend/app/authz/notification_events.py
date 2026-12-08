@@ -33,7 +33,6 @@ logger = logging.getLogger(__name__)
 async def grant_received(
     db: AsyncSession, ctx: OrgContext, resource_type: str, row: Any, user_id: UUID, level: str
 ) -> None:
-    # Room notices use the recipient's current membership period and room delivery checks.
     if resource_type == "room":
         return
     await notify(
@@ -153,7 +152,7 @@ async def owner_needed(items: Iterable[Mapping[str, Any]], tenants: Mapping[str,
                 for credential_id in sorted(ids):
                     await _owner_needed_one(db, credential_id)
                 await db.commit()
-    except Exception:  # noqa: BLE001 - a notification never fails the run
+    except Exception:
         logger.exception("owner_notification_failed")
         return False
     return True
@@ -173,7 +172,7 @@ async def owner_needed_count(owners: Iterable[tuple[UUID, UUID]]) -> int:
                 for credential_id in sorted(ids, key=str):
                     written += await _owner_needed_one(db, credential_id)
                 await db.commit()
-    except Exception:  # noqa: BLE001 - reported to the caller as nothing notified
+    except Exception:
         logger.exception("owner_notification_failed")
         return 0
     return written

@@ -1,5 +1,4 @@
 """Contract tests for the deterministic repository-facts checker."""
-# allow: SIZE_OK — this fixture-driven mutation matrix stays co-located for auditability.
 
 from __future__ import annotations
 
@@ -341,11 +340,8 @@ def test_inspect_project_facts_rejects_disconnected_migration_head(
         check=True,
     )
 
-    # When migration metadata is derived without importing the modules.
     with pytest.raises(RuntimeError, match="exactly one head"):
         checker.inspect_project_facts(fixture_repository)
-
-    # Then disconnected heads cannot be represented as a current migration fact.
 
 
 def test_inspect_project_facts_rejects_orphaned_migration_cycle(fixture_repository: Path) -> None:
@@ -367,8 +363,6 @@ def test_inspect_project_facts_rejects_orphaned_migration_cycle(fixture_reposito
 
     with pytest.raises(RuntimeError, match="cycle"):
         checker.inspect_project_facts(fixture_repository)
-
-    # Then one visible head cannot hide an orphaned cycle.
 
 
 def test_inspect_project_facts_rejects_cycle_reachable_from_visible_head(
@@ -474,7 +468,6 @@ def test_inspect_project_facts_rejects_symlinked_metadata_parent(
     metadata.rename(outside)
     metadata.symlink_to(outside, target_is_directory=True)
 
-    # When tracked metadata is read, no symlink component may cross the repository boundary.
     with pytest.raises(RuntimeError, match="regular file"):
         checker.inspect_project_facts(fixture_repository)
 
@@ -486,7 +479,6 @@ def test_inspect_project_facts_ignores_untracked_metadata(fixture_repository: Pa
 
     facts = checker.inspect_project_facts(fixture_repository)
 
-    # Then the untracked file cannot influence canonical source-derived facts.
     assert facts[3] == (
         "adr-020-example.md",
         "adr-021-example.md",
@@ -525,7 +517,6 @@ def test_inspect_project_facts_rejects_future_program_as_committed_work(
         encoding="utf-8",
     )
 
-    # When the project facts are checked, roadmap scope cannot silently expand.
     with pytest.raises(RuntimeError, match="deferred-program contract"):
         checker.inspect_project_facts(fixture_repository)
 
@@ -607,7 +598,6 @@ def test_inspect_project_facts_allows_explicit_historical_provenance(
         encoding="utf-8",
     )
 
-    # When canonical current facts are checked, accurate historical provenance is preserved.
     facts = checker.inspect_project_facts(fixture_repository)
 
     assert facts[2] == "m71_current"
@@ -626,7 +616,6 @@ def test_cli_reports_malformed_utf8_without_traceback(fixture_repository: Path) 
     (fixture_repository / "README.md").write_bytes(b"\xff\xfe")
     command = [sys.executable, str(SCRIPT_PATH), "--repo-root", str(fixture_repository)]
 
-    # When the public CLI checks it, the failure is bounded and path-safe.
     completed = subprocess.run(command, cwd=fixture_repository, capture_output=True, text=True)
 
     assert completed.returncode == 1

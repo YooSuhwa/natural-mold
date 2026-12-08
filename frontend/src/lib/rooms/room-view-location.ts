@@ -41,9 +41,7 @@ export function visitRoomPanels(roomId: string, scope: string) {
         saved.delete(scope)
         if (value) saved.set(scope, value)
         sessionStorage.setItem(panelKey, JSON.stringify([...saved].slice(-maxEntries)))
-      } catch {
-        /* History navigation still works when browser storage is unavailable. */
-      }
+      } catch {}
     },
   }
 }
@@ -110,9 +108,7 @@ export function roomViewLocation(scope: string, threadId?: string) {
         const saved = entries(device).filter(([id]) => !keys.includes(id))
         for (const k of keys) saved.push([k, { id: anchor.id, offset: anchor.offset }])
         device.setItem(ROOM_LOCATION_STORAGE, JSON.stringify(saved.slice(-maxEntries)))
-      } catch {
-        // Restoring server history remains available when storage is blocked or full.
-      }
+      } catch {}
     }
   }
   return { visit: () => read('sessionStorage'), device: () => read('localStorage'), write }

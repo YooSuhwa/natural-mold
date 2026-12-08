@@ -20,7 +20,6 @@ ID = {
     }.items()
 }  # fmt: skip
 
-# Runtime parameters injected per query by AuthzService (plan 7.3), never stored on a tuple.
 RUNTIME_PARAMETERS = frozenset({"current_time", "run_source", "user_ip"})
 
 _DOCUMENT = json.loads((Path(__file__).parents[2] / "app" / "authz" / "model.json").read_text())

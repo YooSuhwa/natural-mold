@@ -39,7 +39,6 @@ async def test_default_builder_policy_grants_builder_without_operator_or_company
                 "name": "Builder",
             },
         )
-    # Then: the org role grants creation capability without company/platform authority.
     assert result.status_code == 201
     user_id = UUID(result.json()["user"]["id"])
     assert result.json()["user"]["is_super_user"] is False
@@ -83,7 +82,6 @@ async def test_group_removed_after_issuance_rolls_back_new_account_and_invitatio
                 "invitation_token": created.json()["token"],
             },
         )
-    # Then: the flushed account is rolled back and the link is not consumed.
     assert result.status_code == 409
     assert result.json()["error"]["code"] == "invitation_group_unavailable"
     assert await db.scalar(select(User.id).where(User.email == "late-failure@example.com")) is None
@@ -112,7 +110,6 @@ async def test_closed_registration_refuses_even_a_valid_invitation(
                 "invitation_token": created.json()["token"],
             },
         )
-    # Then: the invitation cannot reopen closed account creation or consume the link.
     assert result.status_code == 403
     assert (
         await db.scalar(select(User.id).where(User.email == "closed-valid-link@example.com"))

@@ -1,6 +1,3 @@
-// Marketplace API client. Wraps `app/routers/marketplace.py` endpoints.
-// Authentication + CSRF handled by `apiFetch`.
-
 import { apiFetch } from './client'
 import type { MarketplaceAclList } from '@/lib/types/marketplace-acl'
 import type {
@@ -138,7 +135,6 @@ export const marketplaceApi = {
       body: JSON.stringify(body),
     }),
 
-  /** Named recipients (managers only); the item itself carries only their ids. */
   listACL: (itemId: string) => apiFetch<MarketplaceAclList>(`/api/marketplace/items/${itemId}/acl`),
 
   removeACLEntry: (itemId: string, userId: string) =>
@@ -156,9 +152,6 @@ export const marketplaceApi = {
       method: 'POST',
     }),
 
-  // ---- Admin (super_user) ----
-  // `disable` (owner+super) uses the public route above. `setListed` is
-  // super_user only and toggles catalog search visibility (PRD §11.7).
   adminSetListed: (itemId: string, isListed: boolean) =>
     apiFetch<MarketplaceItem>(`/api/marketplace/admin/items/${itemId}/listed`, {
       method: 'POST',

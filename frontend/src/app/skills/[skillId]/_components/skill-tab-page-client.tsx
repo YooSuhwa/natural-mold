@@ -25,10 +25,6 @@ import { renderSkillStudioTabShell } from './skill-studio-tab-shell'
 import { SkillRevisionSourceViewer } from './skill-revision-source-viewer'
 import { SkillSettingsSections } from './skill-settings-sections'
 
-/**
- * 스킬 스코프 탭 페이지 (평가/버전/소스/설정) — 기존 상세 다이얼로그의 탭
- * 컴포넌트를 4슬롯 렌더 프롭 계약 그대로 풀페이지 셸로 렌더한다 (스펙 AD-3).
- */
 export function SkillTabPageClient({
   skillId,
   tab,
@@ -36,7 +32,6 @@ export function SkillTabPageClient({
 }: {
   readonly skillId: string
   readonly tab: SkillScopedStudioTab
-  /** 소스 탭 전용 — 리비전 read-only 모드 (`?revision=`). */
   readonly revisionId?: string | null
 }) {
   const t = useTranslations('skill.studio')
@@ -61,8 +56,6 @@ export function SkillTabPageClient({
   }
 
   if (error instanceof ApiError) {
-    // Shared state (plan 13.1): a 403 on a visible skill offers an access request (S18);
-    // 404, 429 and 503 use the same display as every other screen.
     return (
       <div className="moldy-app-surface flex min-h-0 flex-1 items-center justify-center p-3">
         <ApiErrorState error={error} resource={{ type: 'skill', id: skillId }}>
@@ -103,12 +96,10 @@ function SkillTabBody({
   readonly revisionId: string | null
 }) {
   const router = useRouter()
-  // Plan 13.9: every tab is readable with can_view (the GET above); edits need can_edit.
   const access = useResourceAccess('skill', [skill])
   const canEdit = access.can(skill, 'can_edit')
   const shell = canEdit ? renderSkillStudioTabShell : renderSkillReadOnlyTabShell
   if (access.error) {
-    // Permissions could not be checked (503): no tab renders on a guess (fail closed).
     return (
       <div className="flex flex-1 items-center justify-center p-6">
         <PermissionsLoadError error={access.error} onRetry={() => void access.refetch()} />
@@ -146,10 +137,8 @@ function SkillTabBody({
     })
   }
   if (revisionId) {
-    // key — 같은 위치에서 ?revision=만 바뀔 때(back/forward) selectedPath 상태 리셋.
     return <SkillRevisionSourceViewer key={revisionId} skillId={skill.id} revisionId={revisionId} />
   }
-  // source — 저장(=리비전 생성)은 유지, 삭제/내보내기/자격증명은 설정 탭 소유 (D1/D2).
   if (skill.kind === 'text') {
     return <TextSkillEditor skillId={skill.id}>{shell}</TextSkillEditor>
   }

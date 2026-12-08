@@ -22,7 +22,6 @@ import { OrgPageFrame } from './org-page-frame'
 
 const KINDS: readonly CatalogKind[] = ['model', 'tool', 'skill', 'mcp_server']
 
-/** S09 카탈로그 정책 (`GET|PUT /api/orgs/{id}/catalog-policy`, `can_manage_policy`). */
 export function OrgCatalogContent() {
   const t = useTranslations('orgAdmin.catalog')
   return (
@@ -36,7 +35,6 @@ function CatalogBody({ organization }: { organization: OrganizationSummary }) {
   const t = useTranslations('orgAdmin.catalog')
   const info = useOrganizationInfo(organization.id)
   const access = orgAccess(organization, info.data?.permissions)
-  // Fail closed: nothing is requested until the server confirms `can_manage_policy`.
   const catalog = useOrgCatalog(organization.id, access.canManagePolicy && !!info.data)
 
   if (info.isLoading) return <Skeleton className="h-32 w-full" />

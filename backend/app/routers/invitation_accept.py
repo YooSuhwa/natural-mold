@@ -23,7 +23,7 @@ router = APIRouter(prefix="/api/invitations", tags=["invitation acceptance"])
 async def authenticated_acceptance(
     payload: InvitationAccept,
     user: CurrentUser = Depends(get_current_user),
-    _identity: AsyncSession = Depends(get_identity_db),  # I-06: joins a company's directory
+    _identity: AsyncSession = Depends(get_identity_db),
     mutation: OrgMutationRequest = Depends(mutation_request),
 ) -> InvitationAccepted:
     token = payload.token.get_secret_value()

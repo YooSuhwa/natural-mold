@@ -275,7 +275,6 @@ async def test_create_agent_persists_omitted_null_and_explicit_runtime_policy(
         unit_context(TEST_USER_ID),
     )
 
-    # Then NULL remains legacy-compatible and explicit false is stored canonically.
     assert omitted.runtime_policy is None
     assert explicit_null.runtime_policy is None
     assert explicit.runtime_policy == {
@@ -319,7 +318,6 @@ async def test_update_agent_distinguishes_omitted_policy_from_explicit_null(
         db, agent, AgentUpdate(runtime_policy=None), context=unit_context(TEST_USER_ID)
     )
 
-    # Then the stored override is cleared back to legacy-compatible NULL.
     assert cleared.runtime_policy is None
 
 
@@ -354,7 +352,6 @@ async def test_agent_response_exposes_stored_effective_and_source_policy(
     legacy_response = _agent_to_response(legacy)
     explicit_response = _agent_to_response(explicit)
 
-    # Then stored/effective/source remain distinct and explicit false survives.
     assert legacy_response.runtime_policy is None
     assert legacy_response.runtime_policy_source == "legacy_compat"
     assert legacy_response.runtime_policy_effective == RuntimePolicyV1(version=1)
@@ -381,7 +378,6 @@ async def test_agent_api_roundtrips_runtime_policy_tristate_and_rejects_malforme
         },
     )
 
-    # Then the response distinguishes stored NULL from effective defaults.
     assert created.status_code == 201
     body = created.json()
     agent_id = body["id"]
@@ -401,7 +397,6 @@ async def test_agent_api_roundtrips_runtime_policy_tristate_and_rejects_malforme
     omitted = await client.put(f"/api/agents/{agent_id}", json={"description": "kept"})
     fetched = await client.get(f"/api/agents/{agent_id}")
 
-    # Then update and GET preserve the complete canonical policy and false value.
     assert explicit.status_code == 200
     assert omitted.status_code == 200
     assert fetched.status_code == 200
@@ -414,7 +409,6 @@ async def test_agent_api_roundtrips_runtime_policy_tristate_and_rejects_malforme
 
     cleared = await client.put(f"/api/agents/{agent_id}", json={"runtime_policy": None})
 
-    # Then the response returns to legacy provenance without changing effective defaults.
     assert cleared.status_code == 200
     assert cleared.json()["runtime_policy"] is None
     assert cleared.json()["runtime_policy_source"] == "legacy_compat"
@@ -429,6 +423,5 @@ async def test_agent_api_roundtrips_runtime_policy_tristate_and_rejects_malforme
         json={"runtime_policy": {"version": 2}},
     )
 
-    # Then the public boundary fails closed with bounded validation responses.
     assert malformed.status_code == 422
     assert unknown.status_code == 422

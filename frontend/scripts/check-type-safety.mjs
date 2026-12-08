@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -19,10 +18,6 @@ const SKIP_PATH_PARTS = new Set([
 
 const TS_SUPPRESSION_RE = /@ts-(?:ignore|expect-error|nocheck)\b/g
 
-// Tests may need @ts-expect-error to simulate states the types forbid on
-// purpose (e.g. deleting window for an SSR path). Allow it there only when a
-// reason is written next to the directive; @ts-ignore/@ts-nocheck and
-// production code stay banned.
 const TEST_FILE_RE = /(?:\.(?:test|spec)\.[cm]?tsx?$|(?:^|\/)__tests__\/)/
 const MIN_SUPPRESSION_REASON_LENGTH = 3
 

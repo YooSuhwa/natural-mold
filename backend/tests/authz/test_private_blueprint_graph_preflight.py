@@ -102,7 +102,6 @@ async def test_tool_graph_preflight_when_late_dependency_resolves(
                 context=own,
                 body=CreateAgentFromBlueprintIn(model_id=model.id),
             )
-    # Then: rejection has zero executed or staged effects; control persists exact scope.
     if denied:
         assert dml == []
         assert not db.new and not db.dirty
@@ -170,7 +169,6 @@ async def test_mcp_graph_preflight_when_late_server_missing(
     body = CreateAgentFromBlueprintIn(
         model_id=model.id, credential_bindings={"mcp_early": credential.id}
     )
-    # When: the actual service resolves MCP dependencies without rollback protection.
     with materialization_sql(db) as dml:
         if denied:
             with pytest.raises(AppError) as caught:
@@ -178,7 +176,6 @@ async def test_mcp_graph_preflight_when_late_server_missing(
             assert caught.value.status == 422
         else:
             await create_agent_from_blueprint(db, blueprint_id=root.id, context=own, body=body)
-    # Then: rejected assignment leaves identity-map and persisted rows untouched.
     if denied:
         assert dml == []
         assert not db.new and not db.dirty

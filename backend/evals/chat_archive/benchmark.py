@@ -110,7 +110,7 @@ async def measure(case: int, mode: str, folder: Path) -> dict[str, Any]:
         state["_summarization_session_id"] = update["_summarization_session_id"]
         cutoffs.append(event["cutoff_index"])
         archive_path = event["file_path"]
-    peak = peak_rss_bytes()  # Capture runtime high-water mark before verifier allocations.
+    peak = peak_rss_bytes()
     if not isinstance(archive_path, str):
         raise RuntimeError("Compaction completed without an archive reference")
 

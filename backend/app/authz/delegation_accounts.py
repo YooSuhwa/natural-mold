@@ -60,7 +60,7 @@ async def delegation_carriers(db: AsyncSession, agent_id: UUID) -> list[Carrier]
     found: list[Carrier] = []
     for kind, rid in grants:
         cid = rid if kind == "credential" else held.get(kind, {}).get(rid)
-        if cid is not None:  # a tool/server without its owner's account lends nothing
+        if cid is not None:
             found.append((kind, rid, cid))
     return found
 
@@ -94,7 +94,7 @@ async def describe(db: AsyncSession, found: Iterable[Carrier]) -> list[dict[str,
     items: list[dict[str, object]] = []
     for kind, rid, cid in carriers:
         if cid not in credentials:
-            continue  # the credential is gone: nothing is lent
+            continue
         credential_name, owner = credentials[cid]
         items.append(
             {
@@ -117,5 +117,5 @@ async def delegated_accounts(db: AsyncSession, agent_id: UUID) -> list[dict[str,
         c
         for c in await delegation_carriers(db, agent_id)
         if c[0] != "credential" or c[2] not in lent
-    ]  # F-02 also grants the model credential itself: list it once, as the agent's
+    ]
     return await describe(db, [*links, *grants])

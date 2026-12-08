@@ -134,7 +134,6 @@ async function checkPreview(ctx, policyPath, initial, tenant) {
   assert.deepEqual(admitted?.metadata, {decision:'allowed', policy_version:saved.policy_version, observed_counts:{PERSON:1}})
   assert.ok(!JSON.stringify(admitted).includes('홍길동'))
   await ctx.page.goto(companySettings)
-  // In observe mode with no minima, a common email should yield counts without enforcement.
   await choose(ctx, '웹 채팅 보호 모드', '관찰')
   await entity(ctx, 'EMAIL', 'inherit')
   await entity(ctx, 'PERSON', 'inherit')
@@ -225,7 +224,6 @@ async function checkConcurrentDraft(ctx, policyPath) {
     await choose(second, '웹 채팅 보호 모드', '강제 적용')
     const published = await save(second, policyPath)
     await ctx.page.bringToFront()
-    // The mounted operator form periodically rereads effective state while its draft is dirty.
     const reload = ctx.page.getByRole('button', {name: '초안을 버리고 최신 설정 불러오기', exact: true})
     await ctx.expect(reload).toBeVisible({timeout})
     await ctx.expect(saveButton).toBeDisabled()

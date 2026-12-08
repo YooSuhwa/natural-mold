@@ -74,7 +74,6 @@ async def _approved_skill(
     )
     if link is None or link.link_status != "active":
         raise _denied()
-    # A separate delegator's grant is outside this direct-owner feature.
     return (
         link.delegated_by in (None, actor.user_id)
         and skill.kind == "package"
@@ -174,7 +173,6 @@ async def goal_scope_is_current(db: AsyncSession, scope: SandboxScope) -> bool:
         return (
             conversation.runtime_policy_hash == scope.policy_hash
             and conversation.runtime_policy_version == scope.policy_version
-            # Only a legacy goal workspace still depends on its goal version.
             and (
                 scope.goal_id is None
                 or await _active_goal(db, actor, conversation.id, scope=scope) is not None
@@ -191,8 +189,6 @@ async def goal_scope_is_current(db: AsyncSession, scope: SandboxScope) -> bool:
         )
     except AppError as exc:
         if exc.status >= 500:
-            # A temporarily unavailable authorization backend cannot decide
-            # whether a pending output must be discarded.
             raise
         return False
     except SkillSandboxError:
@@ -244,7 +240,6 @@ async def resolve_goal_sandbox_scope(
     ):
         raise _denied()
     if ctx.user_id != run.user_id:
-        # Fixed-identity execution for a different actor uses its per-call workspace.
         if in_flight is None and ctx.user_id == run.credential_subject_user_id:
             return None
         raise _denied()
@@ -259,8 +254,6 @@ async def resolve_goal_sandbox_scope(
             return None
     try:
         conversation = await _conversation(db, actor, run.agent_id, conversation_id)
-        # The gateway locks the conversation before the run. Refresh under a
-        # shared lock so cancel/goal edit cannot race acceptance of this lease.
         await db.refresh(run, with_for_update={"read": True, "of": ConversationRun})
         if (
             run.cancel_requested_at is not None

@@ -10,13 +10,13 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-import run_coverage_gate  # noqa: E402
-from check_coverage_baseline import (  # noqa: E402
+import run_coverage_gate
+from check_coverage_baseline import (
     CoverageContractError,
     check_backend,
     check_frontend,
 )
-from project_gate_runtime import ProjectGateError  # noqa: E402
+from project_gate_runtime import ProjectGateError
 
 
 def _write(path: Path, value: dict[str, object]) -> Path:

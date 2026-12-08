@@ -48,7 +48,6 @@ async def test_scheduler_leadership_is_exclusive_and_released_for_takeover(
 
             assert blocked is False
             if failed_check:
-                # A statement error leaves a live backend holding its session lock.
                 from sqlalchemy.exc import DBAPIError
 
                 holder = scheduler._scheduler_leader_connection

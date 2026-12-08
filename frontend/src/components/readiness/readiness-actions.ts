@@ -25,13 +25,6 @@ const REQUESTABLE: Partial<Record<ReadinessKind, RequestableType>> = {
   sub_agent: 'agent',
 }
 
-/**
- * The S21 button of one 12.1 item: `connect_by_me` on a per-user tool/MCP server opens
- * the S23 dialog (anything else of mine — an expired shared credential or the model's —
- * is fixed on the credentials screen); `owner_must_connect` notifies the owner;
- * `no_permission` requests access to the item, or to the agent when it is counted only
- * (`via: agent_manager`). `unavailable` waits for an administrator.
- */
 export function readinessItemAction(
   item: ReadinessItem,
   agentId: string,
@@ -65,7 +58,6 @@ export function readinessItemAction(
   return null
 }
 
-/** The panel's "확인" (plan "연결하고 시작") is active once every required item is ready (12.2 ready/limited). */
 export function canStart(overall: ReadinessOverall): boolean {
   return overall === 'ready' || overall === 'limited'
 }

@@ -55,7 +55,6 @@ def test_normalize_openrouter_extracts_pricing_and_modalities() -> None:
                 "pricing": {"prompt": "0.000001", "completion": "0.000005"},
                 "supported_parameters": ["tools", "reasoning"],
             },
-            # Missing 'id' is dropped.
             {"name": "no-id"},
         ]
     }
@@ -81,10 +80,10 @@ def test_normalize_llm_prices_converts_per_million_to_per_token() -> None:
                 "id": "claude-3-haiku",
                 "vendor": "anthropic",
                 "name": "Claude 3 Haiku",
-                "input": 0.25,  # per million
+                "input": 0.25,
                 "output": 1.25,
             },
-            {"id": "broken"},  # vendor missing → dropped
+            {"id": "broken"},
         ]
     }
     out = normalize.normalize_llm_prices(raw)
@@ -110,7 +109,6 @@ def test_normalize_pydantic_genai_handles_dict_and_list_prices() -> None:
                     "id": "claude-opus-4-6",
                     "name": "Claude Opus 4.6",
                     "context_window": 200000,
-                    # Tiered pricing wrapped in a list — pick the unconstrained baseline.
                     "prices": [
                         {
                             "prices": {
@@ -125,7 +123,6 @@ def test_normalize_pydantic_genai_handles_dict_and_list_prices() -> None:
                 },
             ],
         },
-        # Garbage entry should be ignored, not crash.
         "junk",
     ]
     out = normalize.normalize_pydantic_genai(raw)
@@ -144,6 +141,5 @@ def test_provider_alias_normalizes_known_variants() -> None:
     assert normalize._normalize_provider("Azure_OpenAI") == "azure_openai"
     assert normalize._normalize_provider("googleai") == "google_genai"
     assert normalize._normalize_provider("x-ai") == "xai"
-    # Unknown values pass through lowercased so we never silently drop data.
     assert normalize._normalize_provider("WeirdNew") == "weirdnew"
     assert normalize._normalize_provider(None) is None

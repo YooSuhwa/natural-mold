@@ -83,7 +83,6 @@ async def test_grant_applied_during_the_run_is_not_deleted(
             await age_activity(db)
 
     _after_first_snapshot(monkeypatch, grant)
-    # The store read happens first, so the stored side must already show the new tuple.
     fx.store.tuples[(new.user, new.relation, new.object)] = new
     report = await reconcile_store(TestSession, fx.store, mode="repair", drain=True, now=START)
     assert report.extra == 0 and report.held == 1 and report.queued == 0

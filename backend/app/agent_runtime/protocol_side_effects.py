@@ -102,8 +102,6 @@ def _ui_data_protocol_event(
     seq: int,
     index: int,
 ) -> StoredProtocolEvent:
-    # Custom name ``ui_data`` (no ``moldy.`` prefix — the frontend normalizes
-    # both forms), matching the artifact/memory side-effect convention here.
     event_id = f"{source_event['id']}:ui_data:{index}"
     return stored_custom_protocol_event(
         run_id=source_event["run_id"],
@@ -127,7 +125,7 @@ async def prepare_artifact_recorder(
         return None
     try:
         await artifact_recorder.prepare()
-    except Exception:  # noqa: BLE001 - optional artifact indexing must not fail streaming.
+    except Exception:
         logger.exception("artifact recorder prepare failed (run_id=%s)", run_id)
         return None
     return artifact_recorder
@@ -146,7 +144,7 @@ async def _collect_artifact_events(
             tool_name=tool_name,
             tool_call_id=tool_call_id,
         )
-    except Exception:  # noqa: BLE001 - optional artifact indexing must not fail streaming.
+    except Exception:
         logger.exception(
             "artifact recorder collect failed (run_id=%s, tool=%s)",
             source_event["run_id"],
@@ -189,8 +187,6 @@ def _collect_ui_data_events(
     emitted: list[StoredProtocolEvent] = []
     seq = next_seq
     for index, payload in enumerate(payloads):
-        # ``run_id`` keys the frontend store/attach to this run's assistant
-        # message (same rule as FILE_EVENT's assistant_msg_id || run_id).
         payload["run_id"] = source_event["run_id"]
         seq += 1
         emitted.append(_ui_data_protocol_event(source_event, payload=payload, seq=seq, index=index))

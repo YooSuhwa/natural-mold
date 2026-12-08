@@ -43,7 +43,7 @@ ORG_INSTALLER = ("installer", "organization", ORG)
     ("visibility", "acl", "expected"),
     [
         ("private", [], set()),
-        ("private", ACL, set()),  # owner only; a manager grant would imply viewer/installer
+        ("private", ACL, set()),
         (
             "restricted",
             ACL,
@@ -51,7 +51,7 @@ ORG_INSTALLER = ("installer", "organization", ORG)
         ),
         ("restricted", [(U1, "install")], {("installer", "user", U1)}),
         ("public", [], {ORG_INSTALLER}),
-        ("public", ACL, {ORG_INSTALLER, ("manager", "user", U3)}),  # C-01 deviation
+        ("public", ACL, {ORG_INSTALLER, ("manager", "user", U3)}),
         ("unlisted", [], {ORG_INSTALLER}),
         ("unlisted", ACL, {ORG_INSTALLER, ("manager", "user", U3)}),
     ],

@@ -213,7 +213,6 @@ async function published(reader, message) {
 }
 
 async function revoked(reader) {
-  // The reader remains on the already-open preview when Python revokes the grant.
   await reader.page.bringToFront()
   await expect(reader.page.getByRole('heading', { name: '룸을 열 수 없습니다', exact: true })).toBeVisible(timing)
   await expect(reader.page.getByText(versions.shared.text.trim(), { exact: true })).toHaveCount(0, timing)

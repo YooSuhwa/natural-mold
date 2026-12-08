@@ -245,7 +245,6 @@ async def _transition_to_running(
             )
         except AppError:
             if isinstance(target.conversation.context, RoomExecutionContext):
-                # Room starts distinguish a pause from withdrawal at the physical run boundary.
                 raise
             run = await session.scalar(
                 select(ConversationRun)
@@ -269,7 +268,6 @@ async def _transition_to_running(
         run = await lock_executable_run(session, target)
         if run is None:
             return None, False
-        # ``start=False`` (prepared lease probe): classify without starting.
         if run.status != "queued" or not start:
             return run, False
         from app.services.conversation_goal_worker import automatic_run_can_start
@@ -310,8 +308,6 @@ async def _transition_to_running(
                         recovery_model_attempt_limit
                     )
                 require_owner_fence = True
-        # A Room tool can issue an external write even when its graph cannot resume
-        # from a checkpoint. It still needs an owner for tool receipts and revocation.
         if require_owner_fence or isinstance(target.conversation.context, RoomExecutionContext):
             claim_run_owner(run, worker_instance_id)
         await session.commit()
@@ -362,8 +358,6 @@ async def _heartbeat_until_terminal(
                     )
                 ).one_or_none()
             if run is None or not run.is_active:
-                # Terminalized elsewhere (archive cascade, stale sweep of another
-                # worker): stop the local task; the run finalizes nothing new.
                 if run is not None:
                     registry.request_cancel(run_id, reason="stop")
                 return None

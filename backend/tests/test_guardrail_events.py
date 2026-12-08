@@ -153,7 +153,7 @@ async def test_each_check_is_a_guardrail_observation(monkeypatch: pytest.MonkeyP
     guard = Guard(KR_DEFAULT, None, RunScope(None, run_id="run-4"))
 
     await guard.check([f"주민번호 {RRN}"], "llm_send")
-    await guard.check(["답변"], "output", record=False)  # display copies are not traced
+    await guard.check(["답변"], "output", record=False)
 
     [span] = spans
     assert (span["as_type"], span["name"]) == ("guardrail", "guardrail.llm_send")
@@ -170,7 +170,6 @@ async def test_replayed_message_blocks_have_one_audit_per_message(db: AsyncSessi
         guard = Guard(KR_DEFAULT, scope.org_context.tenant_id if scope.org_context else None, scope)
         checked = await guard.check([SECRET], "llm_send", message_ids=[message_id])
         assert checked[0].blocked
-        # A second stage may report a distinct detection for the same graph message.
         result = await guard.check([SECRET], "tool_result", message_ids=[message_id])
         assert result[0].blocked
         await guard.flush()

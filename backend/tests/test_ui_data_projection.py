@@ -23,8 +23,6 @@ def test_operational_tool_names_are_empty() -> None:
 
 
 def test_demo_tool_not_recognized_when_disabled() -> None:
-    # Airtight regression-zero: without demo_enabled the demo tool name is NOT
-    # recognized, so even a (hypothetical) production collision projects nothing.
     result = json.dumps({"ui_type": "demo_note", "text": "hello"})
     assert ui_data_from_tool_result(DEMO_UI_DATA_TOOL_NAME, result, tool_call_id="c") == []
 
@@ -145,7 +143,6 @@ def test_missing_ui_type_returns_empty() -> None:
 
 
 def test_unknown_ui_type_fails_safe() -> None:
-    # Unknown/unsupported type → ValidationError → drop (mirrors frontend fail-safe).
     assert (
         project_demo(json.dumps({"ui_type": "not_a_real_type", "foo": "bar"}), tool_call_id=None)
         == []
@@ -185,7 +182,6 @@ def test_execute_in_skill_strips_output_files_suffix() -> None:
 def test_execute_in_skill_empty_output_projects_nothing() -> None:
     assert ui_data_from_tool_result("execute_in_skill", "", tool_call_id="c") == []
     assert ui_data_from_tool_result("execute_in_skill", "   \n", tool_call_id="c") == []
-    # OUTPUT_FILES만 있고 stdout이 비면 카드도 없다 (파일 칩은 pill이 담당).
     assert (
         ui_data_from_tool_result("execute_in_skill", "\n\nOUTPUT_FILES: a.png", tool_call_id="c")
         == []
@@ -202,7 +198,6 @@ def test_execute_in_skill_truncates_huge_output() -> None:
 
 
 def test_transformer_active_without_demo_flag() -> None:
-    # 실도구 transformer는 demo 게이트와 무관하게 항상 동작한다.
     payloads = ui_data_from_tool_result(
         "execute_in_skill", "ok", tool_call_id="c", demo_enabled=False
     )

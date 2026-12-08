@@ -42,9 +42,6 @@ from app.schemas.artifact import ArtifactSummary
 from app.schemas.conversation import MessagesEnvelope
 from app.schemas.share import SharedConversationView, ShareLinkResponse
 from app.services import audit_service, share_cache, share_service
-
-# ``chat_service``/``trace_storage``/``chat_secrets`` are re-exported: tests patch
-# ``app.routers.shares.<module>.<function>`` and ``share_public_view`` reads them as attributes.
 from app.services import chat_service as chat_service
 from app.services import trace_storage as trace_storage
 from app.services.artifact_service import ArtifactNotFoundError
@@ -144,20 +141,8 @@ async def revoke_share(
         metadata={"revoked_count": len(revoked_tokens)},
     )
     await db.commit()
-    # Drop cached snapshots so a stale (token, checkpoint) within TTL can't
-    # outlive the revoke. Cheap: at most one active token per conversation.
     for token in revoked_tokens:
         share_cache.invalidate_token(token)
-
-
-# ---------------------------------------------------------------------------
-# Public visitor endpoints (no auth). Every read resolves the token through
-# ``load_share_with_conversation_and_agent`` first, which also applies the org's
-# ``allow_public_share_links`` setting (D-10) and the company check (I-08: the
-# link's company and organization must be active, else 404) before any cache
-# lookup. ``public_share_rate_scope`` puts the token's company into the
-# ``(tenant_id, ip)`` rate-limit bucket before the limiter runs.
-# ---------------------------------------------------------------------------
 
 
 @router.get("/api/shares/{share_token}", response_model=SharedConversationView)
@@ -202,8 +187,6 @@ async def get_public_share_messages(
     share = await require_public_share(db, share_token)
 
     checkpoint_id = share.conversation.active_branch_checkpoint_id
-    # ``SharedConversationView``와 같은 token이지만 envelope은 shape이 다르므로
-    # share_cache가 별도 namespace key로 캡슐화한다.
     cached = share_cache.get_envelope(share_token, checkpoint_id)
     if cached is not None:
         return cached

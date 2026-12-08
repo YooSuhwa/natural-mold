@@ -159,7 +159,6 @@ async def _settle(
         period.valid_until = _last_deadline(retained)
         period.confirmed_sources = _encode(retained) if shared else None
         del coverage[period.user_id]
-    # Close the partial unique slot before inserting a rejoin.
     await db.flush()
     if open_verified:
         db.add_all(
@@ -208,7 +207,6 @@ async def reconcile_room_members(
     await _settle(
         db, room, coverage, stamp, shared=shared, open_verified=not shared, joined_seq=joined_seq
     )
-    # Bookkeeping must not reorder or update the user-visible room.
     await db.execute(
         update(Room)
         .where(Room.id == room.id, Room.tenant_id == room.tenant_id, Room.org_id == room.org_id)
@@ -247,7 +245,6 @@ async def confirm_room_members(
             )
         except AuthzUnavailable:
             return False
-        # Recheck deadlines against the instant at which the external check finished.
         stamp = _stamp(now)
         eligible: Coverage = {}
         for person in viewed:

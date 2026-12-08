@@ -131,7 +131,6 @@ export function greenhouse(
     return pane;
   }
 
-  // Each upright glazed bay sits on a low rendered plinth with a painted sill.
   function bay(x: number, z: number, length: number, alongZ: boolean) {
     const bar = (color: string, depth: number, height: number, y: number) =>
       k.box(
@@ -168,7 +167,6 @@ export function greenhouse(
   for (const z of [-1, 0, 1])
     k.box(house, moulding, 0.09, 1.93, 0.068, -1.65, 1.51, z);
 
-  // Both side bays stop at the jambs. Glass, rail and plinth all leave the door clear.
   const endBay = 2 - doorwayHalf;
   const endCenter = doorwayHalf + endBay / 2;
   for (const side of [-1, 1]) {

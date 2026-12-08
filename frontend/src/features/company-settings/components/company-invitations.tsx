@@ -19,7 +19,6 @@ import { formatDisplayDateTime } from '@/lib/utils/display-format'
 import type { CompanyScope } from './company-admin-gate'
 import { CompanyInviteDialog, InvitationTokenResult } from './company-invite-dialog'
 
-/** S06 "회사에 초대": invitation links (no mail is sent, Q19); tokens go to the clipboard only. */
 export function CompanyInvitations({ scope }: { scope: CompanyScope }) {
   const t = useTranslations('orgAdmin.companySettings.invitations')
   const errorMessage = useOrgErrorMessage()
@@ -27,7 +26,6 @@ export function CompanyInvitations({ scope }: { scope: CompanyScope }) {
   const page = useTenantInvitations(scope.tenantId, pager.cursor)
   const { revoke, resend } = useTenantInvitationMutations(scope.tenantId)
   const searchParams = useSearchParams()
-  // ``?invite=1`` (the solo workspace's "make it a team" entry) opens the dialog at once.
   const [inviting, setInviting] = useState(() => searchParams.get('invite') === '1')
   const [resent, setResent] = useState<TenantInvitationCreated | null>(null)
   const version = scope.overview.updated_at

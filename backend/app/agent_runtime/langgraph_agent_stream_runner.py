@@ -36,7 +36,6 @@ from app.agent_runtime.streaming import StreamErrorRecord
 from app.hooks import hooks
 from app.observability.langfuse import LangfuseTraceRecord, build_langfuse_run_context
 
-# Legacy import names kept on the facade (patching stdlib names here does not reach moved bodies).
 __all__ = ["_append_run_message_id", "_hook_ctx_for_agent", "_hook_result_from_usage"]
 __all__ += ["_prepare_agent", "_stream_langgraph_with_secrets", "asyncio", "time", "_uuid"]
 __all__ += ["build_langfuse_run_context", "configure_run_metrics_callback", "hooks"]

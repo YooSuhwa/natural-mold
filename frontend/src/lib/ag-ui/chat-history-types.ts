@@ -370,8 +370,6 @@ export function parsePublicInterrupts(
       parsed.data
     const moldy = object.safeParse(metadata?.moldy)
     const readOnly = moldy.success && moldy.data.actionable === false
-    // Only the authorized snapshot supplies current child slots. A replayed
-    // RUN_FINISHED record can carry historical prompts, but cannot grant access.
     const legacyAccess =
       !readOnly &&
       moldy.data?.legacyInterruptAccess === true &&
@@ -420,7 +418,6 @@ export function parsePublicInterrupts(
   return Array.from(active.values(), (entry) => entry.interrupt)
 }
 
-/** Attachments resolve through the authorized files query. Persisted chat only carries visible text. */
 function publicTranscript(
   rows: readonly unknown[],
   links: readonly AgUiMessageLink[],

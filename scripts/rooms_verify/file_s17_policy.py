@@ -1,7 +1,5 @@
 """Inspect the two supported file types through the actual Room HTTP and local object store."""
 
-# ruff: noqa: S101 -- assertions are the acceptance criteria.
-
 from __future__ import annotations
 
 import asyncio
@@ -79,7 +77,6 @@ async def saved_state(fixture: WorkFixture) -> tuple:
         / str(fixture.room_id)
         / "file-objects"
     )
-    # Creating a temporary object and deleting it would still advance the directory mtime.
     try:
         metadata = await asyncio.to_thread(directory.stat)
         touched = metadata.st_mtime_ns

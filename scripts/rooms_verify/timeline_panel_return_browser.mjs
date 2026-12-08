@@ -51,7 +51,6 @@ try {
   await switchTo(state.room)
   await expect(roomRegion(page)).toBeVisible()
   assert.equal(new URL(page.url()).searchParams.has('thread'),false)
-  // Park an already-authorized response from A through an actual client-side navigation.
   const history = url => url.pathname === '/api/rooms/' + state.room + '/history' && url.searchParams.get('thread') === ma
   const held = Promise.withResolvers()
   const release = Promise.withResolvers()

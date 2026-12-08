@@ -140,7 +140,6 @@ def test_outcomes_from_a_finished_state() -> None:
     assert structured_outcome({"structured_response": model.model_validate(GOOD)}, SCHEMA) == (
         StructuredOutcome("ok", model.model_validate(GOOD).model_dump(mode="json"))
     )
-    # A state value is checked again, never trusted.
     assert structured_outcome({"structured_response": {"urgent": 1}}, SCHEMA).status == (
         "schema_invalid"
     )

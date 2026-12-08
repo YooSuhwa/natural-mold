@@ -119,7 +119,6 @@ async def discover_protected_resource_metadata(
     last_error: Exception | None = None
     for candidate in candidates:
         try:
-            # D10: the MCP server itself is reached only through the gateway when it is on.
             body = (
                 await _gateway_json(candidate)
                 if client is None and gateway.enabled()
@@ -128,7 +127,7 @@ async def discover_protected_resource_metadata(
             servers = body.get("authorization_servers")
             if isinstance(servers, list) and all(isinstance(v, str) for v in servers) and servers:
                 return ProtectedResourceMetadata(authorization_servers=servers, raw=body)
-        except Exception as exc:  # noqa: BLE001 - try next metadata URL
+        except Exception as exc:
             last_error = exc
     raise ValueError(
         f"Failed to discover protected resource metadata from {', '.join(candidates)}: {last_error}"
@@ -193,10 +192,6 @@ async def discover_authorization_server_metadata(
     for candidate in candidates:
         try:
             metadata = _parse_authorization_server(await get_json(candidate, client=client))
-            # RFC 8414 §3.3: the issuer must be identical to the AS URL we asked
-            # about, whichever well-known path (incl. origin-root fallbacks) served
-            # it — otherwise a hostile document could pick the issuer that the
-            # RFC 9207 ``iss`` check later trusts.
             if metadata.issuer != authorization_server_url:
                 issuer_rejected = True
                 raise AuthorizationServerIssuerError(f"issuer mismatch at {candidate}")
@@ -204,7 +199,7 @@ async def discover_authorization_server_metadata(
                 return metadata
             if first_valid is None:
                 first_valid = metadata
-        except Exception as exc:  # noqa: BLE001 - try next metadata URL
+        except Exception as exc:
             last_error = exc
     if first_valid is not None:
         return first_valid

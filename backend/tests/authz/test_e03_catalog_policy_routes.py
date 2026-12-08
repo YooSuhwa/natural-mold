@@ -81,7 +81,6 @@ async def test_enforced_put_turns_can_use_off_and_back_on(
         select(ResourceGrant.state).where(ResourceGrant.resource_id == catalog.tool)
     )
     assert set(revoked) == {"revoked"}
-    # The returned ETag is the stored version: a follow-up edit is not a stale write.
     headers = {**org_fixture.session.headers(), "If-Match": changed.headers["etag"]}
     path = f"/api/orgs/{org_fixture.first}/catalog-policy"
     restored = await raw_client.put(path, json={"items": []}, headers=headers)
@@ -93,7 +92,6 @@ async def test_legacy_put_stores_policy_without_fanout_writes(
     db: AsyncSession, raw_client: AsyncClient, org_fixture: OrgFixture
 ) -> None:
     catalog = await _seed(db, org_fixture)
-    # The fixture's signup queued its (inert in legacy) membership tuples; the PUT adds none.
     queued = await db.scalar(select(func.count()).select_from(AuthzOutbox))
     changed = await _put(
         raw_client, org_fixture, [{"type": "tool", "id": str(catalog.tool), "enabled": False}]

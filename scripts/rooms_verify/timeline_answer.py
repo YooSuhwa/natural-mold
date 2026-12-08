@@ -1,6 +1,5 @@
 """S14: answer one live, private Room question through its published command surface."""
 
-# ruff: noqa: S101 -- assertions define acceptance of the native worker and API.
 from __future__ import annotations
 
 import asyncio
@@ -261,7 +260,6 @@ def _no_private(value: object, secrets: tuple[str, ...]) -> None:
 
 
 def _check_service_logs(directory: Path, secrets: tuple[str, ...]) -> int:
-    # Scan line-by-line without retaining or printing unrelated request logs.
     replicas = list(directory.glob("replica-*.log"))
     workers = list(directory.glob("*-worker.log"))
     if len(replicas) < 2 or not workers:

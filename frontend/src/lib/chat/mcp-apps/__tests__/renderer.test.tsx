@@ -50,7 +50,6 @@ describe('Moldy MCP App renderer resource', () => {
     expect(policy.handlers).not.toHaveProperty('callTool')
     expect(policy.handlers).not.toHaveProperty('readResource')
 
-    // Then both generic actions fail closed and no arbitrary link or message executes.
     await expect(policy.handlers?.openLink?.({ url: 'https://attacker.invalid' })).rejects.toThrow(
       'MCP App capability is not granted',
     )

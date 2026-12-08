@@ -162,11 +162,8 @@ async def extend_proof_conversation(
     if proof.covers_conversation(conversation_id):
         return held_conversation(db, conversation_id, context=context)
     if proof.archived_bypass:
-        # An archived-org proof is bound to its lease's exact Conversation.
         raise ExecutionProofError("execution_scope_expansion_denied")
     if inserted_in_transaction(db, Conversation.__tablename__, conversation_id):
-        # Created by this transaction: no other transaction can hold it, so it
-        # joins as exact owned state without a lock or cursor movement.
         owned = await db.get(Conversation, conversation_id)
         if owned is None or not matches_execution_conversation(owned, context):
             return None

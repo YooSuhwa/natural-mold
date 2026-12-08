@@ -107,8 +107,6 @@ async def _install_template_skills(
             logger.warning("template skill %r auto-install failed; skipping", slug, exc_info=True)
             continue
         except AppError as error:
-            # The company lets only some people register skills (plan 3.6): the agent is
-            # still made, without the skill this person may not add.
             if error.code != "capability_required":
                 raise
             logger.warning("template skill %r not installed: registration is restricted", slug)
@@ -118,8 +116,6 @@ async def _install_template_skills(
 
     if not skill_ids:
         return []
-    # A re-used installation can point at a skill the user has since deleted;
-    # attach only skill rows that still exist and belong to the user.
     result = await db.execute(
         select(Skill.id).where(Skill.id.in_(skill_ids), private_scope_predicate(Skill, context))
     )
@@ -133,13 +129,11 @@ async def _install_template_skills(
 async def create_agent(
     db: AsyncSession, data: AgentCreate, context: OrgContext, *, agent_id: uuid.UUID | None = None
 ) -> Agent:
-    mark_org_writer(db)  # F-02: the prefix takes the org row FOR UPDATE (no upgrade)
+    mark_org_writer(db)
     await resolve_private_actor(
         db, PrivateResourceActor(context.user_id, context.org_id, context.tenant_id)
     )
     await registration.admit(db, context, "agent")
-    # Parent creation gate: Tenant -> Organization -> owner memberships -> User,
-    # freshly revalidated, before the Agent insert (archived org denies).
     await require_execution_prefix(db, context)
     await validate_agent_capabilities(db, context.tenant_id, data.runtime_policy)
     await _validate_agent_binding_ids(db, data, context)
@@ -190,7 +184,6 @@ async def create_agent(
         )
         tool_ids_to_link.extend(r[0] for r in result.all())
 
-    # D17 (E-06): account-carrying tools/MCP servers need can_share unless owned.
     await require_attachable(db, context, tool_ids=tool_ids_to_link, mcp_tool_ids=data.mcp_tool_ids)
     if tool_ids_to_link:
         agent.tool_links = _build_tool_links(tool_ids_to_link, actor)
@@ -221,14 +214,14 @@ async def create_agent(
             for idx, sid in enumerate(data.sub_agent_ids)
         ]
 
-    added = await added_keys(  # the transient agent's links, read before it is added
+    added = await added_keys(
         db,
         tool_ids=[link.tool_id for link in agent.tool_links],
         mcp_tool_ids=[link.mcp_tool_id for link in agent.mcp_tool_links],
         skill_ids=[link.skill_id for link in agent.skill_links],
         agent_ids=[link.sub_agent_id for link in agent.sub_agent_links],
     )
-    await lock_delegations(db, context)  # E-02 order: org row before the agent/link writes
+    await lock_delegations(db, context)
     db.add(agent)
     await db.flush()
     await sync_agent_delegations(db, context, agent.id, added=added)

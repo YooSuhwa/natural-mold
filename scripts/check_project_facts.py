@@ -2,8 +2,6 @@
 # /// script
 # requires-python = ">=3.12"
 # ///
-# cd backend && uv run python ../scripts/check_project_facts.py
-# allow: SIZE_OK — this stdlib-only repository gate stays directly executable without helper drift.
 """Deterministically check tracked project facts without loading runtime configuration."""
 
 from __future__ import annotations
@@ -367,7 +365,6 @@ def _validate_document_contracts(
     if len(e2e_matches) != 1 or e2e_matches[0][1] not in refresh_dates:
         raise RuntimeError("E2E current-source contract is stale or missing")
     if e2e_matches[0][0] == "covered":
-        # Source existence is checkable here; pass/fail belongs to the E2E runner.
         _text(texts, PROFILE_E2E_SPEC)
 
     adr_matches = RUNTIME_POLICY_CONTRACT.findall(_text(texts, RUNTIME_POLICY_ADR))
@@ -376,7 +373,6 @@ def _validate_document_contracts(
         for path, source in texts.items()
         if path.match("backend/alembic/versions/*.py")
     }
-    # ADRs record the introducing migration, not the ever-changing current head.
     if len(adr_matches) != 1 or adr_matches[0] not in known_revisions:
         raise RuntimeError("ADR-022 runtime-policy contract is stale or missing")
 
@@ -392,8 +388,8 @@ def _validate_document_contracts(
 
 def _tracked_texts(root: Path) -> tuple[dict[PurePosixPath, str], frozenset[PurePosixPath]]:
     root = root.resolve()
-    result = subprocess.run(  # noqa: S603 -- fixed git subcommand reads only this repository index
-        ["git", "-C", str(root), "ls-files", "-z"],  # noqa: S607 -- git must resolve through PATH
+    result = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z"],
         capture_output=True,
         check=False,
     )

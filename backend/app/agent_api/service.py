@@ -33,7 +33,6 @@ from app.schemas.agent_api import (
 )
 
 FIXED_IDENTITY_REASON_CODE = "fixed_identity_required"
-# Existing denials reused when the caller lost agent#can_deploy (D-06).
 _AGENT_MISSING = ("AGENT_NOT_FOUND", "agent not found")
 _DEPLOYMENT_MISSING = ("AGENT_DEPLOYMENT_NOT_FOUND", "deployment not found")
 _UNAVAILABLE = ("AGENT_API_DEPLOYMENT_NOT_FOUND", "one or more deployments are unavailable")

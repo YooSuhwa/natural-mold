@@ -6,12 +6,6 @@ export interface DemoNoteCardProps {
   readonly text: string
 }
 
-/**
- * Phase 1 generative-UI demo component. Renders a typed ``demo_note`` payload as
- * a labeled box, proving the end-to-end pipeline (backend emit → custom SSE →
- * ingestion → registry → data part → render). Real components (DataTable/Chart/
- * Stats/Terminal) are added in Phase 2.
- */
 export function DemoNoteCard({ text }: DemoNoteCardProps) {
   return (
     <div

@@ -159,7 +159,7 @@ def _snapshot(
         "rules": rules_to_json(rules) if rules is not None else None,
         "tool_risk": dict(tool_risk.actions) if tool_risk is not None else None,
     }
-    if tool_risk is not None and tool_risk.always_ask:  # stored only when set (shape kept)
+    if tool_risk is not None and tool_risk.always_ask:
         snapshot["always_ask_tools"] = sorted(tool_risk.always_ask)
     if tool_risk is not None and tool_risk.tools:
         snapshot["tool_policies"] = {
@@ -180,7 +180,6 @@ def _from_snapshot(record: dict[str, Any], tenant_id: uuid.UUID | None = None) -
     try:
         tools = tool_policies_from_json(record.get("tool_policies"))
     except InvalidToolRiskError:
-        # Our own snapshot, unreadable: every tool with a policy is off rather than open.
         raw = record.get("tool_policies")
         tools = {str(key): _OFF for key in raw} if isinstance(raw, dict) else {}
     gate = None
@@ -236,8 +235,6 @@ async def _latest_pinned(
             or context.conversation_id != conversation_id
         ):
             raise GateRejected(GateReason.INVALID_ADMISSION)
-        # Rebuild the child's authority in this worker session. Its recorded answer and
-        # predecessor must belong to the same assignment, including after a handoff.
         await recheck_room_execution(db, context)
         parent_metadata = await db.scalar(
             select(ConversationRun.metadata_json)
@@ -293,8 +290,6 @@ async def _latest_pinned(
         record = (run.metadata_json or {}).get(RUN_METADATA_KEY)
         if isinstance(record, dict):
             if parent_run_id is not None:
-                # Keep the historical company-rule and tool-policy selection, but
-                # inherit only the verified parent's conversation admission.
                 record = dict(record)
                 record.pop("conversation_gate", None)
                 if parent_gate is not None:

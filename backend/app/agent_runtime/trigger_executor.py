@@ -93,7 +93,6 @@ async def _invoke_trigger(request: _TriggerInvocation) -> str | TriggerAwaitingA
     )
     if request.config.unattended_approval != "wait" or request.trigger_run_id is None:
         return output
-    # 17.3: the graph paused on an approval; the run releases its slot and waits.
     waiting = await waiting_interrupts(uuid.UUID(request.config.thread_id))
     if (
         waiting
@@ -170,7 +169,6 @@ async def execute_trigger(
     trigger_uuid = uuid.UUID(trigger_id)
     tenant = await _trigger_tenant(trigger_uuid)
 
-    # A missing trigger keeps an unbound session; the claim logs and skips it.
     async with tenant_session(tenant, maker=async_session) as db:
         claim = await claim_trigger_run(
             db, trigger_id, trigger_uuid, force=force, firing_id=firing_id

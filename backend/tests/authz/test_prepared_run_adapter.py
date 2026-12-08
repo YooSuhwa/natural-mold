@@ -53,7 +53,7 @@ async def test_adapter_builds_complete_inputs_from_seeded_rows_under_locks(
     memory = akit.Memory()
     prepare = akit.resolver(seeded, tmp_path, memory)
     locked: list[bool] = []
-    resolve_config = prepare._request.resolve_config  # noqa: SLF001
+    resolve_config = prepare._request.resolve_config
 
     async def recording(tx: AsyncSession, run: ConversationRun) -> Any:
         proof = live_proof(tx)
@@ -67,7 +67,7 @@ async def test_adapter_builds_complete_inputs_from_seeded_rows_under_locks(
         assert cfg.past_conversations
         return cfg
 
-    object.__setattr__(prepare._request, "resolve_config", recording)  # noqa: SLF001
+    object.__setattr__(prepare._request, "resolve_config", recording)
     compiled: list[Any] = []
     materials: list[Any] = []
     compile_root, digest = prepared_run_materializer.compile_root, compute_prepared_run_digest
@@ -94,7 +94,6 @@ async def test_adapter_builds_complete_inputs_from_seeded_rows_under_locks(
     root_tools = lease.runnable.nodes["tools"].bound.tools_by_name
     assert {"lookup", "ask_user", "task"} <= set(root_tools)
     assert REFERENCE_TOOL_NAMES.isdisjoint(root_tools)
-    # MCP tools need approval: merged into the compiled (probe + final) HITL policy.
     assert len(compiled) == 2 and all("lookup" in policy for policy in compiled)
     assert {"sk-root", "sk-child", "pw-child-secret"} <= lease.secret_values
     (material,) = materials
@@ -203,7 +202,6 @@ CASES: dict[str, tuple[dict[str, Any], str]] = {
     "child_provider": ({"mutate": _provider}, "child:{child}:provider:bedrock"),
     "child_key": ({"child_key": None}, "child:{child}:llm_credential_missing"),
     "attachment_input": ({"mutate": _attachment}, ":attachment_input"),
-    # guardrail_policy (approval rules only): tests/authz/test_prepared_guardrails.py
 }
 
 
@@ -241,7 +239,6 @@ async def test_unsupported_shapes_fail_typed_before_marker(
 
         monkeypatch.setattr(conversation_stream_service, "resolve_fallback_chain", chain)
     if options.get("provider_middleware"):
-        # No provider requires middleware today; the branch stays for one that does.
         from app.agent_runtime import runtime_component_builder
 
         monkeypatch.setattr(

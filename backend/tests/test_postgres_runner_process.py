@@ -61,7 +61,6 @@ def test_run_command_records_unkillable_group_after_base_exception(
         with pytest.raises(KeyboardInterrupt):
             postgres_runner_process.run_command(["owned-child"])
 
-        # Then active tracking is cleared but durable failure bookkeeping remains false-closed.
         assert postgres_runner_process.process_groups_stopped() is False
     finally:
         postgres_runner_process.start_process_scope()

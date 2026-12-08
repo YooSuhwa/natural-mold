@@ -61,7 +61,6 @@ describe('createServerMessageQueue claimed run history', () => {
   })
 
   it('follows only the newest claimed run when a steer claim precedes its canceled predecessor', async () => {
-    // Given the authoritative priority ordering after an interrupt has claimed its successor.
     const successor = queuedInput({
       id: 'input-successor',
       run_id: 'run-successor',
@@ -93,7 +92,6 @@ describe('createServerMessageQueue claimed run history', () => {
 
     await queue.refresh()
 
-    // Then the stale predecessor must not replace the successor follow selected by server order.
     expect(onClaimedRun).toHaveBeenCalledExactlyOnceWith('run-successor')
   })
 

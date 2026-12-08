@@ -102,7 +102,7 @@ class MemberExitSettlement:
     authz: AuthzService
     context: OrgControlContext
     user_id: UUID
-    removal: MemberRemoval | None = None  # None: plain DELETE, grants only
+    removal: MemberRemoval | None = None
     service: GrantService | None = None
     result: ExitSettlementResult = field(default_factory=ExitSettlementResult)
 

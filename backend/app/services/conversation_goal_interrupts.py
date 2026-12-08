@@ -39,8 +39,6 @@ async def goal_interrupt_reason(
     interrupt_id: str | None,
     context: OrgContext,
 ) -> InputReason:
-    # An unidentified interrupt must never create an actionable approval. The
-    # approval publisher requires an actual current ApprovalRequest or checkpoint.
     if not interrupt_id:
         return "approval_pending"
     run = await db.scalar(

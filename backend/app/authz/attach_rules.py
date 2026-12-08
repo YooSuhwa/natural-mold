@@ -60,8 +60,6 @@ async def _account_rows(
         )
         found += [("tool", tool) for tool in tools]
     if mcp_tool_ids:
-        # IN-subquery, not JOIN + DISTINCT: PostgreSQL has no equality operator for the
-        # server's JSON columns, so SELECT DISTINCT mcp_servers.* fails there.
         server_ids = select(McpTool.server_id).where(McpTool.id.in_(mcp_tool_ids))
         servers = await db.scalars(
             select(McpServer).where(
@@ -129,7 +127,7 @@ async def require_attachable(
         key=lambda item: (item[0], item[1].id.bytes),
     )
     if not foreign:
-        return  # owned or platform rows only: no decision to make (always so in legacy)
+        return
     authz = runtime_authz()
     for kind, row in foreign:
         await authz.require(

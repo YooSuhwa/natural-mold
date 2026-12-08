@@ -57,7 +57,6 @@ def test_cleanup_reports_root_recreated_after_expected_inode_removal(
     result = helper.cleanup_owned_root(root, expected)
     monkeypatch.setattr(helper.os, "rmdir", original_rmdir)
 
-    # Then: it reports the recreated basename rather than claiming removal.
     try:
         assert result == "root_recreated"
         assert root.is_dir()
@@ -97,7 +96,6 @@ def test_manifest_unsafe_initial_path_fails_before_child_and_preserves_bytes(
         check=False,
     )
 
-    # Then: child never runs and neither existing object is changed.
     assert result.returncode == 74
     assert not marker.exists()
     assert target.read_text() == "preserve-me"
@@ -124,7 +122,6 @@ def test_manifest_replacement_during_child_is_preserved_and_finalize_fails(tmp_p
         check=False,
     )
 
-    # Then: finalization fails without touching the replacement.
     assert result.returncode == 74
     assert manifest.read_text() == replacement
     assert "removed" not in result.stdout
@@ -133,7 +130,6 @@ def test_manifest_replacement_during_child_is_preserved_and_finalize_fails(tmp_p
 def test_manifest_verify_rejects_ctime_change_when_device_and_inode_match(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given: a prepared receipt and an observation that models reused device/inode values.
     helper = _load_manifest_helper(monkeypatch)
     manifest = tmp_path / "manifest.json"
     parent_identity, file_identity = helper.prepare_manifest(manifest)
@@ -159,7 +155,6 @@ def test_manifest_verify_rejects_ctime_change_when_device_and_inode_match(
 
     monkeypatch.setattr(helper.os, "stat", stat_with_reused_inode)
 
-    # When/Then: an inode-reused replacement cannot pass the pre-spawn verification.
     with pytest.raises(OSError, match="identity changed"):
         helper.verify_manifest(manifest, parent_identity, file_identity)
 
@@ -176,7 +171,6 @@ def test_manifest_success_is_private_regular_json(tmp_path: Path) -> None:
         check=False,
     )
 
-    # Then: the bound file contains the final receipt with private permissions.
     payload = json.loads(manifest.read_text())
     assert result.returncode == 0
     assert payload["cleanup"] == "removed"
@@ -208,7 +202,6 @@ def test_manifest_untrusted_parent_fails_before_child(tmp_path: Path) -> None:
         check=False,
     )
 
-    # Then: no file is created and the child is never executed.
     assert result.returncode == 74
     assert not manifest.exists()
     assert not marker.exists()

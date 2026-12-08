@@ -132,8 +132,6 @@ test.describe('Wave 6 — chat enhancement captures', () => {
           await send(cid, `E2E_LANGGRAPH_V3 slow_subagent=true subagent=${childRuntimeName}`)
           const runId = await waitForActiveRun(request, cid).catch(() => '')
           await page.getByText(/Collect LangGraph v3 runtime evidence/).waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {})
-          // Wait until the run settles (interrupted) so the capture isn't taken
-          // mid-stream — capturing during the slow subagent stream corrupted the PNG.
           if (runId) await waitForRunStatus(request, cid, runId, 'interrupted').catch(() => {})
           await page.waitForTimeout(1_500)
         },

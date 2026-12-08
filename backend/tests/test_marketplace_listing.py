@@ -153,7 +153,6 @@ async def seeded(
         ),
     }
     for v in items.values():
-        # Skip the sentinel keys (none here, but defensive).
         if isinstance(v, MarketplaceItem):
             db_session.add(v)
     await db_session.commit()
@@ -187,13 +186,11 @@ class TestDefaultListing:
         assert resp.status_code == 200, resp.text
         slugs = {row["slug"] for row in resp.json()}
 
-        # Allowed: listed public + system + regular user's own items.
         assert "public-listed" in slugs
         assert "system-item" in slugs
         assert "regular-private" in slugs
         assert "regular-unlisted" in slugs
 
-        # MUST be excluded — non-owner cannot see these in default list.
         assert "public-unlisted" not in slugs, (
             "Default catalog leaks public+is_listed=False item — "
             "Spec §10.1 위반 (M2.5 course correction 미적용)"
@@ -326,7 +323,6 @@ class TestIsListedFilter:
         assert resp.status_code == 200
         slugs = {row["slug"] for row in resp.json()}
 
-        # Moderation queue MUST surface public+is_listed=False.
         assert "public-unlisted" in slugs, (
             "Moderation view missing public+is_listed=False candidate — "
             "super_user cannot approve listings"
@@ -344,8 +340,6 @@ class TestIsListedFilter:
             resp = await client.get("/api/marketplace/items?is_listed=false")
         assert resp.status_code == 200
         slugs = {row["slug"] for row in resp.json()}
-        # Owner's own private+unlisted are surfaced — owner clause bypass
-        # the is_listed condition.
         assert "regular-private" in slugs
         assert "regular-unlisted" in slugs
 
@@ -368,12 +362,9 @@ class TestVisibilityFilter:
             detail_resp = await client.get(f"/api/marketplace/items/{target.id}")
 
         assert list_resp.status_code == 200
-        # No unlisted-visibility item should leak into the list, even
-        # when the filter explicitly asks for them.
         list_slugs = {row["slug"] for row in list_resp.json()}
         assert "unlisted-vis" not in list_slugs
 
-        # But direct ID access is the documented sharing mechanism.
         assert detail_resp.status_code == 200, detail_resp.text
         assert detail_resp.json()["slug"] == "unlisted-vis"
 
@@ -386,8 +377,6 @@ class TestVisibilityFilter:
         assert resp.status_code == 200
         slugs = {row["slug"] for row in resp.json()}
         assert "system-item" in slugs
-        # Public/unlisted items must not leak via this filter — visibility
-        # filter narrows AFTER the base visibility gate.
         assert "public-listed" not in slugs
         assert "public-unlisted" not in slugs
 

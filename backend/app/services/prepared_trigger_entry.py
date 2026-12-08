@@ -129,7 +129,7 @@ async def _settle_queued(request: RuntimeOwnershipRequest, code: str) -> str | N
                         outcome = "canceled"
                 await (db.commit() if outcome else db.rollback())
                 return outcome
-    except Exception:  # noqa: BLE001 - best effort; the caller re-raises the original
+    except Exception:
         logger.warning("Prepared trigger run %s could not be settled", request.run_id)
         return None
 
@@ -185,17 +185,15 @@ async def _prepare(target: PreparedTriggerTarget) -> tuple[PreparedRunResolver, 
     ownership = target.ownership
     entered = False
     try:
-        # F-06: decide the fixed trigger run before the envelope/materialization locks.
         async with predecided_run(ownership.context, ownership.root_agent_id, source=None):
             entered = True
             return await _prepare_in_session(target, activated)
     except BaseException as exc:
-        # Cancelled at the session close after activation: never leak the lease (I24 H4).
         if activated:
             await abandon_activated_lease(execution_target(target.ownership), activated[0].digest)
             await _remove_run_root(target.ownership.run_id)
         elif not entered and isinstance(exc, AppError) and block_reason(exc) is not None:
-            await _settle_unactivated(target, exc)  # F-08: denied before the locks -> failed
+            await _settle_unactivated(target, exc)
         raise
 
 
@@ -233,7 +231,6 @@ async def _owned_prepared(request: RuntimeOwnershipRequest, digest: str) -> Asyn
     async def failed(runtime: OwnedRuntime, error: BaseException) -> None:
         await fail_owned_run(runtime, error, digest)
 
-    # Cancel poll + heartbeat so another worker's stale sweep spares us (M4).
     async with supervise_owned_run(owner, heartbeat=True, on_failure=failed):
         yield
 

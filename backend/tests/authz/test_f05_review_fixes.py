@@ -69,7 +69,7 @@ async def test_a_runnable_shared_agent_conversation_masks_its_secrets(
 
 
 async def test_a_shared_agent_the_caller_cannot_run_is_heuristics_only(db: AsyncSession) -> None:
-    conversation = await _masking_fixture(db)  # legacy: shared agents are not runnable
+    conversation = await _masking_fixture(db)
     found = await collect_conversation_secret_values(db, conversation, unit_context(CALLER))
     assert not found & {"caller-conn", "owner-shared", "sk-caller-llm"}
 
@@ -104,7 +104,7 @@ async def test_an_inactive_shared_credential_is_refused(db: AsyncSession) -> Non
     tool.credential_mode, tool.credential_id = "shared", credential.id
     await db.commit()
     authz = enforce((ME, "can_run", f"agent:{agent.id}"), (ME, "can_use", f"tool:{tool.id}"))
-    credential.status = "auth_needed"  # unchanged flow: still resolves (refresh as before)
+    credential.status = "auth_needed"
     await db.commit()
     [entry] = await run_config(db, agent, authz)
     assert entry["credentials"]["token"] == "owner-shared"

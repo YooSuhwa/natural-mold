@@ -51,7 +51,7 @@ from evals.continuous_work.cases import (
 )
 from evals.continuous_work.paired_stack import temporary_postgres
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
-from tests.authz.test_goal_rls_integration import _actor  # noqa: PLC2701
+from tests.authz.test_goal_rls_integration import _actor
 
 
 async def record_file(

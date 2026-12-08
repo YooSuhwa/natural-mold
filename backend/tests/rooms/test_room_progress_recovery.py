@@ -28,10 +28,10 @@ from app.services.room_progress_recovery import recover_room_progress
 from app.services.room_run_progress_source import RoomRunProgressSource
 from tests.conftest import TestSession
 from tests.rooms.direct_work_fixture import DirectWork
-from tests.rooms.test_room_followup import _protect  # noqa: PLC2701
-from tests.rooms.test_room_result_private_inputs import _bystander  # noqa: PLC2701
+from tests.rooms.test_room_followup import _protect
+from tests.rooms.test_room_result_private_inputs import _bystander
 from tests.rooms.test_room_retry_versions import scene as base_scene
-from tests.rooms.test_room_supplement_result_source import _Physical, physical  # noqa: PLC2701
+from tests.rooms.test_room_supplement_result_source import _Physical, physical
 
 __all__ = ["base_scene", "physical"]
 
@@ -153,8 +153,6 @@ async def test_recovery_coalesces_checked_growing_prefix_and_only_requester_can_
     await stream.recover()
     prior_wakes = list(stream.notifications)
     await stream.extend(*ROOM_PROGRESS_PARTS[4:], *ROOM_PROGRESS_PARTS[:2])
-    # An old callback carries only a fenced run identity. The second drain sees
-    # the latest committed source position, and redelivery cannot add new effects.
     notify_actor, run, gen = prior_wakes[0]
     second = await recover_room_progress(notify_actor, run, gen)
     assert second is not None and second != first

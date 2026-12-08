@@ -51,7 +51,7 @@ async def _shared_tool_link(db: AsyncSession, monkeypatch: pytest.MonkeyPatch):
 async def _validate(db: AsyncSession, authz, **kwargs):
     report = await validate_delegations(db, SCOPE, authz=authz, trigger="test", **kwargs)
     await db.commit()
-    await apply_lifecycle(report.change, authz)  # as the callers do (8.6 item 2)
+    await apply_lifecycle(report.change, authz)
     return report
 
 
@@ -124,7 +124,7 @@ async def test_kept_link_without_grant_is_repaired_or_broken(
     authz = enforce(monkeypatch, fake)
     agent = await add_agent(db)
     usable, lost = await add_tool(db, name="u"), await add_tool(db, name="l")
-    for tool in (usable, lost):  # links F-02 left without a grant (fixtures, discovery)
+    for tool in (usable, lost):
         db.add(AgentToolLink(agent_id=agent.id, tool_id=tool.id, delegated_by=TEST_USER_ID))
     await db.commit()
     fake.allowed.add((ME, "can_use", f"tool:{usable.id}"))

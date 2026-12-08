@@ -59,7 +59,6 @@ def upgrade() -> None:
                 f"uq_{name}_org_date_{axis}", ["org_id", "date", f"{axis}_id"]
             )
     audit = metadata.tables["audit_events"]
-    # Pre-organization user audit rows belong to the installed default company.
     op.get_bind().execute(
         sa.update(audit)
         .where(audit.c.owner_user_id.is_not(None))

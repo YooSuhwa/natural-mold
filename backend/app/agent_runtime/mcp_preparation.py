@@ -66,6 +66,6 @@ async def prepare_mcp_tools(
         cause = error.__cause__
         reason = "timeout" if isinstance(cause, TimeoutError) else error.reason
         raise McpPreparationError(reason) from error
-    except Exception as error:  # noqa: BLE001 - any other failure is a typed abort
+    except Exception as error:
         raise McpPreparationError(f"internal:{type(error).__name__}") from error
     return PreparedMcpResources(tools=tools, discovery_count=count)

@@ -228,7 +228,6 @@ describe('ReadinessDialog (S21) and the per-user connection dialog (S23)', () =>
 
   it('keeps rows without an agent id apart when the settings are hidden', async () => {
     const error = vi.spyOn(console, 'error')
-    // A parent and its subagent both ask the caller to connect one per-user server.
     readiness.get.mockResolvedValue({ ...body, items: [body.items[0], body.items[0]] })
     render(<ReadinessDialog open onOpenChange={vi.fn()} agentId="agent-1" />)
 

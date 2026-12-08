@@ -78,7 +78,7 @@ async def test_hidden_model_detail_is_404_for_members(
     response = await client.get(f"/api/models/{hidden.id}")
     assert (response.status_code, response.json()["error"]["code"]) == (404, "MODEL_NOT_FOUND")
     assert (await client.get(f"/api/models/{shown.id}")).status_code == 200
-    authz.use(allow(("can_use", f"llm_model:{hidden.id}")))  # a grant never shows hidden rows
+    authz.use(allow(("can_use", f"llm_model:{hidden.id}")))
     assert (await client.get(f"/api/models/{hidden.id}")).status_code == 404
 
 

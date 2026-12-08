@@ -27,7 +27,7 @@ class GuardrailRuleOut(BaseModel):
 class GuardrailTemplateChoice(BaseModel):
     """A template a policy or an agent can point at."""
 
-    ref: str  # "builtin:<name>" or "company:<uuid>"
+    ref: str
     name: str
     kind: Literal["builtin", "company"]
     version: int
@@ -39,11 +39,8 @@ class GuardrailPolicyOut(BaseModel):
     mode: PolicyMode
     default_template: str | None
     locked_rules: list[str]
-    # Every tool risk level with the company's action (defaults filled in).
     tool_risk: dict[RiskLevel, RiskAction]
-    # Tools a person always approves, whatever an agent's settings say (approval-modes-plan Q2).
     always_ask_tools: list[str] = Field(default_factory=list)
-    # False: the company has not saved a policy; the installation default applies.
     saved: bool
     templates: list[GuardrailTemplateChoice]
     updated_at: datetime
@@ -53,7 +50,6 @@ class GuardrailPolicyUpdate(BaseModel):
     mode: PolicyMode
     default_template: str | None = Field(default=None, max_length=80)
     locked_rules: list[str] = Field(default_factory=list, max_length=40)
-    # Omitted: the saved tool risk actions stay as they are.
     tool_risk: dict[RiskLevel, RiskAction] | None = None
     always_ask_tools: list[Annotated[str, Field(min_length=1, max_length=128)]] | None = Field(
         default=None, max_length=200
@@ -75,7 +71,6 @@ class GuardrailTemplateOut(BaseModel):
 class GuardrailTemplateCreate(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     description: str = Field(default="", max_length=500)
-    # Start from another template's rules ("builtin:kr-default") or from ``rules``.
     copy_from: str | None = Field(default=None, max_length=80)
     rules: list[dict[str, Any]] | None = None
     replace_warning_history: bool | None = None
@@ -114,12 +109,9 @@ class AgentGuardrailOut(BaseModel):
     template_ref: str | None
     rule_overrides: dict[str, GuardrailRuleOverride]
     policy_mode: PolicyMode
-    # The company default the agent inherits (its rules are what overrides apply to).
     policy_default_template: str | None
     locked_rules: list[str]
-    # The company's tool risk actions, which the agent cannot change.
     tool_risk: dict[RiskLevel, RiskAction]
-    # What the agent's next run gets (None: no guardrail).
     effective: GuardrailTemplateChoice | None
     templates: list[GuardrailTemplateChoice]
 
@@ -137,13 +129,10 @@ ToolPolicyKind = Literal["mcp_server", "mcp_tool", "tool", "builtin", "skill", "
 class ToolPolicyUpdate(BaseModel):
     """Every field empty removes the policy (the tool follows its risk level again)."""
 
-    # None: the risk level decides; False: nobody can use the tool; True: usable even
-    # when its risk level is blocked (it still asks).
     enabled: bool | None = None
     default_mode: ApprovalModeName | None = None
-    # None: every mode; otherwise the modes an agent, a tool default or a grant may use.
     allowed_modes: list[ApprovalModeName] | None = Field(default=None, min_length=1, max_length=3)
-    rule: dict[str, Any] | None = None  # the condition of a ``when`` default
+    rule: dict[str, Any] | None = None
 
 
 class ToolPolicyOut(BaseModel):
@@ -162,7 +151,7 @@ class ToolPolicyWarning(BaseModel):
 
 
 class ToolPolicySaved(BaseModel):
-    policy: ToolPolicyOut | None  # None: the policy was removed
+    policy: ToolPolicyOut | None
     warnings: list[ToolPolicyWarning] = Field(default_factory=list)
 
 
@@ -173,8 +162,8 @@ class ToolPolicyTarget(BaseModel):
     name: str
     kind: ToolPolicyKind
     server_key: str | None = None
-    source: str | None = None  # the MCP server's name, for people
-    risk_level: str | None = None  # None for a server (its tools differ)
+    source: str | None = None
+    risk_level: str | None = None
 
 
 class ToolPolicyListOut(BaseModel):
@@ -186,7 +175,7 @@ class ToolPolicyImpactAgent(BaseModel):
     name: str
     tool_key: str
     tool_name: str
-    mode: ApprovalModeName  # the agent's setting that stops applying
+    mode: ApprovalModeName
     reason: Literal["disabled", "mode_not_allowed"]
 
 
@@ -208,7 +197,6 @@ class RegistrationRule(BaseModel):
 
 
 class RegistrationRuleOut(RegistrationRule):
-    # Whether this kind can be held for an administrator's review at all.
     reviewable: bool
 
 

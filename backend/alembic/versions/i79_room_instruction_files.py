@@ -59,7 +59,6 @@ def upgrade() -> None:
         role = app_role(db)
         op.execute(sa.text(f"REVOKE ALL PRIVILEGES ON {_TABLE} FROM PUBLIC"))
         if role:
-            # Installations may grant ALL via ALTER DEFAULT PRIVILEGES; TRUNCATE bypasses RLS.
             op.execute(sa.text(f"REVOKE ALL PRIVILEGES ON {_TABLE} FROM {quote(role)}"))
             op.execute(sa.text(f"GRANT SELECT, INSERT, DELETE ON {_TABLE} TO {quote(role)}"))
         if settings.db_rls_enabled:
@@ -77,7 +76,6 @@ def downgrade() -> None:
         op.execute("SET LOCAL row_security = off")
         op.execute(sa.text(f"LOCK TABLE {_TABLE} IN ACCESS EXCLUSIVE MODE"))
     elif db.dialect.name == "sqlite":
-        # Reserve the SQLite writer before checking emptiness and keep it through the DROP.
         db.exec_driver_sql("DELETE FROM room_instruction_files WHERE 1=0")
     if db.scalar(sa.select(sa.literal(1)).select_from(sa.table(_TABLE)).limit(1)):
         raise RuntimeError("Archive pinned Room instruction files before downgrading")

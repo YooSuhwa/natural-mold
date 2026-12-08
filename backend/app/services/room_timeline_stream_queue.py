@@ -68,8 +68,6 @@ class RoomOutboundQueue[T]:
         self.check_age()
         if self._closed:
             raise RoomStreamClosed(self._closed)
-        # Only contiguous replaceable states may merge. A message, approval, result or
-        # another assignment is an ordering barrier for the application cursor.
         oldest = self._clock()
         if (
             intermediate_assignment is not None

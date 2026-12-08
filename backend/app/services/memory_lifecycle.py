@@ -105,7 +105,6 @@ async def revoke(
     record.revoke_reason = reason
     record.updated_at = now
     await memory_service.record_revision(db, record, "revoke", context.user_id, reason=reason)
-    # 5.6: what consolidation derived from it carries the mark until a person looks again.
     derived = select(MemorySource.record_id).where(MemorySource.source_record_id == record.id)
     for row in await db.scalars(select(MemoryRecord).where(MemoryRecord.id.in_(derived))):
         row.flags = {**(row.flags or {}), "source_revoked": True}
@@ -234,7 +233,6 @@ async def purge_records(
     await db.execute(delete(MemoryRevision).where(MemoryRevision.record_id.in_(ids)))
     await db.execute(delete(MemoryEmbedding).where(MemoryEmbedding.record_id.in_(ids)))
     await db.execute(delete(MemoryRecall).where(MemoryRecall.record_id.in_(ids)))
-    # A profile line citing a deleted memory goes with it (5.12).
     await memory_profile.drop_sources(db, rows)
     await db.execute(
         delete(MemorySource).where(

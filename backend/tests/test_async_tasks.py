@@ -89,7 +89,6 @@ def background_work_on(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
         monkeypatch.setattr(settings, flag, True)
     company_allows_independent_work(monkeypatch)
     monkeypatch.setattr(results, "task_answer", AsyncMock(return_value=ANSWER))
-    # Starting what was queued is the queue worker's business, covered by its own suite.
     dispatch = AsyncMock(return_value=None)
     monkeypatch.setattr(
         "app.services.conversation_run_queue_worker.dispatch_next_for_conversation", dispatch
@@ -208,8 +207,6 @@ async def test_a_tool_call_starts_one_task_whose_run_waits_for_a_worker(
     handed = (await db.scalars(select(Job).where(Job.type == site.RUN_JOB))).one()
     assert handed.payload == {"run_id": str(child.id), "input_id": str(started.id)}
     assert await site.runs_held_by_workers(db, [child.id], _session_factory()) == {child.id}
-    # The recovery sweep can also see a claimed input accepted by an older API that
-    # had no worker available and never issued a job.
     await db.delete(handed)
     await db.commit()
     from app.services.conversation_run_queue_worker import launch_claimed_input
@@ -346,7 +343,6 @@ async def test_a_follow_up_reaches_the_working_subagent_at_its_next_model_call(
         job.id,
     )
     assert given.text.startswith("The agent that started this task sent a follow-up")
-    # The hidden conversation takes what its parent sends, and nothing a user typed.
     claimed = await claim_steers_for_model(
         db, conversation_id=job.child_conversation_id, run_id=child.id
     )
@@ -405,7 +401,6 @@ async def test_a_follow_up_after_the_subagent_ended_continues_the_same_task(
     )
     await db.commit()
     assert claimed is not None and claimed.input.id == receipt.queued.id
-    # The run the follow-up started is the task's run now: the same task, not a new one.
     current = await current_job_run(db, job, OWNER)
     assert current is not None and current.id == claimed.run.id != job.child_run_id
     (view,) = await service.list_tasks(db, parent.scope)
@@ -424,7 +419,6 @@ async def test_an_earlier_runs_result_is_not_presented_as_the_follow_ups_answer(
 ) -> None:
     job = await _start(db, parent)
     await _end(db, job.child_run_id)
-    # The follow-up is queued before the ended run's result has been handed over.
     await service.update_task(db, parent.scope, job.id, "가격도 비교해", "call-2")
     await db.commit()
 
@@ -446,7 +440,6 @@ async def test_the_follow_ups_own_result_is_delivered_after_the_earlier_one(
     await db.commit()
     await results.deliver_job_result(job.id, OWNER)
     await db.refresh(job)
-    # The earlier run's result went out; the task stays open for the follow-up's run.
     assert job.result_owed is True and job.result_delivered_run_id == job.child_run_id
 
     claimed = await conversation_run_queue_service.claim_next_input(
@@ -513,7 +506,6 @@ async def test_a_task_takes_as_many_follow_ups_as_its_parent_sends(
             db, parent.scope, job.id, f"보완 {index}", f"call-{index + 2}"
         )
         await db.commit()
-        # The limit on runs nobody typed for belongs to conversations a user talks in.
         claimed = await conversation_run_queue_service.claim_next_input(
             db, conversation_id=job.child_conversation_id, context=OWNER
         )
@@ -552,13 +544,11 @@ async def test_a_result_held_for_an_approval_that_ends_undecided_is_not_lost(
     _inputs, (held,) = await _inbox(db, parent.scope.conversation_id)
     assert held.status == "held"
 
-    # The approval is withdrawn without a decision: nothing resumes the stopped run.
     await review_held_steers(db, parent.run_id, "A")
     await db.commit()
     await db.refresh(held)
     assert held.status == "pending"
     watermarks = await get_conversation_steer_watermarks(db, parent.scope.conversation_id)
-    # A goal follows what its owner typed, not this.
     assert (watermarks.latest_received, watermarks.has_unresolved) == (0, False)
 
 
@@ -578,7 +568,6 @@ async def test_interrupting_stops_the_subagent_and_keeps_the_follow_up_for_its_n
     child = await _run(db, job.child_run_id)
     assert stopped == child.id and child.cancel_requested_at is not None
     await db.refresh(job)
-    # The task itself is not cancelled: only the run it was on.
     assert job.cancel_requested_at is None and receipt.given.status == "pending"
 
 
@@ -645,7 +634,6 @@ async def test_the_tools_speak_for_the_run_and_refuse_what_is_not_theirs(
         if get_tool_risk(tool).risk_level == ToolRiskLevel.WRITE_INTERNAL
     } == {"start_async_task", "update_async_task", "cancel_async_task"}
     assert all(isinstance(tool, AsyncTaskTool) for tool in tools.values())
-    # A subagent never gets them: it cannot start background work of its own.
     assert _child_tools(list(tools.values())) == []
     assert "- child: Compares vendors." in tools["start_async_task"].description
 

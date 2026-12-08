@@ -12,7 +12,7 @@ from app.models.room import Room, RoomMemberPeriod
 from app.models.room_journal import RoomEvent
 from tests.authz.head_template_database import alembic_config
 from tests.authz.i06_rls_lab import async_url, rls_lab
-from tests.authz.test_goal_rls_integration import _actor  # noqa: PLC2701
+from tests.authz.test_goal_rls_integration import _actor
 
 
 def test_upgrade_preserves_membership_and_old_insert_starts_at_locked_room_position(
@@ -75,7 +75,6 @@ def test_upgrade_preserves_membership_and_old_insert_starts_at_locked_room_posit
                     sa.text("SELECT set_config('app.tenant_id', :id, true)"),
                     {"id": str(lab.tenant_a)},
                 )
-                # Omit the new column exactly like an older application.
                 assert (
                     db.scalar(
                         sa.insert(RoomMemberPeriod)

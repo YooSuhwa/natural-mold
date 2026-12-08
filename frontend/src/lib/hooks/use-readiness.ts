@@ -12,10 +12,8 @@ import { toolQueryKeys } from '@/lib/query-keys/tools'
 import type { BindableResourceType, CredentialMode } from '@/lib/types/readiness'
 import { requiredQueryValue } from './required-query-value'
 
-/** The server caches summaries for 60 s per caller and agent (plan 12.3). */
 const SUMMARY_STALE_MS = 60_000
 
-/** S21 point check for one agent (never cached on the server). */
 export function useAgentReadiness(agentId: string | null | undefined, enabled = true) {
   return useQuery({
     queryKey: readinessQueryKeys.detail(agentId ?? ''),
@@ -25,7 +23,6 @@ export function useAgentReadiness(agentId: string | null | undefined, enabled = 
   })
 }
 
-/** Card badge: batched with every other card rendered in the same tick (S20). */
 export function useReadinessSummary(agentId: string) {
   return useQuery({
     queryKey: readinessQueryKeys.summary(agentId),
@@ -45,7 +42,6 @@ export interface BindCredentialInput {
   credentialId: string
 }
 
-/** S23: connect my credential to a per-user tool or MCP server, then re-check readiness. */
 export function useBindCredential() {
   const qc = useQueryClient()
   return useMutation({
@@ -66,7 +62,6 @@ export interface SetCredentialModeInput {
   definitionKey?: string | null
 }
 
-/** F-04: switch a tool or MCP server between its own account and per-user connections. */
 export function useSetCredentialMode() {
   const qc = useQueryClient()
   return useMutation({

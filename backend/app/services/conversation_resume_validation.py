@@ -93,7 +93,6 @@ def validate_resume_payload(
                 code="STALE_INTERRUPT",
                 message="input.respond namespace does not match the pending interrupt",
             )
-        # G-06: the answer must be allowed by the pending interrupt (11.5).
         problem = decision_problem(submitted.response, values[submitted.interrupt_id])
         if problem is not None:
             return ResumeRefused(*problem)

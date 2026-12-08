@@ -14,7 +14,6 @@ def test_membership_writer_inventory_covers_current_and_future_seams() -> None:
     current = set(CURRENT_MEMBERSHIP_WRITERS)
     future = set(FUTURE_MEMBERSHIP_WRITER_CONTRACTS)
 
-    # Then: every current writer exists while future contracts need no placeholder file.
     assert current == {
         "backend/app/services/orgs/members.py",
         "backend/app/services/orgs/roles.py",

@@ -17,7 +17,6 @@ interface OpenerEditorProps {
 export function OpenerEditor({ questions, onChange, max = 12 }: OpenerEditorProps) {
   const t = useTranslations('agent.settings')
   const tc = useTranslations('common')
-  // Read-only viewers see the questions, not the add/edit/delete controls (13.9).
   const { canEdit } = useAgentAccess()
 
   const [editingIndex, setEditingIndex] = useState<number | null>(null)

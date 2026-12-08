@@ -1,9 +1,6 @@
 import { API_BASE, apiDeleteOk, apiGetJson, expect, isRecord, test } from './fixtures'
 import { sendMessageForRun, setupLangGraphV3Agent } from './langgraph-v3-helpers'
 
-// B-08 (agent archive lifecycle): deleting an agent during a durable run archives it and
-// requests the run's cancellation instead of refusing; the run and its conversation are
-// kept, the run settles as canceled, and a later delete of the archived agent still works.
 test('archives an agent deleted during a durable run and cancels the run', async ({
   page,
   request,
@@ -30,7 +27,6 @@ test('archives an agent deleted during a durable run and cancels the run', async
       )
       .toBe('canceled')
   } finally {
-    // Deleting the already archived agent again must succeed (it used to 500 on PostgreSQL).
     await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.parentAgentId}`, setup.csrfHeaders)
     await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.childAgentId}`, setup.csrfHeaders)
   }

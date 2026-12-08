@@ -42,8 +42,6 @@ def read_partial_output(value: object, secret_values: Collection[str]) -> dict[s
         output = PartialOutput.model_validate(value)
     except ValidationError:
         return None
-    # Only strings intended for display go through value replacement. State
-    # machine labels remain well-typed even if a credential equals their name.
     text = _public(output.text, secret_values)
     return {
         "text": text[:_MAX_TEXT],
@@ -63,7 +61,6 @@ def capture_partial_output(
 ) -> PartialOutput:
     """Project the unfinished root answer and the observed state of its tool calls."""
     secrets = prepare_secret_values(secret_values)
-    # Look beyond the display boundary to mask a known value spanning the cut.
     read_limit = _MAX_TEXT + max((len(s) for s in secrets), default=0)
     text = StringIO()
     tools: dict[str, PartialTool] = {}
@@ -85,7 +82,7 @@ def capture_partial_output(
         if method == "messages":
             if kind in {"message-start", "message-finish"}:
                 ai = kind == "message-start" and data.get("role") == "ai"
-                text = StringIO()  # completed messages already live in the checkpoint
+                text = StringIO()
             elif ai and kind == "content-block-delta":
                 block = data.get("delta")
                 if isinstance(block, Mapping) and block.get("type") == "text-delta":
@@ -127,7 +124,6 @@ def capture_partial_output(
         if not isinstance(call_id, str) or not call_id or len(call_id) > 256:
             continue
         if prior := tools.get(call_id):
-            # Model tool-call fragments describe intent, never a new dispatch.
             if method != "messages" and kind != "tool_call_start":
                 prior.state = state
         elif isinstance(name, str) and 0 < len(name) <= 128:
@@ -138,8 +134,6 @@ def capture_partial_output(
 
     raw = text.getvalue()
     cut = min(_MAX_TEXT, len(raw))
-    # Moving a cut before one credential may enter an overlapping credential.
-    # The cut strictly decreases until no full known value straddles it.
     if cut < len(raw):
         previous = -1
         while previous != cut:

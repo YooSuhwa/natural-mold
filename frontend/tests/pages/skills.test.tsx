@@ -1,5 +1,4 @@
 import { render, screen, userEvent, waitFor, within } from '../test-utils'
-// Phase 2: page.tsx는 async 서버 redirect 래퍼 — UI는 클라이언트 컴포넌트를 직접 렌더.
 import { SkillsPageClient } from '@/app/skills/_components/skills-page-client'
 import type { Skill } from '@/lib/types/skill'
 
@@ -38,7 +37,6 @@ vi.mock('@/lib/hooks/use-agents', () => ({
 vi.mock('@/lib/api/resource-permissions', () => ({
   RESOURCE_PERMISSION_BATCH: 100,
   resourcePermissionsApi: {
-    // The legacy owner answer for the caller's own rows.
     list: vi.fn(async (_type: string, ids: string[]) => ({
       items: ids.map((id) => ({
         id,
@@ -145,8 +143,6 @@ describe('SkillsPage', () => {
     const user = userEvent.setup()
     render(<SkillsPageClient />)
 
-    // 행 단위 체크박스 경로(프로젝트 규칙 — 헤더 전체선택만 쓰면 행 클릭
-    // 전파 클래스를 못 잡는다).
     await user.click(screen.getByRole('checkbox', { name: '행 선택' }))
     expect(screen.getByTestId('skill-bulk-bar')).toHaveTextContent('1개 선택됨')
 
@@ -166,7 +162,6 @@ describe('SkillsPage', () => {
 
     expect(screen.getByTestId('skill-bulk-bar')).toHaveTextContent('1개 선택됨')
 
-    // Deletion waits for the per-row permissions answer (fail closed, H-05).
     await waitFor(() =>
       expect(
         within(screen.getByTestId('skill-bulk-bar')).getByRole('button', { name: '삭제' }),
@@ -176,7 +171,6 @@ describe('SkillsPage', () => {
       within(screen.getByTestId('skill-bulk-bar')).getByRole('button', { name: '삭제' }),
     )
 
-    // 확인 다이얼로그 — 검색으로 숨은 선택 행 방어를 위해 대상 이름을 명시한다.
     const dialog = screen.getByRole('alertdialog')
     expect(dialog).toHaveTextContent('Korea Weather')
     expect(dialog).toHaveTextContent('연결된 에이전트 2개')
@@ -196,7 +190,6 @@ describe('SkillsPage', () => {
     render(<SkillsPageClient />)
 
     await user.click(screen.getByRole('checkbox', { name: '모든 행 선택' }))
-    // Deletion waits for the per-row permissions answer (fail closed, H-05).
     await waitFor(() =>
       expect(
         within(screen.getByTestId('skill-bulk-bar')).getByRole('button', { name: '삭제' }),

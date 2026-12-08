@@ -88,7 +88,5 @@ async def _check_owner(owner: _Owner, prepared: bool) -> None:
             claimed = await lock_run_fence(db, fence)
             attempt = current_model_attempt()
             if not prepared and attempt is not None and reserve_model_attempt(claimed, attempt):
-                # Keep this charge even if the worker dies before HTTP returns.
-                # Holding a database lock across a network call would prevent handoff.
                 await db.commit()
     _check_local(owner)

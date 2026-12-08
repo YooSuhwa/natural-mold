@@ -114,7 +114,6 @@ async def test_checked_text_pin_belongs_to_the_first_queue_write(db: AsyncSessio
     assert stored.queued.admission_policy_version == current.version
     assert stored.queued.admission_inspection_status == "complete"
 
-    # A later retry of the same protected input cannot relabel the original decision.
     later = replace(current, tenant_etag="later-version")
     _, second = await admit(later, *inbox_gate_value(safe))
     retry = await post_to_inbox(db, safe, admitted=second, policy_version=later.version)

@@ -39,11 +39,9 @@ def test_direct_id_read_sees_only_own_company(
     table = metadata.tables[name]
     with rls_lab.engine.begin() as connection:
         tenant_actor(connection, rls_lab)
-        # When: the app misses the parent join and directly looks up both identifiers.
         rows = connection.scalars(
             sa.select(table.c.id).where(table.c.id.in_((own.rows[name], other.rows[name])))
         ).all()
-        # Then: the child/history payload obeys the company boundary by itself.
         assert rows == [own.rows[name]]
 
 
@@ -61,7 +59,6 @@ def test_direct_id_update_cannot_mutate_other_company(
             .values(id=other.rows[name])
             .returning(table.c.id)
         ).all()
-        # Then: no row qualifies for mutation through the role's USING predicate.
         assert result == []
 
 
@@ -104,10 +101,8 @@ def test_direct_insert_rejects_foreign_scope_or_parent(
         if name == "artifact_versions":
             prototype["version_number"] = 2
         tenant_actor(connection, rls_lab)
-        # When: INSERT directly references a foreign owner/parent that FK checks accept.
         with pytest.raises(DBAPIError) as failure, connection.begin_nested():
             connection.execute(sa.insert(table).values(**prototype))
-        # Then: WITH CHECK, rather than a unique/FK error, rejects the insertion.
         assert isinstance(failure.value.orig, InsufficientPrivilege)
 
 
@@ -140,7 +135,6 @@ def test_existing_child_cannot_be_reparented_across_companies(
                 .where(table.c.id == own.rows[name])
                 .values({parent: foreign_parent})
             )
-        # Then: the post-update WITH CHECK predicate rejects the valid cross-company FK.
         assert isinstance(failure.value.orig, InsufficientPrivilege)
 
 
@@ -172,5 +166,4 @@ def test_owned_payload_can_be_updated_with_own_parent(
             .values({column: "modified-by-owner"})
             .returning(table.c[column])
         )
-        # Then: valid writes succeed; the negative checks are not a deny-all artifact.
         assert updated == "modified-by-owner"

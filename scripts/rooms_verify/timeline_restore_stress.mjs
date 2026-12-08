@@ -72,7 +72,6 @@ export async function checkRestoreChanges(session, state, width) {
     await images
     await route.continue()
   })
-  // Abort just this browser's real stream and hold the following connection at the network boundary.
   await page.addInitScript(() => {
     const fetch = window.fetch.bind(window)
     window.fetch = (input, init) => {
@@ -119,8 +118,6 @@ export async function checkRestoreChanges(session, state, width) {
   await expect.poll(offset).toBeLessThan(-20)
   await page.waitForTimeout(400)
   const userOffset = await offset()
-  // Grow the visible row after user input without editing its stored message.
-  // Browser scroll anchoring stays enabled; a stale application correction would return the reader to zero.
   await row.evaluate((el) => {
     el.style.paddingBottom = '67px'
   })

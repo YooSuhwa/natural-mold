@@ -22,7 +22,6 @@ export const credentialBindingsApi = {
     }),
   unbind: (resourceType: BindableResourceType, resourceId: string) =>
     apiFetch<void>(path(resourceType, resourceId), { method: 'DELETE' }),
-  /** Owner/editor switch between the resource's account and per-user connections (F-04). */
   setMode: (
     resourceType: BindableResourceType,
     resourceId: string,

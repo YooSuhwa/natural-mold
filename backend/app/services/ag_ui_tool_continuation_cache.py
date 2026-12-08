@@ -30,7 +30,6 @@ async def committed_source_digest(db: AsyncSession, room: UUID, run: UUID) -> by
     def payload(column: Any) -> ColumnElement[Any]:
         raw = cast(column, Text)
         if server_hash:
-            # Built into PostgreSQL 16. Send each payload's digest over the DB connection.
             return func.encode(func.sha256(func.convert_to(raw, "UTF8")), "hex")
         return raw
 

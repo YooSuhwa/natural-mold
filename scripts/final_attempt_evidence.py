@@ -82,12 +82,12 @@ def _inventory(root: Path, *, excluded: frozenset[str] = frozenset()) -> dict[st
     files: list[dict[str, JSONValue]] = []
     try:
         opened_root = os.fstat(root_descriptor)
-        named_root = os.stat(root, follow_symlinks=False)  # noqa: PTH116 - identity check
+        named_root = os.stat(root, follow_symlinks=False)
         _validate_inventory_directory(opened_root)
         if not _same_directory_identity(opened_root, named_root):
             raise LifecycleError("inventory root identity changed before descent")
         _inventory_directory(root_descriptor, "", files, excluded)
-        named_root = os.stat(root, follow_symlinks=False)  # noqa: PTH116 - identity check
+        named_root = os.stat(root, follow_symlinks=False)
         _validate_inventory_directory(named_root)
         if not _same_directory_identity(opened_root, named_root):
             raise LifecycleError("inventory root identity changed after descent")
@@ -116,7 +116,7 @@ def _inventory_directory(
     files: list[dict[str, JSONValue]],
     excluded: frozenset[str],
 ) -> None:
-    for name in sorted(os.listdir(descriptor)):  # noqa: PTH208 - descriptor-bound enumeration
+    for name in sorted(os.listdir(descriptor)):
         before = os.stat(name, dir_fd=descriptor, follow_symlinks=False)
         relative = prefix + name
         if stat.S_ISDIR(before.st_mode):
@@ -228,7 +228,7 @@ def _validate_flat_attempt_directory(attempt_dir: Path) -> None:
     except (OSError, LedgerError) as error:
         raise LifecycleError("attempt directory cannot be descriptor-bound") from error
     try:
-        for name in os.listdir(descriptor):  # noqa: PTH208 - descriptor-bound enumeration
+        for name in os.listdir(descriptor):
             metadata = os.stat(name, dir_fd=descriptor, follow_symlinks=False)
             if stat.S_ISDIR(metadata.st_mode):
                 raise LifecycleError("seal attempt contains a nested directory")
@@ -249,7 +249,7 @@ def _bind_export_directory(repo_root: Path, raw: str, expected_name: str) -> Pat
         raise LifecycleError("E2E export directory cannot be descriptor-bound") from error
     try:
         metadata = os.fstat(descriptor)
-        named = os.stat(directory, follow_symlinks=False)  # noqa: PTH116 - no-follow identity check
+        named = os.stat(directory, follow_symlinks=False)
         if (
             not stat.S_ISDIR(metadata.st_mode)
             or not stat.S_ISDIR(named.st_mode)
@@ -418,7 +418,7 @@ def _external_exports(repo_root: Path, attempt_dir: Path, attempt_id: str) -> li
         try:
             receipt_paths = [
                 attempt_dir / name
-                for name in sorted(os.listdir(descriptor))  # noqa: PTH208 - bound dirfd
+                for name in sorted(os.listdir(descriptor))
                 if name.endswith(".json")
             ]
         finally:

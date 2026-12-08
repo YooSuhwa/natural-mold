@@ -63,8 +63,6 @@ class RoomReader:
                             raise ValueError("Invalid Room stream content type")
                         await self.consume(response)
                         raise ConnectionError("Room observation ended")
-                # Match room-client.ts. The initial burst starts together; only
-                # explicit busy responses get a jittered, increasing retry.
                 attempts = len(self.busy_responses) - 1
                 backoff = min(10.0, 0.25 * 2 ** min(attempts, 6))
                 jitter = randbelow(1_000_000) / 1_000_000 * backoff * 0.25
@@ -171,7 +169,6 @@ async def snapshot_cursor(actor: Any, room_id: UUID, replica: int) -> str:
     try:
         response.raise_for_status()
     except httpx.HTTPStatusError as exc:
-        # Only retain known product codes from the disposable replicas.
         code = "UNKNOWN"
         if "application/json" in response.headers.get("content-type", ""):
             try:

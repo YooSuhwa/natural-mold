@@ -94,8 +94,6 @@ async def test_approval_filter_precedes_count_deduplication_and_pagination_over_
             detail_allowed=True,
         )
 
-    # Exercise the HTTP/SQL page contract independently of the expensive physical
-    # checkpoint proofs covered by the clock inbox and the real-room acceptance run.
     others = [item("question", uuid4()) for _ in range(50)]
     approvals = [item("approval", uuid4()) for _ in range(8)]
     duplicate = approvals[1].model_copy(update={"message_label": "duplicate"})

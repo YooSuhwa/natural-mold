@@ -71,8 +71,6 @@ class ProviderTransportDescriptor:
         return {
             "provider": self.provider,
             "transport_kind": self.transport_kind,
-            # ``client_identity`` is an in-process ``id()``: digesting it made the
-            # material non-reproducible. Only the stable ownership fact is hashed.
             "client_identity": OWNED_CLIENT_IDENTITY,
             "sdk_attempts": self.sdk_attempts,
             "adapter_max_retries": self.adapter_max_retries,
@@ -96,7 +94,6 @@ class GoogleOwnedCleanup:
     _async_closed: bool = field(default=False, init=False)
 
     def __eq__(self, other: object) -> bool:
-        # Mirrors the installed token: cleanup state stays out of model equality.
         return isinstance(other, GoogleOwnedCleanup)
 
     __hash__ = object.__hash__

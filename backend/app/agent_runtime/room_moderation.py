@@ -59,7 +59,6 @@ def room_moderation_clients(
     model_name: str,
 ) -> tuple[_Client[_SyncModerations], _Client[_AsyncModerations]]:
     """Expose just the moderation method used by the installed LangChain middleware."""
-    # The shared SDK client retains its retry policy for private conversations.
     endpoint = async_client.with_options(max_retries=0).moderations
     return _Client(_SyncModerations()), _Client(
         _AsyncModerations(endpoint, room_guard, model_id, model_name, route)

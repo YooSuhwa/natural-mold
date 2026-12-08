@@ -55,7 +55,7 @@ def check_level(kind: ShareType, row: ShareRow, body: GrantCreate) -> None:
     elif body.expires_at is not None and (kind.name != "agent" or body.level != "consumer"):
         raise invalid("expires_at")
     if body.principal.type == "user" and body.principal.id == row.user_id:
-        raise invalid("owner")  # the owner holds every level already; transfer moves it
+        raise invalid("owner")
 
 
 _RANK: Final = {"consumer": 0, "viewer": 1, "member": 1, "editor": 2, "manager": 3}

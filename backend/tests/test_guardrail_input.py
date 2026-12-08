@@ -127,7 +127,7 @@ async def test_warning_history_choice_changes_only_subsequent_model_requests(
     rules = replace(BUILTIN_TEMPLATES["kr-default"], replace_warning_history=replace_history)
     pinned = rules_to_json(rules)
     if not replace_history:
-        del pinned["replace_warning_history"]  # snapshots from before the option
+        del pinned["replace_warning_history"]
     agent, config, _ = await _run(model, ATTACK, rules=snapshot_from_json(pinned))
     assert model.seen[0][-1].content == ATTACK
     await agent.ainvoke({"messages": [{"type": "human", "content": "안녕"}]}, config)

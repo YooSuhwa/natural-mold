@@ -48,7 +48,6 @@ def _naver_news_config(
             "client_secret": "fake-client-secret",
         },
         "credential_id": None,
-        # F-11: credentials never run without a destination (fail closed).
         "credential_destination": {"allowed_hosts": ["openapi.naver.com"], "empty_ok": False},
         "user_id": None,
         "agent_id": None,
@@ -88,7 +87,6 @@ def test_create_tool_for_runtime_attaches_args_schema() -> None:
     schema = tool.args_schema
     assert schema is not None
     schema = cast(type[Any], schema)
-    # Pydantic v2: args_schema may be a model class — confirm via fields.
     assert "query" in schema.model_fields
 
 
@@ -127,7 +125,6 @@ async def test_runtime_arg_overrides_stored_query_at_invocation() -> None:
             client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
             await tool_coroutine(tool)(query="최신 기술 뉴스")
 
-    # F-11: outbound_http_client() puts the trust store on the guarded transport.
     assert isinstance(client_cls.call_args.kwargs["transport"], GuardTransport)
     assert captured["params"]["query"] == "최신 기술 뉴스"
 

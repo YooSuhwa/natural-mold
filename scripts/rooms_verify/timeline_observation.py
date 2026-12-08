@@ -96,7 +96,7 @@ def sent_data_count(chunk: bytes) -> int:
     count = 0
     for record in normalized.split(b"\n\n"):
         lines = [line for line in record.splitlines() if line and not line.startswith(b":")]
-        if not lines:  # SSE heartbeat
+        if not lines:
             continue
         data = b"\n".join(line[5:].lstrip(b" ") for line in lines if line.startswith(b"data:"))
         try:
@@ -138,7 +138,7 @@ class TimelineObservations:
             admin.get("user") != "moldy_gate_admin"
             or admin.get("dbname") != self.app["dbname"]
             or admin.get("port") != self.app["port"]
-            or not Path(admin.get("host", "")).match("/tmp/moldy-agui-pg-*/sock")  # noqa: S108
+            or not Path(admin.get("host", "")).match("/tmp/moldy-agui-pg-*/sock")
         ):
             raise ValueError("Timeline observer requires this fixture's private admin socket")
         self._admin = dsn
@@ -248,7 +248,6 @@ class TimelineObservations:
             row = await data.fetchone()
         if row is None or row[0] is None:
             raise RuntimeError("No durable transaction timestamp for this fixture row")
-        # PostgreSQL and both clients run on this host. Reject a clock pair sampled across a stall.
         for _ in range(3):
             before = time.monotonic_ns()
             wall = time.time_ns()
@@ -312,7 +311,7 @@ class TimelineObservations:
     async def result_waiting(self, requester: UUID | str) -> None:
         pattern = f"held-result-{UUID(str(requester))}-*"
         async with asyncio.timeout(30):
-            while not any(self.directory.glob(pattern)):  # noqa: ASYNC110 -- distinct process
+            while not any(self.directory.glob(pattern)):
                 await asyncio.sleep(0.05)
 
     @asynccontextmanager
@@ -369,7 +368,7 @@ class TimelineObservations:
             if row != (True,):
                 raise RuntimeError("Selected replica's listening connection no longer exists")
         async with asyncio.timeout(3):
-            while (await asyncio.to_thread(self._replicas))[replica]["listener_ready"]:  # noqa: ASYNC110
+            while (await asyncio.to_thread(self._replicas))[replica]["listener_ready"]:
                 await asyncio.sleep(0.05)
         return {
             "replica": replica,

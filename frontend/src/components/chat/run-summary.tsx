@@ -223,8 +223,6 @@ export function MessageRunSummary({ showTokenUsage = false }: { showTokenUsage?:
       ? (storedChatMessageId(state.message) ?? wireChatMessageId(state.message))
       : undefined,
   )
-  // The link query is shared by the visible-ID batch. A thread-wide phase keeps
-  // historical summaries on the same lifecycle and flips only after finalization begins.
   const threadIsRunning = useAuiState((state) => state.thread.isRunning)
   const messageIdsSignature = useAuiState((state) =>
     state.thread.messages

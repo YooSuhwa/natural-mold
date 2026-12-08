@@ -43,7 +43,7 @@ async def search_context(
     )
 
 
-principal_rate_key = caller_key("principal-search")  # per (company, user), I-08
+principal_rate_key = caller_key("principal-search")
 
 
 @router.get("/{org_id}/principals", response_model=list[PrincipalSearchView])

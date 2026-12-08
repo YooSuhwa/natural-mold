@@ -42,7 +42,6 @@ async def test_same_owner_foreign_org_cannot_read_or_create_runs(db: AsyncSessio
     with pytest.raises(AppError) as batch_denied:
         await runs.active_runs_for_conversations(db, [conversation.id], foreign)
 
-    # This invented organization has no membership; authority denies before reading rows.
     assert (
         active_denied.value.status == latest_denied.value.status == batch_denied.value.status == 403
     )
@@ -128,5 +127,4 @@ async def test_foreign_conversation_resume_child_does_not_hide_interrupted_paren
     result = await runs.get_latest_interrupted_run(
         db, conversation_id=conversation.id, context=unit_context(TEST_USER_ID)
     )
-    # Then the unrelated resume link cannot suppress the genuine interrupted parent.
     assert result is not None and result.id == parent.id

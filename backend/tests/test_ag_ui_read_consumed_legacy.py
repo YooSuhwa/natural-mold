@@ -40,7 +40,6 @@ def _issued_decision(case: OldRun, before: dict[str, Any]) -> dict[str, Any]:
         for call in msg.get("toolCalls") or ()
         if call["function"]["name"] == "record_review"
     ]
-    # review-fixture is the original tool call ID in the .32 archived child graph.
     assert public_call == public_tool_call_id(str(case.run_id), owner, message_id, "review-fixture")
     return {
         "messageId": message_id,
@@ -67,8 +66,6 @@ def _assert_consumed(
     else:
         [decision] = snapshot["approvalDecisions"]
         assert decision == expected_decision
-        # Only this exact field may retain the spent ID. Check every other public
-        # field and frame, including nested cards, child slots and response schemas.
         snapshot = {**snapshot, "approvalDecisions": [{**decision, "interruptId": None}]}
     assert case.issued["interruptId"] not in json.dumps([snapshot, frames])
     assert all(

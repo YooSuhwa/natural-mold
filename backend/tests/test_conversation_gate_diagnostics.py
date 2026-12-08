@@ -55,7 +55,6 @@ async def test_protected_chat_withholds_historical_diagnostics(
         denied = await client.get(f"{base}/{path}")
         assert denied.status_code == 404
         assert marker not in denied.text
-    # Agent purge allows retained history under its owner's ordinary read contract.
     historical = await db.get(Conversation, conv.id)
     assert historical
     historical.agent_id = None

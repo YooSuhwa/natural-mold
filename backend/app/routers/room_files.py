@@ -123,7 +123,6 @@ async def register(
     _, received_member_period_id = await access_file_room(
         db, context, room_id, "can_edit_room", authz=authz
     )
-    # Release the database connection while the client streams its body.
     await db.commit()
     if (file_id is None) != (expected_version is None):
         raise AppError(

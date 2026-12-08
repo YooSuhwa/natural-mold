@@ -71,8 +71,6 @@ def _validate_parameters(fields: list[FieldDef], values: dict[str, Any]) -> dict
             normalized[spec.name] = spec.default
         elif spec.required:
             raise ToolRunError(f"required parameter '{spec.name}' is missing")
-    # Pass through unknown keys so runners can accept extras (e.g. dynamic
-    # query params) without forcing every key into the FieldDef list.
     for k, v in values.items():
         normalized.setdefault(k, v)
     return normalized
@@ -84,7 +82,7 @@ async def _load_credential(
     resolver = RunCredentialResolver(db, subject_for_caller(context))
     try:
         resolved = await resolver.tool(tool)
-    except ValidationError as error:  # not the tool owner's: the neutral 404 as before
+    except ValidationError as error:
         if error.code != "CREDENTIAL_SUBJECT_MISMATCH":
             raise
         raise credential_not_found() from None
@@ -127,7 +125,6 @@ async def run_tool(
         return ToolRunResult(success=False, error=str(exc))
 
     credentials = resolved.values.reveal() if resolved else None
-    # The caller's own direct use (11.9): allowed hosts apply; empty hosts are allowed.
     destination = CredentialDestination(resolved.allowed_hosts, True) if resolved else None
     own_client = options.http_client is None
     client = options.http_client or outbound_http_client(timeout=30.0, ssrf_guard=True)
@@ -157,7 +154,7 @@ async def run_tool(
             http_status=http_status,
             duration_ms=int((time.monotonic() - started) * 1000),
         )
-    except Exception as exc:  # noqa: BLE001 — runner errors are user-visible
+    except Exception as exc:
         if definition.key in RESEARCH_SEARCH_KEYS:
             failure = public_search_failure(exc)
             error, http_status = str(failure), failure.http_status

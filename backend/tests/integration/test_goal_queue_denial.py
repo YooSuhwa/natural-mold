@@ -25,8 +25,8 @@ from app.models import (
 from app.services import conversation_goal_worker, conversation_run_queue_service
 from app.services import conversation_run_queue_worker as queue_worker
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
-from tests.authz.test_goal_rls_integration import _actor  # noqa: PLC2701
-from tests.authz.test_goal_worker_race_integration import _terminal_run  # noqa: PLC2701
+from tests.authz.test_goal_rls_integration import _actor
+from tests.authz.test_goal_worker_race_integration import _terminal_run
 from tests.authz.test_private_queue_worker_read_order import private_selects
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]

@@ -136,8 +136,6 @@ def upgrade() -> None:
         if not _has_column("skills", col_name):
             op.add_column("skills", col_def)
 
-    # FK constraints — Postgres only. SQLite tests don't depend on these
-    # (Base.metadata.create_all rebuilds the schema directly from the ORM).
     if _is_postgres():
         for fk_name, local_col, ref_table, ref_col, on_delete in FK_DEFS:
             if not _has_constraint("skills", fk_name, kind="foreignkey"):

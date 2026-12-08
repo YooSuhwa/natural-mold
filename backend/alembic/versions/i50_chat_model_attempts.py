@@ -11,7 +11,6 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # No backfill: an older worker may already have sent a request.
     op.add_column(
         "conversation_runs", sa.Column("recovery_model_attempts", sa.JSON(), nullable=True)
     )

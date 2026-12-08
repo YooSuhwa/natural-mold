@@ -144,7 +144,7 @@ async def test_worker_saves_read_only_partial_and_restores_only_on_its_branch(
             [_event("message-start", role="ai"), _delta("visible TEST-"), _delta("redaction")]
         )
         raise PartialModelStreamError()
-        yield ""  # pragma: no cover
+        yield ""
 
     async def idle_heartbeat(*_args: Any) -> None:
         await asyncio.Event().wait()

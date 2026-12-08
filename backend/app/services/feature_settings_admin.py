@@ -71,8 +71,6 @@ def _rows(layer: Layer, stored: Stored) -> tuple[FeatureRow, ...]:
             FeatureRow(
                 **asdict(decide(setting.key, stored)),
                 stored=saved if isinstance(saved, bool) else None,
-                # A company without a saved value follows its kind's default; an organization
-                # follows the company.
                 own=saved
                 if isinstance(saved, bool)
                 else layer != setting.layers[0] or bool(setting.defaults[stored.kind]),
@@ -278,7 +276,6 @@ def _mine(stored: Stored) -> MySettings:
                 **asdict(decide(setting.key, stored)),
                 choices=setting.choices,
                 editable="user" in setting.layers,
-                # What I saved, shown while a layer above keeps the setting from applying.
                 stored=stored.at("user", setting) if "user" in setting.layers else None,
             )
             for setting in REGISTRY.values()
@@ -303,7 +300,7 @@ async def update_my_settings(
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if row is None:  # the session's own user; unreachable behind authentication
+    if row is None:
         return _mine(stored)
     preferences = dict(row.preferences or {})
     for key, value in values.items():

@@ -153,7 +153,6 @@ async def test_execute_in_skill_kills_subprocess_on_cancellation(tmp_path: Path)
     with pytest.raises(asyncio.CancelledError):
         await task
 
-    # proc.kill() + wait() 가 실행됐다면 PID 는 곧 사라진다
     for _ in range(150):
         try:
             os.kill(pid, 0)

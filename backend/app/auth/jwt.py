@@ -28,10 +28,6 @@ logger = logging.getLogger(__name__)
 
 TokenType = Literal["access", "refresh", "csrf"]
 
-# Minimum acceptable JWT_SECRET length. ``secrets.token_urlsafe(32)`` emits
-# 43 base64 chars; we accept anything >= 32 so raw hex (``token_hex(16)``)
-# also clears the bar. Below this an operator almost certainly typed a
-# placeholder. Shared with ``app.security.production_check``.
 MIN_JWT_SECRET_LEN = 32
 
 
@@ -50,9 +46,6 @@ class TokenPayload(BaseModel):
     is_super_user: bool = False
 
 
-# Dev fallback — ephemeral key, regenerated each process restart. WARNING
-# is emitted once so any production deploy without ``JWT_SECRET`` set is
-# obvious in logs; tests silence via ``caplog`` filter when desired.
 _warned_about_missing_secret = False
 _ephemeral_secret: str | None = None
 
@@ -171,7 +164,7 @@ def decode_token(token: str, *, expected_type: TokenType) -> TokenPayload:
 
     try:
         return TokenPayload.model_validate(raw)
-    except Exception as exc:  # noqa: BLE001 — narrow to validation
+    except Exception as exc:
         raise InvalidTokenError(f"payload validation failed: {exc}") from exc
 
 
@@ -187,12 +180,6 @@ def hash_refresh_token(token: str) -> str:
     """Return the SHA-256 hex digest used as the DB whitelist key."""
 
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
-
-
-# ---------------------------------------------------------------------------
-# H-08 SSO: short-lived signed browser transactions and third-party ID tokens.
-# Kept here so ``jwt`` stays imported by this module only.
-# ---------------------------------------------------------------------------
 
 
 class ExternalTokenError(ValueError):

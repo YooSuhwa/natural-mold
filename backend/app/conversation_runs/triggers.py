@@ -50,7 +50,6 @@ def _request(
         },
         resource_id=str(trigger_id),
         idempotency_key=f"{trigger_id}:{occurrence}" if occurrence is not None else None,
-        # A second claim only finds out what the first one did (see the module docstring).
         max_attempts=2,
     )
 
@@ -74,7 +73,6 @@ async def hand_firing_to_workers(
     request = _request(trigger_id, force=False, occurrence=occurrence)
     async with platform_session("scheduler.trigger_dispatch", maker=async_session) as db:
         if not handed:
-            # A previously admitted date still belongs to its job during a worker rollback.
             return await db.scalar(
                 select(Job.id).where(
                     Job.type == TRIGGER_JOB, Job.idempotency_key == request.idempotency_key
@@ -88,7 +86,7 @@ async def hand_firing_to_workers(
             )
         ).one_or_none()
         if owner is None:
-            return None  # the executor logs and skips a trigger that is gone
+            return None
         context = OrgContext(org_id=owner.org_id, tenant_id=owner.tenant_id, user_id=owner.user_id)
         job = await service.enqueue(db, context, request, actor_id=owner.user_id)
         await db.commit()
@@ -170,8 +168,6 @@ async def run_trigger_job(context: JobContext) -> dict[str, Any]:
             return {"status": "superseded"}
         note, enqueued_at, now, occurrence_key = state
         if note is None or not note.startswith(_NOTE):
-            # An older worker could have invoked a tool and died before writing its note.
-            # Guessing by trigger and timestamp can select another firing or invoke twice.
             raise JobFailed(
                 "trigger_firing_uncertain",
                 "The prior firing has no recovery reference.",
@@ -186,8 +182,6 @@ async def run_trigger_job(context: JobContext) -> dict[str, Any]:
                 "trigger_firing_uncertain", "The recorded trigger run is unavailable.", retry=False
             )
         if not force and now - enqueued_at > _LATE:
-            # A missed date has no next firing. Leave a subsequently edited or paused
-            # schedule alone, including old jobs whose date cannot be identified.
             if occurrence_key is not None:
                 await db.execute(
                     update(AgentTrigger)
@@ -207,15 +201,10 @@ async def run_trigger_job(context: JobContext) -> dict[str, Any]:
     except TriggerRunInFlightError as busy:
         return {"trigger_run_id": str(busy.run_id), "status": "in_flight"}
     except asyncio.CancelledError:
-        # The run was stopped (by the user, or this worker is shutting down) and recorded
-        # its own end. The job reports it now instead of holding its lease until it
-        # expires.
         async with context.session() as db:
             stopped = await db.get(AgentTriggerRun, firing_id)
             return _result(stopped, stopped=True)
     except Exception as error:
-        # The executor records a failed run itself. Whatever escapes it may have called
-        # the model or a tool already: the firing is not started over.
         raise JobFailed("trigger_run_failed", type(error).__name__, retry=False) from error
     return _result(run)
 

@@ -28,7 +28,6 @@ const base = {
   targets: [{ id: job.child_agent_id, name: job.child_agent_name }],
 }
 
-/** The request the waiting task stops on: its conversation is the child conversation. */
 function mailRequest(overrides: Partial<ApprovalView> = {}): ApprovalView {
   return {
     id: 'apr-mail',
@@ -261,7 +260,6 @@ describe('IndependentJobPanel', () => {
     await waitFor(() =>
       expect(decide).toHaveBeenCalledExactlyOnceWith('apr-mail', [{ type: 'approve' }]),
     )
-    // The task list is read again so the row leaves "waiting" without a reload.
     await waitFor(() =>
       expect(invalidate).toHaveBeenCalledWith({
         queryKey: ['conversations', parentId, 'independent-jobs'],

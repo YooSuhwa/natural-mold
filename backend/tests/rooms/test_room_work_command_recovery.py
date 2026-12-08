@@ -101,7 +101,6 @@ async def test_second_worker_passes_a_busy_receipt_in_a_bounded_batch(
     async def advance(scoped: AsyncSession, command_id: UUID) -> None:
         seen.append(command_id)
         if command_id == still_stopping.id:
-            # Another leader tick starts after discovery, before this attempt returns.
             assert await recovery.recover_room_commands(limit=1) == 1
         else:
             command = await scoped.get_one(RoomWorkCommand, command_id)
@@ -153,7 +152,6 @@ async def test_reassignment_recovery_requires_physical_stop_ack(
     await db.refresh(command)
     assert command.status == "stopping"
 
-    # The stale worker sweep can end the run but cannot ACK the external action.
     await transition_run(db, rows.run, "stale", error_code="worker_heartbeat_timeout")
     command.next_check_at = datetime.now(UTC) - timedelta(minutes=1)
     await db.commit()

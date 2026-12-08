@@ -32,7 +32,6 @@ async def test_shutdown_steps_continue_after_failure_in_order() -> None:
 
     errors = await run_shutdown_steps((("first", first), ("second", second), ("third", third)))
 
-    # Then every owner is attempted and the primary cleanup error is retained.
     assert calls == ["first", "second", "third"]
     assert len(errors) == 1
     assert isinstance(errors[0], FirstCloseFailure)
@@ -57,7 +56,6 @@ async def test_lifespan_boundary_preserves_body_error_after_cleanup_failure() ->
         async with lifespan_cleanup_boundary(cleanup):
             raise BodyFailure
 
-    # Then cleanup ran but did not replace the primary body error.
     assert cleanup_called is True
 
 
@@ -71,7 +69,6 @@ async def test_lifespan_boundary_raises_cleanup_error_without_body_failure() -> 
     async def cleanup() -> list[BaseException]:
         return [failure]
 
-    # When the body exits normally, then the first cleanup failure is raised.
     with pytest.raises(CleanupFailure) as caught:
         async with lifespan_cleanup_boundary(cleanup):
             pass
@@ -80,7 +77,6 @@ async def test_lifespan_boundary_raises_cleanup_error_without_body_failure() -> 
 
 @pytest.mark.asyncio
 async def test_lifespan_cleans_up_when_inner_startup_enter_fails(monkeypatch) -> None:
-    # Given startup has acquired resources before its context entry fails, and cleanup also fails.
     calls: list[str] = []
 
     class StartupFailure(RuntimeError):
@@ -107,7 +103,6 @@ async def test_lifespan_cleans_up_when_inner_startup_enter_fails(monkeypatch) ->
         async with main.lifespan(FastAPI()):
             pass
 
-    # Then cleanup runs once and cannot replace the startup failure.
     assert caught.value is startup_failure
     assert calls == ["cleanup"]
 
@@ -194,7 +189,6 @@ async def test_runtime_shutdown_disposes_database_after_checkpointer_close_failu
 
     errors = await runtime_lifecycle.shutdown_runtime_resources()
 
-    # Then database disposal follows checkpointer shutdown despite its failure.
     assert calls == [
         "skill_worker",
         "run_registry",

@@ -87,7 +87,6 @@ async def _response(
         if not good
     ]
     if problems:
-        # Save only protocol/SQL identifiers, labels and counters. Never retain args or errors.
         allowed = re.compile(r"[A-Za-z0-9_.:-]{1,100}")
         summary = []
         for frame in events:
@@ -161,8 +160,6 @@ async def _response(
 
 
 async def _counts(gate: Gate, thread_id: str, skill_id: str) -> dict[str, Any]:
-    # Chat skill usage is an append-only row per successful subprocess (no call-id deduplication).
-    # Count that independent witness as well as artifact versions and physical run lineage.
     (counts,) = await gate.sql(
         """
         WITH scope AS (SELECT %s::uuid AS thread, %s::uuid AS skill)
@@ -283,8 +280,6 @@ async def _check_claim(
 
 
 async def _expire_pending(gate: Gate, thread_id: str, interrupt_id: str) -> None:
-    # Leave a quiet window for the independent 60s expiry sweep, which legitimately
-    # auto-rejects overdue approvals. This case exercises the HTTP handler on a pending row.
     async with asyncio.timeout(25):
         while True:
             jobs = await gate.sql(
@@ -295,8 +290,6 @@ async def _expire_pending(gate: Gate, thread_id: str, interrupt_id: str) -> None
                 break
             await asyncio.sleep(0.3)
 
-    # Gate.dsn is the explicitly verified local throwaway DB and its unprivileged RLS role.
-    # Change only the clock on the fresh approval whose public interrupt we just validated.
     async with await psycopg.AsyncConnection.connect(gate.dsn) as conn:
         await conn.execute("SELECT set_config('app.tenant_id', %s, true)", (gate.tenant_id,))
         cursor = await conn.execute(
@@ -363,7 +356,6 @@ async def _check_decisions(gate: Gate, skill_id: str, kind: str) -> dict[str, ob
         )
 
     if kind == "immediate":
-        # No SQL inspection, sleep, competing requests or retry between the two turns.
         resumed = continuation(decisions)
         elapsed_ms = (monotonic() - received_at) * 1000
         reply = await gate.owner_b.send("POST", route, resumed)
@@ -443,8 +435,6 @@ async def _check_decisions(gate: Gate, skill_id: str, kind: str) -> dict[str, ob
     accepted = gate.check_sse(results[winner])
     await _response(gate, f"{kind}-continuation", contenders[winner], accepted, "success")
 
-    # Reusing the same accepted request is a read of the original run. A new request aimed at
-    # the consumed slot must be rejected. Neither may create another script execution.
     replay = gate.check_sse(await gate.owner_b.send("POST", route, contenders[winner]))
     require(
         replay[-1]["runId"] == accepted[-1]["runId"] and replay[-1]["type"] == "RUN_FINISHED",
@@ -499,7 +489,6 @@ async def _effects(
 
 async def check_approval(gate: Gate) -> dict[str, object]:
     skill = await _docx_skill(gate)
-    # SDK schema compilation is client startup, outside the immediate decision timer.
     sdk_event_adapter()
     cases = {}
     failures = []

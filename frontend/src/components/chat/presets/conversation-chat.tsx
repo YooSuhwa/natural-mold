@@ -145,7 +145,6 @@ function ChatWithAgent(props: BoundOptions & { agentId: string }) {
     return map
   }, [agent?.tools])
 
-  // MCP 도구명 → 서버 표시명. 도구 pill의 플러그 아이콘 + 서버 배지 근거.
   const mcpServerNames = useMemo<Record<string, string>>(() => {
     const map: Record<string, string> = {}
     for (const mcpTool of agent?.mcp_tools ?? []) {

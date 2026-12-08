@@ -30,8 +30,6 @@ class PartialModelStreamError(RuntimeError):
         )
 
 
-# These are the full messages observed in the gateway fixtures. An arbitrary
-# server diagnostic mentioning one of these phrases is not evidence of a retryable frame.
 _FRAME_MESSAGES: dict[str, GatewayStatus] = {
     "concurrency limit exceeded for user, please retry later": 429,
     "bad response status code 504": 504,
@@ -64,8 +62,6 @@ def gateway_stream_status(exc: BaseException) -> GatewayStatus | None:
     status = _FRAME_MESSAGES.get(exc.message.strip().casefold())
     if status is None:
         return None
-    # Some gateways attach the generic "openai_error" type. More specific or
-    # contradictory classifications (e.g. permission errors) must win over the text.
     if any(body.get(key) not in (None, status, str(status)) for key in ("code", "status")):
         return None
     if body.get("type") not in (None, "openai_error") or body.get("param") is not None:
@@ -118,8 +114,6 @@ def room_dispatch_denied(error: Exception) -> bool:
 
 
 def delegation_retry_stopped(error: Exception) -> bool:
-    # LangGraph translates cancellation raised inside a model node and chains
-    # the original CancelledError. Its parent task must still propagate the stop.
     if error.__dict__.get("_moldy_stream_attempt_terminal") is True:
         return True
     cause = error.__cause__ if isinstance(error, NodeCancelledError) else None

@@ -30,7 +30,7 @@ from app.authz.notification_events import owner_needed
 logger = logging.getLogger(__name__)
 
 ARTIFACT_KEY = "connection_guard"
-MCP_AUTH_ARTIFACT_KEY = "mcp_auth_error"  # F-12 ``mcp_auth_context.ARTIFACT_KEY``
+MCP_AUTH_ARTIFACT_KEY = "mcp_auth_error"
 BINDING_REQUIRED = "credential_binding_required"
 AuthDecision = Literal["retry", "skip", "cancel"]
 _DECISIONS: tuple[AuthDecision, ...] = ("retry", "skip", "cancel")
@@ -182,7 +182,7 @@ async def notify_owner(
         )
     if not fresh:
         return
-    try:  # the model step waits at most OWNER_NOTIFY_TIMEOUT for the write
+    try:
         sent = await asyncio.wait_for(
             owner_needed(fresh.values(), tenants or {}), OWNER_NOTIFY_TIMEOUT
         )
@@ -190,7 +190,7 @@ async def notify_owner(
         logger.warning("connection_guard owner_notification timed out")
         return
     if not sent:
-        return  # not marked: a later hook of this run tries again
+        return
     for key in fresh:
         _NOTIFIED[key] = None
     while len(_NOTIFIED) > _NOTIFIED_LIMIT:

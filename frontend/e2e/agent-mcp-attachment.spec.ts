@@ -49,7 +49,6 @@ test('discovered MCP tool attaches, survives reload and detaches from agent sett
       .parse(await apiPostJson(request, `${API_BASE}/api/mcp-servers/${serverId}/discover`, csrf))
     const weather = discovered.tools.find((tool) => tool.name === 'weather')
     if (!weather?.pending_version) throw new Error('Local MCP discovery did not return weather')
-    // D11: a discovered tool waits for the server manager's review before it can be attached.
     expect(weather.review_state).toBe('pending')
     const attachable = z
       .array(idSchema)

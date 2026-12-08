@@ -177,13 +177,10 @@ export default function ChatPage({
   const activeConversationId =
     (isDraftConversation ? langGraphDraftConversationId : routeConversationId) || null
   const resolvedSideEffectConversationId = activeConversationId ?? routeConversationId
-  // Clear the previous chat before the AG-UI child restores its cached usage in a passive effect.
-  // The persisted draft keeps the same ID when its URL is promoted.
   useLayoutEffect(() => {
     setSessionTokenUsage({ inputTokens: 0, outputTokens: 0, cost: 0 })
     setLatestTurnUsage(null)
   }, [agentId, resolvedSideEffectConversationId, setLatestTurnUsage, setSessionTokenUsage])
-  // A newly created draft has no runs. Existing conversations get their run scope from history.
   const independentJobs = useIndependentChatJobs(
     isDraftConversation || history?.ready ? activeConversationId : null,
     history?.runId ?? null,
@@ -231,11 +228,6 @@ export default function ChatPage({
           ...conversationDetailQueryOptions(createdConversationId),
         })
         .then((conversation) => {
-          // M5 — optimistic upsert로 navigator(list/agent pages/global pages)를
-          // 즉시 채운다. 여기서 broad invalidate를 또 호출하면 방금 upsert한
-          // 페이지/summary가 곧장 stale 처리되어 refetch storm이 나고 optimistic
-          // upsert가 무효화된다. navigator 최종 정합은 ``onStreamEnd``가 책임지므로
-          // 여기서는 추가 무효화를 하지 않는다.
           upsertConversationNavigatorCache(
             queryClient,
             conversation,
@@ -249,8 +241,6 @@ export default function ChatPage({
           )
         })
         .catch(() => {
-          // detail fetch 실패로 upsert를 못 했으니, 이때만 navigator를 무효화해
-          // 다음 fetch로 새 대화가 목록에 들어오게 한다.
           invalidateConversationNavigators(queryClient, agentId, createdConversationId)
         })
     },
@@ -258,7 +248,6 @@ export default function ChatPage({
   )
 
   const onStreamEnd = useCallback(() => {
-    // draft에서 시작된 스트림은 ref에 기록된 실제 대화 id로 detail까지 무효화한다
     const settledConversationId = isDraftConversation
       ? startedConversationIdRef.current
       : routeConversationId
@@ -443,7 +432,6 @@ export default function ChatPage({
           </section>
         </IndependentJobCancelProvider>
 
-        {/* 우측 RightRail — sub-agent / tool-result / outline 패널 슬롯 */}
         <ChatWorkCommandConversationContext.Provider
           value={readOnlyConversation ? null : activeConversationId}
         >

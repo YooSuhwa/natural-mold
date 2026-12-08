@@ -12,10 +12,6 @@ import type { OrgAccess } from '@/features/organizations/lib/access'
 
 type Translate = (key: string) => string
 
-/**
- * Organization settings entries (S08–S14, S18). Role grants need member management
- * (`org_members_context`), the catalog policy needs `can_manage_policy`; fail closed.
- */
 export function organizationNavItems(access: OrgAccess, t: Translate): SidebarNavItemConfig[] {
   return [
     {
@@ -34,7 +30,6 @@ export function organizationNavItems(access: OrgAccess, t: Translate): SidebarNa
       label: t('nav.organizationGroups'),
       icon: UsersRoundIcon,
     },
-    // Anyone may send requests; the inbox shows what the caller can share (S18).
     {
       href: '/settings/organization/requests',
       label: t('nav.organizationRequests'),

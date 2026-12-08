@@ -58,7 +58,6 @@ def _has_index(table: str, name: str) -> bool:
 
 
 _TABLES: tuple[tuple[str, str, str, str, str, str], ...] = (
-    # (table_name, target_col, target_fk, unique_name, ix_date_name, ix_target_date_name)
     (
         "daily_spend_user",
         "user_id",
@@ -134,7 +133,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Reverse order so dependent indexes drop before tables.
     for (
         table_name,
         _target_col,

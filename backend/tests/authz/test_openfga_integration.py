@@ -76,7 +76,6 @@ async def test_postgres_relationships_allow_only_members_when_projected_to_fga(o
                                 ),
                             )
                         )
-                    # Then: even an incorrectly written consumer tuple cannot bypass membership.
                     assert results == (True, False)
                 finally:
                     await admin.delete_store()

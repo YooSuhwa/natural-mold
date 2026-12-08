@@ -79,8 +79,6 @@ async def test_langgraph_streaming_projects_usage_metadata_to_custom_event() -> 
         "estimated_cost": 0.22,
     }.items():
         assert usage_payload[key] == value
-    # 스트리밍 timing 이 usage payload 에 함께 실린다 (값은 monotonic 기반 비결정적이라
-    # 존재/타입만 검증). messages 이벤트가 usage 보다 먼저라 TTFT 도 측정된다.
     assert isinstance(usage_payload["generation_ms"], float)
     assert isinstance(usage_payload["tokens_per_second"], float)
     assert isinstance(usage_payload["ttft_ms"], float)
@@ -120,8 +118,6 @@ async def test_langgraph_streaming_emits_subagent_display_names_at_head() -> Non
     ]
 
     payloads = [sse_payload(chunk) for chunk in chunks]
-    # The display-name map rides a custom event right after ``running`` so the
-    # frontend has the runtime_name -> display_name mapping before any task pill.
     assert [payload["method"] for payload in payloads] == [
         "lifecycle",
         "custom",
@@ -161,7 +157,6 @@ async def test_langgraph_streaming_emits_memory_recalled_at_head() -> None:
     ]
 
     payloads = [sse_payload(chunk) for chunk in chunks]
-    # 회상 brief는 running 직후 custom 이벤트로 — 첫 토큰 전에 칩을 띄울 수 있다.
     assert [payload["method"] for payload in payloads] == [
         "lifecycle",
         "custom",
@@ -171,7 +166,6 @@ async def test_langgraph_streaming_emits_memory_recalled_at_head() -> None:
     recalled_event = payloads[1]["params"]["data"]
     assert recalled_event["name"] == "moldy.memory_recalled"
     assert recalled_event["payload"] == {"memories": briefs}
-    # replay/reload dedup — stable event id 계약 (subagent_names와 동일).
     assert payloads[1]["event_id"] == "run-memory:memory_recalled"
 
 
@@ -224,7 +218,7 @@ async def test_langgraph_streaming_failed_partial_flush_recovers_in_order() -> N
             "seq": i + 1,
             "event_id": f"upstream-{i + 1}",
         }
-        for i in range(40)  # _FLUSH_BATCH_SIZE(32) 초과 → 스트림 중 flush 발생
+        for i in range(40)
     ]
     agent = ProtocolAgent(raw_events)
     successful: list[list[dict[str, Any]]] = []

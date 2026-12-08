@@ -49,7 +49,7 @@ async def test_dead_worker_is_logged_and_closes_the_recorder(caplog) -> None:
         raise RuntimeError("worker bug")
 
     rec = recorder(answering(Verdict.ALLOW))
-    rec._run = boom  # type: ignore[method-assign]
+    rec._run = boom
     rec.start()
     await asyncio.sleep(0)
     await asyncio.sleep(0)

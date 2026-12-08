@@ -361,7 +361,6 @@ describe('ServerMessageQueuePanel', () => {
         placement: 'running',
         text: parentInstruction,
       },
-      // The user's own instruction and the queued inputs are shown elsewhere.
       { ...steer, id: 'steer-3', source: 'user_steer', text: 'my own supplement' },
       { ...steer, id: 'input-9', kind: 'input', placement: 'next_run', status: 'pending' },
     ])

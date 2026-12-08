@@ -32,7 +32,6 @@ export function GuardrailPolicyForm({ tenantId, policy, readOnly }: GuardrailPol
   const [templateRef, setTemplateRef] = useState(policy.default_template ?? NO_TEMPLATE)
   const [locked, setLocked] = useState(() => new Set(policy.locked_rules))
   const template = policy.templates.find((item) => item.ref === templateRef) ?? null
-  // Locks only name rules of the chosen default template.
   const lockedRules = template ? template.rules.filter((rule) => locked.has(rule.id)) : []
   const needsTemplate = mode === 'default' || mode === 'enforced'
   const valid = !needsTemplate || template !== null

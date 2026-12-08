@@ -116,7 +116,6 @@ export interface RoomLiveObservation {
   onLiveCommit(previous: RoomTimelineState, changes: readonly RoomChange[]): void
 }
 
-/** One instance per HTTP stream. A disconnect drops the unfinished journal bundle. */
 export class RoomObservation {
   private runId: string | null = null
   private ended = false
@@ -133,7 +132,6 @@ export class RoomObservation {
     if (event.type === 'RUN_ERROR') {
       if (event.code === 'AG_UI_READ_DENIED') throw new RoomReadDenied()
       if (event.code === 'AG_UI_SNAPSHOT_REQUIRED') throw new RoomServerSnapshotRequired()
-      // The AG-UI SSE decoder emits a local RUN_ERROR for a browser-aborted response body.
       if (
         event.code === 'abort' &&
         event.rawEvent instanceof DOMException &&

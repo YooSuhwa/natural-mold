@@ -47,8 +47,6 @@ async def read_widget_result(db: AsyncSession, context: AuthorizedBinding) -> Mc
     tool_meta = normalize_tool_ui_meta(context.origin_tool.metadata_json)
     secrets = collect_secret_values(context.server.headers)
     collect_url_userinfo(context.server.url, secrets)
-    # The runtime masked resolved credentials before minting the binding. Reapply
-    # bounds and masking at read time to cover old rows and current transport headers.
     if (
         tool_meta is None
         or tool_meta["ui"].get("resourceUri") != binding.resource_uri

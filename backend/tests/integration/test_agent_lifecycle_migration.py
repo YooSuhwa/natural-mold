@@ -52,13 +52,11 @@ def _write_graph_receipt(
 
 
 def test_agent_lifecycle_lane_runs_deployable_b11_head() -> None:
-    # Given the disposable lane already upgraded through the deployable chain.
     dsn = os.environ["DATABASE_URL_SYNC"]
 
     with psycopg.connect(dsn) as connection:
         row = connection.execute("SELECT version_num FROM alembic_version").fetchone()
 
-    # Then the lane reaches the current head while retaining B08 history, not ORM create_all.
     assert row == (alembic_head(),)
 
 
@@ -111,7 +109,6 @@ async def test_full_lifecycle_graph_has_real_auth_roles_rows_and_bytes(
         fixture.sentinel.observe("cancel-signaled")
         fixture.sentinel.observe("terminal-ACK")
 
-        # Then every authority and retained descendant is concrete and unequal.
         assert graph.root_owner_id != graph.child_owner_id
         assert len({graph.root_agent_id, *graph.child_agent_ids}) == 3
         assert (direct_admin, group_admin, company_admin) == (1, 1, 1)

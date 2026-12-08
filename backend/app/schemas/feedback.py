@@ -23,8 +23,6 @@ Rating = Literal["up", "down"]
 class MessageFeedbackCreate(BaseModel):
     rating: Rating
     comment: str | None = None
-    # Conversation id is required so we can scope the row + cascade-delete
-    # alongside the conversation.
     conversation_id: uuid.UUID
 
 

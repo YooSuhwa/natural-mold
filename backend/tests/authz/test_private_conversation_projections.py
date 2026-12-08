@@ -75,12 +75,9 @@ async def projection_scenario(
 async def test_private_global_history_preserves_agentless_or_mismatched_roots(
     db: AsyncSession, projection_scenario: ProjectionScenario
 ) -> None:
-    # Given a directly owned history whose live Agent is absent or foreign.
-    # When the history navigator reads the active private company.
     rows, _, _ = await conversations.list_global_conversations_page(
         db, projection_scenario.context, limit=10
     )
-    # Then its own retained row stays visible without the foreign Agent projection.
     assert [row.id for row in rows] == [projection_scenario.conversation_id]
     assert rows[0].agent is None
     assert rows[0].agent_name_snapshot == "Retained snapshot"
@@ -103,6 +100,5 @@ async def test_private_conversation_projection_hides_foreign_or_missing_agent(
             )
         case unreachable:
             assert_never(unreachable)
-    # Then retained ownership survives but the foreign live Agent is not exposed.
     assert row is not None and row.id == projection_scenario.conversation_id
     assert row.agent is None

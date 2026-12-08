@@ -159,7 +159,6 @@ async def test_resolve_external_refs_leaves_unresolved(
         "api_key": {"__external__": {"provider": "env", "ref": "MISSING"}},
     }
     resolved = await resolve_external_refs(payload, proxy=proxy)
-    # Unresolved markers are left in place so the caller surfaces a clear error.
     assert resolved == payload
 
 

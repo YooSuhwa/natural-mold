@@ -31,7 +31,7 @@ STALE = "STALE_INTERRUPT"
 AUTH_RESPONSES = ("retry", "skip", "cancel")
 _AUTH_KEYS = frozenset({"type", "message", "attempt"})
 _HITL_KEYS = frozenset({"type", "edited_action", "message", "scope"})
-DecisionProblem = tuple[str, str, int]  # code, message, HTTP status
+DecisionProblem = tuple[str, str, int]
 
 
 def _invalid(message: str) -> DecisionProblem:
@@ -82,7 +82,7 @@ def _allowed(action: Any, configs: Sequence[Any], index: int) -> frozenset[str]:
         )
     allowed = config.get("allowed_decisions") if isinstance(config, Mapping) else None
     if not isinstance(allowed, list):
-        return frozenset()  # fail closed: nothing is allowed for an unreadable config
+        return frozenset()
     return frozenset(item for item in allowed if isinstance(item, str))
 
 

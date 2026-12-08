@@ -53,7 +53,7 @@ async def test_direct_worker_rejects_foreign_org_before_registering_task(
 
     async def executor(_cfg: AgentConfig) -> AsyncGenerator[str, None]:
         raise AssertionError("Unauthorized executor must never run")
-        yield ""  # pragma: no cover
+        yield ""
 
     try:
         with pytest.raises(AppError) as rejected:
@@ -67,7 +67,6 @@ async def test_direct_worker_rejects_foreign_org_before_registering_task(
                 executor_fn=executor,
                 registry=registry,
             )
-        # Then no task is registered and the persisted run remains queued.
         assert rejected.value.status == 404 and registry.active_run_ids() == set()
         await db.refresh(run)
         assert run.status == "queued" and run.worker_instance_id is None
@@ -108,7 +107,6 @@ async def test_worker_rechecks_membership_at_running_transition(
 
     loaded, started = await worker._transition_to_running(target, worker_instance_id="revoked")
 
-    # Then it aborts before running while preserving durable cancellation maintenance.
     assert loaded is None and started is False
     await db.refresh(run)
     assert (run.status, run.is_active, run.worker_instance_id, run.cancel_reason) == (

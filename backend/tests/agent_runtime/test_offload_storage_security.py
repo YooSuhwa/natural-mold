@@ -38,7 +38,7 @@ def _history(backend: ScopedOffloadBackend) -> tuple[str, Path]:
     path = f"{backend.artifacts_root}/conversation_history/{filename}"
     route = backend.routes[f"{backend.artifacts_root}/conversation_history/"]
     assert isinstance(route, HistoryBackend)
-    return path, route._resolve_path(f"/{filename}")  # noqa: SLF001
+    return path, route._resolve_path(f"/{filename}")
 
 
 @pytest.mark.parametrize(

@@ -173,8 +173,6 @@ def test_build_agent_calls_deep_agent(mock_create: MagicMock):
     assert call["permissions"] is None
     assert call["name"] is None
 
-    # 0.7 no longer auto-adds todo support. Moldy provides an equivalent
-    # general-purpose declarative spec so task-mode keeps the same contract.
     subagents = call["subagents"]
     assert [spec["name"] for spec in subagents] == ["general-purpose"]
     assert [item.name for item in subagents[0]["middleware"]] == [
@@ -203,7 +201,7 @@ def test_build_agent_forwards_subagents_to_deep_agents(mock_create: MagicMock):
         "You are helpful.",
         name="agent_parent12",
         subagents=subagents,
-    )  # type: ignore[arg-type]
+    )
 
     assert mock_create.call_args.kwargs["name"] == "agent_parent12"
     normalized = mock_create.call_args.kwargs["subagents"]
@@ -333,7 +331,6 @@ def test_build_agent_replaces_duplicate_compatibility_middleware_and_uses_child_
     assert child["middleware"][0]._permissions == child_permissions
     inherited_child = next(spec for spec in call["subagents"] if spec["name"] == "inherited-child")
     assert inherited_child["middleware"][0]._permissions == parent_permissions
-    # Caller-owned declarative specs and middleware lists are never modified.
     assert subagents[0]["middleware"] is incoming
 
 
@@ -942,10 +939,6 @@ async def test_execute_stream_runtime_tool_called_per_entry(
     from app.agent_runtime.agent_stream_runner import execute_agent_stream
     from app.config import settings
 
-    # builtin:e2e_scripted_search는 E2E 전용 도구(e2e_scripted_model_enabled로
-    # gating)인데 dev .env가 E2E_SCRIPTED_MODEL_ENABLED=true라 unit 빌드에 새어
-    # 든다. 이 테스트는 production-like runtime-tool 구성(개수)을 검증하므로
-    # 명시적으로 비활성화한다.
     monkeypatch.setattr(settings, "e2e_scripted_model_enabled", False)
 
     mock_model_factory.return_value = MagicMock()
@@ -984,7 +977,6 @@ async def test_execute_stream_runtime_tool_called_per_entry(
 
     assert mock_factory.call_count == 2
     tools_passed = mock_build.call_args[0][1]
-    # 2 user tools + temporal helpers + ask_user auto-injected helper
     assert len(tools_passed) == 5
 
 
@@ -1443,9 +1435,7 @@ async def test_execute_stream_skips_unknown_tool_type(
 
     mock_stream.return_value = fake_stream()
 
-    tools_config = [
-        {"type": "mcp", "name": "Some MCP Tool"}  # not handled in executor
-    ]
+    tools_config = [{"type": "mcp", "name": "Some MCP Tool"}]
 
     async for _ in execute_agent_stream(_cfg(tools_config=tools_config), []):
         pass
@@ -1683,10 +1673,6 @@ async def test_execute_stream_passes_skills_and_memory(
             pass
 
     build_kwargs = mock_build.call_args[1]
-    # ADR-017 Slice E (2026-05-19) — skill mount moved from the global
-    # ``/skills/`` to a per-thread ``/runtime/<thread_id>/skills/`` so
-    # one agent can never see another agent's selected skills
-    # (Spec §9). The ``_cfg`` fixture uses ``thread_id="t-1"``.
     assert build_kwargs["skills"] == ["/runtime/t-1/skills/"]
     assert build_kwargs["memory"] == ["/agents/agent-123/AGENTS.md"]
     assert isinstance(build_kwargs["backend"], ScopedOffloadBackend)
@@ -1961,8 +1947,6 @@ async def test_interrupt_on_with_write_tools(
         pass
 
     build_kwargs = mock_build.call_args[1]
-    # Read-only tools do not add approval, but interactive agents still wrap
-    # ask_user and DeepAgents write tools through the standard policy.
     assert build_kwargs["interrupt_on"] == _expected_interrupt_policy()
 
 

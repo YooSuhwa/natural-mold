@@ -77,7 +77,7 @@ async def model_test_credential(
     cred = await resolve_credential_for_model(db, model, None, context)
     if cred is not None and authz.mode != "legacy":
         return await load_owned_credential(db, cred.id, context, authz)
-    if cred is None:  # a useful 422 when the user simply has no default bound
+    if cred is None:
         raise HTTPException(
             status_code=422,
             detail=(

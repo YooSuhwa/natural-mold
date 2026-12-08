@@ -24,7 +24,6 @@ import { InviteResultList, type InviteResult } from './org-invite-results'
 
 const DAY_MS = 86_400_000
 
-/** S10 초대 행: pending and past invitations with resend (new link) and revoke. */
 export function OrgInvitationsSection({ orgId }: { orgId: string }) {
   const t = useTranslations('orgAdmin.members.invitations')
   const pager = useCursorPager()
@@ -34,7 +33,6 @@ export function OrgInvitationsSection({ orgId }: { orgId: string }) {
   const tCommon = useTranslations('orgAdmin.common')
   const [revoking, setRevoking] = useState<InvitationView | null>(null)
   const [resent, setResent] = useState<InviteResult | null>(null)
-  // Accepted and revoked rows are history (the audit log has them); resend replaces a row.
   const open = (page.data?.items ?? []).filter(
     (item) => item.status === 'pending' || item.status === 'expired',
   )
@@ -119,7 +117,7 @@ function InvitationRow({
   const tRole = useTranslations('orgAdmin.members.role')
   const errorMessage = useOrgErrorMessage()
   const resend = useResendInvitation(orgId)
-  const [now] = useState(() => Date.now()) // render-stable "today" for the countdown
+  const [now] = useState(() => Date.now())
   const days = Math.max(0, Math.ceil((Date.parse(invitation.expires_at) - now) / DAY_MS))
 
   return (

@@ -35,12 +35,10 @@ class AgentRunnerView(BaseModel):
     owner_id: uuid.UUID
     is_favorite: bool = False
     unread_count: int = 0
-    my_level: str | None  # consumer | viewer | editor | manager (plan 10.1)
+    my_level: str | None
     my_permissions: list[str]
 
 
-# Left to right: the richest variant first, the unchanged legacy body last, so a
-# legacy ``AgentResponse`` never validates as (or serializes like) another variant.
 AgentDetail = Annotated[
     AgentAccessResponse | AgentRunnerView | AgentResponse, Field(union_mode="left_to_right")
 ]

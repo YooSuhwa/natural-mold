@@ -159,7 +159,6 @@ function MemoryToolCard({
             })
           : await approve.mutateAsync(view.id)
       const memory = response.memory
-      // `memory` is null only for profile line changes, which this card never shows.
       const next: MemoryToolResult = memory
         ? {
             memory_event: 'memory_saved',

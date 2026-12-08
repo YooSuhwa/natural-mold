@@ -61,7 +61,7 @@ async def abandon_activated_lease(
         finally:
             try:
                 await _fail_durably(_sessions(target), target, fail_prepared_run, code, digest)
-            except Exception:  # noqa: BLE001 - best effort; the original error propagates
+            except Exception:
                 logger.warning("prepared run %s could not be failed after activation", run_id)
 
 
@@ -87,7 +87,7 @@ async def remove_run_root(path: Path) -> None:
     with anyio.CancelScope(shield=True):
         try:
             await anyio.to_thread.run_sync(functools.partial(shutil.rmtree, path, True))
-        except Exception:  # noqa: BLE001 - best-effort temp cleanup
+        except Exception:
             logger.warning("prepared run root cleanup failed")
 
 

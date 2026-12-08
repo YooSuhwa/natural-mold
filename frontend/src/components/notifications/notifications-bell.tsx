@@ -34,11 +34,6 @@ function badgeLabel(count: number): string {
   return count > 99 ? '99+' : String(count)
 }
 
-/**
- * S25 bell in the sidebar utility row: unread badge (99+ cap) polled every 60 s, the
- * newest 20 notifications of the current organization when opened. Clicking a row marks
- * it read and follows its link (none when the target is no longer accessible).
- */
 export function NotificationsBell() {
   const t = useTranslations('notifications')
   const format = useFormatter()
@@ -72,7 +67,6 @@ export function NotificationsBell() {
       return
     }
     if (isRoomApprovalNotification(item)) {
-      // Receipt of a room notice belongs to the displayed assignment, not the menu click.
       if (
         item.target?.accessible &&
         item.link &&

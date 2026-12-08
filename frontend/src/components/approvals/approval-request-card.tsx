@@ -42,11 +42,6 @@ function approvalHref(request: ApprovalView, conversationLink?: string | null): 
 
 const DECISION_ORDER: readonly ApprovalDecisionType[] = ['approve', 'edit', 'reject']
 
-/**
- * One tool approval request with its decision controls: the approval inbox card, also shown
- * where the request belongs (a conversation's background tasks). Decided once on the server,
- * wherever it is decided.
- */
 export function ApprovalRequestCard({
   request,
   title,
@@ -55,12 +50,9 @@ export function ApprovalRequestCard({
   onDecided,
 }: {
   request: ApprovalView
-  /** Heading instead of the agent's name. */
   title?: string
-  /** Optional personal conversation link. Pass `null` to hide either kind of link. */
   conversationLink?: string | null
   checkingAccess?: boolean
-  /** Called after the decision was accepted. */
   onDecided?: () => void
 }) {
   const t = useTranslations('approvals')

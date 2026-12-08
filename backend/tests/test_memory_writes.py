@@ -105,8 +105,6 @@ async def test_outside_content_makes_the_write_a_proposal_and_marks_the_conversa
         assert conversation is not None and conversation.memory_external_content_at is not None
         proposal = await check.scalar(select(MemoryProposal))
         assert proposal is not None and proposal.origin == "tool_derived"
-    # Sticky: a later write from the same conversation stays tool_derived without the
-    # outside message in view (compaction may drop it).
     again = await tool.ainvoke({"content": PLAIN + " 다시", "state": {"messages": []}})
     assert json.loads(again)["origin"] == "tool_derived"
 
@@ -192,7 +190,6 @@ async def test_a_schedule_write_is_always_a_proposal(db: AsyncSession) -> None:
     )
     await db.commit()
     tools = _tools(agent_id, conversation_id, run_path="trigger")
-    # A schedule reaches this agent's memory only (plan 15, 5.2; D3-b).
     assert "save_user_memory" not in tools and "propose_memory" not in tools
     tool = tools["save_agent_memory"]
     assert json.loads(await tool.ainvoke({"content": PLAIN}))["memory_event"] == "memory_proposed"

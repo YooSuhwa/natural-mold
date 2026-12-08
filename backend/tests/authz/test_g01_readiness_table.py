@@ -126,7 +126,7 @@ async def test_owner_must_connect_for_the_owner_credential(
     credential.status = "auth_needed"
     await db.commit()
     await link_tool(db, agent, tool, required=True)
-    per_user = await per_user_tool(db, agent)  # fixed: the owner's own binding is missing
+    per_user = await per_user_tool(db, agent)
     readiness = await assess(db, agent, enforce(monkeypatch, *runnable(agent)))
     found = results(readiness)
     assert found[("tool", tool.id)] == ("owner_must_connect", True)
@@ -221,4 +221,4 @@ async def test_hidden_or_not_runnable_agents_keep_the_run_answers(
     authz = enforce(monkeypatch, (AS_CALLER, "can_view_config", f"agent:{agent_id}"))
     with pytest.raises(AppError) as caught:
         await assess(db, agent_id, authz)
-    assert caught.value.status == 404  # agent visibility starts at can_run
+    assert caught.value.status == 404

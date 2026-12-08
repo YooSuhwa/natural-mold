@@ -87,7 +87,6 @@ async def test_an_unrelated_question_recalls_nothing(db: AsyncSession) -> None:
     await _save(db, "회의록은 항상 요약부터 쓴다")
     ranked = await _rank(db, "오늘 점심 메뉴 추천해 줘")
     assert ranked.items == []
-    # One shared word out of five stays under the raw-score floor.
     assert (await _rank(db, "오늘 점심 메뉴 세션 추천")).items == []
 
 
@@ -131,7 +130,6 @@ async def test_the_block_stays_within_budget_and_scope_caps(db: AsyncSession) ->
     assert chosen.dropped > 0
     scopes = [item.record.scope for item in chosen.items]
     assert scopes.count("user") <= 4 and scopes.count("agent") <= 4
-    # A long memory is clipped with a pointer to the full text.
     assert "search_memory로 전체 보기" in block
 
 
@@ -199,7 +197,6 @@ async def test_vectors_find_a_paraphrase_only_with_a_measured_floor(
     question = "오전 음료 취향"
     embedder = _FakeEmbedder({question: [0.9, 0.1, 0.0]})
     context = unit_context(TEST_USER_ID)
-    # No measured floor for this model: vectors are not used ("기준 미측정").
     unmeasured = await memory_recall.rank(
         db, context, Query.of([question]), USER, embedder=embedder
     )
@@ -247,7 +244,6 @@ async def test_vectors_of_another_model_are_never_compared(
         db, unit_context(TEST_USER_ID), Query.of(["오전 음료 취향"]), USER, embedder=embedder
     )
     assert ranked.items == []
-    # The missing vector asks for a company-wide backfill of the model in use.
     backfill = await db.scalar(select(Job).where(Job.idempotency_key == "all:fake-embed@3:0"))
     assert backfill is not None and backfill.payload == {"all": True}
 
@@ -308,7 +304,6 @@ async def test_a_resume_reuses_the_first_recall_and_records_nothing_new(
     assert again.mode == "reused" and [r.id for r in again.records] == [first_fact.id]
     assert (await _count(db, MemoryRecallRun), await _count(db, MemoryRecall)) == rows
 
-    # Revoked since: the resume drops it rather than showing it again.
     await memory_lifecycle.revoke(db, context=context, memory_id=first_fact.id, reason=None)
     third = await _run(db, conversation_id, agent_id, None, parent=resumed)
     assert (await _recall(db, third)).records == ()
@@ -331,7 +326,6 @@ async def test_greetings_recall_nothing_and_references_reuse_the_last_turn(
     assert skipped.mode == "skipped" and skipped.block == ""
     more = await _run(db, conversation_id, agent_id, "계속", at=now + timedelta(seconds=2))
     reference = await _recall(db, more)
-    # "계속" after a greeting has nothing to continue from the greeting's empty recall.
     assert reference.mode == "reference"
     assert await db.scalar(select(func.count()).select_from(MemoryRecallRun)) == 3
 
@@ -425,7 +419,6 @@ async def test_a_deleted_memory_takes_its_vectors_and_recalls_with_it(db: AsyncS
     assert await _count(db, MemoryRecall) == 1
     await memory_lifecycle.delete_one(db, context=unit_context(TEST_USER_ID), memory_id=record.id)
     assert await _count(db, MemoryEmbedding) == 0 and await _count(db, MemoryRecall) == 0
-    # The run's counts stay; they never held the text.
     assert await _count(db, MemoryRecallRun) == 1
     conversation = await db.get(Conversation, conversation_id)
     assert conversation is not None
@@ -448,7 +441,7 @@ async def test_a_scope_takes_at_most_four_places(db: AsyncSession) -> None:
         ("표에서 칸으로 옮겨", ("표", "칸", "옮겨")),
         ("알림 놓친 거 있나 확인해줄래요?", ("알림", "놓친", "확인")),
         ("지난달 워크숍 어디였지", ("지난달", "워크숍")),
-        ("회의 평가", ("회의", "평가")),  # one-syllable particles keep a two-syllable noun
+        ("회의 평가", ("회의", "평가")),
     ],
 )
 def test_suffix_list_terms(text: str, terms: tuple[str, ...]) -> None:

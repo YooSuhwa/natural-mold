@@ -63,7 +63,6 @@ export function serverRack(k: ModelKit, g: Group) {
       lamps.push({ paint, offset: led === 0 && row % 2 === 0 ? 0 : 1 + row * 0.57 + led * 0.23 });
     }
   }
-  // The rack is scenery. These small lenses never report room or server health.
   return {
     tick(time: number, reducedMotion: boolean) {
       for (const { paint, offset } of lamps) {
@@ -151,7 +150,6 @@ export function officeWindow(
   });
   const glass = k.oval(lamp, "#f1dfbe", 0.14, 0.17, 0.14, 0, -0.07, 0.3);
   glass.material = opal;
-  // Keep the pool of lamplight in place when the camera hides its cutaway wall.
   const spill = new PointLight(0xffcb87, 0, 12, 2);
   const room = wall.parent!;
   lamp.localToWorld(spill.position.set(0, -0.19, 0.45));

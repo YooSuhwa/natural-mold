@@ -1,16 +1,5 @@
 'use client'
 
-/**
- * Health history visualization (M9). Two stacked panels:
- *   1. Latency line chart — last N probe latencies, status-coloured points.
- *   2. Status timeline strip — N coloured cells (healthy/degraded/unhealthy).
- *
- * We render plain SVG instead of pulling in a chart library because the data
- * shape is trivial (single series, < 100 points) and adding a 60kB dep for two
- * lines/strips would violate "Minimal Impact". Dimensions are responsive via
- * viewBox.
- */
-
 import { useMemo } from 'react'
 import { Loader2 } from 'lucide-react'
 import { useTranslations } from 'next-intl'
@@ -102,7 +91,6 @@ export function HealthHistoryChart({
 
 function LatencyLineChart({ entries }: { entries: HealthCheckEntry[] }) {
   const t = useTranslations('shared.healthHistory')
-  // viewBox-based geometry so the chart scales to its container width.
   const W = 600
   const H = 120
   const PAD_X = 28
@@ -132,8 +120,6 @@ function LatencyLineChart({ entries }: { entries: HealthCheckEntry[] }) {
     return H - PAD_Y - t * (H - PAD_Y * 2)
   }
 
-  // Build the polyline from points that have latency. Points without latency
-  // (e.g. timeouts that returned null) break the line into segments.
   const pathSegments: string[] = []
   let currentSegment: string[] = []
   entries.forEach((e, i) => {

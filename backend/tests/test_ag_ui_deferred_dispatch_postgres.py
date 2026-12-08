@@ -50,8 +50,6 @@ async def test_two_workers_dispatch_one_private_command(monkeypatch: pytest.Monk
         yield 'event: message_end\ndata: {"content":"finished","usage":{}}\n\n'
 
     monkeypatch.setattr(langgraph_agent_stream_runner, "_run_langgraph_agent_stream", graph_stream)
-    # Hold rehydrated dispatches at the normal worker entry. Both processes must
-    # contend for this run even if one PostgreSQL connection is much faster.
     both_rehydrated = asyncio.Barrier(len(registries))
     start = conversation_run_queue_worker.start_conversation_run
 

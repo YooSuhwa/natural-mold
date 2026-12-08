@@ -1,6 +1,5 @@
 """Evaluate the selected model through the live proxy and apply it to one synthetic Room request."""
 
-# ruff: noqa: S101 -- each assertion verifies a release condition.
 import asyncio
 import json
 import os

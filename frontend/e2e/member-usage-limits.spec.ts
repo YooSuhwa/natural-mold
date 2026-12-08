@@ -198,7 +198,6 @@ test('일반 사용자의 채팅 링·모바일 시트·설정이 현재 조직�
       style: 'nextjs-portal{display:none}',
     })
     await setLimit('19')
-    // The browser's foreground transition reaches TanStack's real visibility listener.
     const focusRead = page.waitForResponse(
       (r) => r.url().endsWith('/api/me/usage-limits') && r.ok(),
     )
@@ -231,7 +230,6 @@ test('일반 사용자의 채팅 링·모바일 시트·설정이 현재 조직�
     await expect(page.getByRole('status').filter({ hasText: '주간 한도 소진' })).toContainText(
       '관리자가 한도를 변경하면',
     )
-    // Near exhaustion every provider check reads the committed ledger, including resume.
     await setLimit('13')
     const second = resource.parse(
       await apiPostJson(

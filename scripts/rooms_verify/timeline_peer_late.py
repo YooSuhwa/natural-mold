@@ -44,8 +44,6 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
             while not (files / "browser-peer-entered").is_file():
                 await asyncio.sleep(0.1)
         await asyncio.gather(stack.stop_replica(0), stack.stop_replica(1))
-        # Own the scheduler election in this isolated database while the actual jobs worker
-        # commits. The normal recovery services below then run in a deterministic order.
         async with fx.db() as election:
             assert await election.scalar(
                 text("SELECT pg_try_advisory_xact_lock(:key)"),

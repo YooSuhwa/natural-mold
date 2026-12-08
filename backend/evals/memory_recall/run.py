@@ -13,31 +13,30 @@ from __future__ import annotations
 import os
 import secrets
 
-# Same isolation as the unit suite: never read a developer's backend/.env (OpenSearch etc.).
 os.environ.setdefault("MOLDY_DISABLE_ENV_FILE", "true")
 os.environ.setdefault("PYTHON_DOTENV_DISABLED", "1")
 os.environ.setdefault("ENCRYPTION_KEYS", secrets.token_hex(32))
 
-import asyncio  # noqa: E402
-import dataclasses  # noqa: E402
-import json  # noqa: E402
-import math  # noqa: E402
-import statistics  # noqa: E402
-import time  # noqa: E402
-from datetime import datetime  # noqa: E402
-from pathlib import Path  # noqa: E402
-from unittest.mock import patch  # noqa: E402
+import asyncio
+import dataclasses
+import json
+import math
+import statistics
+import time
+from datetime import datetime
+from pathlib import Path
+from unittest.mock import patch
 
-import numpy as np  # noqa: E402
+import numpy as np
 
-from app.models.memory import MemoryEmbedding  # noqa: E402
-from app.services import memory_embedder, memory_recall, memory_writes  # noqa: E402
-from app.services.memory_recall import Filters, Query, Scored  # noqa: E402
-from app.services.memory_service import MemoryShape  # noqa: E402
-from evals.memory_recall import build, gateway  # noqa: E402
-from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context  # noqa: E402
-from tests.conftest import TEST_USER_ID, TestSession, _clear_database, _ensure_schema  # noqa: E402
-from tests.test_memory_service import _seed_agent  # noqa: E402
+from app.models.memory import MemoryEmbedding
+from app.services import memory_embedder, memory_recall, memory_writes
+from app.services.memory_recall import Filters, Query, Scored
+from app.services.memory_service import MemoryShape
+from evals.memory_recall import build, gateway
+from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
+from tests.conftest import TEST_USER_ID, TestSession, _clear_database, _ensure_schema
+from tests.test_memory_service import _seed_agent
 
 HERE = Path(__file__).parent
 NOW = datetime(2026, 11, 7, 12, 0)  # noqa: DTZ001 - the app stores UTC-naive times
@@ -51,11 +50,11 @@ ANSWERABLE = [c for c in build.CATEGORIES if c != "unrelated"]
 @dataclasses.dataclass(frozen=True)
 class Config:
     name: str
-    model: str | None = None  # embedding model; None = keyword-only install
+    model: str | None = None
     keyword_floor: float = memory_recall.KEYWORD_FLOOR
     cosine_floor: float | None = None
     vector_only: bool = False
-    rerank_cosine: bool = False  # 0.7·RRF + 0.3·cosine as the search score (GBrain)
+    rerank_cosine: bool = False
 
 
 class CachedEmbedder:
@@ -363,7 +362,6 @@ async def main() -> None:
         ),
         Config("rrf_small", model=SMALL, keyword_floor=kw, cosine_floor=cos[SMALL]),
     ]
-    # Post hoc, after seeing the tuning grids: labelled, never used for a verdict.
     configs += [
         Config("posthoc_keyword@0.3", keyword_floor=0.3),
         Config("posthoc_keyword@0.35", keyword_floor=0.35),

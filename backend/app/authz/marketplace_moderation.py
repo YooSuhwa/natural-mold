@@ -31,7 +31,7 @@ ModerationAction = Literal["disable", "enable", "listing"]
 AUDIT_ACTION = "marketplace.super_moderation"
 
 
-def _scope(action: ModerationAction):  # noqa: ANN202 - SQLAlchemy clause
+def _scope(action: ModerationAction):
     if action == "listing":
         return None
     return and_(
@@ -65,7 +65,7 @@ async def super_moderation(
             selectinload(MarketplaceItem.acl_entries),
         ).execution_options(autoflush=False, populate_existing=True)
     )
-    if row is None or not record:  # read-backs of the same decision are not re-recorded
+    if row is None or not record:
         return row
     await audit_service.record_event(
         db,

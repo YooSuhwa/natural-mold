@@ -168,8 +168,6 @@ class LlmSkillEvaluationEvaluator:
             ),
         )
         if not baseline_enabled:
-            # Empty-arm aggregates read as "0% baseline" — a fake measurement.
-            # Drop them so the schema layer reports an honest None instead.
             for key in list(benchmark):
                 if key.startswith("without_") or key in ("pass_rate_delta", "mean_score_delta"):
                     benchmark.pop(key)
@@ -248,8 +246,6 @@ class LlmSkillEvaluationEvaluator:
             ),
             collector=usage_collector,
         )
-        # Per-case isolation — a single malformed grader answer must fail only
-        # THIS case (marked "error"), never nuke the whole multi-case run.
         try:
             row = json_object_from_text(grader_run.answer)
         except SkillEvaluationExecutionError:
@@ -259,16 +255,9 @@ class LlmSkillEvaluationEvaluator:
                 "grader_feedback": "Grader returned an unparseable response.",
                 "evidence": "The evaluation grader did not return valid JSON for this case.",
             }
-        # Positional identity — the grader's echoed index is advisory only.
         row["case_index"] = case_index
-        # Both the benchmark aggregate (via scores_from_case_results._status) and
-        # the final schema normalizer (via result_values.status) must agree on the
-        # verdict — coerce any non-pass/fail status to a definite one up front so
-        # the two paths cannot disagree (an "error"+0.9-score row otherwise reads
-        # as 100% pass in the benchmark and 0% in the summary).
         _coerce_case_status(row, "status", "score")
         if not baseline_enabled:
-            # Never keep a guessed baseline the run did not actually measure.
             row.pop("baseline_status", None)
             row.pop("baseline_score", None)
         else:

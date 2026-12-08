@@ -140,9 +140,8 @@ async def create_platform_tenant(
             request=creation.request,
             metadata={"tenant_id": str(tenant_id), "org_id": str(organization_id)},
         )
-        # 7.2.1 "조직 생성": tenant:T tenant organization:O (after the staged flushes)
         await queue_created(creation.db, tenant_id, [OrgSubject(organization_id)])
-        if authz is not None:  # E-03: platform catalog fans out to the first organization
+        if authz is not None:
             fanout = await sync_organization(
                 creation.db, organization, creation.actor.id, mode=authz.mode
             )

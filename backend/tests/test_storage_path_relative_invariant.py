@@ -90,5 +90,5 @@ async def test_package_skill_storage_path_is_relative(
     assert skill.storage_path.startswith(prefix)
     try:
         uuid.UUID(skill.storage_path.removeprefix(prefix))
-    except ValueError:  # pragma: no cover — defensive
+    except ValueError:
         pytest.fail(f"unexpected storage_path format: {skill.storage_path}")

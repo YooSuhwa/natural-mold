@@ -608,7 +608,6 @@ async def test_committed_journal_survives_a_lost_wake_and_listener_reconnect(
                 assert not await notification.wait(0.1)
                 await db.commit()
                 assert await notification.wait(3)
-            # Disconnect only the dedicated listener of this temporary database.
             with lab.admin.begin() as admin:
                 assert admin.scalar(
                     text(

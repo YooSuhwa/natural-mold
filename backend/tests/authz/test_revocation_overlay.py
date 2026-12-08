@@ -57,7 +57,6 @@ async def test_committed_marker_denies_stale_allow_until_finalized(db: AsyncSess
     assert await _status(svc) is None
     obj = AGENT if scope in OBJECT_SCOPES else f"group:{uuid4()}"
     marker = await revoke(db, ORG, tenant, scope, obj)
-    # OpenFGA delete failed / not yet applied: still denied (404, never a 403 oracle).
     assert await _status(svc) == 404
     await finalize_revocations(db, [marker])
     await db.commit()
@@ -67,10 +66,10 @@ async def test_committed_marker_denies_stale_allow_until_finalized(db: AsyncSess
 async def test_reconcile_rewriting_the_tuple_cannot_lift_a_pending_marker(db: AsyncSession):
     tenant = await seed_org(db, ORG)
     await revoke(db, ORG, tenant, "grant", AGENT)
-    client = RecordingClient()  # the delete reached OpenFGA ...
+    client = RecordingClient()
     svc = overlaid(client)
     assert await _status(svc) == 404
-    client.allowed = grants("can_run", "can_edit")  # ... and something re-wrote it
+    client.allowed = grants("can_run", "can_edit")
     assert await _status(svc) == 404
 
 
@@ -131,7 +130,7 @@ async def test_list_paths_drop_only_revoked_objects(db: AsyncSession):
 
 
 async def test_marker_storage_failure_fails_closed():
-    broken = create_async_engine("sqlite+aiosqlite://")  # no authz_revocations table
+    broken = create_async_engine("sqlite+aiosqlite://")
     try:
         overlay = DbRevocationOverlay(async_sessionmaker(broken), hint=PendingMarkers())
         svc = AuthzService(_stale(), mode="enforce", overlay=overlay)
@@ -147,7 +146,7 @@ async def test_legacy_mode_never_consults_the_overlay(db: AsyncSession):
     tenant = await seed_org(db, ORG)
     await revoke(db, ORG, tenant, "grant", AGENT)
     svc = overlaid(_stale(), "legacy")
-    assert await _status(svc) is None  # legacy verdict ALLOW stands
+    assert await _status(svc) is None
 
 
 async def test_shadow_mode_answers_legacy_and_records_the_overlaid_sample(db: AsyncSession):
@@ -157,7 +156,6 @@ async def test_shadow_mode_answers_legacy_and_records_the_overlaid_sample(db: As
     svc = overlaid(_stale(), "shadow", hook=samples.append)
     assert await _status(svc) is None
     (sample,) = samples
-    # The C-06 recorder re-decides the sample: the overlay applies and is flagged.
     assert await svc.shadow_decide(sample) == ShadowDecision(Verdict.NOT_FOUND, True)
 
 
@@ -210,7 +208,7 @@ async def test_commit_refreshes_the_pending_hint(db: AsyncSession, monkeypatch):
         db, org_id=ORG, tenant_id=tenant, scope="grant", subject=SUBJECT, object=AGENT
     )
     clock.now += 0.9
-    await db.commit()  # ... commits: lookups are forced for a full ttl from here
+    await db.commit()
     clock.now += 0.6
     assert await hint.any_pending(_zero) is True
 
@@ -221,14 +219,14 @@ async def test_pending_count_is_cached_for_one_second(db: AsyncSession, monkeypa
     hint = PendingMarkers(ttl=1.0, clock=clock)
     monkeypatch.setattr("app.authz.pending_markers.pending_markers", hint)
     svc = overlaid(_stale(), hint=hint)
-    assert await svc.check(user(), "can_run", AGENT)  # caches "0 pending"
-    await revoke(db, ORG, tenant, "grant", AGENT)  # recorded in this process
-    assert not await svc.check(user(), "can_run", AGENT)  # own marker: no stale zero
+    assert await svc.check(user(), "can_run", AGENT)
+    await revoke(db, ORG, tenant, "grant", AGENT)
+    assert not await svc.check(user(), "can_run", AGENT)
     hint.reset()
-    assert await hint.any_pending(_zero) is False  # another process: cached zero ...
-    assert await svc.check(user(), "can_run", AGENT)  # ... bounded stale window
+    assert await hint.any_pending(_zero) is False
+    assert await svc.check(user(), "can_run", AGENT)
     clock.now += 1.0
-    assert not await svc.check(user(), "can_run", AGENT)  # re-read after ttl
+    assert not await svc.check(user(), "can_run", AGENT)
 
 
 async def _zero() -> int:
@@ -277,4 +275,4 @@ async def test_recipient_batch_vetoes_actor_and_acting_user_with_one_query_per_o
         audience, "can_view", AGENT, consistency="HIGHER_CONSISTENCY"
     )
     assert actual == {*members, foreign}
-    assert calls == 3  # One pending-count probe plus one marker query per organization.
+    assert calls == 3

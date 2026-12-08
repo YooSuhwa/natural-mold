@@ -97,7 +97,6 @@ def test_collector_unions_git_states(checker: Path, git_repo: tuple[Path, str]) 
 def test_collector_leaves_separate_projects_to_their_own_checks(
     checker: Path, git_repo: tuple[Path, str]
 ) -> None:
-    # Given a backend path and a path in mcp-runtime (its own dependencies and CI job).
     repo, base = git_repo
     _write(repo, "backend/app/x.py")
     _write(repo, "mcp-runtime/moldy_mcp_runtime/x.py")
@@ -154,7 +153,6 @@ def test_collector_handles_nul_safe_names(
 
     result = _run(checker, repo, base)
 
-    # Then it is selected without being echoed.
     assert result.returncode == 0
     assert "selected=1" in result.stdout
     assert filename not in result.stdout + result.stderr
@@ -171,7 +169,6 @@ def test_collector_rejects_invalid_base_without_echo(
 
     result = _run(checker, repo, base)
 
-    # Then it fails without reflecting the value.
     assert result.returncode != 0
     assert base not in result.stdout + result.stderr
 
@@ -221,7 +218,6 @@ def test_collector_rejects_final_symlink(checker: Path, git_repo: tuple[Path, st
 
     result = _run(checker, repo, base)
 
-    # Then it fails without exposing the target.
     assert result.returncode != 0
     assert str(outside) not in result.stdout + result.stderr
 

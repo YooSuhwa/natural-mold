@@ -32,12 +32,8 @@ from app.agent_runtime.model_factory import create_chat_model_for_test
 logger = logging.getLogger(__name__)
 
 
-# Hard cap on the round-trip — the UI gets a deterministic ceiling and the
-# server doesn't burn a slot waiting on a stalled provider.
 _TEST_TIMEOUT_SECONDS = 30.0
-# Cap the visible response so a chatty model can't blow up the JSON payload.
 _RESPONSE_PREVIEW_LIMIT = 240
-# Same idea for raw provider errors (bag truncation > full stack trace).
 _ERROR_MESSAGE_LIMIT = 300
 
 _TEST_PROMPT = "Reply with just the word 'pong'."
@@ -118,10 +114,6 @@ async def run_model_test(
     """
 
     api_key = _extract_api_key(credential_data)
-    # The credential payload may carry its own ``base_url`` (OpenRouter,
-    # Azure OpenAI, openai_compatible). That always wins over a row-level
-    # value because it's what the user authenticated against — the row-level
-    # ``base_url`` only exists for legacy OpenAI Compatible registrations.
     cred_base_url = credential_data.get("base_url") if credential_data else None
     has_cred_url = isinstance(cred_base_url, str) and bool(cred_base_url)
     effective_base_url = cred_base_url if has_cred_url else base_url
@@ -131,8 +123,6 @@ async def run_model_test(
         base_url=effective_base_url,
         api_key=api_key,
     )
-    # The curl command never sees the real key — placeholder substitution is
-    # done before the dict is rendered so even an exception path can't leak it.
     curl_command = _build_curl(raw_request)
 
     try:
@@ -142,7 +132,7 @@ async def run_model_test(
             api_key=api_key,
             base_url=effective_base_url,
         )
-    except Exception as exc:  # noqa: BLE001 — provider SDK init failures
+    except Exception as exc:
         logger.warning(
             "create_chat_model_for_test failed: provider=%s model=%s err=%r",
             provider,
@@ -167,7 +157,6 @@ async def run_model_test(
 
 
 _EMBEDDING_TEST_TEXT = "연결 확인"
-# Providers whose ``POST /embeddings`` takes OpenAI's request shape (memory plan Q14).
 _EMBEDDING_PROVIDERS = frozenset({"openai", "openai_compatible", "litellm", "openrouter"})
 
 
@@ -226,7 +215,7 @@ async def run_embedding_test(
             response = await client.post(raw_request["url"], json=body, headers=wire_headers)
             response.raise_for_status()
             reply = response.json()
-    except Exception as exc:  # noqa: BLE001 - every failure is reported, not raised
+    except Exception as exc:
         return ModelTestResult(
             success=False,
             latency_ms=int((time.perf_counter() - started) * 1000),
@@ -266,7 +255,7 @@ async def run_embedding_test(
         latency_ms=latency,
         tokens_in=tokens_in,
         raw_request=raw_request,
-        raw_response=summary,  # the numbers themselves are of no use on screen
+        raw_response=summary,
         curl_command=curl_command,
         metadata={"kind": "embedding", "dimensions": len(vector)},
     )
@@ -300,7 +289,7 @@ async def _invoke_with_timeout(
             raw_request=raw_request,
             curl_command=curl_command,
         )
-    except Exception as exc:  # noqa: BLE001 — provider error funnel
+    except Exception as exc:
         latency_ms = int((time.monotonic() - started) * 1000)
         logger.info(
             "model test failed: provider_error=%r latency_ms=%s",
@@ -482,9 +471,6 @@ def _provider_wire_shape(
     if is_gpt5:
         body["max_completion_tokens"] = TEST_COMPLETION_TOKEN_CAP
     else:
-        # cap = 200: reasoning 미지원 모델 = 항상 짧은 응답이라 비용 동일,
-        # reasoning 모델 (qwen reasoning, deepseek-r 등) 은 hidden CoT 토큰
-        # 소진 후에도 "pong" 한 단어가 visible content 로 남을 여유.
         body["max_tokens"] = TEST_COMPLETION_TOKEN_CAP
         body["temperature"] = 0
     headers: dict[str, str] = {"Content-Type": "application/json"}
@@ -494,7 +480,6 @@ def _provider_wire_shape(
         headers["x-api-key"] = _REDACTED if api_key else ""
         headers["anthropic-version"] = "2023-06-01"
     elif provider == "google":
-        # Gemini puts the model in the path and the key in the query string.
         host = (base_url or "https://generativelanguage.googleapis.com/v1beta").rstrip("/")
         url = f"{host}/models/{model_name}:generateContent?key={_REDACTED}"
         body = {
@@ -502,7 +487,6 @@ def _provider_wire_shape(
             "generationConfig": {"maxOutputTokens": 10, "temperature": 0},
         }
     else:
-        # openai / openrouter / openai_compatible / custom — all chat completions.
         host = (base_url or "https://api.openai.com/v1").rstrip("/")
         url = f"{host}/chat/completions"
         headers["Authorization"] = f"Bearer {_REDACTED}" if api_key else ""
@@ -521,7 +505,6 @@ def _build_curl(request: dict[str, Any]) -> str:
             headers[key] = _CURL_PLACEHOLDER
 
     url = str(request.get("url") or "")
-    # The Google-style URL inlines ?key=*** — swap it for the placeholder too.
     url = url.replace(f"key={_REDACTED}", f"key={_CURL_PLACEHOLDER}")
 
     method = str(request.get("method") or "POST").upper()
@@ -543,7 +526,6 @@ def _extract_text(response: Any) -> str:
     if isinstance(content, str):
         return content
     if isinstance(content, list):
-        # LangChain returns a list of content blocks for multi-modal output.
         parts: list[str] = []
         for item in content:
             if isinstance(item, str):

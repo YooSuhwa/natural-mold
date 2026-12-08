@@ -145,7 +145,6 @@ async def test_foreign_publication_annotation_is_absent(
 async def test_foreign_installed_child_is_absent_from_owned_installation_annotations(
     db: AsyncSession, installed_fixture: InstalledFixture, private_scopes: PrivateScopes
 ) -> None:
-    # Given an own installation with a malformed child reference into another company.
     skill = installed_fixture.skill
     skill.org_id = private_scopes.second.org_id
     skill.tenant_id = private_scopes.second.tenant_id
@@ -159,7 +158,6 @@ async def test_foreign_installed_child_is_absent_from_owned_installation_annotat
     skill_annotations = await origin_service.bulk_derive_skill_installation_summaries(
         db, [skill], private_scopes.first
     )
-    # Then the foreign private resource identity is absent from every projection.
     assert single.installed is False and single.installed_resource_id is None
     assert bulk[installed_fixture.item.id].installed is False
     assert skill_annotations.get(skill.id) is None
@@ -175,7 +173,6 @@ async def test_reuse_rejects_foreign_installed_child_before_materialization(
     user = CurrentUser(id=context.user_id, email="fixture@example.com", name="Fixture")
     with pytest.raises(AppError) as rejected:
         await _existing_installation(db, item=installed_fixture.item, user=user, context=context)
-    # Then the private dependency is denied before any materialization or mutation.
     assert rejected.value.status == 404
 
 

@@ -144,7 +144,6 @@ export function coffeeBar(k: ModelKit, cabinet: Group) {
     k.box(cabinet, brass, 0.25, 0.045, 0.065, x, 0.8, 0.553);
   }
 
-  // Recess the brew group above the actual pickup cup so the machine reads in profile.
   const brewer = k.group(cabinet, 0.56, worktop, 0.095);
   const trim = k.box(brewer, steel, 1.26, 0.085, 0.86, 0, 0.0425, 0, 0.04);
   trim.material.metalness = 0.43;
@@ -230,7 +229,6 @@ export function coffeeBar(k: ModelKit, cabinet: Group) {
   crema.name = "coffee-liquid";
   k.group(cup, 0.144, 0.103, 0).name = "coffee-rim";
   k.group(spout, 0, -spoutHeight / 2, 0).name = "coffee-spout";
-  // Present the handle to the operator standing in front of the brew group.
   const handleHeight = -0.025;
   for (const y of [handleHeight - 0.044, handleHeight + 0.044])
     k.box(cup, porcelain, 0.035, 0.032, 0.103, 0, y, 0.142, 0.014);
@@ -309,7 +307,6 @@ export function fishTank(k: ModelKit, aquarium: Group, finishes: Finishes) {
   for (const z of [-1.066, 1.066])
     k.box(aquarium, frame, 1.23, 0.049, 0.04, 0, 2.15, z, 0.012);
 
-  // Paint the wall-facing pane on the inside so the cutaway view can see through it.
   const backdrop = k.shape(
     aquarium,
     "aquarium-back-pane",
@@ -354,7 +351,6 @@ export function fishTank(k: ModelKit, aquarium: Group, finishes: Finishes) {
   });
   backdrop.castShadow = false;
 
-  // Substrate banks, rounded river stones and a planted end leave a clear swimming lane.
   k.box(aquarium, "#b69c71", 1.15, 0.09, 2.1, 0, 0.92, 0);
   for (const [x, z, w, h] of [
     [-0.3, -0.76, 0.26, 0.26],
@@ -433,7 +429,6 @@ export function fishTank(k: ModelKit, aquarium: Group, finishes: Finishes) {
       k.oval(fish, "#344d48", 0.018, 0.024, 0.021, x, 0.025, 0.132);
     return { fish, tail, y, direction };
   });
-  // A narrow bar light exposes the surface from above, including in evening views.
   for (const z of [-0.8, 0.8]) {
     k.box(aquarium, frame, 0.056, 0.2, 0.068, 0.53, 2.22, z);
     k.box(aquarium, frame, 0.19, 0.046, 0.068, 0.46, 2.3, z);

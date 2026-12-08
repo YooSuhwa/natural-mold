@@ -13,7 +13,6 @@ import { useApiErrorMessage } from '@/components/shared/api-error-state'
 import { useMcpHealth, useRunHealthCheck } from '@/lib/hooks/use-health'
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
 
-/** Health status, history and (with the server's `can_edit`) a manual check. */
 export function McpHealthSection({ serverId, canCheck }: { serverId: string; canCheck: boolean }) {
   const t = useTranslations('mcp.detail')
   const { data: healthEntries } = useMcpHealth()

@@ -65,8 +65,6 @@ async def test_upgrade_downgrade_roundtrip_sqlite() -> None:
     engine = create_engine("sqlite://")
     try:
         with engine.connect() as conn:
-            # m33 상태 — message_events 테이블 + linked_message_ids 까지.
-            # m34 가 추가하는 status / updated_at 은 아직 없음.
             conn.exec_driver_sql(
                 "CREATE TABLE message_events ("
                 "  id TEXT PRIMARY KEY,"
@@ -93,8 +91,6 @@ async def test_upgrade_downgrade_roundtrip_sqlite() -> None:
             indexes = {ix["name"] for ix in inspector.get_indexes("message_events")}
             assert "idx_message_events_status" in indexes
 
-            # 2) downgrade — status, updated_at, index, CHECK 모두 제거.
-            #    batch_alter_table 우회가 동작 안 하면 여기서 OperationalError.
             mod.downgrade()
             inspector = inspect(conn)
             cols = {c["name"] for c in inspector.get_columns("message_events")}
@@ -159,7 +155,7 @@ async def test_upgrade_preserves_existing_rows_with_default_status() -> None:
             ).first()
             assert row is not None
             assert row[0] == "completed"
-            assert row[1] is not None  # updated_at server_default(now)
+            assert row[1] is not None
     finally:
         engine.dispose()
 

@@ -33,12 +33,12 @@ EXECUTOR_SESSION = "app.agent_runtime.trigger_executor.async_session"
 
 @pytest.fixture(autouse=True)
 def _isolated() -> Iterator[None]:
-    saved = dict(registry._TYPES)  # noqa: SLF001
+    saved = dict(registry._TYPES)
     site.forget_workers()
     yield
     site.forget_workers()
-    registry._TYPES.clear()  # noqa: SLF001
-    registry._TYPES.update(saved)  # noqa: SLF001
+    registry._TYPES.clear()
+    registry._TYPES.update(saved)
 
 
 def _worker(name: str = "runs-1", types: tuple[str, ...] = (TRIGGER_JOB,)) -> Worker:
@@ -46,7 +46,7 @@ def _worker(name: str = "runs-1", types: tuple[str, ...] = (TRIGGER_JOB,)) -> Wo
 
 
 async def _alive(worker: Worker) -> None:
-    await worker._beat_worker()  # noqa: SLF001 - what the worker loop does every poll
+    await worker._beat_worker()
     site.forget_workers()
 
 
@@ -83,7 +83,6 @@ async def test_a_firing_needs_a_worker_that_takes_trigger_jobs(
 ) -> None:
     monkeypatch.setattr(settings, "chat_run_execution", "worker")
     trigger_id, _ = await _seed_full_setup()
-    # A worker that only takes chat runs does not make the scheduler hand over a firing.
     await _alive(_worker("chat-only", (RUN_JOB,)))
 
     assert await triggers.hand_firing_to_workers(trigger_id) is None
@@ -110,7 +109,6 @@ async def test_the_scheduler_records_the_firing_and_a_worker_executes_it(
 
         with patch("app.scheduler.scheduler_leader_is_healthy", return_value=True):
             await execute_scheduled_trigger(str(trigger_id), "fingerprint")
-        # Nothing ran in the scheduler's process: the job holds references only.
         assert invoke.call_count == 0
         [job] = await _jobs()
         assert job.state == "queued"
@@ -221,7 +219,6 @@ async def test_a_worker_that_died_before_accepting_leaves_the_firing_to_the_next
             job.lease_until = service.now() - timedelta(seconds=1)
             await db.commit()
 
-        # Another occurrence may have completed since this job was issued.
         from app.agent_runtime.trigger_executor import execute_trigger
 
         other = await execute_trigger(str(trigger_id))
@@ -311,7 +308,7 @@ async def test_run_now_waits_for_the_worker_and_returns_the_run(
         waiting = waiting_for_job(monkeypatch)
         request = asyncio.create_task(client.post(f"/api/triggers/{trigger_id}/run-now"))
         await asyncio.wait_for(waiting.wait(), 10)
-        assert not request.done()  # the API executes nothing: it waits for the worker
+        assert not request.done()
         assert invoke.call_count == 0
         await _drain(worker)
         response = await asyncio.wait_for(request, 10)
@@ -460,7 +457,6 @@ async def test_a_stopped_firing_ends_its_job_at_once(monkeypatch: pytest.MonkeyP
 
     [job] = await _jobs()
     [run] = await _runs(trigger_id)
-    # Not left ``running`` until its lease runs out: whoever waits is answered now.
     assert job.state == "succeeded"
     assert job.result == {"trigger_run_id": str(run.id), "status": run.status, "stopped": True}
     assert run.status != "success"
@@ -496,7 +492,6 @@ async def test_a_long_firing_on_a_worker_is_not_swept_as_stale(
             await db.commit()
         await asyncio.sleep(0.5)
 
-        # The sweep of an API process: its registry knows nothing of the worker's run.
         conversation_run_worker.reset_run_task_registry_for_tests(
             conversation_run_worker.RunTaskRegistry(worker_instance_id="api-1")
         )
@@ -549,7 +544,7 @@ async def test_run_now_is_taken_back_when_the_workers_left(
     waiting = waiting_for_job(monkeypatch)
     request = asyncio.create_task(client.post(f"/api/triggers/{trigger_id}/run-now"))
     await asyncio.wait_for(waiting.wait(), 10)
-    async with TestSession() as db:  # the last run worker is gone before it claimed
+    async with TestSession() as db:
         await db.execute(delete(JobWorker))
         await db.commit()
     site.forget_workers()

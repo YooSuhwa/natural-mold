@@ -32,7 +32,6 @@ def test_persistence_redacts_memory_recalled_content() -> None:
         REDACTED_MEMORY_FIELD,
         REDACTED_MEMORY_FIELD,
     ]
-    # id/scope는 유지 — 프론트가 리로드 시 메모리 API 재조회로 내용을 복원한다.
     assert [brief["id"] for brief in briefs] == ["m1", "m2"]
     assert [brief["scope"] for brief in briefs] == ["user", "agent"]
 

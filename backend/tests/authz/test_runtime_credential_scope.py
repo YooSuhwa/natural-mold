@@ -91,4 +91,3 @@ async def test_runtime_credential_tiers_follow_exact_current_scope(
             await resolve_llm_api_key_for_agent(db, agent, access)
     else:
         assert await resolve_llm_api_key_for_agent(db, agent, access) == "dummy-foreign-only"
-    # Then: none of the tiers can decrypt or select the same user's B credential.

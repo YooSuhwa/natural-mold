@@ -27,7 +27,6 @@ def test_empty_root_still_runs_global_probes(
     root.mkdir(mode=0o700)
     monkeypatch.setattr(discovery, "_port_has_listener", lambda port: port == 8101)
 
-    # When/Then: the global probe detects residue despite no receipts.
     with pytest.raises(ManifestValidationError, match=r"^live_port$"):
         discovery.discover_and_probe(root)
 
@@ -44,7 +43,6 @@ def test_discovery_fails_closed_on_probe_error(
 
     monkeypatch.setattr(discovery, "probe_docker", fail)
 
-    # When/Then: operational uncertainty is a cleanup-gate failure.
     with pytest.raises(ManifestValidationError, match=r"^probe_error$"):
         discovery.discover_and_probe(root)
 
@@ -74,7 +72,6 @@ def test_discovery_uses_one_cumulative_temp_scan_budget(
         (parent / "unrelated").mkdir(mode=0o700)
     monkeypatch.setattr(discovery, "_MAX_TEMP_ENTRIES", 2)
 
-    # When/Then: before/after scans and all parents share one total budget.
     with pytest.raises(ManifestValidationError, match=r"^probe_error$"):
         discovery.discover_and_probe(root)
 
@@ -97,7 +94,6 @@ def test_discovery_rejects_external_probe_workload_before_launch(
     monkeypatch.setattr(discovery, "_MAX_EXTERNAL_PROBES", 1, raising=False)
     monkeypatch.setattr(discovery, "probe_docker", unexpected_docker_probe)
 
-    # When/Then: the gate rejects the workload before launching a subprocess.
     with pytest.raises(ManifestValidationError, match=r"^probe_error$"):
         discovery.discover_and_probe(root)
     assert calls == []
@@ -123,7 +119,6 @@ def test_discovery_uses_one_cumulative_external_probe_deadline(
     monkeypatch.setattr(discovery.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(discovery, "probe_docker", slow_probe)
 
-    # When/Then: no recorded-identity probe starts after the shared deadline expires.
     with pytest.raises(ManifestValidationError, match=r"^probe_error$"):
         discovery.discover_and_probe(root)
     assert len(calls) == 1
@@ -149,7 +144,6 @@ def test_discovery_fails_closed_on_recorded_process_probe_error(
 
     monkeypatch.setattr(discovery, "_run_probe", probe)
 
-    # When/Then: probe uncertainty cannot be interpreted as process absence.
     with pytest.raises(ManifestValidationError, match=r"^probe_error$"):
         discovery.discover_and_probe(root)
 
@@ -192,7 +186,6 @@ def test_discovery_probes_recorded_postgres_port(
     write_payload(root, "postgres.json", postgres_payload(absent_probes))
     monkeypatch.setattr(discovery, "_port_has_listener", lambda port: port == 49152)
 
-    # When/Then: the receipt-derived port is independently probed and rejected.
     with pytest.raises(ManifestValidationError, match=r"^live_port$"):
         discovery.discover_and_probe(root)
 
@@ -224,7 +217,6 @@ def test_port_probe_checks_ipv6_loopback(monkeypatch: pytest.MonkeyPatch) -> Non
 
     monkeypatch.setattr(discovery.socket, "socket", ProbeSocket)
 
-    # When/Then: both loopback families are checked and IPv6 residue is detected.
     assert discovery._port_has_listener(49152) is True
     assert families == [discovery.socket.AF_INET, discovery.socket.AF_INET6]
 

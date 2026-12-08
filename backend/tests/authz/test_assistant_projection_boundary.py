@@ -113,7 +113,6 @@ async def test_revoked_assistant_loader_rejects_before_target_sql(
     connection = await db.connection()
     engine = connection.engine.sync_engine
 
-    # SQLAlchemy's documented callback signature requires all six arguments.
     def observe(
         _connection: Connection,
         _cursor: DBAPICursor,

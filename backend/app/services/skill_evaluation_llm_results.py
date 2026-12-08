@@ -48,8 +48,6 @@ def summary_payload(
     case_count = len(case_results)
     passed_count = sum(1 for row in case_results if row["status"] == "passed")
     failed_count = case_count - passed_count
-    # A baseline-off run makes 2 calls/case (with-arm + grader, no without-arm)
-    # — never report phantom without-skill runs the worker did not execute.
     without_skill_runs = case_count if baseline_enabled else 0
     model_call_count = case_count * (3 if baseline_enabled else 2)
     claims: list[JsonValue] = list(_claims(payload, case_results))

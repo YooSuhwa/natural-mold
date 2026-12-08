@@ -44,7 +44,7 @@ async def prepare_installed_skill_evaluation_set(
             marketplace_item_id=installation.item_id,
             marketplace_version_id=installation.version_id,
         )
-    except Exception as exc:  # noqa: BLE001 - install-side prep is non-fatal
+    except Exception as exc:
         await db.rollback()
         return SkillEvaluationPreparationResult(
             status=SkillEvaluationPreparationStatus.FAILED,
@@ -72,7 +72,7 @@ async def _model_builder_for_marketplace_prepare(
     except SystemModelNotConfiguredError:
         await db.rollback()
         return _missing_system_model_builder
-    except Exception:  # noqa: BLE001 - converted to FAILED by caller
+    except Exception:
         await db.rollback()
         raise
     await db.commit()

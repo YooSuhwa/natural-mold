@@ -62,8 +62,6 @@ def test_only_the_boundary_module_imports_deepagents_internals() -> None:
     assert offenders == {}
 
 
-# The parameters each internal has in the version Moldy was built against. A release that
-# changes one must be read before this list is updated: the callers depend on its meaning.
 SIGNATURES: dict[str, list[str]] = {
     "_apply_custom_middleware": ["base", "custom", "core_names"],
     "_apply_excluded_middleware": ["stack", "profile", "matched_classes", "matched_names"],
@@ -104,18 +102,14 @@ def test_the_remaining_internals_keep_their_shape() -> None:
     from deepagents.middleware.subagents import SubAgentMiddleware
 
     assert (
-        frozenset(  # noqa: SLF001
-            {"FilesystemMiddleware", "SubAgentMiddleware"}
-        )
+        frozenset({"FilesystemMiddleware", "SubAgentMiddleware"})
         == deepagents_private._REQUIRED_MIDDLEWARE_NAMES
     )
     assert (
-        frozenset(  # noqa: SLF001
-            {FilesystemMiddleware, SubAgentMiddleware}
-        )
+        frozenset({FilesystemMiddleware, SubAgentMiddleware})
         == deepagents_private._REQUIRED_MIDDLEWARE_CLASSES
     )
-    tool_exclusion = deepagents_private._ToolExclusionMiddleware  # noqa: SLF001
+    tool_exclusion = deepagents_private._ToolExclusionMiddleware
     assert _params(tool_exclusion.__init__) == ["self", "excluded"]
 
 

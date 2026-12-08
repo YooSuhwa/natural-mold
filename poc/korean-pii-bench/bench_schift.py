@@ -42,7 +42,6 @@ PRED = {
     "account_number": "ACCOUNT",
     "private_address": "ADDRESS",
     "private_url": "URL",
-    # 0.6.0 + its ko-pii adapter
     "ip": "IP",
     "card": "CARD",
     "passport": "PASSPORT",

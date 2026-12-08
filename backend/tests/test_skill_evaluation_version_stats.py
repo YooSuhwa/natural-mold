@@ -88,17 +88,6 @@ async def test_version_stats_groups_and_orders(
     eval_set = await _seed_set(db, skill.id)
     base = _now() - timedelta(days=3)
 
-    # Fixture designed so the expected output order matches NEITHER insertion
-    # order NOR version-string order — only the intended sort(last_run_at asc).
-    # Three groups; the two 1.0.0 groups differ ONLY by content_hash, proving
-    # grouping is by (version, hash), not version alone.
-    #
-    #   group A: 1.0.0 / hash-v1  → last run at base+3h  (LATEST)
-    #   group B: 1.0.0 / hash-alt → last run at base+1h
-    #   group C: 1.1.0 / hash-v2  → last run at base     (EARLIEST)
-    #
-    # Insert in the reverse of the expected output ([A, B, C]) so insertion
-    # order is a decoy.
     db.add(
         _run(
             skill_id=skill.id,
@@ -158,8 +147,6 @@ async def test_version_stats_groups_and_orders(
 
     assert response.status_code == 200, response.text
     body = response.json()
-    # Ordered by each group's last_run_at ascending (C, B, A) — NOT version
-    # string order (which would put both 1.0.0 groups before 1.1.0).
     assert [(item["skill_version"], item["content_hash"]) for item in body] == [
         ("1.1.0", "hash-v2"),
         ("1.0.0", "hash-alt"),
@@ -173,7 +160,7 @@ async def test_version_stats_groups_and_orders(
     assert a["latest_pass_rate_delta"] == pytest.approx(0.4)
     assert a["latest_measured"] is True
 
-    b = body[1]  # 1.0.0 / hash-alt — separate group despite same version
+    b = body[1]
     assert b["run_count"] == 1
     assert b["latest_pass_rate"] == 0.9
 
@@ -212,7 +199,7 @@ async def test_version_stats_ignores_legacy_unmeasured_benchmark(
             content_hash="hash-legacy",
             pass_rate=0.8,
             created_at=_now(),
-            benchmark={"pass_rate_delta": 0.8},  # legacy estimate — no measured flag
+            benchmark={"pass_rate_delta": 0.8},
         )
     )
     await db.commit()

@@ -40,15 +40,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# 사용자 시험 입력 전용 디렉토리 — 스킬 패키지 콘텐츠가 아니므로 어댑터
-# (검증/zip 수거)에서 제외한다.
 INPUTS_DIR = "inputs"
 
-# GC가 삭제할 수 있는 세션 상태 (스펙 AD-2): active/confirming은 보존.
 GC_DELETABLE_STATUSES = ("completed", "abandoned")
 
-# 어댑터가 파일 하나에서 읽는 최대 바이트 — 검증 입력 폭주 방어.
-# 표시-계층 상한 정본은 app.skills.display_limits — 리비전 뷰어와 lockstep.
 _MAX_ADAPTER_FILE_BYTES = MAX_DISPLAY_TEXT_BYTES
 
 
@@ -160,7 +155,6 @@ def copy_attachments_to_inputs(
     """
 
     if stable_names:
-        # Validate every path before publishing the first file in this command.
         files = _stable_input_paths(storage_path, attachments)
         return [f"{INPUTS_DIR}/{_copy_stable_input(*paths).name}" for paths in files]
     inputs_dir = resolve_workspace_dir(storage_path) / INPUTS_DIR
@@ -413,8 +407,6 @@ def binary_secret_scan_issues(
                 continue
             target = temp_root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
-            # head-only 복사 — filename 스캐너는 이름만, content 스캐너는 head만
-            # 읽으므로(secret_scan._check_content) 그 이상 복사는 낭비다.
             with path.open("rb") as source, target.open("wb") as sink:
                 sink.write(source.read(_MAX_CONTENT_SCAN_BYTES))
             copied = True
@@ -597,14 +589,11 @@ async def _mark_dead_sessions_abandoned(db: AsyncSession, *, cutoff: datetime) -
     ``draft_workspace_path IS NOT NULL``로 스코프를 좁힌다.
     """
 
-    # 의미상 "재-마킹 금지" = 삭제 가능 상태와 동일 집합 — divergence 방지 재사용.
     terminal = GC_DELETABLE_STATUSES
     dead_clause = and_(
         SkillBuilderSession.conversation_id.is_(None),
         SkillBuilderSession.updated_at < cutoff,
     )
-    # abandon_days <= 0 은 idle 규칙 비활성(대화가 살아 있으면 무기한 보존) —
-    # max(1)로 강제하면 운영자가 0(끄기)을 의도했을 때 1일로 둔갑한다.
     if settings.skill_draft_abandon_days > 0:
         abandon_cutoff = datetime.now(UTC).replace(tzinfo=None) - timedelta(
             days=settings.skill_draft_abandon_days
@@ -649,7 +638,7 @@ async def _gc_orphan_workspace_dirs(db: AsyncSession, *, cutoff: datetime) -> in
                 select(SkillBuilderSession.id).where(SkillBuilderSession.id == session_id)
             )
             if exists is not None:
-                continue  # 살아있는 세션 — 상태 기준 GC가 담당.
+                continue
         try:
             if entry.stat().st_mtime > cutoff_ts:
                 continue

@@ -40,8 +40,6 @@ class CommittedFrame:
     source_proof: str
 
     def prefix_record(self) -> bytes:
-        # Scope-bound cursors may change after a new file/child is admitted. The
-        # public content and its committed position must still agree byte for byte.
         return _prefix_record(self.kind, self.ordinal, self.index, self.source_id, self.event)
 
     def matches(self, cursor: CursorPosition) -> bool:
@@ -105,8 +103,6 @@ class CommittedProjection:
     ) -> CommittedFrame:
         self.prefix_digest.update(_prefix_record(kind, ordinal, index, source, payload))
         self.frame_count += 1
-        # A replaced row can retain its external source ID and frame count. Bind
-        # the cursor to the visible committed prefix as well as its coordinates.
         proof = self.prefix_digest.hexdigest()
         cursor = frame_cursor(
             self.scope,
@@ -129,8 +125,6 @@ class CommittedProjection:
         discard_pending: bool = False,
     ) -> list[CommittedFrame]:
         frames: list[CommittedFrame] = []
-        # Closing a child first yields its synthesized text end, then its outcome.
-        # A failed or suspended child cannot attest that the last message completed.
         incomplete_children = (
             {
                 event.subagent_run_id
@@ -154,7 +148,6 @@ class CommittedProjection:
                 discard_pending=discard_pending
                 or payload.get("subagentRunId") in incomplete_children,
             )
-            # An independent pending child may have expired while inspecting this frame.
             self._publication.check_pending()
             for item in visible:
                 frames.append(self._frame(item, kind, ordinal, len(frames), source))
@@ -184,7 +177,6 @@ class CommittedProjection:
         if self._terminal or self.scope != target.scope:
             raise snapshot_required()
         if target.run is None:
-            # An unclaimed queue entry owns no graph execution.
             if target.input_status not in {"canceled", "failed"}:
                 return FrameBatch([], False, False)
             return self._ended_before_start(1, str(target.input_id))
@@ -211,8 +203,6 @@ class CommittedProjection:
             if target.run.status in {"queued", "canceling"}:
                 return FrameBatch([], False, False)
             if target.run.status == "canceled" and target.run.worker_instance_id is None:
-                # The native queue can allocate a physical UUID and persist a
-                # cancellation record before any worker ever owns the run.
                 return self._ended_before_start(page.high_water + 1, str(target.run.id))
 
         frames: list[CommittedFrame] = []
@@ -240,8 +230,6 @@ class CommittedProjection:
         terminal = target.run.status in RUN_TERMINAL_STATUSES and not page.has_more
         if terminal and target.run.status == "completed" and self._terminal_witness != "completed":
             if page.trace_status == "streaming":
-                # The owner decision may commit on another connection before a
-                # final trace batch. Bound the wait even on a cold polling tab.
                 if self._waiting_for_final is None:
                     self._waiting_for_final = time.monotonic()
                 completed_at = target.run.completed_at
@@ -252,8 +240,6 @@ class CommittedProjection:
                 )
                 terminal = max(age, time.monotonic() - self._waiting_for_final) >= 5
             if terminal:
-                # A plausible text prefix and completed DB row are insufficient
-                # proof that the reader received the final authoritative output.
                 raise snapshot_required()
         if terminal:
             try:

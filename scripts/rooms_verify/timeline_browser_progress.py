@@ -1,6 +1,5 @@
 """Verify a protected Room worker's checked cumulative output in two Chromium sessions."""
 
-# ruff: noqa: S101 -- assertions define the acceptance contract.
 from __future__ import annotations
 
 import asyncio

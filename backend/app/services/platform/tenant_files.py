@@ -54,11 +54,11 @@ logger = logging.getLogger(__name__)
 class CompanyFiles:
     conversations: list[DeletedConversation] = field(default_factory=list)
     attachments: list[tuple[UUID, Path]] = field(default_factory=list)
-    room_objects: list[tuple[UUID, UUID]] = field(default_factory=list)  # (room id, object id)
-    agent_dirs: list[tuple[str, Path]] = field(default_factory=list)  # (archive name, dir)
+    room_objects: list[tuple[UUID, UUID]] = field(default_factory=list)
+    agent_dirs: list[tuple[str, Path]] = field(default_factory=list)
     skill_dirs: list[tuple[UUID, Path]] = field(default_factory=list)
     exports: list[Path] = field(default_factory=list)
-    company_dirs: list[tuple[str, Path]] = field(default_factory=list)  # (root name, dir)
+    company_dirs: list[tuple[str, Path]] = field(default_factory=list)
 
 
 def files_to_json(files: CompanyFiles) -> dict[str, list[list[str]]]:
@@ -106,7 +106,7 @@ def _skill_dir(skill_id: UUID, storage_path: str | None) -> Path | None:
     path = local_path(storage_path) if storage_path else None
     if path is None:
         return None
-    target = path.parent if path.suffix else path  # text skills: .../<id>/SKILL.md
+    target = path.parent if path.suffix else path
     return target if target.name == str(skill_id) else None
 
 

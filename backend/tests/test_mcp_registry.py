@@ -65,7 +65,6 @@ def test_stdio_entries_carry_command_and_args() -> None:
     assert slack["transport"] == "stdio"
     assert slack["command"] == "npx"
     assert slack["args"] and slack["args"][0] == "-y"
-    # env_vars use the ``${credential.<field>}`` template syntax.
     assert any("${credential." in v for v in slack["env_vars"].values())
 
 
@@ -135,7 +134,6 @@ async def test_create_from_registry_stdio_carries_command_and_env(
 async def test_create_from_registry_with_credential(client: AsyncClient, db: AsyncSession) -> None:
     """``credential_id`` is wired through verbatim (FK validity checked at PG)."""
 
-    # Create a credential first via the credentials API so the FK lands valid.
     create = await client.post(
         "/api/credentials",
         json={

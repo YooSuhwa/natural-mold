@@ -13,7 +13,6 @@ _TABLE = "independent_chat_jobs"
 
 
 def upgrade() -> None:
-    # Every job stored so far was started by the user from the chat screen.
     op.add_column(_TABLE, sa.Column("origin", sa.String(10), nullable=False, server_default="user"))
     op.add_column(_TABLE, sa.Column("tool_call_id", sa.String(200), nullable=True))
     op.add_column(
@@ -24,7 +23,6 @@ def upgrade() -> None:
         _TABLE,
         sa.Column("update_strategy", sa.String(10), nullable=False, server_default="enqueue"),
     )
-    # The parent conversation is still owed the end of the task's current run.
     op.add_column(
         _TABLE,
         sa.Column("result_owed", sa.Boolean(), nullable=False, server_default=sa.false()),
@@ -100,7 +98,6 @@ def _keep_work_allowed() -> None:
 
 def _record_allowed(connection: sa.Connection, *, only_used: bool) -> None:
     tenants = sa.table("tenants", sa.column("id"), sa.column("settings", sa.JSON()))
-    # Read the latest choices under the same row lock as a company settings update.
     companies = sa.select(tenants.c.id, tenants.c.settings).order_by(tenants.c.id).with_for_update()
     if only_used:
         jobs = sa.table(_TABLE, sa.column("tenant_id"))

@@ -52,7 +52,6 @@ export interface RoomSceneEmployee {
 export interface RoomSceneState {
   employees: readonly RoomSceneEmployee[];
   arrivals?: readonly { id: string; kind: "greenhouse" | "entrance" }[];
-  /** True while this room is rechecking which employees the viewer may see. */
   rosterPending?: boolean;
   replacingRoster?: boolean;
   synchronized: boolean;
@@ -335,7 +334,6 @@ export function mountOffice(
   function fitShape(index: number, shape: MoldyShape) {
     if (shape === fittedShapes[index]) return true;
     if (collaboration?.owns(index)) return false;
-    // Keep the same mouth, rim and grip through the end of the active sip.
     if (water?.owner === index && water.phase !== "approaching") return false;
     if (
       director
@@ -364,7 +362,6 @@ export function mountOffice(
       fittedAppearances[index] = { ...appearance };
       member.root.userData.officeAppearance = fittedAppearances[index];
     } else {
-      // Color and accessories can change now. Only the unsafe silhouette waits.
       pendingFits.set(index, appearance);
       fittedAppearances[index] = { ...appearance, shape: fittedShapes[index] };
       member.root.userData.officeAppearance = fittedAppearances[index];
@@ -530,7 +527,6 @@ export function mountOffice(
       [-17.63, 0, 7.75],
       [-17.63, 0, -1.2],
     ].map(([x, y, z]) => new T.Vector3(x, y, z));
-    // Fit the asymmetric floor and the exterior greenhouse without losing the mockup's camera angle.
     const tan = Math.tan(T.MathUtils.degToRad(camera.fov / 2));
     function extent(axis: T.Vector3, slope: number) {
       const max = Math.max(
@@ -1193,7 +1189,6 @@ export function mountOffice(
       ? new T.Vector3(-3, 2.4, 2.9)
       : new T.Vector3(1.8, 1.65, 4.5);
     offset.applyQuaternion(room.water.group.quaternion);
-    // Frame both the machine and the employee who turns away to sip.
     focus(room.water.group.localToWorld(new T.Vector3(0, 0.93, 1.13)), offset);
   }
   function focusActivity(index: number) {
@@ -1205,7 +1200,6 @@ export function mountOffice(
     if (run.key === "pingpong") {
       const target = room.pingPong.group.localToWorld(new T.Vector3(0, 1.1, 0));
       const direction = new T.Vector3(-0.12, 0.76, -1).normalize();
-      // Frame both players' full width from the meeting side, clear of the sofa back.
       const distance = Math.max(
         4.8,
         3.56 /
@@ -1524,7 +1518,6 @@ export function mountOffice(
           depth + (Math.abs(delta.dot(up)) + 0.45) / (slope * 0.9),
         );
       }
-      // The fit above already includes the actual viewport aspect and all occupied queue spots.
       focus(
         center,
         direction.multiplyScalar(distance / Math.max(1, 1 / camera.aspect)),

@@ -96,7 +96,7 @@ async def test_competing_pending_claims_and_verification(
     db.add(TenantDomain(tenant_id=OTHER, domain="race.example", txt_token="x"))
     await db.commit()
     added = await client.post(f"{TENANT}/domains", json={"domain": "race.example"})
-    assert added.status_code == 201, added.text  # another company's claim is not revealed
+    assert added.status_code == 201, added.text
     txt.records["race.example"] = [added.json()["txt_record"]]
     assert (await client.post(f"{TENANT}/domains/{added.json()['id']}/verify")).status_code == 200
     assert [status for _, status in await _domains("race.example")] == ["verified"]

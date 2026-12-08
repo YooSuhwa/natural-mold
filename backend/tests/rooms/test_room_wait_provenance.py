@@ -35,7 +35,6 @@ async def _question(db: AsyncSession, rows: ExecutionRows) -> RoomQuestionWait:
         assignment_id=rows.assignment.id,
         conversation_id=rows.conversation.id,
         run_id=rows.run.id,
-        # One physical pause can expose both an approval and a second, named question.
         interrupt_id="question-2",
         target_user_id=rows.actor.user_id,
         kind="question",

@@ -61,10 +61,10 @@ def test_company_prefix_must_match_the_row(tmp_path: Path) -> None:
 
 def test_legacy_paths_belong_to_the_default_company(tmp_path: Path, monkeypatch) -> None:
     legacy = tmp_path / "skills" / "abc"
-    assert check_company_path(legacy, tmp_path, TEST_TENANT_ID) == legacy  # single tenant
+    assert check_company_path(legacy, tmp_path, TEST_TENANT_ID) == legacy
     monkeypatch.setattr(settings, "deployment_mode", "multi_tenant")
     assert check_company_path(legacy, tmp_path, DEFAULT_TENANT_ID) == legacy
-    assert check_company_path(legacy, tmp_path, None) == legacy  # platform rows
+    assert check_company_path(legacy, tmp_path, None) == legacy
     with pytest.raises(ForeignTenantPathError):
         check_company_path(legacy, tmp_path, OTHER_TENANT)
 
@@ -133,7 +133,7 @@ async def test_artifacts_are_stored_and_read_per_company(tmp_path: Path) -> None
     assert await storage.local_path(object_key=key, tenant_id=TEST_TENANT_ID) == stored.path
     with pytest.raises(ForeignTenantPathError):
         await storage.local_path(object_key=key, tenant_id=OTHER_TENANT)
-    with pytest.raises(ArtifactNotFoundError):  # the routes' 404
+    with pytest.raises(ArtifactNotFoundError):
         await _storage_local_path(storage, key, OTHER_TENANT)
 
 

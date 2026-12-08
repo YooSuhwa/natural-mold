@@ -187,7 +187,6 @@ async def test_refresh_race_within_grace_window_chains_instead_of_replay(
         raw_client, user_agent="Mozilla/5.0 (TabRaceTest)"
     )
 
-    # Tab B loses — same original cookie, same UA, well inside grace.
     second = await _post_refresh(raw_client, rt, headers=headers)
     assert second.status_code == 200, second.text
     rt_b = second.cookies[settings.cookie_name_refresh]
@@ -221,7 +220,6 @@ async def test_refresh_race_with_user_agent_mismatch_is_replay(
     )
     assert first.status_code == 200
 
-    # Same stale cookie from a different UA — treat as theft.
     replay = await _post_refresh(
         raw_client,
         rt,
@@ -272,7 +270,6 @@ async def test_refresh_replay_after_replacement_revoked_is_replay(
         raw_client, user_agent="Mozilla/5.0 (RevokedHeadTest)"
     )
 
-    # Logout the replacement leg — chain head is now revoked.
     async with TestSession() as db:
         head = (
             await db.execute(
@@ -312,8 +309,6 @@ async def test_refresh_chain_walk_aborts_at_depth_limit(
         ).scalar_one()
         original_id = original.id
 
-    # Force every chain-walk hop to land back on the (revoked) original
-    # row so the loop never finds an active candidate.
     async def _always_return_original(db, row, request, now):
         return await db.get(RefreshToken, original_id)
 

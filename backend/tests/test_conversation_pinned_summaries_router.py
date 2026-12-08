@@ -42,7 +42,6 @@ def test_pinned_summary_routes_are_registered_on_conversation_router() -> None:
 
 
 def test_summary_sources_match_visible_cross_turn_message_identities() -> None:
-    # Given: LangGraph reuses one assistant id across turns and replaces it within a turn.
     messages = (
         HumanMessage(id="user-1", content="First"),
         AIMessage(id="assistant-shared", content="First answer"),
@@ -53,7 +52,6 @@ def test_summary_sources_match_visible_cross_turn_message_identities() -> None:
 
     sources = conversation_pinned_summaries._sources_for_messages(messages, "checkpoint-2")
 
-    # Then: identities and same-turn latest-value behavior mirror assistant-ui's message list.
     assistant_sources = [source for source in sources if source.role == "assistant"]
     assert [(source.message_id, source.text) for source in assistant_sources] == [
         ("assistant-shared", "First answer"),
@@ -83,7 +81,6 @@ def test_ambiguous_public_id_is_not_a_pin_target() -> None:
 
 
 def test_summary_sources_preserve_existing_visible_identity_within_turn() -> None:
-    # Given: a later streamed replacement carries a pre-disambiguated id.
     messages = (
         HumanMessage(id="user-1", content="First"),
         AIMessage(id="assistant-shared", content="Partial"),
@@ -94,7 +91,6 @@ def test_summary_sources_preserve_existing_visible_identity_within_turn() -> Non
         messages, "checkpoint-1", uuid.uuid4()
     )
 
-    # Then: replacement content wins without changing the visible identity already rendered.
     assistant_sources = [source for source in sources if source.role == "assistant"]
     assert [(source.message_id, source.text) for source in assistant_sources] == [
         ("assistant-shared", "Final"),

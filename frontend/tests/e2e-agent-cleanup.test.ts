@@ -51,7 +51,6 @@ describe('agent E2E cleanup', () => {
       { status: 200, body: [{ active_run: null }] },
     ])
     await waitForAgentRunsBeforeDelete(fixture.api, fixture.agentUrl)
-    // Then: accepting a run or rendering text cannot satisfy the barrier.
     expect(fixture.paths).toEqual(Array(4).fill('/api/agents/test-agent/conversations'))
   })
 

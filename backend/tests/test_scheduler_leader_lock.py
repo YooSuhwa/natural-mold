@@ -27,7 +27,6 @@ async def test_leader_health_releases_connection_when_advisory_lock_is_lost(
 
     is_healthy = await scheduler.scheduler_leader_is_healthy()
 
-    # Then leadership is rejected and the stale connection is released.
     assert is_healthy is False
     connection.commit.assert_awaited_once()
     connection.close.assert_awaited_once()
@@ -49,7 +48,6 @@ async def test_leader_acquisition_retries_after_temporary_connect_failure(
 
     acquired = await scheduler.try_acquire_scheduler_leader()
 
-    # Then it stays a nonleader so the monitor can retry on its next tick.
     assert acquired is False
     assert scheduler._scheduler_leader_connection is None
 
@@ -104,5 +102,4 @@ async def test_concurrent_leader_health_checks_share_connection_serially(
         await second_started.wait()
         release_queries.set()
 
-    # Then SQLAlchemy never receives concurrent operations on one AsyncConnection.
     assert max_active_queries == 1

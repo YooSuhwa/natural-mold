@@ -119,8 +119,6 @@ async def _interrupt(
 
 
 async def _issue(args: argparse.Namespace, context: OrgContext) -> dict[str, Any]:
-    # The subprocess uses the archived app as PYTHONPATH. Its script directory
-    # contains the graph fixture shared by both versions of the runtime.
     graph_fixture = import_module("ag_ui_legacy_child_graph")
     admitted = await _start(args, context)
     run_id = UUID(admitted["runId"])

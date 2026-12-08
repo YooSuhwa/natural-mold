@@ -16,18 +16,12 @@ export interface DataTableCardProps {
   searchable?: boolean
 }
 
-/** Render any cell value as text only (R2 security: never raw HTML). */
 function formatCell(value: unknown): string {
   if (value === null || value === undefined) return ''
   if (typeof value === 'object') return JSON.stringify(value)
   return String(value)
 }
 
-/**
- * Phase 2 generative-UI component: renders a typed ``data_table`` payload via the
- * reusable tanstack DataTable. The adapter maps the payload's ``{key, header}``
- * columns to ColumnDef and renders every cell as text.
- */
 export function DataTableCard({ columns, rows, title, searchable }: DataTableCardProps) {
   const columnDefs = useMemo<ColumnDef<Record<string, unknown>>[]>(
     () =>

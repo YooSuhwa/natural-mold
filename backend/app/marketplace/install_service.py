@@ -109,25 +109,13 @@ async def install_item(
         )
     except AppError:
         raise marketplace_item_not_found() from None
-    # Bezos OPEN-1 (2026-05-19): ``can_install_item`` walks
-    # ``item.acl_entries`` for restricted-visibility items. Plain
-    # ``db.get(MarketplaceItem, ...)`` returns the row without
-    # eager-loading relationships, and the subsequent lazy access fires
-    # an unsupported sync IO under the async session →
-    # ``MissingGreenlet`` → 500. We surface 500 instead of the intended
-    # 404, which doubles as an **enumeration oracle** (500 only happens
-    # for restricted items the caller can't see).
-    # Fix: eager-load ``acl_entries`` so the permission check stays in
-    # pre-loaded memory. Version payloads are loaded only by the item-bound
-    # query in ``_resolve_version`` after the item permission check.
     if authorize is not None and authorize.enforced:
         item = await authorize(item_id, None)
     else:
         item = await load_install_source_item(db, item_id, context)
         if authorize is not None:
-            item = await authorize(item_id, item)  # shadow: legacy answer + sample
+            item = await authorize(item_id, item)
         elif not can_install_item(item, user):
-            # Collapse forbidden + missing for enumeration safety.
             logger.info(
                 "marketplace_install_forbidden user=%s item=%s",
                 user.id,
@@ -185,7 +173,6 @@ async def install_item(
         if body.install_mode == "overwrite_existing":
             await _remove_install_artifacts(db, existing, context)
             await db.flush()
-        # ``new_copy`` falls through to create a fresh row.
 
     return await _install_skill_item(
         db,
@@ -222,7 +209,7 @@ async def update_installation(
         raise marketplace_item_not_found()
     installation = await load_private_installation(db, installation_id, context)
     if installation is None or installation.user_id != user.id or installation.item_id is None:
-        raise marketplace_item_not_found()  # source_removed (I-07): nothing to update from
+        raise marketplace_item_not_found()
 
     item = await installable_source(db, installation.item_id, context, user, authorize)
     if item.latest_version_id is None:
@@ -230,8 +217,6 @@ async def update_installation(
 
     latest = await _resolve_version(db, item=item, version_id=None)
 
-    # Refuse silent overwrites when the user has edited the installed
-    # copy — they must opt in explicitly with overwrite / install_new_copy.
     skill = (
         await db.scalar(
             private_scoped(
@@ -301,8 +286,6 @@ async def update_installation(
             context=context,
         )
 
-    # ``overwrite`` — replace files in place so agent_skills rows and
-    # user-specific skill references keep the same skill_id.
     if installation.resource_type != "skill":
         raise marketplace_item_not_found()
     if skill is None:
@@ -342,9 +325,6 @@ async def delete_installation(
 
     installation.install_status = "uninstalled"
     installation.updated_at = _now()
-    # Keep the blueprint row (mirror skill soft-delete — accepted orphan
-    # trade-off) but sync its status so the list/detail endpoints don't
-    # surface it as a stale ``active`` ghost after re-install.
     if installation.installed_agent_blueprint_id is not None:
         blueprint = await db.scalar(
             private_scoped(
@@ -384,10 +364,6 @@ async def _remove_install_artifacts(
         )
         if skill is not None:
             if skill.storage_path:
-                # text-kind skills store SKILL.md path — climb one level
-                # before delete; package-kind storage_path is the dir.
-                # is_file()/exists() go through ``to_thread`` to stay
-                # ASYNC240-clean.
                 await asyncio.to_thread(
                     _rmtree_skill_storage,
                     resolve_company_data_path(skill.storage_path, skill.tenant_id),

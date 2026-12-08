@@ -139,7 +139,6 @@ async def test_three_org_company_exit_applies_every_effect_once(db: AsyncSession
 async def test_late_org_ownership_conflict_leaves_all_memberships_and_audits_unchanged(
     db: AsyncSession,
 ) -> None:
-    # Given: the member owns a resource only in the last UUID-sorted organization.
     fixture = await company_exit_fixture(db)
     last = sorted(fixture.organizations, key=lambda organization: organization.id.bytes)[-1]
     db.add(
@@ -158,7 +157,6 @@ async def test_late_org_ownership_conflict_leaves_all_memberships_and_audits_unc
             TenantMemberExitRequest(db, fixture.tenant.id, fixture.target.id, fixture.actor)
         )
 
-    # Then: the real ownership conflict is typed and no earlier organization changed.
     assert captured.value.status == 409
     assert captured.value.code == "resource_transfer_required"
     members = list(
@@ -193,7 +191,6 @@ async def test_late_apply_failure_rolls_back_every_organization(
             TenantMemberExitRequest(db, fixture.tenant.id, fixture.target.id, fixture.actor)
         )
 
-    # Then: the savepoint restores every membership and emits no audit.
     members = list(
         (
             await db.scalars(

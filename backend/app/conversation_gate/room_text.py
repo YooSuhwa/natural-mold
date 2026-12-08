@@ -301,8 +301,6 @@ async def admitted_room_text(
         != (scope.tenant_id, scope.org_id, scope.actor_user_id)
     ):
         raise GateRejected(GateReason.INVALID_ADMISSION)
-    # Command authorization checks the active grant under this same lock. Bind its
-    # exact period as well, including a revoke/rejoin of the same account.
     from app.authz.conversation_agent_checks import current_authz
     from app.authz.room_access import rooms_multiplayer
     from app.authz.room_work_provenance_scope import room_execution_period

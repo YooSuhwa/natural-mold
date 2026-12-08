@@ -151,8 +151,6 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         universe = "\n".join(sorted(item.nodeid for item in items))
         root = Path(os.environ["MOLDY_TEST_RUN_ROOT"])
         (root / "collection.sha256").write_text(hashlib.sha256(universe.encode()).hexdigest())
-        # Keep each module together. Byte 3 balanced the measured v0.1.1
-        # module durations (596 vs 560 seconds); new modules map automatically.
         index = int(shard[-1]) - 1
         items[:] = [
             item

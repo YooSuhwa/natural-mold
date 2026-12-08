@@ -45,5 +45,4 @@ def test_private_parent_scope_excludes_other_company_in_postgres_for_operator() 
             )
             statement = private_parent_scoped(select(ScopedChild.id), parent, context)
             actual = connection.scalars(statement).all()
-            # Then: the same owner in another company remains invisible.
             assert actual == [1]

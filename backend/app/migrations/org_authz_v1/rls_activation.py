@@ -112,12 +112,10 @@ def set_rls(connection: Connection, *, enabled: bool) -> tuple[str, ...]:
 async def _run(action: str, lock_timeout: str) -> int:
     url = settings.migration_database_url or settings.database_url
     if make_url(url).get_backend_name() != "postgresql":
-        print("RLS is only supported on PostgreSQL")  # noqa: T201 - operator CLI
+        print("RLS is only supported on PostgreSQL")
         return 2
     if action == "enable" and not settings.db_rls_enabled:
-        print(  # noqa: T201 - operator CLI
-            "Refusing to enable: set DB_RLS_ENABLED=true for the app and restart it first"
-        )
+        print("Refusing to enable: set DB_RLS_ENABLED=true for the app and restart it first")
         return 2
     engine = create_async_engine(url)
     try:
@@ -130,7 +128,7 @@ async def _run(action: str, lock_timeout: str) -> int:
             )
     finally:
         await engine.dispose()
-    print(f"RLS {action}d on {len(tables)} tables")  # noqa: T201 - operator CLI
+    print(f"RLS {action}d on {len(tables)} tables")
     return 0
 
 
@@ -142,7 +140,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         return anyio.run(_run, args.action, args.lock_timeout)
     except RlsRoleError as exc:
-        print(exc)  # noqa: T201 - operator CLI
+        print(exc)
         return 1
 
 

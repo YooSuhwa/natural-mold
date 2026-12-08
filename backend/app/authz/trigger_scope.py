@@ -66,7 +66,6 @@ def trigger_runs_of_owner(trigger_id: UUID, user_id: UUID) -> ColumnElement[bool
     return and_(
         AgentTriggerRun.trigger_id == trigger_id,
         AgentTriggerRun.user_id == user_id,
-        # A firing can have no conversation yet or predate the durable run envelope.
         ~AgentTriggerRun.conversation.has(Conversation.source == ROOM_SOURCE),
         ~room_run,
     )

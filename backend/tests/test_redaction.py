@@ -68,7 +68,6 @@ class TestRedactCredentialValues:
         out = redact_credential_values(text, {"TINY_ENV": "A"})
         assert out == text
 
-        # Length exactly equal to threshold (5) → DOES replace.
         five_char = "abcde"
         text2 = f"value={five_char} should redact"
         out2 = redact_credential_values(text2, {"V5": five_char})
@@ -117,15 +116,10 @@ class TestRedactKeys:
                 "API_KEY": "sk-abc-123",
                 "child": {"refresh_token": "rt-456", "name": "x"},
             },
-            # NOTE: container key "tokens" itself matches "token" pattern
-            # → the entire list value would be masked. Use a neutral
-            # container name so the inner dicts remain inspectable.
             "entries": [
                 {"access_key": "AKIA-...", "id": "n1"},
                 {"client_secret": "csec", "label": "ok"},
             ],
-            # And here we verify the substring-match-eats-container
-            # behaviour explicitly — "tokens" (plural) matches "token".
             "tokens": [{"value": "should-be-replaced-as-whole-list"}],
         }
         out = redact_keys(payload)
@@ -138,7 +132,6 @@ class TestRedactKeys:
         assert out["entries"][0]["id"] == "n1"
         assert out["entries"][1]["client_secret"] == "<redacted>"
         assert out["entries"][1]["label"] == "ok"
-        # Container substring match — documented behaviour.
         assert out["tokens"] == "<redacted>", (
             "Substring match should mask the entire 'tokens' value — "
             "any narrower behaviour requires a regex tightening + update here"
@@ -271,9 +264,6 @@ class TestSubprocessRedaction:
             ],
         )
         ctx = build_skill_runtime_context(cfg, data_dir=tmp_path)
-        # Inject a credential binding directly — Stage 3 normally does
-        # this via resolve_runtime_credentials, but we bypass the DB
-        # for a pure-runtime test of the redaction wiring.
         descriptor = ctx.descriptors[slug]
         secret_value = "super-secret-password-9999"
         descriptor.credential_bindings = {
@@ -346,7 +336,6 @@ class TestSubprocessRedaction:
             skill_directory=f"/runtime/t-stderr/skills/{slug}/",
             command="python scripts/fail.py",
         )
-        # STDERR routed into the result on non-zero exit.
         assert "STDERR" in result
         assert secret not in result
         assert "<redacted:KSKILL_SRT_PASSWORD>" in result
@@ -375,11 +364,6 @@ class TestStreamingToolResultRedacted:
             },
         }
         redacted = redact_keys(tc_args)
-        # Sensitive header values are masked structurally.
-        # Note: 'Authorization' itself doesn't match the sensitive pattern;
-        # the value isn't redacted by redact_keys (that's by-design — the
-        # subprocess-level helper handles literal value redaction). What
-        # IS guaranteed: `X-Api-Key` and `client_secret` keys get masked.
         assert redacted["headers"]["X-Api-Key"] == "<redacted>"
         assert redacted["headers"]["User-Agent"] == "agent/1.0"
         assert redacted["params"]["client_secret"] == "<redacted>"

@@ -62,7 +62,6 @@ describe('settingBlock', () => {
     expect(
       settingBlock(state(`requires:${NEEDED}`, 'organization'), 'organization', false),
     ).toEqual({ kind: 'here_admin', feature: NEEDED, layer: 'organization' })
-    // What a layer above has off is the same request either way.
     expect(settingBlock(state('company_off', 'company'), 'organization', false)).toEqual({
       kind: 'above',
       feature: KEY,

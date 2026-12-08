@@ -75,7 +75,6 @@ def test_history_run_dto_is_nullable_without_weakening_execution_dto() -> None:
         "updated_at": datetime.now(UTC),
     }
 
-    # Then: history accepts the retained reference, while execution remains strict.
     assert ConversationRunHistoryResponse.model_validate(payload).agent_id is None
     with pytest.raises(ValidationError):
         ConversationRunResponse.model_validate(payload)
@@ -221,7 +220,6 @@ async def test_purged_trace_rejects_malformed_retained_event(
 
     response = await scenario.client.get(f"/api/conversations/{seeded.conversation_id}/traces")
 
-    # Then: the invalid manifest fails through a typed conflict envelope.
     assert response.status_code == 409, response.text
     assert response.json()["error"]["code"] == "CONVERSATION_HISTORY_INVALID"
 
@@ -266,7 +264,6 @@ async def test_agentless_history_denies_foreign_conversation(
 
     responses = [await client.get(path) for path in probes]
 
-    # Then: every boundary returns the same enumeration-safe not-found response.
     assert [response.status_code for response in responses] == [404] * len(probes)
 
 

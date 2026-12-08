@@ -69,8 +69,6 @@ class RoomExecutionBinding(_TaskRecord, Created, Base):
         ),
     )
 
-    # Membership may be removed and re-created for the same agent. Retain the
-    # original admission identities so the worker can detect the replacement.
     room_agent_id: Mapped[UUID] = mapped_column()
     agent_id: Mapped[UUID] = mapped_column()
     requester_user_id: Mapped[UUID] = mapped_column()
@@ -243,15 +241,11 @@ class RoomAssignmentRun(_TaskRecord, Created, Base):
     request_run_number: Mapped[int] = mapped_column()
     room_output_public_eligible: Mapped[bool] = mapped_column(server_default=false())
     turn_kind: Mapped[str] = mapped_column(String(16), server_default="requester")
-    # Provider moderation has no token/cost receipt; retain each charge obligation.
     unmeasured_aux_calls: Mapped[int] = mapped_column(server_default="0")
     parent_run_id: Mapped[UUID | None] = mapped_column()
     input_id: Mapped[UUID] = mapped_column()
-    # Only the original run consumes an accepted room delivery. Resumes have a
-    # separate sealed inbox input and must reference the interrupted predecessor.
     delivery_input_id: Mapped[UUID | None] = mapped_column(
         Computed("CASE WHEN parent_run_id IS NULL THEN input_id ELSE NULL END", persisted=True)
     )
     stop_code: Mapped[str | None] = mapped_column(String(32))
-    # The first terminal observer commits this marker with the assignment transition.
     observed_status: Mapped[str | None] = mapped_column(String(20))

@@ -137,7 +137,6 @@ export function soloLeisureArt(
         break;
       }
       case "massage": {
-        // The chair faces local +Z, irrespective of the direction used to enter it.
         const seat = room.lounge.point("massage");
         faceStation(
           actor,
@@ -217,7 +216,6 @@ export function soloLeisureArt(
     for (const run of personal) {
       const actor = cast[run.actors[0]];
       if (!actor || run.phase === "queued") continue;
-      // Only the acquired book, mug or can follows its owner between stations.
       const carrying =
         (run.key === "coffee" && run.step === "sipping") ||
         (run.key === "read" && run.step === "reading") ||

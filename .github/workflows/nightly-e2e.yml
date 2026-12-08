@@ -11,7 +11,6 @@ concurrency:
 
 jobs:
   scripted-full:
-    # Pinned: Playwright has no Chromium build for ubuntu-latest (26.04) yet.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

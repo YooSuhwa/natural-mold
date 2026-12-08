@@ -8,7 +8,6 @@ import { copyText, invitationLink } from '../lib/invite-emails'
 
 export interface InviteResult {
   email: string
-  /** One-time secret: only ever copied on explicit action, never rendered. */
   token: string | null
   error: string | null
 }
@@ -31,7 +30,6 @@ export function CopyInviteLinkButton({ token, email }: { token: string; email: s
   )
 }
 
-/** S11 result: per email, a copyable link, "already invited" or the error. */
 export function InviteResultList({ results }: { results: readonly InviteResult[] }) {
   const t = useTranslations('orgAdmin.members.invite')
   return (

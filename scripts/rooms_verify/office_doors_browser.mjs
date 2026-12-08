@@ -1,4 +1,3 @@
-/** Navigate the public studio UI. Run against a production preview or Vite dev server. */
 import { officeStudioUrl } from "./office_studio_url.mjs";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -49,7 +48,6 @@ async function exercise(person) {
       "data-door-employee",
       "studio-" + (person.index + 1),
     );
-    // Record each UI update atomically, including short opening/closing transitions.
     await status.evaluate((el) => {
       window.doorSamples = [];
       const record = () => {

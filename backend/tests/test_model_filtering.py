@@ -29,7 +29,7 @@ def test_is_custom_openai_endpoint(url: str | None, expected: bool) -> None:
 @pytest.mark.parametrize(
     "model_id",
     [
-        "babbage-002",  # blocked on official OpenAI
+        "babbage-002",
         "text-embedding-3-large",
         "whisper-1",
         "tts-1",

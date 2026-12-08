@@ -1,6 +1,5 @@
 """An invited new agent can work for the manager without assuming the original author's identity."""
 
-# ruff: noqa: S101 -- real browser commands must leave these exact durable rows.
 from pathlib import Path
 from uuid import UUID, uuid4
 

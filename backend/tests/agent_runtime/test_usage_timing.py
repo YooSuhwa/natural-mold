@@ -16,11 +16,9 @@ from app.agent_runtime.usage_timing import compute_usage_timing
 
 def test_includes_ttft_and_tokens_per_second_when_available() -> None:
     now = time.monotonic()
-    # 시작 1.0s 전, 첫 토큰 0.5s 전 → TTFT 500ms, 생성 ~1s, tok/s ~ 50/0.5 = 100.
     timing = compute_usage_timing(
         started_at=now - 1.0, first_token_at=now - 0.5, completion_tokens=50
     )
-    # TTFT = (first - started) 는 now 와 무관하게 정확.
     assert timing["ttft_ms"] == pytest.approx(500.0, abs=1.0)
     assert timing["generation_ms"] == pytest.approx(1000.0, abs=50.0)
     assert timing["tokens_per_second"] == pytest.approx(100.0, rel=0.2)

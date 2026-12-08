@@ -76,8 +76,6 @@ async def test_unknown_writer_never_reenters_sandbox_even_after_it_expires(
     assert not await leases.complete_maintenance(db, recovery, manifest={}, now=START + STEP)
     assert await leases.mark_unresolved(db, recovery, "unconfirmed_writer", now=START + STEP)
     assert await _maintenance(db, scope, 9) is None
-    # D2: the unresolved sandbox is never entered again, but it no longer blocks the
-    # conversation; the next call gets a new sandbox.
     fresh = await leases.acquire(db, scope, ttl=STEP, now=START + 9 * STEP)
     assert fresh and fresh.action == "create" and fresh.workspace_id != expired.workspace_id
     row = await db.get(GoalSandbox, expired.workspace_id)
@@ -295,7 +293,7 @@ async def test_a_legacy_goal_workspace_keeps_its_stored_fingerprint(
 @pytest.mark.parametrize(
     "change",
     [
-        {"goal_id": None, "goal_version": None},  # the legacy goal workspace → conversation
+        {"goal_id": None, "goal_version": None},
         {"policy_version": 2, "policy_hash": "3" * 64},
         {"skill_hash": "4" * 64},
         {"image": "sha256:456"},

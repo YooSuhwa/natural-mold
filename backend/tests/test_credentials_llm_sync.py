@@ -63,7 +63,6 @@ def _clear_env_fallback() -> None:
 
     for key in list(model_factory._ENV_FALLBACK):
         model_factory._ENV_FALLBACK[key] = ""
-    # Also re-seed defaults to empty so sync resets to "no .env" state.
     for key in list(model_factory._ENV_DEFAULTS):
         model_factory._ENV_DEFAULTS[key] = ""
 
@@ -85,7 +84,6 @@ async def test_get_provider_keys_decrypts_anthropic(db: AsyncSession) -> None:
     keys = await credential_service.get_provider_keys(db)
 
     assert keys.get("anthropic") == "sk-decrypt-test"
-    # No openai credential → key absent (caller decides fallback policy).
     assert "openai" not in keys
 
 
@@ -107,7 +105,6 @@ async def test_get_provider_keys_maps_google_genai_to_google(
     keys = await credential_service.get_provider_keys(db)
 
     assert keys.get("google") == "gem-key"
-    # The credential definition_key itself is NOT a valid _ENV_FALLBACK slot.
     assert "google_genai" not in keys
 
 
@@ -171,7 +168,6 @@ async def test_sync_writes_credential_when_env_empty(
     await model_factory.sync_env_fallback_from_credentials(db)
 
     assert model_factory._ENV_FALLBACK["anthropic"] == "sk-cred-only"
-    # PROVIDER_API_KEY_MAP alias must reflect the same dict (no rebind).
     assert model_factory.PROVIDER_API_KEY_MAP["anthropic"] == "sk-cred-only"
 
 
@@ -392,7 +388,6 @@ async def test_sync_swallows_decrypt_failure(
 
     monkeypatch.setattr(credential_service, "decrypt_with_external", _boom)
 
-    # Must not raise — sync logs and continues.
     await model_factory.sync_env_fallback_from_credentials(db)
 
     assert model_factory._ENV_FALLBACK.get("anthropic", "") == ""
@@ -403,8 +398,6 @@ def test_module_exports_new_symbols() -> None:
     assert hasattr(credential_service, "get_provider_keys")
     assert hasattr(credential_service, "is_llm_definition")
     assert hasattr(model_factory, "sync_env_fallback_from_credentials")
-    # Alias still references the same dict object — critical for the hook
-    # contract (mutation is observed without rebinding the name).
     assert model_factory.PROVIDER_API_KEY_MAP is model_factory._ENV_FALLBACK
 
 

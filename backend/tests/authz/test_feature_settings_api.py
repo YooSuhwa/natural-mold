@@ -536,5 +536,4 @@ async def test_my_settings_keep_showing_my_choice_while_the_organization_has_it_
     mine = {row["key"]: row for row in (await client.get(MINE)).json()["settings"]}
     past = mine[CHAT_PAST_CONVERSATIONS]
     assert (past["value"], past["blocked_by"], past["stored"]) == (False, "organization", True)
-    # A setting the user has no layer of stores nothing for the user.
     assert mine[CHAT_STEER]["stored"] is None

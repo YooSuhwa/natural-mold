@@ -30,7 +30,7 @@ def _not_ready(result: str) -> AppError:
         (authorization_error("organization_unavailable"), "org_archived"),
         (authorization_error("AGENT_ARCHIVED"), "agent_archived"),
         (AppError("CONVERSATION_NOT_FOUND", "x", 404), None),
-        (AppError("forbidden", "x", 403), None),  # owner_left only from owner resolution
+        (AppError("forbidden", "x", 403), None),
         (RuntimeError("boom"), None),
     ],
 )

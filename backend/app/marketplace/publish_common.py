@@ -39,14 +39,7 @@ def slugify(value: str, *, fallback: str) -> str:
     return cleaned or fallback
 
 
-# NOTE: this regex is *searched* inside values to detect that a template
-# uses credential interpolation at all (publish gate: a placeholder
-# requires a bound credential). It intentionally differs from
-# ``payloads._PLACEHOLDER_RE`` which is a *full-match* allowlist — the
-# whole string must be a placeholder for the secret scan to skip it.
-CREDENTIAL_PLACEHOLDER_RE = re.compile(
-    r"=?\{\{\s*\$credentials\.[A-Za-z_][A-Za-z0-9_]*\s*\}\}"
-)
+CREDENTIAL_PLACEHOLDER_RE = re.compile(r"=?\{\{\s*\$credentials\.[A-Za-z_][A-Za-z0-9_]*\s*\}\}")
 
 
 def contains_credential_placeholder(value: Any) -> bool:
@@ -150,10 +143,10 @@ async def create_acl(
     permission: str = "install",
 ) -> None:
     existing = (
-        await db.execute(
-            select(MarketplaceItemACL).where(MarketplaceItemACL.item_id == item.id)
-        )
-    ).scalars().all()
+        (await db.execute(select(MarketplaceItemACL).where(MarketplaceItemACL.item_id == item.id)))
+        .scalars()
+        .all()
+    )
     for row in existing:
         await db.delete(row)
     for user_id in user_ids:
@@ -178,9 +171,7 @@ async def upsert_publication_link(
 ) -> None:
     row = (
         await db.execute(
-            select(MarketplacePublicationLink).where(
-                MarketplacePublicationLink.item_id == item.id
-            )
+            select(MarketplacePublicationLink).where(MarketplacePublicationLink.item_id == item.id)
         )
     ).scalar_one_or_none()
     if row is None:

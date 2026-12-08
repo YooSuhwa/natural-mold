@@ -91,7 +91,6 @@ async def test_an_organization_turns_off_what_its_company_allows(
     assert changed.status_code == 200, changed.text
     organization = await _screen(client, ORG)
     assert _state(organization[TASKS]) == (False, "organization", "organization_off", True)
-    # What depends on it is off because of it, and this screen is where to fix it.
     assert _state(organization[BY_USER]) == (False, "organization", f"requires:{TASKS}", False)
     limit = organization[ASYNC_MAX_CONCURRENT]
     assert (limit["active"], limit["blocked_by"], limit["reason"]) == (
@@ -119,7 +118,6 @@ async def test_a_company_going_off_and_on_keeps_what_the_organization_stored(
 
     organization = await _screen(client, ORG)
     row = organization[TASKS]
-    # The organization's own choice is still "on"; the company is why it does not apply.
     assert (row["stored"], row["own"]) == (True, True)
     assert _state(row) == (False, "company", "company_off", False)
     assert (organization[BY_USER]["stored"], organization[BY_USER]["blocked_by"]) == (
@@ -187,7 +185,6 @@ async def test_an_installation_stop_shows_on_both_screens_and_refuses_to_be_over
         assert screen[running]["value"] is True, path
     refused = await _put(client, COMPANY, stopped, True)
     assert refused.status_code == 422
-    # Clearing a value is still possible, and what was stored comes back with the feature.
     monkeypatch.setattr(settings, flag, True)
     assert _state((await _screen(client, COMPANY))[stopped]) == (True, None, None, True)
 

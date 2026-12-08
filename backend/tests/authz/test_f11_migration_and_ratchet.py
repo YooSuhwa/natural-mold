@@ -73,9 +73,9 @@ def test_backfill_adds_definition_hosts_and_keeps_existing_ones(
     assert hosts == {
         "c1": ["openapi.naver.com"],
         "c2": ["proxy.example.com", "www.googleapis.com"],
-        "c3": None,  # generic HTTP without an HTTP tool URL stays empty (Q14)
+        "c3": None,
         "c4": ["mcp.example.com"],
-        "c5": ["api.example.com"],  # from the HTTP tool URL; the IP literal is skipped
+        "c5": ["api.example.com"],
     }
 
 

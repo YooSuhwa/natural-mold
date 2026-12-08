@@ -225,7 +225,7 @@ async def test_room_share_confirmation_bounds_lock_wait_and_opens_the_first_memb
         async def observed_sessions() -> AsyncIterator[AsyncSession]:
             async with workers() as db:
                 yield db
-            first_attempt.set()  # the in-flight confirmation has released its first transaction
+            first_attempt.set()
 
         async with workers() as peer:
             lock_room = select(Room.id).where(Room.id == target.resource_id).with_for_update()
@@ -302,7 +302,6 @@ async def test_expiry_waits_for_room_renewal_and_commits_no_revocation(
         assert current.id != closed.id and current.ended_at is None
         assert (current.joined_at, current.valid_until) == (confirmed_at, new_deadline)
         assert await revocation_state(db) == state_after_renewal
-    # Only the platform drain may read the outbox under RLS.
     assert first.outbox_ids and renewed.outbox_ids
     with lab.admin.connect() as inspector:
         queued = set(

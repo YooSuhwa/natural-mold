@@ -185,7 +185,7 @@ async def test_mcp_registration_refuses_credentialed_http_and_remembers_https_ho
     with pytest.raises(HTTPException):
         await mcp_service.update_server(db, server=server, context=context, data=update)
 
-    server.url = "http://legacy.example.com/mcp"  # registered before F-11
+    server.url = "http://legacy.example.com/mcp"
     await db.flush()
     renamed = McpServerUpdate(name="renamed")
     await mcp_service.update_server(db, server=server, context=context, data=renamed)

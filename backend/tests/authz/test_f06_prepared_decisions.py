@@ -48,7 +48,7 @@ def _mark_locked_resolver(monkeypatch: pytest.MonkeyPatch, client: LockAwareClie
 
     async def materialize(db: Any, target: Any, *, prepare_inputs: Any, **kwargs: Any) -> Any:
         async def locked(session: Any, run: Any) -> Any:
-            client.locked = True  # inside the gateway/Run/Conversation/lifecycle locks
+            client.locked = True
             try:
                 return await prepare_inputs(session, run)
             finally:
@@ -68,9 +68,9 @@ async def test_a_prepared_chat_run_decides_before_the_locks(
     models = await db.scalars(select(Agent.model_id).where(Agent.user_id == context.user_id))
     client = LockAwareClient(frozenset((me, "can_use", f"llm_model:{m}") for m in models))
     _mark_locked_resolver(monkeypatch, client)
-    cfg = await ekit.entry_cfg(harness)  # the entry route's own (unlocked) preparation
+    cfg = await ekit.entry_cfg(harness)
     client.events.clear()
-    monkeypatch.setattr(runtime, "_current", AuthzService(client, mode="enforce"))  # type: ignore[arg-type]
+    monkeypatch.setattr(runtime, "_current", AuthzService(client, mode="enforce"))
     payload = [{"role": "user", "content": "hi"}]
     await ekit.run_through_worker(
         harness, harness.seeded.run_id, cfg, payload, execute_agent_stream
@@ -81,7 +81,7 @@ async def test_a_prepared_chat_run_decides_before_the_locks(
 
 async def test_a_sealed_memo_answers_misses_with_no_and_no_call() -> None:
     client = RecordingClient()
-    authz = AuthzService(client, mode="enforce")  # type: ignore[arg-type]
+    authz = AuthzService(client, mode="enforce")
     p = Principal("user", uuid.UUID(int=0), uuid.UUID(int=1))
     with fresh_run_decision_scope() as memo:
         await batch_decide(authz, p, [("can_use", "tool:a")])
@@ -124,7 +124,7 @@ async def test_legacy_prepared_children_check_unsupported_shapes_before_credenti
     def record(_conn: Any, _cursor: Any, statement: str, *_args: Any) -> None:
         statements.append(statement)
 
-    engine = db.bind.sync_engine  # type: ignore[union-attr]
+    engine = db.bind.sync_engine
     event.listen(engine, "before_cursor_execute", record)
     try:
         with pytest.raises(PreparedRunUnsupportedError) as error:

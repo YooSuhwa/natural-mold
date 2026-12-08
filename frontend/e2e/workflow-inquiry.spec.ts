@@ -3,11 +3,6 @@ import type { APIRequestContext, Page } from '@playwright/test'
 
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
-// 순번 23 W4b: the real task (Q3 "고객 문의 답변 초안") end to end on the keyless scripted
-// model. The workflow is designed in the screen from the template, published, run through the
-// job worker, and decided on the run page; the audit trail keeps each step (plan 1장 기준 1·5).
-// The scripted model answers every structured output with values from the schema; the
-// E2E_WORKFLOW_YES marker in the inquiry turns ``urgent`` to true (e2e_scripted_model.py).
 const API =
   process.env.E2E_API_BASE_URL ?? `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8001'}`
 const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'
@@ -79,12 +74,10 @@ async function auditOf(
   return found as AuditEvent
 }
 
-/** The run page's summary panel: status chip, version, error message. */
 function runStatus(page: Page) {
   return page.locator('section.moldy-panel').first()
 }
 
-/** The run's status chip, matched exactly ("완료" is also in "N 단계 완료"). */
 function statusChip(page: Page, label: string) {
   return runStatus(page).getByText(label, { exact: true })
 }
@@ -161,7 +154,6 @@ test.describe('workflow Q3 — customer inquiry reply draft', () => {
     await expect(page).toHaveURL(/\/runs\/[0-9a-f-]{36}$/, SLOW)
     const runId = page.url().split('/').pop() ?? ''
 
-    // The run waits on the manager: path chosen, version kept, approval card on the run page.
     await expect(statusChip(page, '승인 대기')).toBeVisible(SLOW)
     await expect(runStatus(page)).toContainText('v1')
     await expect(step(page, '긴급한가')).toContainText('예')

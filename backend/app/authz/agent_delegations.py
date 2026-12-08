@@ -176,7 +176,7 @@ async def lock_delegations(db: AsyncSession, ctx: OrgContext) -> None:
         .with_for_update()
         .execution_options(**issue_claim(db))
     )
-    mark_org_writer(db)  # any later canonical prefix in this session takes it exclusively
+    mark_org_writer(db)
     with db.no_autoflush:
         await db.execute(query)
 
@@ -197,11 +197,11 @@ async def sync_agent_delegations(
     wanted = await linked_objects(db, agent_id, kinds)
     found = await link_grants(db, {agent_id})
     held = {(g.resource_type, g.resource_id): g for g in found if g.resource_type in kinds}
-    stale = [k for k in held.keys() - wanted if held[k].org_id == ctx.org_id]  # foreign: skip
+    stale = [k for k in held.keys() - wanted if held[k].org_id == ctx.org_id]
     new = [k for k in (set(added) & wanted) - held.keys() if await _grantable(db, ctx, k)]
     if not stale and not new:
         return LifecycleChange()
-    await lock_delegations(db, ctx)  # before any grant write (re-lock when callers took it)
+    await lock_delegations(db, ctx)
     grants = service or GrantService()
     outbox: list[UUID] = []
     for key in sorted(stale, key=_order):

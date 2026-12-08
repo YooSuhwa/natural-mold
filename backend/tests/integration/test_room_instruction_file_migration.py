@@ -10,7 +10,7 @@ from alembic import command
 from app.config import settings
 from tests.authz.head_template_database import alembic_config
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
-from tests.integration.test_room_schema_migration import (  # noqa: PLC2701
+from tests.integration.test_room_schema_migration import (
     Actor,
     _insert_rows,
     _reject,

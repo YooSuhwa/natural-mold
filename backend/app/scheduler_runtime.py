@@ -225,12 +225,8 @@ async def reconcile_trigger_jobs() -> int:
                         schedule_config,
                     )
                 except CONNECTION_ERRORS:
-                    # A failed store read says nothing about the validity of this schedule.
                     raise
-                except Exception:  # noqa: BLE001 — one bad schedule must not stop the others
-                    # A bad cron, timezone or date (legacy rows, hand edits) would otherwise
-                    # abort activation and leave every job paused. Left active so a fix
-                    # to the schedule picks it up on the next reconcile.
+                except Exception:
                     logger.exception(
                         "Trigger %s has an unusable schedule; not scheduled", trigger.id
                     )
@@ -337,10 +333,8 @@ async def _monitor_scheduler_leadership() -> None:
         try:
             await maintain_scheduler_leadership()
             failures = 0
-        except Exception:  # noqa: BLE001 — drivers raise their own errors while reconnecting
+        except Exception:
             failures += 1
-            # An outage passes. A check that keeps failing leaves this process without a
-            # scheduler, which an operator has to see.
             logger.log(
                 logging.ERROR if failures >= _FAILED_CHECKS_ALARM else logging.WARNING,
                 "Scheduler leadership check failed %d time(s) in a row; will retry",
@@ -350,7 +344,7 @@ async def _monitor_scheduler_leadership() -> None:
             await asyncio.to_thread(stop_scheduler)
             try:
                 await release_scheduler_leader()
-            except Exception:  # noqa: BLE001 — the lock went with its connection
+            except Exception:
                 logger.warning("Scheduler leader release failed after a failed check")
 
 

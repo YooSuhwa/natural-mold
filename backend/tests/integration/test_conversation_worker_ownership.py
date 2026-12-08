@@ -119,8 +119,6 @@ async def test_a_blocked_database_heartbeat_cannot_extend_a_chat_lease_in_memory
             handler = asyncio.create_task(worker._run(claim))
             try:
                 await asyncio.wait_for(active.wait(), 2)
-                # The real heartbeat UPDATE cannot acquire its row, yet the chat handler
-                # must observe the last confirmed lease deadline and stop.
                 await asyncio.wait_for(lost.wait(), 5)
                 await asyncio.wait_for(handler, 3)
                 still_running = await blocker.get(Job, job.id)

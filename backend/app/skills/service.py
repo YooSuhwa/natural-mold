@@ -25,7 +25,7 @@ from app.authz.private_actor import (
     resolve_private_actor,
 )
 from app.authz.scoping import private_scoped
-from app.config import settings as settings  # tests patch ``skill_service.settings``
+from app.config import settings as settings
 from app.error_codes import skill_not_found
 from app.models.skill import Skill
 from app.skills.creation import PackageSkillCreation, TextSkillCreation
@@ -57,11 +57,6 @@ def slugify(value: str) -> str:
     base = value.strip().lower().replace("_", "-").replace(" ", "-")
     cleaned = _SLUG_RE.sub("-", base).strip("-")
     return cleaned or "skill"
-
-
-# ADR-018 — ``skills.storage_path`` is stored relative to ``settings.data_root``
-# as ``<dir>`` (package) or ``<dir>/SKILL.md`` (text), where ``<dir>`` is the
-# company folder ``tenants/<tenant_id>/skills/<id>`` for new skills (I-08).
 
 
 def _skill_root(skill_id: uuid.UUID, context: OrgContext) -> tuple[str, Path]:
@@ -195,11 +190,6 @@ async def create_package_skill(
             "frontmatter": info.metadata,
         },
         used_by_count=0,
-        # Task #15 / Spec §15.2 — ``.skill`` package uploads are external
-        # artefacts the user brought in. The m41 backfill stamps existing
-        # package rows ``imported_by_me``; new uploads must do the same
-        # at creation time. Without this override the column default
-        # ``created_by_me`` (m41) would mis-tag the row.
         origin_kind="imported_by_me",
         source_kind="import",
         last_modified_at=_now(),
@@ -270,13 +260,11 @@ async def delete_skill(db: AsyncSession, skill: Skill, context: OrgContext) -> N
         raise skill_not_found()
     skill = scoped
     storage = skill.storage_path
-    # I-08: refuse another company's path before the row goes (fail closed).
     path = resolve_company_data_path(storage, skill.tenant_id) if storage else None
     await db.delete(skill)
     await db.flush()
     if path is None:
         return
-    # Text skills store the file at .../<id>/SKILL.md — delete the parent dir.
     is_file = await asyncio.to_thread(path.is_file)
     target = path.parent if is_file else path
     await asyncio.to_thread(shutil.rmtree, target, ignore_errors=True)

@@ -120,7 +120,7 @@ async def test_company_audit_lists_company_rows_with_org_filter(
 async def test_company_audit_403_for_members_404_for_outsiders(
     client: AsyncClient, test_app: FastAPI, db: AsyncSession
 ) -> None:
-    await grant_org_role(db, OTHER.id, "admin")  # org admin is not company oversight
+    await grant_org_role(db, OTHER.id, "admin")
     with acting_as(test_app, OTHER, TEST_ORG_ID):
         member = await client.get(TENANT)
     with acting_as(test_app, FOREIGN, OTHER_ORG_ID):
@@ -196,7 +196,6 @@ async def test_admission_counts_roundtrip_to_company_summary_without_detected_va
     await db.commit()
     await db.refresh(row)
     assert row.event_metadata == expected
-    # A historical row may not have passed the current write boundary.
     legacy = await add_event(db, action)
     legacy.event_metadata = metadata
     await db.commit()

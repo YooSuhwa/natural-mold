@@ -11,8 +11,6 @@ from app.services.memory_checks import (
     normalize_for_checks,
 )
 
-# 900101-1234568 has a valid RRN checksum; 4111111111111111 passes Luhn.
-
 
 @pytest.mark.parametrize(
     ("text", "code"),

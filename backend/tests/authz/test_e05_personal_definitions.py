@@ -18,7 +18,6 @@ async def _scope(db: AsyncSession) -> None:
 
 def test_the_q4_list_is_exactly_the_personal_definitions() -> None:
     marked = {d.key for d in registry.all() if d.personal}
-    # mcp_oauth2 is personal by default; the "조직 공용 계정" marking does not exist yet.
     assert marked == PERSONAL | {"mcp_oauth2"}
     for key in ("openai", "anthropic", "http_bearer", "http_api_key", "mcp_secret", "dart_api"):
         assert not is_personal_definition(key)

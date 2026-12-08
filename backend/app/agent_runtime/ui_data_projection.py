@@ -28,21 +28,12 @@ from pydantic import ValidationError
 
 from app.schemas.ui_data import UIDataEvent
 
-# Real tools whose results already carry ``ui_type``. Still empty — tools that
-# need adaptation register a transformer below instead.
 UI_DATA_TOOL_NAMES: Final[frozenset[str]] = frozenset()
 
-# E2E-only demo tool (registered only when the scripted model is enabled — see
-# ``tool_factory``/``runtime_component_builder``). Recognized here only when the
-# caller passes ``demo_enabled`` so the demo proves the full pipeline without any
-# operational exposure.
 DEMO_UI_DATA_TOOL_NAME: Final = "e2e_ui_data_demo"
 
-# Terminal payload cap — protects the SSE/persist path from megabyte stdouts.
 _TERMINAL_MAX_CHARS: Final = 6000
 
-# Appended by skill_executor after real stdout; the skill pill renders these as
-# file chips, so the terminal card keeps pure stdout.
 _OUTPUT_FILES_MARKER: Final = "\n\nOUTPUT_FILES:"
 
 
@@ -59,7 +50,6 @@ def _terminal_payload_from_execute_in_skill(result: str) -> list[dict[str, Any]]
     return [{"ui_type": "terminal", "lines": text}]
 
 
-# tool_name → adapter(result) -> payload dicts (each carrying ``ui_type``).
 UI_DATA_TOOL_TRANSFORMERS: Final[dict[str, Callable[[str], list[dict[str, Any]]]]] = {
     "execute_in_skill": _terminal_payload_from_execute_in_skill,
 }
@@ -112,7 +102,6 @@ def ui_data_from_tool_result(
         try:
             event = UIDataEvent(type=parsed["ui_type"], tool_call_id=tool_call_id, props=props)
         except ValidationError:
-            # Unknown/unsupported ui_type → fail-safe (drop), mirroring the frontend.
             continue
         events.append(event.model_dump(mode="json"))
     return events

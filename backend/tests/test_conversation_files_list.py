@@ -114,7 +114,6 @@ async def test_generated_file_jump_uses_linked_message_id_not_run_id(
     conv_id, agent_id = await seed_artifact_conversation()
     await _seed_generated_artifact(conv_id, agent_id, tmp_path)
 
-    # finalize links the artifact to the turn's assistant message id(s).
     real_msg_id = "019f0d8e-3c19-7469-bd30-57cd567fca07"
     await db.execute(
         update(ConversationArtifact)
@@ -139,7 +138,7 @@ async def test_files_endpoint_excludes_unsent_attachments(
     client: AsyncClient, db: AsyncSession
 ) -> None:
     conv_id, _agent_id = await seed_artifact_conversation()
-    db.add(_attachment(conv_id, message_id=None))  # never sent → message_id NULL
+    db.add(_attachment(conv_id, message_id=None))
     await db.commit()
 
     resp = await client.get(f"/api/conversations/{conv_id}/files")

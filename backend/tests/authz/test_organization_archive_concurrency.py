@@ -239,7 +239,6 @@ async def test_invite_accept_versus_archive_both_orders(
     member = await _membership(db, case.org_id, email)
     assert member is not None and member.status == "active"
 
-    # Accept-first: the accepted invite and active membership survive a later archive.
     assert (await _lifecycle(db, lifecycle_client, case, "archive")).status_code == 200
     survivor = await _membership(db, case.org_id, email)
     assert survivor is not None and survivor.status == "active"
@@ -254,8 +253,6 @@ async def test_b08_compatibility_lock_race_has_no_deadlock(
     async with lock_trace(monkeypatch) as b08_trace:
         await asyncio.wait_for(archive_agent(db, actor, w.agent_id), timeout=10)
         await db.commit()
-    # Standalone B08 order: Organization (for the delegation revoke) -> lifecycle -> Agent
-    # -> Conversation -> Trigger; no parent row after the lifecycle lock.
     assert _collapse(b08_trace) == [
         "organizations",
         LIFECYCLE,
@@ -273,7 +270,6 @@ async def test_b08_compatibility_lock_race_has_no_deadlock(
     again = await db.get(ConversationRunInput, w.pending_input_id)
     assert again is not None and (again.status, again.revision) == ("canceled", 2)
 
-    # Organization archive first: a later B08 agent archive terminates with a typed denial.
     with pytest.raises(AppError) as denied:
         await asyncio.wait_for(archive_agent(db, actor, w.idle_agent_id), timeout=10)
     await db.rollback()

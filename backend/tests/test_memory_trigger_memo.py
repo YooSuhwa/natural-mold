@@ -62,7 +62,7 @@ async def _seed(db: AsyncSession, *, run_source: str = "TRIGGER") -> dict[str, A
         tenant_id=TEST_TENANT_ID,
         status="running",
         source="resume",
-        run_source="CHAT",  # an approval resume enters through the chat routes
+        run_source="CHAT",
         parent_run_id=root.id,
     )
     run = AgentTriggerRun(
@@ -117,7 +117,7 @@ async def test_a_schedule_run_and_its_resume_read_that_schedule_memo_only(
             db,
             context=context,
             agent_id=seeded["agent"],
-            user_scope=False,  # the trigger path reads no personal memory (5.2)
+            user_scope=False,
             agent_scope=True,
             run_id=str(run.id),
         )
@@ -183,8 +183,8 @@ async def test_the_proposal_keeps_only_grounded_lines_and_approval_replaces_rece
             [
                 "3월 매출 보고서를 2026-03-05에 Slack으로 보냈다",
                 "4월 자료를 다음 실행에서 확인한다",
-                "5월분은 2026-05-01에 보냈다",  # not in the run's text
-                "보고서는 Notion에도 올렸다",  # a Latin name the run never mentioned
+                "5월분은 2026-05-01에 보냈다",
+                "보고서는 Notion에도 올렸다",
             ],
             ["자료가 없으면 기다린다"],
         ),
@@ -205,7 +205,7 @@ async def test_the_proposal_keeps_only_grounded_lines_and_approval_replaces_rece
         "tips": ["자료가 없으면 기다린다"],
     }
     assert proposal.source_run_id == str(seeded["root"].id)
-    with pytest.raises(ValidationError):  # carried out as proposed, unedited
+    with pytest.raises(ValidationError):
         await memory_service.approve_memory_proposal(
             db, proposal_id=proposal.id, context=context, content="다른 문장"
         )
@@ -347,7 +347,7 @@ async def test_approving_after_the_schedule_is_gone_is_stale(db: AsyncSession) -
     )
     proposal = await db.scalar(select(MemoryProposal))
     assert proposal is not None
-    await db.delete(seeded["trigger"])  # a cascade elsewhere (the agent deleted)
+    await db.delete(seeded["trigger"])
     await db.commit()
     with pytest.raises(ValidationError) as stale:
         await memory_service.approve_memory_proposal(db, proposal_id=proposal.id, context=context)

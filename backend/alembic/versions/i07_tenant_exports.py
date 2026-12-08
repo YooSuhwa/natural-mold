@@ -53,7 +53,7 @@ def _run_tenants() -> None:
         op.create_index(f"ix_{table}_tenant_id", table, ["tenant_id"])
         for parent, column in sources:
             op.execute(
-                f"UPDATE {table} SET tenant_id = (SELECT p.tenant_id FROM {parent} p "  # noqa: S608
+                f"UPDATE {table} SET tenant_id = (SELECT p.tenant_id FROM {parent} p "
                 f"WHERE p.id = {table}.{column}) WHERE tenant_id IS NULL AND {column} IS NOT NULL"
             )
 

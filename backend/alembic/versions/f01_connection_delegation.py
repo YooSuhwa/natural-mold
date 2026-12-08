@@ -58,7 +58,6 @@ _grants = sa.table(
     sa.column("source_link", sa.JSON()),
 )
 
-# (resource_type, link table, SELECT agent_id, resource_id)
 _DELEGATED = (
     ("tool", "agent_tools", "SELECT agent_id, tool_id FROM agent_tools"),
     (
@@ -120,20 +119,20 @@ def _backfill_delegators() -> None:
     )
 
 
-_SCOPES = {  # resource_type -> (table, archived column or None)
+_SCOPES = {
     "tool": ("tools", None),
     "mcp_server": ("mcp_servers", None),
     "skill": ("skills", None),
     "agent": ("agents", "archived_at"),
     "credential": ("credentials", None),
 }
-Scope = tuple[UUID | None, UUID | None, bool]  # org_id, tenant_id, archived
+Scope = tuple[UUID | None, UUID | None, bool]
 
 
 def _scopes(connection: sa.Connection, resource_type: str) -> dict[UUID, Scope]:
     table, archived = _SCOPES[resource_type]
     flag = f"{archived} IS NOT NULL" if archived else "0 = 1"
-    rows = connection.execute(sa.text(f"SELECT id, org_id, tenant_id, {flag} FROM {table}"))  # noqa: S608
+    rows = connection.execute(sa.text(f"SELECT id, org_id, tenant_id, {flag} FROM {table}"))
     return {_uuid(rid): (_opt(org), _opt(tenant), bool(gone)) for rid, org, tenant, gone in rows}
 
 
@@ -220,9 +219,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Agent delegations exist only from this revision on (m86 backfill and F-02 writes).
-    # Their queued outbox rows go too; tuples already written to OpenFGA stay until an
-    # operator runs ``authz rebuild`` (the store is a derived index, D2).
     delegations = (
         "SELECT id FROM resource_grants "
         "WHERE grant_kind = 'delegation' AND principal_type = 'agent'"
@@ -230,10 +226,10 @@ def downgrade() -> None:
     op.execute(
         sa.text(
             "DELETE FROM authz_outbox WHERE source_table = 'resource_grants' "
-            f"AND source_id IN ({delegations})"  # noqa: S608
+            f"AND source_id IN ({delegations})"
         )
     )
-    op.execute(sa.text(f"DELETE FROM resource_grants WHERE id IN ({delegations})"))  # noqa: S608
+    op.execute(sa.text(f"DELETE FROM resource_grants WHERE id IN ({delegations})"))
     with op.batch_alter_table("agents") as batch:
         batch.drop_constraint("fk_agents_llm_credential_delegated_by", type_="foreignkey")
         batch.drop_column("llm_credential_delegated_by")

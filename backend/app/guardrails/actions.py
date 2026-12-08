@@ -15,7 +15,6 @@ from dataclasses import dataclass
 from app.guardrails.detectors import Finding
 from app.guardrails.rules import ACTION_STRENGTH, Action, Rule, RuleSet, Stage
 
-# What a replaced value reads as; unknown entities fall back to the generic label.
 LABELS: dict[str, str] = {
     "PERSON": "이름",
     "ADDRESS": "주소",

@@ -44,7 +44,6 @@ class DenialOutcome:
     lease_owned_runs: int = 0
     failed_api_runs: int = 0
     failed_trigger_runs: int = 0
-    # Runs failed here: their in-flight local tasks must be stopped post-commit (I24 H2).
     failed_run_ids: tuple[UUID, ...] = ()
 
 

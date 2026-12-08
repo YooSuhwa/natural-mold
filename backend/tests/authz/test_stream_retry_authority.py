@@ -27,7 +27,6 @@ from tests.conftest import TestSession
 @pytest.fixture(autouse=True)
 def use_test_database(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("app.database.async_session", TestSession)
-    # Isolate the provider preflight from the separate worker cancellation poller.
     monkeypatch.setattr("app.services.agent_execution_runtime._CANCEL_POLL_SECONDS", 60)
 
 
@@ -37,7 +36,6 @@ async def test_next_attempt_observes_changed_owner_state(prepared: bool, change:
     run, agent, conversation = await seed_runtime_run()
 
     async def attempt() -> None:
-        # The actual model node may be a different task than the registered worker.
         await asyncio.create_task(check_stream_attempt(prepared=prepared))
         changes = {
             "stop": {"cancel_requested_at": datetime.now(UTC).replace(tzinfo=None)},
@@ -55,8 +53,6 @@ async def test_next_attempt_observes_changed_owner_state(prepared: bool, change:
         with pytest.raises(error):
             await asyncio.create_task(check_stream_attempt(prepared=prepared))
 
-    # Using a real owned body proves that the context is wired into supervision.
-    # Restore the owner state only so the supervision fixture can finalize it.
     async def operation() -> None:
         await attempt()
         async with TestSession() as db:

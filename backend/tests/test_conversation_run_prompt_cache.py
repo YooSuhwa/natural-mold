@@ -26,8 +26,6 @@ async def test_prepared_chat_revokes_cache_key_in_inherited_tasks_after_completi
         settings, "openai_prompt_cache_org_ids", frozenset({cfg.org_context.org_id})
     )
 
-    # Inspect outgoing payload construction at the scripted provider boundary.
-    # The request is never sent, including after the worker has released its lease.
     probe = ConversationCacheChatOpenAI(
         model="gpt-4o-mini",
         api_key=SecretStr("fixture"),

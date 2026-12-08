@@ -23,7 +23,6 @@ from sqlalchemy.engine import make_url
 async def run(args: argparse.Namespace) -> dict[str, Any]:
     from ag_ui_legacy_child_graph import build_graph, config
 
-    # The disposable application database and the checkpointer must be the same lane.
     dsn = make_url(os.environ["AG_UI_LEGACY_CHECKPOINT_DSN"])
     if not dsn.database or not dsn.database.startswith("moldy_pg_lane_"):
         raise ValueError("An isolated integration database is required")
@@ -90,8 +89,6 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             assert not result.get("__interrupt__")
             yield 'event: message_end\ndata: {"content":"Reviewer done.","usage":{}}\n\n'
 
-        # Replace just the provider-backed graph with the same deterministic graph
-        # that produced this checkpoint. The real HTTP handler and native worker run.
         with (
             patch.object(checkpointer, "_checkpointer", saver),
             patch.object(

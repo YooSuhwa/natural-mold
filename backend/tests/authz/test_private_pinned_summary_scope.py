@@ -112,7 +112,6 @@ async def test_summary_service_requires_current_private_conversation(
     await db.flush()
     db.expunge_all()
     row = await db.get(ConversationPinnedSummary, summary_scenario.conversation.id)
-    # Then only an active private owner can alter or read the child snapshot.
     if summary_scenario.denied or operation == "read":
         assert row is not None and row.snapshot_text == "Original snapshot"
     elif operation == "pin":

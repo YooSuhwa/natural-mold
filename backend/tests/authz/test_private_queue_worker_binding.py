@@ -56,7 +56,6 @@ async def test_foreign_run_binding_fails_input_without_mutating_foreign_run(
         else:
             await worker._fail_claimed_input(queued.id, error_code="queue_binding_invalid")
 
-    # Then only that input is failed; the unrelated run remains queued.
     await db.refresh(queued)
     await db.refresh(run)
     assert queued.status == "failed"

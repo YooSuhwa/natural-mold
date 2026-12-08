@@ -1,7 +1,5 @@
 """Stage 3-1 acceptance on the product API, real OpenFGA and isolated PostgreSQL."""
 
-# ruff: noqa: S101 -- assertions are the acceptance criteria for this test.
-
 import asyncio
 import json
 import os
@@ -34,8 +32,6 @@ async def make_room(client: httpx.AsyncClient, *, body: dict[str, str] | None = 
 
 
 def seed_display(db: psycopg.Connection, room_id: str, name: str, *, older: bool = False) -> None:
-    # Human-authored metadata is closed to the product until stage 3-3. Only these
-    # deterministic titles are seeded, after the real create path projects ownership.
     with db.cursor() as cursor:
         cursor.execute(
             "UPDATE rooms SET name = %s, last_activity_at = last_activity_at - "
@@ -323,7 +319,6 @@ async def first_grant_visibility(
     received = {row["id"] for row in await list_rooms(member)}
     if received == {room}:
         return
-    # Preserve the first response. Read diagnostics after it without retrying the assertion.
     snapshot = db.execute(
         """SELECT clock_timestamp(), r.membership_check_at,
                   (SELECT state FROM resource_grants WHERE id=%s),

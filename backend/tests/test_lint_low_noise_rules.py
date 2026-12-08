@@ -28,9 +28,6 @@ from pathlib import Path
 import pytest
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
-# Prefer the project venv's ruff (CI installs it via `uv sync --all-extras`)
-# so the test measures the same pinned version the CI gate runs; fall back
-# to PATH for local venvs synced without the dev extra.
 _VENV_RUFF = Path(sys.executable).parent / "ruff"
 RUFF = str(_VENV_RUFF) if _VENV_RUFF.exists() else shutil.which("ruff")
 
@@ -38,15 +35,12 @@ pytestmark = pytest.mark.skipif(
     RUFF is None, reason="ruff binary not on PATH (install the dev extra)"
 )
 
-DATE_TODAY = "import datetime\n\nWINDOW = datetime.date.today()\n"  # DTZ011
-PRIVATE_ACCESS = "def f(obj):\n    return obj._secret\n"  # SLF001
-NEEDLESS_ASSIGN = "def f():\n    x = 1\n    return x\n"  # RET504
-OS_PATH_EXISTS = "import os\n\nFOUND = os.path.exists('/tmp/x')\n"  # PTH110
-# PT028 (endpoint named test_* with default args) — app/ false-positive shape.
+DATE_TODAY = "import datetime\n\nWINDOW = datetime.date.today()\n"
+PRIVATE_ACCESS = "def f(obj):\n    return obj._secret\n"
+NEEDLESS_ASSIGN = "def f():\n    x = 1\n    return x\n"
+OS_PATH_EXISTS = "import os\n\nFOUND = os.path.exists('/tmp/x')\n"
 ENDPOINT_TEST_NAME = "def test_connection(db=None):\n    return db\n"
-# PT018 (composite assertion) — exempted in tests/ (S101 assert also exempt there).
 COMPOSITE_ASSERT = "def test_x():\n    a = 1\n    assert a and a > 0\n"
-# N801 (non-CapWords class) — exempted in tests/ for scenario class names.
 SCENARIO_CLASS = "class TestScenario_1_Probe:\n    pass\n"
 
 
@@ -84,7 +78,6 @@ def test_app_pt_exemption_silences_endpoint_false_positive() -> None:
 
 
 def test_app_pt_exemption_is_not_a_blanket_disable() -> None:
-    # The same app/ path must still fail sibling rules from the batch.
     result = _ruff_check("app/routers/_lint_probe.py", NEEDLESS_ASSIGN)
     assert result.returncode != 0, result.stdout
     assert "RET504" in result.stdout
@@ -105,15 +98,12 @@ def test_tests_exemptions_are_rule_scoped(code: str, exempted_rule: str) -> None
 
 
 def test_tests_exemption_is_not_a_blanket_disable() -> None:
-    # tests/ still fails on batch rules outside its exemption list.
     for code, rule in ((NEEDLESS_ASSIGN, "RET504"), (OS_PATH_EXISTS, "PTH110")):
         result = _ruff_check("tests/_lint_probe.py", code)
         assert result.returncode != 0, f"{rule}: {result.stdout}"
         assert rule in result.stdout, f"{rule}: {result.stdout}"
 
 
-# Vendored seed skill packages are content-hashed byte-for-byte by the
-# marketplace seeder, so lint findings there are exempted instead of fixed.
 _SEED_PKG_PROBE = "app/seed/system_skill_packages/_pkg/scripts/_lint_probe.py"
 
 
@@ -123,7 +113,6 @@ def test_seed_package_exemption_silences_ret504() -> None:
 
 
 def test_seed_package_exemption_is_not_a_blanket_disable() -> None:
-    # The exemption must stay pinned to RET504 — sibling batch rules red.
     result = _ruff_check(_SEED_PKG_PROBE, OS_PATH_EXISTS)
     assert result.returncode != 0, result.stdout
     assert "PTH110" in result.stdout, result.stdout

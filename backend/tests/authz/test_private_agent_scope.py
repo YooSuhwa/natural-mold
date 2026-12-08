@@ -112,6 +112,5 @@ async def test_agent_delete_foreign_scope_matches_missing_target(
     foreign = await agent_case.client.delete(f"/api/agents/{agent_case.agent_id}", headers=headers)
     missing = await agent_case.client.delete(f"/api/agents/{uuid4()}", headers=headers)
 
-    # Then both remain enumeration-safe and indistinguishable.
     assert foreign.status_code == missing.status_code == 404
     assert foreign.json() == missing.json()

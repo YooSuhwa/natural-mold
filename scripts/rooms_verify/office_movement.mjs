@@ -1,4 +1,3 @@
-/** Run against the Office Vite server to exercise the same scene geometry and traffic as the canvas. */
 import { officeStudioUrl } from './office_studio_url.mjs'
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'

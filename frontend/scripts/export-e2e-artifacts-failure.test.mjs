@@ -74,7 +74,6 @@ function expectNoPartialExport(fixture_) {
   }
 }
 
-// Export checks launch the native filesystem helper in separate processes.
 describe('E2E artifact exporter failure contract', { timeout: 60_000 }, () => {
   it('emits a sanitized source_topology category', () => {
     const fixture_ = fixture()

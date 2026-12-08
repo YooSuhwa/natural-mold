@@ -38,7 +38,7 @@ from app.services.model_test import run_embedding_test, run_model_test
 class ModelProbe:
     credential_id: UUID
     payload: dict[str, Any]
-    metadata: dict[str, Any]  # the probe audit row's (``record_model_test``)
+    metadata: dict[str, Any]
 
 
 async def probe_registered_model(

@@ -23,10 +23,6 @@ interface GuardrailToolRiskFormProps {
   readOnly: boolean
 }
 
-/**
- * Company action per tool risk level (C5): allow, approval or block. Saved with the rest
- * of the policy as it is now, so this card never changes the mode or templates.
- */
 export function GuardrailToolRiskForm({ tenantId, policy, readOnly }: GuardrailToolRiskFormProps) {
   const t = useTranslations('guardrails.toolRisk')
   const errorMessage = useGuardrailErrorMessage()

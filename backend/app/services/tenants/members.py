@@ -170,7 +170,7 @@ async def set_member_status(
         raise authorization_error("last_tenant_admin")
     sync = await capture_user(command.db, command.tenant_id, user_id, None)
     member.status = status
-    await sync.queue(command.db, company_wide=True)  # suspension: a marker in every org
+    await sync.queue(command.db, company_wide=True)
     action = (
         audit_actions.TENANT_MEMBER_SUSPEND
         if status == "suspended"

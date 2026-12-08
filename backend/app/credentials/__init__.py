@@ -21,8 +21,6 @@ from app.credentials.field import FieldDef, FieldKind
 from app.credentials.interpolation import resolve, resolve_deep
 from app.credentials.registry import CredentialRegistry, registry
 
-# Side-effect import — definitions register themselves into ``registry`` at
-# import time, so this MUST happen after ``registry`` is bound above.
 from app.credentials import definitions as definitions
 
 __all__ = [

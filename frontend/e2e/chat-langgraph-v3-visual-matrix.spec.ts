@@ -79,9 +79,6 @@ async function captureAssistantThreadViewportMatrix(page: Page): Promise<void> {
       await expect(overlayRail).toBeHidden()
       await expect(inlineRail).toBeVisible()
     }
-    // At tablet widths the artifact rail is a full-screen dialog. The underlying
-    // chat button can still satisfy `isVisible()` while the dialog intercepts
-    // pointer events, so only scroll the chat when the rail is inline.
     if (viewport.width >= 1280) {
       const scrollToBottomButton = page.getByRole('button', {
         name: /맨 아래로 이동|Scroll to bottom/,
@@ -92,8 +89,6 @@ async function captureAssistantThreadViewportMatrix(page: Page): Promise<void> {
     }
     await waitForCapturePaint(page)
     const filename = `task-14-completed-thread-${viewport.name}.png`
-    // The matrix records the exact viewport; fixed overlay rails must not use
-    // Playwright's full-page stitching path.
     await capture(page, filename, false)
     const file = await fs.stat(path.join(CAPTURE_DIR, filename))
     expect(file.size).toBeGreaterThan(0)
@@ -199,8 +194,6 @@ test.describe('LangGraph v3 visual scenario matrix', () => {
       )
       const runId = await waitForActiveRun(request, setup.conversationId)
 
-      // The canonical mission-control surface keeps the current task in its
-      // collapsed summary; the historical Plan pill remains collapsed below it.
       await expect(page.getByText('Render delegated subagent progress').first()).toBeVisible({
         timeout: 30_000,
       })
@@ -244,8 +237,6 @@ test.describe('LangGraph v3 visual scenario matrix', () => {
     browser,
     errors,
   }) => {
-    // Cold isolated stacks may spend up to 20 seconds synchronizing the artifact
-    // index before this scenario captures five viewport/share states.
     test.setTimeout(240_000)
     const setup = await setupLangGraphV3Agent(request)
 
@@ -332,10 +323,6 @@ test.describe('LangGraph v3 visual scenario matrix', () => {
         const publicPage = await anonymous.newPage()
         await publicPage.goto(`${FRONTEND}/shared/${stringField(share, 'share_token', 'share')}`)
         await expect(publicPage.getByText(FINAL_TEXT).first()).toBeVisible({ timeout: 20_000 })
-        // The public share view renders a static snapshot with no live stream, so
-        // the `moldy.subagent_names` side-channel never arrives (anonymous context,
-        // empty store) — the pill keeps the raw runtime name here. Tag display
-        // names on the share snapshot is out of G10-A scope.
         await expect(publicPage.getByText(setup.childRuntimeName).first()).toBeVisible()
         const metadataBadges = publicPage.locator(
           '[data-slot="share-hero-summary"] [data-slot="badge"]',

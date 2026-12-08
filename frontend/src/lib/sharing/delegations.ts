@@ -1,7 +1,6 @@
 import { ApiError } from '@/lib/api/errors'
 import type { DelegatedAccount } from '@/lib/types/grant'
 
-/** `confirm_required` → the delegated account resources to acknowledge (D17). */
 export function delegationsToConfirm(error: unknown): DelegatedAccount[] | null {
   if (!(error instanceof ApiError) || error.code !== 'confirm_required') return null
   const raw = error.details?.delegations

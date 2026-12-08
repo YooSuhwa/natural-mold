@@ -12,7 +12,7 @@ from app.database import Base
 from app.models import Agent, Conversation, ConversationRun, ConversationRunInput
 from app.models.organization import OrganizationMember, TenantMember
 from app.models.room import Room, RoomAgent, RoomMemberPeriod
-from tests.authz.test_goal_rls_integration import _actor  # noqa: PLC2701
+from tests.authz.test_goal_rls_integration import _actor
 
 WORK_TABLES = (
     "room_messages",
@@ -148,7 +148,6 @@ def insert_work_graph(
                 confirmed_sources={"owner": None},
             )
         )
-    # The graph also seeds pre-i96 schemas that have no team-lead flag.
     roster = Base.metadata.tables[RoomAgent.__tablename__]
     if db.dialect.name == "postgresql":
         roster = sa.Table(

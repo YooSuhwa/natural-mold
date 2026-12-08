@@ -44,8 +44,6 @@ def test_is_token_expired_in_the_past() -> None:
 
 
 def test_is_token_expired_within_skew() -> None:
-    # Default skew is 60s — anything within that window is treated as expired
-    # so the caller refreshes pre-emptively.
     assert is_token_expired({"access_token": "tok", "expires_at": time.time() + 30}) is True
 
 
@@ -81,7 +79,6 @@ async def test_refresh_oauth_token_invokes_pre_authentication() -> None:
     assert refreshed["access_token"] == "fresh"
     assert refreshed["expires_at"] == 9999999999.0
     assert refreshed["refresh_token"] == "rt-123"
-    # The hook receives a copy of the credentials.
     assert captured["refresh_token"] == "rt-123"
 
 
@@ -98,7 +95,7 @@ async def test_refresh_oauth_token_requires_hook() -> None:
 
 @pytest.mark.asyncio
 async def test_refresh_oauth_token_invalid_return_type() -> None:
-    async def bad(creds: dict[str, Any]) -> Any:  # type: ignore[return-value]
+    async def bad(creds: dict[str, Any]) -> Any:
         return "not a dict"
 
     definition = CredentialDefinition(
@@ -132,8 +129,6 @@ async def test_refresh_writes_audit_log(db: AsyncSession) -> None:
     )
     await db.commit()
 
-    # Simulate the refresh path: encrypt the new payload and write the audit
-    # log the same way the OAuth2 callback handler does.
     new_data = {
         "client_id": "cid",
         "client_secret": "cs",

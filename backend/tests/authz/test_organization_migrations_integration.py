@@ -22,7 +22,6 @@ def test_live_upgrade_downgrade_repeats_and_preserves_reviewed_constraints() -> 
         expected = {table.name: table for table in schema_contract().tables}
         for _ in range(2):
             inspector = sa.inspect(lab.engine)
-            # When: the live schema is reflected, rather than constructed by create_all.
             for name in CORE_TABLES:
                 columns = inspector.get_columns(name)
                 assert {(c["name"], c["nullable"]) for c in columns} == {
@@ -86,7 +85,6 @@ def test_mapped_models_reject_cross_org_membership_and_clear_deleted_active_org(
                     tenant_id=tenants[1].id,
                 )
             )
-        # Then: the valid membership works; deleting B clears the optional active pointer.
         session.add(
             GroupMember(
                 group_id=group.id,
@@ -104,8 +102,6 @@ def test_mapped_models_reject_cross_org_membership_and_clear_deleted_active_org(
 
 
 def test_enterprise_identity_is_global_and_ldap_transport_requires_encryption() -> None:
-    # Given: one identity accepted through one tenant's connection.
-    # The mapped SsoConnection carries post-m80 columns (H-08), so use the head schema.
     with organization_lab(at_head=True) as lab, Session(lab.engine) as session, session.begin():
         tenant = Tenant(name="Identity", slug="identity", secrets_namespace="identity")
         user = User(email="identity@example.test", name="Identity user")
@@ -123,7 +119,6 @@ def test_enterprise_identity_is_global_and_ldap_transport_requires_encryption() 
             )
         )
         session.flush()
-        # When: another historical connection pointer tries to duplicate issuer/subject.
         with pytest.raises(IntegrityError), session.begin_nested():
             session.execute(
                 sa.insert(UserIdentity).values(
@@ -132,7 +127,6 @@ def test_enterprise_identity_is_global_and_ldap_transport_requires_encryption() 
                     subject="one",
                 )
             )
-        # Then: the global identity survives connection deletion and plaintext LDAP is rejected.
         session.delete(connection)
         session.flush()
         identity = session.scalar(sa.select(UserIdentity))
@@ -187,7 +181,6 @@ def _schema_and_rows(engine: sa.Engine) -> list[object]:
 
 
 def test_head_template_clone_matches_a_real_empty_head_upgrade() -> None:
-    # Given: one empty database really upgraded to head, and one cloned from the lane template.
     with organization_lab() as real, organization_lab(at_head=True) as cloned:
         command.upgrade(real.config, "head")
         assert _schema_and_rows(cloned.engine) == _schema_and_rows(real.engine)

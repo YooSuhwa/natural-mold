@@ -40,7 +40,6 @@ class EmergencyStop(Identity, Timestamps, Base):
             "scope_type IN ('agent', 'user', 'mcp_server')", name="ck_emergency_stops_scope"
         ),
         CheckConstraint("status IN ('active', 'released')", name="ck_emergency_stops_status"),
-        # One active stop per target: a second stop of the same target is the same stop.
         Index(
             "uq_emergency_stops_active_scope",
             "tenant_id",

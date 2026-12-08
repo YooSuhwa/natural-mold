@@ -33,8 +33,6 @@ type CommitInputProps = Omit<
   onCommit: (value: string) => void
 }
 
-/** A text input that reports once, on blur (one edit = one undo step); a new value from
- * outside (undo, another field) remounts it. */
 export function CommitInput(props: CommitInputProps) {
   return <CommitInputInner key={props.value} {...props} />
 }
@@ -51,7 +49,6 @@ function CommitInputInner({ value, onCommit, ...props }: CommitInputProps) {
   )
 }
 
-/** The node's output schema as a table; a schema the table cannot show is read-only JSON. */
 export function OutputSchemaEditor({
   schema,
   onChange,
@@ -162,7 +159,6 @@ export function OutputSchemaEditor({
   )
 }
 
-/** One earlier value (node + path) from the values this node may use. */
 export function ValuePicker({
   source,
   path,

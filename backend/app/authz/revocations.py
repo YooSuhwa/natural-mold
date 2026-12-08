@@ -34,12 +34,10 @@ RevocationScope = Literal[
     "grant", "membership", "group_member", "role", "capability", "ownership", "resource"
 ]
 SCOPES: frozenset[str] = frozenset(get_args(RevocationScope))
-# The subject loses every decision in the organization while one of these is pending.
 ORG_WIDE_SCOPES: frozenset[str] = frozenset({"membership", "group_member", "role", "capability"})
-# ``scope="resource"`` (deletion/archive) blocks the object for every subject.
 ANY_SUBJECT = "*"
-_MAX_REF = 100  # authz_revocations.subject/object column width
-_BUMPED = "authz.revocations.bumped_orgs"  # session.info: orgs bumped in this transaction
+_MAX_REF = 100
+_BUMPED = "authz.revocations.bumped_orgs"
 _HOOKED = "authz.revocations.hooked"
 
 
@@ -64,7 +62,7 @@ async def record_revocation(
     tenant_id: UUID,
     scope: RevocationScope,
     subject: str,
-    object: str,  # noqa: A002 - the table column name
+    object: str,
 ) -> AuthzRevocation:
     """Add a marker and bump the epoch inside the caller's transaction (no commit)."""
     if scope not in SCOPES:
@@ -77,12 +75,12 @@ async def record_revocation(
         object=_ref(object, "object"),
     )
     bumped = _transaction_orgs(db)
-    if org_id not in bumped:  # organization row first (lock order above)
+    if org_id not in bumped:
         await bump_epoch(db, org_id)
         bumped.add(org_id)
     db.add(marker)
     await db.flush()
-    hint.pending_markers.note_recorded()  # before commit: never trust a stale zero
+    hint.pending_markers.note_recorded()
     return marker
 
 
@@ -98,11 +96,11 @@ def _transaction_orgs(db: AsyncSession) -> set[UUID]:
 
 def _after_commit(session: Session) -> None:
     if session.info.get(_BUMPED):
-        hint.pending_markers.note_recorded()  # a full ttl of lookups from commit time
+        hint.pending_markers.note_recorded()
 
 
 def _after_transaction_end(session: Session, transaction: SessionTransaction) -> None:
-    if transaction.parent is None:  # root commit or rollback; savepoints keep the set
+    if transaction.parent is None:
         session.info.pop(_BUMPED, None)
 
 

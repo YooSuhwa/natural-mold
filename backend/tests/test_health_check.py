@@ -44,14 +44,11 @@ async def _seed_user_and_model() -> Model:
             provider="openai",
             model_name="gpt-4o",
             display_name="GPT-4o",
-            # Bind the credential at the model level so the row [Check] flow
-            # (and ``check_now`` without explicit credential_id) resolves it.
             default_credential_id=cred.id,
         )
         db.add(model)
         await db.commit()
         await db.refresh(model)
-        # Also bind through an Agent so the sweep picks it up.
         from app.models.agent import Agent
 
         agent = Agent(
@@ -357,7 +354,7 @@ async def test_history_endpoint_returns_recent_rows(client: AsyncClient) -> None
     model = await _seed_user_and_model()
     async with TestSession() as db:
         for _ in range(3):
-            await health_check_service._record(  # type: ignore[attr-defined]
+            await health_check_service._record(
                 db,
                 target_kind="model",
                 target_id=model.id,
@@ -384,7 +381,7 @@ async def test_history_endpoint_returns_recent_rows(client: AsyncClient) -> None
 async def test_models_summary_returns_latest_per_model(client: AsyncClient) -> None:
     model = await _seed_user_and_model()
     async with TestSession() as db:
-        await health_check_service._record(  # type: ignore[attr-defined]
+        await health_check_service._record(
             db,
             target_kind="model",
             target_id=model.id,

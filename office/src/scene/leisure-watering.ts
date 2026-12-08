@@ -14,7 +14,6 @@ import type { createRoom } from "./room";
 const up = new T.Vector3(0, 1, 0);
 const ease = T.MathUtils.smoothstep;
 
-/** The can's origin is the centre of its base. All four named contacts belong to the mesh. */
 function makeWateringCan(kit: ModelKit, root: T.Group) {
   const can = kit.group(root);
   can.name = "leisure-can";
@@ -187,8 +186,6 @@ export function wateringArt(
     if (operating && run.step === "watering") {
       const tilt = ease(progress, 0, 0.25);
       const dockEase = ease(progress, 0.76, 1);
-      // Keep the elbow at the outside of the body. The rose points towards the
-      // soil from the real grip instead of pulling the hand through the canopy.
       actor.setLeisurePose?.(0.065 * tilt, -0.045 * tilt, 0, 0.53 * tilt);
       actor.root.localToWorld(target.set(0.51, 0.38, 0.74));
       target.y = Math.max(target.y, soil.y - 0.085);

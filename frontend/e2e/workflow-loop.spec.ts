@@ -3,10 +3,6 @@ import type { APIRequestContext, Page } from '@playwright/test'
 
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
-// workflow-loop-plan L-d: the "통과할 때까지 다시 쓰기" template end to end on the keyless
-// scripted model and the job worker. The scripted reviewer answers ``passed`` = true only
-// when E2E_WORKFLOW_YES is in its prompt (the topic is), so a plain topic fails every round
-// and the run takes the limit exit to the manager after three rounds.
 const API =
   process.env.E2E_API_BASE_URL ?? `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8001'}`
 const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'
@@ -101,7 +97,6 @@ test.describe('workflow loop — rewrite until the review passes', () => {
     await expect(page).toHaveURL(/\/runs\/[0-9a-f-]{36}$/, SLOW)
     const runId = page.url().split('/').pop() ?? ''
 
-    // Three rounds, then the limit exit to the manager's check.
     await expect(statusChip(page, '승인 대기')).toBeVisible(SLOW)
     const timeline = page.getByRole('list', { name: '단계' })
     await expect(timeline.getByText('3회차')).toHaveCount(3)

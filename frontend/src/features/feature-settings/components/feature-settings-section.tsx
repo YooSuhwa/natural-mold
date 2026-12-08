@@ -50,7 +50,6 @@ interface FeatureSave {
   ) => void
 }
 
-/** "기능": which registered features the company allows. */
 export function CompanyFeaturesSection({
   tenantId,
   canEdit,
@@ -63,7 +62,6 @@ export function CompanyFeaturesSection({
   return <FeatureSection layer="company" query={query} save={save} canEdit={canEdit} />
 }
 
-/** "기능": which of the company's allowed features this organization uses. */
 export function OrganizationFeaturesSection({
   orgId,
   canEdit,
@@ -92,8 +90,6 @@ function FeatureSection({
   const readOnlyId = useId()
   const view = query.data
 
-  // Only the key that was touched is written: a feature turned off leaves what depends on it
-  // stored as it was, so turning it on again brings the same values back.
   function change(key: string, value: SettingValue | null) {
     if (!view) return
     save.mutate(
@@ -156,7 +152,6 @@ interface RowAccess {
   layer: Layer
   canEdit: boolean
   saving: boolean
-  /** The section's "only administrators change this" notice, for a row with no other reason. */
   readOnlyId: string
 }
 
@@ -177,7 +172,6 @@ function FeatureField({
   const label = useFeatureLabel()(row.key)
   const noteId = useId()
   const disabled = !canEdit || saving
-  // A switch that is only off at this layer has no reason: it is how the layer turns it on.
   const block = settingBlock(row, layer, canEdit) ?? (row.allowed_above ? null : OTHER_BLOCK)
   const checked =
     layer === 'organization' && row.blocked_by === 'company' && row.stored !== null
@@ -227,7 +221,6 @@ function FeatureField({
   )
 }
 
-/** A count or a number of minutes this layer picks from a list, or leaves to the layer above. */
 function LimitField({
   row,
   layer,
@@ -245,8 +238,6 @@ function LimitField({
   const id = `feature-limit-${row.key}`
   const noteId = useId()
   const appliesTo = row.applies_to ?? []
-  // None of the features the limit belongs to is on: it has nothing to limit. What is stored
-  // stays selected and is not rewritten, so it applies again once a feature is turned on.
   const inactive = row.active === false
   const block = inactive ? (settingBlock(row, layer, canEdit) ?? OTHER_BLOCK) : null
 

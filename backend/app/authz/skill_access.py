@@ -28,12 +28,11 @@ from app.error_codes import skill_not_found
 from app.models.skill import Skill
 from app.skills import service as skill_service
 
-SKILL_MIN_VISIBLE = "can_use"  # consumer is the widest skill relation (model.fga)
+SKILL_MIN_VISIBLE = "can_use"
 CREATE_SKILL = "cap_create_skill"
 
 
 def _candidate_predicate(context: OrgContext) -> ColumnElement[bool]:
-    # candidate_predicate keeps shared rows in the current org (8.4: other org -> 404).
     return candidate_predicate(Skill, "skill", context, platform=True)
 
 
@@ -49,8 +48,6 @@ async def _candidate(db: AsyncSession, skill_id: UUID, context: OrgContext) -> S
 def _resource_org(skill: Skill | None, context: OrgContext) -> UUID | None:
     if skill is None:
         return None
-    # Platform skills reach the org only through allowed_org (OpenFGA's in_boundary);
-    # an org row keeps its own org, so another org's skill is 404 before any check.
     return context.org_id if skill.is_system and skill.org_id is None else skill.org_id
 
 
@@ -71,7 +68,7 @@ async def authorize_skill(
             obj,
             min_visible=SKILL_MIN_VISIBLE,
             resource_org_id=_resource_org(skill, context),
-            legacy=Verdict.NOT_FOUND,  # unused: the type is enforced
+            legacy=Verdict.NOT_FOUND,
             not_found=skill_not_found(),
         )
         assert skill is not None  # noqa: S101 - require raised for a missing row
@@ -79,7 +76,7 @@ async def authorize_skill(
     owned = await skill_service.get_skill(db, skill_id, context)
     found = owned
     if owned is None and authz.mode != "legacy":
-        found = await _candidate(db, skill_id, context)  # shadow sample only
+        found = await _candidate(db, skill_id, context)
     await authz.require(
         Principal.for_user(context),
         permission,

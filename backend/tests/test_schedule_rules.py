@@ -38,7 +38,7 @@ async def _create(client: AsyncClient, agent_id: str, **body: object):
     [
         ("interval", {"interval_minutes": 14}),
         ("cron", {"cron_expression": "*/10 * * * *"}),
-        ("cron", {"cron_expression": "0,5 9 * * *"}),  # two firings five minutes apart
+        ("cron", {"cron_expression": "0,5 9 * * *"}),
     ],
 )
 async def test_a_schedule_repeats_at_most_every_fifteen_minutes(
@@ -101,7 +101,6 @@ async def test_one_person_keeps_at_most_the_company_limit_of_schedules(
     assert refused.status_code == 409
     assert refused.json()["error"]["code"] == "SCHEDULE_LIMIT_REACHED"
 
-    # A finished schedule frees its place.
     async with TestSession() as db:
         await db.execute(
             update(AgentTrigger)

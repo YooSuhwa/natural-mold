@@ -16,7 +16,6 @@ export function assertNoOriginal(value, surface) {
   assert.ok(!strictMarkers.some(marker => text.includes(marker)), 'original found at ' + surface)
 }
 
-// Install in Chromium with page.addInitScript() before visiting the member chat.
 export function observeOriginalBubbles(markers) {
   window.strictOriginalVisible = false
   window.strictAssistantDisplay = {partial: false, complete: false}

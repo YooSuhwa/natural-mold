@@ -16,7 +16,6 @@ import {
 } from '@/lib/hooks/use-workflows'
 import { RUN_TERMINAL, type WorkflowRunDetail } from '@/lib/types/workflow'
 
-/** Chat tools named ``workflow_<id>`` are published workflows (workflow-tool-plan 3.5). */
 export function isWorkflowToolName(name: string): boolean {
   return name.startsWith('workflow_')
 }
@@ -34,18 +33,12 @@ function safeJson(text: string): unknown {
   }
 }
 
-/**
- * A workflow the agent started from chat: its name, live status, the approval it waits on
- * (decided right here), a link to the run, and a cancel while it runs. The chat resumes on
- * its own once the run ends; cancelling ends the run, which resumes the chat as canceled.
- */
 export function WorkflowToolCard({ toolCallId, result }: { toolCallId: string; result?: unknown }) {
   const t = useTranslations('workflows.chatTool')
   const conversationId = useChatConversationId()
   const run = useToolCallWorkflowRun(conversationId ?? undefined, toolCallId)
   if (run.data) return <RunCard run={run.data} />
   const answer = parsedResult(result)
-  // No run: it could not start (unpublished, bad inputs, a changed agent) and said why.
   return (
     <div className="moldy-muted-panel flex items-center gap-2 px-3 py-2 text-sm">
       <WorkflowIcon className="size-4 shrink-0" aria-hidden />

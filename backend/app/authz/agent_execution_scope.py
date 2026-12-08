@@ -29,8 +29,6 @@ from app.services.agent_lifecycle_locks import (
 class AgentExecutionTarget:
     root_agent_id: UUID
     context: OrgContext
-    # A run path (chat, queue, subagents): someone else's agent tree of this organization
-    # loads under the caller's ``agent#can_run`` once ``agent`` is enforced (F-06).
     run: bool = False
 
 
@@ -89,8 +87,6 @@ async def _executable_agents(
     """Lock and validate the tree before either projecting IDs or loading its agents."""
     proof = live_proof(db)
     if proof is None and isinstance(target.context, RoomExecutionContext):
-        # The worker loads its agent tree before locking the run. Lock the room
-        # first, including on a new session that has only a persisted run ID.
         from app.authz.organization_execution_gateway import acquire_execution_proof
 
         proof = await acquire_execution_proof(
@@ -100,8 +96,6 @@ async def _executable_agents(
             conversation_ids=(target.context.conversation_id,),
         )
     if proof is None:
-        # Canonical order: the parent/member/User prefix precedes any
-        # lifecycle advisory lock even when no execution proof is issued.
         from app.authz.organization_execution_gateway import require_execution_prefix
 
         await require_private_actor(db, target.context)

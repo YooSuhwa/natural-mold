@@ -30,7 +30,7 @@ from app.services.room_work import dispatch_room_assignment
 from app.services.room_work_dispatch_denial import settle_queued_dispatch_denial
 from tests.conftest import TestSession
 from tests.rooms.room_execution_fixture import ExecutionRows, seed_unit_room_execution
-from tests.rooms.test_room_wait_recording import (  # noqa: PLC2701
+from tests.rooms.test_room_wait_recording import (
     APPROVAL,
     CONNECT,
     _interrupt,

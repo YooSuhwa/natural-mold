@@ -36,7 +36,6 @@ vi.mock('next/link', () => ({
   ),
 }))
 
-// Override: pins useParams/usePathname to the chat route fixture.
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: mockPush, replace: mockReplace }),
   useParams: () => ({ conversationId: 'conv-1' }),
@@ -91,7 +90,6 @@ vi.mock('@/lib/hooks/use-conversations', () => ({
     mockUpsertConversationNavigatorCache(...args),
   invalidateConversationNavigators: (...args: unknown[]) =>
     mockInvalidateConversationNavigators(...args),
-  // W2-7 follow-up 고스트 — 페이지 테스트에선 제안 fetch를 no-op으로.
   useFollowupSuggestionMutation: () => ({
     mutateAsync: async () => ({ suggestion: null }),
   }),

@@ -9,9 +9,7 @@ import type {
   StopScope,
 } from '@/lib/types/approval'
 
-/** Approval inbox API (plan 17.2): the caller's requests, decided once. */
 export const approvalsApi = {
-  /** `parentConversationId`: only the requests of the background tasks that conversation started. */
   list: (status: 'pending' | 'done', parentConversationId?: string) =>
     apiFetch<ApprovalPage>(
       `/api/approvals?status=${status}${

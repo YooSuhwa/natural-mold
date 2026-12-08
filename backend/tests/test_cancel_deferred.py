@@ -50,6 +50,6 @@ async def test_replaced_connection_keeps_tables_and_rows() -> None:
         db.add(User(id=TEST_USER_ID, email="t@test.com", name="T"))
         await db.commit()
     async with engine.connect() as conn:
-        (await conn.get_raw_connection()).invalidate()  # what a mid-statement cancel does
+        (await conn.get_raw_connection()).invalidate()
     async with TestSession() as db:
         assert await db.scalar(select(User.email).where(User.id == TEST_USER_ID)) == "t@test.com"

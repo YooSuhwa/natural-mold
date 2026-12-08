@@ -12,11 +12,8 @@ from __future__ import annotations
 import json
 from typing import Any, Final
 
-SKILL_VALIDATION_TOOL_NAMES: Final[frozenset[str]] = frozenset(
-    {"validate_skill", "finalize_skill"}
-)
+SKILL_VALIDATION_TOOL_NAMES: Final[frozenset[str]] = frozenset({"validate_skill", "finalize_skill"})
 
-# 검증 결과로 인정하는 최소 shape — 임의 JSON 도구 결과 오인 방지.
 _REQUIRED_KEYS: Final[frozenset[str]] = frozenset({"valid", "issues"})
 
 
@@ -36,7 +33,6 @@ def skill_validation_event_from_tool_result(
         return None
     validation = parsed.get("validation_result")
     if not isinstance(validation, dict):
-        # validate_skill은 결과 dict 자체가 validation_result 스키마.
         validation = parsed
     if not set(validation) >= _REQUIRED_KEYS:
         return None

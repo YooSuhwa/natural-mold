@@ -36,7 +36,6 @@ async def _checked_identifier(policy: GatePolicy, value: str, run_id: str) -> No
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     if redact_protocol_data("messages", value, redact_memory=False) != value:
         raise GateRejected(GateReason.POLICY_BLOCKED)
-    # A trusted physical run prefix is not provider text. Inspect its entire variable suffix.
     suffix = value.removeprefix(run_id + ":")
     await inspect_text(policy, suffix, identifier="runtime", direction="egress")
 
@@ -65,8 +64,6 @@ class NativeOutputGate:
                 self._read_deadline.reschedule(asyncio.get_running_loop().time())
 
     async def read_events[T](self, source: AsyncIterator[T]) -> AsyncIterator[T]:
-        # Run every read on the graph owner's task, so cancellation and ContextVars
-        # reach the same graph context that started the producer.
         try:
             while not self._expired:
                 async with asyncio.timeout(None) as deadline:
@@ -116,7 +113,6 @@ class NativeOutputGate:
         if timestamp is not None:
             if not isinstance(timestamp, str) or len(timestamp) > 40 or not timestamp.isascii():
                 raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-            # Native LangGraph v3 emits Unix epoch milliseconds; stored events can use ISO 8601.
             if not (len(timestamp) == 13 and timestamp.isdecimal()):
                 try:
                     parsed = datetime.fromisoformat(timestamp)
@@ -138,8 +134,6 @@ class NativeOutputGate:
             and isinstance(coordinate, str)
             and _MODEL_NODE.fullmatch(coordinate)
         ):
-            # The graph's private model-task hash is neither a public message identity
-            # nor a root resume coordinate. Preserve actual child namespaces and checkpoint IDs.
             event = {**event, "checkpoint_ns": None}
         generated = _generated_cursor(event)
         identifiers = [event["checkpoint_id"], *namespace]
@@ -178,8 +172,6 @@ class NativeOutputGate:
             return projected
         flushed: list[StoredProtocolEvent] = []
         if event["method"] == "lifecycle" and isinstance(event["data"], dict):
-            # Retain closed IDs until the physical run ends to prevent reopening a
-            # previously published message with an independently inspected second half.
             scopes = (scope,) if scope else tuple(self._messages)
             if event["data"].get("event") in ("completed", "failed", "interrupted", "canceled"):
                 for selected in scopes:

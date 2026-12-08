@@ -57,9 +57,6 @@ function renderCard() {
 describe('SubagentCard', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    // Components read the display-name map from the default Jotai store (the test
-    // wrapper has no Provider). Reset it so cases without an injected mapping keep
-    // showing the raw runtime name.
     getDefaultStore().set(chatSubagentNamesAtom, {})
     mocks.useSubagentSnapshot.mockReturnValue(researcherSnapshot)
     mocks.useSubagentStream.mockReturnValue(streamToken)

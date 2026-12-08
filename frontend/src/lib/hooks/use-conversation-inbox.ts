@@ -15,13 +15,11 @@ import { useAgentInboxAccepting } from './use-feature-settings'
 const WAITING_MS = 1500
 const WATCHING_MS = 10_000
 
-/** What an agent sent that the working run has not taken yet (queued inputs are the queue's). */
 function agentSteers(items: ConversationInboxItem[]): ConversationInboxItem[] {
   return items.filter((item) => item.kind === 'steer' && isAgentInboxSource(item.source))
 }
 
 function mayHaveOutstandingAgentSteers(rows: RunSteerReceipt[]): boolean {
-  // The existing history may have older pages. Never hide a held instruction on rollback.
   return (
     rows.length >= RUN_STEER_PAGE_SIZE ||
     rows.some(
@@ -31,10 +29,6 @@ function mayHaveOutstandingAgentSteers(rows: RunSteerReceipt[]): boolean {
   )
 }
 
-/**
- * Agent-sent input on its way to the conversation's run. `watching` is true while a run
- * works or waits for an approval: that is when an agent's input can arrive unannounced.
- */
 export function useAgentInboxSteers(conversationId: string | null | undefined, watching: boolean) {
   const accepting = useAgentInboxAccepting()
   const history = useQuery({

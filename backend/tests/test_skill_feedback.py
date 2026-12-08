@@ -97,7 +97,6 @@ async def test_skill_feedback_upsert_roundtrip(
     assert body["mine"]["rating"] == "up"
     assert body["mine"]["comment"] == "표 정리가 정확해요"
 
-    # Same user flips the rating — still one row (unique skill+user).
     put_down = await client.put(
         f"/api/skills/{skill.id}/feedback",
         json={"rating": "down"},
@@ -148,7 +147,7 @@ async def test_skill_feedback_unknown_and_foreign_skill_404(
         f"/api/skills/{foreign.id}/feedback",
         json={"rating": "up"},
     )
-    assert response.status_code == 404  # enumeration-safe
+    assert response.status_code == 404
 
 
 async def test_case_feedback_upsert_roundtrip(

@@ -121,9 +121,6 @@ class ReferencePolicyV1(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     past_conversations: bool = True
-    # The agent may send a request to another conversation its user has with it. Off
-    # unless the agent's editor connects it.
-    # Stored only when on, so a policy from before the tool keeps its JSON and hash.
     conversation_messages: bool = Field(default=False, exclude_if=lambda value: value is False)
 
     @property
@@ -136,10 +133,7 @@ class AsyncSubagentV1(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    # The agent is given the result. Off: only a notification for the user is left.
     notify_parent: bool = True
-    # A follow-up sent while the subagent works: taken at its next model call
-    # (``enqueue``) or stops what it is doing and starts over with it (``interrupt``).
     update_strategy: Literal["enqueue", "interrupt"] = "enqueue"
 
 
@@ -183,7 +177,6 @@ class RuntimePolicyV1(BaseModel):
     filesystem: FilesystemPolicyV1 = Field(default_factory=FilesystemPolicyV1)
     todo: TodoPolicyV1 = Field(default_factory=TodoPolicyV1)
     summarization: SummarizationPolicyV1 = Field(default_factory=SummarizationAutoPolicyV1)
-    # Stored only when set, so a policy without it keeps its canonical JSON and hash.
     tool_approval: ToolApprovalPolicyV1 | None = Field(
         default=None, exclude_if=lambda value: value is None or value.is_default
     )

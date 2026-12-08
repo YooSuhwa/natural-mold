@@ -91,7 +91,6 @@ async def test_chat_worker_cancelled_after_activation_leaves_no_active_lease(
     cfg = await ekit.entry_cfg(harness)
     payload = [{"role": "user", "content": "hi"}]
 
-    # The worker absorbs the cancellation (canceled path); the lease must not survive it.
     row = await ekit.run_through_worker(
         harness, harness.seeded.run_id, cfg, payload, execute_agent_stream
     )

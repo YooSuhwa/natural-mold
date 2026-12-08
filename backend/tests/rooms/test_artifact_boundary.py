@@ -282,7 +282,6 @@ async def test_room_file_rechecks_a_pinned_version_and_previously_redeemed_publi
     )
     assert download[1].id == hidden.version_id
     assert await asyncio.to_thread(download[2].read_text, encoding="utf-8") == hidden.display_name
-    # The redeemed publication only covers its own conversation.
     with pytest.raises(artifact_service.ArtifactNotFoundError):
         await artifact_service.get_artifact_download_path(
             db, context=share.context, artifact_id=personal.id

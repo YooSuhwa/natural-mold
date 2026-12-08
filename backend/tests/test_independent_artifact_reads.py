@@ -101,7 +101,6 @@ async def test_artifact_reads_follow_job_authority_and_run_lineage(
         turn=str(child_run.id),
         name="off-lineage.csv",
     )
-    # A canonical run UUID alone is insufficient: this one belongs to the parent.
     foreign_row = await db.get(ConversationArtifact, UUID(foreign))
     assert foreign_row is not None
     foreign_row.assistant_msg_id = str(parent_run.id)
@@ -122,8 +121,6 @@ async def test_artifact_reads_follow_job_authority_and_run_lineage(
     result_path = f"/api/artifacts/{result}"
     assert (await client.get(f"{result_path}/content")).json()["text"] == "result.md"
     assert (await client.get(f"{result_path}/download")).content == b"result.md"
-    # Referencing a frozen artifact from another chat must revalidate the
-    # original result and its exact version before accessing its storage path.
     scope = ResourceContextScope(context, ordinary_agent, ordinary_chat)
     version_id = UUID(page["items"][0]["version_id"])
     pin = ArtifactSourceRequest(

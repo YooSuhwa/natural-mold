@@ -21,7 +21,6 @@ interface Props {
   stop: (assignmentId: string, key: string) => Promise<void>
 }
 
-/** Each button remembers only its own work attempt and command UUID across response loss. */
 function StopAttempt({
   assignment,
   label,

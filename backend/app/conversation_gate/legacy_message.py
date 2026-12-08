@@ -24,8 +24,6 @@ class _Call:
 
 
 def _merge_fields(previous: dict[str, Any], latest: dict[str, Any]) -> None:
-    # checked_usage_fields supplies only labels, finite numbers and their containers.
-    # Chunk counts are snapshots of the same invocation, including provider zeros.
     for key, value in latest.items():
         if isinstance(value, dict):
             _merge_fields(previous.setdefault(key, {}), value)
@@ -69,8 +67,6 @@ async def _chunk_parts(
             if isinstance(complete, list)
             else GateReason.UNSUPPORTED_FIELD
         )
-    # LangChain may also parse an argument-only chunk into a second view whose
-    # tool_call id or name is empty. Its authoritative fragment was checked above.
     complete = [
         item
         for item in complete
@@ -135,8 +131,6 @@ class LegacyMessageChunks:
         for offset, (index, text) in enumerate(parts):
             if index not in call.text_slots and index < max(call.text_slots, default=-1):
                 raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-            # A provider's content list can include tools between its text indices.
-            # Only the text blocks participate in the original joined-message check.
             slot = call.text_slots.setdefault(index, len(call.text_slots) + len(call.tools))
             delta = {
                 "event": "content-block-delta",
@@ -165,7 +159,6 @@ class LegacyMessageChunks:
         if len(call.text_slots) + len(call.tools) > 256:
             raise GateRejected(GateReason.LIMIT_EXCEEDED)
         if frames:
-            # Keep the incoming message cursor on the final projected part.
             frames[-1] = {
                 **frames[-1],
                 "id": event["id"],
@@ -176,8 +169,6 @@ class LegacyMessageChunks:
     def finish(
         self, event: StoredProtocolEvent, identities: Collection[str] | None = None
     ) -> list[StoredProtocolEvent]:
-        # _serialize_message_like omits chunk_position. The successful run terminal
-        # is authoritative even for providers that emitted no terminal usage chunk.
         frames: list[StoredProtocolEvent] = []
         for identity in tuple(self._calls):
             if identities is not None and identity not in identities:

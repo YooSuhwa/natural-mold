@@ -44,15 +44,6 @@ import {
 import { chatCancelInFlightAtom } from '@/lib/stores/chat-store'
 import { reportClientWarning } from '@/lib/logging/client-logger'
 
-/**
- * Builder-variant 메시지/컴포저 오버라이드.
- *
- * AssistantThread가 `variant="builder"`일 때만 사용. 기본 variant 동작은 그대로 둠.
- * - User: bubble-only (no avatar), mint bubble with tail (designer-directed)
- * - Assistant: bare 38×38 mascot (no chip), "Moldy · 에이전트 빌더" name row
- * - Composer: mint focus ring, 파일/템플릿 IconBtn, 모델 메타, Send ↔ Stop 토글
- */
-
 const MASCOT_SRC = '/moldy-mascot.webp'
 
 export function BuilderUserMessage({ metaRow }: { metaRow: React.ReactNode }) {
@@ -144,11 +135,6 @@ function BuilderAssistantTextPart() {
   )
 }
 
-/** Builder 전용 ToolFallback wrapper — 시각 표시는 기본 ToolFallback과 동일하게 유지.
- *
- * BUILDER_TOOLKIT에 등록된 tool들(phase_timeline / ask_user / recommendation_approval
- * 등)은 자체 ToolUI가 인터셉트하므로 이 fallback에 닿지 않는다. 안전망으로 기본
- * ToolFallbackPanel을 그대로 사용해 모르는 도구도 화면에 표시되게 한다. */
 function BuilderToolFallback(props: {
   toolName: string
   args: Record<string, unknown>
@@ -171,23 +157,12 @@ function BuilderToolFallback(props: {
   )
 }
 
-// ── 빌더 표면 tool-call 그룹핑 (메인 v3와 공유하는 GroupedParts) ───────────
-//
-// groupBy/노드 판별은 `group-assistant-parts.ts`에서 메인 v3 채팅과 공유한다.
-// leaf 비주얼만 빌더 전용으로 분기: 텍스트는 phase-narration을 SystemEventChip으로
-// 바꾸는 `BuilderAssistantTextPart`, 도구 박스는 등록된 per-tool UI(leaf.toolUI) →
-// 없으면 `BuilderToolFallback`. 메인 v3와 달리 order 재배치 없이 자연 순서를 쓰며,
-// 묶는 비주얼만 `ToolGroupContainer`(검색류면 출처 집계까지)로 통일한다.
-
-/** GroupedParts의 노드/leaf를 빌더 톤으로 그린다. group-tool 노드는 N≥2면 컨테이너,
- * N=1이면 패스스루. text leaf는 phase-narration 보존, tool-call leaf는 등록 UI 우선. */
 export function renderBuilderGroupedPart({ part, children }: GroupedRenderInfo): ReactNode {
   if (isGroupToolNode(part)) {
     const running = part.status?.type === 'running'
     if (part.indices.length < 2) {
       return children
     }
-    // running→펼침/done→접힘은 key remount로 달성(CollapsiblePill은 uncontrolled).
     return (
       <ToolGroupContainer
         key={running ? 'running' : 'done'}
@@ -205,8 +180,6 @@ export function renderBuilderGroupedPart({ part, children }: GroupedRenderInfo):
     case 'text':
       return <BuilderAssistantTextPart />
     case 'tool-call': {
-      // 등록된 per-tool UI(BUILDER_TOOLKIT)는 leaf.toolUI로 흐른다. 미등록 도구는
-      // BuilderToolFallback이 안전망으로 표시 — 기존 tools.Fallback 동작과 동일.
       const leaf = part as Extract<EnrichedPartState, { type: 'tool-call' }>
       return (
         leaf.toolUI ?? (
@@ -220,14 +193,10 @@ export function renderBuilderGroupedPart({ part, children }: GroupedRenderInfo):
       )
     }
     case 'data':
-      // 빌더는 dataUI를 등록하지 않아 보통 undefined(=렌더 없음). 메인 v3와 동일하게
-      // 등록된 data renderer가 있으면 그대로 위임.
       return (part as Extract<EnrichedPartState, { type: 'data' }>).dataRendererUI
     case 'indicator':
-      // indicator="never"라 발화하지 않지만 방어적으로 null.
       return null
     default:
-      // image/file/source/reasoning 등: 빌더는 Text/tool만 렌더했으므로 기본 null.
       return null
   }
 }
@@ -247,7 +216,6 @@ export function BuilderAssistantMessage({
   metaRow,
   agentSubtitle,
 }: {
-  /** 메시지 본문 (MessageMetaRow 포함 X — metaRow는 별도). */
   children: React.ReactNode
   metaRow: React.ReactNode
   agentSubtitle?: string
@@ -283,7 +251,6 @@ function IconBtn({ label, children }: { label: string; children: React.ReactNode
   )
 }
 
-/** Stop 버튼 — 진행 중 응답 취소 (AbortController 경로). */
 function BuilderStopButton() {
   const tMsg = useTranslations('chat.message')
   const aui = useAui()

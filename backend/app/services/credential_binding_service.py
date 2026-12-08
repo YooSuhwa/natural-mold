@@ -90,7 +90,7 @@ async def _credential(
     db: AsyncSession, ctx: OrgContext, authz: AuthzService, target: Target, cid: uuid.UUID
 ) -> Credential:
     credential = await require_credential_use(db, credential_id=cid, context=ctx, authz=authz)
-    if credential is None:  # unreachable: an id was given
+    if credential is None:
         raise authorization_error("not_found")
     require_same_org(authz, credential, ctx.org_id)
     accepted = accepted_types(target)

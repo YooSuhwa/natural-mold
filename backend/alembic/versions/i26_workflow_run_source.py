@@ -33,7 +33,7 @@ _grants = sa.table(
 
 
 def _sources(context: Any) -> list[str] | None:
-    if isinstance(context, str):  # SQLite returns JSON text
+    if isinstance(context, str):
         context = json.loads(context)
     raw = context.get("allowed_sources") if isinstance(context, dict) else None
     return list(raw) if isinstance(raw, list) else None

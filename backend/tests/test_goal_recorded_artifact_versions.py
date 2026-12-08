@@ -155,8 +155,6 @@ async def test_pinned_file_rejects_storage_identity_mismatch_even_with_the_same_
         (store / placeholder).mkdir()
         first.object_key = str(placeholder / ".." / key.name)
     else:
-        # Keep the declared key unchanged but replace its file with a link
-        # to an identically hashed sibling under this test's storage root.
         actual = store / key
         sibling = actual.with_name("sibling.csv")
         actual.rename(sibling)

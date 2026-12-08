@@ -31,9 +31,6 @@ ALLOWED: Final = frozenset(
     {"PUBLIC", "SELF", "CATALOG", "SUPER", "GOVERNANCE", "E2E_ONLY"}
     | {"RES", "CAP", "PRIVATE", "KEY", "SHARE_TOKEN", "CANDIDATES"}
 )
-# Health routes pick the type from ``target_kind``; the decorator names the MCP-server
-# permission, the model branch is decided in-route as ``llm_model#can_use`` (9.5).
-# ``DELETE /api/grants/{grant_id}`` decides on the grant's resource type (E-01).
 DYNAMIC_TYPES: Final = {
     "{target_kind}": ("mcp_server",),
     "{resource_type}": ("agent", "skill", "tool", "mcp_server", "credential"),
@@ -52,7 +49,7 @@ def _relations() -> dict[str, frozenset[str]]:
 @pytest.fixture(scope="module")
 def routes() -> list[tuple[str, APIRoute, RoutePolicy | None]]:
     previous = settings.e2e_test_helpers_enabled
-    settings.e2e_test_helpers_enabled = True  # the opt-in helpers are inventoried too
+    settings.e2e_test_helpers_enabled = True
     try:
         app = create_app()
     finally:
@@ -109,7 +106,7 @@ def test_share_types_support_their_visibility_transfer_and_lifecycle_contracts()
 def test_every_route_policy_is_an_allowed_reviewed_kind(routes) -> None:
     kinds = {identity: None if found is None else found.kind for identity, _, found in routes}
     assert {identity: kind for identity, kind in kinds.items() if kind not in ALLOWED} == {}
-    assert len(kinds) > 300  # the walk saw the whole application, not an empty app
+    assert len(kinds) > 300
 
 
 def test_every_policy_names_types_and_relations_of_the_authz_model(routes) -> None:

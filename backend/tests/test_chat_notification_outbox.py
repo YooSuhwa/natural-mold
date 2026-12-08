@@ -194,7 +194,7 @@ async def test_retry_after_notice_flush_rolls_back_notice_and_preserves_other_ro
         .values(available_at=datetime.now(UTC) - timedelta(seconds=1))
     )
     assert await delivery.drain_chat_notification_outbox(db, tenant_id=TEST_TENANT_ID) == 1
-    await db.rollback()  # simulated process stop before the transaction commits
+    await db.rollback()
     assert await db.scalar(select(func.count()).select_from(Notification)) == 1
     await db.execute(
         update(ChatNotificationOutbox)

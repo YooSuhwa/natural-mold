@@ -69,7 +69,6 @@ def skill_tree_digest(files: Sequence[tuple[str, bytes]]) -> str:
 
 
 def _profile() -> dict[str, object]:
-    # The proxy decides how traffic leaves the sandbox; a measurement covers one way (G4).
     return {
         "domain": settings.skill_sandbox_domain,
         "image": settings.skill_sandbox_image,
@@ -81,7 +80,6 @@ def _profile() -> dict[str, object]:
 
 
 def goal_sandbox_provider_fingerprint() -> str:
-    # Unchanged since the proxy moved into the profile: live workspaces keep their scope.
     data = json.dumps(_profile(), sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(data.encode()).hexdigest()
 
@@ -90,7 +88,7 @@ def verify_package_pair(report: dict[str, Any]) -> None:
     """Validate both packages, their per-stage resources, and private file retention."""
     workload = report.get("workload", {})
     if "skill_tree_sha256s" not in workload:
-        return  # Existing single-package measurements precede per-stage records.
+        return
     pair = workload["skill_tree_sha256s"]
     if (
         not isinstance(pair, list)
@@ -154,7 +152,6 @@ def _measured(skill_hash: str | None) -> tuple[Readiness, tuple[str, ...]]:
     ):
         return "no_evidence", ()
     try:
-        # Reports contain aggregates and three resource IDs; read a bounded file.
         with path.open("rb") as stream:
             raw = stream.read(65_537)
         if len(raw) > 65_536:

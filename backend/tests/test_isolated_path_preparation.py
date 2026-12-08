@@ -37,7 +37,6 @@ def test_backend_run_has_prepared_lane_tree_under_system_temp(tmp_path: Path) ->
         check=False,
     )
 
-    # Then: preparation is complete outside the checkout and cleanup removes it.
     payload = json.loads(receipt.read_text())
     root = Path(payload["root"])
     assert result.returncode == 0, result.stderr
@@ -66,7 +65,6 @@ def test_frontend_child_runs_from_disposable_source_mirror(tmp_path: Path) -> No
         check=False,
     )
 
-    # Then: cwd is the prepared mirror with copied source and read-through dependencies.
     payload = json.loads(receipt.read_text())
     assert result.returncode == 0, result.stderr
     assert Path(payload["cwd"]).resolve() == (Path(payload["root"]) / "frontend").resolve()
@@ -100,7 +98,6 @@ def test_preparation_ignores_stale_playwright_artifacts_from_source_tree(tmp_pat
         check=False,
     )
 
-    # Then: the prepared empty artifact directory survives without mirroring stale source output.
     prepared_output = run_root / "frontend/playwright-artifacts/scripted-smoke"
     assert result.returncode == 0, result.stderr
     assert prepared_output.is_dir()
@@ -133,7 +130,6 @@ def test_real_next_type_setup_writes_only_inside_frontend_mirror(tmp_path: Path)
         check=False,
     )
 
-    # Then: setup succeeds in the mirror, source metadata is unchanged, and root is cleaned.
     assert result.returncode == 0, result.stderr
     payload = json.loads(receipt.read_text())
     assert payload["code"] == 0

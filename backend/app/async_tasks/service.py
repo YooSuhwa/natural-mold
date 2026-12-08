@@ -39,7 +39,6 @@ from app.services.independent_job_runs import (
 )
 from app.services.independent_jobs import AgentStart, accept_independent_job
 
-# What the agent is told a task is doing, in the words its tools use.
 TASK_STATUS: Final = {
     "queued": "pending",
     "running": "running",
@@ -170,8 +169,6 @@ async def start_task(
     except ValidationError as invalid:
         raise TaskRefused("The task description is too long or not text.") from invalid
     if accepted.input_id is not None:
-        # Nobody was asked before this hand-off (unless a policy said so): it is recorded
-        # like the work a user starts from the chat screen.
         await _audit_start(db, scope, parent, accepted.job)
         await enqueue_run(
             db, scope.context, run_id=accepted.job.child_run_id, input_id=accepted.input_id
@@ -270,8 +267,6 @@ async def update_task(
         )
         if child_id is None:
             raise TaskRefused("No such task. Use list_async_tasks to see the tasks you started.")
-        # Both delivery and updates need the lifecycle locks and the job row.
-        # Take the target conversation's execution proof before serializing the job.
         await lock_steer_conversation(db, child_id, scope.context, job_child=True)
         view = await get_task(db, scope, task_id, lock=True)
         job = view.job
@@ -279,7 +274,6 @@ async def update_task(
             raise TaskRefused("This task was stopped. Start a new task instead.")
         key = f"{scope.run_id}:{tool_call_id}"
         if view.status in ("success", "error") and await _opens_again(db, scope, job, key):
-            # A follow-up opens a finished task again, which counts like a new one.
             opened = await reached_open_task_limit(db, scope.conversation_id, scope.context)
             if opened is not None:
                 raise TaskRefused(
@@ -302,12 +296,8 @@ async def update_task(
         if status >= 500:
             raise
         raise TaskRefused("The subagent cannot be given a follow-up now.") from refused
-    # Only for the call that recorded it: a repeated call must not stop the run that
-    # already took the follow-up.
     interrupts = job.update_strategy == "interrupt" and receipt.created
     if interrupts and receipt.placement == "running":
-        # The working run is stopped; the follow-up it was just given becomes the input
-        # of the run that starts once the stop is settled.
         current = await current_job_run(db, job, scope.context)
         run = current and await lock_query(
             db,
@@ -317,7 +307,6 @@ async def update_task(
         if run is not None and run.is_active and run.status in ("queued", "running"):
             await request_cancel_run(db, run, reason="stop")
             stopped = run.id
-    # Open again: the end of what this follow-up leads to has to be settled.
     if receipt.created:
         job.result_owed = True
     await db.flush()
@@ -341,7 +330,6 @@ async def after_update(
     if receipt.placement == "next_run":
         from app.services.conversation_run_queue_worker import dispatch_next_for_conversation
 
-        # A run worker leaves the start to the API's queue recovery.
         await dispatch_next_for_conversation(child_conversation_id)
 
 

@@ -104,7 +104,6 @@ async def test_complete_lease_activates_after_commit_with_exact_trace(
     )
 
     assert trace == EXPECTED_TRACE and locked == [True]
-    # D1: every phase is timed, so a deployment can see what a graph cache would save.
     [timing] = [r.getMessage() for r in caplog.records if "prepared_lease_timing" in r.getMessage()]
     assert f"run_id={queued.run_id}" in timing
     for phase in EXPECTED_TRACE:
@@ -160,7 +159,6 @@ def _broken_compile(*_args: Any, **_kwargs: Any) -> Any:
     raise TypeError("final compile failed")
 
 
-# stage -> (raised, durable row status, error code, post-reserve)
 MATRIX: dict[str, tuple[type[BaseException], str, str | None, bool]] = {
     "resolve": (KeyError, "queued", None, False),
     "prepare": (PreparedChildCatalogError, "queued", None, False),
@@ -236,7 +234,7 @@ async def test_failure_matrix_closes_and_never_reconstructs(
                     await real_commit()
                 raise ConnectionError("commit outcome unknown")
 
-            tx.commit = commit  # type: ignore[method-assign]
+            tx.commit = commit
 
     async def schedule(_lease: Any) -> None:
         if stage == "schedule":
@@ -253,7 +251,7 @@ async def test_failure_matrix_closes_and_never_reconstructs(
 
         def tampered(binding: Any) -> str:
             token = reserve(binding)
-            registry._entries[binding.run_id].token = "tampered"  # noqa: SLF001
+            registry._entries[binding.run_id].token = "tampered"
             return token
 
         monkeypatch.setattr(registry, "reserve", tampered)

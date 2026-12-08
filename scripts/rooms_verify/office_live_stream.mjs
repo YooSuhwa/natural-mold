@@ -1,7 +1,5 @@
 import { expect } from './office_live_session.mjs'
 
-// Drop an established observation at the browser's receiving end. Every request, response
-// status, body and cursor comes from the gateway. The barrier schedules a real reconnection.
 export async function installStreamControl(page, roomId) {
   await page.addInitScript((id) => {
     if (location.pathname !== '/office/rooms/' + id) return

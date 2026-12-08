@@ -71,7 +71,7 @@ async def test_trigger_writes_require_agent_can_run(client: AsyncClient, test_ap
         assert put.status_code == 404
         run_now = await client.post(f"/api/triggers/{trigger_id}/run-now")
         assert run_now.status_code == 404 and _code(run_now) == "AGENT_NOT_FOUND"
-        listed = await client.get("/api/triggers")  # PRIVATE reads need no agent decision
+        listed = await client.get("/api/triggers")
         assert [row["id"] for row in listed.json()] == [trigger_id]
         assert listed.json()[0]["status"] == "active"
         _install(test_app, _service("enforce", {(USER, "can_run", f"agent:{agent_id}")}))

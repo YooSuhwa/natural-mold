@@ -17,7 +17,6 @@ from app.agent_runtime.tools.ask_user import AskUserInput
 type JsonObject = dict[str, Any]
 
 _DECISIONS = ("approve", "reject", "edit", "respond")
-# Tool parameters are user-facing, but protocol internals are never input to a review card.
 _PRIVATE_FIELDS = frozenset(
     {
         "raw",
@@ -174,8 +173,6 @@ def _auth_item(value: object) -> JsonObject | None:
     names = value.get("tool_names")
     if isinstance(names, list):
         item["tool_names"] = [name for name in names if isinstance(name, str)]
-    # The client interprets a missing fixable_by as "me". Unknown ownership must
-    # therefore be kept non-actionable, including for records from older versions.
     item["fixable_by"] = "me" if value.get("fixable_by") == "me" else "owner"
     if item["fixable_by"] == "me":
         credential = value.get("credential_id")
@@ -278,8 +275,6 @@ def _approvals(value: Mapping[str, Any]) -> JsonObject | None:
             )["args"]
         public_action = {"name": name, "args": safe_args}
         description = action.get("description")
-        # LangChain's default description embeds the original repr of all arguments.
-        # A public description must never reintroduce masked parameter values.
         if (
             isinstance(description, str)
             and description

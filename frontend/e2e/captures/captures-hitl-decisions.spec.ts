@@ -9,26 +9,6 @@ import {
   warmUpChatRoute,
 } from './_capture-helpers'
 
-/**
- * Wave 10 — HITL approval DECISION states. The existing chat-state matrix
- * (wave4) only captures the initial approval cards (single + multi). This spec
- * drives each decision to its result and captures the screen changes from the
- * HITL edit-hardening work:
- *
- *  - allowed_decisions gating: execute_in_skill ([approve, reject]) shows NO 수정
- *    button, while edit_file ([approve, edit, reject]) DOES — the visible contrast.
- *  - the field-based editor that replaced the raw JSON textarea, with the
- *    sensitive key locked read-only (<redacted>).
- *  - approve / reject / edit result badges (승인됨 / 거부됨 / 수정 승인됨).
- *
- * Split into two tests so the multi-action pair gets its own timeout budget (the
- * single+edit set alone spends most of one). Each scenario runs in a FRESH
- * conversation for isolation; best-effort per item so one failing scenario never
- * drops the rest. The CARD (data-testid="approval-action-N") is element-scoped so
- * the shot is just the card; after a decision the card becomes a badge with no
- * testid, so badge/multi states fall back to a full-page screenshot of the (short)
- * conversation. Gated by E2E_CAPTURE_TOUR=1.
- */
 
 const WAVE = 'wave10-hitl-decisions'
 const SINGLE_PROMPT = '문서 생성 도구를 사용해 승인 후 실행해줘'
@@ -234,8 +214,6 @@ test.describe('Wave 10 — HITL approval decision captures', () => {
         }
       }
       await sendMessage(page, 'E2E_HITL_MULTI')
-      // Every action remains mounted for one batched resume, but the interaction
-      // surface pages through exactly one active decision at a time.
       await expect(
         page.locator('[data-testid^="approval-action-"][data-hitl-active="true"]'),
       ).toBeVisible({ timeout: 40_000 })

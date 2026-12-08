@@ -148,7 +148,6 @@ class HistoryArchive:
             sha256=total.hexdigest(),
             chunks=parts,
         )
-        # Leave v1 encoding (including its explicit null previous reference) byte-identical.
         encoded = manifest.model_dump_json(
             exclude={"expires_at"} if expires_at is None else set()
         ).encode("utf-8")
@@ -188,7 +187,6 @@ class HistoryArchive:
         with conversation_mutation_lock(self.scope):
             if deadline is not None:
                 deadline = self._checkpoint_deadline(checkpoint, deadline)
-            # Do not import an older format or retrospectively attach a deadline to it.
             if (
                 deadline is not None
                 and previous
@@ -200,7 +198,6 @@ class HistoryArchive:
                 previous = None
             if previous:
                 if SESSION_FILE.fullmatch(previous):
-                    # Freeze the single-file predecessor, which older runtimes append to.
                     previous = self._store(
                         encoding="legacy-markdown",
                         checkpoint=checkpoint,

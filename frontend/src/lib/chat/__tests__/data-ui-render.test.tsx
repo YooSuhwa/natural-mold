@@ -1,12 +1,4 @@
-/**
- * End-to-end render proof for the generative UI path A: a ``moldy_ui`` data part
- * (as the converter injects) renders through the registered ``MoldyDataUI`` +
- * allowlist registry, using the REAL assistant-ui external store runtime. This
- * is the unit-level proof of regression-gate item C10.
- */
 import { describe, expect, it } from 'vitest'
-// test-utils render wraps NextIntl + Query + Tooltip providers (DataTable needs
-// useTranslations); demo_note doesn't but data_table does.
 import { render, screen, waitFor } from '../../../../tests/test-utils'
 import {
   AssistantRuntimeProvider,

@@ -62,8 +62,6 @@ def _remember(
         transaction = db.sync_session.get_transaction()
         state = current_state(db)
         if transaction is None or state is None:
-            # The caller may still read an authorized receipt after rolling back a savepoint.
-            # Only the gateway's intact transaction may reuse the external decision.
             return
         checks = _Preflights(transaction, state.savepoint_generation)
         db.info["room_execution_preflights"] = checks

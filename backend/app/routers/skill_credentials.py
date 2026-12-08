@@ -84,8 +84,6 @@ async def put_skill_credential_binding(
     authz: AuthzService = Depends(get_authz),
 ) -> SkillCredentialBindingOut:
     skill = await authorize_skill(db, authz, context, skill_id, "can_use")
-    # Bindings stay per-user rows (SELF semantics in the service). TODO(D-04/F-05):
-    # require credential#can_use on body.credential_id through AuthzService.
     row = await credential_requirements.upsert_binding(
         db,
         skill=skill,

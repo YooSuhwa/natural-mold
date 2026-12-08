@@ -1,12 +1,5 @@
 import { test, expect } from './fixtures'
 
-// E2E: MCP server wizard "From Registry" flow.
-//
-// Mocks:
-// - GET /api/mcp-server-types (registry catalog)
-// - POST /api/mcp-servers/from-registry (one-click create)
-// - GET/POST /api/mcp-servers (list + auto-create-from-registry sink)
-// - POST /api/mcp-servers/<id>/discover (tool discovery)
 
 const NOW = new Date().toISOString()
 
@@ -143,8 +136,6 @@ test.describe('MCP server wizard — From Registry', () => {
 
     await page.goto('/mcp-servers')
 
-    // Wait for the client query to replace the server-rendered loading shell.
-    // Clicking the SSR button before hydration can lose the state update.
     await expect(page.getByText('아직 MCP 서버가 없어요')).toBeVisible()
 
     await page

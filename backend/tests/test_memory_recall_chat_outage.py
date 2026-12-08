@@ -95,7 +95,6 @@ async def test_regular_chat_completes_with_only_keyword_memory_after_embedding_o
         model = await model_service.create_model(db, data=_embedding(base_url=url))
         tenant = await _tenant(db)
         await db.commit()
-        # Isolated policy fixture opens the serving path even though no deployed model is qualified.
         report = _evaluated_report(model.id)
         report["candidate"]["base_url"] = url
         path = tmp_path / str(tenant.id) / f"{model.id}.json"

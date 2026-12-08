@@ -159,7 +159,6 @@ test.describe('Chat token usage hover', () => {
         } satisfies ToolApprovalView,
       }),
     )
-    // S21 readiness for the fixture agent (the real backend does not know its id).
     await page.route(`**/api/agents/${AGENT_ID}/readiness**`, (route) =>
       route.fulfill({ json: { overall: 'ready', items: [] } }),
     )

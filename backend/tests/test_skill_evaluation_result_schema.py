@@ -37,7 +37,6 @@ def test_summary_v2_keeps_legacy_fields_and_adds_kpis() -> None:
         raw_benchmark=raw_benchmark,
     )
 
-    # Then: legacy fields remain and KPI fields are available.
     assert summary["schema_version"] == 2
     assert summary["runner_version"] == "llm-1"
     assert summary["case_count"] == 1
@@ -131,7 +130,6 @@ def test_case_results_v2_adds_review_and_metric_defaults() -> None:
         raw_case_results=raw_case_results,
     )
 
-    # Then: missing v2 fields get stable null/default values.
     assert case_results == [
         {
             "case_index": 0,
@@ -178,7 +176,6 @@ def test_case_results_v2_preserves_execution_compatibility_fields() -> None:
         raw_case_results=raw_case_results,
     )
 
-    # Then: legacy worker/UI fields remain available next to the v2 fields.
     assert case_results[0]["notes"] == "Executed through execute_in_skill."
     assert case_results[0]["execution"] == {
         "status": "passed",
@@ -195,7 +192,6 @@ def test_result_schema_accepts_missing_duration_and_token_metrics() -> None:
         raw_case_results=raw_case_results,
     )
 
-    # Then: metric cards and comparisons remain present with null values.
     kpis = summary["kpis"]
     assert isinstance(kpis, dict)
     assert kpis["average_duration_ms"] == {

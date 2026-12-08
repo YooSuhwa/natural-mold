@@ -206,11 +206,9 @@ async def test_a_call_starts_one_run_waits_and_resumes_with_its_result(
     assert metadata["started_from"] == "chat_tool"
     assert metadata["parent_conversation_id"] == str(conversation_id)
 
-    # Resumed by hand before the run ended: the tool reports it as it is, nothing new starts.
     early = await graph.ainvoke(Command(resume={"status": "completed"}), thread)
     assert json.loads(early["result"])["status"] == "queued"
 
-    # The run ends; a resumed call (same tool call id) reads its real result.
     run.status, run.output = "completed", {"answer": "환불 처리했습니다"}
     run.finished_at = datetime.now(UTC).replace(tzinfo=None)
     await db.commit()
@@ -236,7 +234,6 @@ async def test_a_run_that_cannot_start_answers_at_once(
     (tool,) = chat_tool.workflow_tools_for_run(
         await _cfg_with_tools(db, agent.id, uuid.uuid4()), None
     )
-    # The linked agent changed after publishing: the run is refused, the chat does not wait.
     agent.system_prompt = "바뀐 지시"
     await db.commit()
     result = await _graph(tool).ainvoke({"result": ""}, {"configurable": {"thread_id": "t-3"}})
@@ -293,7 +290,6 @@ async def test_the_sweep_picks_ended_chat_runs_once_and_skips_chats_no_longer_wa
 
     due = await chat_resume._due()
     assert [row[0] for row in due] == [ended.id]
-    # Its conversation does not exist any more: nothing to resume, marked once.
     assert await chat_resume.resume_finished_chats() == {"not_waiting": 1}
     assert await chat_resume.resume_finished_chats() == {}
     await db.refresh(ended)

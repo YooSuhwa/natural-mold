@@ -43,7 +43,6 @@ class CursorScope:
             self.branch_key,
             self.visibility_key,
         )
-        # Off and pre-rollout cursors retain their original authenticated layout.
         if self.output_policy_version is not None:
             fields += (self.output_policy_version,)
         encoded = json.dumps(fields, separators=(",", ":")).encode("ascii")
@@ -79,7 +78,6 @@ def _mac(key: bytes, data: bytes) -> str:
 def _source_data(
     scope_fingerprint: bytes, kind: CursorKind, source_id: str, generation: str | None
 ) -> bytes:
-    # A real run may be accepted before its first journal row exists.
     generation = None if kind == "head" else generation
     source = json.dumps((kind, generation, source_id), separators=(",", ":")).encode("ascii")
     return b"moldy:ag-ui:cursor-source:v1\0" + scope_fingerprint + source

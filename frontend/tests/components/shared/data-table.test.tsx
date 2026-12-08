@@ -2,8 +2,6 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { render, screen, userEvent } from '../../test-utils'
 import { DataTable } from '@/components/ui/data-table'
 
-// FilterDef(Radix Select) 상호작용용 경량 mock — jsdom에서 실제 Radix Select는
-// 포인터 캡처 의존으로 불안정하다 (models 페이지 테스트 선례).
 let lastOnValueChange: ((value: string) => void) | undefined
 vi.mock('@/components/ui/select', () => ({
   Select: ({
@@ -116,7 +114,6 @@ describe('DataTable', () => {
     rerender(<DataTable {...controlled} data={[]} loading />)
     expect(onStateChange).not.toHaveBeenCalled()
 
-    // 로딩이 끝나고 행이 진짜 사라졌을 때만 prune이 동작한다.
     rerender(<DataTable {...controlled} data={[rows[1]]} loading={false} />)
     expect(onStateChange).toHaveBeenCalled()
   })
@@ -138,7 +135,6 @@ describe('DataTable', () => {
       />,
     )
 
-    // '첫 번째'(선택됨)를 가리는 검색 — 선택 키는 data prop 기준으로 유효하다.
     await userEvent.type(screen.getByPlaceholderText('검색...'), '두')
     expect(screen.queryByText('첫 번째')).not.toBeInTheDocument()
     expect(onStateChange).not.toHaveBeenCalled()
@@ -164,8 +160,6 @@ describe('DataTable', () => {
     expect(onSelectionChange).toHaveBeenLastCalledWith([rows[0]])
     const callsBeforeSearch = onSelectionChange.mock.calls.length
 
-    // 선택 행을 가리는 검색 — payload가 검색-스코프 row model 기준이면 여기서
-    // []로 재통지돼 부모 상태(벌크 대상)와 체크박스가 발산한다.
     await userEvent.type(screen.getByPlaceholderText('검색...'), '두')
 
     expect(onSelectionChange).toHaveBeenCalledTimes(callsBeforeSearch)
@@ -173,8 +167,6 @@ describe('DataTable', () => {
   })
 
   it('id 없는 행도 검색 중 선택이 올바른 행을 통지한다 — 객체 참조 Map id 공간 (R7)', async () => {
-    // id 필드가 없는 행: index 폴백 id가 filtered/data에서 갈리면 검색 중
-    // 체크한 행(C)이 아니라 data[0](A)이 payload에 실린다.
     interface Anon {
       name: string
     }
@@ -229,8 +221,6 @@ describe('DataTable', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'X만' }))
 
-    // 클램프가 없으면 pageIndex=2가 pageCount=2 밖에 남아 빈 바디 + 페이지네이션
-    // 숨김의 dead-end가 된다 — 마지막 유효 페이지(B행)로 수렴해야 한다.
     expect(screen.getByText('B행')).toBeInTheDocument()
     expect(screen.getByText('2페이지 / 2페이지 · 2개 항목')).toBeInTheDocument()
   })

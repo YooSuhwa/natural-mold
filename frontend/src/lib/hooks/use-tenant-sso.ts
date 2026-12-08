@@ -36,7 +36,6 @@ export function useTenantSsoPolicy(tenantId: string) {
   })
 }
 
-/** Every S30 write invalidates the whole company SSO cache (domains gate the policy). */
 function useSsoMutation<T, R>(tenantId: string, run: (input: T) => Promise<R>) {
   const queryClient = useQueryClient()
   return useMutation({

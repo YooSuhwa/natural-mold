@@ -131,8 +131,6 @@ test.describe('Task 8 recovery and discovery browser acceptance', () => {
       await waitForArtifact(request, setup.conversationId, REPORT_FILE)
       await waitForArtifact(request, setup.conversationId, NOTES_FILE)
       await expectFinalTextVisible(page)
-      // Finish the artifact-producing run before changing panel state or
-      // submitting another run; final text can precede terminal persistence.
       await waitForRunStatus(request, setup.conversationId, resumedRunId, 'completed')
       await expect(page.locator('[data-moldy-stop-button="true"]')).toHaveCount(0)
 
@@ -146,7 +144,6 @@ test.describe('Task 8 recovery and discovery browser acceptance', () => {
       await page.setViewportSize(MOBILE_VIEWPORT)
       const mobileRail = page.getByRole('dialog')
       await expect(mobileRail).toBeVisible()
-      // Current ko/en `chat.rightRail.closePanel` both render this accessible label.
       const closePanel = mobileRail.getByRole('button', { name: 'Close panel', exact: true })
       await expect(closePanel).toBeVisible()
       await capture(page, testInfo, '390-artifact-rail-overlay.png')

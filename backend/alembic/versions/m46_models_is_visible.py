@@ -42,8 +42,6 @@ def upgrade() -> None:
     bind.execute(
         sa.text("UPDATE models SET is_visible = false WHERE provider <> 'openai_compatible'")
     )
-    # 기본 모델이 숨김 처리되면 모델 셀렉터가 비어버린다. 두 플래그가
-    # 함께 true 인 상태만 유효하도록 default 를 함께 해제.
     bind.execute(
         sa.text(
             "UPDATE models SET is_default = false WHERE is_default = true AND is_visible = false"

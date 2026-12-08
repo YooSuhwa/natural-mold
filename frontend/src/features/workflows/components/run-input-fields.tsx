@@ -14,7 +14,6 @@ function typed(input: WorkflowInput, raw: string | boolean | undefined): unknown
   return raw
 }
 
-/** The form values as run inputs (empty fields left out). */
 export function typedInputs(inputs: WorkflowInput[], values: InputValues): Record<string, unknown> {
   const payload: Record<string, unknown> = {}
   for (const input of inputs) {
@@ -24,7 +23,6 @@ export function typedInputs(inputs: WorkflowInput[], values: InputValues): Recor
   return payload
 }
 
-/** A workflow's inputs as form fields (a run, a schedule). ``onPickFile``: file inputs. */
 export function RunInputFields({
   inputs,
   values,

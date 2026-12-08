@@ -103,7 +103,7 @@ async def audit_checkpoint_tenants(db: AsyncSession, *, page: int = 500) -> Chec
             break
         report.add(rows)
         after = rows[-1].thread_id
-        await db.commit()  # short transactions; the platform scope is re-applied
+        await db.commit()
     if report.mismatched:
         logger.error(
             "checkpoint_tenant_mismatch threads=%s checkpoints=%s sample=%s",
@@ -117,7 +117,7 @@ async def audit_checkpoint_tenants(db: AsyncSession, *, page: int = 500) -> Chec
 async def _run(as_json: bool) -> int:
     async with platform_session("checkpoint.tenant_audit") as db:
         report = await audit_checkpoint_tenants(db)
-    print(json.dumps(asdict(report)) if as_json else report)  # noqa: T201 - operator CLI
+    print(json.dumps(asdict(report)) if as_json else report)
     return 1 if report.mismatched else 0
 
 

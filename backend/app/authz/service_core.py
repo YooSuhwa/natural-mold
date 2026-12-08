@@ -139,12 +139,10 @@ class AuthzDecisions:
         unique = list(dict.fromkeys(checks))
         if not unique:
             return set()
-        # Evaluate every conditional grant in a simultaneous batch at the same instant.
         evaluated_at = self._clock()
         queries = [self._query(*item, at=evaluated_at) for item in unique]
         timeout = None if deadline is None else max(0.0, deadline - anyio.current_time())
         try:
-            # A receipt may time out the external service without cancelling a database transaction.
             with anyio.fail_after(timeout):
                 decisions = await self._consulted().batch_check(queries, consistency=consistency)
         except TimeoutError as error:

@@ -158,7 +158,6 @@ async def file_image_description_uses(
             conversation_id=conversation_id,
             keys=set(receipt_keys.values()),
         )
-        # Reuse one file-integrity check even when several branch questions refer to that version.
         completed_versions = {
             (key.attachment_id, key.content_sha256): versions[key.attachment_id, key.content_sha256]
             for key, result in receipts.items()
@@ -178,8 +177,6 @@ async def file_image_description_uses(
                 result.status != "completed" or (key.attachment_id, key.content_sha256) in verified
             ):
                 outcomes[position] = receipt_result(result)
-        # No positive decision cache outlives this request. Discard read results if an
-        # administrator revoked an authorization or changed the binding during this scan.
         if not await policy.still_current(db):
             raise ImageDescriptionDenied("access_denied")
     except ImageDescriptionDenied as exc:

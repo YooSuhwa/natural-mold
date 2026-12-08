@@ -31,8 +31,6 @@ def test_harness_pins_match_the_backend_lock(monkeypatch: pytest.MonkeyPatch) ->
     stack_sources = _load_stack_sources()
     with (REPO_ROOT / "backend" / "uv.lock").open("rb") as source:
         locked = {row["name"]: row["version"] for row in tomllib.load(source)["package"]}
-    # The harness also checks the Python it runs on; here that Python holds the lock, so
-    # only the pins are compared.
     monkeypatch.setattr(
         stack_sources,
         "metadata",

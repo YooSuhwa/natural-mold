@@ -42,7 +42,6 @@ def test_shell_translates_only_ordered_composite_selector(tmp_path: Path) -> Non
         check=False,
     )
 
-    # Then it translates to one bounded internal scenario.
     assert result.returncode == 0
     assert result.stdout.splitlines()[-3:] == [
         "run-lifecycle+stream-resume",
@@ -69,7 +68,6 @@ def test_shell_rejects_reverse_duplicate_and_extra_composite_selectors(tmp_path:
         for arguments in invocations
     ]
 
-    # Then every variant fails with EX_USAGE before starting Python.
     assert [result.returncode for result in results] == [64, 64, 64]
 
 
@@ -97,7 +95,6 @@ def test_composite_child_selects_exactly_two_integration_files(
 
     exit_code, _ = run_test_child(environment, "run-lifecycle+stream-resume")
 
-    # Then one pytest invocation covers lifecycle, replay and read revocation.
     assert exit_code == 0
     assert commands[0][4:7] == [
         "tests/integration/test_conversation_run_lifecycle.py",

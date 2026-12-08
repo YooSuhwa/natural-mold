@@ -7,16 +7,9 @@ export type SystemEventKind = 'completed' | 'started'
 export interface SystemEventChipProps {
   label: string
   sublabel?: string
-  /** 디스크 아이콘 변종. 기본 `completed` (체크) / `started` (오른쪽 화살표). */
   kind?: SystemEventKind
 }
 
-/**
- * 메시지 사이에 들어가는 phase 전환 칩.
- *
- * Builder의 phase 시작/완료 알림을 메시지로 baking하지 않고 별도 칩으로 표시.
- * 아바타·이름 없는 centered pill (designer-directed).
- */
 export function SystemEventChip({ label, sublabel, kind = 'completed' }: SystemEventChipProps) {
   const Icon = kind === 'completed' ? CheckIcon : ArrowRightIcon
   return (

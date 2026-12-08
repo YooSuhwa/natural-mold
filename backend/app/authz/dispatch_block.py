@@ -46,7 +46,7 @@ _BY_CODE: Final[Mapping[str, BlockReason]] = {
     "AGENT_ARCHIVED": "agent_archived",
     "agent_not_ready": "required_unavailable",
     "credential_binding_required": "auth_required",
-    "auth_required": "auth_required",  # F-07 ConnectionBlockedError (connection lost mid-run)
+    "auth_required": "auth_required",
     "authz_unavailable": "authz_unavailable",
     "quota_exceeded": "quota_exceeded",
 }

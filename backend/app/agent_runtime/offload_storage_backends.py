@@ -180,8 +180,6 @@ class RollbackHistoryBackend(SecureHashedFilesystemBackend):
 
     @contextmanager
     def import_or_rollback_lock(self) -> Iterator[None]:
-        # A verified historical import and a rollback must never claim the same virtual leaf.
-        # Shared-agent histories can be stored under a different owner than the conversation.
         actual = self._mutation_scope
         owners = sorted({self._legacy_owner, actual.owner})
         with ExitStack() as locks:

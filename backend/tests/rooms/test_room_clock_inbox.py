@@ -36,7 +36,7 @@ from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TestSession
 from tests.rooms.direct_work_fixture import direct_work_authz
 from tests.rooms.room_execution_fixture import seed_unit_room_execution
-from tests.rooms.test_room_clock_checkpoint import _graph  # noqa: PLC2701
+from tests.rooms.test_room_clock_checkpoint import _graph
 from tests.rooms.test_room_work_audience import add_reader
 from tests.rooms.timeline_work_fixture import admit_room_execution_text
 
@@ -129,8 +129,6 @@ async def test_requester_clock_label_tracks_the_actual_pending_approval(
     )
     peer_summary = await timeline_scope(db, peer, room_id=rows.room.id, authz=authz)
     with monkeypatch.context() as checked:
-        # Room admission already supplied the authorized roster. Native approval and
-        # assignment proofs must not reload the full directory for each decision.
         roster_reads = AsyncMock(wraps=load_room_authors)
         checked.setattr("app.services.room_timeline_scope.load_room_authors", roster_reads)
         decisions = await work_items(db, rows.actor, summary, "decisions", 0, 6, kind="approval")

@@ -20,7 +20,6 @@ interface GuardrailTemplateCreateDialogProps {
   onClose: () => void
 }
 
-/** A new company template starts as a copy of a built-in or published template. */
 export function GuardrailTemplateCreateDialog({
   tenantId,
   choices,

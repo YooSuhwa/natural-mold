@@ -91,7 +91,7 @@ async def test_company_admin_sets_org_limit_within_the_company_limit(
     assert Decimal(saved.json()["monthly_spend_limit"]) == 60
     assert Decimal(saved.json()["parent_limit"]) == 100
     assert sibling.status_code == 200
-    assert Decimal(company["allocated"]) == 130  # 60 + 70 may exceed nothing, shown as allocated
+    assert Decimal(company["allocated"]) == 130
     org = await db.get(Organization, TEST_ORG_ID, populate_existing=True)
     assert org is not None and org.monthly_spend_limit == Decimal(60)
 
@@ -274,7 +274,6 @@ async def test_weekly_policy_compatibility_and_edit_permissions(
         wrong = await client.put(
             URL, params=_query("org", TEST_ORG_ID), json={"weekly_spend_limit": None}
         )
-        # Org limit writes require a company administrator, even for invalid payloads.
         assert wrong.status_code == 403
         current = (await client.get(URL, params=params)).json()
         assert current["weekly_limits_writable"] is False

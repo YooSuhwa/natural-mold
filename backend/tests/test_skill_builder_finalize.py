@@ -213,7 +213,6 @@ async def test_finalize_create_includes_binary_asset(db: AsyncSession) -> None:
     root = workspace.resolve_workspace_dir(session.draft_workspace_path or "")
     (root / "assets").mkdir()
     (root / "assets" / "logo.png").write_bytes(PNG_BYTES)
-    # inputs/(시험 입력)는 패키지 콘텐츠가 아니다 — export 제외 확인용.
     (root / "inputs").mkdir()
     (root / "inputs" / "example.csv").write_text("a,b\n", encoding="utf-8")
 
@@ -269,7 +268,6 @@ async def test_finalize_returns_package_invalid_and_releases_claim(
     await db.refresh(session)
     assert session.status == "review"
 
-    # 재시도는 CONFIRMING 게이트에 막히지 않는다.
     second = await finalize_draft_session(
         db, session_id=session.id, context=unit_context(TEST_USER_ID)
     )
@@ -430,7 +428,6 @@ async def test_finalize_tool_requires_approval_and_never_session_consent() -> No
         runtime_profile="skill_builder",
         skill_builder_session_id=str(session_id),
         draft_workspace_path=f"skill-drafts/{session_id}",
-        # test_skill_draft 동의가 있어도 finalize_skill 카드는 유지되어야 한다.
         skill_builder_consented_tools=["test_skill_draft"],
     )
 
@@ -465,7 +462,6 @@ async def test_finalize_releases_claim_on_source_skill_not_found(
     session, source = await _start_improve_session(client, db)
     assert session.draft_workspace_path is not None
 
-    # 세션이 참조하는 원본 스킬을 삭제해 post-claim 실패를 재현.
     await skill_service.delete_skill(db, source, context=unit_context(TEST_USER_ID))
     # SQLite fixtures do not enforce the native source-skill ON DELETE SET NULL.
     session.source_skill_id = None
@@ -479,7 +475,6 @@ async def test_finalize_releases_claim_on_source_skill_not_found(
     await db.refresh(session)
     assert session.status == "review"
 
-    # 재시도는 CONFIRMING 게이트에 막히지 않고 같은 오류를 다시 보고한다(self-heal).
     second = await finalize_draft_session(
         db, session_id=session.id, context=unit_context(TEST_USER_ID)
     )

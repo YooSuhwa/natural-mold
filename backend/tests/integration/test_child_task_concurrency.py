@@ -154,7 +154,6 @@ async def test_concurrent_duplicates_deliver_once_to_the_target(children: Childr
 
 
 async def _wait_for_database_lock(holder: AsyncSession, contender_pid: int) -> None:
-    # Only PostgreSQL can tell us when the authenticated contender actually holds a wait slot.
     async with asyncio.timeout(15):
         while True:
             if await holder.scalar(
@@ -330,7 +329,6 @@ async def test_approval_resume_cannot_add_child_control_to_untracked_run(
         await transition_run(db, current, "completed")
         await db.commit()
 
-        # An untracked chat receives no child-control authority at acceptance.
         enable_child_instructions(monkeypatch, False)
         untracked_id = await _accept(
             db, children.context, children.agent_id, children.conversation_id
@@ -340,7 +338,6 @@ async def test_approval_resume_cannot_add_child_control_to_untracked_run(
         await transition_run(db, untracked, "interrupted", interrupt_id="approval")
         await db.commit()
 
-        # Approval resumes the untracked parent even after administrators enable tracking.
         enable_child_instructions(monkeypatch, True)
         resumed_id = await _accept(
             db, children.context, children.agent_id, children.conversation_id, untracked_id

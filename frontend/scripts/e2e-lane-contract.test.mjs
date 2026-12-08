@@ -168,8 +168,6 @@ describe('E2E lane contract', () => {
   it('gives production web servers enough time to build on a cold CI runner', () => {
     const config = readFileSync(path.join(frontendRoot, 'playwright.config.ts'), 'utf8')
 
-    // When / Then: the backend, the job worker and the frontend use an explicit budget instead
-    // of Playwright's 60s default.
     expect(getPlaywrightWebServerTimeout()).toBe(180_000)
     expect(config).toContain('const webServerTimeout = getPlaywrightWebServerTimeout()')
     expect(config.match(/timeout: webServerTimeout/g)).toHaveLength(3)
@@ -258,7 +256,6 @@ describe('E2E lane contract', () => {
   })
 
   it('runs the job worker with the backend interpreter and the lane model switch', () => {
-    // Workflow runs are claimed by the worker process, so the E2E stack starts one.
     const scripted = buildJobWorkerCommand('scripted')
     expect(scripted).toBe(
       'E2E_SCRIPTED_MODEL_ENABLED=true "${MOLDY_GATE_PYTHON:-./.venv/bin/python}" -m app.jobs.worker',
@@ -268,7 +265,6 @@ describe('E2E lane contract', () => {
     )
     expect(buildJobWorkerCommand('live')).toContain('E2E_SCRIPTED_MODEL_ENABLED=false ')
     expect(() => buildJobWorkerCommand('other')).toThrow()
-    // The worker's start log line (app/jobs/worker.py run_forever) is what Playwright waits on.
     expect(JOB_WORKER_READY.test("job worker host-1-ab12 started for ['workflow.run']")).toBe(true)
   })
 
@@ -372,7 +368,6 @@ describe('E2E lane contract', () => {
       8101,
     )
 
-    // Then: the runner interpreter reaches uvicorn without reopening PATH or invoking uv.
     expect(workerEnvironment.MOLDY_GATE_PYTHON).toBe('/fixed/runner/python')
     expect(workerEnvironment.PYTHON).toBeUndefined()
     expect(command).toContain('"${MOLDY_GATE_PYTHON:-./.venv/bin/python}" -m uvicorn')
@@ -563,7 +558,6 @@ describe('E2E lane contract', () => {
       'scripted-capture',
     )
 
-    // Then: only capture retains the exportable result-tree output convention.
     const resolvedRunRoot = realpathSync(runRoot)
     expect(isolatedOutput).toBe(
       path.join(resolvedRunRoot, 'frontend/playwright-artifacts/scripted-smoke'),
@@ -580,7 +574,6 @@ describe('E2E lane contract', () => {
       'scripted-smoke',
     )
 
-    // Then: the prepared parent remains trusted while Playwright can recreate its owned leaf.
     expect(recreatedOutput).toBe(isolatedOutput)
 
     writeFileSync(recreatedOutput, 'not-a-directory')
@@ -639,7 +632,6 @@ describe('E2E lane contract', () => {
       DATABASE_URL: 'postgresql+asyncpg://moldy:moldy@localhost:5433/moldy',
     }
 
-    // When / Then: the runner fails before it can use a shared .env database.
     expect(() => assertIsolatedDatabaseEnvironment('scripted', incompleteEnvironment)).toThrow(
       'DATABASE_URL and DATABASE_URL_SYNC',
     )
@@ -651,7 +643,6 @@ describe('E2E lane contract', () => {
       DATABASE_URL_SYNC: 'postgresql://moldy:moldy@localhost:5433/moldy_e2e_scripted_other',
     }
 
-    // When / Then: the runner fails before servers start and without disclosing either URL.
     expect(() => assertIsolatedDatabaseEnvironment('scripted', mismatchedEnvironment)).toThrow(
       'same host, port, and database',
     )
@@ -883,7 +874,6 @@ describe('E2E lane contract', () => {
 
     const environment = sanitizePlaywrightEnvironment('live', inheritedEnvironment, 'live-manual')
 
-    // Then: neither upstream endpoint nor key reaches config loading.
     expect(environment.E2E_LLM_BASE_URL).toBe('http://127.0.0.1:1/v1')
     expect(environment.E2E_LLM_API_KEY).toBe('selection-only')
     expect(environment.E2E_LLM_MODEL).toBe('selection-only')
@@ -920,7 +910,6 @@ describe('E2E lane contract', () => {
 
     const playwrightArguments = normalizePlaywrightArguments(forwardedArguments)
 
-    // Then: Playwright receives the option rather than an inert positional value.
     expect(playwrightArguments).toEqual(['--list'])
   })
 
@@ -947,7 +936,6 @@ describe('E2E lane contract', () => {
       E2E_LLM_MODEL: 'gpt-test',
     })
 
-    // The E2E company allows chat steering; only scripted-full leaves it running.
     expect(buildLaneEnvironment('scripted', {}, 'scripted-smoke').CHAT_STEER_ENABLED).toBe('false')
     expect(live.CHAT_STEER_ENABLED).toBe('false')
     expect(buildLaneEnvironment('scripted', {}, 'scripted-full').CHAT_STEER_ENABLED).toBe('true')

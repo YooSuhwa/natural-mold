@@ -17,7 +17,6 @@ from app.authz.service_types import ShadowSample, Verdict
 from app.database import platform_sessions
 from app.models.authz import AuthzShadowDiff
 
-# Column widths of ``authz_shadow_diffs`` (route, principal/object, permission, request_id).
 ROUTE_MAX, NAME_MAX, PERMISSION_MAX, REQUEST_ID_MAX = 255, 100, 80, 100
 KEY_COLUMNS = ("route", "principal", "object", "permission", "legacy", "fga")
 
@@ -47,7 +46,7 @@ def diff_key(sample: ShadowSample, fga: Verdict, route: str) -> DiffKey | None:
         return None
     permission = sample.permission
     legacy_bit, fga_bit = legacy is Verdict.ALLOW, fga is Verdict.ALLOW
-    if legacy_bit == fga_bit:  # 404 vs 403: the visibility relation disagrees
+    if legacy_bit == fga_bit:
         permission = sample.min_visible or permission
         legacy_bit, fga_bit = legacy is not Verdict.NOT_FOUND, fga is not Verdict.NOT_FOUND
     return DiffKey(

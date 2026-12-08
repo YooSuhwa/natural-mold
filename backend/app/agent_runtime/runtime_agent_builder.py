@@ -51,11 +51,6 @@ from app.approvals.unattended import UnattendedMode
 from app.guardrails.middleware import Guard
 from app.guardrails.tool_risk import ToolRiskPolicy
 
-# Deep Agents 0.7 makes ``delete`` part of its default filesystem surface and
-# stops installing TodoListMiddleware. Moldy intentionally preserves its
-# pre-0.7 non-deleting filesystem capability set and todo-state stream
-# contract here, at the single build boundary used by chat, Assistant, and
-# Skill Builder.
 _MOLDY_FILESYSTEM_TOOL_NAMES = (
     "ls",
     "read_file",

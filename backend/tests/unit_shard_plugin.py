@@ -32,10 +32,7 @@ class UnitShard:
 
     @pytest.hookimpl(trylast=True)
     def pytest_collection_modifyitems(self, items: list[pytest.Item]) -> None:
-        # Run after pytest's marker filter, so integration tests keep their own lane.
         universe = "\n".join(sorted(item.nodeid for item in items))
-        # Group by module. The last digest byte split the measured module times
-        # 943s / 966s across 1,343 modules; new modules map automatically.
         items[:] = [
             item
             for item in items

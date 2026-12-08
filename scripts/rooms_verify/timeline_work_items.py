@@ -78,7 +78,6 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _output: Path) -> dict:
         fx.agent_grants[fx.agent_b] = await give(
             manager, "agent", str(fx.agent_b), "user", str(fx.requester_id), "consumer"
         )
-        # Agent sharing can return while its OpenFGA projection is still pending.
         async with asyncio.timeout(30):
             while True:
                 roster = (await checked(requester, "GET", f"/api/rooms/{room}/authors", 200)).json()

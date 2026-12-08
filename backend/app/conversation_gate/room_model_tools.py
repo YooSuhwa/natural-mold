@@ -196,8 +196,6 @@ async def checked_room_ai_message(
         or CHECKPOINT_TOOL_BLOCK_MARKER in message.response_metadata
     ):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-    # Providers can echo untrusted raw JSON alongside the parsed call (OpenAI)
-    # or inline a duplicate tool_use block (Anthropic). Neither copy leaves this boundary.
     call = await checked_room_call(policy, dict(message.tool_calls[0]), direction=direction)
     text_message = message.model_copy(
         update={

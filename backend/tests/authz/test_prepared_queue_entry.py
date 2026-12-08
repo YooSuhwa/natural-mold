@@ -60,10 +60,8 @@ async def test_direct_queued_run_is_prepared_and_launched(
     assert row.runtime_materialization_sha256 == harness.leases[-1].digest
     assert harness.resolutions == [(False, True)] and harness.prepare_agent_calls == 0
     assert [harness.seeded.root_model] == kit.SENDS
-    # Claim: gateway (agent lifecycle) before Conversation and Input locks.
     assert trace.index(LIFECYCLE) < trace.index("conversations")
     assert trace.index("conversations") < trace.index("conversation_run_inputs")
-    # Launch: re-entered locks -> marker + running -> COMMIT -> activate, no send yet.
     activation = trace.index("ACTIVATE:0")
     assert trace[activation - 1] == "COMMIT"
     assert "conversation_runs" in trace[trace.index("COMMIT") : activation]

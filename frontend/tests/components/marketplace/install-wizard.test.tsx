@@ -146,8 +146,6 @@ describe('InstallWizard', () => {
 
     render(<InstallWizard item={item} open onOpenChange={vi.fn()} />)
 
-    // The credentials step must be active on the very first render —
-    // previously the initial step was frozen before the version loaded.
     expect(screen.getByText('자격증명').closest('li')).toHaveAttribute('aria-current', 'step')
     expect(screen.getByText('OpenAI API Key')).toBeInTheDocument()
   })

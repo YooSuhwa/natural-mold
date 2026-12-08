@@ -45,14 +45,9 @@ async def _resolve_model_id(
     *,
     spec: dict[str, Any],
     requested_model_id: uuid.UUID | None,
-    tenant_id: uuid.UUID | None = None,  # caller company: platform + its models (E-07)
+    tenant_id: uuid.UUID | None = None,
 ) -> uuid.UUID:
     if requested_model_id is not None:
-        # The override is caller-supplied input. A missing OR operator-hidden
-        # (``is_visible=False``) model is rejected uniformly with
-        # ``marketplace_invalid_package`` (422) so the response can't be used
-        # as an enumeration oracle (existence vs visibility vs other publish
-        # failures all 4xx the same way) and a hidden model can't be forced.
         model_id = await db.scalar(
             select(Model.id).where(
                 Model.id == requested_model_id,
@@ -93,10 +88,6 @@ async def _resolve_model_descriptor(
             )
         except ValueError:
             model_id = None
-        # ``preferred_model_id`` rides inside the publisher-controlled spec,
-        # so it must not silently pull an operator-hidden model into a
-        # materialized agent. Only honor a visible model; otherwise fall
-        # through to provider/model_name matching below.
         if model_id is not None:
             return model_id
 
@@ -167,11 +158,10 @@ def _validated_middleware_configs(agent_spec: dict[str, Any]) -> list[Middleware
             raise marketplace_invalid_package("middleware config is malformed")
         key = str(row.get("type") or "")
         if is_disabled(key):
-            continue  # never runs; a package that still carries one installs without it
+            continue
         if key not in MIDDLEWARE_REGISTRY:
             unknown.append(key or "<missing type>")
             continue
-        # The publisher's params: only declared, valid keys reach the new agent.
         params = valid_middleware_params(key, row.get("params", {}))
         validated.append(MiddlewareConfigEntry.model_validate({**row, "params": params}))
     if unknown:
@@ -303,8 +293,6 @@ async def create_agent_from_blueprint(
     context: OrgContext,
     body: CreateAgentFromBlueprintIn,
 ) -> Agent:
-    # Decision phase: refresh the actor before any private read, and suppress
-    # autoflush until the complete dependency graph and Agent payload are valid.
     with db.no_autoflush:
         actor_context = await resolve_private_actor(
             db, PrivateResourceActor(context.user_id, context.org_id, context.tenant_id)

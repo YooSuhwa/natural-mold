@@ -1,11 +1,3 @@
-/**
- * Templates in the editor (workflow-plan 3.2): the person types text and picks values;
- * the draft stores segments. In a text box a reference reads ``{{node.field.sub}}`` (node
- * id, then the path), ``{{input.name}}`` for a workflow input. Parsing turns every such
- * token back into a ``ref`` segment, so the stored form never holds ``{{...}}`` strings.
- * In a loop, ``{{prev:node.field}}`` is the last round's value of a later step
- * (``previous`` on the stored reference).
- */
 import type { TemplateSegment } from '@/lib/types/workflow'
 
 const TOKEN = /\{\{\s*(prev:)?([A-Za-z_][A-Za-z0-9_]*)((?:\.[^{}.\s]+)*)\s*\}\}/g
@@ -49,7 +41,6 @@ export function textToSegments(text: string): TemplateSegment[] {
   return segments
 }
 
-/** The references a template uses, in order, without repeats ("이 단계에 전달할 입력"). */
 export function referencedValues(
   segments: readonly TemplateSegment[] | undefined,
 ): { node: string; path: string; previous?: boolean }[] {
@@ -65,7 +56,6 @@ export function referencedValues(
   return refs
 }
 
-/** One value's key in lists and chips (a previous-round reference is its own value). */
 export function refKey(ref: { node: string; path: string; previous?: boolean }): string {
   return `${ref.previous ? 'prev:' : ''}${ref.node}${ref.path}`
 }

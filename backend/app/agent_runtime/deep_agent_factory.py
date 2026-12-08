@@ -160,8 +160,6 @@ def normalize_declarative_subagents_impl(
 
         child_permissions = spec.get("permissions", permissions)
         child = dict(spec)
-        # The SDK also inherits the parent tool list when a child omits "tools".
-        # Bind an explicit list whenever inheritance would copy a root capability.
         child_tools = child.get("tools", tools)
         if child_tools and any(
             isinstance(tool, (RootGoalSkillTool, ConversationReferenceTool)) for tool in child_tools
@@ -231,8 +229,6 @@ def _guard_implicit_child_retries(
     )
     if retry is None:
         return normalized
-    # The synthesized child runs the root's primary model. Linked children
-    # have their own model grants; parent fallback credentials never follow a delegation.
     return [
         {
             **child,
@@ -291,7 +287,6 @@ def _guarded(
     return guarded_root, children
 
 
-# The trusted key a linked child agent's spec carries (``runtime_subagent_normalization``).
 _ACTOR_ID_KEY = "_moldy_actor_id"
 
 
@@ -374,16 +369,11 @@ def build_agent_impl(
     )
     if prepared_task_middleware is not None:
         if tool_approval is not None and tool_approval.acts:
-            # Lease eligibility sends such runs down the ordinary path (``tool_approval``).
             raise ValueError("prepared runs do not carry tool approval settings")
-        # Prepared leases: every child is already a compiled base child (including
-        # general-purpose) and the interceptor is the first app tool-call wrapper.
         if not subagents or any("runnable" not in spec for spec in subagents):
             raise ValueError("prepared runs require precompiled subagents")
         compatible_middleware = [prepared_task_middleware, *compatible_middleware]
         compatible_subagents = list(subagents)
-        # Children were compiled with their own guardrail and tool risk stacks
-        # (prepared_run_compile); here only the root's.
         if tool_risk is not None:
             applied = apply_to_agent(
                 tool_risk,
@@ -396,7 +386,6 @@ def build_agent_impl(
             compatible_middleware = applied.middleware
         if guard is not None:
             if has_approval_rules(guard.rules):
-                # Approval rules ride interrupt_on predicates; the lease falls back.
                 raise ValueError("prepared runs do not carry guardrail approval rules")
             compatible_middleware = guard_stack(
                 compatible_middleware,
@@ -409,7 +398,6 @@ def build_agent_impl(
                 create_summarizer=lambda: create_summarization_middleware(model, resolved_backend),
             )
     else:
-        # F-07: the interactive ConnectionGuard checks before the HITL approval step.
         compatible_middleware = order_connection_guard(
             compatible_middleware, interrupt_on=interrupt_on, permissions=permissions
         )
@@ -426,7 +414,6 @@ def build_agent_impl(
             compatible_subagents, subagents, middleware or ()
         )
         if tool_risk is not None:
-            # Company actions per tool risk level, for the root and each child (C5).
             applied = apply_to_agent(
                 tool_risk,
                 tools=tools,
@@ -437,7 +424,6 @@ def build_agent_impl(
             tools, interrupt_on = applied.tools, applied.interrupt_on
             compatible_middleware, compatible_subagents = applied.middleware, applied.subagents
         if tool_approval is not None and tool_approval.acts:
-            # The root agent's own tool approval settings, under the company step (plan 3.1).
             from app.approvals import tool_modes
 
             settled = tool_modes.apply(
@@ -445,8 +431,6 @@ def build_agent_impl(
             )
             interrupt_on = settled.interrupt_on
             if tool_approval.defaults or (tool_approval.company and tool_approval.company.tools):
-                # A child's tools keep the company's per-tool policy, and their own defaults
-                # where they tighten.
                 compatible_subagents = [
                     spec
                     if "runnable" in spec
@@ -471,15 +455,12 @@ def build_agent_impl(
                     ),
                 ]
         if guard is not None and has_approval_rules(guard.rules) and isinstance(interrupt_on, dict):
-            # Rules that ask before a tool runs ride the standard approval path (③).
             interrupt_on = with_approvals(interrupt_on, tools, guard.rules)
             compatible_subagents = _with_child_approvals(compatible_subagents, interrupt_on, guard)
-        # Without a guard the summarizer still reads provider refusals as placeholders (A2).
         compatible_middleware, compatible_subagents = _guarded(
             compatible_middleware, compatible_subagents, guard, model, resolved_backend
         )
         if unattended is not None:
-            # Nobody watches the run: approvals wait for the inbox or answer BLOCKED (17.3).
             interrupt_on, compatible_middleware, compatible_subagents = apply_unattended(
                 unattended,
                 interrupt_on=interrupt_on,
@@ -491,8 +472,6 @@ def build_agent_impl(
     from app.conversation_gate.room_news_approval import settle_room_news
     from app.conversation_gate.room_plan import ROOM_PLAN_TOOL, room_write_todos
 
-    # Preserve a configured approval requirement. Such a tool cannot produce the
-    # protected Room question that its requester is authorized to answer.
     if interrupt_on is True or isinstance(interrupt_on, dict) and interrupt_on.get("ask_user"):
         tools = [tool for tool in tools if not is_room_question_tool(tool)]
     if any(tool is room_write_todos for tool in tools):
@@ -513,15 +492,10 @@ def build_agent_impl(
         conversation_gate, tools, interrupt_on
     )
     if prepared_task_middleware is None or room_news_approved:
-        # The guarded approval step asks what the steps above settled, not the first draft.
         compatible_middleware = settle_connection_guard_approval(
             compatible_middleware, interrupt_on=interrupt_on, permissions=permissions
         )
-    # A prepared task interceptor may execute a child without calling the next wrapper.
-    # Put the goal restriction ahead of it and of application tool emulators in both graphs.
     compatible_middleware = place_goal_restrictions(middleware or (), compatible_middleware)
-    # Ordinary graphs are built inside the worker's fence. Prepared Room graphs are
-    # compiled before the claim and journal at their admitted leaf and child dispatch.
     if prepared_task_middleware is None:
         from app.agent_runtime.recovery_tool_middleware import with_recovery_fence
         from app.agent_runtime.room_call_guard import guard_room_children
@@ -535,8 +509,6 @@ def build_agent_impl(
         if memory is not None and not any(
             item.name == "MemoryMiddleware" for item in compatible_middleware
         ):
-            # Replace the SDK slot in place. Its default instructions include sample PII
-            # and teach file writes, which a protected text-only turn cannot perform.
             compatible_middleware.append(
                 MemoryMiddleware(
                     backend=resolved_backend,
@@ -549,8 +521,6 @@ def build_agent_impl(
                     ),
                 )
             )
-    # Structured output (workflow W0) is passed only when asked for, so factories and
-    # test doubles that predate it keep their signature.
     extra: dict[str, Any] = {} if response_format is None else {"response_format": response_format}
     graph = bindings.create_deep_agent(
         **extra,

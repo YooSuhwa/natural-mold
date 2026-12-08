@@ -20,9 +20,6 @@ from app.security.internal_tls_check import collect_internal_tls_issues
 
 logger = logging.getLogger(__name__)
 
-# Origins permitted in dev defaults — production must replace these.
-# Includes the IPv6 loopback (``::1``) and any-iface (``::``) variants so
-# they aren't accidentally treated as legitimate prod origins.
 _LOCAL_ORIGIN_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::1", "::"}  # noqa: S104 — denylist for detecting bad prod config, not a bind
 
 

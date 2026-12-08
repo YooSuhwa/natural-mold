@@ -7,13 +7,6 @@ import {
   warmUpChatRoute,
 } from './_capture-helpers'
 
-/**
- * Wave — OpenWiki marketplace skill + template one-click agent creation.
- * Walks the real delivered flow: marketplace listing → item detail →
- * template gallery (skill chip) → one-click create (auto-installs and
- * attaches the openwiki skill) → agent settings + skills library.
- * Gated by E2E_CAPTURE_TOUR=1.
- */
 
 const WAVE = 'wave-openwiki'
 const TEMPLATE_NAME = 'OpenWiki 문서화 에이전트'

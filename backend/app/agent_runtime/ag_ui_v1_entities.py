@@ -86,7 +86,7 @@ class PublicChatEntities:
     def project(self, event: StoredProtocolEvent, *, owner: str | None) -> list[BaseEvent]:
         data = event["data"]
         if isinstance(data, (list, tuple)) and len(data) == 2:
-            data = data[0]  # Historical (message, metadata) records.
+            data = data[0]
         if not isinstance(data, Mapping):
             return []
         if event["method"] == "tools":
@@ -147,7 +147,6 @@ class PublicChatEntities:
         ):
             return []
         if kind in {"tool", "toolmessage", "toolmessagechunk"}:
-            # The source message is the tool's reply, never an issuing assistant.
             return self._calls.message(data, owner=owner, parent_id="", event_id=event_id)
         if kind and not assistant:
             return []

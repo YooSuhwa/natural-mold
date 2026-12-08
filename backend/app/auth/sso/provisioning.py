@@ -65,7 +65,7 @@ def email_trusted(connection: SsoConnection, profile: SsoProfile) -> bool:
 
 def _require_attachable(connection: SsoConnection, profile: SsoProfile, user: User) -> None:
     if user.is_super_user:
-        raise sso_error("sso_not_invited")  # a company IdP never claims an operator
+        raise sso_error("sso_not_invited")
     if not email_trusted(connection, profile):
         raise sso_error("sso_email_unverified")
     if user.hashed_password and user.email_verified_at is None:
@@ -109,7 +109,7 @@ async def sso_sign_in(
             user = await _new_user(db, email, profile)
         else:
             _require_attachable(connection, profile, user)
-            await auth_service.revoke_all_refresh_tokens(db, user.id)  # sessions end on attach
+            await auth_service.revoke_all_refresh_tokens(db, user.id)
         identity = UserIdentity(
             user_id=user.id,
             connection_id=connection.id,

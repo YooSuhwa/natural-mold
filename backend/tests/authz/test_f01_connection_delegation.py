@@ -59,7 +59,7 @@ class Lane:
 
     def add(self, table: str, **values: object) -> UUID:
         target = T[table]
-        if table in LINKS:  # reflected: the ORM link tables carry the m86 defaults
+        if table in LINKS:
             target = Table(table, MetaData(), autoload_with=self.connection)
             values = {k: v.hex if isinstance(v, UUID) else v for k, v in values.items()}
         if "id" in target.c:
@@ -94,7 +94,7 @@ def lane(monkeypatch: pytest.MonkeyPatch) -> Iterator[Lane]:
         context = MigrationContext.configure(connection)
         monkeypatch.setattr(alembic_op, "_proxy", Operations(context), raising=False)
         migration = _load()
-        migration.downgrade()  # back to f04: the link tables without the m86 columns
+        migration.downgrade()
         tenant, org, owner = uuid4(), uuid4(), uuid4()
         connection.execute(
             insert(T["tenants"]).values(

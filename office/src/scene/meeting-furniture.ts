@@ -26,7 +26,6 @@ function ovalTabletop() {
     edge.map(([r, y]) => new Vector2(r, y)),
     64,
   );
-  // Project the timber across the slab so the grain continues around its lip.
   const { position, uv } = top.attributes;
   for (let i = 0; i < position.count; i++) {
     uv.setXY(i, position.getX(i) / 2 + 0.5, position.getZ(i) / 2 + 0.5);

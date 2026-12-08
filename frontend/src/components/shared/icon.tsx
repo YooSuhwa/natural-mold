@@ -37,9 +37,6 @@ import {
 import { createElement } from 'react'
 import { cn } from '@/lib/utils'
 
-// Icon registry — domain `icon_id` → Lucide icon. We never ship third-party
-// brand assets; provider-specific IDs map to category-appropriate Lucide
-// glyphs so the UI stays visually consistent and bundle-friendly.
 export const DOMAIN_ICONS = {
   box: Box,
   plug: Plug,

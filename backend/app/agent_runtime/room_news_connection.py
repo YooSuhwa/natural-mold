@@ -204,8 +204,6 @@ async def require_run_news_connection(
         )
     ):
         raise room_not_found()
-    # During dispatch the authenticated scope belongs to the child. The interruption and
-    # its immutable connection stamp belong to its immediate physical parent.
     if run.id != context.run_id:
         parent = await db.scalar(
             select(ConversationRun.parent_run_id)
@@ -323,7 +321,6 @@ async def _news_count(capability: _NewsCapability, query: str, call_id: str) -> 
             raise ValueError
         return str(count)
     except Exception:
-        # HTTP errors may contain the request URL and opaque supplier response details.
         raise GateRejected(GateReason.UNSUPPORTED_FIELD) from None
 
 

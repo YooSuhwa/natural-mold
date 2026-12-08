@@ -271,7 +271,6 @@ const PROFILE_ADD = makeProposal({
   bulk_block: 'marked',
 })
 
-/** A select option takes pointer input only once its popup finished opening. */
 async function pickOption(option: HTMLElement) {
   await waitFor(() => {
     for (let node: HTMLElement | null = option; node; node = node.parentElement) {
@@ -793,7 +792,6 @@ describe('memory settings page', () => {
       expect(screen.queryByLabelText('현재 조직의 기억 검색 방식')).not.toBeInTheDocument()
 
       await chooseVectorOption('Embedding Small (512차원)')
-      // Vectors of a model other than the current one are not counted: all 12 again.
       expect(await screen.findByTestId('memory-vector-confirm')).toHaveTextContent(
         '회사 전체의 재임베딩 후보는 기억 12개입니다. 각 조직에서 이 모델로 처리할 수 있는 기억만 임베딩합니다. 모델을 바꾸면 모든 조직의 검색 방식이 키워드 검색으로 돌아갑니다.',
       )
@@ -1100,7 +1098,6 @@ describe('memory settings page', () => {
       expect(screen.getByText('개인 테넌트 메모리 정책')).toBeInTheDocument()
       expect(screen.getByTestId('tenant-policy-save')).toBeDisabled()
 
-      // Dropping the current default moves the default to an allowed mode.
       await userEvent.click(screen.getByTestId('tenant-policy-allowed-approve_all'))
       await userEvent.click(screen.getByTestId('tenant-policy-allowed-auto_notify'))
       await userEvent.click(screen.getByTestId('tenant-policy-default-mode-trigger'))

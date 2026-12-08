@@ -225,13 +225,9 @@ def build_async_task_tools(
             name=name,
             description=description,
             args_schema=schema,
-            # Handing work to a connected subagent asks for nothing by itself, like ``task``:
-            # the subagent's own tools ask where they must. The company or the agent can
-            # still ask for it (``app.approvals.tool_modes``); the level stays for the audit.
             metadata={RISK_METADATA_KEY: risk_metadata_dict(risk, requires_approval=False)},
         )
         if name == START_ASYNC_TASK:
-            # The company's or the agent's word about one child agent reaches its start.
             attach_parts(
                 built,
                 {target.name: agent_ref(target.agent_id, target.name) for target in targets},

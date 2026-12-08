@@ -45,8 +45,6 @@ async def test_rehydration_clears_private_delivery_even_with_a_legacy_snapshot(
     run.metadata_json = metadata
     await db.flush()
     await db.refresh(run, ["metadata_json"])
-    # Legacy snapshots preserve the ordinary store they were given. A room
-    # resume must clear even a store inherited from an earlier chat config.
     ordinary = _cfg(steer_store=None if flags else CONVERSATION_STEERS)
     room.steer_store = CONVERSATION_STEERS
 

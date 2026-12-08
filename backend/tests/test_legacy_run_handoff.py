@@ -34,7 +34,7 @@ from tests.test_thread_branch import _CheckpointSlim, _FakeCheckpointer, _msg
 
 @pytest.fixture(autouse=True)
 def _isolated(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    saved = dict(registry._TYPES)  # noqa: SLF001
+    saved = dict(registry._TYPES)
     site.forget_workers()
     conversation_run_worker.reset_run_task_registry_for_tests(
         conversation_run_worker.RunTaskRegistry(worker_instance_id="this-process")
@@ -45,13 +45,13 @@ def _isolated(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
     yield
     site.serve_runs(False)
-    registry._TYPES.clear()  # noqa: SLF001
-    registry._TYPES.update(saved)  # noqa: SLF001
+    registry._TYPES.clear()
+    registry._TYPES.update(saved)
 
 
 async def _run_worker() -> Worker:
     worker = Worker(worker_id="runs-1", concurrency=2, maker=TestSession, types=(RUN_JOB,))
-    await worker._beat_worker()  # noqa: SLF001 - what the worker loop does every poll
+    await worker._beat_worker()
     site.forget_workers()
     return worker
 

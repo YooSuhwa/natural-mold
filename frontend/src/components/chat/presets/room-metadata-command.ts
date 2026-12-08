@@ -7,7 +7,6 @@ export interface RoomMetadataInput {
   expectedVersion: number
 }
 
-/** Settings can submit these two protected text commands, using the verified room transport. */
 export async function submitRoomMetadata(
   roomId: string,
   input: RoomMetadataInput,

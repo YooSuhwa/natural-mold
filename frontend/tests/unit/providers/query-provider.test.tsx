@@ -2,9 +2,6 @@ import { render, screen } from '@testing-library/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { vi } from 'vitest'
 
-// next/navigation is stubbed globally in tests/setup.ts. next-intl is
-// only mocked here because the QueryProvider's toast wiring is the sole
-// consumer in the unit-test bundle.
 vi.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
 }))

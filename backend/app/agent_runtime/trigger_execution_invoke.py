@@ -50,9 +50,6 @@ async def _configure_legacy_children(db: AsyncSession, agent: Agent, cfg: AgentC
     await _executor_attr("_configure_trigger_subagents")(
         _executor_attr("_TriggerSubagentBuild")(agent, db, cfg)
     )
-    # ADR-021 H1 — populate the eager secret set (subagents resolved above)
-    # so value-based redaction masks trigger-run trace persistence too.
-    # ``.update`` preserves the subagent secrets already unioned above.
     cfg.secret_values.update(collect_cfg_secret_values(cfg))
 
 
@@ -110,8 +107,6 @@ async def invoke_trigger_run(
     cfg.guardrail_resolved = True
     cfg.tool_risk = await resolve_tool_risk(db, context.tenant_id, agent.runtime_profile)
     await db.flush()
-    # Task 10 I18: a prepared trigger resolves children under the materialization
-    # locks; the legacy child config is deferred to the unsupported fallback.
     prepared = settings.prepared_run_lease_enabled and not materialized.needs_approval
     if not prepared:
         try:
@@ -158,7 +153,6 @@ async def invoke_trigger_run(
             return TriggerOutcome(run)
         if exc.code != "quota_exceeded":
             raise
-        # H-06: refused before the run row (no write to undo); skipped, never auto-paused.
         await trigger_service.finish_blocked_trigger_run(
             db,
             trigger=trigger,
@@ -193,8 +187,6 @@ async def invoke_trigger_run(
     try:
         with watch_refused_input() as refused:
             if prepared:
-                # Task 10 I18: lock, revalidate, materialize and dispatch the lease;
-                # unsupported shapes fall back to the legacy invoke before the marker.
                 target = trigger_service.PreparedTriggerTarget(
                     trigger.id, run.id, run.source == "run_now", ownership
                 )
@@ -217,8 +209,6 @@ async def invoke_trigger_run(
         return TriggerOutcome(run)
     except AppError as exc:
         if prepared and isinstance(exc, AgentIdentityError):
-            # Flag on: the legacy fallback configures children after the claim, so
-            # the identity policy error arrives here; keep the legacy outcome (M3).
             logger.warning("Trigger %s blocked by subagent identity policy: %s", trigger_id, exc)
             await trigger_service.finish_trigger_run(
                 db,
@@ -239,7 +229,6 @@ async def invoke_trigger_run(
         return TriggerOutcome(run)
     except Exception as exc:
         logger.exception("Trigger %s: agent execution failed", trigger_id)
-        # A mid-run lease denial records its shared code, like the run (M2).
         message = denial_error_code(exc) or str(exc)
         reason = trigger_service.dispatch_failure_reason(exc)
         if reason is not None:

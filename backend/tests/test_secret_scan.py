@@ -53,19 +53,12 @@ class TestPatternRegistry:
     updates too."""
 
     def test_file_pattern_count_pinned(self) -> None:
-        # 9 documented patterns. Adding one without updating Spec §13.1
-        # would let a new vector through silently.
         assert len(SECRET_FILE_PATTERNS) == 9, (
             f"SECRET_FILE_PATTERNS now has {len(SECRET_FILE_PATTERNS)} "
             f"entries — update Spec §13.1 + this test together"
         )
 
     def test_content_pattern_count_pinned(self) -> None:
-        # 13 documented patterns: sk-, PEM, AWS, GOOGLE_APPLICATION_CREDENTIALS,
-        # ghp_, sk_live_, URL userinfo (scheme://user:password@host), Slack
-        # (xox[baprs]-), Telegram bot, Google OAuth (ya29.), GitHub
-        # ghs_/gho_/ghu_, GitLab glpat-, token-bearing query string.
-        # Same rationale.
         assert len(SECRET_CONTENT_PATTERNS) == 13
 
 
@@ -108,8 +101,8 @@ class TestFilenamePatterns:
             "SKILL.md",
             "config.yaml",
             "settings.json",
-            "environments.md",  # contains "env" but doesn't match ^\.env...
-            "tokenizer.py",  # starts with "token" — DOES match ``^token.*``
+            "environments.md",
+            "tokenizer.py",
         ],
     )
     def test_legitimate_filename_not_flagged_except_token_prefix(
@@ -123,9 +116,6 @@ class TestFilenamePatterns:
         findings = _findings_for(tmp_path)
         flagged = any(f.kind == "filename" and f.path == filename for f in findings)
         if filename.startswith("token"):
-            # Documented over-block: the operator gets a clear error
-            # ("rename tokenizer.py before publishing") rather than a
-            # silent leak.
             assert flagged
         else:
             assert not flagged, f"legitimate filename {filename!r} blocked — over-broad regex"
@@ -137,7 +127,6 @@ class TestContentPatterns:
         [
             b"OPENAI_API_KEY=sk-abc1234567890ABCDEFghij\n",
             b'config={"key":"sk-X1Y2Z3aaaaaaaaaaaaaaaaaa"}\n',
-            # Length boundary — exactly 20 chars after the prefix.
             b"key=sk-12345678901234567890\n",
         ],
     )
@@ -152,12 +141,9 @@ class TestContentPatterns:
     @pytest.mark.parametrize(
         "payload",
         [
-            # Documentation placeholder — Bezos OI-4 word-boundary guard.
             b"Set OPENAI_API_KEY to sk-example in your .env\n",
             b"Example: api_key=sk-foo (replace with your own)\n",
-            # 19 chars after the prefix — one short of the {20,} threshold.
             b"too-short=sk-1234567890123456789\n",
-            # No word boundary on the left — fused token.
             b"prefixsk-12345678901234567890\n",
         ],
     )
@@ -291,7 +277,6 @@ class TestGuards:
             {"assets/diagram.png": b"AWS_SECRET_ACCESS_KEY=fake"},
         )
         findings = _findings_for(tmp_path)
-        # No content finding — extension is in `_BINARY_EXTENSIONS`.
         assert not any(f.kind == "content" and f.path == "assets/diagram.png" for f in findings), (
             "binary file scanned for content — wastes IO + false positives"
         )
@@ -311,7 +296,6 @@ class TestGuards:
         secret = b"\nGOOGLE_APPLICATION_CREDENTIALS=/leak\n"
         _layout(tmp_path, {"scripts/big.py": filler + secret})
         findings = _findings_for(tmp_path)
-        # Secret past cap → not detected.
         assert not any("GOOGLE_APPLICATION_CREDENTIALS" in f.pattern for f in findings), (
             "scanner read past 256 KB cap — performance guard broken"
         )
@@ -341,7 +325,6 @@ class TestGuards:
         (pkg / "SKILL.md").write_text("# ok\n")
 
         findings = _findings_for(pkg)
-        # Symlink itself is skipped — `linked.env` should not appear.
         assert not any(f.path == "linked.env" for f in findings), (
             "symlink walked despite _iter_files skip — secret leak vector"
         )
@@ -368,9 +351,6 @@ class TestScanPackageWalk:
         )
         findings = _findings_for(tmp_path)
         paths = {f.path for f in findings}
-        # All three flagged. ``private.pem`` may match BOTH filename and
-        # content rules — dedup is on (path, pattern) so the file path
-        # appears at least once.
         assert ".env" in paths
         assert "secrets.env" in paths
         assert "config/private.pem" in paths
@@ -432,8 +412,6 @@ class TestSecretFindingShape:
         _layout(tmp_path, {"deeply/nested/.env": "x"})
         findings = _findings_for(tmp_path)
         assert any(f.path == "deeply/nested/.env" for f in findings)
-        # Even if pytest ran on Windows (hypothetical), the finding path
-        # must NOT contain backslashes.
         for finding in findings:
             assert "\\" not in finding.path, f"non-POSIX path leaked into finding: {finding.path!r}"
 
@@ -473,7 +451,6 @@ class TestSecretScanModuleSurface:
         (rel_root / ".env").write_text("x")
         findings = scan_package(rel_root)
         assert findings
-        # Relative input shouldn't leak the cwd into the result paths.
         assert all(not Path(f.path).is_absolute() for f in findings)
 
 

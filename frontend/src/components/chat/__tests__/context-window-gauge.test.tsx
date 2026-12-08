@@ -20,7 +20,6 @@ function usage(over: Partial<TokenUsageBreakdown>): TokenUsageBreakdown {
 
 describe('ContextWindowGauge', () => {
   it('점유량은 prompt_tokens 단독 — cache_*를 더하지 않는다', () => {
-    // prompt 700k + cache 300k. cache를 더하면 100%가 되지만 prompt 단독이라 70%.
     render(
       <ContextWindowGauge
         usage={usage({

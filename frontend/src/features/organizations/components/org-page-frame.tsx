@@ -27,7 +27,6 @@ export function OrgPageFrame({ title, description, children }: OrgPageFrameProps
       {isLoading ? (
         <Skeleton className="h-32 w-full" />
       ) : activeOrganization ? (
-        // Keyed by org so pager cursors and local edits never leak across a switch.
         <Fragment key={activeOrganization.id}>{children(activeOrganization)}</Fragment>
       ) : (
         <EmptyState title={t('noOrganization')} description={t('noOrganizationDescription')} />

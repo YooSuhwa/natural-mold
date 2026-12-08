@@ -423,7 +423,7 @@ async def test_a_running_turn_keeps_its_rules_and_the_next_turn_gets_the_new_pol
         await _new_run(db, conversation_id, agent), conversation_id, agent, False
     )
 
-    assert resumed.template == "builtin:kr-default"  # an approval answered: the old rules
+    assert resumed.template == "builtin:kr-default"
     assert next_turn.template == "builtin:kr-observe"
 
 

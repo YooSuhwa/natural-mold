@@ -119,7 +119,6 @@ function SchemaSection({
   )
 }
 
-/** The LLM way of a decision (N3/N4): a question the system model answers yes or no. */
 export function DecisionQuestion({
   node,
   field,
@@ -448,11 +447,6 @@ export function ToolSettings({
   )
 }
 
-/**
- * Who decides an approval (workflow-starts-sharing-plan 3.4): the runner, the workflow's
- * owner, or a person it is shared with. A named person who loses access hands the decision
- * back to the runner at run time; publishing checks they can run it.
- */
 export function ApproverSettings({
   node,
   workflowId,

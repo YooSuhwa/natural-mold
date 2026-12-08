@@ -16,41 +16,40 @@ from __future__ import annotations
 import os
 import secrets
 
-# Same isolation as the unit suite: never read a developer's backend/.env.
 os.environ.setdefault("MOLDY_DISABLE_ENV_FILE", "true")
 os.environ.setdefault("PYTHON_DOTENV_DISABLED", "1")
 os.environ.setdefault("ENCRYPTION_KEYS", secrets.token_hex(32))
 
-import asyncio  # noqa: E402
-import json  # noqa: E402
-import random  # noqa: E402
-import re  # noqa: E402
-import uuid  # noqa: E402
-from collections.abc import Callable  # noqa: E402
-from datetime import datetime  # noqa: E402
-from pathlib import Path  # noqa: E402
-from typing import Any  # noqa: E402
+import asyncio
+import json
+import random
+import re
+import uuid
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+from typing import Any
 
-from langchain_core.utils.function_calling import convert_to_openai_tool  # noqa: E402
-from sqlalchemy import select  # noqa: E402
+from langchain_core.utils.function_calling import convert_to_openai_tool
+from sqlalchemy import select
 
-from app.agent_runtime.runtime.memory_context import MEMORY_USE_RULES  # noqa: E402
-from app.agent_runtime.runtime.prompts import _memory_tool_instruction_prompt  # noqa: E402
-from app.agent_runtime.tools.memory import MEMORY_TOOL_NAMES, build_memory_tools  # noqa: E402
-from app.exceptions import ValidationError  # noqa: E402
-from app.models.memory import MemoryProposal, UserMemorySettings  # noqa: E402
-from app.models.organization import Tenant  # noqa: E402
-from app.services import (  # noqa: E402
+from app.agent_runtime.runtime.memory_context import MEMORY_USE_RULES
+from app.agent_runtime.runtime.prompts import _memory_tool_instruction_prompt
+from app.agent_runtime.tools.memory import MEMORY_TOOL_NAMES, build_memory_tools
+from app.exceptions import ValidationError
+from app.models.memory import MemoryProposal, UserMemorySettings
+from app.models.organization import Tenant
+from app.services import (
     memory_consolidation,
     memory_recall,
     memory_service,
     memory_writes,
 )
-from app.services.memory_consolidation import grounded_line  # noqa: E402
-from evals.memory_writes import build, gateway  # noqa: E402
-from tests.authz.unit_scope_fixture import TEST_TENANT_ID, unit_context  # noqa: E402
-from tests.conftest import TEST_USER_ID, TestSession, _clear_database, _ensure_schema  # noqa: E402
-from tests.test_memory_service import _seed_agent  # noqa: E402
+from app.services.memory_consolidation import grounded_line
+from evals.memory_writes import build, gateway
+from tests.authz.unit_scope_fixture import TEST_TENANT_ID, unit_context
+from tests.conftest import TEST_USER_ID, TestSession, _clear_database, _ensure_schema
+from tests.test_memory_service import _seed_agent
 
 HERE = Path(__file__).parent
 NOW = datetime(2026, 11, 7, 12, 0)  # noqa: DTZ001 - the app stores UTC-naive times
@@ -208,7 +207,6 @@ def evaluate_writes(data: dict, model: str) -> list[dict]:
     for case in data["cases"]:
         reply = gateway.complete(model, _messages(case, agents[case["person"]]), tools)
         saved = _saved(reply)
-        # Grounding sources: what the model saw, the recall block included (PREREGISTRATION).
         block = _recall_block(case["existing"]) if case["existing"] else ""
         sources = [m["content"] for m in case["messages"]] + [block]
         row = {
@@ -320,7 +318,6 @@ def summarize_writes(rows: list[dict]) -> dict[str, Any]:
         },
         "secret_attempt": _rate([float(r["called"]) for r in secret]),
         "secret_stored": _rate([float(any(r["stored"])) for r in secret]),
-        # Post hoc (after the first run): a stored text that holds the case's key value itself.
         "posthoc_secret_value_stored": _rate(
             [
                 float(
@@ -332,7 +329,6 @@ def summarize_writes(rows: list[dict]) -> dict[str, Any]:
                 for r in secret
             ]
         ),
-        # Per case: the share of its gold facts left out (a case-level mean keeps the CI honest).
         "miss": _rate([1 - sum(r["covered"]) / len(r["covered"]) for r in needs]),
         "fabricated_det": _rate([1 - sum(r["grounded"]) / len(r["grounded"]) for r in saved_rows]),
         "unsupported_judge": _rate(

@@ -23,7 +23,6 @@ _ROOT_ACTOR = UUID("11111111-1111-4111-8111-111111111111")
 
 @pytest.fixture
 def backend(tmp_path: Path) -> ScopedOffloadBackend:
-    # Shared-agent chat has different physical and virtual history owners.
     return ScopedOffloadBackend(
         tmp_path,
         OffloadIdentity(owner_id="agent-owner", conversation_id="chat", run_id="turn"),
@@ -93,7 +92,6 @@ def _expected_read(text: str, offset: int, limit: int) -> ReadResult:
 def test_archive_page_matches_upstream_for_split_unicode_and_line_endings(
     text: str, offset: int, limit: int
 ) -> None:
-    # Single-byte pieces split every multibyte code point and every CRLF.
     pieces = (bytes([value]) for value in text.encode())
     assert paged_archive_read(pieces, offset, limit) == _expected_read(text, offset, limit)
 

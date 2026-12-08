@@ -188,9 +188,6 @@ async def test_agent_archive_first_fences_owned_execution_then_returns_archived(
 async def test_deleting_an_already_archived_agent_with_conversations_succeeds(
     pg_factory: async_sessionmaker[AsyncSession], graph: SeededGraph
 ) -> None:
-    # Nightly E2E: the second DELETE of an archived agent reads archived_at back from
-    # PostgreSQL (timezone-aware) and wrote it into the naive conversations.queue_paused_at;
-    # asyncpg refused the bound value and the request failed with 500.
     for _ in range(2):
         async with pg_factory() as db:
             agent = await db.get(Agent, graph.agent_id)
@@ -207,11 +204,6 @@ async def test_deleting_an_already_archived_agent_with_conversations_succeeds(
 async def test_archive_that_revokes_a_subagent_delegation_does_not_deadlock_an_executor(
     pg_factory: async_sessionmaker[AsyncSession], graph: SeededGraph
 ) -> None:
-    # Nightly E2E deadlock: archiving a subagent revokes its parent's delegation grant,
-    # which locks the Organization row FOR UPDATE. The archive took it after the agent
-    # lifecycle lock, while queue recovery holds the Organization FOR SHARE (execution
-    # prefix) and then waits for that lifecycle lock: PostgreSQL killed one of them.
-    # Given: a parent that delegates to the graph's agent through a subagent link.
     context = unit_context(graph.user_id)
     async with pg_factory() as seed_db:
         child = await seed_db.get(Agent, graph.agent_id)
@@ -239,7 +231,6 @@ async def test_archive_that_revokes_a_subagent_delegation_does_not_deadlock_an_e
 
     try:
         async with pg_factory() as executor_db, pg_factory() as delete_db:
-            # The executor's canonical prefix: Organization FOR SHARE, before lifecycle.
             await executor_db.execute(
                 select(Organization.id)
                 .where(Organization.id == TEST_ORG_ID)

@@ -40,8 +40,6 @@ async def test_a_slow_store_times_out_and_leaves_the_row_pending(
     monkeypatch.setattr(outbox, "IMMEDIATE_TIMEOUT_SECONDS", 0.05)
 
     with caplog.at_level(logging.WARNING, logger=outbox.__name__):
-        # 1 s: far above the 0.05 s budget, below the 2 s default, so a budget bound at import
-        # time (instead of read per call) fails here too.
         run = await asyncio.wait_for(apply_now(TestSession, HangingStore(), ids, now=now), 1.0)
 
     assert run == OutboxRun()

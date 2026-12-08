@@ -52,7 +52,6 @@ export interface PersonalAccountUse {
   definitionKey: string
 }
 
-/** E-05 `personal_account_shared` → `details.personal_accounts` (one row per carrier). */
 export function personalAccountUses(error: unknown): PersonalAccountUse[] {
   if (!(error instanceof ApiError) || error.code !== 'personal_account_shared') return []
   const raw = error.details?.personal_accounts
@@ -81,7 +80,6 @@ const BLOCKER_KINDS: readonly TransferBlocker['kind'][] = [
   'credentials',
 ]
 
-/** `transfer_blocked` details → what the owner has to clean up first. */
 export function transferBlockers(error: unknown): TransferBlocker[] {
   if (!(error instanceof ApiError) || error.code !== 'transfer_blocked') return []
   const details = error.details ?? {}

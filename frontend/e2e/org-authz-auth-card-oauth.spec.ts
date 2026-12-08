@@ -2,12 +2,6 @@ import { API_BASE, apiDeleteOk, apiGetJson, apiPostJson, expect, loginApi, test 
 import { installAuthPause } from './helpers/ag-ui-auth-card'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
-// G-05 (plan 13.6, 11.5): an `auth_required` card for one of my OAuth connections survives
-// a reload (thread state with the latest attempt), its 연결하기 opens the OAuth popup, and
-// the shared receiver (`use-oauth-completion`) answers `respond: retry` with that attempt
-// when the callback page posts `moldy.oauth.completed`. The OAuth start and the provider
-// are route-mocked; the callback is simulated by posting the message the backend callback
-// page sends. Opt in with E2E_ORG_AUTHZ=1.
 
 interface IdRow {
   id: string

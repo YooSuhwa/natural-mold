@@ -146,8 +146,6 @@ async function mockApi(route: Route) {
     })
     return
   }
-  // Readiness (S21) for the mocked agents: before the agent-detail pattern, which would
-  // otherwise also match `/api/agents/readiness-summary`.
   if (pathname === '/api/agents/readiness-summary') {
     await route.fulfill({ json: {} })
     return
@@ -299,7 +297,6 @@ async function locatorWidth(locator: ReturnType<Page['locator']>): Promise<numbe
 }
 
 async function dragHorizontally(page: Page, locator: ReturnType<Page['locator']>, deltaX: number) {
-  // Raw mouse actions need coordinates sampled after the handle's transition settles.
   await locator.hover()
   const box = await locator.boundingBox()
   if (!box) throw new Error('Expected drag handle to have a bounding box')
@@ -401,8 +398,6 @@ test.describe('Chat navigator consolidation', () => {
   }) => {
     await setupNavigatorPage(page)
 
-    // 에이전트 그룹 헤더 링크의 DOM 순서 (정렬 단언용)
-    // 메인 채팅 헤더 breadcrumb에도 /agents/<id> 링크가 있으므로 사이드바로 스코프를 좁힌다
     const sidebar = page.locator('[data-sidebar="sidebar"]')
     const agentHeaderOrder = () =>
       sidebar
@@ -413,8 +408,6 @@ test.describe('Chat navigator consolidation', () => {
     await expect(page.getByText('Beta recent session')).toHaveCount(0)
     await expect.poll(agentHeaderOrder).toEqual([`/agents/${alphaAgentId}`, '/agents/agent-2'])
 
-    // 트리거는 opacity-0이라 헤딩 hover로 노출시킨 뒤 연다 (Playwright는 opacity-0도 클릭 가능하지만 캡처를 위해)
-    // Base UI 라디오 항목은 closeOnClick=false라 메뉴가 유지되므로, 한 번 열어 연속으로 조작한다
     const menuTrigger = page.getByRole('button', { name: '탐색 옵션' })
     await menuTrigger.hover()
     await menuTrigger.click()
@@ -445,7 +438,6 @@ test.describe('Chat navigator consolidation', () => {
     await capturePage(page, 'chat-navigator-view-modes.png')
 
     await page.getByRole('menuitemradio', { name: '최근 대화' }).click()
-    // Escape는 한 레벨씩 닫는다 (서브메뉴 → 루트 메뉴)
     await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
     await expect(page.getByRole('menuitem', { name: '보기 방식' })).toHaveCount(0)

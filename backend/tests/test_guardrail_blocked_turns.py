@@ -267,7 +267,6 @@ async def test_a_refused_tool_result_is_not_a_refused_request() -> None:
 
 
 def test_a_streamed_tool_call_with_refused_arguments_reads_cleanly() -> None:
-    # A streamed Anthropic call keeps an empty ``input`` and the raw JSON beside the parsed call.
     from app.guardrails.history import BLOCKED_ARGS
 
     stored: list[AnyMessage] = [
@@ -313,7 +312,6 @@ def test_a_refused_text_is_found_by_what_it_says_when_the_blocks_moved() -> None
         id="n1",
         response_metadata={
             BLOCKED_SLOTS: [
-                # Recorded against a request copy that had more blocks than the stored message.
                 {"id": "a1", "kind": "block", "key": [5, "text"], "digest": text_digest(refused)},
                 {"id": "a1", "kind": "block", "key": [9, "text"], "digest": text_digest("gone")},
             ]
@@ -336,7 +334,6 @@ def test_a_refused_text_is_found_by_what_it_says_when_the_blocks_moved() -> None
 
 
 async def test_masking_a_secret_never_writes_the_request_copy_back() -> None:
-    # The request's copy of a message may carry attachment text the stored message does not.
     from unittest.mock import AsyncMock
 
     from langchain.agents.middleware.types import ExtendedModelResponse, ModelRequest
@@ -357,7 +354,7 @@ async def test_masking_a_secret_never_writes_the_request_copy_back() -> None:
     request = ModelRequest(
         model=_model(),
         messages=[expanded],
-        state={"messages": [stored]},  # type: ignore[arg-type]
+        state={"messages": [stored]},
     )
     handler = AsyncMock()
 

@@ -68,7 +68,6 @@ async def test_uninvited_signup_creates_and_administers_its_own_company(
         "/api/auth/register",
         json={"email": "solo@example.com", "password": "correct horse", "name": "Solo"},
     )
-    # Then: it belongs only to a new personal company and administers it and its org.
     assert response.status_code == 201
     user_id = UUID(response.json()["user"]["id"])
     assert response.json()["user"]["is_super_user"] is False
@@ -119,7 +118,6 @@ async def test_first_account_still_administers_the_default_company(
     default = await seed_registration_default(db)
     monkeypatch.setattr(settings, "allow_first_user_as_admin", True)
     user_id = await _register(raw_client, "operator@example.com")
-    # Then: it is the operator in the default company and no personal company exists.
     assert await _companies(db, user_id) == [default.tenant_id]
     personal = await db.scalar(select(Tenant.id).where(Tenant.slug.startswith("personal-")))
     assert personal is None
@@ -136,7 +134,6 @@ async def test_personal_company_takes_only_the_configured_default_limits(
         '{"member_limit": 5, "monthly_spend_limit": 20, "request_rate_limit": 30}',
     )
     user_id = await _register(raw_client, "limited@example.com")
-    # Then: the set keys are stored; absent keys stay absent (unlimited/allowed).
     [company_id] = await _companies(db, user_id)
     company = await db.get(Tenant, company_id)
     assert company is not None
@@ -162,7 +159,6 @@ async def test_invited_signup_still_joins_the_inviting_organization(
     user_id = await _register(
         raw_client, "invited-person@example.com", invitation_token=created.json()["token"]
     )
-    # Then: it joins the inviting organization and no personal company is created.
     row = await db.get(OrgInvitation, UUID(created.json()["id"]))
     assert row is not None and row.accepted_by == user_id
     memberships = await db.scalars(
@@ -176,7 +172,6 @@ async def test_invited_signup_still_joins_the_inviting_organization(
 
 
 def test_personal_signup_requires_a_multi_tenant_installation() -> None:
-    # single_tenant shares storage and lets company admins manage their own limits.
     with pytest.raises(ValidationError, match="requires multi_tenant"):
         AuthzSettings(registration_policy="personal_tenant", deployment_mode="single_tenant")
     allowed = AuthzSettings(registration_policy="personal_tenant", deployment_mode="multi_tenant")
@@ -188,7 +183,6 @@ def test_personal_signup_requires_a_multi_tenant_installation() -> None:
     ['{"seat_limit": 1}', '{"member_limit": -1}', "not json", '{"allow_system_models": 2}'],
 )
 def test_personal_signup_refuses_to_start_with_unusable_default_limits(limits: str) -> None:
-    # Otherwise every personal signup would fail at the first request.
     with pytest.raises(ValidationError):
         AuthzSettings(
             registration_policy="personal_tenant",
@@ -204,7 +198,6 @@ async def test_organization_list_reports_the_personal_company_kind(
     await seed_registration_default(db)
     await _register(raw_client, "kind@example.com")
     listed = await raw_client.get("/api/me/organizations")
-    # Then: the screens can tell its own company apart from a shared one.
     assert listed.status_code == 200, listed.text
     assert [row["tenant_kind"] for row in listed.json()] == ["personal"]
 
@@ -225,9 +218,7 @@ async def test_enforced_personal_signup_sees_the_platform_catalog_at_once(
     await reconciled_store(store)
     await drain(store)
     monkeypatch.setattr(raw_test_app.state, "authz", AuthzService(store, mode="enforce"), False)
-    # When: a stranger signs up and lists models right away (no outbox drain in between).
     await _register(raw_client, "catalog-at-once@example.com")
     listed = await raw_client.get("/api/models")
-    # Then: the personal company's catalog fanout was written before the signup returned.
     assert listed.status_code == 200, listed.text
     assert str(model.id) in {row["id"] for row in listed.json()}

@@ -53,9 +53,6 @@ def _now_default() -> sa.TextClause:
 def upgrade() -> None:
     bind = op.get_bind()
     if bind.dialect.name == "postgresql":
-        # PG: native ALTER TABLE — fast default(메타데이터만) + CHECK 제약 +
-        # CONCURRENTLY index. autocommit_block으로 트랜잭션을 일시 종료해야
-        # CREATE INDEX CONCURRENTLY 가 허용된다.
         op.add_column(
             "message_events",
             sa.Column(

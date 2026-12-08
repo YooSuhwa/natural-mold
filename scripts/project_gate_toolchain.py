@@ -109,8 +109,7 @@ def _one_hop_executable(path: Path) -> Path:
         raise ProjectGateError("runtime_preflight_failed") from error
     if not target.is_absolute():
         target = path.parent / target
-    # Lexically collapse ``..`` without resolving the target's second symlink hop.
-    return Path(os.path.abspath(target))  # noqa: PTH100
+    return Path(os.path.abspath(target))
 
 
 def _trusted_system_paths() -> tuple[str, ...]:
@@ -344,8 +343,6 @@ def resolve_toolchain(repo_root: Path) -> tuple[TrustedToolchain, dict[str, str]
     _require_identity_targets_outside_omitted_system_paths(identities, system_paths)
     python_version = _normalized_version(_version(python, repo_root), PYTHON_VERSION)
     node_version = _normalized_version(_version(node, repo_root), NODE_VERSION)
-    # Homebrew's pnpm is a JavaScript entrypoint. Launch it with the reviewed
-    # Node 22 binary instead of allowing its env shebang to select another Node.
     pnpm_version = _normalized_version(
         _version(
             pnpm,

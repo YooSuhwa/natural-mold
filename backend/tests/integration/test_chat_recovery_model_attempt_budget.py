@@ -158,7 +158,6 @@ async def _stop_before_retry(
 
     async def admit() -> None:
         if len(gateway.models) > previous:
-            # The SDK has parsed a retriable error and the next send has not yet been admitted.
             backoff.set()
             await asyncio.Event().wait()
         await check_stream_attempt()
@@ -282,8 +281,6 @@ async def test_database_rejecting_reservation_at_commit_prevents_first_post(
     @asynccontextmanager
     async def fail_at_commit(context: OrgContext) -> AsyncIterator[AsyncSession]:
         async with tenant_session(context, maker=run.sessions) as db:
-            # Both inserts succeed. PostgreSQL rejects the same COMMIT that
-            # would have made the model-attempt UPDATE visible to a successor.
             await db.execute(
                 text(
                     "CREATE TEMP TABLE budget_commit_fixture "

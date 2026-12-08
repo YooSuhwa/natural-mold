@@ -114,7 +114,6 @@ async def test_publish_creates_item_version_and_publication_link(
     body = r.json()
     assert body["status"] == "published"
     assert body["visibility"] == "public"
-    # Public publish starts unlisted (Spec §0.1) — super_user toggles.
     assert body["is_listed"] is False
     assert body["latest_version"] is not None
     version_id = uuid.UUID(body["latest_version"]["id"])
@@ -163,7 +162,6 @@ async def test_publish_dedup_reuses_version_for_unchanged_skill(
 
     assert r2.status_code == 200
     v2 = r2.json()["latest_version"]["id"]
-    # Same content hash → dedup → same version id.
     assert v1 == v2
 
 
@@ -216,8 +214,6 @@ async def test_publish_restricted_requires_acl(
             json={"visibility": "restricted", "name": "Restricted", "acl_user_ids": []},
         )
 
-    # Pydantic ``model_validator`` raises ValueError ⇒ 422 from the
-    # FastAPI exception handler.
     assert r.status_code == 422, r.text
 
 
@@ -253,7 +249,7 @@ async def test_upload_rejects_openai_key_in_content(
     filename."""
 
     await _ensure_test_user(db)
-    leaked = "OPENAI=" + "sk-" + "A" * 30  # 30+ chars → matches \bsk-…
+    leaked = "OPENAI=" + "sk-" + "A" * 30
     zip_bytes = _zip_with(
         {
             "SKILL.md": _skill_md("leaky"),
@@ -323,7 +319,6 @@ async def test_patch_item_metadata(client: AsyncClient, db: AsyncSession, tmp_pa
     assert r2.json()["description"] == "new desc"
     assert r2.json()["icon_id"] == "agent"
     assert set(r2.json()["tags"] or []) == {"alpha", "beta"}
-    # PATCH must not bump the version.
     assert r2.json()["latest_version"]["id"] == version_before
 
 

@@ -163,7 +163,6 @@ describe('cancellation before the first AG-UI assistant frame', () => {
     expect(requests).toEqual([`GET ${detailPath}`])
     view.rerender(<Summary state={state} assistant />)
     await waitFor(() => expect(requests).toContain(`GET ${linkPath}`))
-    // The linked answer renders the same persisted summary when its standalone host is removed.
     view.rerender(<Summary state={{ ...state, lastTerminalPhysicalRunId: null }} assistant />)
     expect(await screen.findByTestId('run-summary')).toHaveAttribute('data-run-id', physicalId)
     view.rerender(<Summary state={state} assistant />)

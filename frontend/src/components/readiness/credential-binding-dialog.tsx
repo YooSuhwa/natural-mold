@@ -24,7 +24,6 @@ export interface CredentialBindingTarget {
   readonly resourceType: BindableResourceType
   readonly resourceId: string
   readonly resourceName: string
-  /** The type the resource accepts (readiness `credential.definition_key`); unknown → all. */
   readonly definitionKey?: string | null
 }
 
@@ -44,12 +43,6 @@ function errorKey(error: unknown): 'typeMismatch' | 'notPerUser' | 'failed' {
   return 'failed'
 }
 
-/**
- * S23 (plan 13.7): pick or create my credential of the required type and connect it. An
- * OAuth credential that still needs authorizing (new, `auth_needed`, `expired`) opens the
- * OAuth popup; the dialog reports "connected" once it is bound and the shared receiver
- * heard the completion (G-05).
- */
 export function CredentialBindingDialog({
   open,
   onOpenChange,
@@ -77,7 +70,6 @@ export function CredentialBindingDialog({
     [credentials, definitionKey],
   )
 
-  // One connect attempt: bound + (when OAuth) authorized → connected, in either order.
   const flowRef = useRef<{ bound: boolean; authorized: boolean } | null>(null)
 
   const finish = () => {
@@ -104,10 +96,6 @@ export function CredentialBindingDialog({
     credential.status !== 'active' &&
     (definitions ?? []).some((d) => d.key === credential.definition_key && d.has_oauth)
 
-  /**
-   * `oauth.popup` was opened in the click. The completion listener is on before the
-   * binding is requested; a failed binding closes the popup and ends the attempt.
-   */
   const connect = async (
     credentialId: string,
     oauth?: { popup: Window | null; started: boolean },

@@ -99,7 +99,6 @@ async def test_policy_initialization_requires_current_private_root_and_agent(
         )
         assert conversation.id == row.id
         assert conversation.runtime_policy_hash == policy.policy_hash
-    # Then foreign/revoked/mismatched writes leave the policy tuple empty.
     await db.flush()
     await db.refresh(row)
     if policy_scenario.denied:
@@ -112,7 +111,6 @@ async def test_policy_initialization_requires_current_private_root_and_agent(
 async def test_side_chat_reuse_rejects_mismatched_existing_child(
     db: AsyncSession, private_scopes: PrivateScopes
 ) -> None:
-    # Given an owned parent whose existing unique side child has a foreign scope.
     own = private_scopes.first
     foreign = private_scopes.second
     model = Model(provider="openai", model_name="side-fixture", display_name="Fixture")
@@ -152,7 +150,6 @@ async def test_side_chat_reuse_rejects_mismatched_existing_child(
     await db.commit()
     with pytest.raises(AppError) as rejected:
         await get_or_create_side_chat(db, parent.id, own)
-    # Then the child remains foreign and is neither returned nor replaced.
     assert rejected.value.status == 404
     await db.refresh(child)
     assert child.source == "side_chat" and child.org_id == foreign.org_id

@@ -21,7 +21,6 @@ def execute(connection: Connection, operation: Callable[[], None]) -> None:
 
 
 async def test_initial_drafts_upgrade_downgrade_and_repeat_on_sqlite() -> None:
-    # Given: the existing baseline schema, not a synthetic subset of its tables.
     engine = create_async_engine("sqlite+aiosqlite://")
     try:
         async with engine.begin() as conn:
@@ -37,7 +36,6 @@ async def test_initial_drafts_upgrade_downgrade_and_repeat_on_sqlite() -> None:
                     lambda connection: inspect(connection).get_columns("users")
                 )
                 assert "last_active_org_id" in {column["name"] for column in columns}
-                # Then: all reversible drafts return exactly to the baseline.
                 for operation in (m81.downgrade, m80.downgrade, m79.downgrade, m78.downgrade):
                     await conn.run_sync(execute, operation)
                 tables = await conn.run_sync(

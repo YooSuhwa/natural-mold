@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# worktree-setup.sh — git worktree 진입 후 1회 실행.
-# 매번 .env 를 따로 만들지 않도록 main checkout 의 backend/.env 를 symlink
-# 로 연결한다. main 의 .env 가 ground truth — JWT_SECRET / ENCRYPTION_KEYS
-# / DATABASE_URL 이 같아야 세션 공유 + 기존 credential 복호화가 정상이다.
-#   bash scripts/worktree-setup.sh
-# 멱등 — 여러 번 실행해도 안전.
 
 set -euo pipefail
 
@@ -14,8 +8,6 @@ if [[ -z "$toplevel" ]]; then
   exit 1
 fi
 
-# main checkout 의 경로 — git worktree list 에서 첫 번째 (= bare/main) 항목.
-# 일반적으로 prunable 가 아닌 첫 항목이 main.
 IFS= read -r -d '' first_entry < <(git worktree list --porcelain -z)
 main_path=${first_entry#worktree }
 if [[ -z "$main_path" ]]; then

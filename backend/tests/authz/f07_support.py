@@ -42,7 +42,7 @@ class Ledger:
     ran: list[str] = field(default_factory=list)
     states: dict[str, CredentialState] = field(default_factory=dict)
     reads: int = 0
-    flip_after: int | None = None  # credentials become active after N reads
+    flip_after: int | None = None
 
     async def read(self, tools: Sequence[GuardedTool]) -> Mapping[str, CredentialState]:
         self.reads += 1

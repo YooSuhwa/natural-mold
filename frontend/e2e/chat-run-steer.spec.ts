@@ -98,7 +98,6 @@ test.describe('same-run chat instructions', () => {
         `E2E_LANGGRAPH_V3 slow_subagent=true subagent=${setup.childRuntimeName}`,
       )
       const runUrl = `${base}/runs/${runId}/steers`
-      // The child tool appears in the live transcript before its delayed result returns.
       await expect(
         page
           .locator('.moldy-tool-pill')
@@ -125,7 +124,6 @@ test.describe('same-run chat instructions', () => {
         value: expect.objectContaining({ receiptId: first.receipt.id }),
       }))
       await waitForRunStatus(request, setup.conversationId, runId, 'completed')
-      // The scripted provider emits this specific response only when it sees the second instruction.
       await expect(page.getByText(/안녕하세요! 일상을 도와드리는 비서예요/)).toBeVisible()
       const messages = await rootMessages(request, setup.conversationId)
       const toolIndex = messages.findIndex((m) => m.tool_call_id === delegatedToolCallId)
@@ -167,7 +165,6 @@ test.describe('same-run chat instructions', () => {
       await page.goto(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`)
       const runId = await sendMessageForRun(page, setup.conversationId, 'E2E_VISUAL_SLOW_STREAM')
       const runUrl = `${base}/runs/${runId}/steers`
-      // Submit during the final answer, before the graph commits its terminal boundary.
       await expect(page.getByText(/E2E visual stream fixture/).first()).toBeVisible({
         timeout: 30_000,
       })

@@ -93,13 +93,12 @@ async def test_inputs_unlocked_fails_the_run_instead_of_falling_back(
 
     async def committing(db: AsyncSession, *args: Any, **kwargs: Any) -> Any:
         cfg = await resolve_agent_context(db, *args, **kwargs)
-        await db.commit()  # releases the canonical locks mid-preparation
+        await db.commit()
         return cfg
 
     monkeypatch.setattr(prepared_run_adapter, "resolve_agent_context", committing)
     row = await _run(harness)
 
-    # I24 M2: the pre-marker cause code is the run's error code (was runtime_error).
     assert (row.status, row.error_code) == ("failed", "prepared_run_unsupported:inputs_unlocked")
     assert row.runtime_materialized_at is None and harness.leases == []
     assert prepared_conversation_start.FALLBACKS == {} and harness.prepare_agent_calls == 0
@@ -124,8 +123,7 @@ async def test_real_memory_reads_keep_the_locks_without_a_settings_row(
     assert row.runtime_materialization_sha256 == harness.leases[-1].digest
     async with TestSession() as check:
         count = await check.scalar(select(func.count()).select_from(UserMemorySettings))
-    assert count == 0  # read-or-default, nothing inserted/committed under the locks
-    # The builder's seed delta channels are exactly the compiled graph's DeltaChannels.
+    assert count == 0
     channels = harness.leases[-1].runnable.channels
     assert {n for n, c in channels.items() if isinstance(c, DeltaChannel)} == set(DELTA_CHANNELS)
 
@@ -144,7 +142,7 @@ async def test_spend_is_booked_after_the_prepared_lease_terminalized(
     monkeypatch.setattr("app.hooks.hooks", registry)
 
     row = await _run(harness)
-    await queue._flush_remaining()  # noqa: SLF001
+    await queue._flush_remaining()
 
     assert row.status == "completed"
     async with TestSession() as check:

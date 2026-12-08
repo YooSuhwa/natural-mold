@@ -66,7 +66,6 @@ async def test_native_skill_builder_recovery_keeps_exact_claim_scope(
         monkeypatch.setattr(skill_builder_finalize, "async_session", stack.sessions)
         async with stack.sessions() as db:
             await skill_builder_finalize._release_confirming_claim(db, session_id, context)
-        # Then preference switching preserves own recovery, while foreign/stale tuples do not write.
         async with stack.sessions() as db:
             row = await db.get(SkillBuilderSession, session_id)
             assert row is not None

@@ -4,13 +4,6 @@ import { useAui } from '@assistant-ui/react'
 import { CheckIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
-/**
- * "예시로 시험" try-hint (M7 — 목업 composer 위 dashed pill 차용).
- *
- * 인라인 시험(스펙 §1.3 결정 1)의 진입 affordance — 클릭하면 컴포저에 시험
- * 요청 프리필을 넣는다. AssistantThread의 composerHint 슬롯으로 렌더되어
- * AssistantRuntimeProvider 컨텍스트 안에 있으므로 composer runtime 접근 가능.
- */
 export function SkillBuilderTryHint() {
   const t = useTranslations('skill.builderChat')
   const composer = useAui().composer

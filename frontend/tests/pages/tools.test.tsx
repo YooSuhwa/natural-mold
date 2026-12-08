@@ -57,8 +57,6 @@ vi.mock('@/lib/hooks/use-credentials', () => ({
   useCredentialProviders: () => ({ data: [] }),
 }))
 
-// 페이지가 카탈로그 그리드를 렌더하는데 그 안에서 detail 카드 테스트를 따로
-// 책임지므로 stub. 페이지 단위는 단일 탭 구조와 설치됨 전환만 검증한다.
 vi.mock('@/app/tools/_components/tool-catalog', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/app/tools/_components/tool-catalog')>()
   return {
@@ -75,11 +73,6 @@ vi.mock('@/app/tools/_components/tool-detail-dialog', () => ({
   ToolDetailDialog: () => null,
 }))
 
-/**
- * 페이지 구조: 헤더 + 패널 안 단일 탭 줄[전체/카테고리/설치됨] + 검색 +
- * 카탈로그 그리드 또는 설치됨 카드 그리드. 카드 detail은 tool-catalog 컴포넌트
- * 단위 테스트가 책임진다.
- */
 describe('ToolsPage', () => {
   beforeEach(() => {
     mockUseTools.mockReturnValue({ data: undefined, isLoading: false })
@@ -220,6 +213,4 @@ describe('ToolsPage', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
   })
 
-  // 카탈로그/검색/필터/뱃지/삭제 버튼 등 detail UI는 모두 tool-catalog 단위
-  // 테스트와 e2e가 책임진다 (페이지 단위에서 제외).
 })

@@ -308,7 +308,7 @@ def _apply_approved_definition(tool: BaseTool, config: dict[str, Any]) -> None:
     tool.description = str(approved.get("description") or "")
     schema = approved.get("input_schema")
     if isinstance(schema, dict) and schema:
-        tool.args_schema = json.loads(json.dumps(schema))  # a copy: auth keys are hidden next
+        tool.args_schema = json.loads(json.dumps(schema))
     metadata = dict(getattr(tool, "metadata", None) or {})
     for hint in [k for k in metadata if k.endswith("Hint") or k == "title"]:
         metadata.pop(hint)
@@ -409,7 +409,7 @@ async def _build_mcp_tools(mcp_configs: list[dict]) -> list[BaseTool]:
     timeout = float(_settings.mcp_connection_timeout)
     for key, config in plan.servers.items():
         server_configs = [tc for (k, _), tc in plan.tool_configs.items() if k == key]
-        label = _server_label(server_configs[0])  # logs: never the key or the URL's userinfo
+        label = _server_label(server_configs[0])
         identity_key, cache_tags = identity_cache_key(
             key, server_configs, plan.server_tool_auth.get(key, {})
         )
@@ -432,8 +432,6 @@ async def _build_mcp_tools(mcp_configs: list[dict]) -> list[BaseTool]:
                 tags=cache_tags,
             )
             needed = plan.tool_filter[key]
-            # Appended once the whole server is done: a failure midway falls to the stubs
-            # below without leaving a live tool beside a stub of the same name.
             server_collected: list[tuple[BaseTool, _Origin]] = []
             for t in server_tools:
                 if t.name in needed:
@@ -444,8 +442,6 @@ async def _build_mcp_tools(mcp_configs: list[dict]) -> list[BaseTool]:
                         server_collected.append(
                             (wrapped, _origin(plan.tool_configs[(key, t.name)], key))
                         )
-            # Missing from what the server lists, not from what was wrapped: a tool hidden
-            # on purpose (MCP Apps visibility) stays hidden.
             for tool_name in sorted(needed - {t.name for t in server_tools}):
                 logger.warning("MCP server %s no longer offers tool %s", label, tool_name)
                 tool_config = plan.tool_configs[(key, tool_name)]

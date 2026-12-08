@@ -11,7 +11,6 @@ import { Input } from '@/components/ui/input'
 import { useTenantDomains, useTenantSsoMutations } from '@/lib/hooks/use-tenant-sso'
 import { useSsoErrorText } from '../lib/sso-error-text'
 
-/** S30 domains: add, show the TXT record to publish, verify, remove. */
 export function CompanySsoDomains({ tenantId }: { tenantId: string }) {
   const t = useTranslations('orgAdmin.sso.domains')
   const errorText = useSsoErrorText()

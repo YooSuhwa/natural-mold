@@ -9,21 +9,8 @@ import {
   warmUpChatRoute,
 } from './_capture-helpers'
 
-/**
- * 스킬 빌더 Phase 1.5 캡처 투어 — 신규 기능 2건의 실제 동작 증빙.
- *
- * A. 자동 첫 메시지: 다이얼로그의 user_request가 빌더 진입 시 타이핑 없이
- *    자동 발화 + 리로드 시 재전송 없음 (create/improve 공통).
- * B. 바이너리 finalize: 워크스페이스에 실제 PNG asset을 둔 드래프트가
- *    finalize에 성공하고(구버전은 BINARY_FILES_UNSUPPORTED fail-closed),
- *    저장된 스킬 디스크에 바이트가 그대로 보존된다.
- *
- * 전제: throwaway 스택 + scripted system LLM (E2E_LLM_* 비움).
- * E2E_CAPTURE_TOUR=1 게이트 (일반 실행에선 skip).
- */
 
 const WAVE = 'skill-builder-phase15'
-// playwright cwd = frontend/ — 백엔드 data_root(./data)는 형제 디렉토리.
 const BACKEND_DATA = path.join('..', 'backend', 'data')
 
 const CREATE_REQUEST = '회의록에서 담당자, 할 일, 마감일을 표로 정리하는 스킬을 만들어줘'
@@ -59,7 +46,6 @@ test.describe('스킬 빌더 Phase 1.5 — 자동 첫 메시지 + 바이너리 f
     await page.waitForURL(/\/skills\/builder\/[0-9a-f-]{36}/, { timeout: 120_000 })
     const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
     await expect(composer).toBeVisible({ timeout: 60_000 })
-    // emptyContent 힌트 패널의 user_request echo와 구분되게 메시지 버블로 스코프.
     const autoSentBubble = page
       .locator('[data-moldy-message-id]')
       .filter({ hasText: CREATE_REQUEST })
@@ -71,7 +57,7 @@ test.describe('스킬 빌더 Phase 1.5 — 자동 첫 메시지 + 바이너리 f
 
     await page.reload({ waitUntil: 'domcontentloaded' })
     await expect(page.getByText(SCRIPTED_REPLY).first()).toBeVisible({ timeout: 60_000 })
-    await settle(page, 1_500) // 재발화가 있었다면 이 사이 낙관 버블이 생긴다
+    await settle(page, 1_500)
     await expect(autoSentBubble).toHaveCount(1)
     await capture(page, WAVE, '03-reload-no-duplicate.png')
   })
@@ -158,7 +144,6 @@ test.describe('스킬 빌더 Phase 1.5 — 자동 첫 메시지 + 바이너리 f
     await settle(page)
     await capture(page, WAVE, '05-binary-draft-validated.png')
 
-    // ── 4. finalize 승인 카드 (구버전이라면 승인 후 BINARY_FILES_UNSUPPORTED) ──
     await sendMessage('E2E_SKILL_BUILDER_FINALIZE')
     await expect(page.getByText('finalize_skill').last()).toBeVisible({ timeout: 45_000 })
     await settle(page, 300)

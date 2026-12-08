@@ -2,12 +2,6 @@ import { test, expect } from './fixtures'
 import type { APIRequestContext } from '@playwright/test'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
-// Agent API deployment (/settings/agent-api), real backend, no LLM needed:
-// deploy a fixed-identity agent, issue a server API key through the create
-// dialog (cleartext shown once), then revoke it — each step verified via the
-// /api/agent-api endpoints. Only fixed-identity agents are deployable
-// (AGENT_API_FIXED_IDENTITY_REQUIRED), so the agent is seeded with
-// identity_mode: 'fixed'.
 const API =
   process.env.E2E_API_BASE_URL ?? `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8001'}`
 const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'
@@ -46,8 +40,6 @@ test.describe('Agent API deployment & keys', () => {
     }[]
     const scripted = models.find(isSeededScriptedModel)
     if (!scripted) throw new Error('e2e_scripted model should be seeded')
-    // API deployment requires a fixed-identity agent; the deploy flow itself
-    // never runs the model, so the keyless scripted model is fine.
     const agent = (await (
       await request.post(`${API}/api/agents`, {
         headers: csrf,

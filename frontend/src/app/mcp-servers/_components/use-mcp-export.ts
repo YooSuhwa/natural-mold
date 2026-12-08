@@ -6,7 +6,6 @@ import { useTranslations } from 'next-intl'
 import { useApiErrorMessage } from '@/components/shared/api-error-state'
 import { useExportMcpServers } from '@/lib/hooks/use-mcp-servers'
 
-/** Downloads `GET /api/mcp-servers/export` as a JSON file. */
 export function useMcpExport() {
   const t = useTranslations('mcp.page')
   const errorMessage = useApiErrorMessage()

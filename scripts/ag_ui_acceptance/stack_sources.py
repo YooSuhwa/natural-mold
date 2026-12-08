@@ -56,7 +56,6 @@ def stage_probe_files(here: Path, run_root: Path) -> Path:
     for name, (source, target) in sorted(files.items()):
         if source.is_symlink():
             raise ValueError(f"Acceptance probe must be a regular source file: {name}")
-        # Hash precisely the bytes we write, even if a checkout changes during staging.
         payload = source.read_bytes()
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(payload)
@@ -202,13 +201,11 @@ def stage(
 ) -> Path:
     repo = root / "source"
     repo.mkdir()
-    # git archive excludes .env, DB/workspace state, node_modules, and uncommitted changes.
     producer = subprocess.Popen(["git", "-C", str(source), "archive", sha], stdout=subprocess.PIPE)
     try:
         assert producer.stdout
         with tarfile.open(fileobj=producer.stdout, mode="r|") as tar:
             tar.extractall(repo, filter="data")
-        # The tar reader stops at the end marker while Git may still write record padding.
         while producer.stdout.read(1024 * 1024):
             pass
     finally:
@@ -244,7 +241,6 @@ def stage(
         if (deps / "node_modules").is_dir():
             (root / "node_modules").symlink_to(deps / "node_modules", target_is_directory=True)
     if require_protocol:
-        # The standard preparation step mirrors only frontend sources.
         (root / sdk_verifier).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(repo / sdk_verifier, root / sdk_verifier)
     for rel, checksum in probes.items():

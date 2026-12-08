@@ -32,8 +32,6 @@ describe('standardPayloadFromInterrupt', () => {
   })
 
   it('세션 동의 플래그(session_consent_eligible)를 review_config에 보존한다', () => {
-    // 스킬 빌더 AD-4 — 백엔드 wire가 주입한 플래그가 파서에서 유실되면
-    // 승인 카드의 "이 세션에서 계속 허용" 옵션이 렌더되지 않는다.
     const payload = standardPayloadFromInterrupt({
       id: 'intr-consent',
       value: {
@@ -650,8 +648,6 @@ describe('stripInterruptedRawToolCalls', () => {
   })
 
   it('matches the raw tool call regardless of arg key ORDER', () => {
-    // Interrupt action args and the raw model tool_call args come from different
-    // serialization paths; a plain JSON.stringify could differ by key order.
     const messages = [
       new AIMessage({
         id: 'm1',
@@ -701,8 +697,6 @@ describe('stripInterruptedRawToolCalls', () => {
 
 describe('order-insensitive arg matching', () => {
   it('resolves a payload when the completed tool result args are in a different key order', () => {
-    // sameArgs must be order-insensitive: the interrupt action args and the
-    // completed model tool_call args come from different serialization paths.
     const payload: StandardInterruptPayload = {
       interrupt_id: 'i',
       action_requests: [{ name: 'send_email', args: { to: 'x@y', subject: 'hi' } }],

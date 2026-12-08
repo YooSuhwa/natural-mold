@@ -59,7 +59,6 @@ logger = logging.getLogger(__name__)
 RecallPath = Literal["profile", "auto", "tool"]
 SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
-# Starting values from the research (5.4); the floors are set on the eval's tuning split.
 AUTO_BUDGET_TOKENS: Final = 1500
 AUTO_ITEM_CHARS: Final = 300
 SEARCH_ITEM_CHARS: Final = 400
@@ -71,18 +70,14 @@ LIST_CANDIDATES: Final = 30
 CANDIDATE_LIMIT: Final = 5000
 SCOPE_CAPS: Final = {"user": 4, "agent": 4}
 RRF_K: Final = 60
-WEIGHTS: Final = (0.7, 0.15, 0.15)  # search, recency, importance
+WEIGHTS: Final = (0.7, 0.15, 0.15)
 EXPERIENCE_HALF_LIFE_DAYS: Final = 30.0
 FACT_HALF_LIFE_DAYS: Final = 180.0
 EARLIER_MESSAGE_WEIGHT: Final = 0.8
 KEYWORD_FLOOR: Final = 0.3
-# Cosine floor per ``model@dimensions``. A model without a measured floor is not used for
-# recall ("기준 미측정", 5.5): keywords only until the eval sets one.
 VECTOR_FLOORS: Final[dict[str, float]] = {}
 _EXPERIENCE_KINDS: Final = frozenset({"experience", "episode"})
 
-# 5.4-4 short messages: a reference alone reuses the previous run's memories; a greeting,
-# thanks or acknowledgement recalls nothing (the profile documents still apply).
 REFERENCE_ONLY: Final = frozenset(
     {
         "계속",
@@ -207,7 +202,7 @@ class Scored:
 
 @dataclass(frozen=True, slots=True)
 class Filters:
-    scopes: str  # user | agent | both
+    scopes: str
     agent_id: uuid.UUID | None
     kind: str | None = None
     since: datetime | None = None
@@ -289,7 +284,6 @@ async def _candidates(
         .limit(CANDIDATE_LIMIT)
         .execution_options(populate_existing=True, autoflush=False)
     )
-    # Grant resolution and the statement itself can outlive a short-lived memory.
     checked_at = now + timedelta(seconds=time.perf_counter() - started)
     return [
         row
@@ -319,7 +313,7 @@ async def _keyword_scores(
         else:
             stored = record.search_tokens.split()
         parts = await terms.get(analyzer)
-        if parts is None:  # Nori is down: compare the suffix-list terms of both sides
+        if parts is None:
             parts = await terms.get(korean_terms.FALLBACK_ANALYZER) or []
             stored = list(korean_terms.fallback_terms(record.content))
         best = 0.0
@@ -376,8 +370,6 @@ async def _projected_scores(
         if query_vectors is None:
             seconds = settings.memory_embedding_timeout_seconds
             async with asyncio.timeout(seconds):
-                # The run's own input reaches here before any guardrail check, and the
-                # embedding provider is another destination: no secret leaves with it (A1).
                 query_vectors = await embedder.embed(
                     [mask_secret_spans(query.text())], seconds=seconds
                 )
@@ -387,11 +379,10 @@ async def _projected_scores(
             memory_embedder.valid_vector(v, embedder.dimensions) for v in query_vectors
         ):
             return {}, "embedding_unavailable"
-    except Exception as exc:  # noqa: BLE001 - the provider is optional
+    except Exception as exc:
         logger.info("query embedding failed: %s", type(exc).__name__)
         return {}, "embedding_unavailable"
     try:
-        # A PostgreSQL statement timeout rolls back the savepoint; the ledger remains readable.
         async with db.begin_nested() as read_scope:
             postgres = db.get_bind().dialect.name == "postgresql"
             if postgres:
@@ -407,9 +398,8 @@ async def _projected_scores(
                 )
             scores, missing = await _vector_scores(db, context, records, embedder, query_vectors)
             if postgres:
-                # Restore the caller's timeout along with the read-only savepoint.
                 await read_scope.rollback()
-    except Exception as exc:  # noqa: BLE001 - even an absent projection leaves keyword recall usable
+    except Exception as exc:
         logger.info("memory projection read failed: %s", type(exc).__name__)
         return {}, "index_unavailable"
     if missing:
@@ -437,7 +427,7 @@ async def current_serving_embedder(
 ) -> memory_embedder.MemoryEmbedder | None:
     """Refresh the current authorization and credential for the exact serving trial."""
     if not isinstance(expected, memory_embedder.OpenAIShapedEmbedder):
-        return expected  # injected, offline provider
+        return expected
     trial = _serving_trial(expected)
     if expected.registry_id is None or trial is None:
         return None
@@ -452,7 +442,7 @@ async def current_serving_embedder(
                 expected.registry_id,
                 generation=expected.generation,
             )
-    except Exception as exc:  # noqa: BLE001 - a failed recheck permits only keyword recall
+    except Exception as exc:
         logger.info("memory serving authorization unavailable: %s", type(exc).__name__)
         return None
     return current if current is not None and _serving_trial(current) == trial else None
@@ -474,7 +464,6 @@ async def rank(
     """Candidates that pass a raw-score floor, best first (``final``)."""
     started = time.monotonic()
     if local_only:
-        # An independent job can repeat preparation before its first authorized send.
         embedder = None
     now = now or _now()
     records = await _candidates(db, context, filters, now)
@@ -494,8 +483,6 @@ async def rank(
     serving = candidate_floor is None
     authorized = None
     if embedder is not None and floor is not None:
-        # An explicit candidate floor is a read-only offline/shadow comparison. Production
-        # serving reauthorizes after analysis and again before using a projection result.
         authorized = await current_serving_embedder(db, context, embedder) if serving else embedder
         if authorized is None:
             fallback = "policy_changed"
@@ -506,8 +493,6 @@ async def rank(
 
     changed: set[uuid.UUID] = set()
     if nori or (embedder is not None and floor is not None):
-        # External I/O can outlive a grant, an approval, a revision, or an expiry.
-        # Re-read the canonical rows after all such work; respect a sealed run's lease.
         with nullcontext() if decisions_sealed() else fresh_run_decision_scope():
             shared = await shared_memory_agent_ids(db, filters.agent_id, context)
         if serving and authorized is not None and (cosine or fallback == "index_incomplete"):
@@ -545,7 +530,6 @@ async def rank(
     for ranked_ids in (keyword_list, vector_list):
         for position, rid in enumerate(ranked_ids, start=1):
             merged[rid] = merged.get(rid, 0.0) + 1 / (RRF_K + position)
-    # The best possible RRF score: first in every list that ran.
     best_possible = (2 if cosine else 1) / (RRF_K + 1)
     search_w, recency_w, importance_w = WEIGHTS
     items = []
@@ -570,7 +554,7 @@ async def _ask_for_backfill(
     try:
         async with db.begin_nested():
             await memory_index.enqueue_backfill(db, context, embedder)
-    except Exception:  # noqa: BLE001 - a missing vector only means keywords for that memory
+    except Exception:
         logger.info("memory backfill enqueue failed")
 
 
@@ -611,7 +595,6 @@ def relative_day(moment: datetime | None, now: datetime) -> str:
 
 
 def _escape(value: str) -> str:
-    # The block's own tags cannot be closed or imitated from inside a memory.
     return value.replace("<", "‹").replace(">", "›")
 
 
@@ -714,7 +697,7 @@ def select_within_budget(
 class RunRecall:
     block: str
     records: tuple[MemoryRecord, ...]
-    mode: str  # fresh | reused | reference | skipped | fallback | none
+    mode: str
     tokens: int = 0
     dropped: int = 0
 
@@ -753,7 +736,6 @@ async def _recall_root(
 
 async def run_inputs(db: AsyncSession, run: ConversationRun) -> list[str]:
     """This run's input, then the earlier user inputs of the conversation (latest first)."""
-    # Queued chat keeps request text in the owned input row and leaves the run preview empty.
     queued = ConversationRunInput
     rows = await db.execute(
         select(ConversationRun.input_preview, queued.input_payload)
@@ -895,7 +877,6 @@ async def record_recalls(
                 score=round(item.final, 4) if item.final else None,
             )
         )
-    # Counting a recall must not look like an edit (recency reads ``updated_at``).
     await db.execute(
         update(MemoryRecord)
         .where(MemoryRecord.id.in_([item.record.id for item in items]))
@@ -962,8 +943,6 @@ def _recall_result(mode: str, chosen: Selection, now: datetime) -> RunRecall:
     )
 
 
-# Instance-level listeners persist only for the lifetime of an owner session. A savepoint
-# release transfers its work to its parent; rollback, close or a failed commit drops it.
 _SHADOW_HOOKS = "moldy_memory_shadow_hooked"
 _SHADOW_PENDING = "moldy_memory_shadow_after_commit"
 
@@ -980,7 +959,7 @@ def _commit_shadow(session: Session) -> None:
     for callback in callbacks:
         try:
             callback()
-        except Exception as exc:  # scheduling must never invalidate a committed receipt
+        except Exception as exc:
             logger.info("memory shadow scheduling failed: %s", type(exc).__name__)
 
 
@@ -1038,7 +1017,7 @@ async def _resolve_recall_model(context: OrgContext) -> memory_embedder.MemoryEm
     try:
         async with asyncio.timeout(settings.memory_recall_statement_timeout_ms / 1000):
             return await memory_embedder.resolve_embedder(context.tenant_id, org_id=context.org_id)
-    except Exception as exc:  # optional model discovery cannot displace keyword recall
+    except Exception as exc:
         logger.info("memory recall model unavailable: %s", type(exc).__name__)
         return None
 
@@ -1130,7 +1109,7 @@ async def prepared_recall_for_run(
                 on_missing_vectors=request_backfill,
                 local_only=local_only,
             )
-    except Exception as exc:  # optional ranking never rolls back the owning transaction
+    except Exception as exc:
         logger.warning("prepared memory recall fell back: %s", type(exc).__name__)
         mode, chosen, fallback, query = "fallback", Selection(), type(exc).__name__[:40], None
         backfill = None
@@ -1188,7 +1167,7 @@ async def timed_recall_for_run(
                 ),
                 timeout=limit + 0.5,
             )
-    except Exception as exc:  # noqa: BLE001 - memory is context, never a hard dependency
+    except Exception as exc:
         logger.warning("memory recall fell back: %s", type(exc).__name__)
         await _record_fallback(session_factory, context, run_id, filters, type(exc).__name__)
         return RunRecall("", (), "fallback")
@@ -1220,7 +1199,7 @@ async def _record_fallback(
                 fallback=reason[:40],
             )
             await db.commit()
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.info("memory recall fallback record failed", exc_info=True)
 
 
@@ -1255,7 +1234,6 @@ async def _search_matches(
                 merged[item.record.id] = item
                 selected_content[item.record.id] = item.record.content
     if len(cleaned) > 1 and merged:
-        # An item selected by an earlier query may have changed during a later lookup.
         with nullcontext() if decisions_sealed() else fresh_run_decision_scope():
             readable = await _candidates(db, context, filters, _now(), record_ids=merged.keys())
         merged = {r.id: merged[r.id] for r in readable if r.content == selected_content[r.id]}
@@ -1288,7 +1266,7 @@ async def search(
                 memory_embedder.valid_vector(vector, embedder.dimensions) for vector in batch
             ):
                 vectors = batch
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.info("search embedding failed: %s", type(exc).__name__)
     merged = await _search_matches(db, context, cleaned, filters, embedder, vectors)
     if (

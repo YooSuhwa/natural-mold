@@ -58,7 +58,6 @@ async def test_postgres_initial_drafts_and_cross_tenant_composite_fk() -> None:
                             org_id=org_a, tenant_id=tenant_b, user_id=user
                         )
                     )
-            # Then: the correct tenant pair is accepted, and the draft reverses.
             await conn.execute(
                 insert(metadata.tables["organization_members"]).values(
                     org_id=org_a, tenant_id=tenant_a, user_id=user

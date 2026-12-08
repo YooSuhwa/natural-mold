@@ -49,9 +49,9 @@ async def _ensure_test_user(db: AsyncSession):
 def _stub_ainvoke(content: str, *, tokens_in: int = 5, tokens_out: int = 1):
     """Patch the LangChain chat model's ``ainvoke`` with a deterministic stub."""
 
-    async def _ainvoke(self, messages):  # noqa: ARG001 — protocol signature
+    async def _ainvoke(self, messages):
         msg = AIMessage(content=content)
-        msg.usage_metadata = {  # type: ignore[attr-defined]
+        msg.usage_metadata = {
             "input_tokens": tokens_in,
             "output_tokens": tokens_out,
             "total_tokens": tokens_in + tokens_out,
@@ -66,7 +66,7 @@ def _stub_ainvoke(content: str, *, tokens_in: int = 5, tokens_out: int = 1):
 def _raise_ainvoke(exc: Exception):
     """Patch ``ChatOpenAI.ainvoke`` to raise ``exc`` synchronously."""
 
-    async def _ainvoke(self, messages):  # noqa: ARG001
+    async def _ainvoke(self, messages):
         raise exc
 
     from langchain_openai import ChatOpenAI
@@ -75,7 +75,7 @@ def _raise_ainvoke(exc: Exception):
 
 
 def _delay_ainvoke(seconds: float):
-    async def _ainvoke(self, messages):  # noqa: ARG001
+    async def _ainvoke(self, messages):
         await asyncio.sleep(seconds)
         return AIMessage(content="too late")
 
@@ -117,8 +117,6 @@ def test_build_curl_masks_authorization_bearer() -> None:
 
     assert "${API_KEY}" in curl
     assert "sk-very-secret-do-not-leak" not in curl
-    # The reconstructed request body should mention masked Authorization too —
-    # the API surface returns it so the UI can show "Authorization: ***".
     assert request["headers"]["Authorization"] == "Bearer ***"
 
 
@@ -238,7 +236,6 @@ async def test_run_model_test_auth_error() -> None:
     assert result.success is False
     assert result.error is not None
     assert result.error.kind == "auth"
-    # Raw key never appears in any reconstructed surface.
     assert result.curl_command and "sk-bad" not in result.curl_command
 
 
@@ -421,7 +418,6 @@ async def test_router_test_preview_success(client: AsyncClient, db: AsyncSession
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["success"] is True
-    # No model row → no pricing → estimated_cost is null.
     assert body["estimated_cost_usd"] is None
 
 

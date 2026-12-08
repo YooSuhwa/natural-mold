@@ -116,13 +116,13 @@ async def test_queue_rows_resolve_their_company_and_launch_in_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _run, _agent, conversation = await seed_runtime_run()
-    scope = await queue._company_of(  # noqa: SLF001 - the shared lookup itself
+    scope = await queue._company_of(
         select(Conversation.tenant_id, Conversation.user_id).where(
             Conversation.id == conversation.id
         )
     )
     assert scope == SessionTenant(TEST_TENANT_ID, TEST_USER_ID)
-    assert await queue._input_company(uuid.uuid4()) is None  # noqa: SLF001
+    assert await queue._input_company(uuid.uuid4()) is None
 
     opened: list[TenantScoped] = []
 
@@ -136,7 +136,7 @@ async def test_queue_rows_resolve_their_company_and_launch_in_it(
     monkeypatch.setattr(queue, "_company_session", company_session)
     monkeypatch.setattr(queue, "_input_company", company)
     assert await queue.launch_claimed_input(uuid.uuid4()) is None
-    await queue._fail_claimed_input(uuid.uuid4(), error_code="x")  # noqa: SLF001
+    await queue._fail_claimed_input(uuid.uuid4(), error_code="x")
     assert opened == [SessionTenant(TEST_TENANT_ID, TEST_USER_ID)] * 2
 
     async def missing(_input_id: uuid.UUID) -> None:
@@ -153,7 +153,7 @@ async def test_run_heartbeat_uses_the_run_company_session(
     scopes: list[Any] = []
 
     @asynccontextmanager
-    async def tenant_session(tenant: TenantScoped):  # type: ignore[no-untyped-def]
+    async def tenant_session(tenant: TenantScoped):
         async with TestSession() as session:
             session.info[SCOPE_INFO_KEY] = {"app.tenant_id": str(tenant.tenant_id)}
             scopes.append(session_tenant(session))
@@ -162,5 +162,5 @@ async def test_run_heartbeat_uses_the_run_company_session(
     monkeypatch.setattr(transitions, "_tenant_session", tenant_session)
     monkeypatch.setattr(transitions, "_CANCEL_POLL_SECONDS", 0)
     tenant = SessionTenant(TEST_TENANT_ID)
-    await transitions._heartbeat_until_terminal(uuid.uuid4(), RunTaskRegistry(), tenant)  # noqa: SLF001
+    await transitions._heartbeat_until_terminal(uuid.uuid4(), RunTaskRegistry(), tenant)
     assert scopes == [TEST_TENANT_ID]

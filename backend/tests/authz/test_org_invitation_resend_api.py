@@ -32,7 +32,6 @@ async def test_resend_returns_new_link_and_old_link_cannot_join(
     replacement = await raw_client.post(
         f"{path}/{key}/resend", headers=org_fixture.session.headers()
     )
-    # Then: a new row/token replaces the original, and retries return that replacement.
     assert replacement.status_code == 201
     assert replacement.json()["id"] != str(key)
     assert replacement.json()["token"] != original.json()["token"]
@@ -69,7 +68,6 @@ async def test_resend_requires_member_management_and_csrf(
         f"{path}/{created.json()['id']}/resend", headers=recipient.headers()
     )
     no_csrf = await raw_client.post(f"{path}/{created.json()['id']}/resend")
-    # Then: neither operation revokes the pending invitation.
     assert result.status_code == 404
     assert no_csrf.status_code == 403
     row = await db.get(OrgInvitation, UUID(created.json()["id"]))

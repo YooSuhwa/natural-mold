@@ -196,7 +196,6 @@ async def test_same_binding_from_a_later_resume_does_not_close_a_historical_sibl
         )
     )
     await db.commit()
-    # Keep the timestamp at the cutoff to isolate the physical-run condition.
     fresh = await readable_child_task_visibility(
         db, siblings.conversation, siblings.context, siblings.run.id
     )

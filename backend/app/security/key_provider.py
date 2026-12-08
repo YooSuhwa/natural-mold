@@ -92,8 +92,6 @@ def _kek(key: CipherKey) -> bytes:
 
 
 def _wrap_aad(tenant_id: object, key_id: str, version: int) -> bytes:
-    # The key version is immutable per key (rotation adds a new key, rewrap keeps
-    # the version), so binding it here cannot break rotation.
     return f"moldy-data-key|{tenant_id}|{key_id}|v{version}".encode()
 
 

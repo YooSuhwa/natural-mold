@@ -33,10 +33,10 @@ class Fixture:
     world: World
     store: FakeTupleStore
     clock: Clock
-    agent: UUID  # carries the outbox-projected grants
-    share: RelationTuple  # user viewer grant (unconditioned)
-    expiring: RelationTuple  # agent#consumer with ``non_expired_grant``
-    share_grant: UUID  # the ``resource_grants`` row behind ``share``
+    agent: UUID
+    share: RelationTuple
+    expiring: RelationTuple
+    share_grant: UUID
 
 
 async def seed_fixture(db: AsyncSession) -> Fixture:

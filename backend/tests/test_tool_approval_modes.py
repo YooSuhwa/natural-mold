@@ -54,10 +54,8 @@ RELAXED = {"write_internal": "approval_relaxable", "external_mutation": "approva
 @pytest.mark.parametrize(
     ("name", "level", "path", "settings", "company", "grants", "expected"),
     [
-        # Defaults: today's behaviour (the company default forces risky levels).
         ("mail", X, "chat", None, None, (), ("ask", "company_forced")),
         ("search", R, "chat", None, None, (), ("auto", "risk_default")),
-        # Layer 1: company block hides, whatever the agent says.
         (
             "mail",
             X,
@@ -67,7 +65,6 @@ RELAXED = {"write_internal": "approval_relaxable", "external_mutation": "approva
             (),
             ("hidden", "company_block"),
         ),
-        # Layer 2: always-ask list and a forced level beat every agent setting.
         (
             "mail",
             X,
@@ -86,7 +83,6 @@ RELAXED = {"write_internal": "approval_relaxable", "external_mutation": "approva
             ("mail",),
             ("ask", "company_forced"),
         ),
-        # Layer 3: per tool, under a relaxable cap.
         (
             "mail",
             X,
@@ -123,10 +119,8 @@ RELAXED = {"write_internal": "approval_relaxable", "external_mutation": "approva
             ("mail",),
             ("ask", "tool_always"),
         ),
-        # Layer 4: a conversation grant, chat only.
         ("mail", X, "chat", None, RELAXED, ("mail",), ("auto", "conversation_grant")),
         ("mail", X, "trigger", None, RELAXED, ("mail",), ("ask", "risk_default")),
-        # Layer 5: the path's mode.
         (
             "mail",
             X,
@@ -137,7 +131,6 @@ RELAXED = {"write_internal": "approval_relaxable", "external_mutation": "approva
             ("auto", "agent_mode"),
         ),
         ("mail", X, "chat", {"paths": {"workflow": "auto"}}, RELAXED, (), ("ask", "risk_default")),
-        # A level the company allows runs without asking by default.
         ("mail", X, "chat", None, {"external_mutation": "allow"}, (), ("auto", "risk_default")),
     ],
 )
@@ -251,7 +244,6 @@ def test_apply_lifts_conditions_and_records_what_runs_unasked(
     assert when(SimpleNamespace(tool_call={"args": {"to": "lee@corp.com"}})) is True
     assert when(SimpleNamespace(tool_call={"args": {"to": "lee@other.com"}})) is False
     assert when(SimpleNamespace(tool_call={"args": None})) is False
-    # Deep Agents' own file tools are write level too: the same mode lifts them.
     assert applied.auto_allowed == {
         "note": "agent_mode",
         "write_file": "agent_mode",
@@ -319,7 +311,6 @@ async def test_the_effective_table_shows_each_path(client: AsyncClient, db: Asyn
     cells = {
         cell["path"]: (cell["kind"], cell["layer"], cell["delivery"]) for cell in mail["cells"]
     }
-    # The company keeps external mutations forced (its default): the workflow "auto" cannot lift it.
     assert cells == {
         "chat": ("ask", "company_forced", "card"),
         "trigger": ("ask", "company_forced", "per_schedule"),
@@ -365,8 +356,7 @@ async def test_a_grant_needs_a_lifted_cap_and_is_audited(
     made = await client.post(url, json={"tool": "send_mail"})
     assert made.status_code == 201, made.text
     again = await client.post(url, json={"tool": "send_mail"})
-    assert again.json()["id"] == made.json()["id"]  # one live grant per tool
-    # Stored under the tool's key, whichever way the caller named it.
+    assert again.json()["id"] == made.json()["id"]
     key = await _mail_key(client, agent)
     assert key.startswith("tool:")
     assert [g["tool_name"] for g in (await client.get(url)).json()] == [key]
@@ -490,7 +480,7 @@ def test_a_run_pins_the_always_ask_list_with_the_actions() -> None:
     assert pinned.tool_risk.always_ask == frozenset({"send_mail"})
     assert pinned.tool_risk.action("external_mutation") == "approval_relaxable"
     plain = _snapshot(None, _company({"external_mutation": "block"}))
-    assert "always_ask_tools" not in plain  # earlier pins keep their shape
+    assert "always_ask_tools" not in plain
 
 
 A = ToolRef("mcp:a", "search", "mcp_server:1")
@@ -506,20 +496,17 @@ def test_a_key_names_one_tool_where_two_share_a_name() -> None:
     assert decide(B, X, "chat", settings=by_key, company=company, ambiguous=True) == Decision(
         "ask", "risk_default"
     )
-    # Saved by name: a setting that relaxes cannot tell the two apart, so neither is lifted.
     never = _settings(tools={"search": {"mode": "never"}})
     for ref in (A, B):
         assert decide(ref, X, "chat", settings=never, company=company, ambiguous=True) == Decision(
             "ask", "risk_default"
         )
     assert decide(A, X, "chat", settings=never, company=company) == Decision("auto", "tool_never")
-    # ...and one that tightens applies to both.
     always = _settings(tools={"search": {"mode": "always"}})
     for ref in (A, B):
         assert decide(ref, X, "chat", settings=always, company=company, ambiguous=True) == Decision(
             "ask", "tool_always"
         )
-    # A key entry beats a name entry for its tool.
     both = _settings(tools={"search": {"mode": "always"}, "mcp:a": {"mode": "never"}})
     assert decide(A, X, "chat", settings=both, company=company, ambiguous=True).layer == (
         "tool_never"
@@ -535,12 +522,11 @@ def test_grants_and_company_lists_match_by_key_or_unique_name() -> None:
     assert decide(B, X, "chat", settings=None, company=company, grants=keyed, ambiguous=True) == (
         Decision("ask", "risk_default")
     )
-    named = frozenset({"search"})  # a grant made before keys
+    named = frozenset({"search"})
     assert decide(A, X, "chat", settings=None, company=company, grants=named).kind == "auto"
     assert decide(A, X, "chat", settings=None, company=company, grants=named, ambiguous=True) == (
         Decision("ask", "risk_default")
     )
-    # The company's always-ask list tightens: a key hits one tool, a name every tool so named.
     by_key = _company(RELAXED, frozenset({"mcp:b"}))
     assert decide(A, X, "chat", settings=None, company=by_key).layer == "risk_default"
     assert decide(B, X, "chat", settings=None, company=by_key).layer == "company_always"
@@ -572,7 +558,6 @@ def test_apply_reads_settings_by_key_for_tools_a_run_renamed() -> None:
     assert "도구 설정: 항상 묻기" in result["srv_2_search"]["description"](
         {"name": "srv_2_search", "args": {}}, None, None
     )
-    # The old name setting ``never`` lifts neither (it names two tools).
     named = ToolApprovalPlan(
         "chat", settings=_settings(tools={"search": {"mode": "never"}}), company=_company(RELAXED)
     )
@@ -640,13 +625,11 @@ def _with_default(mode: str, layer: str = "tool", rule: Any = None, name: str = 
 @pytest.mark.parametrize(
     ("ref", "level", "company", "kwargs", "expected"),
     [
-        # ``always`` tightens everywhere, a read-only tool and a child agent included.
         (_with_default("always"), R, None, {}, ("ask", "tool_default")),
         (_with_default("always"), R, None, {"root": False}, ("ask", "tool_default")),
         (_with_default("always", "server"), X, RELAXED, {}, ("ask", "server_default")),
         (_with_default("when", rule=RULE), X, RELAXED, {}, ("when", "tool_default")),
         (_with_default("when", rule=RULE), X, RELAXED, {"root": False}, ("when", "tool_default")),
-        # ``never`` lifts an ask only where the company lets it, and only for the root agent.
         (_with_default("never"), X, RELAXED, {}, ("auto", "tool_default")),
         (_with_default("never", "server"), X, RELAXED, {}, ("auto", "server_default")),
         (_with_default("never"), X, RELAXED, {"root": False}, ("ask", "risk_default")),
@@ -658,7 +641,6 @@ def _with_default(mode: str, layer: str = "tool", rule: Any = None, name: str = 
             {},
             ("hidden", "company_block"),
         ),
-        # What the agent or the conversation says is more specific than the tool's default.
         (
             _with_default("always"),
             X,
@@ -680,7 +662,6 @@ def _with_default(mode: str, layer: str = "tool", rule: Any = None, name: str = 
             {"grants": frozenset({"mcp:d"})},
             ("auto", "conversation_grant"),
         ),
-        # The default is more specific than the path's mode.
         (
             _with_default("always"),
             X,
@@ -688,7 +669,6 @@ def _with_default(mode: str, layer: str = "tool", rule: Any = None, name: str = 
             {"settings": {"paths": {"chat": "auto"}}},
             ("ask", "tool_default"),
         ),
-        # A child agent is out of the agent's own layers: only the default speaks there.
         (
             _with_default("always"),
             X,
@@ -696,7 +676,6 @@ def _with_default(mode: str, layer: str = "tool", rule: Any = None, name: str = 
             {"settings": {"tools": {"mcp:d": {"mode": "never"}}}, "root": False},
             ("ask", "tool_default"),
         ),
-        # A default that cannot be read asks.
         (_with_default("sometimes"), R, None, {}, ("ask", "tool_default")),
         (_with_default("when"), R, None, {}, ("ask", "tool_default")),
     ],
@@ -740,7 +719,6 @@ def test_a_tool_default_beats_its_servers_and_leaves_plain_configs_alone() -> No
     }
     ref = ref_from_config(config, name="send")
     assert ref.default == {"mode": "always", "rule": None, "layer": "server"}
-    # The default is a setting, not identity: the ref still equals the plain one.
     assert ref == ToolRef(f"mcp:{tool_id}", "send", f"mcp_server:{server_id}")
     registered = ref_from_config(
         {"definition_key": "http_request", "tool_id": tool_id, **default_config(own)}, name="x"
@@ -775,19 +753,15 @@ def test_a_child_agent_only_gains_asks_from_tool_defaults() -> None:
         company=_company({**RELAXED, "write_internal": "allow"}),
         defaults=True,
     )
-    result = tool_modes.apply(interrupt_on, tools, plan, root=False).interrupt_on or {}  # type: ignore[arg-type]
-    # ``always`` adds an ask the child did not have (the root's ``never`` does not reach it).
+    result = tool_modes.apply(interrupt_on, tools, plan, root=False).interrupt_on or {}
     assert "도구 기본값" in result["lookup"]["description"](
         {"name": "lookup", "args": {}}, None, None
     )
-    # ``never`` lifts nothing; an existing ask is not narrowed to a condition.
     assert result["mail"] == entry and result["post"] == entry and result["plain"] == entry
-    # ``when`` adds a conditional ask where there was none.
     when = result["note"]["when"]
     assert when(SimpleNamespace(tool_call={"args": {"to": "a@corp.com"}})) is True
     assert when(SimpleNamespace(tool_call={"args": {"to": "a@other.com"}})) is False
-    # The root applies the same defaults both ways.
-    rooted = tool_modes.apply(interrupt_on, tools, plan)  # type: ignore[arg-type]
+    rooted = tool_modes.apply(interrupt_on, tools, plan)
     assert "mail" not in (rooted.interrupt_on or {})
     assert rooted.auto_allowed["mail"] == "tool_default"
 
@@ -850,7 +824,6 @@ async def test_a_tool_editor_sets_and_clears_the_default_and_the_table_follows(
     assert set_.json()["approval_default"]["mode"] == "when"
     view = (await client.get(f"/api/agents/{agent.id}/tool-approval")).json()
     mail = next(tool for tool in view["tools"] if tool["name"] == "send_mail")
-    # The company's default keeps external mutations forced: the tool's default cannot speak.
     assert {cell["layer"] for cell in mail["cells"]} == {"company_forced"}
 
     again = await client.put(url, json={"default": {"mode": "always"}})
@@ -873,7 +846,7 @@ async def test_a_tool_editor_sets_and_clears_the_default_and_the_table_follows(
         ("tool", str(tool_id), "success")
     }
     assert all(meta["scope"] == "tool" for meta in metas)
-    assert "corp.com" not in str(metas)  # modes, never the rule
+    assert "corp.com" not in str(metas)
 
 
 @pytest.mark.asyncio
@@ -907,7 +880,6 @@ async def test_mcp_defaults_reach_the_agents_table_tool_before_server(
     listed = (await client.get(f"/api/mcp-servers/{server.id}")).json()
     assert listed["approval_default"] == {"mode": "always"}
 
-    # A tool of another server is not reachable through this server's route.
     other, foreign = await _mcp_tool(db)
     crossed = f"/api/mcp-servers/{server.id}/tools/{foreign.id}/approval-default"
     assert (await client.put(crossed, json={"default": {"mode": "always"}})).status_code == 404

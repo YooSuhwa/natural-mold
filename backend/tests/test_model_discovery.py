@@ -118,11 +118,9 @@ async def test_discover_anthropic_uses_static_catalog(db: AsyncSession) -> None:
 
     cred = await _make_credential(db, definition_key="anthropic", data={"api_key": "k"})
 
-    # No HTTP mock — discovery must not make any outbound call.
     results = await model_discovery.discover_from_credential(db, cred)
     assert results, "expected at least one Anthropic model"
     assert all(m.provider == "anthropic" for m in results)
-    # Pricing should come from LiteLLM enrichment.
     assert any(m.cost_per_input_token is not None for m in results)
     assert all(m.source in {"litellm", "manual"} for m in results)
 
@@ -177,7 +175,6 @@ async def test_discover_openrouter_uses_inline_pricing(
     assert haiku.supports_reasoning is True
     assert haiku.supports_vision is True
 
-    # No pricing → catalog fallback (or 'manual' if catalog also silent).
     free = by_name["free-only"]
     assert free.source in {"litellm", "manual"}
 
@@ -214,9 +211,6 @@ async def test_discover_google_filters_to_generate_content(
     names = {m.model_name for m in results}
     assert names == {"gemini-2.0-flash"}
     assert results[0].provider == "google_genai"
-    # context_window comes from the live ai-model-list snapshot (curated
-    # registry, 1st-priority source). Older LiteLLM-only fixtures reported
-    # the raw 1_048_576 token figure; the curated value rounds to 1M.
     assert results[0].context_window in {1_048_576, 1_000_000}
     assert results[0].max_output_tokens == 8192
 
@@ -232,7 +226,7 @@ async def test_discover_openai_compatible_passes_all(db: AsyncSession) -> None:
                 "data": [
                     {"id": "llama3:70b"},
                     {"id": "mistral-7b"},
-                    {"id": "babbage-002"},  # would be filtered for official OpenAI
+                    {"id": "babbage-002"},
                 ]
             },
         )

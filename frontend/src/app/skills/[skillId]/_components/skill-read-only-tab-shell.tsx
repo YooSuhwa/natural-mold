@@ -16,12 +16,6 @@ function ReadOnlyNotice() {
   )
 }
 
-/**
- * Studio tab for a caller without `can_edit` (plan 13.9 "탭별 can_view / can_edit"): the
- * body stays readable but its controls are disabled, and the footer (save, rollback)
- * and overlay (confirm dialogs) are dropped. The sidebar (file/revision navigation)
- * keeps working.
- */
 export function renderSkillReadOnlyTabShell(slots: SkillDetailTabSlots): ReactNode {
   return renderSkillStudioTabShell({
     ...slots,

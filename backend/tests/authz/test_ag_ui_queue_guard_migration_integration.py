@@ -77,7 +77,6 @@ def assert_catalog(lab: RlsLab, revision: str, *, guard: bool) -> None:
 
 
 async def deployed_table(db: AsyncSession, name: str) -> sa.Table:
-    # A historical writer must only use columns present in the deployed catalog.
     connection = await db.connection()
     return await connection.run_sync(
         lambda conn: sa.Table(name, sa.MetaData(), autoload_with=conn, resolve_fks=False)
@@ -85,8 +84,6 @@ async def deployed_table(db: AsyncSession, name: str) -> sa.Table:
 
 
 async def persist_input(db: AsyncSession, owner: Actor, *, selected: bool) -> UUID:
-    # The i51 writer did not know current account or feature-setting columns.
-    # Insert the deployed queue and receipt shape under the ordinary application role.
     agent_id = await db.scalar(
         sa.select(Conversation.agent_id).where(Conversation.id == owner.conversation)
     )
@@ -234,7 +231,6 @@ async def test_upgrade_keeps_selected_pending_receipt(
     await asyncio.to_thread(command.upgrade, config, _I51)
     assert_catalog(lab, _I51, guard=False)
     if provisional:
-        # The provisional schema had the same live guard but its stamp still pointed at i51.
         await asyncio.to_thread(command.upgrade, config, _I52)
         await asyncio.to_thread(command.stamp, config, _I51)
     assert_catalog(lab, _I51, guard=provisional)
@@ -289,7 +285,6 @@ async def test_upgrade_fails_only_unstarted_ambiguous_claim_and_preserves_worker
         run_id = await claim_without_pin(db, owner, input_id)
         before = await saved_rows(db, owner)
 
-    # This original claim carries positive evidence that the worker observed the default branch.
     async with tenant_session(default.context, maker=sessions) as db:
         default_input = await persist_input(db, default, selected=False)
         await claim_without_pin(db, default, default_input, attested_default=True)
@@ -318,8 +313,6 @@ async def test_upgrade_fails_only_unstarted_ambiguous_claim_and_preserves_worker
             )
         )
         active_before = await saved_rows(worker, active)
-        # The worker owns the row before the migration can obtain its lock. Observe PostgreSQL's
-        # actual lock wait before letting the worker commit its new execution state.
         upgrading = asyncio.create_task(asyncio.to_thread(command.upgrade, config, _I52))
         try:
             async with asyncio.timeout(30):

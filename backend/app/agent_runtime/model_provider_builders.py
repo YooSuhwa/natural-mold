@@ -59,9 +59,8 @@ def _apply_context_window_profile(model: BaseChatModel, context_window: int | No
         return
     try:
         existing = getattr(model, "profile", None) or {}
-        # Provider chat models expose this optional runtime attribute dynamically.
         setattr(model, "profile", {**existing, "max_input_tokens": cw})  # noqa: B010
-    except Exception:  # noqa: BLE001 — profile write is best-effort
+    except Exception:
         logger.debug("context_window profile injection failed", exc_info=True)
 
 
@@ -88,8 +87,6 @@ def create_chat_model(
     default_cls: type[BaseChatModel] = model_attr("ChatOpenAI")
     cls = PROVIDER_MAP.get(provider, default_cls)
 
-    # ``context_window`` is consumed here (injected into ``model.profile`` for
-    # the auto-summarization threshold), not forwarded to the model constructor.
     context_window = extra.pop("context_window", None)
 
     fallback_key = _ENV_FALLBACK.get(provider) if allow_env_fallback else None
@@ -119,8 +116,6 @@ def create_chat_model(
 
     single_send = extra.get("_moldy_single_send") is True
     if single_send:
-        # The direct chat retry middleware allocates every candidate send.
-        # Google's SDK counts attempts; OpenAI and Anthropic count retries.
         kwargs["max_retries"] = 1 if provider == "google" else 0
         kwargs["metadata"] = {"moldy_provider": provider}
     kwargs["stream_usage"] = True
@@ -142,8 +137,6 @@ def create_chat_model(
 
     model = cls(**kwargs)
     if single_send:
-        # Keep the constructed SDK origin private. model_copy retains it for
-        # bound tools, and a later mutation of the client cannot replace it.
         client = getattr(model, "root_async_client", None)
         object.__setattr__(
             model, "_moldy_stream_retry_origin", gateway_origin(getattr(client, "base_url", None))
@@ -253,6 +246,5 @@ def _apply_openai_ssl_clients(cls: type[BaseChatModel], kwargs: dict[str, Any]) 
     """ChatOpenAI 계열만 truststore 기반 SSL client 주입 (사내 VPN / corp proxy 호환)."""
 
     if cls is model_attr("ChatOpenAI") or cls is ConversationCacheChatOpenAI:
-        # 11.9: the shared outbound constructors (httpx default 5s; the SDK sets its own).
         kwargs["http_async_client"] = outbound_http_client(timeout=5.0)
         kwargs["http_client"] = outbound_sync_http_client(timeout=5.0)

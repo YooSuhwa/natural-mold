@@ -50,7 +50,6 @@ function extractImageUrls(data: unknown): string[] {
     }
   }
 
-  // 도구 결과가 JSON 문자열로 전달되는 경우 파싱 시도 (일부 MCP/HTTP 도구)
   if (typeof data === 'string') {
     try {
       walk(JSON.parse(data))
@@ -59,7 +58,6 @@ function extractImageUrls(data: unknown): string[] {
     walk(data)
   }
 
-  // MCP 도구 결과: [{type:'text', text:'JSON문자열'}] 형태 처리
   if (Array.isArray(data)) {
     for (const item of data) {
       if (
@@ -158,7 +156,6 @@ export function ToolFallbackPanel({
   const conversationId = useChatConversationId()
   const leadingIcon = useToolIcon(toolName)
   const mcpServerName = useMcpToolServer(toolName)
-  // 그룹 자식이면 도구명(그룹 헤더에 이미 있음) 대신 호출별 인자/결과 요약을 제목으로.
   const isGroupChild = useIsToolGroupChild()
   const pillTitle = (isGroupChild ? toolCallChildLabel(args, result) : null) ?? toolName
   const hasArgs = args && Object.keys(args).length > 0
@@ -256,9 +253,6 @@ export function GenericToolFallback({
   readonly toolCallId?: string
   readonly status: { readonly type: string }
 }) {
-  // shape 기반 검색 라우팅 — 이름 매칭이 어긋난 검색 도구(사용자가 이름을
-  // 바꾼 registry 도구, MCP 검색 도구)도 결과가 검색 shape이면 리치 카드로
-  // 렌더한다. 판정은 보수적(results|items 배열 + title + url|link 필수).
   if (isWorkflowToolName(toolName) && toolCallId) {
     return <WorkflowToolCard toolCallId={toolCallId} result={result} />
   }

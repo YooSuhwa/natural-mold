@@ -81,7 +81,6 @@ async def test_service_findings_get_the_rrn_fallback(service) -> None:
     assert spans == {("PERSON", "김민수", MODEL_PACK), ("RRN", "880315-3123456", MODEL_PACK)}
     assert len(seen) == 1
     assert "Authorization" not in seen[0].headers
-    # Korean goes as UTF-8, not \\u escapes (the service's 1 MiB limit counts bytes).
     assert "김민수".encode() in seen[0].content
 
 
@@ -131,7 +130,7 @@ async def test_unavailable_is_logged_once_without_the_text(
 
 async def test_texts_are_batched_and_an_oversized_text_uses_the_rules_pack(service) -> None:
     seen = service(_person_reply)
-    huge = TEXT + "가" * (1 << 19)  # over 1 MiB as UTF-8
+    huge = TEXT + "가" * (1 << 19)
     texts = [TEXT] * 70 + [huge]
 
     results = await detect_texts(texts, [MODEL_PACK])

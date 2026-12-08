@@ -115,8 +115,6 @@ async def _list_during_change(
     expected_files: set[UUID],
     change: Callable[[], Awaitable[None]],
 ) -> dict:
-    # Commit the independent change as the handler checks which file IDs it may
-    # return. Attribution calculated before this boundary would now be stale.
     original = room_file_publications.visible_file_ids
     changed = False
 

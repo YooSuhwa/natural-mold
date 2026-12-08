@@ -31,8 +31,8 @@ from app.services.user_service import delete_user
 from tests.authz.head_template_database import alembic_config
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
 from tests.integration.room_work_graph import WORK_TABLES, insert_work_graph
-from tests.integration.test_room_budget_locking import _unclaim  # noqa: PLC2701
-from tests.integration.test_room_schema_migration import _reject  # noqa: PLC2701
+from tests.integration.test_room_budget_locking import _unclaim
+from tests.integration.test_room_schema_migration import _reject
 
 BEFORE = "i72_room_work"
 TARGET = "i73_room_journal"
@@ -119,7 +119,6 @@ def test_i73_pins_the_initial_version_without_publishing_existing_work(
                         assignments.c.id == ids["room_assignments"]
                     )
                 ).one() == (message_id, 1)
-            # Backfill cannot manufacture a publication, command success or replayable wake.
             for name in ("room_command_receipts", "room_events"):
                 assert db.scalar(sa.select(sa.func.count()).select_from(_table(db, name))) == 0
             assert set(db.scalars(sa.select(_table(db, "rooms").c.journal_seq))) == {0}
@@ -214,7 +213,6 @@ def test_i73_existing_assignments_pin_immutable_content_and_reject_foreign_versi
     with lab.admin.begin() as db:
         tables = {name: _table(db, name) for name in JOURNAL_TABLES}
         first, foreign = graphs
-        # Version 3 exists only in the other room, while both root requests still pin v1.
         _edit(db, tables, foreign, version=3)
         requests, assignments = _table(db, "room_requests"), _table(db, "room_assignments")
         assert list(db.scalars(sa.select(requests.c.input_version))) == [1, 1]
@@ -229,7 +227,6 @@ def test_i73_existing_assignments_pin_immutable_content_and_reject_foreign_versi
             .values(current_version=3),
             "23503",
         )
-        # A pin, even to a different valid local version, is write-once.
         _reject(
             db,
             assignments.update()
@@ -244,8 +241,6 @@ def test_i73_existing_assignments_pin_immutable_content_and_reject_foreign_versi
             .values(input_version=2),
             "23514",
         )
-        # Old writers during deployment may leave pins unset. Their first pin must still
-        # resolve to the version of the same request message and room.
         _reject(
             db,
             assignments.update()
@@ -336,7 +331,6 @@ def test_i73_journal_rows_force_company_isolation_and_refuse_lossy_downgrade(
 def exportable_rooms(
     edited_rooms: tuple[RlsLab, list[dict[str, UUID]]],
 ) -> tuple[RlsLab, list[dict[str, UUID]]]:
-    # The current export/purge metadata reads every mapped table, including later revisions.
     lab, graphs = edited_rooms
     command.upgrade(alembic_config(lab.admin_url), "head")
     return lab, graphs

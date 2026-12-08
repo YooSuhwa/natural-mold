@@ -37,7 +37,6 @@ async function readIdentity(signal: AbortSignal) {
   return org ? user.id + ":" + org.id : null;
 }
 
-/** Preserve occupied slots when a roster is reordered, or a member leaves. */
 export function assignSlots(
   roster: StudioAgent[],
   previous: (string | null)[],
@@ -155,7 +154,6 @@ export class StudioStaff {
               error.status === 429 ||
               error.status >= 500)))
       ) {
-        // A temporary outage must not unmount an open editor and discard its local draft.
         this.publish({ ...this.state, status: "stale" });
       } else this.publish(empty("error"));
     }

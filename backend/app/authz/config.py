@@ -19,17 +19,17 @@ class AuthzSettings(BaseSettings):
     data_key_provider: Literal["local", "transit"] = "local"
     tenant_data_keys_enabled: bool = False
     sso_enabled: bool = True
-    sso_public_base_url: str = ""  # H-08: public Moldy URL for IdP redirect URIs (else request)
+    sso_public_base_url: str = ""
     authz_mode: Literal["legacy", "shadow", "enforce"] = "legacy"
     authz_enforce_types: str = ""
     openfga_api_url: str = "http://openfga:8080"
     openfga_api_token: SecretStr = SecretStr("")
     openfga_ca_cert: str = ""
     vault_ca_cert: str = ""
-    credential_http_allowed_hosts: str = ""  # 11.9: http allowed for credentialed calls
-    outbound_private_allowed_hosts: str = ""  # 11.9: exempt from the SSRF private-IP block
+    credential_http_allowed_hosts: str = ""
+    outbound_private_allowed_hosts: str = ""
     credential_empty_hosts_policy: Literal["warn", "enforce"] = "warn"
-    internal_plaintext_hosts: str = ""  # 15.2.1: hosts exempt from the production TLS check
+    internal_plaintext_hosts: str = ""
     openfga_store_name: str = "moldy"
     openfga_store_id: str = ""
     openfga_model_id: str = ""
@@ -38,7 +38,6 @@ class AuthzSettings(BaseSettings):
     authz_reconcile_cron: str = "0 3 * * *"
     authz_delegation_cron: str = "30 3 * * *"
     authz_shadow_max_rps: int = Field(default=50, ge=0)
-    # personal_tenant: an uninvited signup gets its own company and organization.
     registration_policy: Literal["default_org", "personal_tenant", "invite_only", "closed"] = (
         "default_org"
     )
@@ -48,12 +47,10 @@ class AuthzSettings(BaseSettings):
 
     @model_validator(mode="after")
     def _personal_tenants_need_multi_tenant(self) -> "AuthzSettings":
-        # single_tenant shares file storage across companies and lets a company admin
-        # manage its own usage limits; neither is safe for self-service companies.
         if self.registration_policy == "personal_tenant" and self.deployment_mode != (
             "multi_tenant"
         ):
             raise ValueError("REGISTRATION_POLICY=personal_tenant requires multi_tenant")
         if self.registration_policy == "personal_tenant":
-            parse_default_limits(self.tenant_default_limits)  # every signup would fail on it
+            parse_default_limits(self.tenant_default_limits)
         return self

@@ -137,12 +137,10 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             if not agent:
                 return "에이전트를 찾을 수 없습니다."
 
-            # W-7: deepcopy로 SQLAlchemy JSON mutation detection 보장
             configs = copy.deepcopy(list(agent.middleware_configs or []))
             for mc in configs:
                 if mc.get("type", "").lower() == middleware_name.lower():
                     merged = {**mc.get("params", {}), **params}
-                    # Only the keys being changed: older stored keys stay as they are.
                     errors = param_change_errors(mc["type"], mc.get("params", {}), params)
                     if errors:
                         details = "; ".join(f"{key}: {why}" for key, why in errors.items())

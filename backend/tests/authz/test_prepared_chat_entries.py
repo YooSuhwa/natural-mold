@@ -96,7 +96,7 @@ async def test_chat_and_protocol_start_consume_the_exact_lease(
             .select_from(MessageEventChunk)
             .where(MessageEventChunk.assistant_msg_id == str(row.id))
         )
-    assert chunks  # stream events persisted through the gated capability callback
+    assert chunks
 
 
 @pytest.mark.asyncio
@@ -308,7 +308,6 @@ async def test_workflow_resume_retains_its_output_schema_on_the_native_runner(
 async def test_unsupported_agent_falls_back_to_legacy_deterministically(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A configured OpenAI moderation owns its client, not leasable: legacy path, logged + counted.
     harness = await ekit.setup(db, tmp_path, monkeypatch, [AIMessage("done")], provider="openai")
     agent = await db.get(Agent, harness.seeded.graph.agent_id)
     assert agent is not None
@@ -327,7 +326,6 @@ async def test_unsupported_agent_falls_back_to_legacy_deterministically(
 
     assert prepared_conversation_start.FALLBACKS == {"middleware:openai_moderation": 1}
     assert harness.prepare_agent_calls == 1 and harness.leases == []
-    # The legacy transition really started the run, whose (spied) prepare failed.
     assert (row.status, row.error_code) == ("failed", "runtime_error")
     assert row.started_at is not None and row.worker_instance_id is not None
     assert row.runtime_materialized_at is None and row.runtime_materialization_sha256 is None
@@ -341,8 +339,6 @@ async def test_archive_wins_conversation_create_without_escape(
 ) -> None:
     case, w = await _case(db, lifecycle_client)
     context = _context(case)
-    # Create-first: the conversation (with its accepted run) commits before the
-    # archive enumeration, so archive enumerates it and terminalizes the run.
     early = await create_conversation(db, w.agent_id, context=context)
     run = ConversationRun(
         conversation_id=early.id,
@@ -370,7 +366,6 @@ async def test_archive_wins_conversation_create_without_escape(
     assert archived is not None
     assert (archived.status, archived.error_code) == ("failed", "organization_archived")
 
-    # Archive-first: creation is denied with zero conversation/run/audit delta.
     counts = [await _count(db, model) for model in (Conversation, ConversationRun, AuditEvent)]
     with pytest.raises(AppError) as denied:
         await create_conversation(db, w.agent_id, context=context)

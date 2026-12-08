@@ -29,7 +29,6 @@ def create_policy(name: str, read: str, write: str) -> None:
 def upgrade() -> None:
     require_rollout_receipt(stabilization=False)
     if op.get_bind().dialect.name != "postgresql":
-        # SQLite validates schema/migrations; PostgreSQL is the supported RLS engine.
         return
     for policy in policy_inventory(op.get_bind()):
         create_policy(policy.table, policy.read, policy.write)

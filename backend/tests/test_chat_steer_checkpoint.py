@@ -146,8 +146,6 @@ async def test_new_process_recovers_consumed_receipt_and_leaves_prepared_row_unc
             thread, run, tenant, checkpoint_id=snapshot.get("configurable", {})["checkpoint_id"]
         )
         await _write(writer, config, _receipts(run, consumed, staged=(staged,)))
-    # Spawn a fresh interpreter after the writer has closed its connection. It
-    # cannot inherit an in-process callback, compiled graph, or cached receipt.
     with ProcessPoolExecutor(
         max_workers=1, mp_context=multiprocessing.get_context("spawn")
     ) as pool:
@@ -177,7 +175,6 @@ async def test_prepared_lease_accepts_own_root_but_not_its_previous_run_seed() -
     assert await confirmed_steer_ids(thread, run, [row_id], saver=saver, tenant_id=tenant) == {
         row_id
     }
-    # A subsequent process has only the authorized upstream saver.
     assert await confirmed_steer_ids(thread, run, [row_id], saver=upstream, tenant_id=tenant) == {
         row_id
     }

@@ -52,7 +52,7 @@ def row_locks() -> Iterator[list[tuple[str, str]]]:
         if state.is_select and lock is not None:
             froms = state.statement.get_final_froms()  # type: ignore[attr-defined]
             seen.append((getattr(froms[0], "name", ""), "share" if lock.read else "update"))
-        elif state.is_update:  # e.g. the org epoch bump (row lock without a SELECT)
+        elif state.is_update:
             table = getattr(state.statement, "table", None)
             seen.append((getattr(table, "name", ""), "write"))
 
@@ -116,7 +116,7 @@ async def test_rerunning_removal_of_a_removed_member_revokes_left_over_grants(
 ) -> None:
     tool = await add_tool(db)
     await _share(db, tool.id)
-    await db.execute(  # a removal from before E-02 left the grant active
+    await db.execute(
         update(OrganizationMember)
         .where(
             OrganizationMember.org_id == TEST_ORG_ID,
@@ -167,7 +167,7 @@ async def test_share_level_and_expiry_changes_lock_the_org_before_the_member_row
     assert (
         await client.post(path, json={"principal": principal, "level": "viewer"})
     ).status_code == 201
-    with row_locks() as seen:  # level change: revoke (org epoch) + create (member row)
+    with row_locks() as seen:
         changed = await client.post(path, json={"principal": principal, "level": "editor"})
     assert changed.status_code == 201, changed.text
     assert seen[0] == ("organizations", "update")
@@ -176,7 +176,7 @@ async def test_share_level_and_expiry_changes_lock_the_org_before_the_member_row
     path = f"{base('agent', agent.id)}/grants"
     first = {"principal": principal, "level": "consumer", "expires_at": "2999-01-01T00:00:00Z"}
     assert (await client.post(path, json=first)).status_code == 201
-    with row_locks() as seen:  # expiry change in place: marker (org epoch) after member row
+    with row_locks() as seen:
         moved = await client.post(path, json={**first, "expires_at": "2998-01-01T00:00:00Z"})
     assert moved.status_code in (200, 201), moved.text
     assert seen[0] == ("organizations", "update")

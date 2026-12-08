@@ -148,8 +148,6 @@ async def room_steer_target(
         .execution_options(populate_existing=True)
     )
     if lock:
-        # Terminal observation holds the physical run before the assignment. A racing terminal
-        # transaction wins instead of creating a cycle with a command holding the Room prefix.
         query = query.with_for_update(of=run, skip_locked=True)
     pair = (await db.execute(query)).tuples().one_or_none()
     if pair is None:

@@ -41,8 +41,6 @@ async def _deployed(db: AsyncSession) -> tuple[Target, dict[str, str], str]:
     return target, {"Authorization": f"Bearer {cleartext}"}, deployment.public_id
 
 
-# The key owner's agent stays put; OpenFGA alone varies. Keys on agents the owner does not
-# own are deferred (progress D-06 -> F-02/F-08): moving the agent makes the key opaque 401.
 KEY_HELD = {"deployer": ("can_run", "can_deploy"), "runner": ("can_run",), "none": ()}
 
 
@@ -79,8 +77,6 @@ async def _agent_target() -> Target:
     return Target("agents", "agent", uuid.UUID(agent_id), {"agent_id": agent_id}, "consumer")
 
 
-# Deployments on agents the caller does not own stay owner-scoped (D-06 -> F-02/F-08): the
-# agent is loaded in the caller's private scope first, so every non-owner is the 404.
 NOT_OWNED = {(a, m): 404 for a in ("granted", "visible", "stranger") for m in ("enforce", "down")}
 CREATE = Probe("POST /api/agent-api/deployments", ok=201, known=NOT_OWNED, gate=DEPLOY)
 
@@ -95,7 +91,7 @@ async def test_deployment_create_rechecks_can_deploy(
 
 
 @pytest.mark.parametrize("mode", MODES)
-@pytest.mark.parametrize("actor", PRIVATE_ACTORS)  # shared agents: deferred as above
+@pytest.mark.parametrize("actor", PRIVATE_ACTORS)
 async def test_deployment_candidates_list_confirmed_agents(
     client: AsyncClient, matrix: Matrix, actor: Actor, mode: Mode
 ) -> None:
@@ -104,7 +100,6 @@ async def test_deployment_candidates_list_confirmed_agents(
     await matrix.check_list(client, route, actor, mode, target, id_key="agent_id")
 
 
-# PATCH re-checks the trigger's agent#can_run (9.1, held below); the run history does not.
 TRIGGER_PROBES = (
     Probe("GET /api/triggers/{trigger_id}/runs"),
     Probe(

@@ -5,7 +5,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toolApprovalApi } from '@/lib/api/tool-approval'
 import { toolApprovalQueryKeys } from '@/lib/query-keys/tool-approval'
 
-/** The agent's tool approval settings, the company cap and the effective table. */
 export function useToolApproval(agentId: string | undefined) {
   return useQuery({
     queryKey: toolApprovalQueryKeys.view(agentId ?? ''),

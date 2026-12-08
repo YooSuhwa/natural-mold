@@ -58,7 +58,6 @@ const ROUTE_LABELS: Record<string, string> = {
   template: 'nav.template',
 }
 
-// Slugs whose label depends on the parent segment (`members` under company vs organization).
 const SCOPED_LABELS: Record<string, string> = {
   'company/members': 'appSettings.nav.companyMembers',
   'company/policies': 'appSettings.nav.companyPolicies',
@@ -75,13 +74,10 @@ const SCOPED_LABELS: Record<string, string> = {
   'conversations/new': 'nav.newConversation',
 }
 
-// Segments that never have their own page — always skip
-// `admin` only groups operator pages (/settings/admin/authz); it has no page itself.
 const SKIP_SEGMENTS = new Set(['agents', 'conversations', 'admin'])
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
-/** Id segments resolved to a name; a generic label stands in until (or unless) it loads. */
 type IdKind =
   | 'agent'
   | 'conversation'
@@ -123,13 +119,11 @@ function ConversationTitle({
 }
 
 function SkillName({ id, fallback }: { id: string; fallback: string }) {
-  // A 403/404 (no access) leaves `data` empty — never show the raw id.
   const { data: skill } = useSkill(id)
   return <>{skill?.name ?? fallback}</>
 }
 
 function MarketplaceItemName({ id, fallback }: { id: string; fallback: string }) {
-  // detail page 에서 동일 query 가 이미 cache 되어 있어 추가 round-trip 없음.
   const { data: item } = useMarketplaceItem(id)
   return <>{item?.name ?? fallback}</>
 }
@@ -172,7 +166,6 @@ function CrumbContent({ crumb, agentId }: { crumb: Crumb; agentId: string | null
   const t = useTranslations()
   if (!crumb.idKind) return <>{crumb.label}</>
   const id = crumb.label
-  // A run has no name: its short id is the label.
   const fallback = t(FALLBACK_LABELS[crumb.idKind], { id: id.slice(0, 8) })
   switch (crumb.idKind) {
     case 'agent':
@@ -228,15 +221,12 @@ export function BreadcrumbNav() {
     if (isId && parent === 'agents') agentId = segment
 
     if (SKIP_SEGMENTS.has(segment)) continue
-    // 빌더 세션 uuid는 자체 라벨이 없다 — '빌더' 크럼(인덱스 링크)까지만 표시.
     if (isId && parent === 'builder') continue
-    // An invitation token is a secret, not a label.
     if (parent === 'invite') continue
 
     const idKind = isId ? (ID_PARENTS[parent] ?? null) : null
     const key = SCOPED_LABELS[`${parent}/${segment}`] ?? (isId ? undefined : ROUTE_LABELS[segment])
     const label = key ? t(key) : segment
-    // `/invite` has no page of its own: its crumb is the current page.
     const isLast = i === segments.length - 1 || segment === 'invite'
     crumbs.push({ label, href, isLast, idKind })
   }

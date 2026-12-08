@@ -70,8 +70,6 @@ def is_omitted_user_message(message: object) -> bool:
 def _check_public_channels[T](values: dict[str, T]) -> dict[str, T]:
     if not PRIVATE_STEER_CHANNELS.isdisjoint(values):
         raise ValueError("Steer delivery receipts are managed by the runtime")
-    # LangChain accepts flat message dicts, additional_kwargs, and LC constructor
-    # envelopes. Reserve this metadata key throughout the graph-message channel.
     pending: list[object] = [values.get("messages")]
     while pending:
         item = pending.pop()
@@ -84,14 +82,11 @@ def _check_public_channels[T](values: dict[str, T]) -> dict[str, T]:
                 raise ValueError("Steer positioning is managed by the runtime")
             if OMITTED_MEDIA_KEY in item:
                 raise ValueError("Media omission metadata is managed by the runtime")
-            # Content blocks are data. Only message/envelope fields can mint
-            # the runtime's additional_kwargs, including flattened LC fields.
             pending.extend(value for key, value in item.items() if key != "content")
         elif isinstance(item, list):
             pending.extend(item)
     return values
 
 
-# Keep the existing object on the wire and in OpenAPI; a named type alias adds a $ref.
 _Value = TypeVar("_Value")
 PublicGraphInput = Annotated[dict[str, _Value], AfterValidator(_check_public_channels)]

@@ -7,10 +7,9 @@ from pydantic import JsonValue
 from app.authz.model_document import model_document
 from app.authz.tuple_types import RelationTuple, TupleRuleError
 
-# Supplied per query by AuthzService (plan 7.3); never stored on a tuple.
 RUNTIME_PARAMETERS = frozenset({"current_time", "run_source", "user_ip"})
 
-_Restriction = tuple[str, str, str]  # (subject type, subject relation, condition)
+_Restriction = tuple[str, str, str]
 
 
 def _mapping(value: JsonValue) -> dict[str, JsonValue]:

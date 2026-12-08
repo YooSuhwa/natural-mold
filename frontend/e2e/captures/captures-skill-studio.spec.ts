@@ -3,15 +3,6 @@ import { capture, DESKTOP_VIEWPORT, scriptedModelId, settle } from './_capture-h
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
 import type { CsrfHeaders } from '../fixtures'
 
-/**
- * Phase 2 — 스킬 스튜디오 **기능별 전수 검증 투어** (20장).
- *
- * 화면 나열이 아니라 이번 릴리스의 사용자 플로우를 실 백엔드에서 하나씩
- * 조작·단언하며 캡처한다: 목록 표/검색/행 액션/벌크 삭제 실행, 연결 실카운트,
- * 소스 편집→리비전 생성, 버전 diff, read-only 뷰어, 평가/설정 탭, 게시 가드,
- * 스킬 스위처 탭 유지, 레거시 딥링크 redirect, 빌더 스코프/개선 진입/인덱스.
- * E2E_CAPTURE_TOUR=1 게이트, scripted system LLM 전제(E2E_LLM_* 비움).
- */
 
 const WAVE = 'skill-studio'
 
@@ -50,8 +41,6 @@ test.describe('Skill studio captures', () => {
     const csrfHeaders = await loginApi(request)
     const skillIds: string[] = []
     let agentId: string | null = null
-    // 멱등성 — 직전 타임아웃 런의 finally는 실행되지 않으므로(slug unique 충돌
-    // 방지) 같은 시드 잔존물을 먼저 정리한다.
     const TOUR_SLUGS = new Set([
       'meeting-actions',
       'weekly-report',
@@ -105,7 +94,6 @@ test.describe('Skill studio captures', () => {
           }),
         )
       }
-      // used_by_count 실집계 검증용 — A를 쓰는 에이전트.
       const modelId = await scriptedModelId(request)
       const agent = await apiPostJson(request, `${API_BASE}/api/agents`, csrfHeaders, {
         name: '회의 비서',
@@ -249,8 +237,6 @@ test.describe('Skill studio captures', () => {
       })
       await shot(page, '19-improve-builder-chat.png')
 
-      // ── 20. 빌더 인덱스 — **방금 만든 세션**이 이력에 반영(list invalidate).
-      // 재실행 잔존 세션으로도 통과하는 토톨로지를 막기 위해 세션 id로 스코프.
       await page.goto('/skills/builder', { waitUntil: 'domcontentloaded' })
       await expect(
         page

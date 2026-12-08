@@ -47,7 +47,6 @@ def _add_modes(table: str) -> None:
 
 def _fill_allowed_hosts() -> None:
     bind = op.get_bind()
-    # Ids stay untyped: values round-trip as the driver returned them, on any dialect.
     servers = sa.table("mcp_servers", sa.column("credential_id"), sa.column("url", sa.String()))
     credentials = sa.table("credentials", sa.column("id"), sa.column("allowed_hosts", sa.JSON()))
     hosts: dict[object, set[str]] = {}

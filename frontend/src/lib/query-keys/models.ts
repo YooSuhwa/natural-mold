@@ -2,7 +2,6 @@ import type { ModelListKind } from '@/lib/types/model'
 
 export const modelQueryKeys = {
   all: ['models'] as const,
-  // The default picker list (visible chat models) keeps its historic key.
   list: (includeHidden = false, kind: ModelListKind = 'chat') =>
     kind === 'chat'
       ? includeHidden

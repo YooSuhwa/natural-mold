@@ -94,7 +94,6 @@ def _in_reach(scope: ReferenceScope) -> tuple[ColumnElement[bool], ...]:
     return (
         *_ordinary(scope),
         Conversation.id != scope.conversation_id,
-        # A current turn may already have checkpoints and files, but no final verdict.
         ~select(ConversationRun.id)
         .where(
             ConversationRun.conversation_id == Conversation.id, ConversationRun.is_active.is_(True)
@@ -104,8 +103,6 @@ def _in_reach(scope: ReferenceScope) -> tuple[ColumnElement[bool], ...]:
 
 
 def _files(scope: ReferenceScope) -> tuple[ColumnElement[bool], ...]:
-    # A null pointer is a legacy artifact for which the resolver finds the latest
-    # version. An explicit pointer must belong to this artifact.
     version = (
         select(ArtifactVersion.id)
         .where(
@@ -119,7 +116,6 @@ def _files(scope: ReferenceScope) -> tuple[ColumnElement[bool], ...]:
     )
     return (
         *_in_reach(scope),
-        # File contents and paths have no per-turn refusal projection.
         Conversation.id.not_in(protected_conversations(scope.context.tenant_id)),
         ConversationArtifact.conversation_id == Conversation.id,
         ConversationArtifact.status == "ready",
@@ -177,7 +173,6 @@ async def _require_on(db: AsyncSession, scope: ReferenceScope) -> None:
         )
         if origin is None:
             raise ReferenceUnavailable
-        # Tool calls can outlive the initial request and its cached authorization result.
         with fresh_run_decision_scope(consistency="HIGHER_CONSISTENCY"):
             await require_agent_run(scope.context, scope.agent_id)
     except AppError:
@@ -279,8 +274,6 @@ async def read_conversation(
         ChatResourceReference(kind="conversation", id=conversation_id),
         require_refusal_record=protected,
     )
-    # The checkpoint pool is separate from this transaction. A new run, refusal or
-    # ownership change during hydration invalidates its earlier decision.
     if await db.scalar(permitted) != protected:
         raise ReferenceUnavailable
     return frozen

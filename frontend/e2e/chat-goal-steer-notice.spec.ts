@@ -266,7 +266,6 @@ test('a goal edited during a tool call delivers one verified result after a fres
     const history = object(await apiGetJson(request, `${base}/messages`))
     expect(history.messages).toEqual([])
 
-    // Prepare the revised criteria in a second tab. Save only once the first run has started.
     const editor = await openTab(chat, `${chatPath}#conversation-goal`)
     const editingCard = editor.locator('#conversation-goal')
     await editingCard.getByRole('button', { name: /목표 수정|Edit goal/i }).click()

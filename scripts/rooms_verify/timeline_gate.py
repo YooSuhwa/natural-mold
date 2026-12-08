@@ -1,6 +1,5 @@
 """Run one Rooms timeline scenario against two API replicas of the selected Git revision."""
 
-# ruff: noqa: E402 -- standalone CLI locates the repository's isolated acceptance helpers.
 from __future__ import annotations
 
 import argparse

@@ -125,7 +125,6 @@ def test_build_skill_zip_bytes_from_dir_preserves_binary_bytes(tmp_path: Path) -
     with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
         assert zf.read("demo/assets/logo.png") == PNG_BYTES
 
-    # 기존 packager 가드를 그대로 통과해야 한다 (zip-slip/size 재검증 경로).
     info = extract_package(zip_bytes, tmp_path / "extracted")
     assert info.files == ["SKILL.md", "assets/logo.png"]
     assert (tmp_path / "extracted" / "assets" / "logo.png").read_bytes() == PNG_BYTES

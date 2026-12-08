@@ -76,7 +76,7 @@ async def test_a_runner_keeps_private_memory_on_a_shared_agent(
     conversation = await chat_service.create_conversation(db, agent.id, "x", context=caller)
     await db.commit()
     policy = await memory_service.resolve_effective_policy(db, context=caller, agent_id=agent.id)
-    assert policy.write_policy == "ask"  # the agent's own settings apply to every runner
+    assert policy.write_policy == "ask"
     mine = await _save(db, CALLER, agent.id, "caller likes tea", conversation.id)
     theirs = await _save(db, OWNER, agent.id, "owner likes coffee")
     assert mine is not None and mine.user_id == CALLER and theirs is not None
@@ -124,7 +124,6 @@ async def test_a_non_editor_memo_write_becomes_a_proposal_editors_decide(
     proposal = await _propose(db, agent.id)
     assert proposal is not None and proposal.scope == "agent_memo"
     assert proposal.user_id == CALLER and proposal.status == "pending"
-    # the private proposal surface neither shows nor decides it
     hidden = await memory_service.get_memory_proposal(db, proposal_id=proposal.id, context=caller)
     assert hidden is None
     assert (
@@ -132,7 +131,7 @@ async def test_a_non_editor_memo_write_becomes_a_proposal_editors_decide(
         is None
     )
     assert agent_memo_service.read_memo(agent.id) == ""
-    editor = unit_context(CALLER)  # the route decided can_edit; the service trusts it
+    editor = unit_context(CALLER)
     assert [p.id for p in await agent_memo_service.list_memo_proposals(db, agent)] == [proposal.id]
     decided = await agent_memo_service.decide_memo_proposal(
         db, actor=editor, agent=agent, proposal_id=proposal.id, approve=True

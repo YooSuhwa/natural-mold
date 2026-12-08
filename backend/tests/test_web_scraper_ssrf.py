@@ -35,7 +35,7 @@ async def _run_scraper(monkeypatch: pytest.MonkeyPatch, handler, url: str) -> st
         "http://127.0.0.1:8001/api/credentials",
         "http://10.0.0.5/",
         "http://192.168.1.1/",
-        "http://100.64.0.1/",  # carrier-grade NAT
+        "http://100.64.0.1/",
         "http://[::1]/",
         "http://0.0.0.0/",
         "file:///etc/passwd",
@@ -72,7 +72,7 @@ async def test_ensure_url_allowed_accepts_public(monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.setattr(url_guard, "_resolve_host", fake_resolve)
     await ensure_url_allowed("https://example.com/page")
-    await ensure_url_allowed(f"http://{PUBLIC_IP}/page")  # IP literal, no DNS
+    await ensure_url_allowed(f"http://{PUBLIC_IP}/page")
 
 
 async def test_scraper_blocks_metadata_url_without_request(
@@ -86,7 +86,7 @@ async def test_scraper_blocks_metadata_url_without_request(
 
     result = await _run_scraper(monkeypatch, handler, "http://169.254.169.254/latest/")
     assert result.startswith("Error: 허용되지 않는 주소입니다")
-    assert calls == []  # blocked before any network I/O
+    assert calls == []
 
 
 async def test_scraper_blocks_redirect_to_private(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -98,7 +98,7 @@ async def test_scraper_blocks_redirect_to_private(monkeypatch: pytest.MonkeyPatc
 
     result = await _run_scraper(monkeypatch, handler, f"http://{PUBLIC_IP}/start")
     assert result.startswith("Error: 허용되지 않는 주소입니다")
-    assert len(calls) == 1  # first hop only; the private hop was never fetched
+    assert len(calls) == 1
 
 
 async def test_scraper_follows_public_redirect_and_extracts_text(

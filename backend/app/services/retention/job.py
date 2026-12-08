@@ -21,7 +21,7 @@ from app.schemas.retention import RetentionPreview
 from app.services.retention.sweep import Leadership, SweepRequest, always_leader, sweep_tenant
 
 logger = logging.getLogger(__name__)
-SWEPT_TENANT_STATUSES = ("active", "suspended")  # deletion_scheduled belongs to I-07
+SWEPT_TENANT_STATUSES = ("active", "suspended")
 
 
 async def run_retention_sweep(
@@ -54,6 +54,6 @@ async def run_retention_sweep(
                 results[tenant_id] = await sweep_tenant(
                     SweepRequest(db, moment, checkpointer, still_leader or always_leader), tenant_id
                 )
-        except Exception:  # noqa: BLE001 - keep the other companies' sweep alive
+        except Exception:
             logger.exception("retention sweep failed for tenant %s; retried tomorrow", tenant_id)
     return results

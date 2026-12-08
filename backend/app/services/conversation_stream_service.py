@@ -82,7 +82,6 @@ __all__ = [
     "resume_agent_stream",
     "resolve_llm_api_key_for_agent",
 ]
-# Compatibility re-exports: names this module exposed before the I4 split.
 __all__ += ["StreamingResponse", "AsyncSession", "async_sessionmaker", "event_names"]
 __all__ += ["AgentCredentialAccess", "EventBroker", "broker_registry", "AgentRunSource"]
 __all__ += ["make_agent_runtime_name", "resolve_agent_run_identity", "collect_cfg_secret_values"]

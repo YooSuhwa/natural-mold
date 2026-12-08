@@ -40,7 +40,7 @@ async def remember_server_host(
     if credential is None or credential.user_id != actor:
         return
     host = host_of(url)
-    if is_ip_literal(host):  # IP literals only when the owner configures them explicitly
+    if is_ip_literal(host):
         return
     try:
         host = validate_host_pattern(host)

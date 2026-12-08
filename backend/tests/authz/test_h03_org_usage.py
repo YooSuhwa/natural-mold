@@ -27,7 +27,7 @@ from tests.authz.h03_support import (
 
 pytestmark = pytest.mark.asyncio
 BASE = f"/api/orgs/{TEST_ORG_ID}/usage"
-TODAY = date.today()  # noqa: DTZ011 - matches the server-local usage window
+TODAY = date.today()
 
 
 def _spend(table: type, org: UUID, cost: str, **target: UUID) -> object:

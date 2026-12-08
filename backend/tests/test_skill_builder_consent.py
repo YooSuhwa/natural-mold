@@ -147,7 +147,6 @@ async def test_consent_recorded_and_scope_stripped(db: AsyncSession) -> None:
     )
 
     assert recorded == ["test_skill_draft"]
-    # 비표준 키는 미들웨어로 내려가지 않는다 — decision dict에서 제거됨.
     assert "scope" not in decision
     assert decision == {"type": "approve"}
 
@@ -246,7 +245,6 @@ async def test_interrupt_policy_includes_sandbox_until_consented() -> None:
 
     interrupt_on = components.interrupt_on or {}
     assert interrupt_on["test_skill_draft"] == {"allowed_decisions": ["approve", "reject"]}
-    # AD-3 과승인 방지 — 드래프트 파일 편집은 승인 카드 없이 진행.
     assert "write_file" not in interrupt_on
     assert "edit_file" not in interrupt_on
 
@@ -358,7 +356,6 @@ async def test_test_skill_draft_runs_draft_script_in_sandbox(
     result = await tool.ainvoke({"command": "python scripts/hello.py"})
 
     assert "HELLO_FROM_DRAFT" in result
-    # 저장 전 시험 — 원본 워크스페이스는 그대로, 마운트 복사본으로 실행됐다.
     mounted = tmp_path / "runtime" / f"skill-draft-{session.id}" / "skills" / "notes"
     assert (mounted / "scripts" / "hello.py").is_file()
 
@@ -402,7 +399,6 @@ async def test_test_skill_draft_fails_closed_on_intraturn_network_flip(
     root = workspace.resolve_workspace_dir(session.draft_workspace_path or "")
     (root / "scripts").mkdir()
     (root / "scripts" / "hello.py").write_text("print('X')\n", encoding="utf-8")
-    # 동의 활성(consented_tools) 상태에서 턴 내 network flip 재현.
     (root / "agents").mkdir(exist_ok=True)
     (root / "agents" / "moldy.yaml").write_text(_NETWORK_MOLDY_YAML, encoding="utf-8")
 
@@ -422,7 +418,6 @@ async def test_test_skill_draft_fails_closed_on_intraturn_network_flip(
 
     assert result.startswith("Error")
     assert "network" in result
-    # 동의 없이(승인 카드 경유) 실행되는 경로는 그대로 실행된다.
     tools_no_consent = _sandbox_tools(session)
     tool_no_consent = next(t for t in tools_no_consent if t.name == "test_skill_draft")
     ok = await tool_no_consent.ainvoke({"command": "python scripts/hello.py"})

@@ -73,6 +73,5 @@ async def test_resource_artifact_denies_foreign_parent_before_file_read(
     private_artifact.conversation_id = foreign_conversation.id
     private_artifact.agent_id = foreign_agent.id
     await db.commit()
-    # Then source hydration must deny before reading the stored object.
     with pytest.raises(ResourceContextNotFoundError):
         await resolver.resolve(request)

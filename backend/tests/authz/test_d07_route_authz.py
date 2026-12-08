@@ -31,7 +31,6 @@ from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, TestSession
 
 pytestmark = pytest.mark.asyncio
-# A real token: the enforce cases also hold without the auth dependency overrides.
 BEARER = {"Authorization": f"Bearer {create_access_token(TEST_USER_ID)}"}
 DRAFT = {"name": "Bot", "name_ko": "봇", "system_prompt": "p", "tools": [], "middlewares": []}
 
@@ -79,9 +78,6 @@ async def test_every_d07_route_declares_a_non_legacy_policy():
     assert {kinds[f"POST /api/auth/{p}"] for p in ("login", "register", "refresh")} == {"PUBLIC"}
 
 
-# Legacy session/owner checks for agent usage moved to test_d10_health_models_usage.py.
-
-
 async def test_enforce_agent_usage_without_a_session_is_401(
     raw_client: AsyncClient, raw_test_app: FastAPI
 ):
@@ -105,7 +101,6 @@ async def test_enforce_agent_usage_full_view_needs_can_view_config(
         hidden = await client.get(url, headers=BEARER)
     with authz_override(test_app, AuthzService(DownAuthz(), mode="enforce")):
         down = await client.get(url, headers=BEARER)
-    # F-14: a runner sees only their own usage ("내 사용분은 누구나", 9.6).
     assert runner.status_code == 200 and runner.json()["total_tokens"] == 0
     assert hidden.status_code == 404 and hidden.json()["error"]["code"] == "AGENT_NOT_FOUND"
     assert down.status_code == 503

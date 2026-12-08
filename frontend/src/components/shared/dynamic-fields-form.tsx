@@ -27,14 +27,9 @@ export interface DynamicFieldsFormProps {
   onChange: (next: Record<string, unknown>) => void
   errors?: Record<string, string>
   disabled?: boolean
-  /** Optional click handler for `oauth_button` fields. Receives the field. */
   onOAuthClick?: (field: FieldDef) => void
 }
 
-/**
- * Validate a single value against the FieldDef's typeOptions/required rules.
- * Returns an error message string, or null if valid.
- */
 export function validateField(
   field: FieldDef,
   raw: unknown,
@@ -57,9 +52,7 @@ export function validateField(
     if (opts.regex) {
       try {
         if (!new RegExp(opts.regex).test(s)) return t('invalidFormat')
-      } catch {
-        // ignore bad regex from server
-      }
+      } catch {}
     }
   }
 
@@ -81,10 +74,6 @@ export function validateField(
   return null
 }
 
-/** Validate all fields and return a `field.name -> message` map.
- *
- * @param skipRequired - when true, skips `required` checks (e.g. tool creation
- *   where required params are filled by the agent at runtime, not the user). */
 export function validateFields(
   fields: FieldDef[],
   values: Record<string, unknown>,

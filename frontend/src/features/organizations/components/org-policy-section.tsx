@@ -20,7 +20,6 @@ import { OrgImagePolicySection } from './org-image-policy-section'
 import { OrgSelectField } from './org-select-field'
 
 const MEMBER_ROLES: readonly DefaultMemberRole[] = ['member', 'builder']
-/** `inherit` = `registration_policy: null` (the company policy applies). */
 type RegistrationChoice = RegistrationPolicy | 'inherit'
 const REGISTRATION: readonly RegistrationChoice[] = [
   'inherit',
@@ -29,9 +28,7 @@ const REGISTRATION: readonly RegistrationChoice[] = [
   'closed',
 ]
 
-/** Organization policy permissions and optimistic concurrency follow the organization view. */
 export function OrgPolicySection({ view, canEdit }: { view: OrganizationView; canEdit: boolean }) {
-  // Remount on a new version so a refetch (also after stale_version) reseeds the form.
   return (
     <>
       <OrgPolicyForm key={view.updated_at} view={view} canEdit={canEdit} />

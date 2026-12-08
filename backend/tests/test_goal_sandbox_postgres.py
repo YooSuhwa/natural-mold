@@ -78,7 +78,6 @@ async def _compete_for_creation(
     async def claim_one(scope: leases.SandboxScope) -> leases.SandboxClaim | None:
         tenant = SessionTenant(scope.tenant_id, scope.user_id)
         async with tenant_session(tenant, maker=maker) as db, db.begin():
-            # Establish separate DB connections before the two inserts contend.
             await db.execute(sa.text("SELECT 1"))
             await ready.wait()
             return await leases.acquire(db, scope, ttl=TTL)
@@ -111,7 +110,6 @@ async def test_approved_skills_share_one_writer_until_the_approved_set_changes(
         assert await leases.record_outputs_ready(db, claim, manifest={})
         assert await leases.finish(db, claim, manifest={})
 
-    # The other prepared skill sees the workspace the winner initialized.
     other = second if claim.scope.skill_id == first.skill_id else first
     async with tenant_session(tenant, maker=app_maker) as db, db.begin():
         joined = await leases.acquire(db, other, ttl=TTL)
@@ -174,8 +172,6 @@ async def test_acquire_ignores_the_released_row_for_the_same_scope(
         )
 
     async with tenant_session(tenant, maker=app_maker) as db, db.begin():
-        # PostgreSQL may use a heap scan for this lookup. The pre-existing row must
-        # be excluded even when it is visited before the newly inserted live row.
         await db.execute(sa.text("SET LOCAL enable_indexscan = off"))
         await db.execute(sa.text("SET LOCAL enable_bitmapscan = off"))
         claim = await leases.acquire(db, scope, ttl=TTL)
@@ -270,7 +266,6 @@ async def test_other_company_cannot_see_or_modify_a_known_claim(
         claim = await leases.acquire(db, scope, ttl=TTL)
         assert claim is not None
     async with tenant_session(SessionTenant(lab.tenant_b), maker=app_maker) as db, db.begin():
-        # Even a leaked valid operation token gives the other app session no rows.
         assert not await leases.bind_provider(db, claim, "foreign-id")
         assert (
             await db.scalar(

@@ -54,7 +54,6 @@ async def _seed_conversation() -> uuid.UUID:
 async def test_feedback_upsert_then_toggle(client: AsyncClient):
     conv_id = await _seed_conversation()
     msg_id = "msg-abc-123"
-    # Upsert checks the message is in the conversation's checkpoint (D-10).
     node = MessageTreeNode(
         message=AIMessage(id=msg_id, content="a"), parent_id=None, introduced_by_checkpoint_id="c"
     )

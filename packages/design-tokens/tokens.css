@@ -56,14 +56,14 @@
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.51 0 0); /* ≥4.5:1 on --muted and tinted cards */
+  --muted-foreground: oklch(0.51 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.53 0.235 27.325); /* ≥4.5:1 as text on its 10% tint */
+  --destructive: oklch(0.53 0.235 27.325);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.596 0.145 163.225 / 0.4);
-  --status-success: oklch(0.51 0.12 163.225); /* ≥4.5:1 as text on its 10% tint */
+  --status-success: oklch(0.51 0.12 163.225);
   --status-info: oklch(0.685 0.169 237.323);
   --status-warn: oklch(0.769 0.188 70.08);
   --status-danger: oklch(0.577 0.245 27.325);

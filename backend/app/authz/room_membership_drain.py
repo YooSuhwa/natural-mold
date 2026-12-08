@@ -45,8 +45,6 @@ async def drain_room_memberships(
         .with_for_update(skip_locked=True)
     )
     if room_ids is not None:
-        # A synchronous request can wake an entire company. Leave room to skip busy
-        # rows while keeping the parameter count bounded. The periodic scan has no ID filter.
         max_targets = min(limit * 4, 4096)
         if len(room_ids) > max_targets:
             room_ids = nsmallest(max_targets, room_ids)
@@ -62,7 +60,6 @@ async def drain_room_memberships(
                 async with db.begin_nested():
                     settled = await confirm_room_members(db, room, authz, now=now)
             except Exception as error:
-                # The failed room's period writes roll back while the outer claim stays locked.
                 logger.warning(
                     "room_membership_confirmation_failed", extra={"error": type(error).__name__}
                 )

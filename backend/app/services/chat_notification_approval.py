@@ -39,11 +39,8 @@ async def _recover_request(
     if now >= expires_at:
         return None
     if now < stopped_at + timedelta(seconds=5):
-        # Give the warm producer, which still has the run's pinned redaction context,
-        # its first chance to write the normal masked action card.
         raise ApprovalNotReady
 
-    # Trace delivery may have lagged the original terminal transaction, too.
     recorded = (await recorded_approval_displays(db, run)).get(interrupt_id)
     if recorded is not None and known_input_reason(recorded) == "input_required":
         return "input_required"
@@ -60,8 +57,6 @@ async def _recover_request(
         return "input_required"
     if reason is None:
         return None
-    # A restarted worker has lost its ephemeral redaction context. The canonical
-    # recorder can keep the argument digest and conceal the unverified action body.
     rows = await service.record_pending(
         db,
         run,
@@ -70,7 +65,6 @@ async def _recover_request(
         secret_values=None,
     )
     if not rows:
-        # A normal worker won the insert after this worker's lookup.
         raise ApprovalNotReady
     [row] = rows
     row.expires_at = min(service.aware(row.expires_at), expires_at)
@@ -83,8 +77,6 @@ async def publish_goal_approval(
     ctx = OrgContext(org_id=ref.org_id, tenant_id=ref.tenant_id, user_id=ref.user_id)
     if not await lock_active_notice_recipient(db, ctx):
         return None
-    # All supported chat resumes lock their conversation before creating a new
-    # run. Serialize here too so a concurrent resume cannot receive a stale bell.
     name = await db.scalar(
         select(Conversation.agent_name_snapshot)
         .where(
@@ -135,8 +127,6 @@ async def publish_goal_approval(
     if transition is None or transition.payload.get("interrupt_id") != run.interrupt_id:
         return None
 
-    # Do not filter by status or decider on the lookup: a decided or reassigned
-    # request must never enter the missing-request recovery path.
     request = await db.scalar(
         select(ApprovalRequest)
         .where(ApprovalRequest.run_id == run.id, ApprovalRequest.interrupt_id == run.interrupt_id)
@@ -146,9 +136,6 @@ async def publish_goal_approval(
     if request is None:
         outcome = await _recover_request(db, run, ctx, name, run.interrupt_id)
         if outcome == "input_required":
-            # The conversation, goal and undelivered slot are locked. Append the
-            # corrected immutable transition and deliver only its generic notice
-            # using the slot already admitted, even if enrollment has since closed.
             goal = transition[1]
             goal.blocked_reason = "input_required"
             goal.revision += 1
@@ -182,7 +169,6 @@ async def publish_goal_approval(
         )
     )
     if delivered is not None:
-        # This survives inbox deletion, expiry of the merge window and goal edits.
         return None
     lookup = (
         select(Notification)
@@ -199,8 +185,6 @@ async def publish_goal_approval(
     if notice is None:
         await recording.notify_requested(db, [request])
         notice = (await db.scalars(lookup)).one()
-    # A goal may disappear while its approved request remains in inbox history.
-    # The bell uses this tag to re-authorize its target and never caches a name.
     notice.payload = {
         "chat_goal": True,
         "source": request.source,

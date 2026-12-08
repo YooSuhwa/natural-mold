@@ -1,4 +1,3 @@
-# ruff: noqa: S101 - assertions are the pytest contract in this test module
 """Focused boundary regressions for the artificial OpenFGA benchmark."""
 
 from __future__ import annotations
@@ -14,7 +13,6 @@ from pydantic import ValidationError
 
 
 def test_check_fails_when_allowed_is_missing() -> None:
-    # Given: an HTTP 200 Check response without an authorization decision.
     def respond(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={})
 
@@ -22,7 +20,6 @@ def test_check_fails_when_allowed_is_missing() -> None:
         async with httpx.AsyncClient(
             base_url="http://fga.test", transport=httpx.MockTransport(respond)
         ) as client:
-            # When / Then: the benchmark must reject the missing field.
             with pytest.raises(ValidationError):
                 await bench(client, "store", "model", [("other-user", "agent")])
 
@@ -30,7 +27,6 @@ def test_check_fails_when_allowed_is_missing() -> None:
 
 
 def test_check_fails_when_http_status_is_not_200() -> None:
-    # Given: a server error, which cannot become an authorization denial.
     def respond(request: httpx.Request) -> httpx.Response:
         return httpx.Response(503, json={"allowed": False})
 
@@ -38,7 +34,6 @@ def test_check_fails_when_http_status_is_not_200() -> None:
         async with httpx.AsyncClient(
             base_url="http://fga.test", transport=httpx.MockTransport(respond)
         ) as client:
-            # When / Then: reject the HTTP failure at the first Check.
             with pytest.raises(httpx.HTTPStatusError):
                 await bench(client, "store", "model", [("other-user", "agent")])
 
@@ -53,10 +48,7 @@ def test_check_fails_when_http_status_is_not_200() -> None:
     ],
 )
 def test_tuple_workload_matches_supplied_input(current: bool, count: int, digest: str) -> None:
-    # Given: the fixed supplied artificial workload.
-    # When: generating either model's tuple sequence.
     generated, bad = tuples(current)
-    # Then: preserve count, ordering, seeded assignments, and misgrants exactly.
     assert len(generated) == count
     assert hashlib.sha256(json.dumps(generated, sort_keys=True).encode()).hexdigest() == digest
     assert len(bad) == 100
@@ -77,8 +69,6 @@ def test_tuple_workload_matches_supplied_input(current: bool, count: int, digest
 def test_check_decision_requires_a_boolean(body: str) -> None:
     from fga_bench_types import CheckReply
 
-    # Given: malformed decision payloads.
-    # When / Then: parsing must reject missing and coerced authorization decisions.
     with pytest.raises(ValidationError):
         CheckReply.model_validate_json(body)
 
@@ -94,7 +84,6 @@ def test_check_decision_requires_a_boolean(body: str) -> None:
 def test_batch_fails_when_a_decision_is_missing(body: str) -> None:
     from fga_bench_client import batch_check
 
-    # Given: an incomplete BatchCheck success response.
     def respond(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, text=body)
 
@@ -102,7 +91,6 @@ def test_batch_fails_when_a_decision_is_missing(body: str) -> None:
         async with httpx.AsyncClient(
             base_url="http://fga.test", transport=httpx.MockTransport(respond)
         ) as client:
-            # When / Then: every requested decision is mandatory.
             with pytest.raises(ValidationError):
                 await batch_check(client, "store", "model", "user:owner", ["agent"])
 
@@ -112,7 +100,6 @@ def test_batch_fails_when_a_decision_is_missing(body: str) -> None:
 def test_batch_fails_when_correlations_do_not_match() -> None:
     from fga_bench_client import batch_check
 
-    # Given: a valid decision belongs to a different request.
     def respond(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"result": {"wrong": {"allowed": False}}})
 
@@ -120,7 +107,6 @@ def test_batch_fails_when_correlations_do_not_match() -> None:
         async with httpx.AsyncClient(
             base_url="http://fga.test", transport=httpx.MockTransport(respond)
         ) as client:
-            # When / Then: fail rather than count the incomplete BatchCheck as success.
             with pytest.raises(httpx.DecodingError):
                 await batch_check(client, "store", "model", "user:owner", ["agent"])
 
@@ -131,7 +117,6 @@ def test_batch_fails_when_correlations_do_not_match() -> None:
 def test_list_fails_when_http_status_is_not_200(status: int) -> None:
     from fga_bench_client import list_objects
 
-    # Given: a non-200 response that contains an otherwise valid objects field.
     def respond(request: httpx.Request) -> httpx.Response:
         return httpx.Response(status, json={"objects": []})
 
@@ -139,7 +124,6 @@ def test_list_fails_when_http_status_is_not_200(status: int) -> None:
         async with httpx.AsyncClient(
             base_url="http://fga.test", transport=httpx.MockTransport(respond)
         ) as client:
-            # When / Then: reject the failed ListObjects measurement.
             with pytest.raises(httpx.HTTPStatusError):
                 await list_objects(client, "store", "model", "user:owner", "can_run")
 
@@ -164,7 +148,6 @@ def test_current_gate_enforces_unrounded_security_and_latency_limits(
         summ,
     )
 
-    # Given: typed measurements at or just above the contract's exact boundaries.
     checks = summ([check_p95])
     objects = ObjectsSummary(
         **checks.model_dump(), p95_raw=checks.p95_raw, avg_results=0.0, max_results=0
@@ -179,7 +162,5 @@ def test_current_gate_enforces_unrounded_security_and_latency_limits(
         listobjects_can_edit=objects,
         check_concurrency8=checks,
     )
-    # When: applying CURRENT acceptance.
     failures = acceptance_failures(result)
-    # Then: security and unrounded latency failures determine a nonzero CLI result.
     assert len(failures) == expected_failures

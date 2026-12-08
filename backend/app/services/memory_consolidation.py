@@ -73,7 +73,6 @@ MAX_INPUT_TOKENS: Final = 12_000
 FAILURE_LIMIT: Final = 3
 MAX_MERGED_CHARS: Final = 2000
 _HUMAN: Final = "사람이 확인함"
-# A Latin proper name; Korean particles attach directly ("PowerPoint로"), so no ``\b``.
 _LATIN_NAME: Final = re.compile(r"(?<![A-Za-z0-9])[A-Z][A-Za-z0-9.+-]+")
 
 ModelCall = Callable[[str, str], Awaitable[tuple[str, int, int]]]
@@ -88,12 +87,10 @@ async def enabled_axes(
 ) -> dict[str, str] | None:
     """The person's ``consolidation`` and ``profile`` axes, or ``None`` when consolidation
     is off for the company, for the person, or by their approval mode (Q3, 5.11)."""
-    from app.services import memory_writes  # it imports the recall stack
+    from app.services import memory_writes
     from app.services.memory_settings_reads import peek_user_settings
 
     tenant = tenant_memory_policy(await memory_writes.tenant_settings_for(db, context.tenant_id))
-    # Read only: this runs inside a memory write, which must not be committed or rolled
-    # back halfway by a settings insert.
     settings = await peek_user_settings(db, context.user_id)
     if not tenant.consolidation_enabled or not settings.consolidation_enabled:
         return None
@@ -139,7 +136,7 @@ async def maybe_schedule(db: AsyncSession, context: OrgContext, record: MemoryRe
     try:
         async with db.begin_nested():
             await _schedule(db, context, record)
-    except Exception:  # noqa: BLE001 - scheduling is best effort; the next save tries again
+    except Exception:
         logger.warning("memory consolidation scheduling failed", exc_info=True)
 
 
@@ -148,7 +145,7 @@ async def _schedule(db: AsyncSession, context: OrgContext, record: MemoryRecord)
     if agent_id is not None:
         profile = await db.scalar(select(Agent.runtime_profile).where(Agent.id == agent_id))
         if profile not in (None, "standard"):
-            return  # hidden runtime agents are not consolidated
+            return
     if await enabled_axes(db, context, agent_id) is None:
         return
     runs = await _recent_runs(db, context, agent_id, limit=FAILURE_LIMIT)
@@ -198,9 +195,9 @@ def _scope_filter(agent_id: uuid.UUID | None) -> Any:
 
 @dataclass(slots=True)
 class Inputs:
-    records: dict[str, MemoryRecord]  # short id -> memory
-    excerpts: dict[str, str]  # short id -> the user message it was saved from
-    lines: dict[str, tuple[str, memory_profile.ProfileLine]]  # short id -> (kind, line)
+    records: dict[str, MemoryRecord]
+    excerpts: dict[str, str]
+    lines: dict[str, tuple[str, memory_profile.ProfileLine]]
     agent_id: uuid.UUID | None
 
 
@@ -218,7 +215,6 @@ async def gather(db: AsyncSession, context: OrgContext, agent_id: uuid.UUID | No
         )
     )
     rows = [row for row in rows if not (row.flags or {}).get("legacy_rejected")]
-    # Not yet grounded first, then the most recent (5.6 input order).
     rows.sort(key=lambda row: bool((row.flags or {}).get("grounded_at")))
     chosen: list[MemoryRecord] = []
     used = 0
@@ -252,7 +248,7 @@ async def gather(db: AsyncSession, context: OrgContext, agent_id: uuid.UUID | No
     lines: dict[str, tuple[str, memory_profile.ProfileLine]] = {}
     kinds = ("user_profile",) if agent_id is None else ("work_memo",)
     for kind in kinds:
-        view = await memory_profile.view(db, context, kind, agent_id)  # type: ignore[arg-type]
+        view = await memory_profile.view(db, context, kind, agent_id)
         for line in view.lines:
             lines[f"p{len(lines) + 1}"] = (kind, line)
     return Inputs(records, excerpts, lines, agent_id)
@@ -291,7 +287,6 @@ SYSTEM_PROMPT: Final = """당신은 한 사람의 기억 목록을 정리하는 
 
 
 def render_inputs(inputs: Inputs, today: str | None = None) -> str:
-    # Today's date: expiry is judged against it (5.6 "기한 지난 기억 만료").
     out = [f"오늘은 {today or _now().date().isoformat()}입니다.", "## 기억"]
     for sid, row in inputs.records.items():
         dated = row.updated_at.date().isoformat() if row.updated_at else ""
@@ -331,13 +326,13 @@ def parse_reply(text: str) -> dict[str, Any]:
 
 @dataclass(slots=True)
 class Change:
-    action: str  # merge | supersede | expire | revoke | profile
+    action: str
     sources: list[MemoryRecord]
     target: MemoryRecord | None = None
     content: str = ""
     reason: str | None = None
     profile: dict[str, Any] | None = None
-    review: bool = False  # a review mark: never applied on its own, never bulk-approved
+    review: bool = False
     replaces_confirmed: bool = False
 
 
@@ -383,7 +378,7 @@ def check(inputs: Inputs, reply: dict[str, Any]) -> tuple[list[Change], int]:
             dropped += 1
             continue
         if len({_human(r) for r in rows}) > 1 or len({(r.scope, r.agent_id) for r in rows}) > 1:
-            dropped += 1  # provenance or scope differs (GBrain safeguard)
+            dropped += 1
             continue
         if any(claims_diverge(a.content, b.content) for a in rows for b in rows if a is not b):
             dropped += 1
@@ -417,7 +412,7 @@ def check(inputs: Inputs, reply: dict[str, Any]) -> tuple[list[Change], int]:
                 target=old,
                 content=new.content,
                 reason=note(str(item.get("old"))),
-                review=True,  # a contradiction is never applied or bulk-approved alone
+                review=True,
                 replaces_confirmed=_human(old),
             )
         )
@@ -470,7 +465,6 @@ def _profile_change(inputs: Inputs, item: object) -> Change | None:
                 "text": line.text,
                 "sources": list(line.sources),
             },
-            # A person's own line is never removed without them (5.12).
             review=line.origin == "user",
             replaces_confirmed=line.origin == "user",
         )
@@ -685,7 +679,7 @@ async def apply_proposal(db: AsyncSession, context: OrgContext, proposal: Memory
         try:
             await memory_profile.apply_change(db, context, proposal.profile_change or {})
         except NotFoundError:
-            raise StaleProposal from None  # the schedule of a trigger memo is gone
+            raise StaleProposal from None
     else:
         raise ValueError(f"not a consolidation action: {proposal.action}")
     proposal.status, proposal.resolved_at = "approved", now
@@ -723,7 +717,7 @@ async def run_consolidation(
                 SYSTEM_PROMPT, render_inputs(inputs)
             )
             reply = parse_reply(text)
-        except Exception as exc:  # noqa: BLE001 - recorded; three in a row stop the scope
+        except Exception as exc:
             logger.warning("memory consolidation failed: %s", type(exc).__name__)
             result.outcome, result.error = "failed", type(exc).__name__[:80]
         else:
@@ -747,7 +741,6 @@ async def run_consolidation(
                 else:
                     result.proposed += 1
                 result.changes.append(change)
-            # Grounding happened for every memory shown with its source message.
             today = _now().date().isoformat()
             for sid in inputs.excerpts:
                 row = inputs.records[sid]
@@ -848,7 +841,7 @@ async def system_model_call(context: OrgContext) -> ModelCall:
             int(usage.get("output_tokens") or 0),
         )
 
-    call.model_name = resolved.model_name  # type: ignore[attr-defined]
+    call.model_name = resolved.model_name
     return call
 
 

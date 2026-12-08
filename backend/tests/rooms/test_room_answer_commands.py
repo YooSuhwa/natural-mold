@@ -480,7 +480,6 @@ async def _assert_current_question_resume(
                     await commands.prepare_command(
                         db, changed, conversation=conversation, context=context, cfg=cfg
                     )
-            # Identical text must not turn a choice receipt into a custom answer.
             typed_intent = {**intent, "kind": "text"}
             del typed_intent["optionIndex"]
             converted = replace(

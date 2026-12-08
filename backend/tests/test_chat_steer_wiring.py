@@ -55,7 +55,6 @@ async def test_ordinary_compiler_wires_only_interactive_runs(
     expected: bool,
 ) -> None:
     monkeypatch.setattr(settings, "chat_steer_enabled", flag)
-    # The user's instructions alone; agents' inbox entries wire the same middleware.
     monkeypatch.setattr(settings, "inbox_agent_sources_enabled", False)
     company_default_on(monkeypatch)
     config = _cfg(steer_store=CONVERSATION_STEERS, thread_id=str(uuid4()), run_path=path)
@@ -165,7 +164,7 @@ async def test_prepared_child_isolated_and_next_root_call_receives_steers_once(
     async def record(
         model: kit.GuardedScriptedModel, messages: list[BaseMessage], *args: Any, **kwargs: Any
     ) -> Any:
-        tag = model._tag  # noqa: SLF001 - test provider boundary
+        tag = model._tag
         requests[tag].append(list(messages))
         if tag == seeded.child_model:
             child_started.set()

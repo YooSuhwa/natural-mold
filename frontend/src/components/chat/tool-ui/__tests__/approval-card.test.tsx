@@ -560,8 +560,6 @@ describe('ApprovalCard', () => {
       </HiTLContext.Provider>,
     )
 
-    // The auto-generated boilerplate (which just repeats the header/tool/args)
-    // is suppressed, but the tool name itself is still shown.
     expect(document.body.textContent).not.toContain('Tool execution requires approval')
     expect(document.body.textContent).not.toContain('Args: {')
     expect(screen.getByText('execute_in_skill')).toBeInTheDocument()
@@ -592,12 +590,6 @@ describe('ApprovalCard', () => {
     expect(document.body.textContent).not.toContain('execute_in_skill')
   })
 
-  // Replaces the old "restores redacted placeholders" test, which injected an
-  // UN-redacted tool_args and asserted client-side restoration — a path that is
-  // a no-op in production (tool_args arrive already redacted) and gave false
-  // confidence. The real contract: the secret field is locked read-only and the
-  // card submits <redacted>; the BACKEND restores it from the checkpoint by
-  // index (covered by test_hitl_wire.py).
   it('locks secret fields read-only and submits <redacted> for the backend to restore', async () => {
     const registerDecision = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
     function ApprovalUnderTest() {
@@ -605,7 +597,6 @@ describe('ApprovalCard', () => {
         args: {
           approval_id: 'interrupt-approval:0',
           tool_name: 'write_file',
-          // Production shape: tool_args arrive already redacted (key-based).
           tool_args: {
             file_path: '/runtime/report.md',
             api_key: '<redacted>',
@@ -663,9 +654,6 @@ describe('ApprovalCard', () => {
     function ApprovalUnderTest() {
       return renderApproval({
         args: {
-          // No tool_name — a merged raw-model-call slot can arrive without it.
-          // Edit must still submit (no invalidJson abort); the backend fills
-          // edited_action.name by positional index.
           approval_id: 'interrupt-approval:0',
           tool_args: { command: 'node old.cjs' },
           hitl_action_index: 0,
@@ -940,8 +928,6 @@ describe('ApprovalCard', () => {
       </HiTLContext.Provider>,
     )
 
-    // Compact cards drop their own "승인이 필요합니다" header; the group owns the
-    // count header + the single approve-all button.
     expect(screen.queryByText('approvalRequired')).toBeNull()
     expect(screen.getByText('approveAll')).toBeInTheDocument()
 

@@ -195,9 +195,6 @@ def _curl_policy_error(args: list[str], *, resolved: Path) -> str | None:
     url_error, resolve_args = _curl_url_policy_result(urls[0], resolved=resolved)
     if url_error is not None:
         return url_error
-    # ``-q`` must come first: curl then skips ``~/.curlrc``, which in host mode sits in the
-    # skill copy, so a package or script cannot hand curl options the checks above refuse.
-    # Only the URL as written was checked: curl must not expand ``{a,b}`` or ``[1-3]`` in it.
     args[1:1] = ["-q", "--globoff", *resolve_args]
     return None
 
@@ -220,12 +217,8 @@ def _curl_url_policy_result(raw_url: str, *, resolved: Path) -> tuple[str | None
         file_path = Path(path).resolve()
         if not file_path.is_relative_to(resolved):
             return "Error: curl URL host is not allowed.", []
-        # curl drops ``..`` before it follows links, so it could open another file than
-        # ``file_path``; the file tools refuse ``..`` too.
         if ".." in PurePosixPath(path).parts:
             return "Error: curl URL path is not allowed.", []
-        # The copy is its scripts' HOME: its top dot entries are what they cache under ``~``
-        # (``.netrc``, ``.config/<tool>/``), which the file tools leave out too.
         top = file_path.relative_to(resolved).parts[:1]
         if top and top[0].startswith("."):
             return "Error: curl URL path is not allowed.", []

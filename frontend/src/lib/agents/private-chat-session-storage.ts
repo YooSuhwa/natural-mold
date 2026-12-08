@@ -2,9 +2,7 @@ export function putBuilderDraft(savedKey: string, value: string | null) {
   try {
     if (value === null) sessionStorage.removeItem(savedKey)
     else sessionStorage.setItem(savedKey, value)
-  } catch {
-    // The mounted draft can still retry with its in-memory request id.
-  }
+  } catch {}
 }
 
 export function getBuilderDraft(savedKey: string) {

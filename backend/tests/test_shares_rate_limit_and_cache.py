@@ -115,7 +115,6 @@ async def test_revoking_share_invalidates_cached_snapshot(client: AsyncClient):
     revoke = await client.delete(f"/api/conversations/{conv_id}/share")
     assert revoke.status_code == 204
 
-    # Cache must not serve a stale view after revoke.
     after = await client.get(f"/api/shares/{token}")
     assert after.status_code == 404
 

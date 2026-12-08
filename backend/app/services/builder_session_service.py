@@ -136,7 +136,6 @@ def _get_middlewares_catalog() -> list[dict[str, Any]]:
     deepagents가 자동 추가하는 빌트인 미들웨어는 제외하여
     중복 추가로 인한 오류를 방지한다.
     """
-    # Superseded (``pii`` → guardrails) and disabled types are not recommended.
     return [
         entry
         for entry in get_middleware_registry(exclude_builtin=True)
@@ -159,13 +158,9 @@ async def _get_default_model_name(db: AsyncSession) -> str:
     if settings.default_agent_model:
         return settings.default_agent_model
 
-    # 2. DB default — Model 테이블에는 is_default unique 제약이 없으므로
-    #    is_default=true row 가 여러 개여도 raise 하지 않도록 결정적 first 행 선택
     result = await db.execute(
         select(Model)
-        .where(  # platform chat models only (E-07, memory plan Q14)
-            Model.is_default.is_(True), Model.tenant_id.is_(None), Model.kind == "chat"
-        )
+        .where(Model.is_default.is_(True), Model.tenant_id.is_(None), Model.kind == "chat")
         .order_by(Model.created_at.asc())
         .limit(1)
     )
@@ -173,7 +168,6 @@ async def _get_default_model_name(db: AsyncSession) -> str:
     if model:
         return f"{model.provider}:{model.model_name}"
 
-    # 3. 아무 모델 — 마찬가지로 결정적 순서 보장
     result = await db.execute(
         select(Model)
         .where(Model.tenant_id.is_(None), Model.kind == "chat")

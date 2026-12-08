@@ -82,12 +82,10 @@ def note_refused_input(
         return
     try:
         namespace = get_config().get("configurable", {}).get("checkpoint_ns")
-    except RuntimeError:  # not inside a graph
+    except RuntimeError:
         return
     if isinstance(namespace, str) and "|" not in namespace:
         inputs = current_inputs(messages)
-        # A regenerate run has no new preview. Keep only the bounded lookup value until
-        # teardown so the original run and its copies in this conversation can be scrubbed.
         for offset, (_, human) in enumerate(inputs):
             if denied_ids is not None and (human.id or offset) not in denied_ids:
                 continue
@@ -100,7 +98,7 @@ def note_refused_input(
 
 class Slot(NamedTuple):
     message: int
-    kind: str  # "content", "block", "arg"
+    kind: str
     key: tuple[Any, ...]
 
 
@@ -137,7 +135,7 @@ def message_texts(index: int, message: BaseMessage) -> list[tuple[Slot, str]]:
             elif isinstance(block, dict) and block.get("type") not in _SKIPPED_BLOCKS:
                 if isinstance(block.get("text"), str):
                     found.append((Slot(index, "block", (i, "text")), block["text"]))
-                if isinstance(block.get("input"), dict):  # Anthropic tool_use blocks
+                if isinstance(block.get("input"), dict):
                     for path, text in leaves(block["input"]):
                         found.append((Slot(index, "block", (i, "input", *path)), text))
     if isinstance(message, AIMessage):
@@ -235,7 +233,6 @@ def without_streamed_arguments(message: AIMessage, call_ids: set[str]) -> AIMess
     if isinstance(raw_calls, list) and any(
         isinstance(call, dict) and call.get("id") in call_ids for call in raw_calls
     ):
-        # OpenAI retains the original JSON alongside the parsed tool calls.
         message = message.model_copy(
             update={
                 "additional_kwargs": {
@@ -307,8 +304,6 @@ def viewer_copy(
             if not isinstance(refs, list):
                 continue
             denied_humans.update((ref, text) for ref in refs if isinstance(ref, str))
-            # Graph messages have stable IDs. A direct caller may pass unkeyed
-            # messages, so its refusal identifies those within the same input group.
             offsets = {ref for ref in refs if type(ref) is int}
             if offsets and index < len(messages):
                 for offset, (pos, human) in enumerate(current_inputs(messages, end=index)):
@@ -321,12 +316,9 @@ def viewer_copy(
     for index, message in enumerate(messages):
         refs = denied_slots.get(message.id or "", [])
         if isinstance(message, HumanMessage):
-            # Rebuild the model's copy so attachments cannot carry the denied input either.
             if message.id in denied_humans:
                 safe[index] = HumanMessage(content=denied_humans[message.id], id=message.id)
             elif message.response_metadata.get(CHECKPOINT_BLOCK_MARKER):
-                # A fork may contain the masked input before its refusal notice. Preserve
-                # the decision for the guard nearest the model and omit the blocked text.
                 safe[index] = HumanMessage(
                     content=BLOCKED_INPUT_TEXT,
                     id=message.id,
@@ -351,8 +343,6 @@ def viewer_copy(
                 name=message.name,
             )
             continue
-        # The refusal saw the request's copy of the message, whose blocks may be numbered
-        # differently from the stored one: a text is found by what it says, then by where.
         if not refs and not (denied_args and isinstance(message, AIMessage)):
             continue
         digests = {ref.get("digest") for ref in refs}

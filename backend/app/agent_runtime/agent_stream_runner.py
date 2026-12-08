@@ -41,7 +41,6 @@ from app.agent_runtime.streaming import StreamErrorRecord, stream_agent_response
 from app.hooks import HookContext, HookResult, hooks
 from app.observability.langfuse import LangfuseTraceRecord, build_langfuse_run_context
 
-# Legacy import names kept on the facade (patching stdlib names here does not reach moved bodies).
 __all__ = ["HookContext", "HookResult", "UTC", "asyncio", "content_to_text", "datetime"]
 __all__ += ["_execute_agent_invoke_inner", "_hook_ctx_for_agent", "_hook_result_from_usage"]
 __all__ += ["_prepare_agent", "_stream_with_secrets", "build_langfuse_run_context"]
@@ -65,7 +64,7 @@ async def execute_agent_stream(
     artifact_recorder: Any | None = None,
     moldy_source: str = "chat",
     langfuse_sink: list[LangfuseTraceRecord] | None = None,
-    run_metrics: Any | None = None,  # noqa: ARG001 - run worker passes it; legacy runs record none
+    run_metrics: Any | None = None,
 ) -> AsyncGenerator[str, None]:
     """스트리밍 실행 (채팅용).
 
@@ -82,9 +81,6 @@ async def execute_agent_stream(
     파이프라인. router가 주입하면 dual-write + partial flush 활성화.
     """
 
-    # dict input — fork-edit가 Overwrite({"messages": [...]}) 같은 형태로
-    # state 채널을 직접 덮어쓸 때 사용. 이 경우 _prepare_agent는 lc_messages
-    # 변환을 건너뛰고(빈 리스트), stream_input으로 dict를 그대로 흘려보낸다.
     stream = _run_agent_stream(
         cfg,
         messages_history=[] if isinstance(messages_history, dict) else messages_history,
@@ -119,7 +115,7 @@ async def resume_agent_stream(
     artifact_recorder: Any | None = None,
     moldy_source: str = "resume",
     langfuse_sink: list[LangfuseTraceRecord] | None = None,
-    run_metrics: Any | None = None,  # noqa: ARG001 - run worker passes it; legacy runs record none
+    run_metrics: Any | None = None,
 ) -> AsyncGenerator[str, None]:
     """인터럽트 재개 스트리밍 (HiTL resume)."""
     from langgraph.types import Command

@@ -17,7 +17,6 @@ describe('MCP Apps scoped RemoteHost fetch', () => {
       }),
     })
 
-    // Then only the persisted provenance endpoint is invoked and the local token is stripped.
     expect(invoke).toHaveBeenCalledWith(
       `/api/conversations/conversation-1/runs/${RUN_ID}/mcp-apps/call-route-1`,
       {
@@ -43,7 +42,6 @@ describe('MCP Apps scoped RemoteHost fetch', () => {
       }),
     })
 
-    // Then it is denied locally and cannot select a backend server or tool call.
     await expect(request).rejects.toThrow('Invalid MCP App invocation context')
     expect(invoke).not.toHaveBeenCalled()
   })
@@ -63,7 +61,6 @@ describe('MCP Apps scoped RemoteHost fetch', () => {
       }),
     })
 
-    // Then the exact authority failure rejects; no permissive response is fabricated.
     await expect(request).rejects.toBe(error)
     expect(invoke).toHaveBeenCalledTimes(1)
   })
@@ -93,7 +90,6 @@ describe('MCP Apps scoped RemoteHost fetch', () => {
       }),
     })
 
-    // Then a deny-by-default policy precedes all widget markup.
     const payload = await response.json()
     expect(payload.html).toMatch(/^<meta http-equiv="Content-Security-Policy"/)
     expect(payload.html).toContain("default-src 'none'")

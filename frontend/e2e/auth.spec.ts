@@ -1,14 +1,10 @@
 import { test, expect } from './fixtures'
 
-// Real auth UI journeys against the live backend: signup, login (success +
-// failure), and logout. The seeded E2E user (super_user) is reused for login;
-// signup creates a fresh unique user each run (throwaway DB).
 const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'
 const PASSWORD =
   process.env.E2E_USER_PASSWORD ?? process.env.E2E_PASSWORD ?? 'correct horse battery staple 42'
 const NAME = process.env.E2E_USER_NAME ?? process.env.E2E_NAME ?? 'E2E User'
 
-// Start these tests signed OUT, overriding the global logged-in storageState.
 const LOGGED_OUT = { storageState: { cookies: [], origins: [] } }
 
 test.describe('Auth — login', () => {
@@ -62,7 +58,6 @@ test.describe('Auth — signup', () => {
 
 test.describe('Auth — logout', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
-  // Uses the default logged-in storageState.
 
   test('logs out from the user menu and returns to /login', async ({ page }) => {
     await page.goto('/')

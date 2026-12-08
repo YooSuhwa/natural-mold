@@ -211,13 +211,13 @@ async def test_binary_sniff_boundary_contract(
     assert files.status_code == 200, files.text
     entry = files.json()["files"][0]
     assert entry["path"] == "late-null.md"
-    assert entry["is_binary"] is False  # head 8KB에는 널바이트 없음
+    assert entry["is_binary"] is False
 
     content = await client.get(
         f"/api/skills/{skill.id}/revisions/{revision.id}/files/content",
         params={"path": "late-null.md"},
     )
-    assert content.status_code == 404  # 전량 검사는 fail-closed
+    assert content.status_code == 404
 
 
 async def test_exact_display_cap_is_served(

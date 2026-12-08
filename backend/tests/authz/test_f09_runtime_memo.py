@@ -116,7 +116,7 @@ async def test_run_preparation_never_writes_the_memo(
     assert (calculate_filesystem_access(kwargs["permissions"], "read", MEMO)[0] == "allow") is (
         mounted
     )
-    assert bool(kwargs.get("memory")) is mounted  # legacy memory source only
+    assert bool(kwargs.get("memory")) is mounted
 
 
 @pytest.mark.parametrize(
@@ -181,7 +181,6 @@ async def test_propose_agent_memo_files_a_proposal_for_editors(
     event = memory_event_from_tool_result("propose_agent_memo", result)
     assert event is not None and event[0] == "agent_memo_proposed"
 
-    # The same tool instance must honor a company change while its run is still open.
     tenant = await db.get(Tenant, agent.tenant_id)
     assert tenant is not None
     tenant.settings = {**tenant.settings, "memory": {"shared_memo_proposals": False}}
@@ -338,7 +337,7 @@ async def test_a_legacy_chat_run_proposes_instead_of_writing(
         yield "done"
 
     stream.return_value = fake_stream()
-    agent_id = str(uuid.uuid4())  # the proposal tool needs a real agent id
+    agent_id = str(uuid.uuid4())
     with (
         patch("app.agent_runtime.runtime_component_builder._DATA_DIR", tmp_path),
         patch(

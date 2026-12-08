@@ -37,7 +37,6 @@ def observe_sql(
     connection: Any, cursor: Any, statement: str, parameters: Any, context: Any, many: bool
 ) -> None:
     if (sample := active.get()) is not None:
-        # Keep repeated statement shapes in memory. SQL text and bound values never enter the file.
         template = context.compiled.string if context.compiled is not None else statement
         sample.statements[template] += 1
 

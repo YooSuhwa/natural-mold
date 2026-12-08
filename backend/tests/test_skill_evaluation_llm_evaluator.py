@@ -76,7 +76,6 @@ async def test_worker_persists_llm_evaluation_result(
     from app.services import skill_usage_service
     from tests.conftest import TestSession
 
-    # The ledger write happens in its own session after the run commits.
     monkeypatch.setattr(skill_usage_service, "async_session", TestSession)
 
     run = await _create_llm_run(db, tmp_path)
@@ -99,17 +98,12 @@ async def test_worker_persists_llm_evaluation_result(
     assert isinstance(completed_case, dict)
     assert completed_case["baseline_status"] == "failed"
 
-    # Phase 3 §5.1 — measured usage rollup persists on the run in-transaction.
-    # FakeListChatModel reports no usage_metadata, so tokens stay 0 and cost
-    # stays unknown. llm-2 makes 3 calls for the single case (with/without/grader).
     assert completed.usage is not None
     assert completed.usage["measured"] is True
     assert completed.usage["model_calls"] == 3
     assert completed.usage["cost_usd"] is None
 
-    # The skill-axis ledger event is written after commit in its own session
-    # (cancellation there can't roll back the completed run).
-    await worker._record_usage_ledger_after_commit(completed, TEST_TENANT_ID)  # noqa: SLF001
+    await worker._record_usage_ledger_after_commit(completed, TEST_TENANT_ID)
 
     from sqlalchemy import select
 
@@ -156,10 +150,6 @@ async def test_llm_evaluator_sanitizes_non_finite_scores(
 
     assert result.case_results is not None
     assert result.case_results[0]["score"] == 0.0
-    # Non-finite score sanitizes to None, and a non-finite/absent status is
-    # coerced to a DEFINITE 'failed' (inf/nan is not a pass) so the benchmark
-    # and summary normalizers can't disagree (review R4). baseline_status is no
-    # longer left None — it's a definite failed, consistently counted.
     assert result.case_results[0]["baseline_score"] is None
     assert result.case_results[0]["baseline_status"] == "failed"
     assert result.case_results[0]["status"] == "failed"
@@ -203,8 +193,6 @@ async def _create_llm_run(
 
 
 def _fake_model() -> FakeListChatModel:
-    # llm-2 per-case grader shape — the same response also serves as the
-    # with/without arm answers (FakeListChatModel repeats its last response).
     return _fake_model_with_payload(
         {
             "case_index": 0,

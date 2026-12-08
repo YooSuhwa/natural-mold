@@ -45,8 +45,6 @@ async def _make_session(
         user_id=TEST_USER_ID,
         user_request="test",
         status=status,
-        # 실제 v2 플로우는 start에서 대화를 attach한다 — conversation 없는 오래된
-        # 세션은 dead로 간주되어 abandoned 전이 대상 (R2). aiosqlite는 FK 미강제.
         conversation_id=uuid.uuid4() if with_conversation else None,
         org_id=TEST_ORG_ID,
         tenant_id=TEST_TENANT_ID,
@@ -57,7 +55,6 @@ async def _make_session(
         path = workspace.create_workspace(session.id)
         (workspace.resolve_workspace_dir(path) / "SKILL.md").write_text("# draft\n")
         session.draft_workspace_path = path
-    # onupdate가 updated_at을 now로 되돌리므로, 마지막 flush에서 명시 설정.
     session.updated_at = _now() - timedelta(hours=age_hours)
     await db.commit()
     return session
@@ -78,7 +75,6 @@ async def test_seed_from_text_skill_creates_skill_md(tmp_path: Path) -> None:
     src = tmp_path / "skills" / "notes"
     src.mkdir(parents=True)
     (src / "SKILL.md").write_text("# original\n")
-    # text-kind: storage_path가 단일 파일을 가리키는 형태.
     skill = SimpleNamespace(slug="notes", storage_path="skills/notes/SKILL.md", tenant_id=None)
     session_id = uuid.uuid4()
 
@@ -98,7 +94,6 @@ async def test_seed_from_package_skill_copies_tree_and_wipes_existing(
     skill = SimpleNamespace(slug="pack", storage_path="skills/pack", tenant_id=None)
     session_id = uuid.uuid4()
 
-    # 기존 워크스페이스 내용은 시드 시 wipe (멱등 재시드).
     stale = workspace.create_workspace(session_id)
     (workspace.resolve_workspace_dir(stale) / "stale.txt").write_text("stale")
 
@@ -109,7 +104,6 @@ async def test_seed_from_package_skill_copies_tree_and_wipes_existing(
     assert (seeded / "references" / "guide.md").read_text() == "guide\n"
     assert not (seeded / "stale.txt").exists()
 
-    # 드래프트 편집이 원본으로 역류하지 않는다 (복사 — symlink 금지).
     (seeded / "SKILL.md").write_text("# edited\n")
     assert (src / "SKILL.md").read_text() == "# pack\n"
 
@@ -144,9 +138,7 @@ async def test_copy_attachments_sanitizes_and_deduplicates(tmp_path: Path) -> No
     path = workspace.create_workspace(session_id)
     attachments = [
         _attachment(tmp_path, filename="example.csv", body=b"a,b\n"),
-        # 경로 성분은 제거되어야 한다 (traversal 차단).
         _attachment(tmp_path, filename="../../evil.txt", body=b"evil"),
-        # 동일 이름 충돌 → 순번 부여.
         _attachment(tmp_path, filename="example.csv", body=b"c,d\n"),
     ]
 
@@ -195,8 +187,6 @@ async def test_load_draft_files_missing_dir_returns_empty() -> None:
 
 
 async def test_gc_preserves_active_and_recent_sessions(db: AsyncSession, tmp_path: Path) -> None:
-    # 리텐션(24h)은 지났지만 abandon 지평(14d) 안쪽 + 대화가 살아 있는 세션 —
-    # 재개 가능하므로 보존된다 (AD-2, R2 이후 보존은 abandon 지평까지).
     active_old = await _make_session(db, status="active", age_hours=48, with_conversation=True)
     confirming_old = await _make_session(
         db, status="confirming", age_hours=48, with_conversation=True
@@ -265,10 +255,7 @@ async def test_gc_marks_dead_sessions_abandoned(db: AsyncSession, tmp_path: Path
     await db.refresh(dead)
     await db.refresh(fresh)
     assert dead.status == "abandoned"
-    # 방금 만든(attach 전 창) 세션은 보존.
     assert fresh.status == "active"
-    # 전이 시 updated_at이 갱신되므로 이번 패스에선 워크스페이스가 남고,
-    # 다음 리텐션 경과 후 회수된다 (2단계 회수).
     assert dead.draft_workspace_path is not None
 
 
@@ -310,7 +297,6 @@ async def test_ag_ui_attachment_copy_is_stable_across_retries(tmp_path: Path) ->
         _attachment(tmp_path, filename="../example.txt", body=b"first"),
         _attachment(tmp_path, filename="example.txt", body=b"second"),
     ]
-    # An interrupted worker did not finish publishing this upload.
     root = workspace.resolve_workspace_dir(path)
     inputs = root / "inputs"
     inputs.mkdir(exist_ok=True)

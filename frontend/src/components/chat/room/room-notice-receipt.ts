@@ -4,7 +4,6 @@ import { useEffect, useRef, type RefObject } from 'react'
 import { useMarkRoomNoticeRead } from '@/lib/hooks/use-notifications'
 import { roomRowIsPainted } from './room-read-visibility'
 
-/** A destination URL carries intent. A painted, currently admitted target completes the click. */
 export function useRoomNoticeReceipt(
   surface: RefObject<HTMLElement | null>,
   roomId: string,

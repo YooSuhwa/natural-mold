@@ -56,7 +56,6 @@ def test_runner_cleans_root_and_propagates_exit(
 
     result, manifest = _run(tmp_path, "backend", [sys.executable, "-c", code])
 
-    # Then: exit status is forwarded and only the owned root is removed.
     root = Path(receipt.read_text())
     assert result.returncode == exit_code
     assert root.parent.resolve() == Path(os.environ.get("TMPDIR", "/tmp")).resolve()
@@ -82,7 +81,6 @@ def test_runner_writes_canonical_static_receipt_bytes(
 
     result, manifest = _run(tmp_path, "backend", [sys.executable, "-c", code])
 
-    # Then: the raw receipt is compact, key-sorted, and newline-terminated.
     receipt = tmp_path / "cleanup.json"
     expected = (
         "{"
@@ -113,7 +111,6 @@ def test_runner_writes_canonical_static_receipt_to_stdout(exit_code: int, status
         check=False,
     )
 
-    # Then: it writes one compact, key-sorted JSON line and no second newline.
     payload = json.loads(result.stdout)
     expected = (
         "{"
@@ -129,8 +126,6 @@ def test_runner_writes_canonical_static_receipt_to_stdout(exit_code: int, status
 
 
 def test_runner_cleans_root_on_sigint(tmp_path: Path) -> None:
-    # Mirror a small source tree so the readiness deadline measures child startup
-    # independently of the size of the application checkout.
     repo = tmp_path / "source"
     (repo / "backend").mkdir(parents=True)
     (repo / "frontend/node_modules").mkdir(parents=True)
@@ -187,7 +182,6 @@ def test_runner_cleans_root_on_sigint(tmp_path: Path) -> None:
         process.send_signal(signal.SIGINT)
         stdout, stderr = process.communicate(timeout=10)
 
-        # Then: the signal status is forwarded and cleanup is durable.
         root = Path(receipt.read_text())
         assert process.returncode == 130
         assert not root.exists()
@@ -223,7 +217,6 @@ def test_runner_rejects_invalid_cwd_or_argv(arguments: list[str]) -> None:
         check=False,
     )
 
-    # Then: it fails before running a child.
     assert result.returncode == 64
 
 
@@ -237,7 +230,6 @@ def test_runner_does_not_eval_child_arguments(tmp_path: Path) -> None:
         [sys.executable, "-c", "import sys; assert sys.argv[1].startswith('value;')", malicious],
     )
 
-    # Then: the child receives one literal argument and no injected command runs.
     assert result.returncode == 0
     assert not marker.exists()
 
@@ -260,7 +252,6 @@ def test_runner_ignores_stale_inherited_root(tmp_path: Path) -> None:
         environment={"MOLDY_TEST_RUN_ROOT": str(stale)},
     )
 
-    # Then: it creates a different root and never removes the inherited path.
     assert result.returncode == 0
     assert Path(receipt.read_text()) != stale
     assert marker.read_text() == "owned elsewhere"
@@ -301,7 +292,6 @@ def test_runner_never_deletes_a_replacement_after_owned_root_is_renamed(
 
     result, manifest = _run(tmp_path, "backend", [sys.executable, "-c", code])
 
-    # Then: cleanup fails closed, preserving both the renamed owner and any replacement.
     paths = json.loads(receipt.read_text())
     root = Path(paths["root"])
     renamed = Path(paths["renamed"])

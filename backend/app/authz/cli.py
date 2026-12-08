@@ -101,7 +101,7 @@ async def sync(
         authz=authz,
     )
     _print(report, args.as_json)
-    failed = report.failed or report.skipped  # skipped: another repair holds the lock
+    failed = report.failed or report.skipped
     return 1 if (report.diff and mode == "dry_run") or failed else 0
 
 
@@ -138,7 +138,7 @@ async def run(args: Arguments) -> int:
                         with anyio.fail_after(30):
                             result = await bootstrap(db, sdk, settings)
                             await db.commit()
-                    sdk.set_store_id(result.store_id)  # fill writes to the model just pinned
+                    sdk.set_store_id(result.store_id)
                     sdk.set_authorization_model_id(result.model_id)
                     store = FgaClient(sdk, settings.openfga_timeout_ms)
                     report = await reconcile_store(
@@ -175,7 +175,7 @@ async def run(args: Arguments) -> int:
             tree = TypeAdapter(dict[str, JsonValue]).validate_python(result.tree.to_dict())
             print(TypeAdapter(dict[str, JsonValue]).dump_json(tree).decode())
         case "catalog-fanout":
-            if args.actor is None:  # argparse requires it; direct callers must pass it too
+            if args.actor is None:
                 raise ValueError("--actor is required")
             result = await backfill_catalog_fanout(
                 reconcile_sessions(), args.actor, tenant_id=args.tenant, org_id=args.org

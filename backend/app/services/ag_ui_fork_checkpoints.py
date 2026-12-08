@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.messages.utils import convert_to_messages
 from langgraph.channels.delta import DeltaChannel
-from langgraph.graph.message import _messages_delta_reducer  # noqa: PLC2701
+from langgraph.graph.message import _messages_delta_reducer
 
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.services.thread_branch_service import without_trailing_assistant_messages
@@ -53,8 +53,6 @@ async def selected_branch_head(
     tenant_id: UUID,
     protected_producers: frozenset[str] = frozenset(),
 ) -> str:
-    # Finish the generator before asking for delta history: a Postgres iterator
-    # holds its connection. Keep just the root ancestry, never subgraph states.
     parents: dict[str, str | None] = {}
     invalid: set[str] = set()
     protected: set[str] = set()
@@ -80,7 +78,7 @@ async def selected_branch_head(
     ):
         raise _conflict()
     parent_ids = set(parents.values())
-    for leaf in parents:  # saver lists latest first, matching the branch picker
+    for leaf in parents:
         if leaf in parent_ids:
             continue
         chain = set(_ancestors(leaf, parents))
@@ -132,8 +130,6 @@ async def _load_checkpoint_messages(
         raise _conflict()
     checkpoint = row.checkpoint
     values = checkpoint["channel_values"]
-    # Use the same channel and reducer as DeepAgentState. Replaying by appending
-    # writes would resurrect deleted turns and duplicate same-ID replacements.
     channel = DeltaChannel(lambda base, writes: _messages_delta_reducer(base, list(writes)))
     try:
         if "messages" in values:
@@ -146,7 +142,7 @@ async def _load_checkpoint_messages(
             state = channel.from_checkpoint(history.get("seed"))
             state.replay_writes(history["writes"])
         else:
-            state = channel.from_checkpoint(None)  # pre-input checkpoint of the first human turn
+            state = channel.from_checkpoint(None)
         return _checkpoint_messages(state.get())
     except (KeyError, TypeError, ValueError, NotImplementedError) as exc:
         raise _conflict() from exc

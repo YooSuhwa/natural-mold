@@ -114,8 +114,6 @@ def _principal_tuple(row: rows.GrantRow, now: datetime) -> tuple[RelationTuple, 
         context = row.condition_context or {}
         return (RelationTuple.of(user, row.relation, obj, row.condition_name, context),)
     if row.resource_type == "mcp_server" and row.principal_type == "agent":
-        # Plan 7.1: agent delegation to an MCP server always carries the run-source condition.
-        # Least privilege: the writer must store the chosen sources; no implicit "all".
         raise TupleRuleError(f"grant {row.id}: MCP server delegation needs {RUN_SOURCE_CONDITION}")
     return (RelationTuple(user, row.relation, obj),)
 
@@ -139,7 +137,6 @@ def _row_tuples(row: rows.Row, now: datetime) -> tuple[RelationTuple, ...]:
         case rows.TenantRoleRow(tenant_id=t, user_id=u, role=role):
             return (RelationTuple(_ref("user", u), role, _ref("tenant", t)),)
         case rows.OrganizationRow(id=o, tenant_id=t):
-            # Archived/suspended organizations keep tuples; requests are refused upstream (7.2.1).
             return (RelationTuple(_ref("tenant", t), "tenant", _ref("organization", o)),)
         case rows.OrgMemberRow(org_id=o, user_id=u, status="active"):
             return (RelationTuple(_ref("user", u), "member", _ref("organization", o)),)

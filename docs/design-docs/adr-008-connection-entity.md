@@ -287,3 +287,9 @@ credential 자체를 provider 바인딩까지 포함하게 확장.
 - 선행 ADR: ADR-007 (credentials field_keys 캐시), ADR-005 (Builder/Assistant)
 - 후속 작업: 멀티 유저 인증 도입 (E 완료 후 별도 ADR)
 - 유사 서비스 UX 참고: MCP `JSON 가져오기` (Claude Desktop mcpServers config import) — M5 UX 확장 후보로 footnote
+
+## 이전 Connection 데이터의 이관과 복원
+
+M8~M12의 대상은 ADR-009 이전의 Connection 스키마다. 사용자·종류·공급자가 같은 연결에는 기본값을 하나만 둘 수 있도록 DB에 부분 고유 인덱스를 두었다. 사용자 지정 도구는 같은 사용자의 같은 자격증명을 참조하면 활성 연결 하나를 공유했다. 사용자가 만든 활성 연결을 우선 재사용하고, 비활성 연결 때문에 도구가 멈추는 경우를 피했다. MCP 인증 필드의 대응 관계를 복원할 수 없으면 그 서버는 기존 인증 경로에 남겼다.
+
+되돌릴 때 수동 등록분을 보존하기 위해 자동 생성한 행을 식별했다. PREBUILT 시드의 표식은 사용자 입력에서 예약했고, MCP 이관 이력은 외부에서 검증하는 연결 설정과 분리해 전용 테이블에 기록했다. 기존 열을 삭제하기 전에는 남은 데이터를 확인했다. M12 다운그레이드는 스키마만 복구하므로 값까지 복구하려면 DB 스냅샷이 필요하다. M14도 중복 MCP 도구를 발견하면 중단한다. 참조를 먼저 정리해야 에이전트와 도구의 연결을 보존할 수 있다. [M8 기본 연결](../../backend/alembic/versions/m8_add_connections.py) · [M9 MCP 이관](../../backend/alembic/versions/m9_migrate_mcp_to_connections.py) · [M10 시드](../../backend/alembic/versions/m10_prebuilt_connection_migration.py) · [M11 사용자 지정 도구](../../backend/alembic/versions/m11_custom_credential_migration.py) · [M12 열 삭제](../../backend/alembic/versions/m12_drop_legacy_columns.py) · [M14 중복 검사](../../backend/alembic/versions/m14_uniq_mcp_tool_per_conn.py)

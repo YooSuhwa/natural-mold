@@ -18,7 +18,6 @@ def visible_to(user): pass
 message = "Agent.user_id == ignored.id"
 """
     found = scanner.scan_source(source)
-    # Then: only executable predicates and the visibility seam are counted.
     assert len(found) == 5
 
 
@@ -31,7 +30,6 @@ def test_new_predicate_is_rejected_when_a_different_old_one_is_removed():
         file="service.py", expression="Skill.user_id == caller.id", count=1
     )
     added = scanner.additions((new,), (old,))
-    # Then: replacement cannot evade the ratchet.
     assert added == (new,)
 
 

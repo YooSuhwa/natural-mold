@@ -34,7 +34,6 @@ class CredentialModeColumns:
     credential_mode: Mapped[str] = mapped_column(
         String(20), nullable=False, default="none", server_default="none"
     )
-    # The credential type a ``per_user`` connection must have (NULL: the definition's).
     credential_definition_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
 
 

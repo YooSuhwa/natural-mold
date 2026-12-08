@@ -30,7 +30,6 @@ EXPECTED_CLAIMS = {
     "refresh": _IDENTITY,
     "csrf": _IDENTITY,
 }
-# The only use of a decoded payload allowed outside auth/jwt.py; raw PyJWT is banned there.
 READABLE_CLAIMS = {"sub"}
 APP_ROOT = Path(__file__).resolve().parents[2] / "app"
 
@@ -162,7 +161,6 @@ def test_scanner_allows_identity_reads_and_unrelated_payloads() -> None:
     assert _claim_reads(source) == []
 
 
-# Signs the backend-to-mcp-runtime run token with its own secret; it never decodes a token.
 _SIGN_ONLY = "mcp_runtime/tokens.py"
 
 

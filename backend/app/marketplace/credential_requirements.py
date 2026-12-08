@@ -80,8 +80,8 @@ class CredentialRequirement:
     label: str
     description: str | None
     fields: tuple[str, ...]
-    injection: str  # 'env' | 'config'
-    scope: str  # 'user' | 'system_dependency' | 'manual'
+    injection: str
+    scope: str
     env_map: dict[str, str] | None
 
     @classmethod
@@ -116,7 +116,6 @@ def parse_requirements(skill: Skill) -> list[CredentialRequirement]:
         try:
             out.append(CredentialRequirement.from_json(entry))
         except (KeyError, TypeError, ValueError):
-            # Malformed entry — skip silently rather than 500.
             continue
     return out
 
@@ -451,8 +450,6 @@ async def build_runtime_env(
 
     plan: dict[str, str] = {}
     for rc in resolved.values():
-        # ``env_map`` shape per ADR-017 module-contracts §3.5 + Sat's
-        # Slice E brief: ``{credential_field_name: env_var_name}``.
         for field, env_name in rc.env_map.items():
             value = rc.decrypted.get(field)
             if value is None:

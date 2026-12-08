@@ -37,7 +37,6 @@ def test_failed_lifecycle_retains_redacted_traceback_after_owned_root_cleanup(
         "agent-lifecycle", process_id=999999, process_identity="d" * 64
     )
 
-    # Then actionable structural trace data remains without local secret values.
     assert outcome["failure_reason"] == "child_exit", outcome
     assert outcome["cleanup_run_root_removed"] is True
     assert not Path(str(outcome["run_root"])).exists()
@@ -73,7 +72,6 @@ def test_failed_all_retains_redacted_traceback_after_owned_root_cleanup(
         "all", process_id=999999, process_identity="d" * 64
     )
 
-    # Then the canonical bounded structural diagnostics are returned without secrets.
     assert outcome["failure_reason"] == "child_exit", outcome
     assert outcome["cleanup_run_root_removed"] is True
     diagnostics = outcome["child_failure_diagnostics"]
@@ -91,7 +89,6 @@ def test_failure_diagnostics_reports_record_and_text_truncation_without_values()
 
     diagnostics = build_child_failure_diagnostics(output)
 
-    # Then both bounds and omission truth remain explicit without raw values.
     assert diagnostics["structural_record_count"] == STRUCTURAL_RECORD_LIMIT
     assert diagnostics["omitted_structural_record_count"] == 6
     assert diagnostics["structural_records_truncated"] is True
@@ -114,7 +111,6 @@ def test_failure_diagnostics_accepts_only_safe_pipe_indented_exception_group_lin
 
     diagnostics = build_child_failure_diagnostics(output)
 
-    # Then only the same strict safe frame and terminal exception records survive.
     assert diagnostics["records"] == [
         "tests/integration/test_agent_lifecycle_chat_races.py:91:in test_archive_first",
         "tests/integration/test_agent_lifecycle_chat_races.py:103:AssertionError",

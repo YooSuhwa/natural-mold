@@ -19,11 +19,6 @@ export function useApprovals(status: 'pending' | 'done') {
 
 const RUN_APPROVAL_POLL_MS = 3_000
 
-/**
- * The pending request a waiting workflow run stops on. The run page opens before the run
- * reaches its approval, so each waiting point is its own key and the list is polled until
- * the request shows up (then polling stops).
- */
 export function useWorkflowRunApproval(
   runId: string,
   status: string,
@@ -42,11 +37,6 @@ export function useWorkflowRunApproval(
 
 const TASK_APPROVAL_POLL_MS = 3_000
 
-/**
- * The pending requests of the background tasks a conversation started. Asked only while one
- * of them waits for approval: the request shows up a moment after the task's status flips,
- * and goes away when it is decided somewhere else, so the list is polled meanwhile.
- */
 export function useTaskApprovals(conversationId: string, enabled: boolean) {
   return useQuery({
     queryKey: approvalQueryKeys.tasks(conversationId),
@@ -74,7 +64,6 @@ export function useDecideApproval() {
   })
 }
 
-/** A protected Room receipt is checked locally and never placed in the mutation cache. */
 export function useRoomApprovalDecision() {
   const client = useQueryClient()
   return async (

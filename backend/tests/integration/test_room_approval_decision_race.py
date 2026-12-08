@@ -172,7 +172,6 @@ async def test_decision_and_expiry_record_one_continuation(
         tenant_session(rows.actor, maker=sessions) as holder,
         tenant_session(rows.actor, maker=sessions) as contender,
     ):
-        # Both callers see the same pending card. The winner keeps its change uncommitted.
         stale = await contender.get_one(ApprovalRequest, rows.approval.id)
         assert stale.status == "pending"
         monkeypatch.setattr(service, "now", lambda: after if expiry_first else before)

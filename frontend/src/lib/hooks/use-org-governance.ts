@@ -16,8 +16,6 @@ import { useSession } from '@/lib/auth/session'
 import type { MemberLimitChanges } from '@/lib/types/org-governance'
 import { requiredQueryValue } from './required-query-value'
 
-// Keys live under `org-admin/<orgId>` so an org switch purges them and every
-// org write (which bumps the organization version) refetches them.
 const keys = {
   researchSearch: (orgId: string) =>
     [...organizationQueryKeys.orgAll(orgId), 'research-search'] as const,
@@ -114,7 +112,6 @@ export function useOrgInvitations(orgId: string | null | undefined, query: Direc
   )
 }
 
-/** Every governance write bumps the organization version: refetch the org subtree. */
 function useGovernanceWrite<Variables, Result>(
   orgId: string,
   mutationFn: (variables: Variables) => Promise<Result>,

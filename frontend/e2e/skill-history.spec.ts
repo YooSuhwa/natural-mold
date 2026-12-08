@@ -152,7 +152,6 @@ test.describe('Skill history tab', () => {
       if (method === 'GET' && pathName === '/api/skills/skill-history/revisions') {
         return route.fulfill({ json: revisions })
       }
-      // M4 — 리비전 파일 목록/내용 (detail 매처보다 먼저: 경로 prefix가 겹친다).
       const filesMatch = pathName.match(
         /^\/api\/skills\/skill-history\/revisions\/(rev-\d)\/files$/,
       )
@@ -186,7 +185,6 @@ test.describe('Skill history tab', () => {
       return route.fulfill({ status: 404, json: { detail: pathName } })
     })
 
-    // Phase 2 스튜디오 — 레거시 딥링크가 버전 탭 라우트로 redirect되는 것까지 검증.
     await page.goto('/skills?detailId=skill-history&tab=history')
     await page.waitForURL(/\/skills\/skill-history\/versions/)
     await expect(page.getByTestId('studio-context-bar')).toContainText('Korea Weather')
@@ -201,7 +199,6 @@ test.describe('Skill history tab', () => {
     await expect(page.getByText('날씨 응답 톤 수정 · SKILL.md')).toBeVisible()
     await expect(page.getByText('공용 호환성')).toBeVisible()
     await expect(page.getByText('OpenAI/Codex')).toBeVisible()
-    // 스튜디오 컨텍스트 바의 "통과율 N%"와 substring 충돌 — exact 매칭.
     await expect(page.getByText('통과', { exact: true })).toBeVisible()
 
     const diffCard = page.getByTestId('revision-diff-card')
@@ -214,7 +211,6 @@ test.describe('Skill history tab', () => {
     await expect(page.getByText('리비전 2 소스')).toBeVisible()
     await expect(page.getByText('읽기 전용')).toBeVisible()
     await expect(page.getByText('요약 규칙 v2')).toBeVisible()
-    // 편집 UI가 없어야 한다 (read-only 계약).
     await expect(page.getByRole('button', { name: '파일 저장' })).toBeHidden()
 
     const captureDir = path.resolve(process.cwd(), '../output/e2e-captures/20260615-skill-history')

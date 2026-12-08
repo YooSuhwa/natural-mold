@@ -37,11 +37,9 @@ interface DelegationConfirmProps {
   pending: boolean
   onConfirm: () => void
   onCancel: () => void
-  /** Defaults to "확인하고 공유"; the agent settings save says "확인하고 저장". */
   confirmLabel?: string
 }
 
-/** D17 `confirm_required`: list the account resources recipients will run with. */
 export function DelegationConfirm({
   delegations,
   pending,
@@ -53,7 +51,6 @@ export function DelegationConfirm({
   const titleId = useId()
   const descriptionId = useId()
   const cancelRef = useRef<HTMLButtonElement>(null)
-  // Risky step: focus the safe choice first (13.12.3).
   useEffect(() => cancelRef.current?.focus(), [])
 
   return (

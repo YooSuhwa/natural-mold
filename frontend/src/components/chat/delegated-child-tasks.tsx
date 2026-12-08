@@ -17,7 +17,6 @@ export function DelegatedChildTasks({ conversationId }: { readonly conversationI
   const previouslyRunning = useRef(running)
 
   useEffect(() => {
-    // Short delegations can finish between two polls.
     if (previouslyRunning.current && !running) void refetch()
     previouslyRunning.current = running
   }, [running, refetch])
@@ -59,8 +58,6 @@ function KnownConversationRuntime({
   children,
 }: ScopedRuntimeProps & { conversationId: string }) {
   const { allowLegacyDetails } = useChildTasks(conversationId)
-  // SDK discovery indexes by tool-call id across the conversation and lacks a
-  // parent run id. Its raw details are usable only for an explicitly legacy chat.
   return (
     <SubagentRuntimeProvider stream={allowLegacyDetails ? stream : null}>
       {children}

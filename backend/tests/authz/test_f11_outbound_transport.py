@@ -20,7 +20,7 @@ from app.outbound.hosts import host_matches, validate_host_pattern
 
 
 class Wire:
-    def __init__(self, respond=None) -> None:  # noqa: ANN001
+    def __init__(self, respond=None) -> None:
         self.requests: list[httpx.Request] = []
         self._respond = respond or (lambda request: httpx.Response(200, json={"ok": True}))
 
@@ -32,7 +32,7 @@ class Wire:
         return httpx.MockTransport(handler)
 
 
-def _client(wire: Wire, **options) -> httpx.AsyncClient:  # noqa: ANN003
+def _client(wire: Wire, **options) -> httpx.AsyncClient:
     return outbound_http_client(transport=wire.transport(), **options)
 
 

@@ -195,7 +195,6 @@ async def test_two_page_snapshot_obeys_first_committed_horizon_or_discards_a_gap
         if kwargs["after"] == 0:
             return await read_journal_page(session, limit=1, **kwargs)
         if lose_second_page:
-            # Lost or compacted storage after the first public frame was folded.
             return JournalPage(
                 generation="changed",
                 entries=(),

@@ -34,7 +34,6 @@ async def phase1_init(state: BuilderState) -> dict:
         ),
     )
 
-    # 작업 — 단순한 path 문자열 (실제 파일 생성 없음, 메타용)
     project_path = f"agent_builds/{state.get('session_id', 'session')}"
 
     complete_msgs = build_phase_complete(

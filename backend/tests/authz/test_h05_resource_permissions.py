@@ -127,5 +127,4 @@ async def test_shadow_samples_only_the_first_rows(
     authz.use(mode="shadow")
     answer = await _answer(client, "tool", *(t.id for t in tools))
     assert answer == {str(t.id): ALL for t in tools}
-    # 3 visibility samples + 3 rows x 5 permissions, not 10 x 6.
     assert len(authz.samples) == 3 + 3 * len(ALL)

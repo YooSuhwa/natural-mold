@@ -30,7 +30,6 @@ interface ResourcesStepProps {
   choices: ReadonlyMap<string, RowChoice>
   onChoose: (key: string, choice: RowChoice) => void
   onApplyOwner: (owner: { id: string; displayName: string }) => void
-  /** S17: transfer one resource right away through the E-01 transfer API. */
   onTransferNow: (resource: ActionableResource) => void
   onRoomTransferred: () => void
 }
@@ -199,7 +198,6 @@ function RowHandling({
           }
         />
       )}
-      {/* S17 shortcut only when the caller can govern it; else the removal moves it. */}
       {row.canTransfer && row.resource.can_transfer_now ? (
         row.resource.resource_type === 'room' ? (
           <RoomGovernanceTransfer

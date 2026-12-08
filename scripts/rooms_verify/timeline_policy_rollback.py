@@ -51,7 +51,6 @@ async def _paused_replica(fx: WorkFixture, stack: TimelineStack) -> AsyncIterato
         try:
             await stack.restart_replica(1)
         finally:
-            # Only this OS process has the paused env. Other future processes remain healthy.
             env[_STOP] = original
         async with fx.client() as primary, peer.client() as paused:
             await _capability(primary, fx.room_id, enabled=True)
@@ -65,8 +64,6 @@ async def _paused_replica(fx: WorkFixture, stack: TimelineStack) -> AsyncIterato
 
 async def capture_rollback_cursor(fx: WorkFixture, stack: TimelineStack) -> str:
     """Capture a real peer's paused-mode position before the requester consents to publication."""
-    # Mention/request capabilities participate in the opaque cursor's recipient digest. A cursor
-    # from the fully enabled replica intentionally cannot be substituted after an installation stop.
     async with _paused_replica(fx, stack) as peer, peer.client("manager") as member:
         return (await _page(member, fx.room_id, role="manager", replica=1))["cursor"]
 
@@ -105,7 +102,6 @@ async def _retained_reads(
 
 
 async def _eligible_retry(fx: WorkFixture, assignment: UUID, message: UUID) -> Command:
-    # Edit on the healthy replica to create the newer input revision required for explicit retry.
     async with fx.client() as client:
         page = await _page(client, fx.room_id)
         current = next(row for row in page["messages"] if row["id"] == str(message))

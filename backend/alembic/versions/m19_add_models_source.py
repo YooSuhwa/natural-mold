@@ -32,15 +32,12 @@ def _has_column(table: str, column: str) -> bool:
 
 
 def upgrade() -> None:
-    # All additions are nullable / no default → safe on populated tables.
     if not _has_column("models", "max_output_tokens"):
         op.add_column("models", sa.Column("max_output_tokens", sa.Integer(), nullable=True))
     if not _has_column("models", "supports_vision"):
         op.add_column("models", sa.Column("supports_vision", sa.Boolean(), nullable=True))
     if not _has_column("models", "supports_function_calling"):
-        op.add_column(
-            "models", sa.Column("supports_function_calling", sa.Boolean(), nullable=True)
-        )
+        op.add_column("models", sa.Column("supports_function_calling", sa.Boolean(), nullable=True))
     if not _has_column("models", "supports_reasoning"):
         op.add_column("models", sa.Column("supports_reasoning", sa.Boolean(), nullable=True))
     if not _has_column("models", "source"):

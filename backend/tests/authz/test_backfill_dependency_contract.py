@@ -23,7 +23,6 @@ from tests.authz.test_schema_draft_migrations import execute
 async def test_new_third_hop_physical_child_blocks_rollback(
     prepared_connection: AsyncConnection,
 ) -> None:
-    # Given: a physical-only table reaches conversations through chunks then events.
     connection = prepared_connection
     metadata = schema_metadata()
     descendant = sa.Table(
@@ -85,7 +84,6 @@ async def test_incomplete_dependency_snapshot_aborts_before_writes(
 async def test_clean_rollback_keeps_original_children_without_storing_secret_payloads(
     prepared_connection: AsyncConnection,
 ) -> None:
-    # Given: pre-m82 event/chunk payloads and encrypted credentials are private content.
     connection = prepared_connection
     metadata = schema_metadata(scope_columns=True)
     conversation = await connection.scalar(sa.select(metadata.tables["conversations"].c.id))

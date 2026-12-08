@@ -98,7 +98,7 @@ async def test_a_runner_sees_counts_for_what_it_cannot_see(
     assert connect["credential"] == {
         "mode": "per_user",
         "status": "missing",
-        "definition_key": "http_bearer",  # G-04: the type the caller connects
+        "definition_key": "http_bearer",
     }
 
 
@@ -146,7 +146,7 @@ async def test_summary_is_cached_until_a_watched_change_commits(
         return response.json()[str(agent.id)]["overall"]
 
     assert await overall() == "ready"
-    async with TestSession() as other:  # not a readiness input: the cache holds
+    async with TestSession() as other:
         user = await other.get(User, CALLER)
         assert user is not None
         user.name = "renamed"

@@ -30,7 +30,6 @@ async def test_repeat_date_uses_one_job_and_a_rescheduled_date_gets_its_own(
                 "one_time", {"scheduled_at": instant.isoformat(), "timezone": "UTC"}
             )
             await scheduler.execute_scheduled_trigger(str(trigger_id), fingerprint)
-        # Rolling back the execution setting cannot start a firing that has a job.
         monkeypatch.setattr(settings, "chat_run_execution", "api")
         direct = AsyncMock()
         monkeypatch.setattr("app.agent_runtime.trigger_executor.execute_trigger", direct)

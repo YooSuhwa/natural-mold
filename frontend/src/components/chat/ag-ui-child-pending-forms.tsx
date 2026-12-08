@@ -27,8 +27,6 @@ const toolArguments = z.record(z.string(), z.json())
 const waiting = { type: 'requires-action', reason: 'interrupt' } as const
 
 function matchesTask(task: ChildTask | undefined, taskId: string): task is ChildTask {
-  // The public spawning call is opaque, including at the root. The server binds
-  // childTaskId to that call and its verified namespace in this run.
   return (
     !!task && task.id === taskId && !!task.child_agent_id && task.status === 'awaiting_approval'
   )
@@ -97,7 +95,6 @@ function ManagedForms({
     const taskId = slot.child.childTaskId
     const listed = list.tasks.find((task) => task.id === taskId)
     if (listed ? !matchesTask(listed, taskId) : !list.hasNextPage) return null
-    // Moving off a loaded page requires a fresh exact-UUID read.
     return (
       <ManagedForm
         key={slot.key + ':' + Boolean(listed)}
@@ -246,8 +243,6 @@ function PendingActions({
     if (call.name === 'ask_user')
       return <UserInputForm key={call.id} args={args.data} status={waiting} />
     if (call.name === 'moldy_auth_required') {
-      // A verified checkpoint can accept an auth answer without identifying a
-      // registered child agent to which credentials could safely be connected.
       return <AuthRequiredForm key={call.id} args={args.data} allowConnections={allowConnections} />
     }
     if (call.name === 'request_approval') {

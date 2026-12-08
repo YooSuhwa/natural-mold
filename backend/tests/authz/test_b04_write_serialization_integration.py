@@ -117,7 +117,6 @@ async def test_real_http_add_serializes_with_company_exit(
             )
             assert locked is not None
 
-            # When: both genuine writers queue on the same held Tenant lock in a fixed order.
             with anyio.fail_after(15):
                 async with anyio.create_task_group() as tasks:
                     if winner == "add":

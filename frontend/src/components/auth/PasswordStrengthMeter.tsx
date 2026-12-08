@@ -9,9 +9,7 @@ interface Props {
 }
 
 interface Score {
-  /** 0..4 — number of segments to highlight. */
   segments: number
-  /** Translation key under `auth.register.strength.*`, or 'tooShort'. */
   labelKey: 'tooShort' | 'weak' | 'medium' | 'strong' | 'veryStrong'
   tone: 'destructive' | 'warn' | 'success'
 }

@@ -12,7 +12,6 @@ export type RoomReplyPlan =
   | { kind: 'clarify'; reason: 'ambiguous' | 'conflict' }
   | { kind: 'followup'; assignment: RoomTimelineAssignment }
 
-/** A result's explicit binding and the viewer's projected right identify the target attempt. */
 export function roomReplyRouting(
   source: RoomTimelineMessage,
   assignments: readonly RoomTimelineAssignment[],
@@ -41,7 +40,6 @@ export function planRoomReply(
   return { kind: 'followup', assignment: route.assignment }
 }
 
-/** Dispatch the intent frozen for this UUID, including when an accepted receipt was lost. */
 export async function dispatchRoomReply(
   draft: RoomPostDraft,
   plan: RoomReplyPlan,

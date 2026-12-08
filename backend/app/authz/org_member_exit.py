@@ -32,7 +32,7 @@ class MemberExitPlan:
     member: OrganizationMember
 
 
-ExitSettlement = Callable[[], Awaitable[None]]  # E-02 writes between the member and resource locks
+ExitSettlement = Callable[[], Awaitable[None]]
 
 
 def owner_queries(
@@ -209,7 +209,7 @@ async def stop_locked_member_entry_points(
             )
             .values(revoked_at=datetime.now(UTC).replace(tzinfo=None))
         )
-    await db.execute(  # owner-bound Agent API entry points (10.7 item 4)
+    await db.execute(
         update(AgentDeployment)
         .where(
             AgentDeployment.user_id == user_id,

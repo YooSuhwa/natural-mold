@@ -37,7 +37,6 @@ interface GrantSectionProps<Value extends string> {
   title: string
   description: string
   orgId: string
-  /** Principals discovered on the current list page (one entry per grant). */
   principals: Principal[] | undefined
   pageState: {
     isLoading: boolean
@@ -141,7 +140,6 @@ export function GrantSection<Value extends string>({
   )
 }
 
-/** The grant API returns ids only; show a short, stable id until names are known. */
 function shortPrincipalId(id: string): string {
   return id.length > 8 ? id.slice(0, 8) : id
 }
@@ -177,8 +175,6 @@ function GrantRow<Value extends string>({
 }) {
   const t = useTranslations('orgAdmin.roles')
   const tCommon = useTranslations('orgAdmin.common')
-  // The full set (all pages, server-filtered) — a replace write overwrites
-  // everything, so Save stays disabled until it has loaded.
   const grantSet = usePrincipalGrantSet(orgId, kind, principal)
   const serverValues = (grantSet.data?.items ?? []).map((grant) =>
     'role' in grant ? grant.role : grant.capability,
@@ -187,8 +183,6 @@ function GrantRow<Value extends string>({
   const [seed, setSeed] = useState<Value[] | null>(null)
   const [selected, setSelected] = useState<Value[]>([])
 
-  // Re-seed this row only when *its* server values change, and never over an
-  // unsaved edit (unless the edit already matches what the server now has).
   if (loaded && (seed === null || !sameSet(seed, serverValues))) {
     const untouched = seed === null || sameSet(selected, seed)
     if (untouched || sameSet(selected, serverValues)) {

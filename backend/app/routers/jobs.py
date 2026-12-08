@@ -49,7 +49,7 @@ async def stream_job(
     context: OrgContext = Depends(get_org_context),
 ) -> StreamingResponse:
     """Server-sent ``job`` events whenever the job changes, until it ends (or 10 minutes)."""
-    await service.owned_job(db, job_id, context)  # 404 before the stream starts
+    await service.owned_job(db, job_id, context)
 
     async def events() -> AsyncIterator[str]:
         last: str | None = None

@@ -75,8 +75,6 @@ async def _historical_chat(
     root_mode: str = "fixed",
     own_root: bool = False,
 ) -> HistoricalChat:
-    # Before F04, ordinary acceptance stored F14 actor/subject attribution but
-    # never wrote identity_mode_at_accept or a ConversationChildTask.
     enable_child_instructions(monkeypatch, False)
     graph = await seed_graph(db, conversations=1)
     ctx = graph.context

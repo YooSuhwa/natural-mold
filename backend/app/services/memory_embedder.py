@@ -24,7 +24,6 @@ from app.services.memory_recall_policy import RecallMode
 
 logger = logging.getLogger(__name__)
 
-# Providers whose API takes OpenAI's ``POST /embeddings`` request shape.
 OPENAI_SHAPED = frozenset({"openai", "openai_compatible", "litellm", "openrouter"})
 
 
@@ -44,7 +43,6 @@ class OpenAIShapedEmbedder:
     dimensions: int
     api_key: str | None
     base_url: str
-    # The company's model-change count (``memory_vectors``): one backfill per change.
     generation: int = 0
     registry_id: uuid.UUID | None = None
     provider: str = ""
@@ -105,7 +103,7 @@ async def resolve_embedder(
     if tenant_id is None:
         return None
     from app.models.organization import Tenant
-    from app.services import memory_vectors  # it imports this module
+    from app.services import memory_vectors
 
     try:
         async with platform_session("memory.embedding_model", maker=async_session) as db:
@@ -113,7 +111,7 @@ async def resolve_embedder(
             if tenant is None:
                 return None
             return await memory_vectors.embedder_for(db, tenant, org_id=org_id)
-    except Exception as exc:  # noqa: BLE001 - a broken setting must not break a run
+    except Exception as exc:
         logger.warning("memory embedding model lookup failed: %s", type(exc).__name__)
         return None
 

@@ -33,8 +33,6 @@ function recordReadAttempts(page, room) {
   return { events, close: () => page.off('request', request) }
 }
 
-// This scenario requires the gateway backed by an isolated, faultable authorization service.
-// The frontend and gateway stay online while their real protected reads return 503.
 export async function verifyUnavailable(browser, fixture, options = {}) {
   const candidate = { ...fixture, app_url: options.faultOrigin || fixture.app_url }
   assert.ok(options.authorityControl, 'The isolated authority fault control is required')
@@ -76,8 +74,6 @@ export async function verifyUnavailable(browser, fixture, options = {}) {
         await expect.poll(() => attempts.events.filter(row => row.at >= failedAt).length, timing).toBeGreaterThan(0)
         const next = attempts.events.find(row => row.at >= failedAt)
         assert.ok(next.at - failedAt >= retryDelay - 80, 'Retried the protected stream or snapshot before Retry-After')
-        // Room detail independently rechecks authorization every 15 seconds. Its failure must
-        // leave the same empty office and camera available throughout a service outage.
         await expect.poll(() => failedDetails, timing).toBeGreaterThan(0)
         await new Promise(resolve => setTimeout(resolve, Math.max(0, 20_000 - (performance.now() - outageBegan))))
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
@@ -124,8 +120,6 @@ export async function verifyOffline(browser, fixture) {
       try {
         await context.setOffline(true)
         assert.equal(await page.evaluate(() => navigator.onLine), false)
-        // Chromium can keep a Fetch stream that predates offline emulation alive.
-        // Close that receiving handle so that the browser really attempts an offline reconnect.
         if ((await stream.state()).connected) await stream.cut()
         await expect(reconnecting(page)).toBeVisible(timing)
       } finally { await context.setOffline(false) }

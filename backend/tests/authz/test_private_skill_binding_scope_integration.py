@@ -93,7 +93,6 @@ async def test_native_skill_binding_requires_matching_company(
             headers=headers,
             json={"credential_id": str(foreign_id)},
         )
-        # Then it is uniformly missing and no binding row is created.
         assert rejected.status_code == 404, rejected.text
         async with stack.sessions() as db:
             assert (

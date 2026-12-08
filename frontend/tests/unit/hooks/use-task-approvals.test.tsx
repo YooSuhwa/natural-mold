@@ -27,7 +27,6 @@ describe('useTaskApprovals', () => {
   afterEach(() => vi.useRealTimers())
 
   it('asks for the requests of one conversation and keeps asking while a task waits', async () => {
-    // The task just started waiting; its request shows up a moment later.
     list.mockResolvedValueOnce({ items: [] }).mockResolvedValue({ items: [request] })
     const { result, rerender } = renderHook(({ on }) => useTaskApprovals('conv-1', on), {
       wrapper: wrapper(),
@@ -39,7 +38,6 @@ describe('useTaskApprovals', () => {
 
     await act(() => vi.advanceTimersByTimeAsync(3_000))
     await waitFor(() => expect(result.current.data).toEqual({ items: [request] }))
-    // Found, but it may be decided elsewhere: polling goes on.
     await act(() => vi.advanceTimersByTimeAsync(3_000))
     await waitFor(() => expect(list).toHaveBeenCalledTimes(3))
 

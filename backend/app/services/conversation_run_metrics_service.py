@@ -87,7 +87,6 @@ async def persist_run_metrics_and_usage(
             ),
             run_id=run.id,
             commit=False,
-            # F-14: the run's org and attribution; whose key paid (plan P2 Q2).
             attribution={
                 **await run_usage_columns(db, run),
                 "llm_credential_scope": llm_credential_scope,

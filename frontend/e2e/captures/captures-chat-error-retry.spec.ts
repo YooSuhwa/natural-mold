@@ -67,24 +67,17 @@ test.describe('Chat error + retry captures', () => {
     )
     await gotoChat(page, agentId, conversationId)
 
-    // Capture the accepted run id directly: E2E_ERROR can fail before active-run polling.
     const runId = await sendMessageForRun(page, conversationId, 'E2E_ERROR 강제 실패 시나리오')
     await waitForRunStatus(request, conversationId, runId, 'failed')
 
-    // The error bubble carries the always-visible retry button — gate on it so we
-    // never screenshot a half-rendered notice.
     const retryButton = page.getByRole('button', { name: '다시 시도' })
     await expect(retryButton).toBeVisible({ timeout: 30_000 })
     await settle(page)
     await capture(page, WAVE, '01-error-bubble.png')
 
-    // Element-scoped capture of the last assistant (error) bubble — the thread is a
-    // nested overflow-y-auto viewport, so a full-page shot can clip a tall message.
     const errorBubble = page.locator('[data-moldy-message-role="assistant"]').last()
     await captureLocator(errorBubble, WAVE, '02-error-bubble-element.png')
 
-    // Retry re-runs from the last user checkpoint (also fails again on the marker),
-    // capturing the "retry pressed" transition.
     const retryRunId = await waitForAcceptedRunStart(page, conversationId, () =>
       retryButton.click(),
     )

@@ -290,7 +290,7 @@ async def test_hydrates_pending_write_file_interrupt_from_trace_chunks(db: Async
     )
     await db.commit()
 
-    await chat_service._hydrate_pending_interrupt_tool_calls(  # noqa: SLF001
+    await chat_service._hydrate_pending_interrupt_tool_calls(
         db,
         conversation_id=conv.id,
         responses=[response],
@@ -380,7 +380,7 @@ async def test_hydrates_pending_write_file_interrupt_from_protocol_trace(db: Asy
     )
     await db.commit()
 
-    await chat_service._hydrate_pending_interrupt_tool_calls(  # noqa: SLF001
+    await chat_service._hydrate_pending_interrupt_tool_calls(
         db,
         conversation_id=conv.id,
         responses=[response],
@@ -472,7 +472,7 @@ async def test_does_not_hydrate_completed_write_file_interrupt(db: AsyncSession)
     )
     await db.commit()
 
-    await chat_service._hydrate_pending_interrupt_tool_calls(  # noqa: SLF001
+    await chat_service._hydrate_pending_interrupt_tool_calls(
         db,
         conversation_id=conv.id,
         responses=[assistant_response, tool_response],
@@ -548,7 +548,7 @@ async def test_hydrates_interrupt_only_on_matching_tool_call_response(db: AsyncS
     )
     await db.commit()
 
-    await chat_service._hydrate_pending_interrupt_tool_calls(  # noqa: SLF001
+    await chat_service._hydrate_pending_interrupt_tool_calls(
         db,
         conversation_id=conv.id,
         responses=[datetime_response, write_response],
@@ -600,7 +600,7 @@ def test_redacts_response_tool_calls_before_exposure():
         created_at=datetime.now(UTC).replace(tzinfo=None),
     )
 
-    chat_service._redact_response_tool_calls([response])  # noqa: SLF001
+    chat_service._redact_response_tool_calls([response])
 
     assert "SECRET_VALUE" not in repr(response.tool_calls)
     assert response.tool_calls == [

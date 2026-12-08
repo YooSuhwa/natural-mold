@@ -35,13 +35,11 @@ def _evaluation_set(evals: list) -> SkillEvaluationSet:
 
 
 async def test_estimate_run_computes_token_heuristic() -> None:
-    # 400 chars of case text → 100 case tokens.
     evals = [{"input": "a" * 300, "expected": "b" * 100}]
     estimate = estimate_run(_evaluation_set(evals))
 
     assert estimate.case_count == 1
     assert estimate.model_call_count == 3
-    # case tokens ride every call + flat per-call overhead.
     assert estimate.estimated_tokens_in == 100 * 3 + 3 * 800
     assert estimate.estimated_tokens_out == 3 * 400
     assert estimate.estimated_cost_usd == 0
@@ -69,12 +67,10 @@ async def test_run_timeout_scales_with_case_count() -> None:
     assert effective_run_timeout_seconds(1, uses_baseline_comparison=True) == max(
         floor, 3 * case_timeout
     )
-    # 10 cases × 3 arms × 60s = 1800s (scales well past the fixed 180s cap).
     assert effective_run_timeout_seconds(10, uses_baseline_comparison=True) == min(
         ceiling, 10 * 3 * case_timeout
     )
     assert effective_run_timeout_seconds(50, uses_baseline_comparison=True) == ceiling
-    # baseline off → 2 arms/case, smaller budget.
     assert effective_run_timeout_seconds(5, uses_baseline_comparison=False) == min(
         ceiling, max(floor, 5 * 2 * case_timeout)
     )
@@ -93,7 +89,6 @@ async def test_run_timeout_never_below_floor_on_misconfig(
     monkeypatch.setattr(settings, "skill_evaluation_run_timeout_seconds", 3600)
     monkeypatch.setattr(settings, "skill_evaluation_run_timeout_max_seconds", 1800)
 
-    # Even a 1-case run must get at least the 3600s floor, not the 1800 ceiling.
     assert effective_run_timeout_seconds(1, uses_baseline_comparison=True) >= 3600
 
 
@@ -263,7 +258,7 @@ async def test_usage_collector_priced_but_no_metadata_is_unknown_not_free() -> N
 
     assert rollup["model_calls"] == 2
     assert rollup["tokens_in"] == 0
-    assert rollup["cost_usd"] is None  # unknown, NOT 0.0
+    assert rollup["cost_usd"] is None
 
 
 async def test_estimate_run_counts_structured_input_tokens() -> None:
@@ -275,5 +270,4 @@ async def test_estimate_run_counts_structured_input_tokens() -> None:
         _evaluation_set([{"input": {"query": "x" * 400, "context": ["y" * 400]}}])
     )
     empty = estimate_run(_evaluation_set([{"input": None}]))
-    # Structured case contributes real serialized chars beyond the flat overhead.
     assert structured.estimated_tokens_in > empty.estimated_tokens_in

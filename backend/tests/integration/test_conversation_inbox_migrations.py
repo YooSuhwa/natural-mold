@@ -20,8 +20,6 @@ pytestmark = pytest.mark.integration
 def migration_config(lab: RlsLab) -> Config:
     cfg = alembic_config(lab.admin_url)
     command.downgrade(cfg, "i61_steer_attachments")
-    # Exercise this part of the upgrade as an ordinary table owner, subject to FORCE RLS.
-    # The throwaway role already has DML grants, but no superuser or BYPASSRLS privilege.
     with lab.admin.begin() as db:
         for table in (
             "conversation_run_inputs",
@@ -73,7 +71,6 @@ def test_inbox_upgrade_preserves_tenant_choices(monkeypatch: pytest.MonkeyPatch)
                         secrets_namespace=f"tenants/{tenant}",
                     )
                 )
-        # ``None``: the environment does not name the switch, so today's default applies.
         combinations = (
             (False, False),
             (True, False),
@@ -99,8 +96,6 @@ def test_inbox_upgrade_preserves_tenant_choices(monkeypatch: pytest.MonkeyPatch)
             )
             command.upgrade(cfg, "i60_conversation_message_replies")
             expected = stored.copy()
-            # Only an environment that names both on records every existing company. None
-            # of these companies has independent work stored, so a default records nothing.
             if jobs and notifications:
                 expected[lab.tenant_a] = {"unrelated": 4, "features": {notices: True, tasks: True}}
                 expected[lab.tenant_b] = {"features": {notices: False, "other": True, tasks: True}}
@@ -125,7 +120,6 @@ def _name_switches(monkeypatch: pytest.MonkeyPatch, **switches: bool | None) -> 
         else:
             named.add(flag)
             monkeypatch.setattr(settings, flag, value)
-    # Assigning a field marks it as set; restore what the environment really named last.
     monkeypatch.setattr(settings, "__pydantic_fields_set__", named)
 
 
@@ -168,8 +162,6 @@ def seed_legacy_work(lab: RlsLab) -> Config:
     with Session(lab.admin) as db, db.begin():
         seed_handoffs(db, lab.tenant_a)
 
-    # The legacy inbox has no admission columns. Write its claimed inputs at i61,
-    # where they belong, before exercising the historical round trip.
     cfg = migration_config(lab)
     catalog = MetaData()
     with lab.admin.begin() as db:
@@ -223,8 +215,6 @@ def seed_legacy_work(lab: RlsLab) -> Config:
 
 
 def test_inbox_downgrade_preserves_accepted_work(monkeypatch: pytest.MonkeyPatch) -> None:
-    # User-started independent jobs, their inputs, and a user steer work on i57.
-    # Substituting new delivery/ownership data on those same rows must prevent its loss.
     monkeypatch.setattr(settings, "independent_chat_jobs_enabled", True)
     monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
     with rls_lab() as lab:

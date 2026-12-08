@@ -145,7 +145,6 @@ async def test_denied_launch_and_cleanup_read_no_private_content(
     with queue_resource_sql(db) as statements:
         result = await conversation_run_queue_worker.launch_claimed_input(case.queued.id)
 
-    # Then failure changes only lifecycle fields without hydrating protected content.
     assert private_selects(statements) == []
     await db.refresh(case.queued)
     await db.refresh(run)
@@ -193,7 +192,6 @@ async def test_live_registry_requires_actor_before_return_and_skips_payload(
         await task
         registry.discard(run.id)
 
-    # Then current actor SQL precedes the return, with no payload/runtime hydration or writes.
     assert result is not None and result.id == run.id
     if read_order:
         assert any("organization_members" in sql.lower() for sql in statements)
@@ -222,7 +220,6 @@ async def test_cleanup_after_revocation_uses_only_bound_terminal_metadata(
             case.queued.id, error_code="queue_rehydrate_failed"
         )
 
-    # Then only lifecycle metadata is read and the exact input/run terminalize once.
     assert private_selects(statements) == []
     assert not any("organization_members" in sql.lower() for sql in statements)
     await db.refresh(run)
@@ -250,7 +247,6 @@ async def test_recovery_claim_collector_reads_ids_without_payload(
     with queue_resource_sql(db) as statements:
         recovered = await conversation_run_queue_worker.recover_conversation_queue()
 
-    # Then one exact claim is forwarded using an ID-only Input projection.
     assert recovered == 1 and launched == [case.queued]
     collector = [
         sql

@@ -65,8 +65,6 @@ async def require_mutable_branch(db: AsyncSession, conversation_id: UUID) -> Non
     )
     from app.conversation_runs.commands import has_unstarted_command
 
-    # The same holds for a command stored for a worker (an Agent Protocol or legacy edit,
-    # regeneration or interrupt answer).
     if await db.scalar(select(pending.exists())) or await has_unstarted_command(
         db, conversation_id
     ):
@@ -92,8 +90,6 @@ def bound_deliveries() -> Select[tuple[ConversationRun]]:
 
 async def clear_private_delivery(db: AsyncSession, run: ConversationRun) -> None:
     """Retain the idempotency receipt, discard its private command once terminal."""
-    # Some cleanup paths intentionally load identity-only rows with raiseload.
-    # A known ordinary source avoids a receipt query on the common chat path.
     loaded_source = inspect(run).attrs.source.loaded_value
     if loaded_source is not NO_VALUE and loaded_source not in DELIVERY_SOURCES:
         return
@@ -108,8 +104,6 @@ async def clear_private_delivery(db: AsyncSession, run: ConversationRun) -> None
         .values(delivery_encrypted=None)
         .execution_options(synchronize_session=False)
     )
-    # A command sealed for another process to start (an Agent Protocol edit, regeneration
-    # or interrupt answer) is bound to the run as an input: discard it the same way.
     from app.conversation_runs.commands import discard_command
 
     await discard_command(db, run.id)

@@ -35,8 +35,6 @@ def _parse_uuid(value: str | None) -> _uuid.UUID | None:
         return None
 
 
-# 회상 칩 payload에 싣는 기억 내용 미리보기 상한 — 전문은 memory 설정 화면에서
-# 확인하고, 스트림 이벤트에는 식별 가능한 한 줄만 싣는다.
 _RECALLED_MEMORY_PREVIEW_CHARS = 200
 
 
@@ -64,7 +62,6 @@ def _profile_briefs(lines: Any) -> list[dict[str, Any]]:
     for kind, line in lines:
         briefs.append(
             {
-                # A line with a source opens that memory; a person's own line has none.
                 "id": line.sources[0] if line.sources else None,
                 "line_id": line.id,
                 "scope": "user" if kind == "user_profile" else "agent",
@@ -213,12 +210,10 @@ async def _user_memory_context_in(
                 session,
                 context=cfg.org_context,
                 agent_id=agent_uuid,
-                # A caller-owned (prepared, locked) session must never commit.
                 persist_defaults=db is None,
             )
             if not policy.read_enabled:
                 return "", []
-            # Plan 15 (5.2): the run's path narrows the scopes (API, channel, subagent: none).
             scopes = allowed_scopes_for(cfg.run_path, policy.allowed_scopes)
             if scopes is None:
                 return "", []
@@ -230,7 +225,7 @@ async def _user_memory_context_in(
                 agent_scope=scopes in ("agent", "both"),
                 run_id=cfg.memory_run_id if cfg.run_path == "trigger" else None,
             )
-    except Exception:  # noqa: BLE001 — memory is helpful context, not a hard runtime dependency
+    except Exception:
         logger.warning("memory prompt load failed", exc_info=True)
         return "", []
 
@@ -272,7 +267,6 @@ async def memory_write_policy_in(
         or not memory_access(cfg.run_path).write_tools
     ):
         return "off"
-    # A resumed schedule keeps the schedule's write policy (plan 15, 5.2).
     is_trigger_mode = is_trigger_mode or cfg.run_path == "trigger"
     agent_uuid = _parse_uuid(cfg.agent_id)
     try:
@@ -283,18 +277,15 @@ async def memory_write_policy_in(
                 session,
                 context=cfg.org_context,
                 agent_id=agent_uuid,
-                # A caller-owned (prepared, locked) session must never commit.
                 persist_defaults=db is None,
             )
             chosen = policy.trigger_write_policy if is_trigger_mode else policy.write_policy
             if chosen == "off":
                 return chosen
-            # D3-b: the tools and their rules follow what the company lets this user's
-            # mode do. A mode stored before the company narrowed it writes nothing.
             axes = await memory_service.record_axes(
                 session, cfg.org_context, agent_uuid, peek=db is not None
             )
             return "off" if axes["records"] == "off" else chosen
-    except Exception:  # noqa: BLE001 — memory writes are optional runtime affordances
+    except Exception:
         logger.warning("memory write policy load failed", exc_info=True)
         return "off"

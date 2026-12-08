@@ -34,7 +34,7 @@ async def _shared(db: AsyncSession) -> RunConversationTarget:
     )
     agent = await db.get(Agent, graph.agent_id)
     assert agent is not None
-    agent.user_id = owner.id  # my conversation, someone else's agent
+    agent.user_id = owner.id
     await db.commit()
     return RunConversationTarget(graph.conversation_ids[0], graph.agent_id, ctx)
 

@@ -57,7 +57,7 @@ async def test_stop_after_the_body_ended_never_cancels_the_owner(
     async def failing_executor(*_args: Any, **_kwargs: Any) -> AsyncGenerator[str, None]:
         await asyncio.sleep(0)
         raise RuntimeError("model call failed")
-        yield ""  # pragma: no cover - keeps this an async generator
+        yield ""
 
     async def idle_heartbeat(*_args: Any) -> None:
         if phase == "heartbeat_failure":
@@ -69,7 +69,6 @@ async def test_stop_after_the_body_ended_never_cancels_the_owner(
 
     def stop_then_yield(original: Any) -> Any:
         async def wrapped(*args: Any, **kwargs: Any) -> Any:
-            # An archive commit's local stop, delivered at the next suspension point.
             stop_results.append(registry.request_cancel(run_id, reason="stop"))
             await asyncio.sleep(0)
             return await original(*args, **kwargs)

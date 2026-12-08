@@ -128,7 +128,6 @@ async def _public_views(
     views = await published_file_views(db, actor, room_id=room_id, pairs=selected, authz=authz)
     if not views:
         return []
-    # Reconfirm version withdrawal after the recipient-specific author and work checks.
     policy = await read_room_publication_policy(db, actor.tenant_id)
     remaining = set(
         await db.scalars(
@@ -333,7 +332,6 @@ async def _next_version(
 ) -> int:
     if cmd.file_id is None:
         return 1
-    # Compare the version presented to the editor, while reserving every historical number.
     visible = (
         _visible_versions(actor, room_id, policy)
         .with_only_columns(func.max(RoomFileVersion.version))
@@ -352,7 +350,6 @@ async def _next_version(
         raise room_not_found()
     if current == cmd.expected_version:
         return highest + 1
-    # A concurrent copy with this exact command may already have advanced the file.
     existing = await lookup_command(
         db,
         actor,

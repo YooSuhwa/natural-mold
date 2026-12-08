@@ -53,7 +53,6 @@ def test_rounds_up_and_down(monkeypatch: pytest.MonkeyPatch) -> None:
             alembic_op, "_proxy", Operations(MigrationContext.configure(connection)), raising=False
         )
         module.upgrade()
-        # The existing row is round 1; a second round of the same node now fits.
         assert connection.exec_driver_sql("SELECT round FROM workflow_step_runs").scalar() == 1
         connection.exec_driver_sql(
             "INSERT INTO workflow_step_runs (id, run_id, node_id, round) "
@@ -70,7 +69,6 @@ def test_rounds_up_and_down(monkeypatch: pytest.MonkeyPatch) -> None:
             )
 
         module.downgrade()
-        # Later rounds are dropped so the one-row-per-node key can come back.
         assert connection.exec_driver_sql("SELECT id FROM workflow_step_runs").scalars().all() == [
             1
         ]

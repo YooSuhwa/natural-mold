@@ -83,10 +83,8 @@ async def test_full_reversible_draft_chain_and_deferred_cleanup_on_sqlite() -> N
                     assert set(repeated) == expected_grants
             tables = await connection.run_sync(lambda conn: sa.inspect(conn).get_table_names())
             assert len(tables) == 85
-            # Given: no production observation/backup receipt exists.
             with pytest.raises(ValueError, match="actual org-authz rollout receipt"):
                 await connection.run_sync(execute_draft, DRAFTS[12])
-            # When: only an explicitly disposable memory DB validates deferred DDL.
             for draft in DRAFTS[12:]:
                 await connection.run_sync(execute_draft, draft, disposable=True)
             tables = await connection.run_sync(lambda conn: sa.inspect(conn).get_table_names())

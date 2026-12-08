@@ -728,7 +728,6 @@ async def test_create_cron_schedule_one_time(db: AsyncSession, patch_write_sessi
     tools = _build_write_tools(db, agent_id)
     tool = _find_tool(tools, "create_cron_schedule")
 
-    # 고정 날짜는 시간이 지나면 과거가 되어 깨진다 — 항상 미래인 상대 시각 사용
     future = (datetime.now(UTC) + timedelta(days=1)).replace(microsecond=0, tzinfo=None)
     result = await tool.ainvoke(
         {

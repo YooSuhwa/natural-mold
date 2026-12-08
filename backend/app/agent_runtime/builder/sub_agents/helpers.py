@@ -51,7 +51,7 @@ def load_prompt(filename: str) -> str | None:
 
 _RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 529}
 _API_MAX_RETRIES = 2
-_API_RETRY_DELAY = 2.0  # seconds
+_API_RETRY_DELAY = 2.0
 
 
 def strip_code_fences(text: str) -> str:
@@ -65,13 +65,6 @@ def strip_code_fences(text: str) -> str:
     return text
 
 
-# ADR-019: builder text models come from the operator-selected system LLM
-# settings (``text_primary`` / ``text_fallback``), not ``.env``. The old
-# ``@functools.cache`` singletons hid runtime setting changes, so we cache by
-# the *resolved selection* instead: when the operator changes the credential or
-# model, the ``ResolvedSystemModel`` value differs and the chat model is rebuilt.
-# This keeps the ~5-10ms ``create_chat_model`` (httpx + SSL) cost off the hot
-# path without pinning a stale model across setting changes.
 _MODEL_CACHE: dict[str, tuple[ResolvedSystemModel, BaseChatModel]] = {}
 
 
@@ -200,9 +193,6 @@ async def invoke_with_json_retry(
         content = content_to_text(response.content)
         try:
             text = strip_code_fences(content).lstrip()
-            # 일부 모델(LiteLLM gateway 등)은 JSON 객체 뒤에 설명 텍스트를
-            # 덧붙인다. raw_decode로 첫 JSON 값만 파싱하고 뒤따르는 extra data는
-            # 무시해 "Extra data: line N" 파싱 실패를 방지한다.
             obj, _ = json.JSONDecoder().raw_decode(text)
             return obj
         except (json.JSONDecodeError, ValueError) as exc:

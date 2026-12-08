@@ -126,10 +126,8 @@ async def test_exit_entry_points_only_affect_the_selected_organization() -> None
                     ),
                     permissions=("can_manage_members",),
                 )
-                # Given: the departing user's resource is owned only in the other org.
                 await require_no_owned_resources(db, context, user.id)
                 await pause_member_triggers(db, context, user.id)
-                # Then: another org's trigger remains active and neither key is revoked.
                 statuses = [
                     await db.scalar(select(triggers.c.status).where(triggers.c.id == key))
                     for key in trigger_ids
@@ -141,7 +139,6 @@ async def test_exit_entry_points_only_affect_the_selected_organization() -> None
                 ]
                 assert all(revoked)
                 await stop_member_entry_points(db, context, user.id)
-                # Then: the other key remains valid.
                 assert (
                     await db.scalar(select(keys.c.revoked_at).where(keys.c.id == key_ids[0]))
                     is not None

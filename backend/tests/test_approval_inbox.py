@@ -114,7 +114,7 @@ async def test_the_inbox_lists_only_my_requests_with_what_is_needed_to_decide(
     assert item["agent_name"] == "Mail agent" and item["source"] == "trigger"
     assert [a["name"] for a in item["actions"]] == ["execute_in_skill", "send_email"]
     assert item["actions"][0]["allowed_decisions"] == ["approve", "reject"]
-    assert "messages" not in item  # the decision view, not the conversation
+    assert "messages" not in item
     assert (await client.get("/api/approvals?status=done")).json()["items"] == []
 
 
@@ -143,7 +143,7 @@ async def test_a_decision_resumes_the_run_once_through_the_chat_path(
     sent = start["input_payload"]["decisions"]
     assert sent[0] == {"type": "reject", "message": "not now"}
     assert sent[1]["edited_action"]["args"] == {"to": "b@example.com"}
-    assert sent[1]["edited_action"]["name"] == "send_email"  # the slot's tool, not a choice
+    assert sent[1]["edited_action"]["name"] == "send_email"
 
     again = await client.post(_url(row), json=APPROVE)
     assert again.status_code == 409 and again.json()["error"]["code"] == "approval_stale"
@@ -172,7 +172,7 @@ async def test_a_decision_outside_the_allow_list_is_refused(
     started = _started(monkeypatch)
     body = {
         "decisions": [
-            {"type": "edit", "edited_action": {"args": {}}},  # execute_in_skill: no edit
+            {"type": "edit", "edited_action": {"args": {}}},
             {"type": "approve"},
         ]
     }
@@ -206,7 +206,7 @@ async def test_a_request_whose_run_moved_on_is_retired(
     conversation, row = await _request(db)
     run = await db.get(ConversationRun, row.run_id)
     assert run is not None
-    run.status = "completed"  # the user typed a new message instead
+    run.status = "completed"
     await db.commit()
     started = _started(monkeypatch)
 
@@ -481,7 +481,6 @@ async def test_an_expired_approval_leaves_the_held_instruction_for_review(
 
     assert await inbox.expire_due() == 1
 
-    # The run resumes with a rejection, but nobody decided: the instruction is not applied.
     assert len(await resume_runs(db, conversation)) == 1
     await db.refresh(steer)
     assert (steer.status, steer.run_id) == ("needs_review", row.run_id)

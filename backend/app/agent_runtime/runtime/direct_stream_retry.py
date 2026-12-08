@@ -53,8 +53,6 @@ class _OutputBoundary(BaseCallbackHandler):
         self.started = True
 
     def on_stream_event(self, event: Any, **kwargs: Any) -> None:
-        # The v3 chunk bridge emits message-start only after receiving a
-        # provider chunk. Even a role-only chunk may already be on the wire.
         self.started = True
 
     def attach(self, model: BaseChatModel) -> BaseChatModel:
@@ -64,7 +62,6 @@ class _OutputBoundary(BaseCallbackHandler):
             callbacks.add_handler(self, inherit=False)
         else:
             callbacks = [*(callbacks or []), self]
-        # Model instances and their underlying HTTP pools are cached and shared.
         return model.model_copy(update={"callbacks": callbacks})
 
 
@@ -91,8 +88,6 @@ def _approved_direct_origin(model: BaseChatModel) -> str | None:
     if not isinstance(provider, str):
         return None
     sdk = getattr(model, "root_async_client", None)
-    # Responses uses the SDK root; chat.completions holds its own reference
-    # to that SDK. A replaced resource cannot inherit the original origin pin.
     if sdk is None or getattr(getattr(model, "async_client", None), "_client", None) is not sdk:
         return None
     base = gateway_origin(getattr(sdk, "base_url", None))
@@ -103,8 +98,6 @@ def _approved_direct_origin(model: BaseChatModel) -> str | None:
 
 def _retryable_direct_error(model: BaseChatModel, exc: Exception) -> bool:
     provider = (model.metadata or {}).get("moldy_provider")
-    # Dynamic model-routing middleware may substitute an ordinary SDK client
-    # with its own retry budget. Only our single-send candidates may be replayed.
     return isinstance(provider, str) and stream_error_retryable(
         exc,
         is_retryable_provider_error,
@@ -153,8 +146,6 @@ class DirectStreamRetryMiddleware(AgentMiddleware):
         try:
             return await self._attempts(request, handler)
         except (Exception, asyncio.CancelledError) as exc:
-            # A parent may wrap the entire task() in a tool retry middleware.
-            # The child may already have used tools before this model step.
             stop_delegation_retry(exc)
             raise
 
@@ -165,16 +156,12 @@ class DirectStreamRetryMiddleware(AgentMiddleware):
             await self.check_authority()
             return
         previous = number - 1
-        # No output was delivered by the previous send. Classify it as retried
-        # only after the next send has passed cancellation and ownership checks.
         try:
             await asyncio.sleep(self.initial_delay * 2 ** (previous - 1))
             if gateway is not None:
                 gateway.verify(destination)
             await self.check_authority()
             if gateway is not None:
-                # Ownership and budget admission can suspend while an operator
-                # revokes a gateway. No provider send has occurred yet.
                 gateway.verify(destination)
         except asyncio.CancelledError:
             record_stream_attempt(attempt=previous, output_started=False, outcome="cancelled")
@@ -247,8 +234,6 @@ class DirectStreamRetryMiddleware(AgentMiddleware):
                 else:
                     next_index = min(candidate_index + 1, len(candidates) - 1)
                     gateway = _GatewayResend(candidate, exc) if gateway_stream_status(exc) else None
-                    # An in-band frame authorizes an opted-in gateway resend.
-                    # Keep its issuer when the next fallback lacks an approved origin.
                     if gateway is None or _approved_direct_origin(candidates[next_index]):
                         candidate_index = next_index
                     continue
@@ -258,8 +243,6 @@ class DirectStreamRetryMiddleware(AgentMiddleware):
                 if outcome == "partial":
                     raise PartialModelStreamError() from exc
                 raise
-            # Retain one retry of an entirely empty, unstreamed answer. It
-            # consumes the same call budget and never replays observable output.
             if (
                 number == 1
                 and self.max_attempts > 1
@@ -279,6 +262,4 @@ class DirectStreamRetryMiddleware(AgentMiddleware):
         request: ModelRequest,
         handler: Callable[[ModelRequest], ModelResponse],
     ) -> ModelResponse:
-        # Production conversations run asynchronously, where cancellation and
-        # ownership can be rechecked. Standalone synchronous callers send once.
         return handler(request)

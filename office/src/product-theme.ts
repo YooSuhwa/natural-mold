@@ -1,4 +1,3 @@
-// Next's ThemeProvider saves "light", "dark", or "system" on the shared origin.
 export function observeProductTheme() {
   const preference = window.matchMedia("(prefers-color-scheme: dark)");
   function apply() {
@@ -6,7 +5,6 @@ export function observeProductTheme() {
     try {
       theme = window.localStorage.getItem("theme");
     } catch {
-      // System preference still works when browser storage is unavailable.
     }
     document.documentElement.classList.toggle(
       "dark",

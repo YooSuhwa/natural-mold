@@ -41,12 +41,10 @@ class BuilderState(TypedDict, total=False):
     `total=False`로 모든 키를 optional로 두어, 노드가 부분 업데이트만 반환해도 됨.
     """
 
-    # 메시지 히스토리 (assistant-ui 호환)
     messages: Annotated[list[BaseMessage], add_messages]
 
     todos: list[PhaseTodo]
 
-    # 첫 사용자 요청 (Phase 1에서 messages에서 추출하여 저장)
     user_request: str
 
     user_id: str
@@ -67,20 +65,15 @@ class BuilderState(TypedDict, total=False):
 
     current_phase: int
 
-    # phase 3/4/5 승인 루프에서 LLM에 전달할 수정 의견
     last_revision_message: str | None
 
-    # phase 2가 사용자 이름 확인을 받았는지 (재진입 시 ask_user 스킵 여부)
     intent_confirmed: bool
     phase2_name_options: list[str]
 
-    # phase 6 분기 신호 (skip/confirm 시 True → graph가 phase7로 라우팅)
     image_skipped: bool
 
-    # 직전 propose 노드가 emit한 pending tool_call의 id (wait 노드가 ToolMessage close용)
     pending_tool_call_id: str | None
 
-    # phase 8에서 router가 분기를 결정한 phase (디버깅/감사용)
     last_router_decision: str | None
 
     completed: bool

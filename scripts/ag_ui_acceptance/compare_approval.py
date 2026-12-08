@@ -111,7 +111,6 @@ class Signature:
 
 
 async def reference_signature() -> Signature:
-    # The separate reference environment provides this adapter at the version checked by compare().
     adapter = import_module("ag_ui_langgraph")
     builder = StateGraph(ApprovalState).add_node("approval", ask_for_approval)
     builder.add_edge(START, "approval")

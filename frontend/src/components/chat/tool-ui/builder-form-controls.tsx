@@ -12,13 +12,6 @@ interface BuilderFeedbackTextareaProps {
   rows?: number
 }
 
-/**
- * Builder approval/edit 카드 공통 textarea.
- *
- * - mint focus ring (`primaryDim` border + 3px box-shadow)
- * - 한글 IME composition 가드 (composition 중 Enter 전파 차단)
- * - disabled 시 회색 처리 없이 비활성만 — 시각적으로는 frozen 상태에서 보통 unmount
- */
 export function BuilderFeedbackTextarea({
   value,
   onChange,

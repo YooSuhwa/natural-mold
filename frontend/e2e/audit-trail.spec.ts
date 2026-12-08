@@ -2,10 +2,6 @@ import { test, expect } from './fixtures'
 import type { APIRequestContext } from '@playwright/test'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
-// Audit trail (/settings/audit), real backend: an auditable action (creating an
-// agent emits `agent.create`) shows up in the personal audit log. The action
-// filter is an exact match, so filtering to `agent.create` narrows the feed,
-// then this agent's row is found by its unique target-name snapshot.
 const API =
   process.env.E2E_API_BASE_URL ?? `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8001'}`
 const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'

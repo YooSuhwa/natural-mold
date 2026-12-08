@@ -256,7 +256,5 @@ def test_build_agent_scopes_parent_linked_and_general_purpose_actors(
         summary = next(
             item for item in subagent["middleware"] if item.name == "SummarizationMiddleware"
         )
-        # Every summarizer reads refused turns as placeholders (A2).
         assert isinstance(summary, RefusalCopySummarizationMiddleware)
-        # The wrapped summarizer is Deep Agents' private class; only its backend matters.
         assert cast(Any, summary.inner)._backend is filesystem.backend

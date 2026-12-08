@@ -119,7 +119,7 @@ async def test_a_chat_run_gets_and_pins_the_company_policy() -> None:
 
     async def capture(run_cfg: Any, _payload: Any, **_kwargs: Any) -> AsyncGenerator[str, None]:
         seen.append(run_cfg)
-        if False:  # pragma: no cover - async generator shape
+        if False:
             yield ""
 
     registry = conversation_run_worker.RunTaskRegistry(worker_instance_id="guardrail-worker")

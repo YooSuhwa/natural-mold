@@ -116,7 +116,7 @@ async def test_protected_worker_failure_has_no_body(
                 raise GateRejected(GateReason.DETECTOR_UNAVAILABLE) from cause
             kwargs["error_sink"].append(StreamErrorRecord(cause, _PRIVATE))
         return
-        yield ""  # pragma: no cover — this executor returns through the stream error sink
+        yield ""
 
     with tracing_context(enabled=True):
         stream = await _run_worker(conversation_id, run_id, policy, fail_stream)
@@ -168,7 +168,7 @@ async def test_preparation_refusal_only_finalizes_unclaimed_run(
 
     async def unused(*args: Any, **kwargs: Any) -> AsyncGenerator[str, None]:
         raise AssertionError("unadmitted run must not execute")
-        yield ""  # pragma: no cover
+        yield ""
 
     monkeypatch.setattr(conversation_run_execution, "prepare_owned_start", refused_start)
     stream = await _run_worker(conversation_id, run_id, policy, unused)

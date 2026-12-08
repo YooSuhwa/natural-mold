@@ -33,9 +33,6 @@ from app.tools.keys import DELEGATION_TOOL, ref_of
 async def _original_chat_root(
     db: AsyncSession, context: OrgContext, conversation_id: UUID, runs: set[UUID]
 ) -> tuple[UUID, UUID, int, str]:
-    # Ordinary stored CHAT agents supply linked specs only by agent_<UUID>, so
-    # only the compiler can insert the reserved general-purpose role. Its graph
-    # shares the root's tools, model account, permissions and approval policy.
     pin = ConversationRunAgent
     rows = (
         await db.execute(

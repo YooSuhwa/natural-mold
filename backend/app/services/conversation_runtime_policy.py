@@ -167,7 +167,6 @@ async def ensure_conversation_runtime_policy(
                 conversation_ids=(target.conversation_id,),
             )
     except AppError as exc:
-        # Same opaque denial as the former ``lock_private_conversation`` path.
         if exc.code in {"AGENT_ARCHIVED", "AGENT_NOT_FOUND"}:
             raise
         raise conversation_not_found() from None

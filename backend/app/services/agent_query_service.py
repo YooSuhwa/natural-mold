@@ -76,7 +76,6 @@ async def list_agents(db: AsyncSession, context: OrgContext) -> list[Agent]:
         .outerjoin(last_used_subq, Agent.id == last_used_subq.c.agent_id)
         .where(
             private_scope_predicate(Agent, context),
-            # Hidden runtime rows (skill builder 등) never surface in lists.
             Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
             Agent.archived_at.is_(None),
         )

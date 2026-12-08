@@ -21,7 +21,6 @@ export type Appearance = {
   [K in keyof typeof appearanceOptions]: (typeof appearanceOptions)[K][number]
 } & { tint: string }
 
-// Keep the original employee ID palette and neck accessory assignment across rooms and releases.
 const employeeTints = ['#68c9a6', '#74b8ca', '#a9bd76', '#dba877', '#b098ce', '#efa8ad'] as const
 export function defaultAppearance(agentId: string): Appearance {
   let hash = 2166136261
@@ -59,7 +58,6 @@ const appearanceRecord = z.object({
   appearance: z.record(z.string(), z.unknown()).nullable(),
 })
 
-/** Older client versions can still display saved outfits that contain a retired or newer item. */
 export function parseAppearanceRecord(value: unknown, agentId: string): AppearanceRecord {
   const record = appearanceRecord.parse(value)
   if (record.agent_id !== agentId) throw new Error('Appearance belongs to a different agent')

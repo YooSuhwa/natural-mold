@@ -95,7 +95,6 @@ function EditSession({
     setMessage(null);
   }
 
-  // A foregrounded or already-open editor must lose access when membership changes.
   const refresh = useEffectEvent(async () => {
     const signal = session.current?.signal;
     if (!signal || signal.aborted || writing.current || document.hidden) return;
@@ -210,7 +209,6 @@ function EditSession({
         responseLost.current = !(
           error instanceof ApiError && error.status === 409
         );
-        // A conflict or a lost response needs a read before an explicit retry.
         await checkWrite();
       }
     } finally {

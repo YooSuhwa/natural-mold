@@ -55,8 +55,6 @@ def _completed() -> Select[tuple[RoomAssignmentRun, RoomAssignment, RoomRequest,
             run.agent_id == a.agent_id,
             p.observed_status == "completed",
             p.stop_code.is_(None),
-            # Late output is retained for the original requester under its own
-            # physical run. It cannot complete or publish into a successor's slot.
             (~a.is_current) | ((a.status == "completed") & a.hold_reason.is_(None)),
             run.status == "completed",
             run.is_active.is_(False),
@@ -110,7 +108,6 @@ async def recover_room_result(actor: OrgContext, run_id: UUID) -> UUID | None:
             return None
         policy = await read_room_text_policy(db, actor.tenant_id)
         room_id = physical.room_id
-    # Detection may call an external worker. No command, run or connection is held here.
     safe = await checked_message_text(policy, source.body, direction="egress")
     if not safe.strip():
         return None
@@ -197,13 +194,13 @@ async def _recover_one(slot: asyncio.Semaphore, actor: OrgContext, run_id: UUID)
             await recover_room_result(actor, run_id)
         except AppError as error:
             logger.debug("Room result deferred run=%s code=%s", run_id, error.code)
-        except Exception as error:  # noqa: BLE001 - isolate durable candidates across companies
+        except Exception as error:
             logger.warning("Room result deferred run=%s error=%s", run_id, type(error).__name__)
 
 
 async def recover_room_results() -> None:
     """Page through completed run IDs and retry unresolved answers in their own tenants."""
-    global _scan_after  # noqa: PLW0603 - leader-only fair discovery
+    global _scan_after
     if not room_text_commands_available():
         return
     p, q = RoomAssignmentRun, RoomRequest

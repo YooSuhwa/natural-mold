@@ -23,7 +23,6 @@ async function getAssignment(context, room, assignment) {
   return items.find((row) => row.assignment_id === assignment);
 }
 
-// Record actual animation starts, including a duplicate that finishes between assertions.
 async function watchCourier(page) {
   await page.addInitScript(() => {
     const deliveries = [];
@@ -46,8 +45,6 @@ async function watchCourier(page) {
 }
 
 async function installOfflineCut(page, room) {
-  // Chromium can keep an already established SSE socket alive after setOffline(true).
-  // Interrupt only this observer's existing fetch. The real gateway handles the reconnect.
   await page.addInitScript((roomId) => {
     const original = window.fetch.bind(window);
     window.fetch = (input, init) => {
@@ -71,8 +68,6 @@ async function selectedWork(page, fixture, agent) {
     name: `${fixture.agent_names[agent]} 업무`,
     exact: true,
   });
-  // A new permission check can clear the selected panel while replacing the roster.
-  // Use the employee's visible control again after its authorized row returns.
   await expect.poll(async () => {
     if (await panel.isVisible()) return true;
     if (await staff.isVisible()) await staff.click();

@@ -4,7 +4,6 @@ import type { ModelKit } from "./model";
 export type ReadingKind = "read" | "magazine";
 export const closedCoverAngle = Math.PI / 2;
 
-/** One binding and a pair of hinged covers stay with the publication from its dock to a reader. */
 export function readingVolume(
   k: ModelKit,
   root: Object3D,
@@ -19,7 +18,6 @@ export function readingVolume(
   const baseName = magazine ? "leisure-magazine" : "leisure-book";
   root.name = index === 0 ? baseName : baseName + "-" + (index + 1);
   root.userData.readingKind = kind;
-  // A rounded spine joins the covers even when the book opens completely.
   k.box(root, cover, 2 * thickness + 0.032, 0.035, depth, 0, -0.011, 0, 0.016);
   k.box(
     root,

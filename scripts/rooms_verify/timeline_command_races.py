@@ -20,8 +20,6 @@ if TYPE_CHECKING:
     from work_fixtures import WorkFixture
 
 
-# Holding the Room row forces overlapping commit transactions even on fast hardware.
-# One writer may wait for the other writer's tenant lock rather than the Room itself.
 _WAITERS = """
 WITH RECURSIVE blocked(pid) AS (
     SELECT pg_backend_pid()

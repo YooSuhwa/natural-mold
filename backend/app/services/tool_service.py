@@ -76,7 +76,6 @@ async def load_owned(
 async def _reload(
     db: AsyncSession, tool_id: uuid.UUID, context: OrgContext, authz: AuthzService | None
 ) -> Tool:
-    # Legacy/shadow keep the owner reload; enforced callers were gated by the router.
     if authz is None or not authz.enforces("tool"):
         return await load_owned(db, tool_id, context)
     row = await db.get(Tool, tool_id)

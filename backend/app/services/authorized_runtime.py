@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from app.models.agent import Agent
 
 RunPath = Literal[
-    "chat",  # send, edit/regenerate, resume, protocol run.start/fork, side chat, queue
+    "chat",
     "trigger",
     "api",
     "subagent",
@@ -68,8 +68,6 @@ async def prepare_authorized_runtime(
         agent, context=context, identity=identity, authz=authz, root=root
     )
     if model_only:
-        # Protected Room preparation selects each supported control from the authorized
-        # plan. General tool and skill credential binding would open unused resources.
         return AuthorizedRuntime(path, plan, [], [])
     return await bind_authorized_runtime(
         plan, path=path, db=db, identity=identity, conversation_id=conversation_id, authz=authz
@@ -90,7 +88,7 @@ async def plan_authorized_runtime(
 
 
 def authorized_skills(plan: RuntimeAccessPlan) -> list[dict[str, Any]]:
-    from app.services import chat_service  # call time: the facade's (patchable) builders
+    from app.services import chat_service
 
     return chat_service.build_agent_skills(plan.agent, plan.subject.context, plan=plan)
 
@@ -105,7 +103,7 @@ async def bind_authorized_runtime(
     authz: AuthzService | None = None,
 ) -> AuthorizedRuntime:
     """Resolve the allowed links' credentials (``RunCredentialResolver``) and skills."""
-    from app.services import chat_service  # call time: the facade's (patchable) builders
+    from app.services import chat_service
 
     tools_config = await chat_service.build_tools_config(
         plan.agent,

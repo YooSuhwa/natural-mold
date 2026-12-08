@@ -19,13 +19,9 @@ class CredentialRegistry:
 
     def register(self, definition: CredentialDefinition) -> CredentialDefinition:
         if definition.key in self._items:
-            # Re-registration of the same instance is a no-op (idempotent imports);
-            # registering a *different* definition under the same key is a bug.
             existing = self._items[definition.key]
             if existing is not definition:
-                raise ValueError(
-                    f"credential definition '{definition.key}' already registered"
-                )
+                raise ValueError(f"credential definition '{definition.key}' already registered")
             return existing
         self._items[definition.key] = definition
         return definition
@@ -54,7 +50,6 @@ class CredentialRegistry:
         self._items.clear()
 
 
-# Process singleton — populated by ``app.credentials.definitions`` import.
 registry = CredentialRegistry()
 
 __all__ = ["CredentialRegistry", "registry"]

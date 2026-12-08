@@ -24,7 +24,6 @@ def test_detects_background_database_failure_despite_successful_browser_run(
 ) -> None:
     stderr = f"[WebServer] [ERROR] finalization failed: {marker}\n"
     errors = database_lifecycle_errors(stderr)
-    # Then: a swallowed task failure cannot become a green Nightly result.
     assert errors == frozenset({expected})
 
 
@@ -54,7 +53,6 @@ def test_cli_exit_and_redaction(tmp_path: Path, content: str, exit_code: int, co
     log.write_text(content, encoding="utf-8")
     cli = Path(__file__).resolve().parents[2] / "scripts/check-e2e-server-errors.py"
     result = subprocess.run([sys.executable, str(cli), str(log)], capture_output=True, text=True)
-    # Then: fail loudly with stable codes without reprinting source content.
     assert result.returncode == exit_code
     assert code in result.stdout + result.stderr
     assert "secret-fixture" not in result.stdout + result.stderr

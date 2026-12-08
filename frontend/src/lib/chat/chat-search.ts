@@ -1,16 +1,6 @@
-/**
- * 대화 내 검색 (G6). 렌더된 메시지의 DOM 앵커(``data-moldy-message-id``)에서
- * 검색어 위치를 Range로 수집해 CSS Custom Highlight API로 하이라이트하고, 매치를
- * ``jumpToMessage``로 이동한다. v3 채팅의 메시지 소스(스트림/envelope)에 무관하게
- * "화면에 보이는 본문"을 검색한다. ``root``로 특정 thread viewport에 스코프한다.
- */
-
 const HIGHLIGHT_MATCH = 'moldy-search-match'
 const HIGHLIGHT_CURRENT = 'moldy-search-current'
 
-/** 메시지 본문이 아닌 텍스트는 검색에서 제외한다: 메타행(복사/편집/브랜치 피커/
- *  타임스탬프/토큰 수)과 sr-only 라벨. 안 그러면 "복사"/"편집"이 모든 메시지를,
- *  숫자가 메타를 매치시켜 카운트가 부풀고 보이지 않는 텍스트로 점프한다. */
 function isNonBodyText(node: Node): boolean {
   const parent = node.parentElement
   if (!parent) return false
@@ -64,11 +54,6 @@ function highlightApiSupported(): boolean {
   )
 }
 
-/**
- * CSS Custom Highlight API로 검색어를 인라인 하이라이트한다. 현재 매치 메시지의
- * Range는 ``moldy-search-current``, 나머지 매치는 ``moldy-search-match``로 등록한다.
- * 미지원 브라우저에서는 no-op이며 점프 하이라이트(moldy-jump-highlight)만 동작한다.
- */
 export function applySearchHighlights(
   rangeMap: ReadonlyMap<string, readonly Range[]>,
   currentId: string | undefined,

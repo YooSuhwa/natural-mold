@@ -15,7 +15,7 @@ from work_fixtures import WorkFixture, build_fixture
 
 
 async def _wait_for_browser_marker(path: Path) -> None:
-    while not await asyncio.to_thread(path.exists):  # noqa: ASYNC110 -- cross-process marker.
+    while not await asyncio.to_thread(path.exists):
         await asyncio.sleep(0.1)
 
 

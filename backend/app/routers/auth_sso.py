@@ -40,7 +40,6 @@ from app.services.sso.login import (
     record_failure,
 )
 
-# I-06: SSO sign-in runs before any company context, in the identity scope.
 router = APIRouter(tags=["auth sso"], dependencies=[Depends(get_identity_db)])
 _LOGIN_CSRF_HEADER = "X-Login-CSRF"
 
@@ -168,6 +167,6 @@ async def ldap_login(
         await record_failure(db, request, ref, failure.code)
         if failure.code in ("login_rate_limited", "ldap_unavailable"):
             raise
-        raise sso_error("invalid_credentials") from None  # 10.10: never say why
+        raise sso_error("invalid_credentials") from None
     csrf = await finish_login(db, request, response, user, row)
     return AuthResponse(user=UserResponse.model_validate(user), csrf_token=csrf)

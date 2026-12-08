@@ -380,7 +380,6 @@ describe('MessageAttachmentItem', () => {
 
     await user.click(screen.getByRole('button', { name: /note\.txt/ }))
     const dialog = await screen.findByRole('dialog')
-    // The body text comes from the upload content endpoint, not an empty 404.
     expect(await within(dialog).findByText(/hello from a text attachment/)).toBeInTheDocument()
   })
 })

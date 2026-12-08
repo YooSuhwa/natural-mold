@@ -69,7 +69,7 @@ class Probe:
     body: object = None
     ok: int = 200
     known: Mapping[tuple[str, str], int] = field(default_factory=dict)
-    gate: ResourcePolicy | None = None  # an in-route re-check ("추가 확인") on the target
+    gate: ResourcePolicy | None = None
 
     def __str__(self) -> str:
         return self.route

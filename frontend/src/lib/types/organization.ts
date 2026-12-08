@@ -1,9 +1,3 @@
-/**
- * Organization types — mirror backend `app/schemas/organization.py`
- * (self-service navigation) and `app/schemas/tenant_organizations.py` /
- * `tenant_organization_lifecycle.py` (company administration).
- */
-
 export type OrgRole = 'admin' | 'builder' | 'auditor'
 
 export type OrgCapability =
@@ -17,7 +11,6 @@ export type OrgCapability =
 
 export type TenantStatus = 'active' | 'suspended' | 'deletion_scheduled'
 
-/** `GET /api/me/organizations` item. */
 export interface OrganizationSummary {
   id: string
   name: string
@@ -25,23 +18,18 @@ export interface OrganizationSummary {
   tenant_id: string
   tenant_name: string
   tenant_status: TenantStatus
-  /** `personal`: the owner's own company from a personal-tenant signup. */
   tenant_kind?: 'company' | 'personal'
   is_default: boolean
-  /** True for the org the server resolves for this browser's active-org cookie. */
   is_active: boolean
   roles: OrgRole[]
   capabilities: OrgCapability[]
-  /** False while capabilities are not enforced (legacy/shadow): everyone may create (H-05). */
   capabilities_enforced?: boolean
 }
 
-/** `POST /api/me/active-org` body. */
 export interface ActiveOrganizationRequest {
   org_id: string
 }
 
-/** `POST /api/me/active-org` response. */
 export interface ActiveOrganizationResponse {
   org_id: string
   tenant_id: string
@@ -50,7 +38,6 @@ export interface ActiveOrganizationResponse {
 export type OrganizationStatus = 'active' | 'suspended' | 'archived'
 export type DefaultMemberRole = 'member' | 'builder'
 
-/** Exactly one of `user_id` / `email` (backend validator `exactly_one_identity`). */
 export type TenantOrganizationAdministrator =
   | { user_id: string; email?: never }
   | { email: string; user_id?: never }
@@ -70,7 +57,6 @@ export interface TenantOrganizationArchive {
   confirm_name: string
 }
 
-/** Admin projection. `updated_at` doubles as the optimistic-concurrency version. */
 export interface TenantOrganizationSummary {
   id: string
   name: string
@@ -113,7 +99,6 @@ export interface TenantOrganizationPageQuery {
 export type InvitationRole = 'member' | 'builder' | 'admin' | 'auditor'
 export type InvitationStatus = 'pending' | 'accepted' | 'revoked' | 'expired'
 
-/** Backend `InvitationCreated`. `token` is a one-time secret: never log or persist it. */
 export interface TenantOrganizationInvitation {
   id: string
   email: string
@@ -135,7 +120,6 @@ export interface TenantOrganizationCreateResult {
   administrator: TenantOrganizationAdministratorResult
 }
 
-/** Narrow a directory page to the admin projection (auditors get id/name/count only). */
 export function isTenantOrganizationAdminPage(
   page: TenantOrganizationPage,
 ): page is TenantOrganizationAdminPage {
@@ -163,7 +147,6 @@ export interface OrganizationSettings {
   image_description?: OrgImageDescriptionPolicy | null
 }
 
-/** `GET /api/orgs/{org_id}`. `updated_at` is the org version every org write must echo. */
 export interface OrganizationView {
   id: string
   tenant_id: string
@@ -186,12 +169,10 @@ export interface DirectoryQuery {
   limit?: number
 }
 
-/** Role/capability list query; `principal` narrows to one principal's full grant set. */
 export interface GrantDirectoryQuery extends DirectoryQuery {
   principal?: Principal | null
 }
 
-/** `GET /api/tenants/{tenant_id}` (subset). `access` is the caller's company authority. */
 export interface TenantOverview {
   id: string
   name: string
@@ -199,7 +180,6 @@ export interface TenantOverview {
   status: TenantStatus
   updated_at: string
   access: 'member' | 'auditor' | 'admin'
-  /** Company admins and auditors only. */
   active_member_count?: number
 }
 
@@ -254,7 +234,6 @@ export type Principal = RolePrincipal | { type: 'organization'; id: string }
 export interface RoleGrantView {
   id: string
   principal: RolePrincipal
-  /** Profile name (users) or group name; absent on older payloads. */
   principal_name?: string | null
   role: OrgRole
   granted_by: string | null

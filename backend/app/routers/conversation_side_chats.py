@@ -43,7 +43,7 @@ async def create_side_chat(
 ) -> ConversationResponse:
     """Open the parent's independent same-agent side chat, creating it once."""
     parent = await owned_conversation(conversation_id, db, context)
-    if parent.agent_id is not None:  # agentless parents keep the legacy agent_not_found
+    if parent.agent_id is not None:
         await require_scoped_agent_permission(db, context, parent.agent_id, "can_run", authz=authz)
     conversation, created = await conversation_side_chat_service.get_or_create_side_chat(
         db, parent.id, context

@@ -96,8 +96,6 @@ async def test_shared_key_is_recomputed_from_the_remaining_rows(db: AsyncSession
 
 
 async def test_back_to_back_revokes_of_a_shared_key_delete_it(db: AsyncSession):
-    # Sequential stand-in for two concurrent revokes serialized by ``lock_object``: the
-    # second sees the first as ``revoking``, so the last revoke deletes the tenant tuple.
     world, store, clock = await seed_world(db), FakeTupleStore(), Clock()
     grants, changes, tenant = await _fanouts(db, world, store, clock)
     revokes = []
@@ -121,7 +119,7 @@ async def test_revocation_closes_only_after_every_key_is_deleted(db: AsyncSessio
     await grants.apply(change)
     revoke = await grants.revoke(db, world.ctx, change.grant.id)
     await db.commit()
-    store.fail_calls = 1  # one of the two deletes (principal and tenant keys) fails
+    store.fail_calls = 1
     run = await grants.apply(revoke)
     assert len(run.processed) == 1 and len(run.failed) == 1
     grant = await db.get(ResourceGrant, change.grant.id, populate_existing=True)
@@ -169,7 +167,7 @@ async def test_a_failed_row_holds_back_later_rows_of_its_key(db: AsyncSession):
     again = await grants.grant(db, world.ctx, target, viewer(world.member))
     await db.commit()
     assert (await grants.apply(again)).deferred == again.outbox_ids
-    store.fail_calls = 1  # same batch: the delete fails again, the write must wait
+    store.fail_calls = 1
     run = await process_outbox(TestSession, store, now=clock.tick(5))
     assert run.failed == revoke.outbox_ids and run.deferred == again.outbox_ids
     run = await process_outbox(TestSession, store, now=clock.tick(10))
@@ -189,7 +187,7 @@ async def test_a_revoke_does_not_close_a_pending_narrowing_of_the_same_pair(db: 
     narrowing = await grants.grant(db, world.ctx, target, shorter)
     await db.commit()
     store.fail_calls = 1
-    await grants.apply(narrowing)  # the rewrite is in backoff; its marker must hold
+    await grants.apply(narrowing)
     revoke = await grants.revoke(db, world.ctx, shared.grant.id)
     await db.commit()
     assert (await grants.apply(revoke)).processed == revoke.outbox_ids

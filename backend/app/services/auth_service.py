@@ -37,11 +37,6 @@ from app.services import registration_service, user_service
 
 logger = logging.getLogger(__name__)
 
-# Pre-computed bcrypt hash used to keep ``authenticate()`` timing roughly
-# constant when the email doesn't exist. Computed once at import time — running
-# verify against a real (but unguessable) hash takes the same ~250ms as
-# verifying against a real user's hash, blocking a timing oracle that would
-# otherwise leak email existence. See ADR-016 §5.1.
 _DUMMY_PASSWORD_HASH = hash_password("__timing_pad__")
 
 
@@ -97,10 +92,6 @@ async def authenticate(db: AsyncSession, *, email: str, password: str) -> User:
         )
     if not await asyncio.to_thread(verify_password, password, user.hashed_password):
         await user_service.record_login_failure(db, user)
-        # Persist the bumped counter BEFORE raising — FastAPI's
-        # session-per-request dependency rolls the transaction back on
-        # exception, which would silently revert the increment and
-        # render the lockout policy inert. See ADR-016 §5.1.
         await db.commit()
         raise AppError(
             code="invalid_credentials",
@@ -259,11 +250,6 @@ def _lock_select(stmt, db: AsyncSession, *, read: bool = False):
     return stmt.with_for_update(read=read) if is_postgres(db) else stmt
 
 
-# Maximum forward jumps through the chain when a tab race forces us to
-# rotate from a replacement that's itself been rotated. Five is far above
-# any plausible concurrency burst — a deeper chain almost certainly means
-# something pathological (storm of stale-token presentations or coding
-# bug). Each iteration costs one locked SELECT + one chain-head SELECT.
 _MAX_CHAIN_FOLLOW = 5
 
 
@@ -307,15 +293,12 @@ async def rotate_refresh(
     await db.execute(_lock_select(select(User.id).where(User.id == user_id), db, read=True))
 
     digest = hash_refresh_token(refresh_token)
-    # First fetch already holds the lock — saves one round-trip in the
-    # common single-iteration path. Subsequent chain hops re-lock by id.
     locked = (
         await db.execute(
             _lock_select(select(RefreshToken).where(RefreshToken.token_hash == digest), db)
         )
     ).scalar_one_or_none()
     if locked is None:
-        # Hash unknown — token forged or already GC'd.
         raise _invalid_refresh()
 
     last_user_id = locked.user_id
@@ -338,9 +321,6 @@ async def rotate_refresh(
                 locked.user_id,
             )
             await _revoke_all_active(db, locked.user_id)
-            # Mass-revoke MUST persist even though we're about to raise.
-            # The session dependency rolls back on exception, which would
-            # otherwise leave the live tokens active. See ADR-016 §5.2.
             await db.commit()
             raise _invalid_refresh()
 
@@ -348,20 +328,15 @@ async def rotate_refresh(
             "Refresh-token race resolved for user_id=%s; chaining from replacement.",
             locked.user_id,
         )
-        # Re-lock the chain head to serialise against another tab that
-        # may also have decided to chain-rotate from it.
         relocked = (
             await db.execute(
                 _lock_select(select(RefreshToken).where(RefreshToken.id == chain_head.id), db)
             )
         ).scalar_one_or_none()
         if relocked is None:
-            # Chain head vanished (GC) — treat as unknown hash.
             raise _invalid_refresh()
         locked = relocked
 
-    # Followed the chain to its bound without finding a live row — refuse
-    # rather than spin forever.
     logger.warning(
         "Refresh-token chain follow exhausted for user_id=%s after %d hops",
         last_user_id,
@@ -380,7 +355,7 @@ async def revoke_refresh(db: AsyncSession, refresh_token: str) -> None:
 
     try:
         digest = hash_refresh_token(refresh_token)
-    except Exception:  # noqa: BLE001 — never block logout
+    except Exception:
         return
     row = (
         await db.execute(select(RefreshToken).where(RefreshToken.token_hash == digest))

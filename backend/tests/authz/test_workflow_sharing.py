@@ -154,7 +154,7 @@ async def test_without_a_grant_or_can_run_it_stays_hidden(
     workflow, _ = await _owners_workflow(db, monkeypatch)
     db.add(_grant(workflow.id, CALLER))
     await db.commit()
-    _enforce(monkeypatch)  # a grant row, but OpenFGA says no
+    _enforce(monkeypatch)
     assert (await client.get(f"/api/workflows/{workflow.id}")).status_code == 404
     assert (await client.get("/api/workflows")).json() == []
 
@@ -185,7 +185,7 @@ async def test_an_editor_saves_the_draft(
     await db.refresh(workflow)
     assert (workflow.name, workflow.user_id) == ("편집자가 바꾼 이름", OWNER)
     archive = await client.post(f"/api/workflows/{workflow.id}/archive")
-    assert archive.status_code == 403  # can_delete stays with the owner
+    assert archive.status_code == 403
 
 
 async def test_the_share_routes_exist_for_workflows_without_transfer(client: AsyncClient) -> None:
@@ -217,7 +217,6 @@ async def test_a_named_approver_needs_access_and_then_decides(
     approver = {"kind": "user", "user_id": str(CALLER)}
     workflow, agent = await _owners_workflow(db, monkeypatch, approver)
     owner = unit_context(OWNER)
-    # Legacy: nobody but the owner can run it, so the named approver is an issue.
     issues = await service.check_workflow(db, owner, workflow)
     assert [issue.code for issue in issues] == ["approver_no_access"]
     _enforce(
@@ -229,7 +228,6 @@ async def test_a_named_approver_needs_access_and_then_decides(
     row = await _waiting_request(client, db, fake, workflow)
     assert (row.decider_user_id, row.subject_user_id) == (CALLER, OWNER)
     assert "approver_fallback" not in row.actions[0]["args"]
-    # The caller (the client) decides it from its inbox; the run continues as the owner's.
     decided = await client.post(
         f"/api/approvals/{row.id}/decision", json={"decisions": [{"type": "approve"}]}
     )
@@ -242,7 +240,6 @@ async def test_an_approver_who_lost_access_hands_it_back_to_the_runner(
 ) -> None:
     approver = {"kind": "user", "user_id": str(THIRD_USER_ID)}
     workflow, agent = await _owners_workflow(db, monkeypatch, approver)
-    # The third member's access is gone by the time the run reaches the approval.
     _enforce(monkeypatch, *_runs_own(workflow, agent))
     row = await _waiting_request(client, db, fake, workflow)
     assert row.decider_user_id == OWNER

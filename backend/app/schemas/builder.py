@@ -178,11 +178,6 @@ class BuildErrorEvent(BaseModel):
     recoverable: bool = False
 
 
-# ---------------------------------------------------------------------------
-# BuilderState (LangGraph 내부 상태 — TypedDict로 실제 사용, 여기는 문서용)
-# ---------------------------------------------------------------------------
-
-
 class BuilderStateSchema(BaseModel):
     """LangGraph BuilderState의 Pydantic 미러 (문서/검증용).
 
@@ -207,5 +202,4 @@ class BuilderStateSchema(BaseModel):
     default_model_name: str = ""
 
 
-# Pydantic v2 모델 재구성 (forward references 해결)
 BuilderSessionResponse.model_rebuild()

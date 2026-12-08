@@ -7,7 +7,6 @@ export type AgentMemoryPolicyOverride = 'inherit' | 'off' | 'ask' | 'auto'
 export type AgentMemoryScopesOverride = 'inherit' | 'agent_only' | 'user_and_agent'
 export type AgentTriggerMemoryPolicyOverride = 'inherit' | 'off' | 'auto'
 export type MemoryRecordStatus = 'active' | 'superseded' | 'revoked' | 'deleted'
-/** `GET /api/memories?status=`; `review` = saved and marked "나중에 검토" (plan 15, 5.11). */
 export type MemoryStatusFilter = 'active' | 'revoked' | 'review' | 'all'
 export type MemoryKind =
   | 'fact'
@@ -24,7 +23,6 @@ export type MemoryOrigin =
   | 'tool_derived'
 export type MemorySensitivity = 'normal' | 'contact' | 'sensitive'
 export type MemoryApprovalChannel = 'direct' | 'proposal' | 'auto_policy'
-/** Plan 15 (5.11) approval presets; `custom` takes `approval_axes`. */
 export type MemoryApprovalMode =
   | 'off'
   | 'read_only'
@@ -47,7 +45,6 @@ export interface UserMemorySettings {
   memory_write_policy: MemoryWritePolicy
   allowed_scopes: MemoryAllowedScopes
   trigger_memory_write_policy: TriggerMemoryWritePolicy
-  /** `null` until the person picks a mode (the tenant default applies). */
   approval_mode: MemoryApprovalMode | null
   approval_axes: MemoryApprovalAxes | null
   consolidation_enabled: boolean
@@ -59,7 +56,6 @@ export interface MemoryApprovalAxes {
   consolidation: MemoryApprovalAxis
 }
 
-/** PATCH body: explicit `null` is rejected for every field but `approval_axes`. */
 export interface UserMemorySettingsUpdate {
   memory_enabled?: boolean
   memory_read_enabled?: boolean
@@ -71,7 +67,6 @@ export interface UserMemorySettingsUpdate {
   consolidation_enabled?: boolean
 }
 
-/** `GET /api/me/memory-policy`: the mode in force and what the tenant allows (Q9). */
 export interface MemoryPolicy {
   tenant_kind: MemoryTenantKind
   effective_mode: MemoryApprovalMode
@@ -82,18 +77,15 @@ export interface MemoryPolicy {
   tenant_consolidation_enabled: boolean
 }
 
-/** The widest new-memory handling any mode the company allows reaches (D3-b). */
 export type CompanyRecordsCeiling = 'auto' | 'approve' | 'off'
 
 export interface AgentMemorySettings {
   memory_policy_override: AgentMemoryPolicyOverride
   memory_scopes_override: AgentMemoryScopesOverride
   trigger_memory_policy_override: AgentTriggerMemoryPolicyOverride
-  /** Read-only: an override wider than this is refused (AGENT_MEMORY_OVERRIDE_EXCEEDS_COMPANY). */
   company_records_ceiling: CompanyRecordsCeiling
 }
 
-/** The server rejects unknown fields, so the read-only ceiling is never sent back. */
 export type AgentMemorySettingsUpdate = Partial<
   Omit<AgentMemorySettings, 'company_records_ceiling'>
 >
@@ -147,7 +139,6 @@ export interface MemoryRecord {
   revoked_at: string | null
   revoke_reason: string | null
   recall_count: number
-  /** Keys like `instruction_like`, `sensitive`, `other_person`, `contact`, `review_later`. */
   flags: Record<string, unknown>
 }
 
@@ -176,11 +167,9 @@ export interface MemoryScopeCount {
 export interface MemoryScopeDelete {
   scope: MemoryScopeSelection
   agent_id?: string | null
-  /** Must equal the count the person confirmed (`MEMORY_BULK_COUNT_CHANGED` otherwise). */
   confirm_count: number
 }
 
-/** What a delete erased and what it cannot reach (plan 15, 5.7 삭제 영수증). */
 export interface MemoryDeletionReceipt {
   deleted: number
   revisions_removed: number
@@ -205,7 +194,6 @@ export type MemoryActivityAction =
   | 'memory.consolidation_run'
   | 'memory.tenant_policy_update'
 
-/** One of the person's own memory audit events; never carries memory text. */
 export interface MemoryActivity {
   id: string
   action: string
@@ -247,18 +235,13 @@ export interface MemoryProposal {
   topic: string | null
   origin: MemoryOrigin
   sensitivity: MemorySensitivity
-  /** Keys like `consolidation`, `needs_review`, `replaces_confirmed`, `auto_applied`. */
   flags: Record<string, unknown>
   action: MemoryProposalAction
   record_id: string | null
-  /** Plan 15 (5.6): what a consolidation proposal changes, for the before/after view. */
   target_record_id: string | null
   source_ids: string[] | null
-  /** Set for `action: 'profile'`. */
   profile_change: MemoryProfileChange | null
-  /** The memories it changes, as they are now (the "before" side). */
   sources: MemoryProposalSource[]
-  /** Why it cannot be approved in bulk; `null` = it can. */
   bulk_block: MemoryProposalBulkBlock | null
 }
 
@@ -283,14 +266,9 @@ export interface MemoryProposalSource {
   content: string
   status: string
   kind: string
-  /** Server read-time origin label (e.g. "사람이 확인함"). */
   provenance: 'confirmed' | 'agent' | 'outside' | 'legacy'
 }
 
-/**
- * A profile line a consolidation proposal adds or removes (plan 15, 5.12), or a schedule
- * run's new "최근 상태" for its trigger memo (`replace_section`, Q13).
- */
 export interface MemoryProfileChange {
   op: 'add' | 'remove' | 'replace_section'
   kind: MemoryProfileKind
@@ -299,14 +277,12 @@ export interface MemoryProfileChange {
   text?: string
   sources?: string[]
   trigger_id?: string
-  /** `replace_section`: the new "recent" lines and the tips it adds. */
   recent?: string[]
   tips?: string[]
 }
 
 export interface MemoryBulkApproveSkip {
   id: string
-  /** A `MemoryProposalBulkBlock`, `not_found`, or a lowered error code. */
   reason: string
 }
 
@@ -315,18 +291,15 @@ export interface MemoryBulkApproveResult {
   skipped: MemoryBulkApproveSkip[]
 }
 
-/** `GET/PUT /api/me/memory-tenant-policy` values (plan 15, 5.11, Q9). */
 export interface MemoryTenantPolicyValues {
   default_mode: MemoryApprovalMode
   allowed_modes: MemoryApprovalMode[]
   consolidation_enabled: boolean
   channel_personal_memory: boolean
   contacts_allowed: boolean
-  /** Runs may propose a change to an agent's shared memo; no run ever writes it. */
   shared_memo_proposals: boolean
 }
 
-/** Company and personal tenants share the keys; only `defaults` differ (Q9). */
 export interface MemoryTenantPolicy {
   tenant_kind: MemoryTenantKind
   values: MemoryTenantPolicyValues
@@ -352,7 +325,6 @@ export interface MemoryProposalEditApprove {
 
 export interface MemoryProposalApproval {
   proposal: MemoryProposal
-  /** `null` for a profile line change (no memory row is made or changed). */
   memory: MemoryRecord | null
 }
 
@@ -367,14 +339,8 @@ export interface MemoryEventPayload {
   source_run_id?: string | null
 }
 
-/** Plan 15 (5.12) profile documents: 내 프로필, one agent's 작업 메모, one schedule's 예약 메모. */
 export type MemoryProfileKind = 'user_profile' | 'work_memo' | 'trigger_memo'
-/**
- * `user` = the person wrote it, `pinned` = 프로필에 올림, `consolidation` = 정리 작업,
- * `schedule` = a schedule run's approved proposal.
- */
 export type MemoryProfileLineOrigin = 'user' | 'pinned' | 'consolidation' | 'schedule'
-/** A trigger memo's fixed sections (Q13). */
 export type MemoryProfileSection = 'recent' | 'basics' | 'tips'
 export const MEMORY_PROFILE_SECTIONS: readonly MemoryProfileSection[] = ['recent', 'basics', 'tips']
 
@@ -383,9 +349,7 @@ export interface MemoryProfileLine {
   text: string
   origin: MemoryProfileLineOrigin
   sources: string[]
-  /** `false`: a source memory was revoked or deleted, so runs skip the line. */
   readable: boolean
-  /** Trigger memos only. */
   section?: MemoryProfileSection | null
 }
 
@@ -405,7 +369,6 @@ export interface MemoryProfiles {
   trigger_memo?: MemoryProfile | null
 }
 
-/** A kept line sends its `id` with unchanged text; edited or new lines become the person's own. */
 export interface MemoryProfileLineInput {
   id?: string | null
   text: string
@@ -416,14 +379,12 @@ export interface MemoryProfileUpdate {
   agent_id?: string | null
   trigger_id?: string | null
   lines: MemoryProfileLineInput[]
-  /** The version the person edited (`MEMORY_PROFILE_CHANGED` when the server has a newer one). */
   version?: number
 }
 
 export interface MemoryRecallPreviewRequest {
   message: string
   agent_id?: string | null
-  /** Earlier user messages, latest first (at most two). */
   previous?: string[]
 }
 
@@ -443,10 +404,8 @@ export interface MemoryRecallPreviewItem {
   left_out: 'budget' | 'scope_cap' | null
 }
 
-/** `POST /api/me/memory-recall-preview`: what a chat run would recall now (nothing recorded). */
 export interface MemoryRecallPreview {
   mode: MemoryRecallMode
-  /** `nori`, `suffix`, or `''` when nothing was searched. */
   analyzer: string
   vector: MemoryRecallVector
   profile_lines: string[]
@@ -454,8 +413,6 @@ export interface MemoryRecallPreview {
   tokens: number
   budget_tokens: number
 }
-
-// Plan 15 Q14: the company's memory vector model (`/api/me/memory-vector`).
 
 export interface MemoryVectorModel {
   id: string
@@ -469,35 +426,23 @@ export interface MemoryVectorModel {
 export type MemoryVectorRecallMode = 'off' | 'shadow' | 'serve'
 
 export interface MemoryVectorStatus {
-  /** `null` = vectors are off (keyword recall only). */
   model: MemoryVectorModel | null
-  /** Registered embedding models the company may choose. */
   candidates: MemoryVectorModel[]
-  /** Company-wide inventory, including records whose organization restricts embedding. */
   total: number
-  /** Of those, how many have a vector of the chosen model. */
   embedded: number
-  /** Vectors of any other model (removed once a re-embedding finishes). */
   other_vectors: number
-  /** Latest re-embedding job: queued, running, succeeded, failed or canceled. */
   job_state: string | null
   job_progress: number | null
-  /** True when the selected model passed its quality evaluation. */
   floor_measured: boolean
   quality_floor: number | null
-  /** Effective recall policy for the active organization and selected company model. */
   recall_mode: MemoryVectorRecallMode
-  /** Whether this person can change it (a company admin, or a personal tenant's owner). */
   can_manage: boolean
 }
 
 export interface MemoryVectorUpdate {
   expected_org_id?: string
   model_id: string | null
-  /** Displayed company-wide candidate count (0 when changing only the mode or turning off). */
   confirm_count: number
-  /** Turning off: also remove the stored vectors. */
   drop_vectors?: boolean
-  /** Change the policy on the current model without scheduling another embedding job. */
   recall_mode?: MemoryVectorRecallMode
 }

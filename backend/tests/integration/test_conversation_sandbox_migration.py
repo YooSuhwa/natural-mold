@@ -64,10 +64,8 @@ def test_conversation_workspaces_migrate_and_refuse_a_lossy_downgrade() -> None:
                 sa.insert(Organization).values(id=org, tenant_id=tenant, name="O", slug=org.hex)
             )
             table = cast("sa.Table", GoalSandbox.__table__)
-            # A goal needs both its id and its version.
             with pytest.raises(IntegrityError), db.begin_nested():
                 db.execute(sa.insert(table).values(_row(tenant, org, "a" * 64, goal_id=uuid4())))
-            # An unresolved workspace no longer holds its scope's live slot.
             db.execute(sa.insert(table).values(_row(tenant, org, "b" * 64, state="unresolved")))
             db.execute(sa.insert(table).values(_row(tenant, org, "b" * 64)))
             with pytest.raises(IntegrityError), db.begin_nested():

@@ -42,7 +42,6 @@ def _wire_create_model_failures(*, fail_count: int, recoverable: bool = True) ->
         calls.append((provider, model_name))
         if len(calls) <= fail_count:
             if recoverable:
-                # 401 is the canonical "switch credential" trigger.
                 response = httpx.Response(
                     401, request=httpx.Request("POST", "https://example/v1/chat")
                 )
@@ -234,7 +233,6 @@ def test_executor_chain_skips_fallback_for_unrecoverable_errors() -> None:
         pytest.raises(TypeError),
     ):
         _build_model_with_fallback(cfg)
-    # Only the primary attempt — the chain should not advance on programmer errors.
     assert calls == [("openai", "gpt-4o")]
 
 
@@ -345,7 +343,7 @@ async def test_with_fallback_records_audit_on_each_attempt() -> None:
             org_id=TEST_ORG_ID,
             tenant_id=TEST_TENANT_ID,
         )
-        agent.model = primary  # type: ignore[assignment]
+        agent.model = primary
         db.add_all([primary, fallback, agent])
         await db.commit()
         from sqlalchemy.orm import selectinload
@@ -407,7 +405,7 @@ async def test_with_fallback_no_chain_returns_primary() -> None:
             org_id=TEST_ORG_ID,
             tenant_id=TEST_TENANT_ID,
         )
-        agent.model = primary  # type: ignore[assignment]
+        agent.model = primary
         db.add_all([primary, agent])
         await db.commit()
 
@@ -425,7 +423,6 @@ async def test_with_fallback_no_chain_returns_primary() -> None:
             result = await create_chat_model_with_fallback(agent_loaded, db, api_key="sk-test")
         assert isinstance(result, _FakeChatModel)
 
-    # No fallback list → no audit rows
     async with TestSession() as db:
         from sqlalchemy import select
 

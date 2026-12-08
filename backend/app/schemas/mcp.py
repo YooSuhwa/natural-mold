@@ -68,12 +68,9 @@ class McpToolResponse(BaseModel):
     description: str | None = None
     input_schema: dict[str, Any] = Field(default_factory=dict)
     enabled: bool = True
-    # D11: ``pending`` tools are hidden from agents until approved; an approved tool with
-    # ``pending_version`` keeps its approved definition until the change is reviewed.
     review_state: Literal["pending", "approved", "rejected"] = "approved"
     pending_version: McpToolPendingVersion | None = None
     reviewed_at: datetime | None = None
-    # The tool's own approval default (``{"mode", "rule"}``); none follows the server's.
     approval_default: dict[str, Any] | None = None
     last_seen_at: datetime | None = None
     created_at: datetime
@@ -82,7 +79,6 @@ class McpToolResponse(BaseModel):
 
 class McpToolReviewRequest(BaseModel):
     decision: Literal["approve", "reject"]
-    # The version the manager looked at; a newer one arriving in between is a conflict.
     fingerprint: str = Field(min_length=64, max_length=64)
 
 
@@ -131,9 +127,7 @@ class McpServerResponse(BaseModel):
     health_status: str | None = None
     health_polled_at: datetime | None = None
     health_message: str | None = None
-    # The approval default of every tool of this server that sets none of its own.
     approval_default: dict[str, Any] | None = None
-    # ``pending``/``rejected``: waits for an administrator; agents cannot use it (3.7).
     registration_state: Literal["approved", "pending", "rejected"] = "approved"
     created_at: datetime
     updated_at: datetime
@@ -226,7 +220,6 @@ class McpImportEntry(BaseModel):
     caller bind a previously stored credential by id.
     """
 
-    # Inferred to ``stdio`` when missing and ``command`` is present.
     transport: Transport | None = None
     command: str | None = None
     args: list[Any] = Field(default_factory=list)

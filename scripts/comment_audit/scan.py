@@ -65,7 +65,7 @@ NODES = {
 JS = {"javascript", "typescript", "tsx"}
 DIRECTIVES = {
     "python": r"(?:noqa\b|(?:ruff|flake8|fmt|isort|mypy|pyright|pylint|ty|pragma|nosec|doctest)\s*[:=]|nosec\b|type\s*:|region\b|endregion\b)",
-    "js": r"(?:@(?:vitest|jest)-environment(?:-options)?\b|@ts-(?:ignore|expect-error|check|nocheck)\b|(?:eslint-(?:disable(?:-next-line|-line)?|enable|env)|tslint:(?:disable|enable))\b|eslint\s+[-@/\w]+\s*:|(?:prettier|biome|istanbul|c8|v8|vite)-?ignore\b|(?:istanbul|c8|v8)\s+ignore\b|[\#@]\s*(?:__PURE__|__NO_SIDE_EFFECTS__|source(?:Mapping)?URL=)|@vite-ignore\b|(?:webpack|turbopack)[A-Z]\w*\s*:|/[\s]*<(?:reference|amd-module|amd-dependency)\b|@jsx(?:Frag|ImportSource|Runtime)?\b|global[s]?\s|(?:exported|jshint|jslint)\s)",
+    "js": r"(?:@(?:vitest|jest)-environment(?:-options)?\b|@ts-(?:ignore|expect-error|check|nocheck)\b|(?:eslint-(?:disable(?:-next-line|-line)?|enable|env)|tslint:(?:disable|enable))\b|eslint\s+[-@/\w]+\s*:|(?:prettier|biome|istanbul|c8|v8|vite)-?ignore\b|(?:istanbul|c8|v8)\s+ignore\b|[\#@]\s*(?:__PURE__|__NO_SIDE_EFFECTS__|source(?:Mapping)?URL=)|@vite-ignore\b|(?:webpack|turbopack)[A-Z]\w*\s*:|/[\s]*<(?:reference|amd-module|amd-dependency)\b|@jsx(?:Frag|ImportSource|Runtime)?\b|(?:exported|jshint|jslint)\s)",
     "css": r"(?:stylelint-|prettier-ignore\b|[\#@]\s*sourceMappingURL=|@(?:theme|config)\b)",
     "bash": r"shellcheck\s+",
     "yaml": r"(?:yamllint\s|actionlint\s)",
@@ -189,6 +189,8 @@ def protected_reason(span, text, line):
     body = re.sub(r"^(?://|/\*+|<!--|#|--|;)\s*", "", text)
     if span.lang == "python" and line <= 2 and re.match(r"^#[^\n]*?coding[:=]\s*[-\w.]+", text):
         return "encoding"
+    if span.lang in JS and re.match(r"/\*\s*globals?\s", text):
+        return "tool directive"
     pattern = DIRECTIVES.get("js" if span.lang in JS else span.lang)
     if span.lang == "python" and re.search(
         r"#\s*(?:noqa\b|type:\s*ignore\b|pragma:\s*no cover\b)", text

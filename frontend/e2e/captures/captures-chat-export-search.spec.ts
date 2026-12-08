@@ -56,9 +56,6 @@ test.describe('Chat export + search captures', () => {
 
     const conversationId = await freshConversation(request, csrfHeaders, agentId, '내보내기·검색 캡쳐')
     await gotoChat(page, agentId, conversationId)
-    // 여러 턴을 보낸다. "E2E"는 user 메시지 + scripted assistant 응답
-    // ("E2E scripted document model is ready.") 양쪽에 있어 user/LLM 답변 모두
-    // 검색·하이라이트되는 것을 시연한다.
     for (const text of [
       'E2E 회의 내용을 요약해줘',
       'E2E 회의 안건도 정리해줘',

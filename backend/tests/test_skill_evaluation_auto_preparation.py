@@ -46,7 +46,6 @@ async def test_best_effort_prepare_recovers_from_flush_integrity_error(
             unit_context(TEST_USER_ID),
         )
 
-        # When: best-effort preparation runs inside a savepoint.
         with patch(
             "app.services.skill_evaluation_set_preparation.create_evaluation_set",
             _create_invalid_evaluation_set,
@@ -61,7 +60,6 @@ async def test_best_effort_prepare_recovers_from_flush_integrity_error(
 
         await db.commit()
 
-    # Then: the failed savepoint does not poison the outer upload transaction.
     assert result.status is SkillEvaluationPreparationStatus.FAILED
     assert result.reason == "unexpected_IntegrityError"
     stored_skill = await db.scalar(select(Skill).where(Skill.id == skill.id))

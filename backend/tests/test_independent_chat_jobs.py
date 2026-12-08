@@ -68,7 +68,6 @@ def launch(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     monkeypatch.setattr(settings, "independent_chat_jobs_enabled", True)
     company_allows_independent_work(monkeypatch)
     monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
-    # Hold the scheduled wakeup after commit. The worker suite covers actual execution.
     wakeup = AsyncMock(return_value=None)
     monkeypatch.setattr("app.routers.independent_chat_jobs.launch_claimed_input", wakeup)
     return wakeup
@@ -474,7 +473,6 @@ async def test_independent_steer_history_filters_run_lineage_before_pagination(
     await transition_run(db, initial, "running", worker_instance_id="independent")
     unrelated = _child_run(db, job, source="start", parent_id=None)
     await db.flush()
-    # Historical rows can outlive admission rules. The unrelated run has the same owner and room.
     visible_ids: list[UUID] = []
     for sequence, run in enumerate((initial, unrelated, initial, unrelated), start=1):
         receipt_id = uuid4()
@@ -632,7 +630,6 @@ async def test_the_task_card_shows_the_model_the_latest_steps_and_the_answer(
     done = (await client.get(path)).json()
     assert done["job"]["status"] == "completed" and done["answer"] == "세 곳을 비교했습니다."
 
-    # Only the parent conversation reads its task; anything else answers as missing.
     child = job.child_conversation_id
     child_path = f"/api/conversations/{child}/independent-jobs/{job.id}/progress"
     assert (await client.get(child_path)).status_code == 404

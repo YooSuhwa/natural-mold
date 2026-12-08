@@ -63,7 +63,6 @@ async def _seed_agent_with_usage() -> uuid.UUID:
         )
         db.add(usage)
 
-        # Mirror to daily_spend_* — get_usage_summary now reads from there.
         from datetime import date as date_type
 
         from app.models.daily_spend_agent import DailySpendAgent

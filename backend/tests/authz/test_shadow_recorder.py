@@ -172,7 +172,7 @@ async def test_stop_gives_up_after_the_timeout_and_counts_the_rest() -> None:
         rec.submit(sample())
     await asyncio.sleep(0)
     await asyncio.wait_for(rec.stop(drain_seconds=0.05), 1)
-    assert rec.counters().dropped == 3  # one in flight was cancelled, two never started
+    assert rec.counters().dropped == 3
 
 
 @pytest.mark.parametrize("mode", ["legacy", "enforce"])

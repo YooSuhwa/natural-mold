@@ -77,8 +77,6 @@ from app.services.mcp_server_view import (
 )
 
 router = APIRouter(prefix="/api/mcp-servers", tags=["mcp"])
-# Catalog of well-known MCP servers — separate prefix so router mount paths
-# stay parallel to the credentials catalog (``/api/credential-types``).
 catalog_router = APIRouter(prefix="/api/mcp-server-types", tags=["mcp"])
 
 
@@ -172,7 +170,7 @@ async def create_server(
         server=server,
     )
     await db.commit()
-    await apply_lifecycle(change, authz)  # read-your-writes before responding (8.6)
+    await apply_lifecycle(change, authz)
     await mcp_service.invalidate_runtime_mcp_cache()
     return _server_to_response(server)
 
@@ -285,7 +283,6 @@ async def probe_mcp_server(
         auth = await resolve_mcp_auth(
             db,
             credential_id=payload.credential_id,
-            # A company shared credential has no owner account.
             user_id=user.id if attached is None or attached.user_id is not None else None,
             static_headers=headers,
         )
@@ -364,11 +361,6 @@ async def list_all_user_mcp_tools(
         )
         for tool, server_name in rows
     ]
-
-
-# -- Import / Export ---------------------------------------------------------
-# NOTE: must be declared before ``/{server_id}`` so the literal path segments
-# don't get matched as a UUID and bounced with 422.
 
 
 @router.post("/import", response_model=McpImportResult)
@@ -583,7 +575,6 @@ async def discover_server_tools(
         db, server_id, context, authz=authz, permission="can_edit"
     )
     probe, tools = await discovery.discover_tools(db, server)
-    # Upserted tools (re)queue their server tuple; tuple writes are idempotent.
     discovered = _merged([await on_resource_created(db, t, mode=authz.mode) for t in tools])
     await mcp_service.record_server_audit(
         db,

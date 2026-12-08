@@ -49,7 +49,6 @@ def rls_lab() -> Iterator[RlsLab]:
             drivername="postgresql+asyncpg"
         ).render_as_string(hide_password=False)
         command.upgrade(config, "m77_side_chat_link")
-        # Actual saver setup owns four public tables outside the Alembic chain.
         with PostgresSaver.from_conn_string(
             target.set(drivername="postgresql").render_as_string(hide_password=False)
         ) as saver:
@@ -96,7 +95,6 @@ def tenant_actor(connection: Connection, lab: RlsLab, tenant: UUID = TENANT) -> 
 
 
 def test_every_physical_table_has_one_forced_policy_when_m92_is_installed(rls_lab: RlsLab) -> None:
-    # Given: actual m77 migrations and all drafts through m92 have run.
     with rls_lab.engine.begin() as connection:
         expected = set(sa.inspect(connection).get_table_names())
         rows = connection.execute(
@@ -112,7 +110,6 @@ def test_every_physical_table_has_one_forced_policy_when_m92_is_installed(rls_la
         protected = {
             name for name, enabled, forced, count in rows if enabled and forced and count == 1
         }
-        # Then: migration metadata, retained historical tables and every app table are classified.
         assert protected == expected
 
 
@@ -121,7 +118,6 @@ def test_unclassified_table_aborts_before_policy_installation(rls_lab: RlsLab) -
         connection.execute(sa.text("CREATE TABLE unclassified_payload (id uuid PRIMARY KEY)"))
         with pytest.raises(RuntimeError, match="unclassified_payload"):
             execute_draft(connection, DRAFTS[12], disposable=True)
-        # Then: the classification guard refuses the schema before executing any policy DDL.
         transaction.rollback()
 
 
@@ -130,7 +126,6 @@ def test_identity_lookup_requires_deliberate_service_scope(rls_lab: RlsLab) -> N
         connection.execute(sa.text(f'SET LOCAL ROLE "{rls_lab.role}"'))
         assert connection.scalar(sa.text("SELECT count(*) FROM users")) == 0
         connection.execute(sa.text("SELECT set_config('app.scope', 'identity', true)"))
-        # Then: pre-tenant login lookup works, without opening tenant payload tables.
         assert connection.scalar(sa.text("SELECT count(*) FROM users")) == 3
         assert connection.scalar(sa.text("SELECT count(*) FROM conversations")) == 0
 
@@ -150,7 +145,6 @@ def test_platform_history_is_hidden_from_tenant_catalog_readers(rls_lab: RlsLab)
         visible = connection.scalar(
             sa.select(sa.func.count()).select_from(audits).where(audits.c.id == audit)
         )
-        # Then: public catalog visibility cannot disclose platform credential history.
         assert visible == 0
 
 
@@ -164,7 +158,6 @@ def test_runtime_checkpoint_payload_requires_trusted_service_context(
         table = sa.Table(name, sa.MetaData(), autoload_with=connection)
         tenant_actor(connection, rls_lab)
         visible = connection.scalar(sa.select(sa.func.count()).select_from(table))
-        # Then: neither the tenant ID nor a public thread identifier discloses graph data.
         assert visible == 0
         connection.execute(sa.text("SELECT set_config('app.scope', 'platform', true)"))
         assert connection.execute(sa.select(sa.func.count()).select_from(table)).scalar_one() > 0

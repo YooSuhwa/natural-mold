@@ -151,7 +151,7 @@ async def test_baseline_comparison_off_skips_without_arm(db: AsyncSession, tmp_p
     model = FakeUsageChatModel(
         responses=[
             "with-arm answer",
-            _grader_json(),  # 2. grader (no without-arm call)
+            _grader_json(),
         ]
     )
     evaluator = LlmSkillEvaluationEvaluator.for_model(model, model_name="fake-ab-model")
@@ -162,7 +162,6 @@ async def test_baseline_comparison_off_skips_without_arm(db: AsyncSession, tmp_p
     assert result.usage["model_calls"] == 2
 
     row = result.case_results[0]
-    # The grader's baseline guess is dropped — nothing was measured.
     assert row["baseline_status"] is None
     assert row["baseline_score"] is None
     assert row["without_answer_preview"] is None
@@ -175,10 +174,9 @@ async def test_baseline_comparison_off_skips_without_arm(db: AsyncSession, tmp_p
     assert benchmark["without_skill_pass_rate"] is None
     assert benchmark["pass_rate_delta"] is None
 
-    # execution_metrics must NOT report phantom without-skill runs (review R1).
     metrics = result.summary["execution_metrics"]
     assert metrics["without_skill_runs"] == 0
-    assert metrics["model_call_count"] == 2  # 1 case × (with-arm + grader)
+    assert metrics["model_call_count"] == 2
 
 
 async def test_baseline_off_sends_with_arm_not_baseline_prompt(
@@ -264,7 +262,7 @@ async def test_malformed_grader_answer_isolates_to_one_case(
 
     assert len(result.case_results) == 2
     assert result.case_results[0]["status"] == "passed"
-    assert result.case_results[1]["status"] == "failed"  # error coerced to failed
+    assert result.case_results[1]["status"] == "failed"
     assert result.summary["pass_rate"] == 0.5
     assert result.benchmark["with_skill_pass_rate"] == 0.5
 
@@ -281,8 +279,6 @@ async def test_non_pass_status_with_high_score_is_consistent(
     with patch.object(skill_service.settings, "data_root", str(tmp_path)):
         context = await build_context(db, run)
 
-    # Grader returns status='inconclusive' (not passed/failed) with score 0.9,
-    # and OMITS baseline_status entirely — both are the divergence triggers.
     weird_grader = json.dumps(
         {
             "case_index": 0,
@@ -298,12 +294,9 @@ async def test_non_pass_status_with_high_score_is_consistent(
 
     result = await evaluator.evaluate(db, context)
 
-    # score 0.9 → passed; benchmark and summary must BOTH read it as passed.
     assert result.case_results[0]["status"] == "passed"
     assert result.summary["pass_rate"] == 1.0
     assert result.benchmark["with_skill_pass_rate"] == 1.0
-    # baseline_status was absent → coerced by baseline_score 0.1 → failed,
-    # counted consistently (denominator 1, not dropped).
     assert result.case_results[0]["baseline_status"] == "failed"
     assert result.benchmark["without_skill_pass_rate"] == 0.0
 

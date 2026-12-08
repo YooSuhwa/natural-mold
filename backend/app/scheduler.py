@@ -140,7 +140,6 @@ async def _scheduler_leader_is_healthy_unlocked() -> bool:
         lock_is_held = bool(result.scalar())
         await conn.commit()
     except CONNECTION_ERRORS:
-        # The session lock went with its connection: this process is no longer leader.
         lock_is_held = False
     if lock_is_held:
         return True
@@ -173,7 +172,6 @@ async def _release_scheduler_leader_unlocked() -> None:
             )
             await conn.commit()
     except CONNECTION_ERRORS:
-        # The connection is discarded below, which ends the session and its lock.
         logger.warning("Scheduler leader unlock failed; closing its connection", exc_info=True)
     finally:
         await _close_leader_connection(conn)
@@ -194,8 +192,6 @@ def get_scheduler() -> ServingScheduler:
             try:
                 url = make_url(settings.database_url_sync)
                 if url.drivername == "postgresql":
-                    # The checkpointer consumes a libpq DSN. SQLAlchemy needs our installed
-                    # psycopg 3 driver explicitly for the same database.
                     url = url.set(drivername="postgresql+psycopg")
                 jobstores["default"] = SQLAlchemyJobStore(url=url)
             except Exception:
@@ -280,10 +276,6 @@ async def execute_scheduled_trigger(trigger_id: str, schedule_fingerprint: str) 
     from app.agent_runtime.trigger_executor import execute_trigger
     from app.conversation_runs.triggers import hand_firing_to_workers
 
-    # The scheduler only records that the trigger fired; a run worker executes it. With
-    # no such worker (or the operator's switch off) it runs here, as before.
-    # A date job can be submitted again within its misfire grace while its first
-    # worker is queued. The persisted schedule gives both submissions the same key.
     try:
         definition = json.loads(schedule_fingerprint)
     except ValueError:
@@ -345,8 +337,6 @@ def add_trigger_job(
         if run_at.tzinfo is None:
             run_at = run_at.replace(tzinfo=timezone)
         if run_at < datetime.now(UTC) - timedelta(seconds=_DATE_MISFIRE_GRACE_SECONDS):
-            # The scheduler removes a date job as soon as it fires. Its worker may
-            # still be queued when reconciliation sees the active trigger again.
             existing = scheduler.get_job(job_id)
             if existing is not None:
                 if get_trigger_job_schedule_fingerprint(trigger_id) == schedule_fingerprint:
@@ -480,7 +470,7 @@ async def update_model_catalog() -> dict[str, Any]:
 
     try:
         return await update_catalog()
-    except Exception:  # noqa: BLE001 — keep cron alive
+    except Exception:
         logger.exception("model catalog update failed; will retry next run")
         return {"status": "error"}
 
@@ -505,7 +495,7 @@ def _register_catalog_bootstrap_job_if_missing() -> None:
 
     try:
         from app.services.model_catalog_updater import get_catalog_path
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.exception("could not resolve model catalog path; bootstrap not scheduled")
         return
 
@@ -547,7 +537,7 @@ async def health_check_all_active() -> dict[str, int]:
             counters["history_pruned"] = await health_check_service.prune_history(
                 db, retention_days=settings.health_check_history_retention_days
             )
-        except Exception:  # noqa: BLE001 — keep cron alive
+        except Exception:
             logger.exception("health check history prune failed; will retry next run")
         return counters
 
@@ -574,7 +564,7 @@ async def refresh_token_gc_run() -> int:
             return await gc_expired_refresh_tokens(
                 db, retention_days=settings.refresh_token_gc_retention_days
             )
-        except Exception:  # noqa: BLE001 — keep cron alive
+        except Exception:
             logger.exception("refresh-token GC failed; will retry next run")
             return 0
 
@@ -612,7 +602,7 @@ async def draft_conversation_gc_run() -> int:
                     PlatformScope(), settings.draft_conversation_gc_retention_hours
                 ),
             )
-        except Exception:  # noqa: BLE001 — keep cron alive
+        except Exception:
             logger.exception("draft conversation GC failed; will retry next run")
             return 0
 
@@ -646,7 +636,7 @@ async def skill_draft_gc_run() -> int:
             return await skill_draft_workspace.gc_stale_draft_workspaces(
                 db, retention_hours=settings.skill_draft_gc_retention_hours
             )
-        except Exception:  # noqa: BLE001 — keep cron alive
+        except Exception:
             logger.exception("skill draft workspace GC failed; will retry next run")
             return 0
 
@@ -677,19 +667,19 @@ async def orphan_attachment_gc_run() -> int:
             removed = await chat_service.gc_orphan_attachments(
                 db, retention_hours=settings.orphan_attachment_gc_retention_hours
             )
-        except Exception:  # noqa: BLE001 — keep cron alive
+        except Exception:
             await db.rollback()
             logger.exception("orphan attachment GC failed; will retry next run")
         try:
             tenants = await pending_object_tenants(db)
-        except Exception:  # noqa: BLE001 — preserve progress on chat uploads
+        except Exception:
             logger.exception("Room file GC discovery failed; will retry next run")
             return removed
     for tenant_id in tenants:
         try:
             async with tenant_session(SessionTenant(tenant_id), maker=async_session) as db:
                 removed += await sweep_unlinked_files(db, tenant_id=tenant_id)
-        except Exception:  # noqa: BLE001 — other companies can still reclaim their objects
+        except Exception:
             logger.exception("Room file GC failed for company %s; will retry next run", tenant_id)
     return removed
 
@@ -720,7 +710,7 @@ async def poll_mcp_servers_health() -> dict[str, int]:
     from app.database import SessionTenant, tenant_sessions
     from app.services.mcp_health_poll import poll_mcp_health_by_company
 
-    return await poll_mcp_health_by_company(  # I-06: each company in its own session
+    return await poll_mcp_health_by_company(
         platform=platform_sessions("scheduler.mcp_health", maker=async_session),
         company_sessions=lambda tenant: tenant_sessions(SessionTenant(tenant), maker=async_session),
     )
@@ -853,8 +843,6 @@ async def recover_room_work() -> None:
     from app.services.room_work_lifecycle import recover_room_assignment_lifecycle
     from app.services.room_work_recovery import recover_waiting_room_assignments
 
-    # Settle finished turns before admitting the next input. Each pass can
-    # still progress when another pass fails.
     for name, sweep in (
         ("assignment lifecycle", recover_room_assignment_lifecycle),
         ("commands", recover_room_commands),
@@ -865,7 +853,7 @@ async def recover_room_work() -> None:
     ):
         try:
             await sweep()
-        except Exception as error:  # noqa: BLE001 - all durable passes retry on the next tick
+        except Exception as error:
             logger.error("Room %s sweep failed: %s", name, type(error).__name__)
 
 
@@ -953,7 +941,7 @@ def evict_expired_brokers() -> None:
         evicted = broker_registry.evict_expired(ttl_seconds=_BROKER_EVICTION_TTL_SECONDS)
         if evicted:
             logger.info("EventBroker GC evicted %d closed brokers", evicted)
-    except Exception:  # noqa: BLE001 — keep cron alive
+    except Exception:
         logger.exception("EventBroker eviction failed; will retry next run")
 
 
@@ -977,8 +965,6 @@ def register_conversation_run_stale_sweep_job() -> None:
         max_instances=1,
     )
     logger.info("Scheduled conversation run stale sweep: every %ds", seconds)
-    # Enrolled chats only exist while recovery is on: without it the general sweep
-    # closes any that are left.
     if not settings.chat_run_recovery_enabled:
         if scheduler.get_job(CHAT_RUN_RECOVERY_SWEEP_JOB_ID) is not None:
             scheduler.remove_job(CHAT_RUN_RECOVERY_SWEEP_JOB_ID)
@@ -1163,7 +1149,7 @@ async def retention_sweep_run() -> None:
 
     try:
         await job.run_retention_sweep(still_leader=scheduler_leader_is_healthy)
-    except Exception:  # noqa: BLE001 — keep cron alive
+    except Exception:
         logger.exception("retention sweep failed; will retry next run")
 
 
@@ -1179,7 +1165,6 @@ async def expire_chat_archives() -> None:
 
 
 def register_archive_expiry_job() -> None:
-    # Independent of the optional sweep that deletes whole conversations and accounts.
     _register_cron_job(
         job_id=LeaderSchedulerJobId.CHAT_ARCHIVE_EXPIRY,
         cron_expr=settings.retention_sweep_cron,

@@ -109,7 +109,7 @@ def run_owned_process(
     stderr_path: Path,
 ) -> ProcessResult:
     with stdout_path.open("wb") as stdout_file, stderr_path.open("wb") as stderr_file:
-        process = subprocess.Popen(  # noqa: S603 - canonical runner owns and validates each argv
+        process = subprocess.Popen(
             argv,
             cwd=cwd,
             env=env,
@@ -131,7 +131,7 @@ def start_owned_process(
 ) -> tuple[subprocess.Popen[bytes], IO[bytes]]:
     log_file = log_path.open("wb")
     try:
-        process = subprocess.Popen(  # noqa: S603 - canonical runner owns and validates each argv
+        process = subprocess.Popen(
             argv,
             cwd=cwd,
             env=env,

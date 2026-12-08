@@ -79,8 +79,6 @@ async def _seed_basic() -> dict[str, uuid.UUID]:
                 )
             )
 
-        # Per-agent / per-model axes come from the user's own billed usage (F-14);
-        # another caller's usage on the same agent must not show up.
         noon = datetime.combine(today, time(12))
         for agent, caller, tokens_in, tokens_out, cost in [
             (agent_a, user.id, 300, 150, "0.0030"),

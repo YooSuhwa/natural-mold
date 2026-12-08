@@ -91,5 +91,5 @@ async def update_company_catalog(
         },
     )
     view = catalog_view(tenant, inventory)
-    await commit_company_change(mutation, tenant, None, None)  # every item, every org
+    await commit_company_change(mutation, tenant, None, None)
     return view

@@ -68,8 +68,6 @@ async def _recovery_head_and_cursor(
     if saved is None:
         raise RecoveryCheckpointBlocked()
     checkpoint_id = checked_head(saved, cfg, run.id)
-    # The reducer stores a full message list or a checkpoint plus its deltas.
-    # Materialize the exact head before comparing it to visible tool events.
     values = saved.checkpoint["channel_values"]
     if "messages" in values:
         messages = thread_branch_service._normalize_checkpoint_messages(  # noqa: SLF001
@@ -79,9 +77,6 @@ async def _recovery_head_and_cursor(
         messages = await thread_branch_service.materialize_messages_at_checkpoint(
             saver, cfg.thread_id, checkpoint_id
         )
-    # A committed read result may be reused even if its receipt omitted the value.
-    # A pending graph write may explain a visible tool request, but cannot confirm
-    # its result. A write tool receipt always requires human review after owner loss.
     try:
         steers = await recovery_steers(
             db,

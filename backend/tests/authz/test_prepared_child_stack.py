@@ -175,7 +175,7 @@ async def test_interceptor_precedes_a_nested_lease_leaf_guard() -> None:
     guard = LeaseBoundToolMiddleware(
         kit.lease(kit.binding(), "token"),
         census,
-        session_factory=TestSession,  # type: ignore[arg-type]
+        session_factory=TestSession,
     )
     researcher_model = model(task_call("checker", "call-n"), AIMessage(content="researched"))
     spec = _researcher(researcher_model, middleware=[guard])

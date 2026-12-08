@@ -7,7 +7,6 @@ type Layer = 'thread' | 'panel'
 type RoomHistoryEntry = { room: string; layer: Layer }
 const entryKey = 'moldyRoomLayer'
 
-/** Opening a deeper view adds a Back destination. A direct link closes to its room. */
 export function changeRoomLayer(roomId: string, layer: Layer, target: string | null) {
   const url = new URL(window.location.href)
   if (url.pathname !== '/projects/' + roomId) return
@@ -39,7 +38,6 @@ export function changeRoomLayer(roomId: string, layer: Layer, target: string | n
     )
 }
 
-/** A selected work row keeps the queue as its immediate Back destination. */
 export function openRoomWorkTarget(
   roomId: string,
   threadId: string,

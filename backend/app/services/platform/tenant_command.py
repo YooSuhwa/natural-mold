@@ -21,7 +21,7 @@ CLI_LABEL = "operator_cli"
 class TenantCommand:
     db: AsyncSession
     tenant_id: UUID
-    actor: CurrentUser | None  # None: the operator CLI (shell access, no account)
+    actor: CurrentUser | None
     expected_version: str | None = None
     request: Request | None = None
 

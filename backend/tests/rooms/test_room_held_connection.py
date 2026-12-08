@@ -46,7 +46,7 @@ from app.tenancy.checkpoint_audit import run_configurable
 from tests.authz.h01_support import tuples
 from tests.conftest import TestSession
 from tests.rooms.direct_work_fixture import DirectWork, direct_work_authz
-from tests.rooms.test_room_held_followup import _enable_steer, _register_handler  # noqa: PLC2701
+from tests.rooms.test_room_held_followup import _enable_steer, _register_handler
 from tests.rooms.test_room_native_connection_support import (
     CLIENT_SECRET,
     NEWS,

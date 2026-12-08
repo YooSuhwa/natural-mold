@@ -64,14 +64,10 @@ export function SkillsPageClient() {
     setCreateOpen(true)
   }
 
-  // 상세는 다이얼로그가 아니라 스튜디오 라우트 — 레거시 `?detailId=` 진입은
-  // page.tsx 서버 redirect가 흡수한다 (Phase 2).
   function openDetail(id: string) {
     router.push(`/skills/${id}/source`)
   }
 
-  // 빌더 챗 진입 — 세션 시작/라우팅/실패 토스트는 공유 launcher가 소유한다.
-  // 다이얼로그는 onStartChat 직후 스스로 닫히므로 여기서 닫기를 관리하지 않는다.
   function openBuilderCreate(request: string) {
     void launcher.startCreate(request)
   }
@@ -81,14 +77,10 @@ export function SkillsPageClient() {
   }
 
   const data = useMemo(() => skills ?? [], [skills])
-  // Plan 13.9: row actions follow each skill's can_view/can_edit; creating (builder,
-  // text, package upload) needs cap_create_skill.
   const access = useResourceAccess('skill', data)
   const canCreate = useCapability('cap_create_skill')
 
   const filteredSkills = useMemo(() => {
-    // 스프레드는 useMemo 안에서 1회 — 렌더마다 새 identity를 만들면
-    // DataTable 선택 통지 effect가 재순환한다 (리뷰 R).
     return [
       ...filterSkillList(data, {
         kind: activeTab,

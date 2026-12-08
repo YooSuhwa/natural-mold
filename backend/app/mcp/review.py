@@ -41,7 +41,7 @@ class Definition:
     description: str
     input_schema: dict[str, Any]
     annotations: dict[str, Any]
-    metadata: dict[str, Any]  # normalized MCP Apps ``_meta.ui`` (app.mcp.apps)
+    metadata: dict[str, Any]
 
     @classmethod
     def from_descriptor(cls, descriptor: Mapping[str, Any]) -> Definition:
@@ -130,7 +130,6 @@ def observe(
         definition = Definition.from_descriptor(descriptor)
         live = fingerprint(tool.name, definition, server_url)
         if tool.review_state != "approved":
-            # Never approved: the version a manager will see is the latest one.
             if live != tool.pending_fingerprint and live != tool.rejected_fingerprint:
                 _apply(tool, definition)
                 tool.pending_fingerprint = live
@@ -139,7 +138,6 @@ def observe(
                 flagged.append(tool)
             continue
         if tool.approved_fingerprint is None:
-            # Approved before reviews existed: adopt what it serves now.
             _apply(tool, definition)
             tool.approved_fingerprint = live
             continue

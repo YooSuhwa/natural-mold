@@ -11,7 +11,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** Only display the read-only projection accompanying the selected failed checkpoint. */
 export function parsePartialModelOutput(value: unknown): PartialModelOutput | null {
   if (!isRecord(value) || typeof value.text !== 'string' || typeof value.truncated !== 'boolean') {
     return null

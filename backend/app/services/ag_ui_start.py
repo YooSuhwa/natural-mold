@@ -140,8 +140,6 @@ async def accept_start(
         db, conversation.id, context, commit_policy_snapshot=False
     )
     if parsed.operation in {"send", "retry"}:
-        # Report spending denials before accepting an input or promoting a draft.
-        # The worker still enforces capacity, rate and spending when it allocates the run.
         await UsageLimits.check(
             db,
             Subject(
@@ -194,7 +192,6 @@ async def accept_start(
                 db, context, conversation.id, agent_id, checked.retry_source
             )
             if intake is not None and intake.policy.mode == "off":
-                # The historical input keeps its original execution/output protections.
                 if checked.proof.policy is None or checked.proof.policy.mode == "off":
                     raise GateRejected(GateReason.INVALID_ADMISSION)
                 await recheck_detector_version(db, checked.proof.policy, historical=True)
@@ -207,8 +204,6 @@ async def accept_start(
                 public_run_id=admission.public_run_id,
             )
         request_id = retry_request_id(parsed.retry_input_id)
-    # The receipt targets an immutable input ID. Queue edits may change the text,
-    # but must never replace its graph message or manufacture an omitted-media note.
     input_id, omitted_media = _queued_message_identity(payload)
     if omitted_media:
         request_id += OMITTED_MEDIA_SUFFIX
@@ -244,9 +239,6 @@ async def accept_start(
             db, post, admitted=proof, policy_version=proof.policy_version
         )
     if not enqueued.created:
-        # A matching AG-UI retry returned its original receipt before reaching this point.
-        # A legacy queue entry or a retry already submitted under a different public run
-        # cannot become a second command for the same input.
         raise HTTPException(409, "This conversation input was already submitted")
     await apply_start_effects(
         db,

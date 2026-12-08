@@ -1,4 +1,3 @@
-// Locate the rendered object in the current camera. Every selection uses a real pointer event.
 export async function observeOfficeObjects(page) {
   await page.addInitScript(() => {
     const hook = window.__THREE_DEVTOOLS__ ??= new EventTarget()

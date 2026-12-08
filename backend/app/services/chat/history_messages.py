@@ -68,8 +68,6 @@ async def load_retained_messages(request: RetainedMessageReadRequest) -> list[Me
     if request.audience != "owner" and (
         branch_records or any(raw.get("response_metadata") for raw in raw_messages)
     ):
-        # Retained manifests store LangChain model dumps. Apply the same refusal records as
-        # the live tree, keeping original positions for synthetic IDs and branch metadata.
         messages = TypeAdapter(list[AnyMessage]).validate_python(raw_messages)
         for index, (original, projected) in enumerate(
             zip(messages, viewer_copy(messages, branch_records=branch_records), strict=True)

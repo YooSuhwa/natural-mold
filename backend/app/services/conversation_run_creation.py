@@ -128,7 +128,6 @@ async def create_run(
         raise room_not_found()
     proof = live_proof(db)
     if proof is not None and not proof.covers_conversation(conversation_id):
-        # create_run_from_locked_proof maps a missing row to 404, else denies.
         with contextlib.suppress(ExecutionProofError):
             await extend_proof_conversation(db, proof, context, conversation_id)
     if proof is None:
@@ -234,8 +233,6 @@ async def create_run_from_locked_proof(
         new_child = source in {"chat", "start"} and inserted_in_transaction(
             db, Conversation.__tablename__, conversation.id
         )
-        # The queue claims a follow-up the job's parent sent (``post_to_inbox`` admitted
-        # it for this job) and records its source on the run it starts.
         follow_up = (
             source == "chat"
             and (metadata or {}).get(INBOX_SOURCE_KEY) == PARENT_INSTRUCTION
@@ -249,7 +246,6 @@ async def create_run_from_locked_proof(
             from app.authz.independent_job_execution import require_independent_resume_ready
 
             await require_independent_resume_ready(db, conversation_id, parent_run_id, context)
-    # 17.4: nothing new runs for an emergency-stopped agent (resumes included).
     await refuse_run(db, tenant_id=conversation.tenant_id, agent_id=agent_id)
 
     try:
@@ -291,7 +287,6 @@ async def create_run_from_locked_proof(
             )
             if latest is None or latest.id != parent_run_id:
                 raise _conflict("Resume run must target the latest interrupted run")
-            # A Room decision may target a sibling in the parent's recorded interrupt group.
             if (
                 room_admission is None
                 and latest.interrupt_id
@@ -304,7 +299,6 @@ async def create_run_from_locked_proof(
             except RuntimePolicySnapshotError as exc:
                 raise ConflictError(exc.code, exc.code) from None
 
-    # H-06 (8.7): company runs/rate and spend limits refuse a new run (a resume continues).
     await admit_run(db, attribution, enforce=source != "resume")
     if attribution is None or attribution.run_source == "CHAT":
         metadata = {**(metadata or {}), FEATURE_SNAPSHOT: capture_run_features(proof, context)}
@@ -319,7 +313,6 @@ async def create_run_from_locked_proof(
         interrupt_id=interrupt_id if source == "resume" else None,
         input_preview=(input_preview[:500] if input_preview else None),
         metadata_json=metadata,
-        # F-14 (11.10): scope always; the rest when the acceptance attributed the run.
         **(
             attribution.run_columns()
             if attribution is not None

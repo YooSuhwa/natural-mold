@@ -600,9 +600,6 @@ async def test_update_mcp_installation_reconciles_removed_tool_snapshot(
         .scalars()
         .all()
     )
-    # The snapshot is authoritative — the renamed-away ``search_jira`` row is
-    # deleted (not left as a disabled dangling row), so the total tool count
-    # matches the snapshot.
     assert [tool.name for tool in installed_tools] == ["search_confluence"]
     assert installed_tools[0].enabled is True
     assert len(installed_tools) == installed.last_tool_count
@@ -1201,8 +1198,6 @@ async def test_update_mcp_installation_deletes_renamed_tool_and_agent_link(
     )
     assert update_response.status_code == 200, update_response.text
 
-    # The update ran in the request's own session — drop identity-map state
-    # so the assertions read committed rows, not stale cached objects.
     db.expire_all()
     installed_tools = (
         (await db.execute(select(McpTool).where(McpTool.server_id == installed_server_id)))

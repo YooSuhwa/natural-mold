@@ -98,7 +98,6 @@ async def test_claim_allocates_run_only_after_conversation_locked(db: AsyncSessi
         context=unit_context(TEST_USER_ID),
     )
 
-    # Then claim atomically binds exactly one active run.
     assert claimed is not None
     assert claimed.input.id == queued.id
     assert claimed.input.status == "claimed"
@@ -128,7 +127,6 @@ async def test_claimed_input_is_immutable(db: AsyncSession) -> None:
             input_payload={"messages": [{"role": "user", "content": "changed"}]},
         )
 
-    # Then the server rejects mutation without changing the bound payload.
     assert exc.value.status_code == 409
 
 

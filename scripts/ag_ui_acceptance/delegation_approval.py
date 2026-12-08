@@ -34,7 +34,6 @@ async def browser_decision(
         await proc.wait()
         raise
     if proc.returncode != 0:
-        # The helper emits only its decision phase and reason on stderr.
         raise AssertionError("child browser decision failed: " + stderr.decode()[-600:])
     wire = json.loads(stdout)
     body = wire["request"]
@@ -222,7 +221,6 @@ async def check_targeted_approval(gate: Gate, model: ResearchModel, tid: str, ri
         continued = checked_sse(response)
         terminal = continued[-1]
         if terminal.get("code") == "AG_UI_SNAPSHOT_REQUIRED":
-            # Snapshot invalidation ends this reader. The accepted command has its own lifetime.
             restored = await fresh.owner_b.json(
                 "GET", f"{base}/ag-ui/snapshot?runId={public_resume}"
             )

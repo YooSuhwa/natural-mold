@@ -128,7 +128,6 @@ async def test_put_delete_hidden_agent_return_404(client: AsyncClient, db: Async
     delete = await client.delete(f"/api/agents/{hidden.id}")
     assert delete.status_code == 404
 
-    # 존재하지 않는 id와 응답이 동일해야 enumeration-safe.
     missing = await client.put(f"/api/agents/{uuid.uuid4()}", json={"name": "x"})
     assert missing.status_code == 404
     assert missing.json() == put.json()
@@ -205,12 +204,10 @@ async def test_daily_spend_agent_axis_excludes_hidden(db: AsyncSession) -> None:
         to_date=day,
         group_by="target",
     )
-    # aiosqlite는 Uuid 컬럼을 raw select에서 문자열로 돌려줄 수 있어 str로 통일.
     target_ids = {str(row["target_id"]) for row in rows}
     assert str(standard.id) in target_ids
     assert str(hidden.id) not in target_ids
 
-    # date축도 히든 spend를 합산하지 않는다 (축 간 정합).
     date_rows = await get_daily_spend(
         db,
         user_id=TEST_USER_ID,
@@ -302,8 +299,6 @@ async def test_hidden_agent_excluded_from_blueprint_name_resolution(
     from app.services.agent_blueprint_service import _resolve_sub_agent_ids
 
     standard, hidden = await _seed_agents(db)
-    # 히든과 같은 이름의 표준 에이전트가 없으면 "missing dependency"로
-    # fail-closed — 히든을 조용히 결선하는 것보다 명시적 실패가 맞다.
     with pytest.raises(ValidationError):
         await _resolve_sub_agent_ids(
             db,

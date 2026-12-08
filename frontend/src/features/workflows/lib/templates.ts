@@ -3,7 +3,6 @@ import type { TemplateSegment, WorkflowDefinition } from '@/lib/types/workflow'
 export const WORKFLOW_TEMPLATES = ['blank', 'inquiry', 'rewrite'] as const
 export type WorkflowTemplate = (typeof WORKFLOW_TEMPLATES)[number]
 
-/** The agents a template asks for (the person picks one per role). */
 export const TEMPLATE_ROLES: Record<WorkflowTemplate, readonly string[]> = {
   blank: [],
   inquiry: ['classifier', 'writer'],
@@ -111,11 +110,6 @@ export function inquiryTemplate(
   }
 }
 
-/**
- * "통과할 때까지 다시 쓰기" (workflow-loop-plan): draft → review → passed? A failed review
- * goes back to the draft with the reviewer's feedback (a previous-round value), at most three
- * rounds; then the runner decides on the last draft. ``t`` is ``workflows.templates.rewrite``.
- */
 export function rewriteTemplate(
   agents: { writer: string; reviewer: string },
   t: Translate,
@@ -204,7 +198,6 @@ export function rewriteTemplate(
   }
 }
 
-/** The first draft of a template (``undefined`` for a blank one). */
 export function buildTemplate(
   template: WorkflowTemplate,
   agents: Record<string, string>,

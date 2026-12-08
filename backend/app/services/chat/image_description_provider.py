@@ -151,8 +151,6 @@ def _validate_model(
     base = model.base_url or _CANONICAL_BASES.get(policy.provider)
     if not base or https_base_url(base) != policy.base_url:
         raise ImageDescriptionDenied("model_unavailable")
-    # An official key may only be sent to its official origin. A compatible endpoint
-    # is checked against the credential issuer's own base URL at dispatch.
     if policy.provider == "openai" and policy.base_url != _CANONICAL_BASES["openai"]:
         raise ImageDescriptionDenied("model_unavailable")
     rate_in, rate_out = model.cost_per_input_token, model.cost_per_output_token
@@ -165,8 +163,6 @@ def _validate_model(
         or model.context_window < 1
     ):
         raise ImageDescriptionDenied("budget_limit")
-    # Bound the entire input context, including provider-specific image tokens; a
-    # byte-to-token heuristic can't prove a hard pre-send cost ceiling.
     cap = rate_in * model.context_window + rate_out * policy.max_output_tokens
     if cap > policy.max_cost_usd:
         raise ImageDescriptionDenied("budget_limit")

@@ -186,11 +186,6 @@ function DiffBlock({
   )
 }
 
-// ──────────────────────────────────────────────
-// FileToolPill — Read/Write/Edit 공통 래퍼. leadingIcon으로 file 종류
-// (Read/Write/Edit)을 시각적으로도 구분 (textual label과 함께 빠른 스캔성 확보).
-// ──────────────────────────────────────────────
-
 function FileToolPill({
   icon,
   label,

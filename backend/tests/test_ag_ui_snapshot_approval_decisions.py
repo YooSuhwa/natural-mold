@@ -280,7 +280,6 @@ def test_conflicting_history_or_multiple_claims_cannot_assign_two_decisions_to_o
     conflicting = replace(original, actions=(replace(original.actions[0], decision="edit"),))
     assert transcript.decisions(original, conflicting) == []
     assert len(transcript.decisions(original, original)) == 1
-    # An unrelated raw identifier cannot authenticate the original public handle.
     transcript.continuations[0] = replace(
         transcript.continuations[0], raw_id="conflicting-private-issuance"
     )

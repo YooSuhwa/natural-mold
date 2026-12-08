@@ -76,7 +76,6 @@ async def apply_session_consent_decisions(
         for index, decision in enumerate(decisions):
             if not isinstance(decision, dict) or "scope" not in decision:
                 continue
-            # 비표준 키는 대상 여부와 무관하게 항상 제거한다.
             scope = decision.pop("scope")
             if scope != "session" or decision.get("type") != "approve":
                 continue
@@ -90,7 +89,6 @@ async def apply_session_consent_decisions(
 
     session = await load_conversation_session(db, target.conversation_id, context)
     if session is None:
-        # 빌더 대화가 아니면 동의는 무의미 — scope 제거만으로 충분.
         return []
     if session.draft_workspace_path and session.draft_workspace_path != skill_draft_storage_path(
         session.id

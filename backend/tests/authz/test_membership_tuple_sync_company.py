@@ -57,8 +57,6 @@ async def test_company_member_roles_suspension_and_exit_track_expected_tuples(
         assert changed.status_code == 200, changed.text
         await assert_parity(store)
     assert ("auditor", company) in user_tuples(store, fixture.target.id)
-    # Suspension drops the company tuples (roles need an active membership), reactivation
-    # brings them back.
     for status in ("suspended", "active"):
         changed = await fixture.client.patch(
             f"{base}/members/{fixture.target.id}",
@@ -108,7 +106,7 @@ async def test_company_exit_deletes_every_organization_tuple_behind_markers(
     )
     await db.commit()
     store = await reconciled_store()
-    assert len(user_tuples(store, user.id)) == 7  # company, two orgs, builder, group, shares
+    assert len(user_tuples(store, user.id)) == 7
     session = await fixture.login(fixture.admin)
     removed = await fixture.client.delete(
         f"/api/tenants/{tenant.id}/members/{user.id}",
@@ -118,7 +116,6 @@ async def test_company_exit_deletes_every_organization_tuple_behind_markers(
     await assert_parity(store)
     assert user_tuples(store, user.id) == set()
     assert await markers(f"user:{user.id}") == sorted(("membership", org.id, True) for org in orgs)
-    # Each share's delete finalizes with the marker of its own organization.
     for org, tool in shares.items():
         assert await delete_marker_orgs(f"tool:{tool}") == {org}
 
@@ -134,14 +131,13 @@ async def test_company_admin_demotion_is_denied_at_once_by_markers_in_every_org(
     db.add(OrganizationMember(org_id=orgs[0].id, tenant_id=tenant.id, user_id=user.id))
     await db.commit()
     store = await reconciled_store()
-    # OpenFGA still answers from the stale ``admin from tenant`` tuple: only markers deny.
     stale = frozenset(
         (f"user:{user.id}", "can_manage_members", f"organization:{o.id}") for o in orgs
     )
     authz = AuthzService(
         FakeAuthz(stale),
         mode="enforce",
-        overlay=DbRevocationOverlay(TestSession),  # process hint: noted at record time
+        overlay=DbRevocationOverlay(TestSession),
     )
 
     async def governs(org: Organization) -> bool:
@@ -156,13 +152,11 @@ async def test_company_admin_demotion_is_denied_at_once_by_markers_in_every_org(
         headers=session.headers(await fixture.version()),
     )
     assert demoted.status_code == 200, demoted.text
-    # Before any drain (the fixture app has no writer): every organization refuses.
     assert not any([await governs(org) for org in orgs])
     assert await markers(f"user:{user.id}") == sorted(("role", o.id, False) for o in orgs)
     await assert_parity(store)
     assert await markers(f"user:{user.id}") == sorted(("role", o.id, True) for o in orgs)
     assert ("admin", f"tenant:{tenant.id}") not in user_tuples(store, user.id)
-    # Company suspension marks every organization of the company (user decision, 8.6).
     suspended = await fixture.client.patch(
         f"/api/tenants/{tenant.id}/members/{user.id}",
         json={"status": "suspended"},

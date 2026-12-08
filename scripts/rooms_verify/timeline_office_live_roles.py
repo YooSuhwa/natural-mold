@@ -31,7 +31,6 @@ _OUTFIT = {
 
 async def room_observer(fx: WorkFixture, room_ids: Sequence[str | UUID]) -> dict[str, str]:
     """Grant public room access to a fourth account while the outsider stays uninvited."""
-    # A cohort of zero load readers still supplies its single ordinary control account.
     (observer,) = await _accounts(fx, reader_count=0)
     async with (
         fx.client("manager") as manager,
@@ -97,7 +96,6 @@ async def journey_fixture(fx: WorkFixture, *, with_observer: bool = True) -> dic
         (assignment,) = receipt["assignmentIds"]
         message = receipt["messageId"]
         await awaited_question(fx, UUID(message), requester, UUID(assignment))
-    # Check the browser's exact identifier and the role projections before opening the scene.
     for role, account in data["accounts"].items():
         async with httpx.AsyncClient(base_url=fx.api_base, timeout=25, trust_env=False) as actor:
             await login(actor, account, str(fx.org_id))
@@ -157,7 +155,6 @@ async def switch_fixture(api_base: str) -> dict:
         await fga.write([entry for role in assignments for entry in tuples_for(role, now=now)])
     data = await _room_fields(fx, await fx.sibling_room())
     alternate = await fx.other_room()
-    # The account's selected organization follows the session. Return it to the primary scope.
     async with fx.client("manager") as manager:
         await checked(manager, "GET", f"/api/tenants/{fx.tenant_id}/features", 200)
         await checked(manager, "GET", f"/api/orgs/{fx.org_id}/features", 200)

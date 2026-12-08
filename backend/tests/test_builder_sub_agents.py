@@ -246,7 +246,6 @@ async def test_recommend_middlewares_maps_a_class_name_to_its_catalog_key():
         {"middleware_name": "ToolRetryMiddleware", "description": "재시도", "reason": "외부 API"},
         {"middleware_name": "tool_retry", "description": "재시도", "reason": "같은 타입"},
         {"middleware_name": "modelcalllimitmiddleware", "description": "제한", "reason": "비용"},
-        # The runtime installs it itself: the builder catalog does not offer it.
         {"middleware_name": "TodoListMiddleware", "description": "계획", "reason": "카탈로그 밖"},
     ]
 
@@ -506,7 +505,6 @@ async def test_recommend_tools_skill_kind_canonicalized():
     catalog = [
         {"name": "seat_layout_guide", "kind": "skill", "description": "좌석 가이드"},
     ]
-    # LLM 이 kind 를 일부러 잘못 답함 — 시스템이 skill 로 정정해야 함
     mock_data = [
         {
             "tool_name": "seat_layout_guide",

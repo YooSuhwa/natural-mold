@@ -36,7 +36,6 @@ const APPROVED_REGISTRATION = {
 
 export const handlers = [
   http.get(`${API_BASE}/api/approvals/pending-count`, () => HttpResponse.json({ count: 0 })),
-  // No feature is on unless a test says so.
   http.get(`${API_BASE}/api/me/settings`, () => HttpResponse.json({ settings: [] })),
   http.get(`${API_BASE}/api/me/organizations`, () => {
     return HttpResponse.json([])
@@ -205,8 +204,6 @@ export const handlers = [
   }),
 
   http.get(`${API_BASE}/api/conversations/:id/messages`, () => {
-    // ``conversationsApi.messages``는 MessagesEnvelope를 받아 ``messages``만
-    // 반환하므로 mock도 envelope 형태로 맞춰 transform 경로까지 검증되게 한다.
     return HttpResponse.json({
       messages: mockMessageList,
       active_tip_message_id: null,

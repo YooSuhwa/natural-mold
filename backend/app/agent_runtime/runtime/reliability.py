@@ -37,8 +37,6 @@ class EmptyContentRetryMiddleware(AgentMiddleware):
         return response
 
     async def awrap_model_call(self, request: ModelRequest, handler: Any) -> Any:
-        # An opted-in lease stream owns its entire retry budget. A plain
-        # non-streaming empty answer still uses the existing recovery path.
         observe = getattr(request.model, "observe_stream_retry_budget", None)
         scope = cast(AbstractContextManager[Any], observe()) if callable(observe) else nullcontext()
         with scope as observation:
@@ -62,7 +60,6 @@ def _build_default_reliability_middleware(
 ) -> list[Any]:
     from langchain.agents.middleware import ModelRetryMiddleware
 
-    # Outermost: a refusal that survives the chain below becomes a notice, not a failed run.
     middleware: list[Any] = [RefusalNoticeMiddleware()]
     if len(model_candidates) > 1:
         middleware.append(RefusalAwareFallbackMiddleware(*model_candidates[1:]))
@@ -79,6 +76,5 @@ def _build_default_reliability_middleware(
             )
         )
     middleware.append(EmptyContentRetryMiddleware(max_retries=1))
-    # Innermost: a filtered response is an error before any retry counts it as empty.
     middleware.append(ProviderRefusalMiddleware())
     return middleware

@@ -59,7 +59,6 @@ async def test_create_persists_explicit_current_org_and_company(
 ) -> None:
     credential = await db.get(Credential, private_credential)
     assert credential is not None
-    # Then: the caller and exact company/org are stored, with no default-org substitution.
     assert (credential.org_id, credential.tenant_id, credential.user_id) == (
         private_scopes.first.org_id,
         private_scopes.first.tenant_id,
@@ -86,13 +85,11 @@ async def test_other_org_is_invisible_for_same_owner(
             assert response.json() == []
         case "get":
             response = await raw_client.get(f"/api/credentials/{private_credential}")
-            # Then: the owned but foreign-org ID is indistinguishable from a missing ID.
             assert response.status_code == 404
         case "delete":
             response = await raw_client.delete(
                 f"/api/credentials/{private_credential}", headers=org_fixture.session.headers()
             )
-            # Then: organization switching cannot authorize deleting the old org's row.
             assert response.status_code == 404
         case unreachable:
             assert_never(unreachable)

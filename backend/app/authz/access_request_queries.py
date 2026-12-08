@@ -52,7 +52,7 @@ def _box_filter(box: RequestBox, ctx: OrgContext) -> ColumnElement[bool]:
 
 def effective_status(row: AccessRequest) -> str:
     expires = row.expires_at
-    if expires.tzinfo is None:  # SQLite returns naive UTC
+    if expires.tzinfo is None:
         expires = expires.replace(tzinfo=UTC)
     if row.status == "pending" and expires <= now():
         return "expired"

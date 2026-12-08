@@ -29,7 +29,6 @@ def main(remote: str) -> None:
             )
         subprocess.run(["git", "diff", "--check", old, tip], check=True)
         if tip != head:
-            # A different checkout is required to run its tests.
             continue
         changed = subprocess.check_output(
             ["git", "diff", "--name-only", "--diff-filter=ACMR", "-z", old, tip]

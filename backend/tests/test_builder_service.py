@@ -273,7 +273,6 @@ async def test_confirm_build_links_mcp_tools(db: AsyncSession):
 
     agent = await confirm_build(db, session.id, context=unit_context(TEST_USER_ID))
     assert agent is not None
-    # Tool 테이블에는 없으므로 agent.tool_links 는 비어 있어야 함
     assert len(agent.tool_links) == 0
     linked_ids = {link.mcp_tool_id for link in agent.mcp_tool_links}
     assert linked_ids == {mt.id for mt in mcp_tools}
@@ -284,7 +283,7 @@ async def test_confirm_build_mixed_tool_and_mcp(db: AsyncSession):
     """동일 draft.tools 안에 Tool 과 McpTool 이 섞여 있어도 양쪽 모두 링크."""
     await _seed_user(db)
     await _seed_model(db)
-    tool = await _seed_tool(db)  # name="Web Search"
+    tool = await _seed_tool(db)
     _, mcp_tools = await _seed_mcp_tools(db, names=["list_departments"])
     await db.commit()
 
@@ -345,7 +344,7 @@ async def test_confirm_build_mixed_tool_mcp_skill(db: AsyncSession):
     """draft.tools 안에 Tool + McpTool + Skill 이 섞여도 모두 정확히 분리 링크."""
     await _seed_user(db)
     await _seed_model(db)
-    tool = await _seed_tool(db)  # name="Web Search"
+    tool = await _seed_tool(db)
     _, mcp_tools = await _seed_mcp_tools(db, names=["list_departments"])
     skills = await _seed_skills(db, names=["seat_layout_guide"])
     await db.commit()
@@ -564,7 +563,6 @@ def test_get_middlewares_catalog():
     assert isinstance(result, list)
     assert len(result) > 0
     types = {item["type"] for item in result}
-    # deepagents 빌트인 타입(summarization, todo_list 등)은 제외됨
     assert "summarization" not in types
     assert "tool_retry" in types
 

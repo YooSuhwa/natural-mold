@@ -1,7 +1,6 @@
 """Manage a private PostgreSQL 16 and API for the Rooms 3-0 reader measurements."""
 
 # Process commands below only use fixed tools and arguments in the new private run.
-# ruff: noqa: S603
 from __future__ import annotations
 
 import argparse
@@ -164,7 +163,6 @@ def start_api(run: Path, state: dict, env: dict) -> None:
 
 def stop_api(state: dict) -> None:
     if pid := state.get("api_pid"):
-        # A recycled PID cannot match the launch timestamp recorded for this process.
         proc = subprocess.run(
             ["/bin/ps", "-p", str(pid), "-o", "lstart=,command="],
             capture_output=True,
@@ -208,7 +206,6 @@ def restart_api(run: Path) -> None:
         raise ValueError("Private state does not belong to this capture directory")
     (run / "ready").unlink()
     stop_api(state)
-    # Preserve the complete singleton traces separately from the bounded matrix.
     for name in ("pool.jsonl", "admission.jsonl", "api.log"):
         log = run / name
         if log.exists():

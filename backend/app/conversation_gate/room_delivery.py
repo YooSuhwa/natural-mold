@@ -35,14 +35,11 @@ from app.models.room_work_execution import RoomDelivery
 from app.services.ag_ui_request_digest import ag_ui_request_digest
 from app.services.conversation_run_queue_persistence import EnqueuedConversationInput
 
-# The synthetic execution stage has no public message producer. Its closed vocabulary
-# cannot admit user-supplied text even when a company has disabled ordinary web inspection.
 ROOM_ASSIGNMENT_FIXTURE_TEXT: Final = "Synthetic room assignment."
 
 
 def room_policy_semantic_digest(policy: GatePolicy) -> str:
     """Pin every protection option independently of unrelated company settings updates."""
-    # Use the same engine revision and canonical settings as ordinary gate pins.
     return replace(policy, tenant_etag="").version
 
 
@@ -123,8 +120,6 @@ async def check_room_control_input(
     source = await read_execution_text(db, message, version)
     if not source.product:
         raise GateRejected(GateReason.INVALID_ADMISSION)
-    # A manager may propose on a Room they hold. The requester still owns the input,
-    # its membership period and the permission to execute any resulting assignment.
     locker = command_actor or actor
     if (locker.tenant_id, locker.org_id) != (actor.tenant_id, actor.org_id):
         raise GateRejected(GateReason.INVALID_ADMISSION)
@@ -326,7 +321,6 @@ async def _recipient_command(
             "effective_input_version",
         }.isdisjoint(snapshot)
     )
-    # i72 commands predate revision pins. Only their fixed synthetic v1 has a safe fallback.
     if (
         assignment.input_version is not None
         and not legacy_command
@@ -428,8 +422,6 @@ async def _supplemented_input(
         source.body, [part for part in parts if isinstance(part, str)]
     )
     if delivery.status != "accepted" and await inspect_text(policy, combined) != combined:
-        # Each source was independently admitted. A newly formed sensitive value spanning
-        # fields cannot be written to the inbox or dispatched under the individual proofs.
         raise GateRejected(GateReason.POLICY_BLOCKED)
     return combined, [{k: v for k, v in row.items() if k != "text"} for row in rows]
 

@@ -87,7 +87,6 @@ async def test_keyed_create_waits_for_committed_owner_confirmation(
                     ) -> OutboxRun:
                         run = await process_outbox(workers, fga, ids=change.outbox_ids)
                         assert set(run.processed) == set(change.outbox_ids) and run.processed
-                        # Seed content to detect a replay that bypasses membership confirmation.
                         async with workers() as seed:
                             room_id = await seed.scalar(
                                 update(Room)

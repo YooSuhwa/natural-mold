@@ -16,14 +16,12 @@ class Parent:
     table: str
     local_column: str
     optional: bool = False
-    # The parent may be a platform catalog row (tenant_id NULL), e.g. a system tool.
     catalog_reference: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class ChildRule:
     parents: tuple[Parent, ...]
-    # Readers also see children of platform catalog parents (mcp tools of system servers).
     catalog_read: bool = False
 
 
@@ -49,7 +47,6 @@ CHILDREN: Final = MappingProxyType(
         "agent_subagents": _rule(
             Parent("agents", "parent_agent_id"), Parent("agents", "sub_agent_id")
         ),
-        # Workflow chat tools (workflow-tool-plan 3.1): the agent's and the workflow's company.
         "agent_workflows": _rule(Parent("agents", "agent_id"), Parent("workflows", "workflow_id")),
         "agent_memory_settings": _rule(Parent("agents", "agent_id")),
         "agent_user_preferences": _rule(Parent("agents", "agent_id")),

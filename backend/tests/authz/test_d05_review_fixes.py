@@ -105,7 +105,7 @@ async def test_enforced_viewer_gets_403_on_every_manage_route(
     authz.use(allow(("can_view", item_obj(item.id))) | CAPS)
     for method, path, body, _ in _routes(item.id, item.id)[11:19]:
         if "/versions/" in path:
-            continue  # the source lookup (404) runs before the item manage gate
+            continue
         response = await client.request(method, path, json=body)
         assert response.status_code == 403, (path, response.text)
         assert response.json()["error"]["code"] == "permission_required"

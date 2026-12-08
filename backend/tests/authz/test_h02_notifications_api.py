@@ -119,7 +119,7 @@ async def test_targets_the_recipient_can_no_longer_see_are_masked(
     }
     assert shown["link"] == "/tools"
     assert shown["actor"]["id"] == str(OTHER_USER_ID)
-    authz.use(client=Unavailable())  # outage: masked, not a failing bell
+    authz.use(client=Unavailable())
     response = await client.get(PATH)
     assert response.status_code == 200
     assert response.json()["items"][0]["target"]["accessible"] is False

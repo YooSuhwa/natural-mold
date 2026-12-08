@@ -1,7 +1,5 @@
 import { test, expect } from './fixtures'
 
-// E2E: Tools catalog → create flow.
-// Mocks backend so the test runs without uvicorn.
 
 const TOOL_DEFS = [
   {

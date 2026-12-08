@@ -105,9 +105,7 @@ def _reject_nonterminal_journals(evidence_root_fd: int) -> None:
         metadata = os.fstat(directory)
         if metadata.st_uid != os.geteuid() or metadata.st_mode & 0o022:
             raise FinalAttemptAuthorityError("lifecycle journal directory is unsafe")
-        for name in sorted(
-            os.listdir(directory)  # noqa: PTH208 - descriptor-bound enumeration
-        ):
+        for name in sorted(os.listdir(directory)):
             if not name.endswith(".json"):
                 raise FinalAttemptAuthorityError("lifecycle journal namespace is unsafe")
             journal = _read_canonical_json(directory, name)

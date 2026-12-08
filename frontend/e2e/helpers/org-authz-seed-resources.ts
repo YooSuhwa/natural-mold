@@ -17,7 +17,6 @@ async function seedOrgStructure(request: APIRequestContext, csrf: CsrfHeaders, s
   const { members } = scope.sessions
   const versioned = async () => ({ ...csrf, 'If-Match': await orgVersion(request, orgId) })
 
-  // Company invitation (S06) and two more organizations (archive dialog target).
   await call(
     request,
     'POST',
@@ -80,7 +79,6 @@ async function seedOrgStructure(request: APIRequestContext, csrf: CsrfHeaders, s
   return groupId
 }
 
-/** Agents: one owned by me (share dialog), two owned by 박서준 (removal wizard). */
 async function seedAgents(
   request: APIRequestContext,
   csrf: CsrfHeaders,
@@ -113,7 +111,6 @@ async function seedAgents(
       system_prompt: '견적서 초안을 작성합니다.',
       model_id: modelId,
     })
-    // 박서준 shares his agent with me → grant.received notification (H-02).
     if (member1AgentId && scope.meId) {
       await call(ctx, 'POST', `/api/resources/agent/${member1AgentId}/grants`, h, {
         principal: { type: 'user', id: scope.meId },
@@ -133,7 +130,6 @@ async function seedAgents(
   return { agentId, member1AgentId }
 }
 
-/** Company models / shared credential / SSO (S07, S30). */
 async function seedCompanyCatalog(request: APIRequestContext, csrf: CsrfHeaders, scope: Scope) {
   const { orgId, tenantId } = scope
   const credential = await call(request, 'POST', `/api/tenants/${tenantId}/credentials`, csrf, {
@@ -168,7 +164,6 @@ export async function seedResources(request: APIRequestContext, csrf: CsrfHeader
   const { agentId, member1AgentId } = await seedAgents(request, csrf, scope, groupId)
   await seedCompanyCatalog(request, csrf, scope)
 
-  // Restricted marketplace item I manage (marketplace share dialog).
   let marketplaceItemId: string | null = null
   if (agentId) {
     const item = await call(request, 'POST', `/api/marketplace/items/from-agent/${agentId}`, csrf, {

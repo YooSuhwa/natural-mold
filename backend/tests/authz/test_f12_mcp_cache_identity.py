@@ -57,7 +57,6 @@ async def test_identity_is_part_of_the_cache_key(discoveries) -> None:
     await _build()
     assert len(discoveries) == 1
 
-    # Same URL and transport headers, other account / binding credential / tenant.
     await _build(credential_subject_user_id=str(uuid.uuid4()))
     await _build(credential_id=str(uuid.uuid4()))
     await _build(tenant_id=str(uuid.uuid4()), org_id=str(uuid.uuid4()))
@@ -114,7 +113,6 @@ async def test_cache_is_lru_bounded_swept_and_prunes_locks(monkeypatch) -> None:
 
     await mcp_cache.clear_mcp_tool_cache()
     clock = [1000.0]
-    # Only the cache's clock: patching ``time.monotonic`` itself freezes the event loop.
     monkeypatch.setattr(mcp_tool_cache, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     await mcp_tool_cache.get_cached_mcp_tools("d", _factory, ttl_seconds=5)
     clock[0] += 10
@@ -149,7 +147,7 @@ async def test_credential_and_binding_changes_evict(db: AsyncSession, discoverie
     config["credential_subject_user_id"] = str(TEST_USER_ID)
 
     await _build(**config)
-    credential.last_used_at = None  # not an identity column: no eviction
+    credential.last_used_at = None
     credential.name = "renamed"
     await db.commit()
     await _build(**config)

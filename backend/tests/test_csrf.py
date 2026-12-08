@@ -44,7 +44,6 @@ async def test_mutation_without_csrf_header_returns_403(raw_client: AsyncClient)
     """Mutation with auth cookie but no X-CSRF-Token header → 403."""
 
     await _login(raw_client)
-    # cookies are already on the client from register.
     resp = await raw_client.post("/api/auth/logout")
     assert resp.status_code == 403
     assert resp.json()["error"]["code"] == "csrf_mismatch"
@@ -129,6 +128,5 @@ async def test_register_login_refresh_exempt_from_csrf(raw_client: AsyncClient):
     )
     assert login.status_code == 200
 
-    # /refresh: cookies-only, no X-CSRF-Token header.
     refresh = await raw_client.post("/api/auth/refresh")
     assert refresh.status_code == 200

@@ -31,18 +31,13 @@ interface ApprovalArgs {
   tool_name?: string
   tool_args?: Record<string, unknown>
   description?: string
-  /** 메시지 (description 대체) */
   message?: string
-  /** 승인 만료 timeout (초) — 미지정 시 5분 */
   timeout_seconds?: number
-  /** 승인 식별자 — deadline 리셋 키로 사용 */
   approval_id?: string
-  /** 표준 HiTL interrupt 내 action index */
   hitl_action_index?: number
   hitl_total_actions?: number
   hitl_interrupt_id?: string | null
   allowed_decisions?: StandardDecision['type'][]
-  /** 스킬 빌더 AD-4 — "이 세션에서 계속 허용" 옵션 노출 (review_configs 플래그) */
   session_consent_eligible?: boolean
 }
 
@@ -105,9 +100,6 @@ function toDecision(
     case 'approved':
       return toApprove(options)
     case 'modified':
-      // edited_action.name은 백엔드가 pending action을 positional index로 매칭해
-      // 권위적으로 채운다. 도구 이름을 알면 advisory로 첨부하고, 모르면 생략한다
-      // (예전엔 name이 없으면 하드 중단했지만 더 이상 필요 없다).
       return toEdit(
         toolName
           ? { name: toolName, args: response.modified_args ?? {} }
@@ -173,11 +165,6 @@ function ApprovalBadge({ result }: { result: unknown }) {
   )
 }
 
-/**
- * Human-readable rendering of a single arg value. Scalars are shown as-is so the
- * approver reads "report.md" not "\"report.md\""; objects/arrays fall back to
- * compact JSON (the common approval args — command, file_path, url — are scalar).
- */
 function formatArgValue(value: unknown): string {
   if (typeof value === 'string') return value
   if (value === null) return 'null'
@@ -194,10 +181,6 @@ function isScalarArg(value: unknown): boolean {
   )
 }
 
-// langchain's HumanInTheLoopMiddleware auto-builds the description as
-// `${prefix}\n\nTool: ${name}\nArgs: ${args}`, which just repeats the card's
-// header, tool-name line, and args list. Strip that boilerplate so the card
-// isn't three copies of the same thing; keep only a meaningful custom prefix.
 const DEFAULT_APPROVAL_DESCRIPTION_PREFIX = 'Tool execution requires approval'
 
 function cleanApprovalDescription(raw: string | undefined): string | undefined {
@@ -207,10 +190,6 @@ function cleanApprovalDescription(raw: string | undefined): string | undefined {
   return prefix
 }
 
-// The headline should name the actual action being approved. `execute_in_skill`
-// is a generic mechanism (and redundant with the "도구 사용 승인" header), so show
-// the skill itself instead — derived from skill_directory ("/skills/docx-document"
-// → "docx-document") or an explicit skill arg.
 function resolveApprovalToolName(
   toolName: string | undefined,
   toolArgs: Record<string, unknown> | undefined,
@@ -283,9 +262,6 @@ function ArgsEditor({
   onInteract: () => void
 }) {
   const t = useTranslations('chat.approval')
-  // Non-scalar (object/array/number/boolean/null) values are edited as compact
-  // JSON text; a parse failure flags only that field and keeps the last good
-  // value in the draft — it never blocks submit (§ field-editor contract).
   const [jsonText, setJsonText] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       Object.entries(value)
@@ -401,23 +377,17 @@ function ApprovalFields({
   const multi = useMultiApproval()
   const [decision, setDecision] = useState<Decision | null>(null)
   const [rejectReason, setRejectReason] = useState('')
-  // 수정 모드 draft — field-based editor가 키별로 편집한다. raw JSON 텍스트
-  // 대신 칸별 값을 들고 있어 JSON.parse 실패로 전체 submit이 막히지 않는다.
   const [draft, setDraft] = useState<Record<string, unknown>>({})
   const [showEdit, setShowEdit] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [resumeError, setResumeError] = useState<string | null>(null)
   const [localResult, setLocalResult] = useState<ApprovalResult | null>(null)
-  // 스킬 빌더 AD-4 — "이 세션에서 계속 허용" 체크 상태. review_configs 플래그
-  // (session_consent_eligible)가 있을 때만 렌더/전송된다.
   const [consentSession, setConsentSession] = useState(false)
 
   const fallbackId = useId()
   const approvalId = args?.approval_id ?? `approval-${fallbackId}`
 
   const isPending = status.type !== 'complete' && status.type !== 'running' && result == null
-  // 그룹(멀티액션) 안에서 렌더될 때는 compact 모드 — 자체 헤더/카운트다운을 숨기고
-  // (그룹 컨테이너가 대신 보여준다) "모두 승인"을 위해 승인 콜백을 등록한다.
   const grouped = Boolean(multi) && typeof args?.hitl_action_index === 'number'
   const actionIndex = args?.hitl_action_index
   const groupedActive = !grouped || multi?.isActive(actionIndex ?? -1) === true
@@ -466,9 +436,6 @@ function ApprovalFields({
       }
 
       if (d === 'modified') {
-        // field-based editor의 draft를 그대로 사용한다. 시크릿 칸은 잠겨
-        // <redacted>로 남고, 백엔드가 checkpoint 원본으로 복원한다(프론트
-        // 복원 없음). JSON.parse가 없으므로 syntax 에러로 막히지 않는다.
         response.modified_args = draft
         resumeResponse.modified_args = draft
       }
@@ -507,9 +474,6 @@ function ApprovalFields({
 
   const visibleResult = result ?? localResult
 
-  // The group owns its heading. Count this action only after the runtime
-  // accepted a decision (or supplied an already-complete tool result), never
-  // when the user merely starts an approval, rejection, or edit flow.
   useEffect(() => {
     if (
       grouped &&
@@ -521,7 +485,6 @@ function ApprovalFields({
     }
   }, [actionIndex, grouped, multi, status.type, visibleResult])
 
-  // 만료 시 자동 reject — handleDecision 변동에 영향받지 않도록 ref로 보관
   const expireMessage = t('autoRejected')
   const handleExpire = useCallback(() => {
     if (hitl?.canRespond !== undefined || hitl?.canRespondTo !== undefined) return
@@ -533,19 +496,11 @@ function ApprovalFields({
     approvalId: canRespond ? approvalId : '',
     initialTimeoutSeconds: args?.timeout_seconds,
     onExpire: handleExpire,
-    // In a group the countdown badge isn't rendered, so keeping the timer would
-    // silently auto-reject a card mid-decision. Disable per-card auto-expire in
-    // compact mode (the group has no visible deadline).
     active: canRespond && isPending && !grouped && localResult === null,
   })
 
   const onInteract = useMemo(() => extend, [extend])
 
-  // 도구별 allowed_decisions 게이팅 — 카드가 받은 화이트리스트대로 버튼을 노출.
-  // 누락(undefined)이면 approve+reject만(edit 제외). 빈 배열은 interrupt의 review
-  // config를 읽을 수 없다는 뜻(standard-interrupt reviewForAction fallback) — 서버가
-  // 모든 결정을 거부하므로(G-06 fail-closed) 버튼 없이 안내만 보인다.
-  // execute_in_skill(approve,reject)엔 수정 버튼이 뜨지 않는다.
   const allowedDecisions = useMemo(
     () => new Set(args?.allowed_decisions ?? []),
     [args?.allowed_decisions],
@@ -557,9 +512,6 @@ function ApprovalFields({
   const canReject =
     !noReviewConfig && (allowedDecisions.size === 0 || allowedDecisions.has('reject'))
 
-  // "모두 승인"을 위해 미결정 카드의 승인 콜백을 그룹 컨테이너에 등록. 결정되거나
-  // (localResult) 사용자가 이미 거부/수정 흐름에 들어간 카드(decision/showEdit)는
-  // 등록에서 빠져, "모두 승인"이 진행 중인 거부·수정 의도를 덮어쓰지 않는다.
   useEffect(() => {
     const idx = args?.hitl_action_index
     if (
@@ -589,8 +541,6 @@ function ApprovalFields({
   ])
 
   if (status.type === 'complete' || visibleResult !== null) {
-    // The native SDK closes the pending part before a committed decision is
-    // read back. Completion alone does not say what the reviewer selected.
     if (hitl?.canRespond !== undefined && !parseApprovalResult(visibleResult)) return null
     const badge = <ApprovalBadge result={visibleResult} />
     if (!grouped) return badge
@@ -631,8 +581,6 @@ function ApprovalFields({
         {description && <p className="text-xs text-muted-foreground">{description}</p>}
       </div>
 
-      {/* Args preview — collapsed by default; the headline now names the
-              actual skill/tool, so expanding is only needed to inspect details. */}
       {toolArgs && Object.keys(toolArgs).length > 0 && <ArgsPreview args={toolArgs} />}
 
       {decision === 'rejected' && !submitting && (
@@ -659,9 +607,6 @@ function ApprovalFields({
 
       {resumeError && <p className="mt-1 text-xs text-destructive">{resumeError}</p>}
 
-      {/* 세션 동의 옵션 (스킬 빌더 AD-4) — review_configs 플래그 조건부.
-              체크 후 승인하면 decisions에 scope:'session'이 첨부되어 이 세션의
-              같은 도구는 이후 승인 카드 없이 실행된다. */}
       {args?.session_consent_eligible === true && canApprove && !submitting && (
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <input

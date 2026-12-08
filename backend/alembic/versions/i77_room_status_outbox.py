@@ -66,7 +66,6 @@ def downgrade() -> None:
     is_pg = db.dialect.name == "postgresql"
     if is_pg:
         op.execute("SET LOCAL row_security = off")
-        # Stop new source writes while checking that every committed transition was drained.
         op.execute(
             "LOCK TABLE room_assignments, room_question_waits, approval_requests "
             "IN SHARE ROW EXCLUSIVE MODE"

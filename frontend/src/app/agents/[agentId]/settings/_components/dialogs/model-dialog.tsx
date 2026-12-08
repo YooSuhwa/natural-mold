@@ -32,10 +32,6 @@ interface ModelDialogProps {
   maxTokens: number
   onMaxTokensChange: (v: number) => void
   onReset: () => void
-  /**
-   * M10 — fallback model UUIDs tried in order when the primary model fails.
-   * `undefined` means callers haven't migrated yet; treat as empty list.
-   */
   fallbackIds?: string[]
   onFallbackIdsChange?: (ids: string[]) => void
 }
@@ -61,10 +57,6 @@ export function ModelDialog({
 
   const { data: models } = useModels()
 
-  // Models eligible to be picked as a fallback. Exclude the primary; allowing
-  // it would be a no-op chain element. We do NOT exclude already-selected
-  // fallbacks here so the per-row Select can still display the current value;
-  // the duplicate guard below warns the user instead.
   const candidateModels = useMemo(() => {
     if (!models) return []
     return models.filter((m) => m.id !== modelId)
@@ -104,9 +96,6 @@ export function ModelDialog({
     onFallbackIdsChange(next)
   }
 
-  // Duplicate detection — flag any fallback that equals the primary or another
-  // fallback. The user can still save (warning is informational), but they get
-  // an explicit signal that the chain has dead links.
   const duplicateIndexes = useMemo(() => {
     const seen = new Set<string>([modelId])
     const dups = new Set<number>()

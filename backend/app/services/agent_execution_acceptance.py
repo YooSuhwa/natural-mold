@@ -159,7 +159,6 @@ async def _validated_envelope(
             .with_for_update(),
         )
     elif request.source == "workflow":
-        # A workflow agent step (workflow-plan 3.4): its step row is the envelope.
         row = await lock_row(
             db,
             proof.cursor,
@@ -330,8 +329,6 @@ async def accept_owned_execution(
     """
     if isinstance(request.context, RoomExecutionContext):
         raise room_not_found()
-    # The business source distinguishes chat from Agent API. Both can have CHANNEL
-    # principal attribution; the latter continues through its own envelope contract.
     if request.source in ("chat", "channel"):
         request = replace(request, run_metadata=deepcopy(request.run_metadata))
         scope, body = _preview_value(request)
@@ -397,8 +394,6 @@ async def _accept_execution(
         if room_admission is not None:
             child_modes = {agent_id: agent.identity_mode for agent_id, agent in agents.items()}
         elif run.source == "resume":
-            # Preserve the original binding even if tracking, identity or links changed
-            # while the parent was interrupted. Old tasks never gain retrospective control.
             if run.parent_run_id is not None:
                 prior = await db.execute(
                     select(

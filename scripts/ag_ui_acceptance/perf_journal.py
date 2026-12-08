@@ -8,7 +8,6 @@ from uuid import UUID
 import psycopg
 from psycopg.conninfo import conninfo_to_dict
 
-# Public contract shared with app.agent_runtime.e2e_scripted_model.SLOW_STREAM_PARTS.
 SLOW_STREAM_PARTS = (
     "E2E slow ",
     "stream ",
@@ -46,8 +45,6 @@ def journal_timing(conversation_id: UUID, sync_dsn: str) -> list[JournalToken]:
         ).fetchall()
         if len(journals) != 1:
             raise ValueError("Journal timing requires one fixture turn per conversation")
-        # Select only fixture indexes and timing metadata, never any stored payload.
-        # A single chunk can contain several tokens committed in the same transaction.
         rows = conn.execute(
             """
             SELECT array_position(%s::text[], event #>> '{data,delta,text}'),

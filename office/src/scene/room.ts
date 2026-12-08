@@ -49,7 +49,6 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
   const floor = woodFloor();
   const surfaces = interiorSurfaces();
   root.add(floor.mesh);
-  // The landing and glasshouse are the only walkable areas outside the west wall.
   k.box(root, honey, 3.65, 0.12, 2.4, -15.8, 0, 0);
   const obstacles: ReturnType<typeof fixture>[] = [];
   const windows: Array<ReturnType<typeof officeWindow>> = [];
@@ -63,7 +62,6 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
         [
           [-0.94, 0, 0.12, 0.21],
           [0.94, 0, 0.12, 0.21],
-          // Reserve the two thin pockets where the leaves slide alongside the wall.
           [-1.43, 0.25, 0.93, 0.28],
           [1.43, 0.25, 0.93, 0.28],
         ],
@@ -102,8 +100,6 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
         );
       k.box(group, honey, width, 0.15, 0.28, center, height + 0.01, 0);
       if (i === 1) {
-        // Leave a low sill when the east wall cuts away so the backs of the
-        // appliances still read as a continuous wall installation from above.
         const sill = k.group(root, x, 0, z);
         sill.rotation.y = yaw;
         k.box(sill, oak, width, 0.36, 0.37, center, 0.18, 0);
@@ -113,7 +109,6 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
       }
     };
     if (i === 3) {
-      // Street and greenhouse entrances interrupt the west wall at their thresholds.
       segment(2.5, -7.75, 0.85);
       segment(3.5, -2.75);
       segment(8, 5);
@@ -141,7 +136,6 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
   });
   obstacles.push(westWindow);
 
-  // Scalloped cable follows the two solid walls and hides with their cutaway.
   for (const [wall, start, end] of [
     [walls[0], -13.6, 13.6],
     [walls[3], 1.1, 8.8],
@@ -293,7 +287,6 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     4.2,
     2.6,
   );
-  // All three east-wall appliances share the rail behind the aquarium.
   const equipmentBack = 13.78;
   const arcadeGroup = k.group(root, equipmentBack - 0.46, 0, 2.1);
   arcadeGroup.rotation.y = -Math.PI / 2;

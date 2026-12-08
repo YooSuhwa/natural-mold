@@ -97,7 +97,6 @@ class ProtocolEventDelivery:
             not math.isfinite(journal_interval) or journal_interval <= 0
         ):
             raise ValueError("journal_interval must be finite and positive")
-        # A fenced writer must commit each frame before making it visible.
         self._journal_interval = journal_interval if self._durable_callback is None else None
         self._journal_timer: asyncio.TimerHandle | None = None
         self._journal_retry_after = 0.0
@@ -114,11 +113,9 @@ class ProtocolEventDelivery:
             return
         try:
             await self.persist_callback(events)
-        except Exception:  # noqa: BLE001 - persistence failure must not kill a live stream.
+        except Exception:
             self._persist_buffer = [*events, *self._persist_buffer]
             if self._journal_interval is not None:
-                # An idle run can retry without another emit. Rate-limit failed
-                # attempts even when the buffer already reached its size threshold.
                 self._journal_retry_after = time.monotonic() + max(self._journal_interval, 0.25)
             logger.exception("protocol stream persist_callback failed (run_id=%s)", self.run_id)
             overflow = trim_journal_retry_buffer(self._persist_buffer, _MAX_RETRY_BUFFER_EVENTS)
@@ -144,7 +141,6 @@ class ProtocolEventDelivery:
     def _schedule_persist_flush(self) -> None:
         if self.persist_callback is None or self._closing or not self._persist_buffer:
             return
-        # A producer can emit a whole burst before the done callback has run.
         if self._persist_task is not None and (
             self._journal_interval is None or not self._persist_task.done()
         ):
@@ -185,9 +181,6 @@ class ProtocolEventDelivery:
             "updates",
             "lifecycle",
         ):
-            # Redacting individual fragments can hide a longer credential or offload path
-            # from the complete-message check. These channels join original text in RAM,
-            # apply the existing redaction to that text, then run the pinned PII inspection.
             checked = await self._output_gate.project(event)
             return [project_wire_event(safe, next_seq=next_seq) for safe in checked]
         wire_event = project_wire_event(event, next_seq=next_seq)
@@ -200,7 +193,6 @@ class ProtocolEventDelivery:
     async def is_replayed_state(
         self, event: StoredProtocolEvent, fingerprint: bytes | None
     ) -> bool:
-        # Recovery compares the same compacted, checked view as the journal.
         checked = await self._checked_events(event)
         return (
             len(checked) == 1
@@ -224,8 +216,6 @@ class ProtocolEventDelivery:
             and self.persist_callback is not None
             and len(self._persist_buffer) >= _FLUSH_BATCH_SIZE
         ):
-            # A slow commit can overlap one more batch of model events. Once
-            # that fills, pull the next event only after the writer catches up.
             delay = self._journal_retry_after - time.monotonic()
             if delay > 0:
                 await asyncio.sleep(delay)
@@ -236,15 +226,11 @@ class ProtocolEventDelivery:
         if self._journal_interval is not None and self._closing:
             raise RuntimeError("The event journal is closed")
         persistable = persistable_wire_protocol_event(wire_event)
-        # Only the physical run writer may attest to a checked storage projection.
         if self._policy_version is None:
             persistable.pop(JOURNAL_POLICY_VERSION, None)
         else:
             persistable[JOURNAL_POLICY_VERSION] = self._policy_version
         if self._cursor_ids is not None:
-            # Upstream stream IDs (including fallback seq-based IDs) can start
-            # again at zero after a process restart. A reused cursor would
-            # cause storage and reconnect clients to silently lose a new event.
             cursor = protocol_event_cursor(wire_event)
             if cursor in self._cursor_ids:
                 cursor = f"{self.run_id}:continued:{wire_event['seq']}"
@@ -304,8 +290,6 @@ class ProtocolEventDelivery:
         if self._journal_interval is None:
             await self._drain()
             return
-        # A disconnect can cancel close while a final write is pending. Join the
-        # same drain before returning control to the owner for terminal delivery.
         if self._journal_drain is None:
             self._journal_drain = asyncio.create_task(self._drain())
         try:
@@ -322,7 +306,7 @@ class ProtocolEventDelivery:
             self._persist_buffer = []
             try:
                 await self.persist_callback(final_events)
-            except Exception:  # noqa: BLE001 - final loss is logged after the bounded retry.
+            except Exception:
                 logger.exception(
                     "final flush persist_callback failed (run_id=%s) - %d events lost",
                     self.run_id,

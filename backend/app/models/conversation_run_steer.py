@@ -85,7 +85,6 @@ class ConversationRunSteer(RequiredOrgScope, Base):
     queue_if_completed: Mapped[bool | None]
     sequence: Mapped[int]
     text: Mapped[str] = mapped_column(Text)
-    # ``user_steer`` is what the user typed; the rest was put here by an agent.
     source: Mapped[str] = mapped_column(
         String(30), default="user_steer", server_default="user_steer"
     )
@@ -94,22 +93,17 @@ class ConversationRunSteer(RequiredOrgScope, Base):
     sender_task_id: Mapped[UUID | None]
     delivery_key: Mapped[str | None] = mapped_column(String(200))
     reply_state: Mapped[str | None] = mapped_column(String(10))
-    # Uploads of this conversation the instruction refers to, in the order sent (as strings).
     attachment_ids: Mapped[list[str]] = mapped_column(
         JSON, nullable=False, default=list, server_default=sql_text("'[]'")
     )
-    # The image destination allowed when the instruction was accepted.
     image_description_admission: Mapped[dict[str, Any] | None] = mapped_column(
         JSON(none_as_null=True), nullable=True
     )
-    # Referenced resources as frozen at acceptance (``FrozenChatResourceContext``).
     resource_context: Mapped[dict[str, Any] | None] = mapped_column(
         JSON(none_as_null=True), nullable=True
     )
     status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
     created_at: Mapped[datetime] = mapped_column(default=utc_now_naive)
-    # A claim commits before the middleware supplies any text to the graph. An unfinished
-    # claim requires checkpoint reconciliation before a successor can receive the text.
     source_branch_checkpoint_id: Mapped[str | None] = mapped_column(String(64))
     approval_run_id: Mapped[UUID | None]
     approval_interrupt_ids: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True))

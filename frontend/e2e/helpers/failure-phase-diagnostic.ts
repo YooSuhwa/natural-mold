@@ -1,4 +1,3 @@
-/** Finite, secret-free phase marker for one flaky E2E scenario. */
 
 export const FAILURE_PHASE_ANNOTATION_TYPE = 'moldy.failure-phase.v1'
 
@@ -29,7 +28,6 @@ type PlaywrightAnnotation = {
   description?: string
 }
 
-/** Replace the reserved marker while preserving unrelated Playwright annotations. */
 export function setFailurePhase(annotations: PlaywrightAnnotation[], phase: FailurePhase): void {
   const unrelated = annotations.filter(({ type }) => type !== FAILURE_PHASE_ANNOTATION_TYPE)
   annotations.splice(0, annotations.length, ...unrelated, {

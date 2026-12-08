@@ -35,7 +35,6 @@ async def capture_account(db: AsyncSession, user_id: UUID) -> list[MembershipSyn
             select(TenantMember.tenant_id).where(TenantMember.user_id == user_id).distinct()
         )
     )
-    # Company tuples mark every organization: lock them all (tenant, then UUID-byte order).
     await lock_tenant_org_writes(db, [TenantOrgWriteTarget(t, None) for t in tenants])
     return [
         await MembershipSync.capture(db, tenant, [UserSubject(tenant, user_id)])

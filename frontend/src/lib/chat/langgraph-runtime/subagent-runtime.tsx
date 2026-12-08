@@ -102,8 +102,6 @@ function AgUiChildPresentation({
 }: AgUiProviderProps & { readonly allowLegacyDetails: boolean }) {
   const messages = useAuiState((state) => state.thread.messages)
   const setRuntime = useSetAtom(sharedSubagentRuntimeAtom)
-  // Managed children are read separately by durable task ID after a fresh
-  // authorization check. A public SDK transcript cannot grant that access.
   const projected = useMemo(
     () =>
       allowLegacyDetails ? indexAgUiSubagents(messages, publicChildren) : EMPTY_AG_UI_SUBAGENTS,

@@ -61,7 +61,7 @@ async def test_operator_run_repairs_drift_and_records_counts_and_progress(db: As
     assert set(row.report) >= {"missing", "extra", "changed", "held", "failed"}
     assert row.partitions_total >= 1 and row.partitions_done == row.partitions_total
     assert row.started_at is not None and row.finished_at is not None
-    assert fx.store.stored() == expected  # operator runs drain their own rows
+    assert fx.store.stored() == expected
 
 
 async def test_one_live_run_at_a_time_and_the_slot_is_released(db: AsyncSession):
@@ -120,7 +120,7 @@ async def test_scheduled_run_is_recorded_and_skips_while_another_is_live(db: Asy
     calls = len(fx.store.calls)
     report = await scheduled_reconcile(TestSession, fx.store)
     assert report is not None and len(report.outbox_ids) == 3
-    assert len(fx.store.calls) == calls  # the daily job leaves its rows to the drain
+    assert len(fx.store.calls) == calls
     rows = list(await db.scalars(select(Run)))
     assert [(r.trigger, r.status) for r in rows] == [("scheduled", "succeeded")]
     assert rows[0].report is not None

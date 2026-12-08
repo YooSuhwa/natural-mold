@@ -83,7 +83,6 @@ async def test_default_policy_is_approval_and_hides_from_other_orgs(
     client: AsyncClient, db: AsyncSession, test_app: FastAPI
 ) -> None:
     item = await _own_item(db)
-    # Legacy reach before any request is unchanged (public items are visible everywhere).
     assert await _outsider_sees(client, test_app, item.id) == (200, True)
     response = await client.post(_path(item.id))
     assert response.json()["tenant_publication"] == "pending"

@@ -112,8 +112,6 @@ export async function verifyInlineApproval(state, { requester, manager, outsider
     assert.equal(destination.search, '')
     assert.equal(attempts.filter(([method, path]) => method === 'POST' && path === decisionPath).length, 1)
     assert.equal(attempts.filter(([method, path]) => method === 'GET' && path === detail + '/ag-ui').length, 0)
-    // The global sidebar may refresh its own conversation directory. Room controls
-    // must never open the assignment's private conversation, run or interrupt.
     privateDataAbsent(attempts, privateIds)
     return {
       inline_rejected_browser_posts: 1, inline_verified_clock_cards: 1,

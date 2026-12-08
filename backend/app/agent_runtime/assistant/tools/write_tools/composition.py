@@ -43,11 +43,9 @@ def build_composition_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             for name in middleware_names:
                 if name.lower() in existing:
                     continue
-                # Superseded (``pii`` → guardrails) and disabled types are not added anew.
                 if not is_offered(name):
                     continue
                 configs.append({"type": name, "params": {}})
-                # A type the batch names twice is added once: a run refuses duplicate middleware.
                 existing.add(name.lower())
                 added.append(name)
 
@@ -116,7 +114,6 @@ def build_composition_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                     continue
                 candidates[sid] = raw_id
 
-            # 2차 일괄 검증: 단일 IN 쿼리로 소유권 확인 (N+1 제거)
             name_by_id: dict[uuid.UUID, str] = {}
             if candidates:
                 result = await session.execute(
@@ -215,7 +212,6 @@ def build_composition_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                 )
                 .order_by(Skill.created_at.asc())
             )
-            # 동명 skill이 여러 개일 때 가장 먼저 생성된 1건만 채택 (per name dedupe)
             unique_by_name: dict[str, Skill] = {}
             for s in result.scalars().all():
                 key = s.name.lower()

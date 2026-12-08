@@ -68,7 +68,6 @@ export async function verifyInstructionFiles({ requester, manager, state, messag
   }
 
   await Promise.all([overview(manager.page), overview(member)])
-  // Forward each finite browser command once and keep the exact response delivered to Chromium.
   await manager.page.route(api.href + '/commands', async (intercept) => {
     const request = intercept.request()
     if (request.method() !== 'POST') return intercept.fallback()

@@ -78,7 +78,7 @@ def test_unstorable_or_missing_cost_is_unknown_without_losing_tokens(cost: Any) 
 def test_merged_private_and_live_usage_cannot_overflow_billing_ledger() -> None:
     metrics = RunMetricsAccumulator(started_at=None)
     event = _sample("restored", input_tokens=_INT4_MAX - 6, output_tokens=3, estimated_cost=6000)
-    metrics.observe(event)  # Recovery can restore a measured checkpoint before stream setup.
+    metrics.observe(event)
     metrics.protect_producer_metrics()
     metrics.observe(event)
     metrics.record_private_model_usage(

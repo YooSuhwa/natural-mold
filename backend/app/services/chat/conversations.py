@@ -87,7 +87,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Compatibility re-exports: names this module exposed before the I4 split.
 __all__ = ["clear_active_branch_override", "mark_conversation_read", "maybe_set_auto_title"]
 __all__ += ["set_active_branch", "touch_conversation", "update_conversation"]
 __all__ += ["create_conversation", "prepare_executable_conversation"]
@@ -162,11 +161,6 @@ async def gc_orphan_draft_conversations(db: AsyncSession, cleanup: DraftConversa
     number of drafts deleted.
     """
 
-    # Reject (rather than clamp) a non-positive retention. ``retention_hours == 0``
-    # sets ``cutoff = now`` and would delete a draft the user opened moments ago (still
-    # typing), so a mis-set ``0`` must surface loudly as a config error instead of
-    # silently destroying live drafts or silently substituting a value the operator
-    # never chose.
     retention_hours = cleanup.retention_hours
     if retention_hours <= 0:
         raise ValueError(f"retention_hours must be >= 1, got {retention_hours}")
@@ -292,7 +286,6 @@ async def delete_conversation(
         owner_id=str(owner_id),
         conversation_id=str(locked_conversation.id),
     )
-    # Keep retained side history discoverable when its parent is deliberately deleted.
     await db.execute(
         update(Conversation)
         .where(

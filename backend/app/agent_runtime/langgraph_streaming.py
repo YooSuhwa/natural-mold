@@ -106,12 +106,9 @@ async def stream_agent_response_langgraph(
     side_effect_seq = 0
     deferred_empty_input_requested: StoredProtocolEvent | None = None
     seen_usage_keys = set(continuation.usage_keys) if continuation else set()
-    # Recovery accepts only root prefixes. Children may legitimately reuse the root message ID.
     child_usage_keys: dict[tuple[str, ...], set[UsageKey]] = {}
     deferred_usage = DeferredFinishUsage()
     seen_synthesized_tool_call_ids: set[str] = set()
-    # Native and values-synthesized tool events describe the same transition.
-    # Both can occur, and either one can be the last event before a crash.
     dedupe_tool_events = continuation is not None or current_run_fence() is not None
     durable_phases: set[tuple[tuple[str, ...], str, str]] = set()
     if continuation:
@@ -240,7 +237,6 @@ async def stream_agent_response_langgraph(
             if continuation is not None and continuation.already_published_steer_message(event):
                 continue
             if uses_steer_channel(event):
-                # Only committed server receipts may use this channel, including in fallback mode.
                 continue
             terminal = (
                 method == "lifecycle"
@@ -267,9 +263,6 @@ async def stream_agent_response_langgraph(
                 continue
             repeated_values = False
             if continuation and replaying_values and method == "values" and not event["namespace"]:
-                # The first root state replay carries the checkpoint messages.
-                # Suppress an identical durable snapshot, but still synthesize
-                # a tool phase that had not yet reached the client.
                 replaying_values = False
                 repeated_values = await delivery.is_replayed_state(event, continuation.last_values)
             is_empty_v3_interrupt = (
@@ -280,8 +273,6 @@ async def stream_agent_response_langgraph(
                 continue
 
             if settings.compaction_marker_enabled and event["method"] == "values":
-                # The first values frame is the restored checkpoint. Only a later
-                # change to this graph's cutoff can commit the current summary.
                 namespace = tuple(event["namespace"])
                 cutoff = projection.compaction_cutoff(event)
                 fresh_commit = (
@@ -310,14 +301,12 @@ async def stream_agent_response_langgraph(
 
             if output_policy is None:
                 collect_root_ai_message_id(event, msg_id_sink)
-            # Keep producer timing and billing independent of egress inspection and backpressure.
             defer_finish = output_policy is not None and deferred_usage.is_finish(event)
             usage_event = (
                 observe_usage(event, finish=defer_finish) if output_policy is not None else None
             )
             checked_count = len(delivery.emitted)
             if usage_event is not None and run_metrics is not None and not repeated_values:
-                # A blocked original still incurred the model's configured per-token price.
                 run_metrics.observe(usage_event)
             if not repeated_values:
                 async for chunk in emit(event):
@@ -345,7 +334,6 @@ async def stream_agent_response_langgraph(
                 async for chunk in delivery.emit_chunks(usage_event):
                     yield chunk
             if output_policy is not None:
-                # Attached artifacts and tool payloads have no ordinary-text storage contract.
                 continue
             side_effect_events, side_effect_seq = await collect_protocol_side_effect_events(
                 event,
@@ -361,9 +349,6 @@ async def stream_agent_response_langgraph(
                 if continuation and event["method"] == "values" and isinstance(event["data"], dict):
                     messages = event["data"].get("messages")
                     if isinstance(messages, list):
-                        # The restart checkpoint baseline already includes tools
-                        # completed just before the crash. Rebuild the current
-                        # turn's missing phases; older turns stay out of scope.
                         tool_source = {
                             **event,
                             "data": {"messages": current_turn_messages(messages)},
@@ -424,7 +409,7 @@ async def stream_agent_response_langgraph(
             )
         ):
             yield chunk
-    except Exception as exc:  # noqa: BLE001 - stream boundary converts failures to wire errors.
+    except Exception as exc:
         if output_policy is not None:
             exc = protected_stream_error(exc)
         record = StreamErrorRecord(error=exc, message=public_stream_error_message(exc))
@@ -433,9 +418,6 @@ async def stream_agent_response_langgraph(
         )
         if error_sink is not None:
             error_sink.append(record)
-        # A provider may fail after reporting usage and before publishing final values.
-        # Recheck held numeric receipts, while still delivering the body-free failure if
-        # the detector itself is unavailable.
         try:
             async for chunk in flush_finish_usage(deferred_usage.scopes()):
                 yield chunk

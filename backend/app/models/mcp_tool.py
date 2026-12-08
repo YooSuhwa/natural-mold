@@ -63,24 +63,14 @@ class McpTool(Base):
     name: Mapped[str] = mapped_column(String(150), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    # The remote tool's input JSON Schema as reported by ``list_tools``.
     input_schema: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
-    # Bounded MCP Apps discovery metadata. Only standard ``_meta.ui`` fields
-    # are retained by app.mcp.client; transport/auth metadata never enters it.
     metadata_json: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
 
-    # MCP tool annotations as the server sent them (wire names; tools/risk.py reads them).
     annotations_json: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
 
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    # The tool's own approval default (tool-governance-plan 3.3): ``{"mode", "rule"}`` shaped
-    # like an agent's per-tool setting. A default, not a floor: whoever attaches the tool to
-    # an agent may change it within what the company allows.
     approval_default: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
-    # i16 review (app/mcp/review.py, decision D11). ``pending``: discovered, hidden until a
-    # server manager approves it. ``approved``: usable; a changed live definition waits in
-    # ``pending_definition`` while agents keep the approved one. ``rejected``: hidden.
     review_state: Mapped[str] = mapped_column(
         String(16), nullable=False, default="approved", server_default="approved"
     )
@@ -93,9 +83,6 @@ class McpTool(Base):
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
 
-    # M26: refreshed by every successful discovery. The row is preserved when
-    # a tool disappears between runs so the UI can flag it as ``stale`` instead
-    # of dropping it (and any agent links it carries) immediately.
     last_seen_at: Mapped[datetime | None] = mapped_column(nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(

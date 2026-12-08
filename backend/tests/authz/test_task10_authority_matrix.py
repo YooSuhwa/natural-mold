@@ -170,7 +170,6 @@ async def test_participant_expansion_after_marker_never_launches(
         for message in ekit.SEEN[-1]
         if isinstance(message, ToolMessage) and message.tool_call_id == "task-late"
     ]
-    # The frozen catalog answers from memory: the newcomer is not a participant.
     assert len(denied) == 1 and "does not exist" in str(denied[0].content)
     assert late in str(denied[0].content)
     assert [str(m.content) for m in ekit.SEEN[0] if isinstance(m, HumanMessage)] == ["hi"]

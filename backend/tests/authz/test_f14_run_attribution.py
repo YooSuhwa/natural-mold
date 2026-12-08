@@ -76,7 +76,7 @@ async def _envelope(
         return None
     db.add(row)
     await db.flush()
-    return ExecutionEnvelopeRef(source, row.id)  # type: ignore[arg-type]
+    return ExecutionEnvelopeRef(source, row.id)
 
 
 async def _accept(db: AsyncSession, source: str, conversation: Conversation, user: uuid.UUID):
@@ -215,7 +215,6 @@ async def test_owner_runs_record_source_scope_and_owner_identity(
     root, child, conversation = await _seed_execution_tree(db)
     owner = root.user_id
     run, parts = await _accept(db, source, conversation, owner)
-    # The trigger owner / key owner / chat caller is the requester and the billed user.
     assert (run.org_id, run.tenant_id, run.user_id) == (TEST_ORG_ID, TEST_TENANT_ID, owner)
     assert (run.run_source, *_identity(run)) == (run_source, invoker, owner, owner, owner)
     assert _identity(parts["root"]) == (invoker, owner, owner, owner)

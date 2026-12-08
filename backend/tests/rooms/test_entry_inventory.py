@@ -30,7 +30,7 @@ from tests.test_ag_ui_start import _wire
 from tests.test_ag_ui_v1_read_recovery import _sign_in
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
-from rooms_contract.entry_http import (  # noqa: E402
+from rooms_contract.entry_http import (
     ROOM_COMMAND,
     ROOM_MANAGEMENT_WRITES,
     ROOM_READ_PATHS,
@@ -52,8 +52,6 @@ def test_registered_operations_match_room_entry_contract(monkeypatch: pytest.Mon
     found = discover(create_app())
     assert differences(found, entries) == []
     assert [row for row in entries if not accepts_expectation(row)] == []
-    # Each reviewed operation is required independently; the contract also rejects a
-    # misplaced approval exception, including closing the legitimate decision surface.
     for row in entries:
         misplaced = "deny-room-id" if row.room.startswith("decider-") else "decider-bound-resume"
         assert not accepts_expectation(replace(row, room=misplaced))
@@ -87,7 +85,6 @@ def test_synthetic_registration_through_alias_or_dependency_requires_review() ->
     def worker() -> int:
         return 1
 
-    # Both the route registration and a dependency can be hidden behind a factory.
     alias = partial(worker)
     app.add_api_route("/internal-looking", alias, methods=["POST"])
     app.add_api_route("/api/rooms/{room_id}/opaque", lambda: "unexpected", methods=["GET"])
@@ -186,8 +183,6 @@ def test_new_path_query_opaque_body_and_nested_alias_require_review() -> None:
     exposed = replace(usage, inputs=found[usage.operation])
     assert not accepts_expectation(exposed)
     assert differences({usage.operation: exposed.inputs}, [usage])
-    # A previously reviewed private route that moves the ID from query to body is
-    # a semantic change, even when the method and path are identical.
     old = Entry("POST", "/preview/plain", frozenset({"query.threadId"}), "deny-room-id")
     assert any(
         "query.threadId" in issue and "body.lookup.threadId" in issue
@@ -210,8 +205,6 @@ def test_opaque_room_references_follow_actual_ag_ui_and_queue_parsers() -> None:
 async def test_private_http_projection_and_writes_require_an_eligible_conversation(
     raw_client: AsyncClient, raw_test_app: FastAPI, db: AsyncSession
 ) -> None:
-    # Keep the owner, organization and agent fixed. Changing only the source
-    # distinguishes a Room denial from an absent conversation or foreign owner.
     cid = await seed_conversation_with_agent()
     client = raw_client
     _sign_in(client)
@@ -227,8 +220,6 @@ async def test_private_http_projection_and_writes_require_an_eligible_conversati
 
     failures = []
     registered = raw_test_app.openapi()["paths"]
-    # The events route requires exactly one of runId or physicalRunId. Its two
-    # alternative fields are individually optional in the standard OpenAPI schema.
     query_values = {
         "runId": "entry-contract-run",
         "afterCheckpointId": "entry-contract-head",
@@ -291,7 +282,6 @@ async def test_real_room_execution_is_absent_from_personal_http(
 
     hidden_id = str(rows.conversation.id)
     agent = str(rows.agent.id)
-    # This user owns the room, participates in the live attempt and may view its directory.
     for path in (
         f"/api/rooms/{rows.room.id}",
         f"/api/rooms/{rows.room.id}/participants",

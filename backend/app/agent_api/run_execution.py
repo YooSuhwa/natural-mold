@@ -68,8 +68,6 @@ class ApiOwnedExecution:
     public_run_id: str
     config: AgentConfig
     messages: list[RuntimeMessage]
-    # 17.3: the Agent API run row, and what a call needing approval does: ``block`` answers
-    # BLOCKED; ``wait`` (a native wait call of an inbox deployment) pauses for the inbox.
     api_run_id: uuid.UUID | None = None
     approval: Literal["wait", "block"] = "block"
     write_completion: CompletionWriter | None = None
@@ -100,7 +98,6 @@ async def mark_run_failed(
 ) -> AgentApiRun:
     await db.refresh(run)
     if run.conversation_run_id is not None:
-        # A linked envelope inherits the shared denial code of its run (I24 M2).
         run_error = await db.scalar(
             select(ConversationRun.error_code).where(ConversationRun.id == run.conversation_run_id)
         )
@@ -116,8 +113,6 @@ async def mark_run_failed(
 async def execute_owned_wait(request: ApiOwnedExecution) -> str | ApiAwaitingApproval:
     request.config.unattended_approval = request.approval
     if settings.prepared_run_lease_enabled:
-        # A call needing approval refuses the lease (legacy path below), so a leased run
-        # never waits.
         prepared = await _prepared().materialize_api_run(request, "invoke")
         if prepared is not None:
             return await _prepared().execute_prepared_wait(request, prepared)
@@ -137,7 +132,6 @@ async def execute_owned_wait(request: ApiOwnedExecution) -> str | ApiAwaitingApp
         )
         if request.approval != "wait":
             return answer
-        # 17.3: the graph paused on an approval; the run releases its slot and waits.
         waiting = await recording.waiting_interrupts(request.conversation_id)
         if waiting and await recording.pause(
             run_id=request.conversation_run_id,
@@ -153,7 +147,7 @@ async def execute_owned_wait(request: ApiOwnedExecution) -> str | ApiAwaitingApp
 
 
 async def stream_owned_run(request: ApiOwnedExecution) -> AsyncGenerator[str, None]:
-    request.config.unattended_approval = "block"  # 17.3: a stream never waits for a person
+    request.config.unattended_approval = "block"
     if settings.prepared_run_lease_enabled:
         prepared = await _prepared().materialize_api_run(request, "stream")
         if prepared is not None:
@@ -257,7 +251,5 @@ async def build_config_for_run(
         runtime_policy=runtime_policy,
         **({} if include_subagents else {"include_subagents": False}),
     )
-    # 17.3: nobody watches an API run. The leased path reads this too, so a call needing
-    # approval refuses the lease; the wait endpoints may then switch it to ``wait``.
     cfg.unattended_approval = "block"
     return cfg

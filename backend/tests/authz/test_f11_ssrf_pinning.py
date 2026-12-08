@@ -118,9 +118,9 @@ async def test_outbound_private_allowed_hosts_are_dialed_by_name(
 @pytest.mark.parametrize(
     ("address", "blocked"),
     [
-        ("64:ff9b::a00:1", True),  # NAT64 of 10.0.0.1
-        ("64:ff9b::5db8:d822", False),  # NAT64 of 93.184.216.34
-        ("2002:a00:1::1", True),  # 6to4 of 10.0.0.1
+        ("64:ff9b::a00:1", True),
+        ("64:ff9b::5db8:d822", False),
+        ("2002:a00:1::1", True),
         ("::ffff:169.254.169.254", True),
         ("fd00::1", True),
         ("2606:4700::1111", False),
@@ -131,7 +131,7 @@ def test_embedded_ipv4_forms_follow_the_ipv4_rule(address: str, blocked: bool) -
 
 
 def _routes(client: httpx.AsyncClient | httpx.Client, url: str) -> object:
-    return client._transport_for_url(httpx.URL(url))  # noqa: SLF001
+    return client._transport_for_url(httpx.URL(url))
 
 
 def test_environment_proxies_are_honoured_async_and_sync(
@@ -142,14 +142,14 @@ def test_environment_proxies_are_honoured_async_and_sync(
     async_client = outbound_http_client(ssrf_guard=True, https_only=True)
     proxied = _routes(async_client, "https://api.example.com/")
     assert isinstance(proxied, GuardTransport)
-    inner: Any = proxied._inner  # noqa: SLF001
-    assert isinstance(inner._pool, httpcore.AsyncHTTPProxy)  # noqa: SLF001
+    inner: Any = proxied._inner
+    assert isinstance(inner._pool, httpcore.AsyncHTTPProxy)
     direct = _routes(async_client, "https://svc.internal.corp/")
-    assert direct is async_client._transport  # noqa: SLF001 (NO_PROXY: direct, pinned)
+    assert direct is async_client._transport
     sync_client = outbound_sync_http_client()
     sync_proxied = _routes(sync_client, "https://api.openai.com/")
     assert isinstance(sync_proxied._pool, httpcore.HTTPProxy)  # type: ignore[attr-defined]  # noqa: SLF001
-    assert _routes(sync_client, "https://svc.internal.corp/") is sync_client._transport  # noqa: SLF001
+    assert _routes(sync_client, "https://svc.internal.corp/") is sync_client._transport
     sync_client.close()
 
 

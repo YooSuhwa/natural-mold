@@ -49,7 +49,6 @@ export function coffeeArt(
     const p = run.progress;
     let cup = cups.get(run.id);
     if (!cup) {
-      // The first customer uses the modeled cup. A second can brew while the first drinks.
       cup = cups.size ? docked.clone(true) : docked;
       root.add(cup);
       cups.set(run.id, cup);
@@ -66,7 +65,6 @@ export function coffeeArt(
     actor.setExpression?.(brewing ? "focus" : "happy");
     const forward = brewing ? (1 - lift) * (actor.root.scale.y < 1.15 ? 0.54 : 0.23) : 0;
     actor.setLeisurePose?.(sip * -0.075 + forward * 0.25, 0, 0, 0, forward);
-    // Face the handle toward the character's right palm and keep the same rim at the lips.
     const facing = actor.root.getWorldQuaternion(new T.Quaternion());
     const carryBasis = facing
       .clone()
@@ -81,8 +79,6 @@ export function coffeeArt(
       .position.clone()
       .applyQuaternion(carryBasis);
     carried.lerp(mouth.sub(rimOffset), sip);
-    // Swing the cup around the rounded belly before the near lip reaches the mouth.
-    // The bulge is zero at both endpoints and follows the employee's heading.
     carried.addScaledVector(new T.Vector3(0, 0, 1).applyQuaternion(facing), 0.72 * sip * (1 - sip));
     cup.position.lerp(carried, lift);
     const handle = cup.getObjectByName("coffee-grip")!;
@@ -137,7 +133,6 @@ export function coffeeArt(
       docked.getObjectByName("coffee-liquid")!.visible = true;
       docked.getObjectByName("coffee-liquid")!.position.y = 0.103;
     } else cup.removeFromParent();
-    // Only one cup may occupy the tray, even if another customer is already drinking.
     docked.visible = cups.size === 0 || [...cups.values()].includes(docked);
     stream.visible = false;
   }

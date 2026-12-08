@@ -90,7 +90,6 @@ async def deletion_scenario(
 async def test_delete_requires_current_actor_and_matching_side_child(
     db: AsyncSession, deletion_scenario: DeletionScenario
 ) -> None:
-    # Given a cached private history; checkpoint and file effects stay in owned fixtures.
     row = deletion_scenario.row
     checkpoint_delete = AsyncMock()
     with (
@@ -109,7 +108,6 @@ async def test_delete_requires_current_actor_and_matching_side_child(
     child_id = deletion_scenario.child.id if deletion_scenario.child is not None else None
     db.expunge_all()
     persisted = await db.get(Conversation, row_id)
-    # Then rejected deletion changes neither the root nor an ungranted child/checkpoint.
     if deletion_scenario.denied:
         assert persisted is not None
         checkpoint_delete.assert_not_awaited()

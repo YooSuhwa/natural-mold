@@ -163,8 +163,6 @@ export class OfficeCollaborationTracker {
       let before = this.committed.get(row.id);
       if (old && (!before || old.version > before.version))
         before = fromRow(old);
-      // A complete GET can run ahead of its matching journal frame. The first
-      // queued frame of the next attempt is still a live creation in that case.
       const earlier = (taskId: string, attemptNo: number) =>
         taskId === row.taskId && attemptNo === row.attemptNo - 1;
       const newAttempt =
@@ -279,8 +277,6 @@ export class OfficeCollaborationTracker {
         continue;
       }
       const key = peerKey(ask.assignmentId, id, "replied");
-      // The current scoped read can confirm the answer before its journal frame.
-      // This only completes a question already shown during this live session.
       if (
         row.state === "replied" &&
         row.version > ask.version &&
@@ -370,9 +366,6 @@ export class OfficeCollaborationTracker {
           else this.awaitingReplies.delete(cue.exchangeId);
         }
       }
-      // A read begun before this journal commit may return no assignment at all.
-      // The active read can also lose completed work before its journal frame
-      // makes it eligible for a current historical grant.
       if (
         cues.length > confirmed ||
         (readStart >= cue.committedAt &&

@@ -74,7 +74,6 @@ def test_cleanup_continues_after_each_destructive_step_raises(
 
     receipt = cleanup_scenario_resources(context)
 
-    # Then later cleanup is never skipped, failure remains conservative, and text is redacted.
     assert calls == ["container", "verify", "label", "root", "docker", "process"]
     assert cleanup_receipt_succeeded(receipt) is False
     assert "credential-canary" not in json.dumps(receipt)

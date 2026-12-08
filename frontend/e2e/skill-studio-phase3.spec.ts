@@ -261,7 +261,6 @@ async function mockPhase3Apis(page: import('@playwright/test').Page) {
       return route.fulfill({
         json: {
           case_count: 2,
-          // 3 arms/case with baseline, 2 without (Phase 3 §4).
           model_call_count: baseline ? 6 : 4,
           estimated_seconds: baseline ? 24 : 16,
           timeout_seconds: 180,
@@ -398,7 +397,6 @@ test.describe('Skill studio phase 3 — measured evaluation surfaces', () => {
 
     await toggle.click()
     await expect(toggle).not.toBeChecked()
-    // The refetched estimate reflects the skipped without-arm.
     await expect(page.getByTestId('estimate-cost')).toContainText('$0.0154')
   })
 })

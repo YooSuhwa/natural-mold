@@ -30,7 +30,6 @@ function quarterCounter(w: number, d: number, h: number) {
   for (const { start, count, materialIndex } of geometry.groups)
     for (let i = start; i < start + count; i++) {
       const x = position.getX(i), d = position.getY(i);
-      // Keep the wood grain on the veneer and the rounded face.
       uv.setXY(i, materialIndex === 0 ? x / w : (x - d + depth) / (span + depth),
         materialIndex === 0 ? d / depth : position.getZ(i) / h);
     }
@@ -55,7 +54,6 @@ export function receptionDesk(
   counterSurface(k, g, walnut, span - 0.055, depth - 0.015, 0.068, 1.099);
   counterSurface(k, g, honey, span, depth, 0.12, 1.159);
 
-  // Mount the plaque on the tangent of the curve, facing the office aisle.
   const sign = k.group(g, 2.19, 0.69, -1.70);
   sign.rotation.y = 2.7;
   k.box(sign, walnut, 1.21, 0.35, 0.074, 0, 0, 0, 0.034);

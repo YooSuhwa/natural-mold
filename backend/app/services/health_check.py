@@ -61,7 +61,7 @@ async def check_model(
     if credential is not None:
         try:
             payload = await open_values(credential, "probe")
-        except Exception as exc:  # noqa: BLE001 — surface as unhealthy
+        except Exception as exc:
             return await _record(
                 db,
                 target_kind="model",
@@ -146,7 +146,7 @@ async def check_mcp_server(
             )
             await _update_mcp_status(server, history)
             return history
-    except Exception as exc:  # noqa: BLE001 — surface as unhealthy
+    except Exception as exc:
         history = await _record(
             db,
             target_kind="mcp_server",

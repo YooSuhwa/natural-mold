@@ -104,7 +104,6 @@ test('quotes, comments, independent side run and return to main', async ({ page,
     await expect(side.getByTestId('quote-context-chips')).toBeVisible({ timeout: 30_000 })
     const sideComposer = side.locator('textarea[data-moldy-composer-input]')
     await sideComposer.fill('선택한 부분을 자세히 알려 주세요.')
-    // Drafts and quote chips are editable while the newly opened side thread loads its snapshot.
     await expect(side.getByRole('button', { name: '전송', exact: true })).toBeEnabled()
     const [submitted] = await Promise.all([
       page.waitForRequest(
@@ -177,8 +176,6 @@ test('quotes, comments, independent side run and return to main', async ({ page,
       '본 채팅의 초안은 보존해 주세요.',
     )
     await page.reload()
-    // Session hydration replaces the anonymous workspace. Wait for the
-    // authenticated main runtime before opening its restored mobile panel.
     const currentUser = await apiGetJson(request, `${API_BASE}/api/auth/me`)
     if (!isRecord(currentUser) || typeof currentUser.name !== 'string')
       throw new Error('Missing authenticated user')
@@ -248,7 +245,6 @@ test('quotes, comments, independent side run and return to main', async ({ page,
   } finally {
     await page.unrouteAll({ behavior: 'wait' })
     await page.close()
-    // The runner removes the throwaway DB on failure; don't mask the original error with cleanup.
     if (succeeded) {
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.parentAgentId}`, setup.csrfHeaders)
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.childAgentId}`, setup.csrfHeaders)

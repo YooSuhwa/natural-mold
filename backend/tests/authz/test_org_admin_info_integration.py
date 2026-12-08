@@ -77,7 +77,6 @@ async def test_live_b11_metadata_policy_uses_real_session_and_locked_versions(
                             principal_id=user_id,
                         )
                     )
-                # Given: actual B11 schema, real JWT/CSRF cookies and the same original version.
                 original = await client.get(f"/api/orgs/{organization.id}")
                 assert original.status_code == 200
                 assert "opaque_existing_setting" not in original.json()["settings"]
@@ -98,7 +97,6 @@ async def test_live_b11_metadata_policy_uses_real_session_and_locked_versions(
                 failed = next(response for response in responses if response.status_code == 409)
                 assert failed.json()["error"]["code"] == "stale_version"
                 successful = next(response for response in responses if response.status_code == 200)
-                # Then: only the locked winner commits; hidden settings and one audit persist.
                 async with sessions() as db:
                     persisted = await db.get(Organization, organization.id)
                     assert persisted is not None
@@ -169,7 +167,6 @@ async def test_live_b11_metadata_policy_uses_real_session_and_locked_versions(
                 )
                 assert joined.status_code == 201
                 headers["If-Match"] = joined.headers["etag"]
-                # A private B11 resource must be transferred before its member can leave.
                 source = schema_metadata(scope_columns=True)
                 async with sessions() as db, db.begin():
                     model_id = (

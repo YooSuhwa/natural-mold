@@ -97,7 +97,6 @@ async def _tool_results(agent: Any, config: RunnableConfig) -> dict[str, ToolMes
 def test_the_unattended_policy_has_nobody_to_ask() -> None:
     policy = _trigger_policy(_tools([]))
     assert "ask_user" not in policy and "send_mail" in policy
-    # Deep Agents' own file tools at their default are left to the run (scheduled reports).
     assert strip_builtin_defaults(policy) == {"send_mail": policy["send_mail"]}
 
 

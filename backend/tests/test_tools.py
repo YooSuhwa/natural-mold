@@ -225,14 +225,12 @@ async def test_create_tool_unknown_definition(client: AsyncClient) -> None:
 
 @pytest.mark.asyncio
 async def test_create_tool_missing_required_parameter(client: AsyncClient) -> None:
-    # Required params are intentionally not enforced server-side: agents may fill
-    # them in at runtime. The endpoint should accept the partial payload.
     response = await client.post(
         "/api/tools",
         json={
             "definition_key": "http_request",
             "name": "Bad",
-            "parameters": {"method": "GET"},  # missing 'url' — allowed by design
+            "parameters": {"method": "GET"},
         },
     )
     assert response.status_code == 201
@@ -249,7 +247,7 @@ async def test_create_tool_skips_runtime_only_required_check(
         json={
             "definition_key": "naver_search_news",
             "name": "naver news",
-            "parameters": {},  # no query — the agent supplies it at call time
+            "parameters": {},
         },
     )
     assert response.status_code == 201, response.text
@@ -747,7 +745,6 @@ async def test_run_tool_uses_verified_outbound_client_when_it_owns_client(
     await db.commit()
     await db.refresh(tool)
 
-    # F-11: the shared trust store and the SSRF guard come from outbound_http_client().
     with patch("app.tools.runner.outbound_http_client") as client_cls:
         client_cls.return_value.aclose = AsyncMock()
         result = await run_tool(

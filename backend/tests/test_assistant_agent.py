@@ -157,12 +157,6 @@ async def test_build_assistant_agent_requires_approval_for_write_tools_only():
     mod._load_system_prompt.cache_clear()
 
 
-# ---------------------------------------------------------------------------
-# resolve_system_api_key — ENV → system credential → None
-# (Lives in app.services.system_credential_resolver; patch that module.)
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_resolve_system_api_key_prefers_env():
     """ENV-supplied key wins; no DB call needed."""

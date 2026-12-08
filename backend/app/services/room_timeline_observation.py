@@ -135,8 +135,6 @@ class ObservationResponse(StreamingResponse):
                 self._on_stall()
                 raise OSError("Room stream write stalled") from None
 
-        # An idle subscriber might not write again for a full heartbeat interval.
-        # Observe disconnects on every ASGI version, including send-error-based 2.4.
         sender = asyncio.create_task(self.stream_response(bounded_send))
         disconnect = asyncio.create_task(self.listen_for_disconnect(receive))
         tasks = (sender, disconnect)

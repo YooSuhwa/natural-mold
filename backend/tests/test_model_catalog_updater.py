@@ -74,7 +74,6 @@ def staged_catalog_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     sources_dir.mkdir(parents=True)
     curated_dir.mkdir(parents=True)
 
-    # Pre-stage every source file so build_from_disk has something to merge.
     (sources_dir / loaders._FILENAMES["litellm"]).write_text(json.dumps(_FIXTURE_LITELLM))
     (sources_dir / loaders._FILENAMES["openrouter"]).write_text(json.dumps(_FIXTURE_OPENROUTER))
     (sources_dir / loaders._FILENAMES["llm_prices"]).write_text(json.dumps(_FIXTURE_LLM_PRICES))
@@ -125,7 +124,6 @@ async def test_update_catalog_writes_artifact_and_returns_report(
     assert report["model_count"] >= 1
     assert report["provider_model_count"] >= 1
 
-    # File written via atomic rename (no .tmp leftovers).
     catalog_path = staged_catalog_dir / "catalog.json"
     assert catalog_path.exists()
     assert not (catalog_path.with_suffix(catalog_path.suffix + ".tmp")).exists()
@@ -155,7 +153,7 @@ async def test_update_catalog_with_network_uses_mock_transport(
     transport = httpx.MockTransport(handler)
     real_init = httpx.AsyncClient.__init__
 
-    def patched_init(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+    def patched_init(self, *args, **kwargs):
         kwargs.setdefault("transport", transport)
         kwargs.pop("follow_redirects", None)
         real_init(self, *args, **kwargs)
@@ -175,7 +173,6 @@ async def test_update_catalog_keeps_old_artifact_when_validation_fails(
 ) -> None:
     """If the merged catalog fails JSON Schema, the on-disk file must not change."""
 
-    # Pre-write a "good" catalog so we can detect tampering.
     good = {
         "version": 1,
         "updated_at": "2020-01-01T00:00:00Z",
@@ -185,7 +182,7 @@ async def test_update_catalog_keeps_old_artifact_when_validation_fails(
     }
     (staged_catalog_dir / "catalog.json").write_text(json.dumps(good))
 
-    def fake_build(*args, **kwargs):  # type: ignore[no-untyped-def]
+    def fake_build(*args, **kwargs):
         return {"version": 99, "providers": {}, "models": {}, "provider_models": {}}
 
     monkeypatch.setattr("app.services.model_catalog.merge.build_catalog", fake_build)

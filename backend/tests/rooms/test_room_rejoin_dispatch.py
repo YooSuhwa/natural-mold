@@ -21,8 +21,6 @@ from tests.rooms.room_execution_fixture import ExecutionRows, seed_unit_room_exe
 
 
 async def _leave_and_rejoin(rows: ExecutionRows) -> None:
-    # Use the same before/after directory projection as membership mutations. No
-    # room read or worker runs between the two commits to discover the gap.
     for status in ("suspended", "active"):
         async with TestSession() as directory:
             actor = rows.actor
@@ -43,7 +41,6 @@ async def test_membership_rejoin_keeps_prior_room_work_closed(
 ) -> None:
     rows = await seed_unit_room_execution(db, waiting_approval=entry == "approval")
     if entry != "approval":
-        # The API has committed its claim but neither execution site has started it.
         rows.run.status = "queued"
     personal = await seed_conversation(db)
     await db.commit()

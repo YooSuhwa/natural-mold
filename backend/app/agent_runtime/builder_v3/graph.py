@@ -102,7 +102,6 @@ def _route_after_phase8_build_wait(state: BuilderState) -> str:
     if state.get("completed"):
         return END
     if state.get("error_message"):
-        # confirm 실패 등 — router로 가지 않고 END (frontend가 error 표시)
         return END
     return "router"
 
@@ -127,7 +126,6 @@ def build_graph() -> StateGraph:
     g.add_node("phase7_save", phase7_save)
     g.add_node("phase8_propose", phase8_propose)
     g.add_node("phase8_build_wait", phase8_build_wait)
-    # router는 여전히 Command 사용 (5-way 분기) — destinations 명시
     g.add_node(
         "router",
         router,
@@ -150,7 +148,6 @@ def build_graph() -> StateGraph:
     )
     g.add_edge("phase2_intent_wait", "phase2_analyze_intent")
 
-    # Phase 3/4/5: approval은 같은 패턴 (last_revision_message로 재진입 or 다음 phase)
     g.add_edge("phase3_recommend_tools", "phase3_approval")
     g.add_conditional_edges(
         "phase3_approval",

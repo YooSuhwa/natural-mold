@@ -75,8 +75,7 @@ def _assert_no_stale_legacy_rows() -> None:
     for label, sql in checks:
         try:
             count = bind.execute(sa.text(sql)).scalar() or 0
-        except Exception:  # noqa: BLE001
-            # 테이블이 이미 사라진 sqlite 시나리오 등 — 다음 체크로 진행.
+        except Exception:
             continue
         if count:
             errors.append(f"  - {label}: {count} row(s)")
@@ -89,7 +88,6 @@ def _assert_no_stale_legacy_rows() -> None:
 
 
 def downgrade() -> None:
-    # downgrade: structure only — DATA LOSS IS PERMANENT.
     op.create_table(
         "mcp_servers",
         sa.Column("id", sa.Uuid(), nullable=False),

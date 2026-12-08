@@ -90,9 +90,6 @@ async def dispatch_next_for_conversation(
     conversation_id: uuid.UUID,
 ) -> ConversationRunInput | None:
     """Claim, commit, then launch the next input for one conversation."""
-    # Only an API process admits new runs. A worker may still be draining jobs from
-    # before a rollback and cannot know the API's current routing setting. Its pending
-    # successor stays in the inbox for the API's five-second queue recovery.
     if serving_runs():
         return None
     scope = await _company_of(
@@ -143,13 +140,10 @@ async def dispatch_next_for_conversation(
             if room_input_id is not None:
                 await _room_claim_denied(db, room_input_id, exc)
                 return None
-            # The conversation stopped being executable (e.g. its organization was archived
-            # while the previous run finished): nothing to dispatch, not a teardown error.
             if not isinstance(exc, HTTPException) or exc.status_code != 404:
                 raise
             return None
         if claimed is None:
-            # A paused queue or a held branch rollover is durable even without a new run.
             await db.commit()
             return None
         input_id = claimed.input.id
@@ -169,10 +163,8 @@ async def dispatch_next_for_conversation(
                 ),
             )
         handed = worker_available[job_type]
-        # Only an agent-started task can receive a parent instruction.
         handed = handed or claimed.input.source == PARENT_INSTRUCTION
         if handed:
-            # The run and its job commit together: a worker starts it, never this process.
             await enqueue_run(db, context, run_id=claimed.run.id, input_id=input_id)
         await db.commit()
     if not handed:
@@ -185,8 +177,6 @@ async def _room_claim_denied(
 ) -> None:
     from app.services.room_input_denial import settle_room_queue_denial
 
-    # A budget decision can follow insertion of the physical run. Discard the whole
-    # claim before recording the result against the independent, committed delivery.
     await db.rollback()
     await settle_room_queue_denial(db, input_id, denial)
     await db.commit()

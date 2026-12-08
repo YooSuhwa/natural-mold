@@ -14,7 +14,6 @@ from app.exceptions import AppError
 from app.security.cipher import DecryptionError, decrypt, encrypt
 from app.security.key_provider import get_active_key, get_keys
 
-# Neither token width nor the public value indicates how much private activity took place.
 _VALUES = struct.Struct("!QQQ32s")
 _PREFIX = "mrc1."
 _LIFETIME = 24 * 60 * 60

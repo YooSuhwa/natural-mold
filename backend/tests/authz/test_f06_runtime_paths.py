@@ -15,10 +15,7 @@ import pytest
 
 APP = Path(__file__).resolve().parents[2] / "app"
 BOUNDARY = "prepare_authorized_runtime"
-# The boundary's entry points (``plan_`` + ``bind_`` are its two steps).
 BOUNDARY_CALLS = {BOUNDARY, "plan_authorized_runtime", "bind_authorized_runtime"}
-# Functions whose bodies enter the boundary; run paths may reach it through them.
-# The separately authorized 11.0 rows (F-13): each entry decides before it binds.
 SEPARATE = {
     "get_agent_with_eager_load": (
         "agent_runtime/assistant/tools/helpers.py",
@@ -48,13 +45,13 @@ CARRIERS = {
 
 
 class Path11(NamedTuple):
-    modules: tuple[str, ...]  # entry modules of the 11.0 row
-    reaches: str | None  # a carrier/boundary they call; None: classified separately
+    modules: tuple[str, ...]
+    reaches: str | None
     note: str = ""
 
 
 RAC = "resolve_agent_context"
-PATHS: dict[str, Path11] = {  # plan 11.0, in table order
+PATHS: dict[str, Path11] = {
     "chat": Path11(("services/ag_ui_start.py", "services/conversation_run_queue_launch.py"), RAC),
     "edit/regenerate": Path11(
         ("services/ag_ui_start.py", "services/ag_ui_deferred_delivery.py"), RAC

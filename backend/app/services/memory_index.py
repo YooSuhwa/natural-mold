@@ -38,7 +38,6 @@ logger = logging.getLogger(__name__)
 
 INDEX_JOB: Final = "memory.index"
 _BATCH: Final = 64
-# Memories recall reads: active ones, and superseded ones for ``include_history``.
 _INDEXED_STATUSES: Final = ("active", "superseded")
 
 
@@ -51,7 +50,7 @@ async def set_terms(record: MemoryRecord) -> None:
 async def on_saved(db: AsyncSession, context: OrgContext, record: MemoryRecord) -> None:
     """Terms now, vector and Nori terms in the background (called before the commit)."""
     await set_terms(record)
-    from app.services import memory_consolidation  # it imports this module
+    from app.services import memory_consolidation
 
     await memory_consolidation.maybe_schedule(db, context, record)
     digest = memory_embedder.text_hash(record.content)[:16]
@@ -105,8 +104,6 @@ async def enqueue_backfill(
     payload: dict[str, Any] = {"all": True}
     group = None
     if key in choices:
-        # Recall observed a missing or invalid vector after an earlier pass. Keep the
-        # completed job's audit history and coalesce concurrent requests on the next number.
         group = memory_embedder.text_hash(key)
         repair_number = Job.payload["repair_number"].as_integer()
         latest = (
@@ -127,8 +124,6 @@ async def enqueue_backfill(
         payload.update(choice=key, repair_number=number)
         job_key = f"all:repair:{group}:{number}"
 
-    # A prepared lease owns the parent transaction. A duplicate is harmless and must
-    # not enter an ORM savepoint, which would invalidate that transaction's lock proof.
     insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else postgres_insert
     statement = insert(Job).values(
         tenant_id=context.tenant_id,
@@ -310,7 +305,6 @@ async def index_records(
     if not changed:
         return done
 
-    # Re-read under lock after all outbound requests, including concurrent edits/deletions.
     live = await _eligible_records(db, tenant_id, org_id, changed, lock=True)
     if not live:
         return done

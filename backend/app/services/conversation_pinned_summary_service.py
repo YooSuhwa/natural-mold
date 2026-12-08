@@ -60,8 +60,6 @@ def _find_source(sources: tuple[SummarySource, ...], message_id: str) -> Summary
 def _find_public_source(
     sources: tuple[SummarySource, ...], message_id: str
 ) -> SummarySource | None:
-    # Providers sometimes reuse a message ID across turns. Its UUID alias then
-    # identifies more than one turn, even though their visible source IDs differ.
     matches = [source for source in sources if source.public_message_id == message_id]
     return matches[0] if len(matches) == 1 else None
 

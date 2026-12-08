@@ -111,8 +111,6 @@ async def test_resolver_id_matches_read_path_and_echoes_on_last_user_bubble(
     db: AsyncSession,
 ) -> None:
     conv = await _seed_conversation(db)
-    # Two turns: the SECOND human (idC) is "this turn" — the assistant reply
-    # never appends a human, so the last human in the active chain is it.
     id_a, id_c = str(uuid.uuid4()), str(uuid.uuid4())
     tree = _tree(
         [
@@ -124,11 +122,8 @@ async def test_resolver_id_matches_read_path_and_echoes_on_last_user_bubble(
     )
 
     resolved = await resolve_turn_user_message_id(db, conv, tree=tree)
-    # A valid-UUID id is returned verbatim by parse_msg_id (idx irrelevant).
     assert resolved == id_c
 
-    # Stamp an upload with the resolver's output, then read back through the
-    # real hydration path with the SAME tree: it must echo on that user bubble.
     att = _attachment(conv, message_id=resolved)
     db.add(att)
     await db.flush()
@@ -162,7 +157,6 @@ async def test_share_view_excludes_attachments(db: AsyncSession) -> None:
     )
     assert any(r.attachments for r in authed)
 
-    # ...the share view (user_id=None) does not.
     shared = await list_messages_from_checkpointer(
         db, conv, user_id=None, tree=tree, context=unit_context(TEST_USER_ID)
     )
@@ -222,7 +216,6 @@ async def test_resolver_matches_read_path_for_idless_human(db: AsyncSession) -> 
     )
     last_user = [r for r in responses if r.role == "user"][-1]
     assert resolved == str(last_user.id)
-    # Derived deterministically from (conversation_id, idx=0), not a random uuid.
     assert resolved == str(uuid.uuid5(conv.id, "0"))
 
 
@@ -254,8 +247,6 @@ async def test_link_attachments_only_stamps_null_rows(db: AsyncSession) -> None:
         r.id: r.message_id for r in (await db.execute(select(MessageAttachment))).scalars().all()
     }
     assert rows[fresh.id] == "this-turn-msg"
-    # An already-linked row (e.g. a stale orphan from a failed finalize) is
-    # never re-pointed at this turn — cross-send mis-link guard.
     assert rows[already.id] == "earlier-turn-msg"
 
 

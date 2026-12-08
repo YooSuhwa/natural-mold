@@ -102,7 +102,6 @@ class CredentialTester:
             )
 
         try:
-            # 11.9: a connection test carries the credential, so https only.
             async with outbound_http_client(timeout=self._timeout, https_only=True) as client:
                 response = await client.request(**request_opts)
         except httpx.HTTPError as exc:
@@ -121,7 +120,6 @@ class CredentialTester:
         }
         body_text = response.text or ""
         if body_text:
-            # Truncate to keep audit logs / DB rows small.
             details["response_excerpt"] = body_text[:500]
         return TestResult(
             success=success,

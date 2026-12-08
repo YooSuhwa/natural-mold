@@ -348,8 +348,6 @@ async function verifyRightRailResize(page: Page, filename: string): Promise<void
   const initialChatWidth = await locatorWidth(chatPanel)
 
   await dragHorizontally(page, handle, -160)
-  // The 1280px E2E viewport caps the rail at 504px to preserve the 520px chat minimum.
-  // A 160px drag therefore grows the default 384px rail by exactly 120px.
   await expect.poll(() => locatorWidth(rail)).toBeGreaterThan(initialRailWidth + 100)
   await expect.poll(() => locatorWidth(chatPanel)).toBeLessThan(initialChatWidth - 100)
   const stableExpandedWidth = await locatorWidth(rail)
@@ -447,7 +445,6 @@ test.describe('Document artifact viewers', () => {
             name: 'moldy-patent-demo.hwpx',
           })
           await expect(image).toBeVisible({ timeout: 30_000 })
-          // The SVG page decodes asynchronously; naturalWidth stays 0 until it has loaded.
           await expect
             .poll(
               () =>

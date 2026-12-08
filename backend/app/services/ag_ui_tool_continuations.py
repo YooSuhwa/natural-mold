@@ -86,8 +86,6 @@ async def _native_resume_edge(
 ) -> bool:
     root: RunnableConfig = {"configurable": {"thread_id": thread, "checkpoint_ns": ""}}
     identity = {"moldy_run_id": str(child.id), CHECKPOINT_TENANT_KEY: str(tenant)}
-    # An older native resume has no command receipt. Prove its fork point from
-    # the first checkpoint the worker actually committed for this run.
     async for item in saver.alist(root, filter=identity):
         if (
             _root_id(item.config, thread) == item.checkpoint.get("id")
@@ -116,10 +114,6 @@ async def _matching_decision(
             ).where(request.run_id == parent.id)
         )
     ).all()
-    # Questions and old native interrupts have no inbox row. If a row exists,
-    # the one-time claim must name this actual continuation, including rejections.
-    # A legacy partial multi-slot resume proves no blanket mapping when another
-    # slot remained pending or was consumed by a different child run.
     return all(
         decision.kind == "tool"
         and decision.status in {"approved", "edited", "rejected", "expired"}
@@ -179,9 +173,6 @@ async def _predecessors(
                 break
         elif not await _native_resume_edge(saver, thread, current, selected, context.tenant_id):
             break
-        # A second interrupt can replace both the pending write and the child's
-        # interrupt_id. A receipted resume preserves the consumed ID in metadata.
-        # _issued still requires the corresponding event in the parent's journal.
         admitted = _receipt_interrupt(current, parent, binding)
         interrupt_id = admitted or current.interrupt_id
         if admitted is None and not _wrote_interrupt(saved, interrupt_id):
@@ -314,7 +305,6 @@ async def read_tool_continuations(
                 raise
             return ()
         except (RuntimeError, ValueError, TypeError, AttributeError):
-            # An unavailable saver or an old/malformed tuple cannot prove an issuer.
             return ()
         if not chain:
             return ()

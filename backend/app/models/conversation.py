@@ -110,21 +110,12 @@ class Conversation(RequiredOrgScope, Base):
         onupdate=lambda: datetime.now(UTC).replace(tzinfo=None),
         nullable=False,
     )
-    # 메시지 idx → ISO timestamp 매핑. 한 번 부여되면 변경되지 않아
-    # list_messages 호출 시 옛 메시지 시각이 흔들리지 않게 한다.
     message_timestamps: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
-    # M-CHAT1b — user-selected branch tip (a LangGraph checkpoint_id). When
-    # the user clicks `<` `>` on a sibling, the frontend stores the new tip
-    # here so subsequent edits/regenerates fork off this branch instead of
-    # the most-recent-by-time branch. ``None`` = use latest checkpoint.
     active_branch_checkpoint_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     unread_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     last_read_at: Mapped[datetime | None] = mapped_column(nullable=True)
     last_unread_at: Mapped[datetime | None] = mapped_column(nullable=True)
     last_activity_source: Mapped[str] = mapped_column(String(20), nullable=False, default="user")
-    # Memory policy plan 15 (5.3-1): when outside content (a tool, MCP, web or file
-    # result, an attachment) first entered this conversation. Sticky: later memory writes
-    # from it are ``tool_derived`` even after compaction drops the messages.
     memory_external_content_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

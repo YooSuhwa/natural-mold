@@ -26,8 +26,6 @@ from tests.conftest import TEST_USER_ID, TestSession
 async def _seed_conversation(*, owner_id: uuid.UUID = TEST_USER_ID) -> uuid.UUID:
     """Seed a User + Model + Agent + Conversation owned by ``owner_id``."""
     async with TestSession() as db:
-        # The mock current user is auto-seeded by conftest; only seed a
-        # different owner when the test asks for one.
         if owner_id != TEST_USER_ID:
             other = User(id=owner_id, email=f"{owner_id}@test.com", name="Other")
             db.add(other)
@@ -97,7 +95,6 @@ async def test_create_share_is_idempotent(client: AsyncClient):
 
     second = await client.post(f"/api/conversations/{conv_id}/share")
     assert second.status_code == 200
-    # Same active row → same token. No churn for owners reopening the dialog.
     assert second.json()["share_token"] == token1
 
 
@@ -132,8 +129,6 @@ async def test_share_other_users_conversation_returns_404(client: AsyncClient):
     conv_id = await _seed_conversation(owner_id=other_user_id)
 
     create = await client.post(f"/api/conversations/{conv_id}/share")
-    # Existence is hidden — returning 404 (not 403) so the caller can't
-    # enumerate conversation ids.
     assert create.status_code == 404
 
 
@@ -143,8 +138,6 @@ async def test_public_share_view_returns_snapshot(client: AsyncClient):
     create = await client.post(f"/api/conversations/{conv_id}/share")
     token = create.json()["share_token"]
 
-    # ``list_messages_from_checkpointer`` walks LangGraph state. Mocking it
-    # with an empty list keeps the test scope on the share routing surface.
     with patch(
         "app.routers.shares.chat_service.list_messages_from_checkpointer",
         new=AsyncMock(return_value=[]),
@@ -157,7 +150,6 @@ async def test_public_share_view_returns_snapshot(client: AsyncClient):
     assert body["agent"]["name"] == "Share Agent"
     assert body["agent"]["description"] == "An agent for share tests"
     assert body["messages"] == []
-    # W6: trace 영속화 이전 대화는 빈 배열
     assert body["traces"] == []
 
 
@@ -203,7 +195,6 @@ async def test_public_share_view_includes_persisted_traces(client: AsyncClient):
     assert len(body["traces"]) == 1
     trace = body["traces"][0]
     assert trace["assistant_msg_id"] == msg_id
-    # 도구 호출 chip 추출에 필요한 모든 이벤트가 그대로 노출
     assert [e["event"] for e in trace["events"]] == [
         "message_start",
         "tool_call_start",

@@ -45,7 +45,7 @@ from app.services.tool_service import get_tools_catalog
 
 
 def build_read_tools(
-    db: AsyncSession,  # noqa: ARG001 — kept for interface compatibility
+    db: AsyncSession,
     agent_id: uuid.UUID,
     context: OrgContext,
 ) -> list[StructuredTool]:
@@ -57,7 +57,6 @@ def build_read_tools(
     """
 
     def _session() -> AsyncSession:
-        # call-time module lookup keeps ``async_session_factory`` patchable.
         return tenant_session(context, maker=async_session_factory)
 
     async def _get_agent() -> Agent | None:
@@ -211,7 +210,7 @@ def build_read_tools(
     async def list_available_models() -> str:
         """사용 가능한 모델 목록을 조회합니다."""
         async with _session() as session:
-            result = await session.execute(  # visible, platform + caller company (E-07)
+            result = await session.execute(
                 select(Model).where(
                     Model.is_visible.is_(True),
                     Model.kind == "chat",
@@ -254,7 +253,7 @@ def build_read_tools(
         """사용자가 등록한 시크릿 목록을 조회합니다."""
         return json.dumps({"secrets": []}, ensure_ascii=False)
 
-    async def get_chat_openers() -> str:  # noqa: D401
+    async def get_chat_openers() -> str:
         """현재 에이전트의 채팅 시작 질문 목록을 조회합니다."""
         agent = await _get_agent()
         if not agent:

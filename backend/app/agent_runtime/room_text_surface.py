@@ -7,8 +7,6 @@ from app.agent_runtime.middleware_registry import DEEPAGENT_BUILTIN_TYPES, never
 from app.agent_runtime.runtime_config import AgentConfig
 from app.conversation_gate.decisions import GateReason, GateRejected
 
-# These middleware do not send data to a secondary provider or run a filesystem operation.
-# Deep Agents' own tool schemas are removed from the checked provider request.
 _TEXT_MIDDLEWARE = DEEPAGENT_BUILTIN_TYPES | {
     "pii",
     "model_call_limit",

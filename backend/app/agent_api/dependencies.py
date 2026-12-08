@@ -56,8 +56,6 @@ def _extract_api_key(request: Request) -> str | None:
     return None
 
 
-# Runtime authorization needs the link IDs. Only the selected deployment supplies
-# execution settings. Management uses its own loader to display every linked agent.
 _KEY_GRANT_LINKS = selectinload(AgentApiKey.deployment_links).raiseload(
     AgentApiKeyDeployment.deployment
 )

@@ -62,7 +62,7 @@ async def test_common_basic_needs_no_korean_pack_and_still_guards_secrets_and_ca
     await _run(model, f"카드 {CARD}, 주민번호 {RRN}", rules=rules)
     sent = _text(model.seen[0])
     assert CARD not in sent
-    assert RRN in sent  # no Korean identifiers in this template
+    assert RRN in sent
 
 
 @pytest.mark.parametrize("name", ["kr-strict", "common-basic"])

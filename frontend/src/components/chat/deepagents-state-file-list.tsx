@@ -28,10 +28,6 @@ interface FilesBodyProps extends DeepAgentsStateFileActions {
   readonly files: readonly DeepAgentFile[]
 }
 
-/**
- * API downloads go through apiFetchBinary (refresh retry, org-scoped abort —
- * plan 13.10); any other URL opens directly.
- */
 async function downloadFile(file: DeepAgentFile): Promise<void> {
   const url = file.downloadUrl
   if (!url) return

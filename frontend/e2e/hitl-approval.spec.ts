@@ -4,12 +4,6 @@ import { z } from 'zod'
 import { readAgUiAcceptance, readAgUiRunInput } from './helpers/ag-ui-run-receipt'
 import { observeApprovalCard } from './helpers/approval-card-observations'
 
-// HITL tool approval — reject path. execute_in_skill carries a default
-// interrupt policy (tool risk metadata), so a scripted document run pauses on
-// an approval card before the tool executes. The approve path is covered by
-// document-artifact-viewers; this asserts the reject path: rejecting skips the
-// tool, so no artifact is produced. Setup mirrors the document spec (install a
-// system-seed skill, attach it, drive the keyless scripted model via E2E_DOCX).
 const API =
   process.env.E2E_API_BASE_URL ?? `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8001'}`
 const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'

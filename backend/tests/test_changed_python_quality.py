@@ -121,7 +121,6 @@ def test_tool_failure_is_bounded_and_redacted(
 
     result = runner((tmp_path / "Bearer_PRIVATE_KEY.py",))
 
-    # Then it returns one bounded error without reflecting inputs.
     output = capsys.readouterr().out
     assert result == 2
     assert "tool-error" in output
@@ -147,7 +146,6 @@ def test_format_checker_rejects_real_format_error(git_repo: tuple[Path, str]) ->
 
     result = _run(FORMAT_CHECKER, repo, base)
 
-    # Then it fails without printing source text.
     assert result.returncode != 0
     assert "status=failed" in result.stdout
     assert "value" not in result.stdout + result.stderr
@@ -163,7 +161,6 @@ def test_checker_redacts_sensitive_filename_and_temp_path(
 
     result = _run(checker, repo, base)
 
-    # Then neither filename, content, nor absolute temp path is emitted.
     output = result.stdout + result.stderr
     assert result.returncode != 0
     assert all(marker not in output for marker in ("DUMMY_SECRET", "Bearer", "PRIVATE_KEY"))

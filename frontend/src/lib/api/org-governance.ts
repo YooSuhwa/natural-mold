@@ -40,11 +40,6 @@ function pageQuery(query: DirectoryQuery): string {
   return qs ? `?${qs}` : ''
 }
 
-/**
- * Organization governance (plan 9.7, S08–S11). Versioned writes echo the
- * organization version (`OrganizationView.updated_at`): retention, limits and
- * catalog policy are all stored on the organization row.
- */
 export const orgGovernanceApi = {
   getRetention: (orgId: string) => apiFetch<OrgRetentionView>(`${orgPath(orgId)}/retention`),
   putRetention: (orgId: string, data: OrgRetentionUpdate, version: string) =>

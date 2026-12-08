@@ -99,7 +99,6 @@ async def test_reconcile_fill_reawakens_room_after_settled_denial(db: AsyncSessi
     authz = AuthzService(store, mode="enforce")
     room = await _pending_room(db, authz, start)
     await db.commit()
-    # The stored owner tuple is missing despite a durable SQL owner.
     await jobs.drain_outbox(TestSession, store, authz=authz, now=start)
     assert await _joined(db, room.id) == []
     assert await db.scalar(select(Room.membership_check_at).where(Room.id == room.id)) is None

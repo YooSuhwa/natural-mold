@@ -34,12 +34,6 @@ export function clearChatRouteReplacement(): void {
   window.dispatchEvent(new Event(CHAT_ROUTE_CLEARED_EVENT))
 }
 
-/**
- * `/agents/<agentId>/conversations/<conversationId>` 경로에서 conversationId를
- * 추출한다. agentId가 다르거나 형식이 안 맞으면 null. conversationId는
- * `decodeURIComponent`로 디코드한다(percent-encoded id 대응). 디코드가 실패하면
- * (malformed % sequence) raw 세그먼트를 그대로 돌려준다.
- */
 export function conversationIdFromChatPath(pathname: string, agentId: string): string | null {
   const match = /^\/agents\/([^/]+)\/conversations\/([^/]+)$/.exec(pathname)
   if (!match || match[1] !== agentId) return null

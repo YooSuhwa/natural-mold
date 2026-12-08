@@ -27,7 +27,7 @@ _scan_after: UUID | None = None
 
 
 async def recover_parked_peer_children() -> None:
-    global _scan_after  # noqa: PLW0603 - progress across bounded API leader sweeps
+    global _scan_after
     peer = RoomPeerDelegation
     latest_child_run = (
         select(RoomAssignmentRun.run_id)
@@ -112,7 +112,7 @@ async def recover_parked_peer_children() -> None:
                         db, actor, receipt_id, result_id, authz=current_authz()
                     )
                 await db.commit()
-        except Exception as error:  # noqa: BLE001 - a different parent can still make progress
+        except Exception as error:
             logger.warning(
                 "Room peer child deferred receipt_id=%s error=%s", receipt_id, type(error).__name__
             )

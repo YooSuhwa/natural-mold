@@ -58,8 +58,6 @@ def _session_query(
             SkillBuilderSession.conversation_id == conversation_id,
             private_skill_builder_predicate(context),
         )
-        # Session-conversation 1:1 is a convention, not a DB constraint: take the
-        # newest one so a duplicate never becomes MultipleResultsFound (R2).
         .order_by(SkillBuilderSession.created_at.desc())
         .limit(1)
     )

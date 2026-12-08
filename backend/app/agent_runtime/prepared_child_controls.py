@@ -65,8 +65,6 @@ async def _control_session(
     context: OrgContext,
     session_factory: SessionFactory,
 ) -> AsyncIterator[AsyncSession]:
-    # The permit transaction closes before opening the tenant transaction.
-    # This scope checks authority and records control state, never executes tools.
     async with (
         open_dispatch_permit(
             lease,

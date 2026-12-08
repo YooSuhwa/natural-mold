@@ -81,7 +81,6 @@ async def test_rollback_aborts_for_new_dependency_with_sqlite_foreign_keys_disab
     migrated_connection: AsyncConnection,
     dependency: Literal["groups", "org_invitations"],
 ) -> None:
-    # Given: SQLite's default FK-disabled mode cannot protect new organization data.
     connection = migrated_connection
     metadata = schema_metadata(scope_columns=True)
     assert await connection.scalar(sa.text("PRAGMA foreign_keys")) == 0

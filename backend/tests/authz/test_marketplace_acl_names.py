@@ -35,6 +35,5 @@ async def test_manager_sees_recipient_names_and_others_get_404(
             {"user_id": str(OTHER_USER_ID), "display_name": "이하은", "permission": "install"}
         ]
     }
-    # An install-only recipient does not manage the item: no recipient list.
     denied = await client.get(f"{BASE}/items/{theirs.id}/acl")
-    assert denied.status_code == 404  # legacy: same answer as the ACL write routes
+    assert denied.status_code == 404

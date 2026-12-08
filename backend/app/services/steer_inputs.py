@@ -286,9 +286,8 @@ async def stage_extras(
                 message_id=message_ids[row.id],
             )
         except SQLAlchemyError:
-            raise  # the claim is retried on the next model call
+            raise
         except Exception:
-            # One instruction's files must not fail the run, nor every run after it.
             logger.warning("Steer %s extras could not be prepared", row.id, exc_info=True)
             staged[row.id] = StagedExtras([], EXTRAS_UNAVAILABLE)
     return staged

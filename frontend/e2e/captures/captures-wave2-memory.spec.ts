@@ -11,19 +11,6 @@ import {
 import { sendMessage, setupLangGraphV3Agent } from '../langgraph-v3-helpers'
 import { capture, DESKTOP_VIEWPORT, settle, warmUpChatRoute } from './_capture-helpers'
 
-/**
- * Wave 2 메모리 라이프사이클 캡처 — 채팅의 메모리 관련 표면 전부:
- *
- *  1막 자동 저장 : write_policy=auto + E2E_MEMORY_SAVE → "저장됨" pill (즉시 기록)
- *  2막 저장 제안 : write_policy=ask + E2E_MEMORY_PROPOSE → 제안 카드
- *                 (저장/수정/거절 버튼, 기본 펼침)
- *  3막 저장 승인 : 제안 카드에서 저장 클릭 → "저장됨" 상태 전이
- *  4막 저장 거절 : 새 제안 → 거절 클릭 → "저장 안 함" 상태 전이
- *  5막 수정 후 저장: 새 제안 → 수정 → textarea 편집 → 수정 후 저장
- *  6막 회상 풀서클: 저장된 기억들이 다음 런의 "기억 참고" 칩으로 돌아온다
- *
- * Gated by E2E_CAPTURE_TOUR=1 (+ E2E_TEST_HELPERS_ENABLED, scripted model).
- */
 
 const WAVE = 'wave2-memory'
 const MEMORY_FINAL = 'E2E memory tool run complete.'
@@ -58,7 +45,6 @@ async function setWritePolicy(
   expect(response.ok()).toBe(true)
 }
 
-/** 재실행/리트라이가 결정적이도록 기존 기억을 전부 지운다. */
 async function clearMemories(
   request: APIRequestContext,
   csrfHeaders: CsrfHeaders,
@@ -118,7 +104,6 @@ test.describe('Wave 2 memory lifecycle captures', () => {
       const memoryCard = page.getByTestId('memory-tool-card').last()
       await expect(memoryCard.getByText('저장됨')).toBeVisible({ timeout: 30_000 })
       await memoryCard.getByText('저장됨').click()
-      // 내용은 접힘 meta(truncate span)와 펼침 본문(p) 두 곳에 나온다 — first로 고정.
       await expect(memoryCard.getByText(SAVE_CONTENT).first()).toBeVisible({ timeout: 10_000 })
       await settle(page)
       await capture(page, WAVE, '00-memory-auto-saved-pill.png')
@@ -136,7 +121,6 @@ test.describe('Wave 2 memory lifecycle captures', () => {
 
       const proposalCard = page.getByTestId('memory-tool-card').last()
       await expect(proposalCard.getByText('저장 제안')).toBeVisible({ timeout: 30_000 })
-      // 제안 카드는 기본 펼침 — 내용 + 저장/수정/거절 버튼이 바로 보인다.
       await expect(proposalCard.getByText(PROPOSE_CONTENT).first()).toBeVisible({ timeout: 10_000 })
       await expect(proposalCard.getByTestId('memory-proposal-approve')).toBeVisible()
       await expect(proposalCard.getByTestId('memory-proposal-reject')).toBeVisible()
@@ -192,8 +176,6 @@ test.describe('Wave 2 memory lifecycle captures', () => {
       await settle(page)
       await capture(page, WAVE, '05-memory-proposal-edit-approved.png')
 
-      // ── 6막: 회상 풀서클 — 저장된 기억이 다음 런의 회상 칩으로 돌아온다 ──
-      // 저장분: 자동 저장 1 + 승인 1 + 수정 후 저장 1 = 3개.
       const recallConversationId = await createConversation(
         request,
         csrfHeaders,
@@ -216,7 +198,6 @@ test.describe('Wave 2 memory lifecycle captures', () => {
       await expect(recallChip.getByText(SAVE_CONTENT).first()).toBeVisible({ timeout: 15_000 })
       await expect(recallChip.getByText('<redacted>')).toHaveCount(0)
     } finally {
-      // 정리 — 정책 기본값(ask) 복원 + 기억/제안 잔여물 제거로 spec 간 결합 차단.
       await setWritePolicy(request, csrfHeaders, 'ask')
       await clearMemories(request, csrfHeaders)
     }

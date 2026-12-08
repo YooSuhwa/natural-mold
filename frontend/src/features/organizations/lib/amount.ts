@@ -1,4 +1,3 @@
-/** The database stores nonnegative NUMERIC(20,8) values. */
 const AMOUNT = /^\d{1,12}(\.\d{1,8})?$/
 
 export function isAmount(value: string): boolean {
@@ -13,7 +12,6 @@ export function toAmount(value: string | null): string | null {
   return decimals ? `${integer}.${decimals}` : integer
 }
 
-/** Pydantic may serialize Decimal("0.00000001") as "1E-8". Expand it before editing. */
 export function savedAmount(value: string | null | undefined): string | null {
   if (value == null) return null
   const scientific = /^(\d)(?:\.(\d+))?E-([1-8])$/i.exec(value)

@@ -36,7 +36,6 @@ from app.services.memory_recall import estimate_tokens
 ProfileKind = Literal["user_profile", "work_memo", "trigger_memo"]
 
 PROFILE_BUDGET_TOKENS: Final = 800
-# Q13: a schedule's memo is longer: it carries the last run's state for the next one.
 TRIGGER_MEMO_BUDGET_TOKENS: Final = 1500
 _SECTION_TITLES: Final = {
     "recent": "최근 상태와 다음 실행",
@@ -59,9 +58,9 @@ _PREAMBLE: Final = (
 class ProfileLine:
     id: str
     text: str
-    origin: str  # user | pinned | consolidation | schedule
+    origin: str
     sources: tuple[str, ...] = ()
-    section: str | None = None  # trigger memos: recent | basics | tips
+    section: str | None = None
 
     def dump(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -80,7 +79,7 @@ class ProfileView:
     kind: ProfileKind
     agent_id: uuid.UUID | None
     lines: tuple[ProfileLine, ...]
-    readable: frozenset[str]  # line ids a run reads now
+    readable: frozenset[str]
     tokens: int
     version: int
     trigger_id: uuid.UUID | None = None
@@ -418,9 +417,7 @@ async def apply_change(db: AsyncSession, context: OrgContext, change: dict[str, 
     that no longer exists is a no-op. No commit.
     """
     raw_kind = change.get("kind")
-    kind: ProfileKind = (
-        raw_kind if raw_kind in ("work_memo", "trigger_memo") else "user_profile"  # type: ignore[assignment]
-    )
+    kind: ProfileKind = raw_kind if raw_kind in ("work_memo", "trigger_memo") else "user_profile"
     agent = uuid.UUID(str(change["agent_id"])) if change.get("agent_id") else None
     trigger = uuid.UUID(str(change["trigger_id"])) if change.get("trigger_id") else None
     if kind == "trigger_memo":

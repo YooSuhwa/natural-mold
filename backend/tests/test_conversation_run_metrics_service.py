@@ -123,7 +123,6 @@ async def test_finalizer_retry_keeps_exactly_one_metrics_row(tmp_path) -> None:
         )
         await session.commit()
 
-    # Then: the run owns one row and the first terminal snapshot remains immutable.
     async with session_factory() as session:
         count = await session.scalar(select(func.count()).select_from(ConversationRunMetrics))
         restored = await session.get(ConversationRunMetrics, run_id)
@@ -165,7 +164,6 @@ async def test_unmeasured_values_persist_as_null_instead_of_zero(tmp_path) -> No
     async with session_factory() as session:
         restored = await session.get(ConversationRunMetrics, run_id)
 
-    # Then: missing measurements remain unknown and measured generation remains available.
     assert restored is not None
     assert restored.prompt_tokens is None
     assert restored.completion_tokens is None

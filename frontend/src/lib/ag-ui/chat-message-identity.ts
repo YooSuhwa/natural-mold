@@ -5,7 +5,6 @@ import type { AgUiMessageLink } from './chat-history-types'
 
 export type ChatMessageIdentity = Pick<ThreadMessage, 'id' | 'metadata'>
 
-/** A saved or acknowledged user message carries the server's policy, including an explicit off. */
 export function mayDisplayUserInput(
   message: Pick<ThreadMessage, 'role' | 'metadata'>,
   policyVersion?: string | null,
@@ -17,7 +16,6 @@ export function mayDisplayUserInput(
     : checked === policyVersion
 }
 
-/** The SDK can assign the reply a local ID before it receives the model's text message ID. */
 export function wireChatMessageId(message: ChatMessageIdentity): string {
   const namespace = message.metadata?.custom?.agui
   if (
@@ -39,7 +37,6 @@ export function isSteerBubble(message: ChatMessageIdentity, liveIds: ReadonlySet
   return message.metadata?.custom?.isSteer === true || liveIds.has(wireChatMessageId(message))
 }
 
-/** Only the final answer in a turn with a supplement owns the run controls. */
 export function steeredAnswerPosition(
   messages: readonly ThreadMessage[],
   index: number,
@@ -65,7 +62,6 @@ export function storedChatMessageId(message: ChatMessageIdentity): string | unde
   return typeof publicId === 'string' && publicId.trim() ? publicId : undefined
 }
 
-/** A historical target is actionable after the selected branch, including its tip, is on screen. */
 export function canBranchFromChatMessage(
   message: ChatMessageIdentity,
   head: ThreadMessage | undefined,
@@ -83,7 +79,6 @@ export function canBranchFromChatMessage(
   )
 }
 
-/** Only a unique root transcript row can be the target of a normal message action. */
 export function findChatMessageLink(
   message: ChatMessageIdentity,
   links: readonly AgUiMessageLink[],

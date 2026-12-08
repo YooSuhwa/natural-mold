@@ -145,7 +145,6 @@ async def _rotate(
     if new.id != command.result_assignment_id:
         raise stale()
     if old is None and scope.request.routing_disposition == "open":
-        # Preserve the original recommendation and the requester's actual first choice.
         scope.request.routing_verdict = {
             **(scope.request.routing_verdict or {}),
             "assignment": str(new.id),
@@ -163,8 +162,6 @@ async def _check_replacement_budget(db: AsyncSession, scope: WorkScope) -> None:
             or error.reason not in DISPATCH_WAIT_BUDGET_REASONS
         ):
             raise
-        # Its running predecessor can account for the pending spend. A bound
-        # replacement rechecks the budget after that predecessor has settled.
 
 
 async def _stop_or_rotate(
@@ -182,8 +179,6 @@ async def _stop_or_rotate(
             command.status = "applied"
             return
         if old.binding_id is not None:
-            # This transaction locked the predecessor's conversation/run. The next execution
-            # starts with a new requester proof in a fresh transaction.
             command.status = "ready"
             return
     await _rotate(db, command, scope, authz)
@@ -324,8 +319,6 @@ async def _apply(
             .values(status="superseded")
         )
         if old.hold_reason == "confirmed_retry":
-            # Cancel the queued retry. The predecessor's uncertain effect still
-            # requires the requester to record an outcome before any later attempt.
             old.wait_reason, old.hold_reason = "result_unknown", None
         await _stop_or_rotate(db, command, scope, authz)
         return
@@ -559,7 +552,6 @@ async def apply_room_work_command(
 def _end_deferred(command: RoomWorkCommand, scope: WorkScope, status: str) -> None:
     old = scope.current
     if command.status == "held" and old and old.hold_reason == "confirmed_retry":
-        # The original outcome still needs a decision if its approved retry cannot start.
         old.status, old.wait_reason, old.hold_reason = "waiting", "result_unknown", None
     command.status = status
 
@@ -588,8 +580,6 @@ async def advance_room_work_command(
             return
         if error.status not in {403, 404}:
             raise
-        # A revocation can prevent acquiring the original actor's room lock.
-        # Settle only a still-pending command; never overwrite a racing acceptance.
         await db.execute(
             update(RoomWorkCommand)
             .where(RoomWorkCommand.id == command_id, RoomWorkCommand.status.in_(_PENDING))

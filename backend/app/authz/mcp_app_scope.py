@@ -138,8 +138,6 @@ async def linked_tool(
         stmt = stmt.where(McpTool.id == tool_id)
     stmt = stmt.execution_options(populate_existing=True, autoflush=False)
     if for_replay:
-        # A connected reader may span grant changes. Check the current caller's
-        # grant, then re-read the link and its review state after the FGA call.
         if tool_id is None or await db.scalar(stmt.with_only_columns(McpTool.id)) is None:
             return None
         obj = f"mcp_tool:{tool_id}"

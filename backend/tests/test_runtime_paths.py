@@ -93,7 +93,6 @@ def test_default_path_values_are_byte_equivalent() -> None:
 
     configured = _settings_from_env_file(None)
 
-    # Then: all pre-existing development path bytes are unchanged.
     assert {
         "data_root": configured.data_root,
         "skills": configured.skill_storage_dir,
@@ -122,7 +121,6 @@ def test_env_file_opt_out_and_run_root_containment(tmp_path: Path) -> None:
         {"MOLDY_DISABLE_ENV_FILE": "true", "MOLDY_TEST_RUN_ROOT": str(run_root)},
     )
 
-    # Then: the sentinel is absent and every lane-owned path is contained.
     assert result.returncode == 0, result.stderr
     payload = json.loads(result.stdout)
     assert payload["sentinel"] == ""
@@ -152,7 +150,6 @@ def test_process_env_precedence_is_preserved_inside_run_root(tmp_path: Path) -> 
         },
     )
 
-    # Then: the explicit safe override wins over the derived default.
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["uploads"] == str(explicit_uploads)
 
@@ -169,7 +166,6 @@ def test_run_root_rejects_path_escape(tmp_path: Path) -> None:
         },
     )
 
-    # Then: import fails closed without disclosing the supplied path.
     assert result.returncode != 0
     assert str(tmp_path / "outside") not in result.stderr
 
@@ -179,7 +175,6 @@ def test_disable_env_file_requires_exact_true(tmp_path: Path) -> None:
 
     result = _config_probe(tmp_path, {"MOLDY_DISABLE_ENV_FILE": "1"})
 
-    # Then: normal development env-file loading remains intact.
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["sentinel"] == "env-file-only-sentinel"
 
@@ -195,7 +190,6 @@ def test_app_main_respects_explicit_env_file_opt_out(tmp_path: Path) -> None:
         },
     )
 
-    # Then: the file-only sentinel is absent and process env remains available.
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == {"sentinel": False, "control": "process-control"}
 
@@ -204,7 +198,6 @@ def test_runtime_data_root_preserves_default_from_alternate_cwd(tmp_path: Path) 
 
     result = _config_probe(tmp_path, {"MOLDY_DISABLE_ENV_FILE": "true"})
 
-    # Then: the canonical data root remains the historical backend/data directory.
     assert result.returncode == 0, result.stderr
     assert Path(json.loads(result.stdout)["runtime"]) == BACKEND_ROOT / "data"
 
@@ -217,7 +210,6 @@ def test_runtime_data_root_honors_absolute_override(tmp_path: Path) -> None:
         {"MOLDY_DISABLE_ENV_FILE": "true", "DATA_ROOT": str(explicit_data_root)},
     )
 
-    # Then: the explicit canonical data root wins without an added runtime suffix.
     assert result.returncode == 0, result.stderr
     assert Path(json.loads(result.stdout)["runtime"]) == explicit_data_root
 
@@ -230,7 +222,6 @@ def test_isolated_runtime_consumer_appends_runtime_once(tmp_path: Path) -> None:
         {"MOLDY_DISABLE_ENV_FILE": "true", "MOLDY_TEST_RUN_ROOT": str(run_root)},
     )
 
-    # Then: data is contained and the consumer contributes exactly one runtime segment.
     assert result.returncode == 0, result.stderr
     payload = json.loads(result.stdout)
     assert Path(payload["runtime"]) == run_root / "backend" / "data"

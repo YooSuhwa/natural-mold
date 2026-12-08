@@ -32,7 +32,7 @@ async def test_inbox_pages_never_count_requests_the_caller_cannot_share(
     hidden = await add_tool(db, owner=OTHER_USER_ID, name="b")
     a, b = f"tool:{shareable.id}", f"tool:{hidden.id}"
     authz.use(tuples(TEST_USER_ID, ("can_use", a), ("can_use", b)))
-    for tool in (shareable, hidden):  # the hidden request is the newest
+    for tool in (shareable, hidden):
         assert (await client.post(PATH, json=body("tool", tool.id))).status_code == 201
     authz.use(tuples(OTHER_USER_ID, ("can_use", a), ("can_share", a)))
     with acting_as(test_app, OTHER_USER_ID):

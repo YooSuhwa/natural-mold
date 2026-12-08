@@ -28,7 +28,6 @@ function isKnownErrorCode(code: string): code is KnownErrorCode {
   return (KNOWN_ERROR_CODES as readonly string[]).includes(code)
 }
 
-/** Map backend org-admin error codes to localized copy (never echoes raw server text). */
 export function useOrgErrorMessage(): (error: unknown) => string {
   const t = useTranslations('orgAdmin.errors')
   return (error) => {

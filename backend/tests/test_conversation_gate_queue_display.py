@@ -95,7 +95,7 @@ async def test_legacy_queue_read_and_cancel_hide_unsafe_fields(
         assert row["resource_context"] == []
     assert canceled.json()["status"] == "canceled"
     await db.refresh(queued)
-    assert queued.input_payload["other"] == email  # disclosure is a read projection
+    assert queued.input_payload["other"] == email
 
 
 async def test_legacy_queue_read_fails_closed_when_detector_is_unavailable(

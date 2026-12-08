@@ -6,7 +6,6 @@ import { adminAuthzApi } from '@/lib/api/admin-authz'
 import { adminAuthzQueryKeys } from '@/lib/query-keys/admin-authz'
 import type { AuthzOpsStatus } from '@/lib/types/admin-authz'
 
-/** S27: poll quickly while a reconcile run is live, slowly otherwise. */
 export const ACTIVE_POLL_MS = 3_000
 export const IDLE_POLL_MS = 30_000
 

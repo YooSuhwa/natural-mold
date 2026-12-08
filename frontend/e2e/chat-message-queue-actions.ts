@@ -131,7 +131,6 @@ async function enqueueOnce(thread: Locator, text: string): Promise<void> {
   })
   await expect(sendAction).toBeVisible()
   await expect(sendAction).toBeEnabled()
-  // The composer intentionally keeps its text while awaiting the server's receipt.
   await input.press('Enter')
 }
 

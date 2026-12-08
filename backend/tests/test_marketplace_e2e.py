@@ -207,7 +207,6 @@ class TestScenario_10_1_BuiltInSkillInstall:
     ) -> None:
         user_id = uuid.uuid4()
         await _seed_user(db_session, user_id)
-        # System k-skill — built-in, no credential requirements.
         snap = _seed_snapshot_dir(tmp_path, "korean-spell-check")
         item, _v = await _seed_published_item(
             db_session,
@@ -237,8 +236,6 @@ class TestScenario_10_1_BuiltInSkillInstall:
         assert body["install_status"] == "active"
         assert body["installed_skill_id"] is not None
 
-        # Installed Skill row exists, owned by the installer (not the
-        # system item), with marketplace lineage populated.
         skill = await db_session.get(Skill, uuid.UUID(body["installed_skill_id"]))
         assert skill is not None
         assert skill.user_id == user_id, (
@@ -339,10 +336,8 @@ class TestScenario_10_3_PublishThenInstallByPeer:
                 )
                 assert pub.status_code == 201, pub.text
                 item_id = pub.json()["id"]
-                # Public publish starts unlisted — Spec §7.
                 assert pub.json()["is_listed"] is False
 
-            # User B can fetch via direct ID (unlisted public, link-only).
             async with await _client_for(_user(user_b)) as client_b:
                 detail = await client_b.get(f"/api/marketplace/items/{item_id}")
                 assert detail.status_code == 200, detail.text
@@ -354,12 +349,10 @@ class TestScenario_10_3_PublishThenInstallByPeer:
         assert inst.status_code == 201, inst.text
         body = inst.json()
         assert body["install_status"] == "active"
-        # User B's installed skill is user-owned, lineage links to item.
         new_skill = await db_session.get(Skill, uuid.UUID(body["installed_skill_id"]))
         assert new_skill is not None
         assert new_skill.user_id == user_b
         assert new_skill.source_marketplace_item_id == uuid.UUID(item_id)
-        # Origin reflects "I imported it" (not k-skill, not created_by_me).
         assert new_skill.origin_kind in ("community", "imported_by_me")
 
 
@@ -384,9 +377,9 @@ class TestScenario_10_4_RestrictedACL:
         the assertion is now the canonical Phase 1 출시 게이트 #1
         (enumeration oracle) regression guard.
         """
-        user_a = uuid.uuid4()  # publisher
-        user_b = uuid.uuid4()  # ACL allowed
-        user_c = uuid.uuid4()  # unrelated
+        user_a = uuid.uuid4()
+        user_b = uuid.uuid4()
+        user_c = uuid.uuid4()
         for u in (user_a, user_b, user_c):
             await _seed_user(db_session, u)
 
@@ -403,7 +396,6 @@ class TestScenario_10_4_RestrictedACL:
         await db_session.commit()
 
         with patch.object(skill_service.settings, "data_root", str(tmp_path)):
-            # User C — must 404 on both detail and install (oracle uniform).
             async with await _client_for(_user(user_c)) as client_c:
                 r_detail_c = await client_c.get(f"/api/marketplace/items/{item.id}")
                 r_install_c = await client_c.post(
@@ -452,7 +444,6 @@ class TestScenario_10_5_UpdateStrategies:
                 installation_id = inst.json()["id"]
                 installed_skill_id = inst.json()["installed_skill_id"]
 
-                # Publish a new version (simulate: insert v2 + bump latest).
                 snap_v2 = _seed_snapshot_dir(tmp_path, "v2")
                 v2 = MarketplaceVersion(
                     id=uuid.uuid4(),
@@ -482,7 +473,7 @@ class TestScenario_10_5_UpdateStrategies:
         body = upd.json()
         assert body["version_id"] == str(v2.id)
         assert body["installed_skill_id"] == installed_skill_id
-        assert body["is_dirty"] is False  # overwrite resets dirty
+        assert body["is_dirty"] is False
 
 
 class TestScenario_10_6_PublicationStatusBadge:
@@ -543,7 +534,7 @@ class TestScenario_10_7_SuperUserListsItem:
             owner_id=publisher_id,
             storage_path=snap,
             visibility="public",
-            is_listed=False,  # awaiting moderation
+            is_listed=False,
         )
 
         async with await _client_for(_user(user_id)) as client:

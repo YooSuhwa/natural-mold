@@ -104,7 +104,6 @@ def _agent_target(agent: Agent) -> ToolPolicyTarget:
 
 
 def _agents(tenant_id: uuid.UUID) -> Any:
-    # A hidden or archived agent is nobody's child: no policy names it.
     return (
         Agent.tenant_id == tenant_id,
         Agent.runtime_profile == "standard",
@@ -182,7 +181,7 @@ async def _targets(db: AsyncSession, tenant_id: uuid.UUID) -> list[ToolPolicyTar
     rows = await db.scalars(select(Tool).where(_visible(Tool, tenant_id)).order_by(Tool.name))
     for row in rows:
         if row.definition_key.startswith("builtin:"):
-            continue  # named by its built-in key below
+            continue
         result.append(
             ToolPolicyTarget(
                 key=f"tool:{row.id}",
@@ -295,9 +294,8 @@ def validated(payload: ToolPolicyUpdate) -> ToolPolicy:
     default, rule = payload.default_mode, payload.rule
     if allowed is not None and default is None:
         if len(allowed) > 1:
-            # Without one, a tool nobody configured has no mode the company allows.
             raise ValidationError(INVALID, "restricted modes need a default mode")
-        default = allowed[0]  # type: ignore[assignment]
+        default = allowed[0]
     if default == "when" or rule is not None:
         try:
             setting = ToolApprovalToolV1.model_validate({"mode": default, "rule": rule})
@@ -322,7 +320,7 @@ def warnings_for(target: ToolPolicyTarget, policy: ToolPolicy) -> list[ToolPolic
     if policy.enabled is False or policy.default_mode != "never":
         return []
     if target.kind == "agent":
-        return []  # delegation itself changes nothing; the child's tools keep their own asks
+        return []
     if target.risk_level == ToolRiskLevel.READ_ONLY.value:
         return []
     return [ToolPolicyWarning(code="risky_without_asking", risk_level=target.risk_level)]
@@ -381,7 +379,7 @@ async def save(
     await db.flush()
     saved = None
     if after is not None and row is not None:
-        await db.refresh(row)  # ``updated_at`` is set by the database on an update
+        await db.refresh(row)
         saved = _out(row)
     await db.commit()
     return ToolPolicySaved(policy=saved, warnings=warnings)
@@ -410,7 +408,6 @@ async def impact(
             if (found := own.get(f"mcp:{tool.id}")) is None
             or (found.enabled is None and found.allowed is None)
         }
-    # A skill or a child agent is named by its key alone, never by a name (3.8).
     parts = target.kind in ("skill", "agent")
     by_name = {} if parts else {name: tool_key for tool_key, name in names.items()}
     hits: list[ToolPolicyImpactAgent] = []
@@ -447,7 +444,7 @@ async def impact(
                     tool_key=tool_key,
                     tool_name=names[tool_key],
                     mode=setting.mode,
-                    reason=reason,  # type: ignore[arg-type]
+                    reason=reason,
                 )
             )
     return ToolPolicyImpactOut(

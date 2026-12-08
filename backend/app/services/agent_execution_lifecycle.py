@@ -134,7 +134,7 @@ async def supervise_owned_run(
                     await poller.stop()
                     await owned.finish(runtime, "canceled")
                 failure = error
-            except BaseException as error:  # noqa: BLE001
+            except BaseException as error:
                 with anyio.CancelScope(shield=True):
                     await poller.stop()
                     await on_failure(runtime, error)

@@ -112,7 +112,6 @@ async def test_one_room_scan_for_100_recipients_snapshot_gap_and_missed_wake() -
             for _ in range(100)
         ]
         assert j.hub.stats().active_rooms == len(j.listeners) == 1
-        # Commit after acquiring snapshot H=2, before receivers begin applying it.
         j.append(key)
         for sub in subs:
             sub.start_after(2)
@@ -122,7 +121,6 @@ async def test_one_room_scan_for_100_recipients_snapshot_gap_and_missed_wake() -
         await asyncio.sleep(0.08)
         assert 1 <= j.reads[key, 3] < 8
         assert any(len(batch) == 100 for batch in j.checks)
-        # Simulate a disconnected LISTEN. A lost notification only costs a poll interval.
         j.append(key)
         data = await asyncio.wait_for(asyncio.gather(*(s.next_candidates() for s in subs)), 1)
         assert all([r.seq for r in page] == [4] for page in data)
@@ -299,8 +297,6 @@ async def test_quiet_rooms_batch_missed_wakes_by_tenant_without_rereading_each_j
             sub = await stack.enter_async_context(j.hub.subscribe(key, user_id=uuid4()))
             sub.start_after(0)
             subs[key] = sub
-        # The first tenant can reach its watermark while another room's
-        # opening journal read is still queued behind the database limit.
         async with asyncio.timeout(2):
             while not (
                 any(set(group) == set(peers) for group in j.horizons) and (other,) in j.horizons
@@ -375,8 +371,6 @@ async def test_bulk_frame_checks_yield_without_a_db_slot_and_remain_bounded() ->
     await asyncio.wait_for(bulk, 1)
     with capacity.private_submission():
         await asyncio.wait_for(capacity.before_fanout(50), 1)
-        # Once the current interactive burst has had its turn, the next frame
-        # must not pay the full timeout again while that same request is open.
         await asyncio.wait_for(capacity.before_fanout(50), 0.05)
 
 

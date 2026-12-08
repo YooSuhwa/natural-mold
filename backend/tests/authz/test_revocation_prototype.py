@@ -31,7 +31,6 @@ async def test_committed_marker_blocks_stale_allow_until_finalized(scope: str) -
                 {"scope": scope},
             )
             await db.commit()
-            # When / Then: only the affected subject and organization are blocked.
             assert await fga.check(query)
             assert not await check_with_overlay(db, fga, query, "org:o")
             assert await check_with_overlay(db, fga, query, "org:other")
@@ -48,7 +47,6 @@ async def test_revocation_storage_failure_never_becomes_allow() -> None:
         async with AsyncSession(engine) as db:
             query = CheckQuery(user="user:u", relation="can_run", object="agent:a")
             fga = FakeAuthz(frozenset({("user:u", "can_run", "agent:a")}))
-            # Given: the marker table is unavailable; When / Then: fail closed.
             with pytest.raises(AuthzUnavailable, match="revocation_overlay"):
                 await check_with_overlay(db, fga, query, "org:o")
     finally:

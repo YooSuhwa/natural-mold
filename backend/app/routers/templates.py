@@ -11,11 +11,6 @@ from app.error_codes import template_not_found
 from app.schemas.template import TemplateResponse
 from app.services import template_service
 
-# Templates are a global catalog (no per-user ownership) but reads still
-# require an authenticated session — anonymous browsing isn't a feature
-# and exposing the list publicly leaks our curated set. Mutations don't
-# exist on this router today; if they're added later, gate them with
-# ``Depends(require_super_user)`` (see ADR-016 §5.1).
 router = APIRouter(prefix="/api/templates", tags=["templates"])
 
 

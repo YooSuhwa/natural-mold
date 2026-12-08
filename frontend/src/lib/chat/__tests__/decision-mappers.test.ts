@@ -1,7 +1,3 @@
-/**
- * Decision 매퍼 회귀 가드 — ADR-012 §Decision schema 와 1:1 대응 contract.
- * Decision shape 변경 시 본 파일이 일괄 영향 범위.
- */
 import { describe, expect, it } from 'vitest'
 import {
   serializeOptionListResponse,

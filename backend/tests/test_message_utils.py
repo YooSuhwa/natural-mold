@@ -312,11 +312,10 @@ class TestUsageExtraction:
         [resp] = langchain_messages_to_response(
             [msg],
             conv_id,
-            cost_per_input_token=3e-6,  # $3 / 1M tokens
-            cost_per_output_token=15e-6,  # $15 / 1M tokens
+            cost_per_input_token=3e-6,
+            cost_per_output_token=15e-6,
         )
         assert resp.usage is not None
-        # 1000 * 3e-6 + 500 * 15e-6 = 0.003 + 0.0075 = 0.0105
         assert resp.usage.estimated_cost == pytest.approx(0.0105, rel=1e-9)
 
     def test_estimated_cost_none_when_no_pricing(self):
@@ -350,7 +349,6 @@ class TestStripJsonBlocks:
 
 
 def test_rest_messages_retain_checkpoint_identity_for_runtime_actions() -> None:
-    # Public UUIDs remain stable while fallback chat actions use checkpoint ids.
     conversation_id = uuid.uuid4()
     responses = langchain_messages_to_response(
         [AIMessage(id="lc_run--fallback-answer", content="Pin this answer")],

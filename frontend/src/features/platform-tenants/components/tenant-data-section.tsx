@@ -25,7 +25,6 @@ import { daysUntil } from '../lib/messages'
 import { useTenantQuickActions } from './tenant-actions-menu'
 import { TenantRiskyDialog } from './tenant-risky-dialog'
 
-/** S04 데이터: export history (one at a time) and the deletion schedule. */
 export function TenantDataSection({
   tenant,
   dueAt,

@@ -50,7 +50,7 @@ def _isolated_admin(api_base: str) -> URL:
     if not (
         admin.get_backend_name() == app.get_backend_name() == "postgresql"
         and isinstance(socket, str)
-        and Path(socket).match("/tmp/moldy-agui-pg-*/sock")  # noqa: S108
+        and Path(socket).match("/tmp/moldy-agui-pg-*/sock")
         and admin.database == app.database == f"moldy_e2e_scripted_agui_{app.port}"
         and admin.query.get("port") == str(app.port)
         and admin.username == "moldy_gate_admin"

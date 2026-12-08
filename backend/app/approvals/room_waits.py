@@ -131,8 +131,6 @@ async def decide_room_approval(
     if expiry != is_due:
         raise InboxError("approval_expired", "the approval request is outside its decision period")
     context = await room_context_for_approval(db, row.id, actor=actor, stage="decision")
-    # The only user-controlled input admitted in this stage is a finite decision enum.
-    # An edit or a free-text rejection will need the typed room input gate.
     if len(decisions) != len(row.actions) or any(
         set(item) != {"type"} or item["type"] not in ("approve", "reject") for item in decisions
     ):

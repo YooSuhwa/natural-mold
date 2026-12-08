@@ -5,7 +5,6 @@ export interface ParsedEmails {
   invalid: string[]
 }
 
-/** S11: split on commas, semicolons or line breaks; trim, lowercase and de-duplicate. */
 export function parseInviteEmails(input: string): ParsedEmails {
   const seen = new Set<string>()
   const valid: string[] = []
@@ -20,7 +19,6 @@ export function parseInviteEmails(input: string): ParsedEmails {
   return { valid, invalid }
 }
 
-/** S12 accept route (`/invite/[token]`); the token is a one-time secret. */
 export function invitationLink(token: string, origin: string): string {
   return `${origin}/invite/${encodeURIComponent(token)}`
 }

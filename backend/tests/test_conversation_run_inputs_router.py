@@ -64,7 +64,6 @@ async def test_queue_routes_edit_reorder_delete_pending_inputs(
         params={"expected_revision": 2},
     )
 
-    # Then each revisioned mutation is durable and list order is authoritative.
     assert edited.status_code == 200
     assert reordered.status_code == 200
     assert removed.status_code == 200
@@ -81,7 +80,6 @@ async def test_queue_routes_hide_foreign_or_missing_conversation(client: AsyncCl
 
     response = await client.get(f"/api/conversations/{missing_id}/run-inputs")
 
-    # Then the response is enumeration-safe.
     assert response.status_code == 404
 
 
@@ -204,7 +202,6 @@ async def test_stop_pauses_dispatch_until_owner_resumes(
     )
     resumed = await client.post(f"/api/conversations/{conversation_id}/run-inputs/resume")
 
-    # Then stop is durable pause and resume explicitly re-enables dispatch.
     assert stopped.json()["status"] == "canceling"
     assert stopped.json()["cancel_reason"] == "stop"
     assert resumed.status_code == 200

@@ -266,3 +266,17 @@ async def execute_agent_stream(...) -> AsyncGenerator[str, None]:
 - **코드 제거량**: ~100줄 삭제 (`create_mcp_tool`, `_build_args_schema`, `call_mcp_tool`, 중복 해소 블록)
 - **외부 API 변경 없음**: `execute_agent_stream()` 시그니처 유지
 - **리스크**: `deepagents` 패키지 안정성, `MultiServerMCPClient`의 streamable_http 지원 확인 필요
+
+## SDK 업그레이드와 도구 구성
+
+Deep Agents가 자동으로 넣는 미들웨어와 Moldy가 직접 설치하는 미들웨어는 사용자 설정에서 중복으로 추가할 수 없게 한다. 할 일 변경을 알리는 이벤트, 일반 하위 에이전트의 할 일 도구, 권한이 제한된 파일 도구는 Moldy에서 구성한다. SDK의 기본 목록이 바뀌어도 사용 중인 작업 모드와 이벤트가 유지되어야 하기 때문이다.
+
+자동 요약 정책은 모델에 맞춰 SDK가 계산한 설정을 그대로 전달한다. SDK가 생략한 선택값까지 앱이 채워 넣으면 업그레이드 후에도 이전 기본값이 남는다. 비공개 SDK 호출은 한 모듈에 모으고 매개변수를 테스트로 확인한다. SDK를 올릴 때 이 테스트가 실패하면 먼저 실제 호출부에서 달라진 인자의 의미를 확인한다.
+
+[middleware_registry.py](../../backend/app/agent_runtime/middleware_registry.py) · [runtime_summarization_policy.py](../../backend/app/agent_runtime/runtime_summarization_policy.py) · [test_deepagents_private_boundary.py](../../backend/tests/test_deepagents_private_boundary.py) · [test_executor.py](../../backend/tests/test_executor.py)
+
+## 모델에 제공할 MCP 도구 목록
+
+한 MCP 서버의 도구를 모두 준비한 뒤 모델의 도구 목록에 합친다. 준비에 실패하더라도 일부 실도구와 실패 안내용 도구가 겹치지 않는다. 서버가 제공하지 않는 도구에는 안내를 붙일 수 있지만, 공개 대상에서 제외된 도구는 목록에 올리지 않는다. 스킬이 요구하는 도구의 중복 여부도 화면 이름이 아닌 레지스트리나 MCP가 제공한 실행 이름으로 판별한다.
+
+[mcp_tool_loader.py](../../backend/app/agent_runtime/mcp_tool_loader.py) · [skill_tool_dependencies.py](../../backend/app/agent_runtime/skill_tool_dependencies.py)

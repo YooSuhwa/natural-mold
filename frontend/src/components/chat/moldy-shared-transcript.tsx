@@ -24,9 +24,6 @@ const SharedMarkdownContent = dynamic(
 
 export function MoldySharedTranscript({ messages, agent, traces }: MoldyPublicTranscript) {
   const t = useTranslations('sharedConversation')
-  // 라이브 채팅 UX와 동일하게: 연속된 assistant 메시지는 한 그룹으로 묶고
-  // 그룹의 첫 메시지에 chips를 붙인다 ("도우미"가 같은 turn에서 여러 번
-  // 말하더라도 헤더는 한 번만, 도구 칩도 그 위에 한 번만).
   const turnGroups = useMemo(() => groupMessagesIntoTurns(messages, traces), [messages, traces])
 
   return (
@@ -50,7 +47,6 @@ export function MoldySharedTranscript({ messages, agent, traces }: MoldyPublicTr
   )
 }
 
-/** 한 turn = (user message) | (assistant 메시지 그룹 + 그 turn의 chips). */
 type TurnGroup =
   | { kind: 'user'; message: Message }
   | { kind: 'assistant'; messages: Message[]; chips: ChipInfo[] }
@@ -85,8 +81,6 @@ function groupMessagesIntoTurns(messages: Message[], traces: TurnTrace[]): TurnG
     const visible = turn.filter(isVisibleInPublic)
     if (!visible.length) return
 
-    // A tool-only message can own the trace from before an approval. Keep
-    // those links when rendering the visible reply from the resumed run.
     const matching = new Set<number>()
     for (const message of turn) {
       for (const trace of tracesByMessage.get(message.id) ?? []) {

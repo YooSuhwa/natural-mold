@@ -15,16 +15,13 @@ export type WorkflowNodeData = {
   type: WorkflowNodeType
   title: string
   subtitle: string
-  /** The data contract line (outputs, the rule, the wait); shown when the toggle is on. */
   detail: string
   showDetail: boolean
   issueCount: number
   selected: boolean
-  /** Every exit in this draft (a looping decision has a third, ``limit``). */
   exits: (EdgeWhen | null)[]
   freeExits: (EdgeWhen | null)[]
   onAddAfter?: (nodeId: string, when: EdgeWhen | null) => void
-  /** Set on the version comparison: added green, removed red, changed yellow. */
   diff?: DiffStatus
 }
 
@@ -58,7 +55,6 @@ export const KIND_TAG: Record<WorkflowNodeType, string> = {
   tool: 'T',
 }
 
-/** Where the ``index``-th of ``count`` exit handles sits along the card's bottom (percent). */
 export function handleLeft(index: number, count: number): number {
   return ((index + 1) / (count + 1)) * 100
 }
@@ -116,7 +112,6 @@ export function WorkflowNodeCard({ id, data }: NodeProps<WorkflowFlowNode>) {
           id={handleId(when)}
           type="source"
           position={Position.Bottom}
-          // A switch may have up to eleven exits: spread evenly, not by fixed classes.
           style={exits.length >= 2 ? { left: `${handleLeft(index, exits.length)}%` } : undefined}
         />
       ))}

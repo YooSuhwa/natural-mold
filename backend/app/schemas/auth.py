@@ -32,8 +32,6 @@ class RegisterRequest(BaseModel):
     password: str = Field(..., min_length=8, max_length=128)
     invitation_token: SecretStr | None = Field(default=None, min_length=1, max_length=256)
     display_name: str | None = Field(None, min_length=1, max_length=80)
-    # Legacy web clients used ``name``. Keep accepting it while the frontend
-    # switches copy to "display name".
     name: str | None = Field(None, min_length=1, max_length=100)
 
     @field_validator("display_name", "name")

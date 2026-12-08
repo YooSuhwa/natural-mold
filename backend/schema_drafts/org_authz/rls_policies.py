@@ -55,7 +55,6 @@ def parent_exists(
         if catalog:
             allowed = f"({allowed} OR boundary_parent.tenant_id IS NULL)"
         predicate += f" AND ({allowed})"
-    # All identifiers come from the static manifest and are dialect-quoted.
     result = f"EXISTS (SELECT 1 FROM {quote(parent.table)} AS boundary_parent WHERE {predicate})"  # noqa: S608
     if parent.optional:
         result = f"({local} IS NULL OR {result})"
@@ -116,9 +115,6 @@ def table_policy(connection: Connection, name: str) -> TablePolicy:
             )
             read, write = scoped(allowed, allowed)
         case SpecialTable.SKILL_USAGE:
-            # A nullable conversation/evaluation FK can outlive its parent; the
-            # non-null skill supplies the safe retained-history fallback. Global
-            # catalog skill usage remains platform-only rather than leaking users.
             parents = (
                 Parent("skills", "skill_id"),
                 Parent("conversations", "conversation_id", optional=True),

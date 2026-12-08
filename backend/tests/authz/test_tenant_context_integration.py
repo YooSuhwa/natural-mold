@@ -51,7 +51,6 @@ async def test_other_transaction_status_and_membership_changes_are_fresh_in_same
                         .values(status="removed")
                     )
                     await other.commit()
-                # Then: membership removal is denied despite the surviving role and ORM object.
                 with pytest.raises(AppError) as removed:
                     await resolve_tenant_context(db, actor, tenant.id)
                 assert removed.value.status == 404

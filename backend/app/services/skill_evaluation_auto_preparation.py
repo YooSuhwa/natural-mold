@@ -41,7 +41,7 @@ async def prepare_skill_evaluation_set_best_effort(
                 marketplace_item_id=marketplace_item_id,
                 marketplace_version_id=marketplace_version_id,
             )
-    except Exception as exc:  # noqa: BLE001 - auto-prepare must not abort install/upload
+    except Exception as exc:
         logger.warning(
             "skill_evaluation_auto_prepare_failed skill_id=%s source_kind=%s",
             skill.id,

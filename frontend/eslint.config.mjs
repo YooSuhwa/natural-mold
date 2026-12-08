@@ -39,7 +39,6 @@ const eslintConfig = defineConfig([
     'test-results/**',
     'coverage/**',
   ]),
-  // Disable ESLint formatting rules that conflict with Prettier.
   prettier,
 ])
 

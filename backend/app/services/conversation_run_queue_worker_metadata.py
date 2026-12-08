@@ -167,7 +167,6 @@ async def authorize_queue_target(
     if parent is None or parent[0] != identity.user_id:
         raise QueueBindingInvalidError
     resource = PrivateResourceActor(*parent)
-    # This captured tuple only bounds identity SQL; execution authority is refreshed below.
     scope = OrgContext(
         org_id=resource.org_id, tenant_id=resource.tenant_id, user_id=resource.user_id
     )

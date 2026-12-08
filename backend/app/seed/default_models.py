@@ -6,11 +6,6 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
-# ``context_window`` is the published max INPUT token limit per model. It is the
-# single source of truth for both the chat context gauge and deepagents'
-# auto-summarization threshold (trigger = 0.85 × context_window), injected into
-# the LangChain model profile by ``model_factory._apply_context_window_profile``.
-# Operators set this per row in the model UI for custom / gateway models.
 DEFAULT_MODELS = [
     {
         "provider": "anthropic",
@@ -19,7 +14,7 @@ DEFAULT_MODELS = [
         "is_default": True,
         "cost_per_input_token": Decimal("0.000003"),
         "cost_per_output_token": Decimal("0.000015"),
-        "context_window": 200000,  # Anthropic Claude standard API context (1M is beta-gated)
+        "context_window": 200000,
     },
     {
         "provider": "openai",
@@ -46,7 +41,7 @@ DEFAULT_MODELS = [
         "is_default": False,
         "cost_per_input_token": Decimal("0.0000001"),
         "cost_per_output_token": Decimal("0.0000004"),
-        "context_window": 1048576,  # Gemini 2.0 Flash documented 1,048,576 input tokens
+        "context_window": 1048576,
     },
 ]
 

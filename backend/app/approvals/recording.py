@@ -189,9 +189,6 @@ async def record_interrupted_run(
             return await record_parked_room_run(db, run_id, context)
         if not await lock_active_notice_recipient(db, context, nowait=False):
             return []
-        # Admission locks the conversation before creating any new run. A resume can
-        # already exist while its parent remains "interrupted" in permanent history.
-        # Read the checkpoint only while this run still owns the conversation's turn.
         held = await db.scalar(
             select(Conversation.id)
             .where(
@@ -295,7 +292,6 @@ async def pause(
     from app.services.conversation_run_service import transition_run
 
     async with tenant_session(context, maker=async_session) as db:
-        # Lock the recipient and the conversation before the run, as inbox/resume do.
         if not await lock_active_notice_recipient(db, context, nowait=False):
             raise ConflictError("APPROVAL_RECIPIENT_UNAVAILABLE", "Approval recipient unavailable")
         conversation_id = await db.scalar(

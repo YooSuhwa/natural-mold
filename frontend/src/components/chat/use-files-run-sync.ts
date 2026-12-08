@@ -5,16 +5,6 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useAuiState } from '@assistant-ui/react'
 import { conversationKeys } from '@/lib/hooks/use-conversations'
 
-/**
- * Refetch the unified `/files` list when a run finishes.
- *
- * A just-sent attachment's `message_id` is only backfilled at run finalize, and
- * inline rendering looks attachments up from `/files` by message id — so without
- * this the attachment wouldn't appear until the 15s staleTime lapsed or a
- * reload. Watching `thread.isRunning` true→false and invalidating the query
- * makes it show right when the assistant finishes (also picks up new generated
- * files for the rail). Must be called inside the assistant-ui thread context.
- */
 export function useInvalidateFilesOnRunComplete(conversationId: string | null): void {
   const queryClient = useQueryClient()
   const isRunning = useAuiState((s) => s.thread.isRunning)

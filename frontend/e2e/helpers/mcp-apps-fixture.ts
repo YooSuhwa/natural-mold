@@ -22,9 +22,6 @@ export interface McpAppsFixture {
 export async function servePinnedMcpAppShim(page: Page, appOrigin: string): Promise<() => number> {
   const shimFile = resolve(process.cwd(), 'e2e/fixtures/safe-content-frame/shim.html')
   const expectedSearch = new URLSearchParams({ origin: appOrigin }).toString()
-  // h184756 is the published shim version selected by safe-content-frame 0.0.29.
-  // Only the transport of this static document is replaced. Its origin and
-  // content-hash checks and the widget's real server-side proxy stay active.
   let served = 0
   await page.route(
     (url) =>

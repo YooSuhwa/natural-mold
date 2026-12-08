@@ -34,8 +34,7 @@ def test_cleanup_cli_rejects_missing_mixed_and_multiple_discovery_roots(tmp_path
         ["--discover", *map(str, roots)],
     ]
     results = [
-        subprocess.run([sys.executable, str(CHECKER), *argv], check=False)  # noqa: S603
-        for argv in invocations
+        subprocess.run([sys.executable, str(CHECKER), *argv], check=False) for argv in invocations
     ]
 
     assert [result.returncode for result in results] == [2, 2, 2]
@@ -48,7 +47,7 @@ def test_cleanup_cli_reports_stable_discovery_failure(tmp_path: Path) -> None:
     broken.write_text("{", encoding="utf-8")
     broken.chmod(0o600)
 
-    result = subprocess.run(  # noqa: S603 - fixed local checker
+    result = subprocess.run(
         [sys.executable, str(CHECKER), "--discover", str(root)],
         env=_standalone_cli_environment(),
         capture_output=True,
@@ -56,7 +55,6 @@ def test_cleanup_cli_reports_stable_discovery_failure(tmp_path: Path) -> None:
         check=False,
     )
 
-    # Then: callers receive only the stable reason, without a traceback or path.
     assert result.returncode == 1
     assert result.stdout == ""
     assert result.stderr == "cleanup discovery rejected: discovery_json\n"
@@ -66,7 +64,7 @@ def test_cleanup_cli_reports_stable_discovery_failure(tmp_path: Path) -> None:
 def test_cleanup_cli_reports_stable_missing_root_failure(tmp_path: Path) -> None:
     root = tmp_path / "missing-private-evidence"
 
-    result = subprocess.run(  # noqa: S603 - fixed local checker
+    result = subprocess.run(
         [sys.executable, str(CHECKER), "--discover", str(root)],
         env=_standalone_cli_environment(),
         capture_output=True,
@@ -74,7 +72,6 @@ def test_cleanup_cli_reports_stable_missing_root_failure(tmp_path: Path) -> None
         check=False,
     )
 
-    # Then: raw filesystem details and traceback frames never leave the boundary.
     assert result.returncode == 1
     assert result.stdout == ""
     assert result.stderr == "cleanup discovery rejected: discovery_root\n"
@@ -94,7 +91,7 @@ def test_canonical_wrapper_supplies_a_bound_active_root() -> None:
     )
     environment = {**os.environ, "MOLDY_GATE_PYTHON": sys.executable}
 
-    result = subprocess.run(  # noqa: S603 - fixed repository wrapper and interpreter
+    result = subprocess.run(
         [
             "/bin/bash",
             str(runner),
@@ -112,7 +109,6 @@ def test_canonical_wrapper_supplies_a_bound_active_root() -> None:
         check=False,
     )
 
-    # Then: parent binding succeeds and the wrapper removes its disposable root.
     assert result.returncode == 0, result.stderr
     assert '"cleanup":"removed"' in result.stdout
 
@@ -122,7 +118,6 @@ def test_final_cleanup_catalog_uses_discovery_contract() -> None:
 
     argv = CATALOG["final-cleanup-discovery"].argv
 
-    # Then: it invokes direct-root discovery rather than retrospective validation.
     assert argv == (
         "../scripts/check-isolation-cleanup.py",
         "--discover",

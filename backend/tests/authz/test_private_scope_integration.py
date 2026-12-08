@@ -113,7 +113,6 @@ async def test_exact_twenty_native_private_roots_are_disjoint_across_companies(
                 operator_rows = list(
                     await db.scalars(private_scoped(select(entity.id), entity, operator_context))
                 )
-                # Then foreign IDs, invalid pairs and ungranted operator reads are absent.
                 assert foreign is None and invalid_pair is None and operator_rows == [], (
                     entity.__tablename__
                 )

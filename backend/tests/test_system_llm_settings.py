@@ -131,7 +131,6 @@ async def test_put_non_llm_credential_422(client: AsyncClient, db: AsyncSession)
         json={"credential_id": str(cred_id), "model_name": "x"},
     )
     assert resp.status_code == 422
-    # Same detail message as the 404 path — reason logged server-side only.
     assert "system LLM credential" in resp.json()["error"]["message"]
 
 
@@ -139,7 +138,6 @@ async def test_put_user_credential_rejected(client: AsyncClient, db: AsyncSessio
     await ensure_unit_scope(
         db, CurrentUser(id=TEST_USER_ID, email="test@test.com", name="Test User")
     )
-    # A non-system (user) credential must not be selectable as a system slot.
     cred = await create_test_credential(
         db,
         CredentialCreation(definition_key="openai", name="user-key", data={"api_key": "sk-user"}),
@@ -358,7 +356,7 @@ async def test_credential_delete_sets_slot_null() -> None:
     )
 
     @event.listens_for(eng.sync_engine, "connect")
-    def _fk_on(dbapi_conn, _record):  # noqa: ANN001
+    def _fk_on(dbapi_conn, _record):
         cur = dbapi_conn.cursor()
         cur.execute("PRAGMA foreign_keys=ON")
         cur.close()

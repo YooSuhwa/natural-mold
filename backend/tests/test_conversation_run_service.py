@@ -84,7 +84,6 @@ async def test_first_run_snapshots_current_agent_policy_and_copies_provenance(
         input_preview="first",
     )
 
-    # Then conversation and run share the same immutable stored-policy tuple.
     resolved = resolve_runtime_policy(agent.runtime_policy)
     assert conversation.runtime_policy_snapshot == runtime_policy_to_json(resolved.effective)
     assert (
@@ -129,7 +128,6 @@ async def test_existing_conversation_snapshot_survives_agent_policy_edit(
         input_preview="follow-up",
     )
 
-    # Then it reuses the conversation tuple instead of mutable agent state.
     assert (
         follow_up.runtime_policy_version,
         follow_up.runtime_policy_hash,
@@ -176,7 +174,6 @@ async def test_resume_rejects_parent_policy_tuple_mismatch_before_new_run(
             interrupt_id="i-1",
         )
 
-    # Then it fails closed with a stable bounded code before inserting a child.
     assert exc.value.status == 409
     assert exc.value.code == "RUNTIME_POLICY_SNAPSHOT_INVALID"
     assert exc.value.message == "RUNTIME_POLICY_SNAPSHOT_INVALID"
@@ -687,7 +684,6 @@ async def test_mark_stale_active_runs_scopes_to_conversation(db: AsyncSession) -
         "running",
         worker_instance_id="worker-a",
     )
-    # 같은 worker 의 동일하게 오래된 run 이라도 conversation 스코프 밖이면 건드리지 않는다.
     other.heartbeat_at = run_utc_now_naive() - timedelta(minutes=20)
 
     marked = await conversation_run_service.mark_stale_active_runs(

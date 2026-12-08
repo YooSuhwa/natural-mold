@@ -112,7 +112,6 @@ def test_resolver_uses_default_merge_base_for_new_branch(git_repo: tuple[Path, s
     )
     checked = _check(FORMAT_CHECKER, repo, result.stdout.strip())
 
-    # Then merge-base selects both branch changes rather than only HEAD's parent.
     assert result.returncode == 0
     assert result.stdout == f"{base}\n"
     assert result.stdout.strip() != _git(repo, "rev-parse", "HEAD^").stdout.decode().strip()
@@ -135,7 +134,6 @@ def test_resolver_rejects_invalid_or_missing_default_ref(
         },
     )
 
-    # Then it fails without reflecting the branch value.
     assert result.returncode != 0
     assert default_branch not in result.stdout + result.stderr
 
@@ -159,7 +157,6 @@ def test_resolver_rejects_malformed_event_values(
 
     result = _run(repo, environment)
 
-    # Then fixed output reflects none of the supplied values.
     assert result.returncode != 0
     assert result.stdout == ""
     assert result.stderr == "quality base resolution failed\n"
@@ -182,7 +179,6 @@ def test_nonancestor_before_is_not_fallback_and_checker_rejects(
     )
     checked = _check(TYPE_CHECKER, repo, resolved.stdout.strip())
 
-    # Then no fallback occurs and the checker fails closed.
     assert resolved.returncode == 0
     assert resolved.stdout == f"{nonancestor}\n"
     assert checked.returncode != 0

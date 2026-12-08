@@ -214,7 +214,6 @@ async def test_interrupted_stream_requires_a_witness_for_an_unrelated_child(
 ) -> None:
     turn = LiveTurn(db, child_case)
     await turn.grant_child()
-    # This committed prefix announced the child but retained no result or native close.
     await turn.append(*turn.child_events()[:2])
     reader = await turn.attach()
     assert (await anext(reader))["type"] == "RUN_STARTED"
@@ -289,8 +288,6 @@ async def test_late_grant_delivers_newly_visible_tail_once(
     stream = await turn.attach()
     prefix = await _through(stream, "already shown")
 
-    # The file notification was committed in the initial batch while its version
-    # was unavailable. Granting it adds a suffix to the already rendered frame list.
     await turn.grant_file()
     await turn.finish()
     remaining = [event async for event in stream]

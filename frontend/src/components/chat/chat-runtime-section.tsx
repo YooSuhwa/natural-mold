@@ -29,7 +29,6 @@ export interface ChatRuntimeSectionProps {
   readonly agentImageUrl?: string | null
   readonly agentName?: string
   readonly attachmentAdapter?: AttachmentAdapter
-  /** Composer 위 커스텀 힌트 (스킬 빌더 "예시로 시험" 등). */
   readonly composerHint?: ReactNode
   readonly enableMessageQueue?: boolean
   readonly enableRunSteer?: boolean
@@ -39,7 +38,6 @@ export interface ChatRuntimeSectionProps {
   readonly messages: Message[]
   readonly modelName?: string
   readonly showContextGauge?: boolean
-  /** 컨텍스트 게이지 한도(agent.model.context_window). null이면 비활성. */
   readonly contextWindow?: number | null
   readonly onRuntimeStatusChange: (status: ConversationRuntimeStatus) => void
   readonly onBeforeNewMessage?: () => void
@@ -110,7 +108,6 @@ export function ChatRuntimeSection({
       commandActions,
       linkedSkills,
       retryLastFailedRunId: latestRun?.status === 'failed' ? latestRun.id : undefined,
-      // A delayed run-query refresh must not clear quotes added to the next draft.
       resourceContextResetKey: `${activeConversationId}:${acceptedSubmission}`,
       onDictationStart: dictation.resetFailure,
     }),

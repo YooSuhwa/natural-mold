@@ -168,7 +168,7 @@ async def test_legacy_never_assesses(db: AsyncSession, monkeypatch: pytest.Monke
         raise AssertionError("legacy must not assess readiness")
 
     monkeypatch.setattr(readiness_service, "assess_agent", boom)
-    service = AuthzService(RecordingClient(allowed=frozenset()), mode="legacy")  # type: ignore[arg-type]
+    service = AuthzService(RecordingClient(allowed=frozenset()), mode="legacy")
     monkeypatch.setattr(runtime, "_current", service)
     await readiness_gate.require_agent_ready(db, unit_context(CALLER), agent.id)
 

@@ -14,7 +14,6 @@ from typing import Final
 BASE_PATTERN: Final = re.compile(r"[0-9a-fA-F]{7,40}\Z")
 PYTHON_SUFFIXES: Final = frozenset({".py", ".pyi"})
 GIT_TIMEOUT_SECONDS: Final = 30
-# Separate Python projects with their own dependencies and CI checks (not the backend's).
 SEPARATE_PROJECTS: Final = frozenset({"mcp-runtime"})
 
 

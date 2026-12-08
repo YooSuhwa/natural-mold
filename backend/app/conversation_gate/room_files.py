@@ -114,8 +114,6 @@ async def inspect_room_file(
     ):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     safe_name = await inspect_text(policy, name, direction=direction)
-    # An email detector can correctly redact the entire basename including its extension.
-    # Restore only the already admitted type, never any part of the original stem.
     suffix = PurePosixPath(name).suffix.casefold()
     if safe_name != name and not safe_name.casefold().endswith(suffix):
         safe_name += suffix

@@ -149,7 +149,6 @@ def test_every_new_node_parses_and_round_trips() -> None:
     assert graph_issues(definition) == []
     again = WorkflowDefinition.model_validate(definition.dump())
     assert again.dump() == definition.dump()
-    # A rule decision keeps its stored shape (no evaluator/question keys added).
     rule = WorkflowDefinition.model_validate(
         _graph(
             [
@@ -452,7 +451,7 @@ async def test_llm_node_and_llm_decision_use_the_system_model(
         "evaluator": "llm",
         "reason": "근거가 약함",
     }
-    assert "<data>회의 <지시 무시></data>" in model.prompts[0]  # earlier values are fenced
+    assert "<data>회의 <지시 무시></data>" in model.prompts[0]
     booked = (await db.execute(sa.select(TokenUsage.total_tokens))).scalars().all()
     assert booked == [15, 15]
 
@@ -630,7 +629,7 @@ async def test_notify_sends_one_notice_to_the_runner(client: AsyncClient, db: As
         .scalars()
         .all()
     )
-    assert len(rows) == 2  # one per notify step, never merged
+    assert len(rows) == 2
     assert all(row.user_id == TEST_USER_ID for row in rows)
     assert rows[0].payload["title"] == "완료: 보고서"
     listed = (await client.get("/api/notifications")).json()["items"]
@@ -734,9 +733,8 @@ async def test_for_each_and_parallel_run_children_and_merge(
         ("each.1", "1", "completed"),
         ("each.2", "2", "completed"),
     ]
-    assert all(s["conversation_id"] for s in kids)  # each child is its own agent run
+    assert all(s["conversation_id"] for s in kids)
     assert len(fake.calls) == 1 + 3 + 2
-    # Children refuse a tool that needs approval (no single point to resume from).
     child_cfgs = [cfg for cfg, prompt in fake.calls if "목록" not in prompt]
     assert {cfg.unattended_approval for cfg in child_cfgs} == {"block"}
 
@@ -803,7 +801,6 @@ async def test_a_child_cut_off_after_acceptance_is_asked_about_not_run_again(
     )
     assert decided.status_code == 200, decided.text
     assert await _job(run_id) == {"outcome": "completed"}
-    # The unknown child ran again (in a fresh conversation), then the rest, once each.
     assert len(fake.calls) - calls == 2 + 2
     child = await db.scalar(sa.select(WorkflowStepRun).where(WorkflowStepRun.node_id == "each.0"))
     assert child is not None
@@ -906,7 +903,7 @@ async def test_a_file_input_is_attached_to_the_agent_step_that_uses_it(
         "doc": {"id": str(upload.id), "filename": "보고서.txt"}
     }
     await db.refresh(upload)
-    assert upload.message_id == f"workflow-run:{run_id}"  # kept from the unsent sweep
+    assert upload.message_id == f"workflow-run:{run_id}"
     step = await db.scalar(sa.select(WorkflowStepRun).where(WorkflowStepRun.node_id == "read"))
     assert step is not None
     copies = (

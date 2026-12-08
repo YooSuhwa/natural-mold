@@ -87,7 +87,6 @@ const homeRoute = createRoute({
   getParentRoute: () => root,
   path: "/",
   component: () => {
-    // Existing demo bookmarks keep their fixture, pose or renderer when the product home opens.
     const params = new URLSearchParams(location.search);
     if (
       ["measure", "render", "pose", "studioRoom"].some((key) => params.has(key))

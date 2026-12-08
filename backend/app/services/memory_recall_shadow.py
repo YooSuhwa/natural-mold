@@ -28,7 +28,6 @@ from app.services import memory_embedder, memory_recall, memory_service
 from app.services.memory_digest import memory_digest
 
 logger = logging.getLogger(__name__)
-# No queue: overload only drops optional comparisons. No request waits for a slot.
 _MAX_TASKS = 4
 _tasks: set[asyncio.Task[None]] = set()
 
@@ -73,9 +72,6 @@ def schedule(
     keyword_tokens: int,
 ) -> None:
     """Start a comparison using the committed selection's IDs and rendered token estimate."""
-    # The model key includes the registry, provider, endpoint, name and dimensions.
-    # Hash the exact trial before the text-normalizing, tenant-keyed digest. Workers
-    # using the same active master key can aggregate the same trial's observations.
     identity = json.dumps((str(context.org_id), *trial), separators=(",", ":"))
     trial_id = memory_digest(
         context.tenant_id, "recall-shadow-v1-" + memory_embedder.text_hash(identity)
@@ -136,12 +132,9 @@ async def _compare(
             if not policy.read_enabled or policy.allowed_scopes not in ("both", filters.scopes):
                 _log("policy_changed", trial_id)
                 return
-            # A removed or changed input cannot be sent from a captured foreground query.
             if memory_recall.Query.of(await memory_recall.run_inputs(db, run)) != query:
                 _log("policy_changed", trial_id)
                 return
-            # Model resolution uses its own scoped session. Return the ledger connection
-            # before that lookup and the provider request, including on single-slot pools.
             await db.rollback()
             current = await memory_embedder.resolve_embedder(
                 context.tenant_id, org_id=context.org_id
@@ -189,5 +182,5 @@ async def _compare(
         )
     except TimeoutError:
         _log("timeout", trial_id)
-    except Exception:  # availability of a comparison can never change the delivered block
+    except Exception:
         _log("unavailable", trial_id)

@@ -73,7 +73,6 @@ async def test_interrupt_persists_correction_and_cancellation_in_one_request(
         ),
     )
 
-    # Then correction remains pending while durable cancellation awaits owner ack.
     assert response.status_code == 200
     await db.refresh(active)
     assert active.status == "canceling"
@@ -163,9 +162,6 @@ async def test_interrupt_api_dispatches_correction_only_after_owner_ack(
     assert detached_reader == ["durable-handoff"]
     await predecessor_task
 
-    # Then the predecessor acknowledges cancellation before the correction is claimed.
-    # A completed worker is removed from the registry. Join the actual worker
-    # observed by the executor, even when it finishes before the HTTP caller.
     with anyio.fail_after(15):
         successor_task = await correction_started
         await successor_task
@@ -275,7 +271,6 @@ async def test_enqueue_does_not_cancel_same_process_active_run(
         json=queued_turn(conversation_id, "ordinary-enqueue", "later", "enqueue"),
     )
 
-    # Then no process-local or durable cancellation is issued.
     assert response.status_code == 200
     assert detached_reader == ["ordinary-enqueue"]
     async with TestSession() as inspection:
@@ -367,7 +362,6 @@ async def test_interrupt_retry_does_not_cancel_its_resulting_run(
         json=payload,
     )
 
-    # Then replay returns the same input without canceling its resulting run.
     assert first.status_code == 200 and second.status_code == 200
     assert detached_reader == ["retry-interrupt", "retry-interrupt"]
     active_ids = registry.active_run_ids()

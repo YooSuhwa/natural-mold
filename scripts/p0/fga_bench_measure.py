@@ -18,7 +18,7 @@ async def bench(
     model_id: str,
     bad: list[tuple[str, str]],
 ) -> BenchResult:
-    rnd = random.Random(99)  # noqa: S311 - identical supplied artificial query sequence
+    rnd = random.Random(99)
 
     async def user_check() -> tuple[float, bool]:
         org = rnd.choice(orgs)

@@ -118,8 +118,6 @@ def enrich_model(model_name: str, base: dict[str, Any] | None = None) -> dict[st
         resolved = resolve.resolve_model(catalog, provider, name)
         for key, value in resolved.items():
             if key == "provider":
-                # Provider metadata stays under its own key so the caller can
-                # decide whether to surface base_url / api_type / etc.
                 if "provider_meta" not in result or result["provider_meta"] is None:
                     result["provider_meta"] = value
                 continue
@@ -131,7 +129,6 @@ def enrich_model(model_name: str, base: dict[str, Any] | None = None) -> dict[st
                 result[key] = value
 
     if "display_name" not in result or result["display_name"] is None:
-        # ``provider/model`` slugs render better as the bare canonical name.
         _, bare = _split_provider_prefix(model_name)
         result["display_name"] = bare or model_name
 

@@ -54,8 +54,6 @@ class TestRevisionChain:
     def test_m40_revises_m39(self) -> None:
         mod = _load("m40_marketplace_tables")
         assert mod.revision == "m40_marketplace_tables"
-        # Actual tail revision (file `m39_dedupe_system_credentials.py` but
-        # ``revision = 'm39_dedupe_system_creds'``).
         assert mod.down_revision == "m39_dedupe_system_creds"
         assert callable(mod.upgrade)
         assert callable(mod.downgrade)
@@ -140,7 +138,6 @@ class TestM41BackfillSemantics:
             version=None,
             package_metadata=None,
             used_by_count=0,
-            # Simulate pre-m41 snapshot: source_kind NULL.
             source_kind=None,
             origin_kind="created_by_me",
             org_id=TEST_ORG_ID,
@@ -161,7 +158,6 @@ class TestM41BackfillSemantics:
         await db.refresh(text_skill)
 
         assert text_skill.source_kind == "user"
-        # Text-kind row must NOT be touched by the package backfill.
         assert text_skill.origin_kind == "created_by_me"
 
     @pytest.mark.asyncio
@@ -240,7 +236,6 @@ class TestM41BackfillSemantics:
         await db.commit()
         await db.refresh(kskill)
 
-        # Explicit 'k-skill' must NOT be flipped to 'import'.
         assert kskill.source_kind == "k-skill"
 
 

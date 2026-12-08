@@ -29,9 +29,7 @@ LEASE_TOOL_GUARD = "app.agent_runtime.lease_bound_tool.LeaseBoundToolMiddleware"
 PREPARED_TASK_DISPATCH = "app.agent_runtime.prepared_task_middleware.PreparedTaskDispatchMiddleware"
 FILESYSTEM_MIDDLEWARE = "deepagents.middleware.filesystem.FilesystemMiddleware"
 EMPTY_CONTENT_RETRY = "app.agent_runtime.runtime.reliability.EmptyContentRetryMiddleware"
-# Adds the run's one-off recall message to the model request; the root only (plan 15).
 MEMORY_RECALL = "app.agent_runtime.runtime.memory_recall_middleware.MemoryRecallMiddleware"
-# Reads the run's admitted directives at a root model boundary. Opens no tool or provider.
 RUN_STEER = "app.agent_runtime.chat_steer_middleware.RunSteerMiddleware"
 
 LEASE_MIDDLEWARE_ALLOWLIST: frozenset[str] = frozenset(
@@ -49,16 +47,12 @@ LEASE_MIDDLEWARE_ALLOWLIST: frozenset[str] = frozenset(
         "langchain_anthropic.middleware.prompt_caching.AnthropicPromptCachingMiddleware",
         "langchain.agents.middleware.human_in_the_loop.HumanInTheLoopMiddleware",
         "langchain.agents.middleware.todo.TodoListMiddleware",
-        # Re-calls the model handler, so every retry is a normal lease send that
-        # opens its own fresh provider permit (``LeaseSendGuard``).
         EMPTY_CONTENT_RETRY,
         MEMORY_RECALL,
         "app.agent_runtime.runtime.root_context.RoomInstructionMiddleware",
         RUN_STEER,
-        # Projects an omission flag into a fixed model-only note; no I/O or tool dispatch.
         "app.agent_runtime.omitted_media.OmittedMediaMiddleware",
         "app.agent_runtime.runtime.goal_run.GoalRunMiddleware",
-        # Turn a provider's policy refusal into a notice; neither opens a tool or a provider.
         "app.agent_runtime.runtime.model_refusal.RefusalNoticeMiddleware",
         "app.agent_runtime.runtime.model_refusal.ProviderRefusalMiddleware",
     }

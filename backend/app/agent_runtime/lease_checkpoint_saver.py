@@ -128,7 +128,7 @@ class LeaseCheckpointSaver(BaseCheckpointSaver[str]):
         self,
         config: RunnableConfig | None,
         *,
-        filter: dict[str, Any] | None = None,  # noqa: A002 - BaseCheckpointSaver signature
+        filter: dict[str, Any] | None = None,
         before: RunnableConfig | None = None,
         limit: int | None = None,
     ) -> AsyncIterator[CheckpointTuple]:
@@ -139,8 +139,6 @@ class LeaseCheckpointSaver(BaseCheckpointSaver[str]):
         if namespace in self._seed.entries:
             ids.append(self._seed.entries[namespace].checkpoint_id)
         if before is not None:
-            # Subgraph replay asks for the newest checkpoint before the fork
-            # point; only this lease's own lineage can answer (others: empty).
             bound = (before.get("configurable") or {}).get("checkpoint_id")
             if not isinstance(bound, str):
                 raise CheckpointLineageDeniedError("list")
@@ -239,9 +237,6 @@ class LeaseCheckpointSaver(BaseCheckpointSaver[str]):
         task_path: str = "",
     ) -> None:
         namespace, checkpoint_id = self._scope(config)
-        # LangGraph may submit the first task's writes while its input checkpoint
-        # is still committing, even with sync durability. Only the matching put
-        # on this lease can provide a waiter. A failed put never grants ownership.
         if checkpoint_id is not None:
             pending = self._lineage.pending.get((namespace, checkpoint_id))
             if pending is not None:
@@ -257,8 +252,8 @@ class LeaseCheckpointSaver(BaseCheckpointSaver[str]):
     def _deny(self, *_args: Any, **_kwargs: Any) -> NoReturn:
         raise CheckpointLineageDeniedError("method")
 
-    get_tuple = list = put = put_writes = delete_thread = delete_for_runs = _deny  # type: ignore[assignment]
-    copy_thread = prune = get_delta_channel_history = _deny  # type: ignore[assignment]
+    get_tuple = list = put = put_writes = delete_thread = delete_for_runs = _deny
+    copy_thread = prune = get_delta_channel_history = _deny
 
     async def adelete_thread(self, thread_id: str) -> None:
         self._deny()

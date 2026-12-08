@@ -63,7 +63,6 @@ async def test_cancel_before_running_finalizes_run_as_canceled() -> None:
             source="chat",
             input_preview="cancel before start",
         )
-        # cancel API 가 워커보다 먼저 queued -> canceling 을 커밋한 상황 재현.
         await conversation_run_service.request_cancel_run(db, run)
         await db.commit()
         run_id = run.id
@@ -73,7 +72,7 @@ async def test_cancel_before_running_finalizes_run_as_canceled() -> None:
     async def never_stream(*args: Any, **kwargs: Any) -> AsyncGenerator[str, None]:
         nonlocal executor_called
         executor_called = True
-        if False:  # pragma: no cover - async generator 형태 유지
+        if False:
             yield ""
 
     user = CurrentUser(
@@ -134,7 +133,7 @@ async def test_worker_skips_finalization_when_run_already_terminal() -> None:
 
     async def never_stream(*args: Any, **kwargs: Any) -> AsyncGenerator[str, None]:
         raise AssertionError("executor must not run for a terminal run")
-        if False:  # pragma: no cover - async generator 형태 유지
+        if False:
             yield ""
 
     user = CurrentUser(
@@ -192,7 +191,6 @@ async def test_backfill_turn_attachments_stamps_orphan_rows(
         )
         await db.commit()
 
-    # No real checkpointer in unit tests — pin the resolved user message id.
     async def fake_resolve(_db: object, _conv: object, *, tree: object = None) -> str:
         return "resolved-user-msg-id"
 
@@ -248,7 +246,7 @@ async def test_backfill_runs_after_branch_activation(
     monkeypatch.setattr(conversation_run_worker, "_backfill_turn_attachments", fake_backfill)
 
     async def empty_stream(*_args: Any, **_kwargs: Any) -> AsyncGenerator[str, None]:
-        if False:  # pragma: no cover - async generator 형태 유지
+        if False:
             yield ""
 
     user = CurrentUser(
@@ -393,7 +391,7 @@ async def test_interrupted_run_transitions_before_trace_finalization(
     )
 
     async def empty_stream(*_args: Any, **_kwargs: Any) -> AsyncGenerator[str, None]:
-        if False:  # pragma: no cover - async generator 형태 유지
+        if False:
             yield ""
 
     user = CurrentUser(
@@ -465,7 +463,7 @@ async def test_completed_run_keeps_trace_before_transition_order(
     )
 
     async def empty_stream(*_args: Any, **_kwargs: Any) -> AsyncGenerator[str, None]:
-        if False:  # pragma: no cover - async generator 형태 유지
+        if False:
             yield ""
 
     user = CurrentUser(
@@ -519,7 +517,7 @@ async def _run_once(
         assert seen is not None
         if refused:
             seen.append(prompt[:500])
-        if False:  # pragma: no cover - async generator 형태 유지
+        if False:
             yield ""
 
     user = CurrentUser(id=TEST_USER_ID, email="test@test.com", name="Test User", is_super_user=True)

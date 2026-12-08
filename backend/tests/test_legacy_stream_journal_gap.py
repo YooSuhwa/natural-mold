@@ -154,7 +154,6 @@ async def test_committed_legacy_reader_gets_the_opening_event_without_the_commit
             )
         ) as stream:
             assert "event: message_start" in await anext(stream)
-            # Stored before the model produced anything, well inside the commit interval.
             await asyncio.wait_for(received.wait(), timeout=0.1)
             assert batches == [["r-1"]]
 
@@ -217,5 +216,4 @@ async def test_remote_legacy_reader_recovers_an_idle_batch_after_write_failure()
             await anext(stream)
             await anext(stream)
             await asyncio.wait_for(recovered.wait(), timeout=1.5)
-    # The opening event's own write failed; it is stored again ahead of the next batch.
     assert attempts == [["r-1"], ["r-1", "r-2"]]

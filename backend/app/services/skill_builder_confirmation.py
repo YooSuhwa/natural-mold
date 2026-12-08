@@ -104,8 +104,6 @@ async def confirm_builder_session(
         execution_profile=draft.execution_profile,
     )
     if zip_from_workspace and session.draft_workspace_path:
-        # 디스크 zip 경로는 어댑터 밖 파일도 실리므로 스캔 커버리지를 zip 소스에
-        # 맞춘다 — 널바이트 파일로 secret scan을 우회하는 갭 차단.
         await _merge_workspace_binary_secret_issues(
             validation_result,
             session.draft_workspace_path,
@@ -177,8 +175,6 @@ async def _confirm_create(
         provided=session.changelog_draft,
     )
     slug = await unique_skill_slug(db, context=context, requested=draft.slug)
-    # zip 빌드는 디스크 순회 + 압축이라 이벤트 루프에서 돌리지 않는다
-    # (improve의 replace_skill_storage 오프로드와 대칭).
     zip_bytes = await run_sync(
         partial(_draft_zip_bytes, session, draft, slug=slug, zip_from_workspace=zip_from_workspace)
     )

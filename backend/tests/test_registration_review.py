@@ -183,7 +183,6 @@ async def test_a_capability_holder_registers_without_waiting(
     assert created.status_code == 201, created.text
     assert created.json()["registration_state"] == "approved"
     assert await _requests(created.json()["id"]) == []
-    # The tool rule is its own: without that capability the same person's tool waits.
     waiting = await client.post("/api/tools", json=TOOL)
     assert waiting.json()["registration_state"] == "pending"
 
@@ -267,7 +266,7 @@ async def test_a_server_changed_after_approval_is_not_registered(db: AsyncSessio
     server.url = "https://elsewhere.example.test"
     assert not registered(server)
     server.url, server.headers = "https://mcp.example.test", {"X-Team": "a"}
-    assert not registered(server)  # a new header name is a new way to authenticate
+    assert not registered(server)
     server.headers = {}
     assert registered(server)
     server.name = "renamed"
@@ -299,7 +298,6 @@ async def test_only_administrators_see_and_decide_the_request(
             count = await client.get("/api/approvals/pending-count")
         return [item["id"] for item in page.json()["items"]], count.json()["count"]
 
-    # The registrant, a plain member and the sibling organization's administrator: nothing.
     for who, org in ((MEMBER, TEST_ORG_ID), (THIRD, TEST_ORG_ID), (OUTSIDER, OTHER_ORG_ID)):
         assert await sees(who, org) == ([], 0)
         refused = await _decide(client, test_app, row.id, APPROVE, who=who, org=org)
@@ -376,7 +374,6 @@ async def test_a_rejection_keeps_the_note_and_the_registrant_asks_again(
     assert (again.json()["state"], again.json()["can_request"]) == ("pending", False)
     second = await _pending(server_id)
     assert second.id != first.id
-    # Asking twice keeps the one request.
     await client.post(f"/api/mcp-servers/{server_id}/registration")
     assert [row.id for row in await _requests(server_id, "pending")] == [second.id]
     assert len(await _events(server_id, "registration.requested")) == 2
@@ -662,7 +659,6 @@ async def test_a_manager_blocks_and_unblocks_a_person_and_a_team(
         ("user", str(OTHER_USER_ID)),
         ("group", str(group)),
     ]
-    # Blocking the same person again answers the block that stands.
     again = await client.post(
         url, json={"principal_type": "user", "principal_id": str(OTHER_USER_ID)}
     )
@@ -733,7 +729,6 @@ async def test_only_the_servers_manager_reads_and_writes_blocks(
         assert (await client.post(url, json=body)).status_code == 404
         lift = await client.delete(f"{url}/{standing.json()['grant_id']}")
         assert lift.status_code == 404
-    # A tool of another server under this server's address is unknown.
     crossed = await client.post(_blocks(server, other_tool), json=body)
     assert crossed.status_code == 404
     assert (await client.get(_blocks(other_server, other_tool))).status_code == 404
@@ -745,7 +740,6 @@ async def test_only_the_servers_manager_reads_and_writes_blocks(
 async def test_a_blocked_persons_run_is_not_given_the_tool(
     client: AsyncClient, db: AsyncSession
 ) -> None:
-    # In legacy mode only the owner runs with the server, so the team block is read for them.
     agent = await add_agent(db)
     server, tool = await add_server(db)
     db.add(AgentMcpToolLink(agent_id=agent.id, mcp_tool_id=tool.id))
@@ -766,7 +760,7 @@ async def test_a_blocked_persons_run_is_not_given_the_tool(
         url, json={"principal_type": "user", "principal_id": str(OTHER_USER_ID)}
     )
     assert someone_else.status_code == 201, someone_else.text
-    assert await given() == [tool.name]  # another person's block is not mine
+    assert await given() == [tool.name]
     block = await client.post(url, json={"principal_type": "group", "principal_id": str(group)})
     assert block.status_code == 201, block.text
     assert await given() == []
@@ -797,7 +791,7 @@ async def test_why_a_call_is_refused(db: AsyncSession) -> None:
     server.registration_state = "rejected"
     assert await refusal() == "registration_not_approved"
     server.registration_state = "approved"
-    server.registration_fingerprint = "0" * 64  # the connection changed since approval
+    server.registration_fingerprint = "0" * 64
     assert await refusal() == "registration_not_approved"
     server.registration_fingerprint = None
 
@@ -815,7 +809,6 @@ async def test_why_a_call_is_refused(db: AsyncSession) -> None:
     assert await refusal(TEST_USER_ID) is None
     grant.state = "revoked"
     assert await refusal() is None
-    # A share of the tool is not a block, and a block of another tool is not this one's.
     db.add(
         ResourceGrant(
             org_id=TEST_ORG_ID,

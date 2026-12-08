@@ -136,8 +136,6 @@ async def prepare_message(
         reply_to_message_id=reply_message,
         reply_to_result_id=reply_result,
     )
-    # All references needed after inspection are immutable values. A slow detector
-    # must not retain the database connection or any command/execution lock.
     await db.rollback()
     proof = await inspect_room_text(scope, policy, command.text)
     name = None
@@ -292,8 +290,6 @@ async def apply_message(
                 RoomRequest.room_id == room_id, RoomRequest.message_id == message.id
             )
         )
-    # The post is visible atomically with its request and any eligible inbox input.
-    # The journal's deferred FK allows the synchronous dispatch to see its origin.
     event = await append_event(
         db,
         actor,

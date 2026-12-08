@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     import httpx
 
 
-_OWNER = "rooms-baseline-writer"  # JournalFixture.close also checks this ownership.
+_OWNER = "rooms-baseline-writer"
 
 
 @dataclass
@@ -140,8 +140,6 @@ async def ordinary_subscriptions(
     tasks: list[asyncio.Task[None]] = []
     async with asyncio.TaskGroup() as background:
         try:
-            # Admission and heartbeat setup occur before the sampled idle window.
-            # Renew early rows during setup as each account has a distinct active run.
             tasks.append(background.create_task(_heartbeat(rows)))
             for actor in readers[:1] if same_account else readers:
                 rows.append(await _ordinary(actor, mode))

@@ -145,7 +145,6 @@ class FileItem(BaseModel):
     name: str
     mime_type: str
     extension: str | None = None
-    # artifact_kind for generated files; None for attachments.
     kind: str | None = None
     size_bytes: int | None = None
     preview_url: str
@@ -153,7 +152,6 @@ class FileItem(BaseModel):
     message_id: str | None = None
     created_at: UtcDatetime
     editable: bool
-    # attached → how the run passed it to the model (``attachment_form``); None if unrecorded.
     model_input: str | None = None
     image_description: ImageDescriptionReady | ImageDescriptionUnavailable | None = None
     image_description_uses: list[ImageDescriptionUse] = Field(default_factory=list)
@@ -167,7 +165,7 @@ class MessageCreate(BaseModel):
 class MessageFeedbackBrief(BaseModel):
     """Current user's feedback on a message (None if unrated)."""
 
-    rating: str  # 'up' | 'down'
+    rating: str
 
 
 class TokenUsageBreakdown(BaseModel):
@@ -184,9 +182,6 @@ class TokenUsageBreakdown(BaseModel):
     cache_creation_tokens: int
     cache_read_tokens: int
     estimated_cost: float | None = None
-    # 스트리밍 timing 메트릭 (TTFT / 총 생성시간(ms) / 출력 tok/s). live-only —
-    # checkpointer에 영속되지 않아 새로고침 후엔 None. token/cost 옆에 실어
-    # 같은 SSE/변환 경로로 흐른다 (assistant-ui ``useMessageTiming`` 호환 개념).
     ttft_ms: float | None = None
     generation_ms: float | None = None
     tokens_per_second: float | None = None
@@ -195,7 +190,6 @@ class TokenUsageBreakdown(BaseModel):
 class MessageResponse(BaseModel):
     is_steer: bool = False
     is_inbox_input: bool = False
-    # Internal only. An older trace can include raw state from preceding turns.
     _withhold_trace: bool = PrivateAttr(default=False)
     _withhold_artifacts: bool = PrivateAttr(default=False)
 
@@ -214,7 +208,6 @@ class MessageResponse(BaseModel):
         self._withhold_trace = True
 
     id: uuid.UUID
-    # Keep checkpoint identity for chat actions while preserving the public UUID.
     runtime_message_id: str | None = None
     conversation_id: uuid.UUID
     role: str
@@ -225,29 +218,11 @@ class MessageResponse(BaseModel):
     feedback: MessageFeedbackBrief | None = None
     attachments: list[MessageAttachmentBrief] | None = None
     artifacts: list[ArtifactSummary] | None = None
-    # W7 — assistant 메시지에서만 채워진다. user/tool 메시지나 LangChain이
-    # ``usage_metadata``를 emit하지 않은 chunk는 ``None``.
     usage: TokenUsageBreakdown | None = None
-    # M-CHAT1b — parent message id in the branch tree. ``None`` for the root
-    # (first message). Frontend uses this to build assistant-ui's
-    # ``messageRepository`` so BranchPicker auto-detects siblings.
     parent_id: uuid.UUID | None = None
-    # checkpoint id this message was first emitted from. Frontend sends this
-    # back via ``/switch-branch`` when the user picks a sibling so the next
-    # turn forks from the right point.
     branch_checkpoint_id: str | None = None
-    # sibling message ids (1-based BranchPicker counts derive from this list).
-    # Empty list when there are no siblings. Active message id is included.
     siblings: list[uuid.UUID] = []
-    # Per-sibling checkpoint ids — same order as ``siblings``. Frontend posts
-    # the chosen sibling's checkpoint_id to ``/switch-branch`` to flip the
-    # active branch. Empty when ``siblings`` is empty.
     sibling_checkpoint_ids: list[str] = []
-    # M-CHAT1b HOTFIX2 — explicit (0-based) position of *this* message in the
-    # sibling list, so the frontend can render ``<branch_index+1 / branch_total>``
-    # without indexOf'ing the active id (which mis-fired when sibling order
-    # didn't match the picker's left-right semantics). ``None`` when this
-    # message has no siblings.
     branch_index: int | None = None
     branch_total: int | None = None
 
@@ -261,7 +236,6 @@ class MessagesEnvelope(BaseModel):
     adapter expectations.
     """
 
-    # The personal export omits run details but still needs the completion verdict.
     _unfinished_turn: bool = PrivateAttr(default=False)
 
     @property
@@ -275,10 +249,6 @@ class MessagesEnvelope(BaseModel):
     conversation_source: str | None = None
     messages: list[MessageResponse]
     active_run: ConversationRunHistoryResponse | None = None
-    # 최신 run (상태 무관). ``active_run`` 은 terminal run 을 보고하지 않아
-    # 마지막 turn 이 취소되었는지(canceled/canceling)를 새로고침·refetch 후에
-    # 알 수 없다. 메시지가 checkpointer 파생이라 run ↔ message id 매칭이
-    # 불가능하므로, 프론트는 이 필드로 "중단됨" notice 를 durable 하게 렌더.
     latest_run: ConversationRunHistoryResponse | None = None
     assistant_edit: AssistantEditResult | None = None
     active_tip_message_id: uuid.UUID | None = None

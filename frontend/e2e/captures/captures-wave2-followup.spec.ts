@@ -3,20 +3,6 @@ import { API_BASE, apiPostJson, expect, isRecord, test, type CsrfHeaders } from 
 import { sendMessage, setupLangGraphV3Agent } from '../langgraph-v3-helpers'
 import { capture, DESKTOP_VIEWPORT, settle, warmUpChatRoute } from './_capture-helpers'
 
-/**
- * Wave 2 follow-up 고스트 + 입력 히스토리 캡처:
- *
- *  1막 고스트   : 런 종료 → LLM 후속 제안 1개가 입력창에 연하게(placeholder처럼)
- *  2막 → 수락   : ArrowRight로 제안이 실제 입력으로 채워짐
- *  3막 타이핑   : 한 글자라도 입력하면 고스트가 사라지고 입력만 남음
- *               (지우면 다시 나타나고, Esc로 해제)
- *  4막 히스토리 : ↑로 이전 입력을 최신순 탐색, ↓로 복귀 + draft 복원
- *  5막 토글     : 컴포저 툴바에서 후속 제안 OFF → 런이 끝나도 고스트 없음
- *
- * scripted 모델 배포에선 followup 엔드포인트가 결정적 제안
- * ("방금 답변을 표로 정리해줘")을 돌려줘 전체 체인이 결정적이다.
- * Gated by E2E_CAPTURE_TOUR=1.
- */
 
 const WAVE = 'wave2-followup'
 const SUGGESTION = '방금 답변을 표로 정리해줘'
@@ -112,7 +98,6 @@ test.describe('Wave 2 follow-up ghost + composer history captures', () => {
     await composer.press('ArrowDown')
     await expect(composer).toHaveValue(SECOND_MESSAGE, { timeout: 10_000 })
     await composer.press('ArrowDown')
-    // 최신을 지나 내려오면 작성 중이던 draft가 복원된다 (readline 계약).
     await expect(composer).toHaveValue('작성 중이던 초안', { timeout: 10_000 })
     await settle(page)
     await capture(page, WAVE, '04-history-draft-restored.png')

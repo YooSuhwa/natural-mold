@@ -52,7 +52,7 @@ class HookRegistry:
                 continue
             try:
                 await hook.async_pre_call_hook(ctx)
-            except Exception:  # noqa: BLE001 — failure isolation
+            except Exception:
                 logger.warning(
                     "pre-call hook %s raised; continuing",
                     hook.name,
@@ -65,7 +65,7 @@ class HookRegistry:
                 continue
             try:
                 await hook.async_post_call_hook(ctx, result)
-            except Exception:  # noqa: BLE001 — failure isolation
+            except Exception:
                 logger.warning(
                     "post-call hook %s raised; continuing",
                     hook.name,
@@ -82,7 +82,7 @@ class HookRegistry:
                 continue
             try:
                 await hook.async_failure_hook(ctx, error)
-            except Exception:  # noqa: BLE001 — failure isolation
+            except Exception:
                 logger.warning(
                     "failure hook %s raised; continuing",
                     hook.name,

@@ -38,7 +38,6 @@ class LockClass(IntEnum):
     ENVELOPE = 12
     QUEUE = 13
     RUN_CAPACITY = 14
-    # Instructions for a run. Like every class from RUN on, it may follow any of them.
     STEER = 15
 
 

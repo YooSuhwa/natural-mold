@@ -42,8 +42,6 @@ async def list_skill_revisions(
     context: OrgContext = Depends(get_org_context),
     authz: AuthzService = Depends(get_authz),
 ) -> list[SkillRevisionSummary]:
-    # 리비전 목록 — 최신순 상한(형제 세션 목록과 동일한 bounded 계약).
-    # 저장/롤백마다 리비전이 늘므로 무제한 반환은 수백 행 응답·DOM으로 자란다.
     skill = await authorize_skill(db, authz, context, skill_id, "can_view")
     revisions = await skill_revision_service.list_revisions(
         db, skill=skill, user_id=user.id, limit=limit
@@ -96,7 +94,6 @@ async def list_skill_revision_files(
         return SkillRevisionFilesResponse(snapshot_pruned=True, files=[])
     entries = await skill_revision_service.list_revision_files(revision)
     if entries is None:
-        # pruned 플래그 없이 zip만 유실된 스냅샷 — 500 대신 pruned와 동일 계약.
         return SkillRevisionFilesResponse(snapshot_pruned=True, files=[])
     return SkillRevisionFilesResponse(
         snapshot_pruned=False,
@@ -112,9 +109,6 @@ async def list_skill_revision_files(
 async def get_skill_revision_file_content(
     skill_id: uuid.UUID,
     revision_id: uuid.UUID,
-    # 상한은 목록 필터와 같은 상수를 공유한다 — 비대칭이면 목록엔 있는데
-    # 내용은 422로 못 여는 파일이 생긴다 (R5/R6). 정확 일치 조회라 보안상
-    # 길이 캡은 불필요, DoS 위생 상한만 둔다.
     path: str = Query(
         ..., min_length=1, max_length=skill_revision_service.MAX_REVISION_FILE_PATH_CHARS
     ),
@@ -174,10 +168,6 @@ async def rollback_skill_revision(
         skill_revision_service.SkillRevisionRollbackUnsupported,
         skill_revision_service.SkillRevisionSnapshotMissing,
     ) as exc:
-        # pruned 플래그·zip 유실/손상 모두 files API와 동일한 "스냅샷 불가"
-        # 계약으로 정규화. 단 SnapshotMissing은 서비스가 **변이 전**에만
-        # 던진다 — 변이 후 FileNotFoundError까지 409로 뭉개면 부분 변이가
-        # "아무 일 없었음" 응답 뒤에 숨는다 (R5, validate-then-mutate).
         raise skill_revision_snapshot_unavailable() from exc
     await skill_revision_audit.record_revision_create_audit(
         db,
@@ -199,7 +189,6 @@ async def rollback_skill_revision(
     await db.refresh(skill)
     await db.refresh(restored)
     return SkillRollbackResponse(
-        # bare model_validate 대신 serializer — used_by_count/health enrichment 정렬.
         skill=await serialize_skill(db, skill, ResourceViewContext(user, context)),
         revision=SkillRevisionSummary.model_validate(restored),
     )

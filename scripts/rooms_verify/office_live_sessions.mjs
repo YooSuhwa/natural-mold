@@ -10,8 +10,6 @@ import {
   withUser,
 } from "./office_live_probe.mjs";
 
-// The isolated issuer shares the test gateway's cookie host, database and signing keys.
-// Only its access-token lifetime differs. This exercises the product's ordinary refresh.
 async function accessExpiry(context, fixture, baseURL) {
   const cookie = (await context.cookies(baseURL)).find(
     (candidate) => candidate.name === "moldy_at",
@@ -28,8 +26,6 @@ async function accessExpiry(context, fixture, baseURL) {
   return expiresAt;
 }
 
-// Log out the exact test session from an independent cookie jar. The open browser
-// retains its access and refresh cookies while the latter's server row is revoked.
 async function revokeRefresh(browser, context, baseURL) {
   const twin = await browser.newContext({
     baseURL,
@@ -48,8 +44,6 @@ async function revokeRefresh(browser, context, baseURL) {
   assert.ok((await context.cookies(baseURL)).some((cookie) => cookie.name === "moldy_rt"));
 }
 
-// Heartbeats do not carry private events and do not reauthorize an idle subscriber.
-// A normal human note makes the backend check the old stream's lease before delivery.
 async function publishToExpiredStream(browser, fixture, baseURL) {
   return withUser(browser, fixture, "manager", async ({ api }) => {
     const id = randomUUID();
@@ -90,7 +84,6 @@ async function sessionJourney(browser, fixture, options, revoked) {
     };
     page.on("response", onResponse);
     try {
-      // Waiting for actual cookie expiry preserves the server's clock and SSE lease.
       await delay(Math.max(0, expiresAt - Date.now()) + 1_000);
       await publishToExpiredStream(browser, fixture, baseURL);
 

@@ -201,7 +201,6 @@ async def test_tool_results_are_redacted_before_the_model_and_the_history() -> N
 
 
 async def test_a_declarative_subagent_gets_its_own_guard() -> None:
-    # ② only, so the root's ③ check cannot hide a missing child guard.
     send_only = RuleSet("send-only", 1, (Rule("ids", ("kr",), frozenset({"llm_send"}), "redact"),))
     child = _model(AIMessage(content="하위 작업 완료"))
     call = {
@@ -221,7 +220,6 @@ async def test_a_declarative_subagent_gets_its_own_guard() -> None:
 
 
 async def test_the_summary_call_is_guarded() -> None:
-    # A tiny context window makes Deep Agents summarize the earlier turns with the model.
     model = _model(
         AIMessage(content="요약: 고객 정보를 확인함"),
         AIMessage(content="답변"),
@@ -318,7 +316,7 @@ class _FakeDb:
         from app.models.guardrail_template import AgentGuardrailBinding
 
         if model is AgentGuardrailBinding:
-            return None  # no agent choice: the installation default applies
+            return None
         return SimpleNamespace(id=key, runtime_profile=self.profile, settings={})
 
 

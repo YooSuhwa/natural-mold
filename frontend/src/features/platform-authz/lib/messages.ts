@@ -13,7 +13,6 @@ function isKnown(code: string): code is ErrorCode {
   return (ERROR_CODES as readonly string[]).includes(code)
 }
 
-/** Localized copy for the S27 action errors; never echoes raw server text. */
 export function useAuthzErrorMessage(): (error: unknown) => string {
   const t = useTranslations('appSettings.authzOps.errors')
   return (error) =>

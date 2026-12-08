@@ -12,7 +12,6 @@ interface SpendLineChartProps {
   data: UsageDailyEntry[]
   metric: UsageMetric
   className?: string
-  /** Optional override of the chart label shown above the y-axis hint. */
   label?: string
 }
 
@@ -142,7 +141,6 @@ export function SpendLineChart({ data, metric, className, label }: SpendLineChar
           )
         })}
       </svg>
-      {/* X-axis labels — show first / mid / last to avoid overlap */}
       {sorted.length > 0 && (
         <div className="mt-1 flex justify-between moldy-ui-micro text-muted-foreground">
           <span>{sorted[0].date}</span>

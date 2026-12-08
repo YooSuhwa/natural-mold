@@ -21,7 +21,7 @@ async def test_idle_drain_tick_never_opens_openfga(
 ):
     monkeypatch.setattr("app.database.async_session", TestSession)
     clock = Clock()
-    await _queued(db, clock)  # due at 09:00 of the fixture day, tested before it
+    await _queued(db, clock)
     opened: list[str] = []
 
     def opener():
@@ -78,7 +78,7 @@ async def test_repair_run_skips_when_another_holds_the_lock(monkeypatch: pytest.
         return False
 
     monkeypatch.setattr(reconcile, "_try_repair_lock", held)
-    store = FakeTupleStore(fail_calls=1)  # any read would raise
+    store = FakeTupleStore(fail_calls=1)
     report = await reconcile.reconcile_store(TestSession, store, mode="repair")
     assert report.skipped and report.queued == 0 and store.fail_calls == 1
     dry = await reconcile.reconcile_store(TestSession, FakeTupleStore(), mode="dry_run")

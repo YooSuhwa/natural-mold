@@ -47,7 +47,6 @@ def test_application_registers_organization_tables_and_active_org_pointer() -> N
 def test_alembic_keeps_core_organization_revisions_on_one_chain() -> None:
     config = Config("alembic.ini")
     script = ScriptDirectory.from_config(config)
-    # Then: the core organization schema remains an ancestor of the single live head.
     assert len(script.get_heads()) == 1
     assert "m80_org_capabilities_invitations" in {
         revision.revision for revision in script.walk_revisions()
@@ -85,7 +84,6 @@ def test_live_revisions_upgrade_downgrade_and_repeat_on_sqlite() -> None:
                     for module in reversed(modules):
                         assert isinstance(module, RevisionOperations)
                         module.downgrade()
-                    # Then: all original tables and columns survive without the new pointer.
                     assert set(inspect(connection).get_table_names()) == set(baseline.tables)
                     assert "last_active_org_id" not in {
                         column["name"] for column in inspect(connection).get_columns("users")

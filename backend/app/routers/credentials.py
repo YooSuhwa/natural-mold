@@ -71,9 +71,6 @@ from app.services import model_discovery
 
 router = APIRouter(tags=["credentials"])
 
-# Operator-managed system credentials (Fix Agent / builder / image gen).
-# Same Cipher / definition machinery as user credentials but stored with
-# ``is_system=True`` so user-facing pickers never surface them.
 system_router = APIRouter(prefix="/api/system-credentials", tags=["credentials"])
 
 catalog_router = APIRouter(prefix="/api/credential-types", tags=["credentials"])
@@ -217,7 +214,7 @@ async def create_credential(
     change = await on_resource_created(db, cred, mode=authz.mode)
     await db.commit()
     await db.refresh(cred)
-    await apply_lifecycle(change, authz)  # read-your-writes before responding (8.6)
+    await apply_lifecycle(change, authz)
     await _maybe_sync_env_fallback(db, payload.definition_key)
     return _to_response(cred)
 
@@ -325,9 +322,6 @@ async def create_system_credential(
             status_code=400,
             detail=f"unknown definition '{payload.definition_key}'",
         )
-    # System credentials are operator-owned (user_id=NULL) so they survive
-    # any individual user's lifecycle and never leak through the user-scoped
-    # picker queries (``list_for_user`` filters ``is_system=False``).
     cred = await credential_service.create(
         db,
         CredentialCreation(
@@ -476,9 +470,6 @@ async def discover_models(
     except AppError as missing:
         if missing.status != 404 or not user.is_super_user:
             raise
-        # System LLM settings (ADR-019) discovers models from is_system
-        # credentials, which _load_owned (user-scoped) can't see. super_user
-        # owns system credentials, so allow discovery against them here.
         cred = await credential_service.get_system(db, credential_id)
     if cred is None:
         raise credential_not_found()
@@ -486,7 +477,7 @@ async def discover_models(
         results = await model_discovery.discover_from_credential(db, cred, kind=kind)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:  # noqa: BLE001 — opaque external errors
+    except Exception as exc:
         raise HTTPException(
             status_code=502,
             detail=f"model discovery failed: {exc}",

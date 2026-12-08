@@ -123,8 +123,6 @@ async def capture_admission(
                     "policy": target.policy_fingerprint,
                 }
         except ImageDescriptionDenied as error:
-            # An organization which has never enabled image descriptions retains the ordinary
-            # text-only attachment behavior. Save only a safe reason for enrolled organizations.
             if error.code in _DENIALS:
                 images[str(attachment_id)] = {"denied": error.code}
         except InvalidDescriptionInput as error:

@@ -11,18 +11,12 @@ import { ReadinessDialog } from './readiness-dialog'
 
 interface AuthCardConnectProps {
   readonly agentId: string
-  /** `fixable_by=me` connections the paused run asks for (card item names). */
   readonly resourceNames: readonly string[]
   readonly disabled: boolean
   readonly canContinue?: () => boolean
   readonly onConnected: () => void
 }
 
-/**
- * The S22 card's "연결하기": offered only when the agent's S21 check can connect one of
- * the asked connections in place (a per-user binding); otherwise the credential must be
- * reconnected on the credentials screen and the card keeps "다시 시도".
- */
 export function AuthCardConnect({
   agentId,
   resourceNames,

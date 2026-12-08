@@ -491,7 +491,6 @@ async def test_gated_chat_suppresses_ambient_graph_traces_and_provider_bodies(ca
             task = asyncio.create_task(protected_chat())
             try:
                 await asyncio.wait_for(entered.wait(), timeout=5)
-                # An unrelated Agent API run on this process retains its diagnostics.
                 with conversation_trace_scope(cfg, source="api"):
                     assert tracing_is_enabled() is True
                     assert tracing_v2_callback_var.get() is ambient_tracer

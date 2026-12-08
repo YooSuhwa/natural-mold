@@ -74,7 +74,6 @@ async def test_concurrent_signup_bootstraps_exactly_one_platform_org_and_company
         async with anyio.create_task_group() as tasks:
             tasks.start_soon(signup, "first-native@example.com")
             tasks.start_soon(signup, "second-native@example.com")
-        # Then: both join, but exactly one receives each explicit bootstrap authority.
         assert [reply.status_code for reply in responses] == [201, 201]
         assert sorted(reply.json()["user"]["is_super_user"] for reply in responses) == [False, True]
         async with stack.sessions() as db:
@@ -134,7 +133,6 @@ async def test_invitation_backed_signup_rejects_mismatch_without_orphan_and_comm
                 "invitation_token": token,
             },
         )
-        # Then: no account is left and the invitation remains pending.
         assert rejected.status_code == 403
         async with stack.sessions() as db:
             assert (

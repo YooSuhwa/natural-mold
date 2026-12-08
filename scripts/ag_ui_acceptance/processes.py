@@ -64,8 +64,6 @@ def scrub_logs(logfile: Path, env: dict[str, str]) -> str:
 def _exited(process: subprocess.Popen[bytes], timeout: float) -> bool:
     """Observe an exit without releasing the leader's PID before group cleanup."""
     if sys.platform != "linux" and hasattr(select, "kqueue"):
-        # Darwin does not expose waitid(WNOWAIT) in CPython. Registration after
-        # exit returns ESRCH, while observation of a running child returns NOTE_EXIT.
         change = select.kevent(
             process.pid,
             filter=select.KQ_FILTER_PROC,
@@ -97,7 +95,6 @@ def _exited(process: subprocess.Popen[bytes], timeout: float) -> bool:
 
 def _live_group(pgid: int) -> bool:
     if sys.platform == "linux":
-        # Minimal Python images omit procps. Read state only for our group.
         for task in Path("/proc").iterdir():
             if not task.name.isdecimal():
                 continue
@@ -111,7 +108,7 @@ def _live_group(pgid: int) -> bool:
             if int(group) == pgid and state not in {b"Z", b"X"}:
                 return True
         return False
-    result = subprocess.run(  # noqa: S603 - fixed BSD ps query limited to our numeric PGID
+    result = subprocess.run(
         ["/bin/ps", "-g", str(pgid), "-o", "pgid=,stat="],
         capture_output=True,
         text=True,
@@ -139,7 +136,6 @@ def _signal_group(process: subprocess.Popen[bytes], sig: signal.Signals) -> bool
     except ProcessLookupError:
         return False
     except PermissionError:
-        # On Darwin a group containing only zombies can return EPERM for all signals.
         if _live_group(process.pid):
             raise
         return False
@@ -152,7 +148,7 @@ def managed(
 ) -> Iterator[tuple[subprocess.Popen[bytes], Path]]:
     output = logs / f"{name}.log"
     with output.open("wb") as f:
-        process = subprocess.Popen(  # noqa: S603 - acceptance runner supplies argv without a shell
+        process = subprocess.Popen(
             args,
             cwd=cwd,
             env=env,
@@ -164,8 +160,6 @@ def managed(
         try:
             yield process, output
         finally:
-            # The unreaped leader reserves its PID even after an early exit. Descendants
-            # of Node/Playwright can continue in the group until the last signal.
             try:
                 _signal_group(process, signal.SIGTERM)
                 _exited(process, 12)
@@ -209,8 +203,7 @@ def wait_ready(
     while not _exited(process, 0) and time.monotonic() < deadline:
         if url:
             try:
-                # run.py and stack_workers.py supply their freshly allocated loopback HTTP ports.
-                with urlopen(url, timeout=2) as response:  # noqa: S310
+                with urlopen(url, timeout=2) as response:
                     if response.status == 200:
                         return
             except (URLError, HTTPError, TimeoutError, ConnectionError):

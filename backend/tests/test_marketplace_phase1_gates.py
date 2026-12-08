@@ -101,8 +101,6 @@ class TestGate1AccessControl:
         unrelated = uuid.uuid4()
         super_user = uuid.uuid4()
 
-        # Each row: (visibility, status, expected view dict by actor).
-        # Actors: O=owner, A=acl, U=unrelated, S=super.
         cases = [
             ("private", "draft", {"O": True, "A": False, "U": False, "S": True}),
             ("restricted", "published", {"O": True, "A": True, "U": False, "S": True}),
@@ -136,10 +134,8 @@ class TestGate1AccessControl:
     def test_disabled_item_install_blocked_for_everyone_except_super(self) -> None:
         owner = uuid.uuid4()
         item = _item(visibility="public", status="disabled", owner_id=owner, is_listed=True)
-        # Owner can VIEW but not install (Spec §10.8 disabled gate).
         assert can_install_item(item, _cu(owner)) is False
         assert can_install_item(item, _cu(uuid.uuid4())) is False
-        # super_user → rescue path.
         assert can_install_item(item, _cu(uuid.uuid4(), is_super=True)) is True
 
 
@@ -150,8 +146,6 @@ class TestGate2SecretSafety:
     pattern removal forces a Spec §13.1 update."""
 
     def test_filename_pattern_count_meets_spec(self) -> None:
-        # Spec §13.1 currently lists 9 filename rules; raising or lowering
-        # this is a deliberate decision that must update the spec too.
         assert len(SECRET_FILE_PATTERNS) >= 9
 
     def test_content_pattern_count_meets_spec(self) -> None:
@@ -331,7 +325,6 @@ class TestGate6BackwardCompatibility:
             tenant_id=TEST_TENANT_ID,
         )
         rd = skill_service.to_runtime_dict(skill)
-        # Legacy six — deepagents Filesystem backend depends on this.
         assert set(rd.keys()) == {
             "id",
             "name",
@@ -369,7 +362,6 @@ class TestGate7Listing:
 
         src = inspect.getsource(router_mod)
         if "/admin/items/" in src and "/listed" in src:
-            # Endpoint exists — must use require_super_user.
             assert "require_super_user" in src, (
                 "admin listed endpoint missing require_super_user dep"
             )

@@ -67,8 +67,6 @@ class QuoteScript:
         names = {tool["function"]["name"] for tool in request.get("tools", [])}
         if last["role"] == "tool":
             operation = "acknowledge"
-            # A failed filesystem operation is an observable worker result. Never treat
-            # the claimed file as written or hide failure by generating a substitute.
             content = str(last.get("content", ""))
             self.calls[-1]["tool_result"] = content[:1000]
             if not re.search(r"error|denied|failed|does not exist|not found", content, re.I):
@@ -242,8 +240,6 @@ async def read_pinned_goal_result(
 ) -> dict[str, Any] | None:
     if goal.get("status") != "completed":
         return None
-    # This experiment registers one quotation file. Follow the version on its
-    # completion receipt even when an artifact now exposes another current version.
     evidence = goal["last_evidence"]
     (check,) = evidence["checks"]
     if not evidence["all_passed"] or not check["passed"]:
@@ -271,8 +267,6 @@ async def read_pinned_goal_result(
     ):
         raise ValueError("pinned version bytes or producing run disagree with evidence")
     text = data.decode("utf-8")
-    # Repaired cases produced another version on the first failed attempt. The
-    # same artifact URL must reject that unrelated version, despite common ownership.
     unrelated = next(
         (item["version_id"] for key, item in artifacts.items() if key != run_id),
         None,
@@ -331,9 +325,6 @@ async def execute_case(
             else:
                 outputs = await read_files(client, cid)
                 latest = next((outputs[r["id"]] for r in reversed(runs) if r["id"] in outputs), {})
-                # One criterion means a failed file has zero verified progress. The
-                # same three unsuccessful judgements end either arm (or four total
-                # turns if progress elsewhere were possible).
                 if meets_task(latest.get("csv_text")) or len(runs) >= 3:
                     break
                 await submit(client, cid, _CONTINUE)

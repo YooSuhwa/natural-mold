@@ -65,7 +65,7 @@ SNAPSHOT = rows.Snapshot(
             grant_kind="delegation",
             condition_name="allowed_run_source",
             condition_context={"allowed_sources": ["CHAT"]},
-        ),  # fmt: skip
+        ),
         _grant("agent", "consumer", "user", U, resource_id=A, expires_at=NOW + (NOW - GRANTED)),
     ),
 )
@@ -79,7 +79,7 @@ def test_full_snapshot_is_model_valid_sorted_and_deduplicated():
     produced = expected_tuples(SNAPSHOT, now=NOW)
     assert [model_violation(item) for item in produced if model_violation(item)] == []
     assert list(produced) == sorted(set(produced), key=lambda item: item.sort_key)
-    assert len(produced) == 32  # 13 org facts + 13 resource rows + 6 grants
+    assert len(produced) == 32
 
 
 def test_input_order_and_duplicates_do_not_change_the_result():
@@ -100,7 +100,6 @@ def test_suspended_member_loses_role_group_and_direct_grant_tuples():
         for item in produced
         if item.user == ref("user", U)
     }
-    # Ownership stays on the resource row (in_boundary refuses it); tenant facts are separate.
     assert kept == {
         ("owner", "agent"),
         ("owner", "mcp_server"),

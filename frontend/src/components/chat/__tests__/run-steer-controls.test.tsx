@@ -74,7 +74,6 @@ const fileRef: ResourceContextReference = {
   label: 'brief.pdf',
 }
 
-/** Leaves each file "to be uploaded on send", as the app's adapter does. */
 const attachments = {
   accept: '*',
   add: vi.fn<AttachmentAdapter['add']>(),
@@ -126,7 +125,6 @@ function Runtime({ children, running = true }: PropsWithChildren<{ running?: boo
 
 const onInterrupt = vi.fn()
 
-/** The confirmation step of "지금 반영", kept open so each state can be read. */
 function Send({
   initialReferences = [],
   approvalRunId,

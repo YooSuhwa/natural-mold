@@ -114,7 +114,6 @@ async def _llm_credentials(
                 subject.tenant_id,
             )
             if owned and row.status != "active":
-                # The default resolver may otherwise try to open an inactive personal key.
                 raise AppError(
                     "independent_credential_unavailable",
                     "모델 연결을 사용할 수 없습니다",
@@ -150,7 +149,6 @@ async def _connection(
 ) -> dict[str, Any] | None:
     missing = tool_not_found() if isinstance(resource, Tool) else mcp_server_not_found()
     await resolver.require_resource(resource, kind, missing)
-    # The ordinary resolver separates identity/grant selection from opening the credential.
     row = await resolver.credential_for(resource, kind)
     resolver.raise_missing()
     if (

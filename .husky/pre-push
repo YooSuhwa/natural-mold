@@ -2,7 +2,6 @@
 set -eu
 ROOT="$(git rev-parse --show-toplevel)"
 GIT_LOCAL_ENV_VARS="$(git rev-parse --local-env-vars)"
-# Git emits one trusted variable name per line.
 unset $GIT_LOCAL_ENV_VARS
 cd "$ROOT"
 exec python3 scripts/pre_push_checks.py "$1"

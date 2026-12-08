@@ -79,7 +79,6 @@ Kind = Literal["ask", "auto", "when", "hidden"]
 Path = Literal["chat", "trigger", "workflow", "api"]
 PATHS: Final[tuple[Path, ...]] = ("chat", "trigger", "workflow", "api")
 BUILTIN_TOOLS: Final = ("write_file", "edit_file", "execute")
-# Levels a conversation grant may lift without the company opening them first (plan Q5).
 GRANTABLE_BY_DEFAULT: Final = frozenset({ToolRiskLevel.WRITE_INTERNAL})
 
 AUTO_ALLOWED: Final = APPROVAL_AUTO_ALLOWED
@@ -106,7 +105,6 @@ class Decision:
     kind: Kind
     layer: str
     rule: Condition | None = None
-    # A second rule that also asks when it holds (the company's, beside the agent's).
     also: Condition | None = None
 
     def for_arguments(self, args: Mapping[str, Any]) -> Literal["hidden", "ask", "auto"]:
@@ -119,7 +117,7 @@ class Decision:
             values = {"args": args}
             if holds(self.rule, values) or (self.also is not None and holds(self.also, values)):
                 return "ask"
-        except Exception:  # noqa: BLE001 - an unreadable conditional rule requires approval
+        except Exception:
             return "ask"
         return "auto"
 
@@ -129,7 +127,6 @@ class Decision:
 
 
 _ALL_MODES: Final = frozenset(MODES)
-# Layers no agent setting, conversation grant or tool default can change.
 COMPANY_FIXED: Final = frozenset(
     {
         "company_block",
@@ -160,7 +157,7 @@ def _by_mode(mode: str, layer: str, rule: Condition | None) -> Decision:
         return Decision("auto", layer)
     if mode == "when" and rule is not None:
         return Decision("when", layer, rule)
-    return Decision("ask", layer)  # ``always``, or a ``when`` whose rule cannot be read
+    return Decision("ask", layer)
 
 
 def _ref(tool: ToolRef | str) -> ToolRef:
@@ -175,9 +172,9 @@ def _setting(
     found = settings.tools.get(ref.key)
     if found is not None:
         return found
-    named = settings.tools.get(ref.name)  # saved by name, before keys
+    named = settings.tools.get(ref.name)
     if named is not None and ambiguous and named.mode == "never":
-        return None  # which tool it meant is unknown: the ask stays
+        return None
     return named
 
 
@@ -215,7 +212,6 @@ def decide(
     cannot lift an ask there.
     """
     ref = _ref(tool)
-    # A background task tool is decided as what it is: handing work to a child agent.
     hands_on = delegated(ref) is not None
     company, ref, level = judged(company, ref, level)
     name = ref.name
@@ -228,7 +224,7 @@ def decide(
         return Decision("ask", "company_always")
     company_rule = _company_rule(found)
     if found is not None and found.allowed is not None:
-        allowed = found.allowed  # the tool's own modes win over its level's action
+        allowed = found.allowed
         if len(allowed) == 1:
             return _by_mode(next(iter(allowed)), "company_tool_locked", company_rule)
     elif action == "approval":
@@ -244,7 +240,6 @@ def decide(
         if setting.mode == "always":
             return Decision("ask", "tool_always")
         if setting.mode == "when":
-            # Where the company forbids "never", its own rule keeps asking beside the agent's.
             also = company_rule if "never" not in allowed else None
             return Decision("when", "tool_when", setting.rule, also)
         return Decision("auto", "tool_never")
@@ -252,7 +247,6 @@ def decide(
     if hands_on and DELEGATION_TOOL in legacy_always:
         asked_before = True
     if asked_before and "always" in allowed:
-        # An ask the agent set through the human_in_the_loop middleware (before this feature).
         return Decision("ask", "tool_always")
     lifts = "never" in allowed
     if lifts and path == "chat" and (ref.key in grants or (name in grants and not ambiguous)):
@@ -309,7 +303,6 @@ def decide_part(
     """
     names = [whole]
     if delegated(whole) is not None:
-        # A child started in the background is the same part of the same delegation.
         company, whole, level = judged(company, whole, level)
         names.append(DELEGATION)
     if company is not None and company.always_asks(whole):
@@ -371,7 +364,7 @@ def grantable(
         return False
     found = company.tool_policy(ref) if company is not None else None
     if found is not None and found.allowed is not None:
-        return "never" in found.allowed  # the company said which modes this tool may take
+        return "never" in found.allowed
     action = _action(company, level)
     return level in GRANTABLE_BY_DEFAULT or action in ("allow", "approval_relaxable")
 
@@ -385,10 +378,8 @@ class ToolApprovalPlan:
     company: ToolRiskPolicy | None = None
     grants: frozenset[str] = frozenset()
     legacy_always: frozenset[str] = frozenset()
-    # Who and where, for the audit of a risky call that ran without asking (plan Q9).
     audit: AuditTarget | None = None
 
-    # Some tool of the run (the root's or a child's) carries its own approval default.
     defaults: bool = False
 
     @property
@@ -526,7 +517,7 @@ def _when(entry: Mapping[str, Any], decision: Decision) -> dict[str, Any]:
     def when(request: Any) -> bool:
         try:
             return decision.for_arguments(request.tool_call.get("args") or {}) != "auto"
-        except Exception:  # noqa: BLE001 - an unreadable tool invocation requires approval
+        except Exception:
             return True
 
     return {**_described(entry, decision.reason), "when": when}
@@ -546,13 +537,13 @@ def _dispatched(
         try:
             args = request.tool_call.get("args") or {}
             return found(args).for_arguments(args) != "auto"
-        except Exception:  # noqa: BLE001 - a call that cannot be read asks (plan 3.4)
+        except Exception:
             return True
 
     def description(tool_call: Any, _state: Any, _runtime: Any) -> str:
         try:
             reason = found(tool_call.get("args") or {}).reason
-        except Exception:  # noqa: BLE001 - the card still says what is asked
+        except Exception:
             reason = whole.reason
         return (
             f"승인이 필요합니다 ({reason}).\n\n도구: {tool_call.get('name')}\n"
@@ -578,9 +569,7 @@ def _set_parts(
 @dataclass(slots=True)
 class Applied:
     interrupt_on: dict[str, Any] | None
-    # Tools at write level or above that will run without asking (audited when called).
     auto_allowed: dict[str, str] = field(default_factory=dict)
-    # The same per part: tool name → the part a call names → (the part's key, the layer).
     auto_parts: dict[str, dict[str, tuple[str, str]]] = field(default_factory=dict)
 
 
@@ -608,7 +597,6 @@ def apply(
     targets: list[BaseTool | str] = [*tools, *BUILTIN_TOOLS]
     twice = ambiguous_names(ref_of(tool) for tool in targets)
     for tool in targets:
-        # ``interrupt_on`` is keyed by the name the model calls (a run may have renamed it).
         name = tool if isinstance(tool, str) else tool.name
         decision = plan.decide(tool, ambiguous=ref_of(tool).name in twice)
         if decision.kind == "hidden":
@@ -631,7 +619,7 @@ def apply(
                 }
             continue
         if decision.kind == "ask":
-            if decision.layer != "risk_default":  # the default ask keeps its own wording
+            if decision.layer != "risk_default":
                 result[name] = _described(base, decision.reason)
         elif decision.kind == "when" and decision.rule is not None:
             result[name] = _when(base, decision)
@@ -673,7 +661,6 @@ def _tightened(
             slug: plan.decide_part(part, tool, root=False) for slug, part in parts_of(tool).items()
         }
         if any(one != decision for one in by_part.values()):
-            # What the child has now answers for a part whose own decision changes nothing.
             kept = Decision("ask" if result.get(tool.name) else "auto", "risk_default")
             settled = {slug: _child_part(one, kept) for slug, one in by_part.items()}
             _set_parts(
@@ -699,8 +686,6 @@ def _tightened(
     return result
 
 
-# How an ask reaches a person on each path (plan Q4): chat shows the card; a workflow step
-# waits in the inbox; schedules and API deployments wait or answer BLOCKED by their own setting.
 DELIVERY: Final[dict[Path, str]] = {
     "chat": "card",
     "workflow": "wait",
@@ -713,13 +698,13 @@ DELIVERY: Final[dict[Path, str]] = {
 class Effective:
     """One cell of the "실제 적용" table."""
 
-    tool: str  # the resource key
+    tool: str
     level: str
     path: Path
     kind: Kind
     layer: str
     reason: str
-    delivery: str  # how an ask reaches a person on this path (``DELIVERY``)
+    delivery: str
     rule: Condition | None = None
 
 
@@ -853,7 +838,7 @@ class AutoAllowedAuditMiddleware(AgentMiddleware):
         return (self.layers[tool], None) if tool in self.layers else None
 
     @property
-    def name(self) -> str:  # type: ignore[override]
+    def name(self) -> str:
         return "MoldyToolApprovalAuditMiddleware"
 
     async def _record(self, call: Mapping[str, Any], layer: str, part: str | None) -> None:
@@ -887,7 +872,7 @@ class AutoAllowedAuditMiddleware(AgentMiddleware):
                     },
                 )
                 await db.commit()
-        except Exception:  # noqa: BLE001 - never fail the call over its audit row
+        except Exception:
             import logging
 
             logging.getLogger(__name__).warning("auto-allowed audit failed tool=%s", tool)
@@ -900,4 +885,4 @@ class AutoAllowedAuditMiddleware(AgentMiddleware):
         return await handler(request)
 
     def wrap_tool_call(self, request: Any, handler: Any) -> Any:
-        return handler(request)  # async runs only; sync calls are not audited
+        return handler(request)

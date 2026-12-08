@@ -97,7 +97,6 @@ def _row(
     )
     if stamp:
         raw["conversation_gate_version"] = stamp
-    # Exercise the journal reader, where an old row can lack a strict producer's version.
     record = MessageEvent(conversation_id=_THREAD, assistant_msg_id=str(_RUN))
     row = _entry(record, raw, seq, (), None)
     assert row is not None
@@ -410,7 +409,7 @@ async def test_strict_replay_scopes_text_and_usage_to_each_authorized_child() ->
     for value in ("sensitive-", "example.org", "unreviewed-child", "Unbound", public_names[hidden]):
         assert value.encode() not in body
     assert last.terminal and frames[-1]["type"] == "RUN_FINISHED"
-    assert "usage" not in frames[-1]  # Existing AG-UI ownership rule for a run with a hidden child.
+    assert "usage" not in frames[-1]
     started = [e["subagentRunId"] for e in frames if e["type"] == "SUBAGENT_STARTED"]
     assert started == [public_names[first], public_names[second]]
     assert [

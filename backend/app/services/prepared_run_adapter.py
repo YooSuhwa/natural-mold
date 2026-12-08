@@ -133,7 +133,6 @@ def _require_locked(
 
 
 def _execution_metadata(cfg: AgentConfig, display_names: dict[str, str]) -> AgentConfig:
-    # The prepared graph retains its fallbacks; the execution envelope strips their settings.
     input_rate, output_rate = cfg.stream_token_rates
     return dataclasses.replace(
         cfg,
@@ -197,8 +196,6 @@ class PreparedRunResolver:
         if await conversation_has_attachments(
             db, conversation_id=run.conversation_id, context=request.context
         ):
-            # 1A expands attachment references per model call from live upload rows;
-            # the lease has no frozen copy of them yet.
             raise unsupported("attachment_input")
         pinned = await run_guardrails(
             db,
@@ -231,14 +228,11 @@ class PreparedRunResolver:
             news = selected_room_news(cfg.tools_config)
             await bind_configured_room_news(db, run, room_context, news)
             if news is not None:
-                # The ordinary compiler installs ConnectionGuardMiddleware. The lease compiler
-                # cannot freeze its native per-user interrupt, so use the guarded worker.
                 raise unsupported("middleware:connection_guard")
             bind_run_clock(run, selected_clock_id(cfg.tools_config))
         cfg.guardrail_resolved = True
         rules = effective_rules(cfg)
         if has_approval_rules(rules):
-            # Approval rules are interrupt_on predicates, which frozen inputs cannot hold.
             raise unsupported("guardrail_policy")
         model = lease_model_spec(
             provider=cfg.provider,
@@ -269,14 +263,12 @@ class PreparedRunResolver:
             write_policy=self._memory.write_policy,
         )
         cfg.secret_values |= resolved.secret_values
-        cfg.memory_run_id = str(run.id)  # plan 15 (5.4): recall keyed by the resume chain
+        cfg.memory_run_id = str(run.id)
         memory_prompt, recalled = await self._memory.context(cfg, db)
         read_scopes = cfg.memory_search_scopes
-        # A lease carries no ``search_memory`` yet (it would need a snapshot-safe tool).
         cfg.memory_search_scopes = None
         from app.agent_runtime.runtime.memory_context import memory_tiers_prompt
 
-        # A lease never writes memory (``memory_tools`` is refused) and reads by recall only.
         tiers = memory_tiers_prompt(
             read_scopes=read_scopes,
             write_scopes=None,
@@ -286,9 +278,7 @@ class PreparedRunResolver:
         )
         if tiers:
             memory_prompt = f"{memory_prompt}\n\n{tiers}" if memory_prompt else tiers
-        # Nor the tools that read earlier conversations: they open their own sessions.
         cfg.past_conversations = False
-        # Nor background subagents: their tools open their own sessions too.
         cfg.async_subagents = ()
         cfg.conversation_messages = False
         cfg.recalled_memories = recalled or None

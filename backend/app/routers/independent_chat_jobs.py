@@ -74,7 +74,6 @@ async def create_job(
     _csrf: None = Depends(verify_csrf),
 ) -> IndependentJobOut:
     conversation = await owned_conversation(conversation_id, db, context)
-    # Decided before anything is written: the answer is read in another session.
     worker = await handed()
     accepted = await accept_independent_job(db, conversation, run_id, data, context)
     result = await describe_job(db, accepted.job, context)
@@ -93,11 +92,9 @@ async def create_job(
             metadata={"job_id": str(accepted.job.id), "parent_run_id": str(run_id)},
         )
     if worker and accepted.input_id is not None:
-        # The run and its job commit together: a run worker starts it, never this process.
         await enqueue_run(db, context, run_id=accepted.job.child_run_id, input_id=accepted.input_id)
     await db.commit()
     if accepted.input_id is not None and not worker:
-        # Recovery owns the committed claimed input even if this process stops here.
         background.add_task(launch_claimed_input, accepted.input_id)
     return result
 

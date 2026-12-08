@@ -1,11 +1,5 @@
 'use client'
 
-/**
- * 실측 A/B 벤치마크 비교 (Phase 3 §4) — run.benchmark의 with/without 지표를
- * 바 차트로 비교한다. llm-2(measured) 런은 "실측" 배지, 레거시 런은 "추정"
- * 라벨로 정직하게 구분한다 (가짜 데이터 금지 원칙).
- */
-
 import { useTranslations } from 'next-intl'
 
 import { Badge } from '@/components/ui/badge'
@@ -24,7 +18,6 @@ function ratePercent(value: number): string {
   return `${Math.max(0, Math.min(100, Math.round(percent)))}%`
 }
 
-/** Signed percent for deltas — a regression (negative delta) must stay negative. */
 function signedRatePercent(value: number): string {
   const percent = Math.round(value <= 1 && value >= -1 ? value * 100 : value)
   const clamped = Math.max(-100, Math.min(100, percent))

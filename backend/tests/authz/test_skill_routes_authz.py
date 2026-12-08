@@ -117,7 +117,7 @@ async def test_shadow_answers_legacy_and_samples_each_decision(client: AsyncClie
     listed = await client.get("/api/skills")
 
     assert [row["id"] for row in listed.json()] == [str(mine)]
-    assert client_.queries == []  # decided off the request path by the recorder
+    assert client_.queries == []
     detail = [(s.obj, s.permission, s.legacy, s.resource_org_id) for s in samples[:2]]
     assert detail == [
         (f"skill:{mine}", "can_view", Verdict.ALLOW, TEST_ORG_ID),

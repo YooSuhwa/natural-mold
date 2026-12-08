@@ -10,13 +10,10 @@ const mocks = vi.hoisted(() => ({
   },
 }))
 
-// ToolGroupContainer가 쓰는 유일한 aui API는 useAuiState다. 검색 그룹의 출처 집계는
-// `s.message.parts[i].result`를 읽으므로, parts를 직접 주입할 수 있게 mock한다.
 vi.mock('@assistant-ui/react', () => ({
   useAuiState: <T,>(selector: (state: AuiState) => T): T => selector(mocks.state),
 }))
 
-// mock 등록 이후에 import해야 컴포넌트가 mock된 useAuiState를 본다.
 const { ToolGroupContainer } = await import('../tool-group-container')
 
 function tavilyResult(urls: readonly string[]): unknown {
@@ -85,7 +82,6 @@ describe('ToolGroupContainer', () => {
         </ToolGroupContainer>,
       )
       expect(screen.getByText('출처 9개')).toBeInTheDocument()
-      // 고유 도메인 4종 → 배지는 최대 3개만(S/R/V — s가 3회로 최빈)
       expect(screen.getByText('S')).toBeInTheDocument()
       expect(screen.getByText('R')).toBeInTheDocument()
       expect(screen.getByText('V')).toBeInTheDocument()
@@ -137,7 +133,6 @@ describe('ToolGroupContainer', () => {
     })
 
     it('비-검색 그룹(read_file)은 출처 행을 띄우지 않는다', () => {
-      // read_file이지만 parts에 검색 모양 result가 있어도 집계하면 안 된다.
       setParts([
         { result: tavilyResult(['https://a.com/1', 'https://b.com/2']) },
         { result: tavilyResult(['https://c.com/3']) },

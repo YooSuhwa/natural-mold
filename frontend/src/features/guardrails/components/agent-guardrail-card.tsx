@@ -28,7 +28,6 @@ import {
 
 const MODES: readonly AgentGuardrailMode[] = ['inherit', 'template', 'off']
 
-/** The agent settings card: follow the company, pick a template or switch off (plan §3.4). */
 export function AgentGuardrailCard({ agentId }: { agentId: string }) {
   const t = useTranslations('guardrails.agent')
   const guardrails = useAgentGuardrails(agentId)
@@ -209,7 +208,6 @@ function AgentGuardrailForm({ agentId, saved }: { agentId: string; saved: AgentG
   )
 }
 
-/** Only real changes on rules the company left open are sent. */
 function overridesFor(
   rules: readonly GuardrailRule[],
   overrides: Record<string, GuardrailRuleOverride>,
@@ -281,7 +279,6 @@ function RuleRow({
   )
 }
 
-/** The company's tool risk actions, read-only here (C5). */
 function ToolRiskSummary({ actions }: { actions: ToolRiskActions }) {
   const t = useTranslations('guardrails')
   return (

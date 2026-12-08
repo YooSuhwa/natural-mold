@@ -108,7 +108,6 @@ async def _run(
     subagents: list[dict[str, Any]] | None = None,
 ) -> tuple[ToolRecordingModel, Any, RunnableConfig]:
     model = ToolRecordingModel(responses=[response, AIMessage(content="끝")], offered=[])
-    # What the runtime starts from: default approvals from the tools' risk metadata.
     defaults = _default_interrupt_on_from_tools(tools)
     agent = build_agent(
         model,
@@ -158,7 +157,6 @@ def test_allow_drops_only_the_default_approval() -> None:
         policy,
     )
 
-    # The agent's own approval stays; code execution keeps its default approval.
     assert relaxed == {
         "write_file": custom,
         "execute": {"allowed_decisions": ["approve", "reject"]},
@@ -285,7 +283,7 @@ async def test_the_company_saves_actions_per_level_and_keeps_them_when_omitted(
         client,
         {"mode": "open", "tool_risk": {"external_mutation": "block", "read_only": "approval"}},
     )
-    later = await _put(client, {"mode": "off"})  # the 4-2 screen sends no tool_risk
+    later = await _put(client, {"mode": "off"})
 
     assert saved.status_code == 200, saved.text
     expected = {**DEFAULT_ACTIONS, "external_mutation": "block", "read_only": "approval"}

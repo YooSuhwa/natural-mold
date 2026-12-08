@@ -25,10 +25,8 @@ type ImeSafeComposerInputProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement
   addAttachmentOnPaste?: boolean
   autoFocusKey?: string | number | null
   restoreFocusOnTextClear?: boolean
-  /** `now`: apply to the running work right away instead of waiting in the queue. */
   enableRuntimeQueue?: boolean
   queueSend?: (now: boolean) => void
-  /** What Enter does while the agent is working; Cmd/Ctrl+Enter does the other one. */
   runningEnter?: 'queue' | 'steer'
 }
 
@@ -174,8 +172,6 @@ export const ImeSafeComposerInput = forwardRef<HTMLTextAreaElement, ImeSafeCompo
       }
       if (hasQueue && effectiveSubmitMode === 'enter') {
         event.preventDefault()
-        // While the agent works, Enter and Cmd/Ctrl+Enter are opposites: one waits its
-        // turn, the other applies now. With nothing running there is only "send".
         send(threadState.isRunning && (runningEnter === 'steer') !== modified)
         return
       }
@@ -245,8 +241,6 @@ export const ImeSafeComposerInput = forwardRef<HTMLTextAreaElement, ImeSafeCompo
             composedText.length - afterComposition.length,
           )
 
-          // Dictation updates the runtime while an IME owns the textarea. Reconcile only when
-          // the original context still surrounds the IME edit; otherwise the DOM is authoritative.
           const canReconcileDictation =
             composedText.startsWith(beforeComposition) &&
             composedText.endsWith(afterComposition) &&

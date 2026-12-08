@@ -23,7 +23,6 @@ describe('MCP Apps Tools resource', () => {
   })
 
   it('omits the renderer when no authorized conversation exists', () => {
-    // Given a draft or side surface without a real conversation/run binding.
     vi.mocked(Tools).mockClear()
     vi.mocked(createMoldyMcpAppRenderer).mockClear()
     createMoldyChatTools(ALL_TOOLKIT)

@@ -52,7 +52,6 @@ from app.services.conversation_run_state import request_cancel_run
 from app.services.independent_job_runs import TaskRun, agent_task_runs
 
 logger = logging.getLogger(__name__)
-# Later than any clock a worker claims with, and well inside every database's range.
 PARKED_UNTIL: Final = datetime(9999, 1, 1, tzinfo=UTC)
 _SCAN: Final = 256
 
@@ -153,7 +152,6 @@ def waits_for_turn(db: AsyncSession) -> ColumnElement[bool]:
     if is_postgres(db):
         same_run = Job.idempotency_key == cast(run.id, String)
     else:
-        # SQLite stores UUID columns as hex without hyphens.
         same_run = func.replace(Job.idempotency_key, "-", "") == func.replace(
             cast(run.id, String), "-", ""
         )
@@ -172,7 +170,6 @@ def waits_for_turn(db: AsyncSession) -> ColumnElement[bool]:
 
 
 def _order(run: TaskRun) -> tuple[bool, datetime, str]:
-    # A run the user's decision started continues work already begun.
     return (run.source != "resume", run.created_at, str(run.run_id))
 
 
@@ -183,12 +180,10 @@ async def release(db: AsyncSession, context: OrgContext, parent_id: uuid.UUID) -
     runs at once never hand out the same turn.
     """
     if is_postgres(db):
-        # Also called right after a job was issued, where the proof is no longer readable.
         await lock_run_capacity_last(db, context.tenant_id)
     runs = await agent_task_runs(db, parent_id, context)
     active = [run for run in runs if run.status in ("queued", "running", "canceling")]
     parked = await waiting_runs(db, context, [run.run_id for run in active])
-    # A stopped task never starts: the queue recovery cancels the run it left waiting.
     waiting = sorted(
         (
             run
@@ -232,7 +227,7 @@ async def release_after_run(run_id: uuid.UUID, context: OrgContext) -> None:
                 return
             await release(db, context, parent_id)
             await db.commit()
-    except Exception:  # noqa: BLE001 - the queue recovery hands out what is still free
+    except Exception:
         logger.warning("task turn release deferred run_id=%s", run_id, exc_info=True)
 
 
@@ -241,9 +236,7 @@ _scan_after: uuid.UUID | None = None
 
 async def recover_waiting() -> None:
     """Start what a stopped process left waiting and close jobs whose run will not start."""
-    global _scan_after  # noqa: PLW0603 - where this process's scan of waiting jobs resumes
-    # Not behind the installation's switch for agent inputs: a run that waits was accepted
-    # while it was on, and nothing else would ever start or close it.
+    global _scan_after
     query = (
         select(Job.id, Job.tenant_id, Job.org_id, Job.actor_id, Job.idempotency_key)
         .where(Job.type == RUN_JOB, Job.state == "queued", Job.run_after >= PARKED_UNTIL)
@@ -264,7 +257,7 @@ async def recover_waiting() -> None:
     for context, jobs in by_owner.items():
         try:
             await _recover_owner(context, jobs)
-        except Exception:  # noqa: BLE001 - one owner must not stop the others
+        except Exception:
             logger.exception("task turn recovery failed tenant_id=%s", context.tenant_id)
 
 
@@ -303,8 +296,6 @@ async def _recover_owner(context: OrgContext, jobs: dict[uuid.UUID, uuid.UUID]) 
                 left.append(run_id)
         gone = [job_id for run_id, job_id in jobs.items() if run_id not in waiting]
         if gone:
-            # The run ended while it waited (cancelled, its conversation deleted): no
-            # worker will ever claim this job, so nothing else would close it.
             await db.execute(
                 update(Job)
                 .where(Job.id.in_(gone), *parked)
@@ -313,8 +304,6 @@ async def _recover_owner(context: OrgContext, jobs: dict[uuid.UUID, uuid.UUID]) 
             )
         orphans = [jobs[run_id] for run_id, parent_id in waiting.items() if parent_id is None]
         if orphans:
-            # The conversation that started the task is gone and its turns with it: the
-            # run is handed to the workers like any other accepted run.
             await db.execute(
                 update(Job)
                 .where(Job.id.in_(orphans), *parked)
@@ -323,8 +312,6 @@ async def _recover_owner(context: OrgContext, jobs: dict[uuid.UUID, uuid.UUID]) 
             )
             await wake.announce(db, wake.queue_key(RUN_JOB))
         for run_id in left:
-            # Accepted just as its task was stopped (an approval decided while the task was
-            # being cancelled): the stop did not see this run, and it will never get a turn.
             run = await lock_query(
                 db,
                 LockClass.RUN,

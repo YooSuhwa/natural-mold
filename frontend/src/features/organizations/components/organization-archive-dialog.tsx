@@ -17,11 +17,6 @@ interface OrganizationArchiveActionProps {
   organization: TenantOrganizationSummary
 }
 
-/**
- * Company-admin archive entry for one organization (13.12.2 "조직 보관").
- * Policy A: a default organization is never archivable, so nothing is offered for it;
- * archived or suspended organizations are not archivable either.
- */
 export function OrganizationArchiveAction({
   tenantId,
   organization,

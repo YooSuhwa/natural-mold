@@ -104,7 +104,6 @@ describe('deriveStatusRows', () => {
     expect(byKey.other.tone).toBe('error')
     expect(byKey.other.count).toBe(2)
     expect(byKey.other.detail).toContain('Only .py')
-    // NETWORK_PROFILE_MISSING/CREDENTIAL_ENV_*는 moldyMetadata 버킷으로 흡수된다.
     const networkRows = deriveStatusRows({
       valid: false,
       error_count: 1,

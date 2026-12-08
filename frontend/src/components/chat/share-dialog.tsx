@@ -20,8 +20,6 @@ interface ShareDialogProps {
 }
 
 function buildShareUrl(token: string): string {
-  // Server-side render returns "" so the input renders empty until hydration —
-  // acceptable since the dialog is interactive-only.
   if (typeof window === 'undefined') return ''
   return `${window.location.origin}/shared/${token}`
 }
@@ -35,8 +33,6 @@ export function ShareDialog({ open, onOpenChange, conversationId }: ShareDialogP
         title={t('title')}
         description={t('description')}
       />
-      {/* Body is inert when closed (DialogPortal unmounts) so the inner
-          component can freely fetch / mutate without guards. */}
       {open ? <ShareDialogBody conversationId={conversationId} /> : null}
     </DialogShell>
   )
@@ -48,13 +44,10 @@ function ShareDialogBody({ conversationId }: { conversationId: string }) {
   const create = useCreateShare(conversationId)
   const revoke = useRevokeShare(conversationId)
   const errorMessage = useApiErrorMessage()
-  // Plan 13.9: the organization may turn public links off (its existing links then 404).
   const { activeOrganization } = useActiveOrganization()
   const organization = useOrganizationInfo(activeOrganization?.id)
   const publicLinksOff = organization.data?.settings.allow_public_share_links === false
   const [copied, setCopied] = useState(false)
-  // Tracks the "copied" indicator timeout so rapid re-clicks reset cleanly
-  // and an unmount during the 2s window doesn't leak a pending setState.
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(
     () => () => {

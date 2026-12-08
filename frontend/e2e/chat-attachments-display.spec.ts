@@ -11,7 +11,6 @@ const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright
 const PASSWORD =
   process.env.E2E_USER_PASSWORD ?? process.env.E2E_PASSWORD ?? 'correct horse battery staple 42'
 
-// 1×1 transparent PNG.
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
   'base64',
@@ -25,9 +24,6 @@ async function login(request: APIRequestContext): Promise<Record<string, string>
   return { 'X-CSRF-Token': (await res.json()).csrf_token as string }
 }
 
-// CSRF double-submit header matching THIS request context's own moldy_csrf
-// cookie (the per-test `request` is authenticated from the shared storageState,
-// not from beforeAll's login — so its cookie value is what must be echoed).
 async function csrfHeader(request: APIRequestContext): Promise<Record<string, string>> {
   const { cookies } = await request.storageState()
   const token = cookies.find((c) => c.name === 'moldy_csrf')?.value ?? ''
@@ -95,7 +91,6 @@ test.describe('Chat attachments display', () => {
     page,
     request,
   }) => {
-    // Generous timeout — `next dev` cold-compiles the chat route on first hit.
     test.setTimeout(150_000)
     await page.goto(`/agents/${agentId}/conversations/${conversationId}`, {
       waitUntil: 'domcontentloaded',
@@ -124,21 +119,13 @@ test.describe('Chat attachments display', () => {
       timeout: 60_000,
     })
 
-    // 2a — WITHOUT a reload, the just-sent attachment appears inline once the run
-    //      completes and the /files query is refetched (message_id backfill).
     const liveUserMsg = page.locator('[data-moldy-message-role="user"]').last()
     await expect(liveUserMsg.getByRole('img', { name: imageName })).toBeVisible({
       timeout: 25_000,
     })
-    // The bubble body stays clean — no raw `[attachment: …](url)` markdown next
-    // to the thumbnail (the attachment rides its id, not body text).
     await expect(liveUserMsg).not.toContainText('[attachment:')
 
-    // fix 1 — the composer "파일 목록" button opens the file panel even though this
-    //         conversation has no generated artifact card to click; the attachment
-    //         shows there under "내가 보낸 파일" with the 첨부 badge.
     await page.getByRole('button', { name: '파일 목록' }).click()
-    // (the rail renders in both the desktop + overlay slots → match the first)
     await expect(page.getByText('내가 보낸 파일').first()).toBeVisible({ timeout: 10_000 })
     await expect(page.getByText('첨부').first()).toBeVisible()
 
@@ -150,8 +137,6 @@ test.describe('Chat attachments display', () => {
     )
     expect(userWithAttachment, 'user message should echo the attachment').toBeTruthy()
 
-    // 2. After a reload the attachment renders inline on the user bubble as a
-    //    thumbnail, looked up by message id from /files (persistence proof).
     await page.reload({ waitUntil: 'domcontentloaded' })
     const reloadedUserMsg = page.locator('[data-moldy-message-role="user"]').last()
     await expect(reloadedUserMsg.getByRole('img', { name: imageName })).toBeVisible({
@@ -187,7 +172,6 @@ test.describe('Chat attachments display', () => {
     request: APIRequestContext
     browser: Browser
   }) => {
-    // Publish the conversation (CSRF header must match the per-test cookie).
     const shareRes = await request.post(`${API}/api/conversations/${conversationId}/share`, {
       headers: await csrfHeader(request),
     })

@@ -34,7 +34,6 @@ async def test_private_execution_events_do_not_use_or_displace_activity_page_slo
         outcome="success",
     )
     await record_conversation_run_audit(db, action="conversation.run_stale", run=rows.run)
-    # Other runtime emitters address an MCP/skill resource and carry only a physical run ID.
     tool = await audit_service.record_event(
         db,
         action="mcp.tool_call",
@@ -48,7 +47,6 @@ async def test_private_execution_events_do_not_use_or_displace_activity_page_slo
         outcome="success",
     )
     await db.commit()
-    # Tool decisions may lack a run ID; the server's execution context still names the thread.
     await decisions.record(
         decisions.DecisionContext.from_config(
             {

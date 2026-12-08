@@ -52,8 +52,6 @@ from app.guardrails.rules import Stage
 if TYPE_CHECKING:
     from app.authz.room_execution_context import RoomExecutionContext
 
-# The public build_agent signature is shared by older callers and the executor facade.
-# Only synchronous chat graph assembly sees this pin; the graph then owns its middleware.
 _build_scope: ContextVar[tuple[GatePolicy | None, RoomExecutionContext | None]] = ContextVar(
     "conversation_gate_model_build", default=(None, None)
 )
@@ -91,8 +89,6 @@ def irreversible_guard(guard: Guard) -> Guard:
 
 
 async def _check_blocks(guard: Guard | None, texts: list[str], stage: Stage) -> None:
-    # A redact action must never consume evidence of an existing stronger block. This
-    # checker contains only block rules; it cannot produce pseudonyms or store originals.
     if guard is None or not texts or not guard.rules.packs_for(stage):
         return
     if any(result.blocked for result in await guard.check(texts, stage, record=False)):
@@ -173,8 +169,6 @@ async def _response(
 
 
 class _TextHistory(AgentMiddleware):
-    # The installed summarizer can independently call a provider and offload its answer to
-    # an archive. Ordinary text turns consume the inspected history directly on this path.
     state_schema = SummarizationState
 
     def __init__(
@@ -194,19 +188,15 @@ class _TextHistory(AgentMiddleware):
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[Any]]
     ) -> Any:
-        # Apply legacy refusal records before removing nonpublic provider metadata. Guardrail
-        # actions and memory injection inside this slot still run on the inspected copy.
         checked = await _request(self.policy, request, self.blocks, self.room)
         offered = {tool.name for tool in checked.tools if isinstance(tool, BaseTool)}
         response = await handler(checked)
         if isinstance(response, ExtendedModelResponse):
-            # The ordinary text surface carries no arbitrary Command state updates.
             if response.command is not None:
                 raise GateRejected(GateReason.UNSUPPORTED_FIELD)
             response = response.model_response
         if not isinstance(response, ModelResponse):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-        # Legacy pseudonym restoration and fallback middleware may modify the inner reply.
         return await _response(
             self.policy,
             response,
@@ -286,7 +276,6 @@ class _TextProvider(ModelRefusalMiddleware):
                 documents = await self._guard_materials(documents, request)
             prompt = with_materials(request, documents)
             if supplements:
-                # Follow-ups are user instructions sent after the original turn and its files.
                 instructions = await self._guard_materials(list(supplements), request)
                 prompt = prompt.override(messages=[*prompt.messages, *instructions])
             return await self._send(prompt, handler, call_id=call_id)
@@ -294,9 +283,6 @@ class _TextProvider(ModelRefusalMiddleware):
     async def _guard_materials(
         self, documents: list[HumanMessage], request: ModelRequest
     ) -> list[HumanMessage]:
-        # These context messages enter after the ordinary Agent guardrail middleware.
-        # Inspect original values for every block before a lighter transformation
-        # could erase a finding. No file text or pseudonym map is written to history.
         texts = [message_text(doc) for doc in documents]
         stages: tuple[Stage, ...] = ("input", "llm_send")
         for stage in stages:
@@ -337,7 +323,6 @@ class _TextProvider(ModelRefusalMiddleware):
         *,
         call_id: UUID | None = None,
     ) -> ModelResponse:
-        # Additional provider fields can carry arbitrary text, e.g. stop or prediction.
         if any(
             k not in ("temperature", "top_p", "max_tokens", "max_completion_tokens", "seed")
             or type(v) not in (int, float)
@@ -346,8 +331,6 @@ class _TextProvider(ModelRefusalMiddleware):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
         checked = await _request(self.policy, request, self.blocks, self.room)
         if checked.tools:
-            # Tool argument deltas cannot be inspected independently. Preserve the
-            # shared client and callbacks while this graph requests a complete response.
             model = checked.model
             if self._tool_model is None or self._tool_model[0] is not model:
                 options: dict[str, Any] = {"disable_streaming": True}
@@ -355,7 +338,6 @@ class _TextProvider(ModelRefusalMiddleware):
                     options["streaming"] = False
                 self._tool_model = model, model.model_copy(update=options)
             checked = checked.override(model=self._tool_model[1])
-        # LangChain uses this invocation identity when the provider does not supply its own.
         config = ensure_config()
         config["run_id"] = call_id or new_model_call_id()
         token = var_child_runnable_config.set(config)
@@ -411,7 +393,6 @@ class _RoomTextProvider(_TextProvider):
         room = self.room
         if room is None or self.policy.surface != "room_text":
             raise GateRejected(GateReason.INVALID_ADMISSION)
-        # A continuation can resume at the model node and skip before_agent entirely.
         await self._register_receiver()
         answered = frozenset(m.id for m in request.messages if isinstance(m, AIMessage) and m.id)
         call_id = new_model_call_id()
@@ -423,7 +404,6 @@ class _RoomTextProvider(_TextProvider):
                 [reply] = response.result
                 if not reply.id or any(m.id == reply.id for m in request.messages):
                     raise GateRejected(GateReason.INVALID_ADMISSION)
-                # Keep the provider's checked identity: the native stream already emitted it.
                 await confirm_supplement_reply(room, call_id=call_id, reply_id=reply.id)
             return response
 

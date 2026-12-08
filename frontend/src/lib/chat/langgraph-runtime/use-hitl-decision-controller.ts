@@ -133,8 +133,6 @@ export function useHitlDecisionController({
       capturedPayload: StandardInterruptPayload,
     ) => {
       if (generationRef.current !== generation) return
-      // Accepted resume may already have removed the interrupt. Only a newer
-      // active generation should supersede the captured decision result.
       const activePayloadKey = activeGenerationByIdRef.current.get(interruptId)
       if (activePayloadKey !== undefined && activePayloadKey !== payloadKey) return
       const resolved = resolvedInterruptToolCallsFromDecisions(capturedPayload, decisions)

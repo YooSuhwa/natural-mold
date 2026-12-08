@@ -9,11 +9,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-from e2e_failure_diagnostics import (  # noqa: E402
+from e2e_failure_diagnostics import (
     FailureDiagnosticError,
     parse_failure_diagnostics,
 )
-from e2e_runner_network_failure import (  # noqa: E402
+from e2e_runner_network_failure import (
     NETWORK_FAILURE_ANNOTATION_TYPE,
     NETWORK_FAILURE_CODES,
     NetworkFailureCodeError,

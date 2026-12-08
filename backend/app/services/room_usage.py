@@ -118,7 +118,6 @@ async def room_spend(
     if conversation_id is None:
         events = union_all(posted, unposted, auxiliary_pending, router_open, retained).subquery()
     else:
-        # An account purge carries forward only the physical conversation it is deleting.
         events = union_all(
             posted.where(TokenUsage.conversation_id == conversation_id),
             unposted.where(physical.conversation_id == conversation_id),

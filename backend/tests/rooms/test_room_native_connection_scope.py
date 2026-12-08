@@ -292,7 +292,6 @@ async def test_same_requesters_credential_in_another_company_cannot_be_used(
     await db.flush()
     other_scope = replace(rows.actor, org_id=org.id, tenant_id=tenant_id)
     credential = await _personal_credential(db, other_scope)
-    # A mismatched but FK-valid legacy binding must fail even if both memberships are current.
     await bind(db, rows.actor.user_id, "tool", tool.id, credential)
     await _allow_resource(rows, tool, credential)
     cfg = await _configuration(db, rows)

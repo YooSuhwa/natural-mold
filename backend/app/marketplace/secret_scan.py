@@ -25,9 +25,6 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-# Filename patterns are matched against the **basename**, case-insensitive.
-# Use raw strings + explicit anchors so ``.env.local`` matches but
-# ``hidden-environments.md`` doesn't.
 SECRET_FILE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"^\.env(\..+)?$", re.IGNORECASE),
     re.compile(r"^secrets\.env$", re.IGNORECASE),
@@ -41,46 +38,19 @@ SECRET_FILE_PATTERNS: tuple[re.Pattern[str], ...] = (
 )
 
 
-# Content patterns. **Word boundaries** on ``sk-`` (Bezos OI-4) so test
-# fixtures / docstrings containing ``sk-example`` or ``sk-foo`` don't
-# trip a false positive — only genuine ≥20-char OpenAI/Anthropic keys
-# match.
 SECRET_CONTENT_PATTERNS: tuple[re.Pattern[bytes], ...] = (
-    # OpenAI / Anthropic / Cohere etc.
     re.compile(rb"\bsk-[A-Za-z0-9_\-]{20,}\b"),
-    # PEM-encoded private keys (RSA, EC, DSA, OpenSSH, plain).
     re.compile(rb"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |)PRIVATE KEY-----"),
-    # AWS env exports — operators leak shell history into READMEs.
     re.compile(rb"AWS_SECRET_ACCESS_KEY\s*[:=]"),
-    # Google ADC.
     re.compile(rb"GOOGLE_APPLICATION_CREDENTIALS\s*[:=]"),
     re.compile(rb"\bghp_[A-Za-z0-9]{30,}\b"),
-    # Stripe live keys.
     re.compile(rb"\bsk_live_[A-Za-z0-9]{20,}\b"),
-    # URL userinfo credentials — ``scheme://user:password@host``. The user
-    # segment may be empty (``redis://:pass@host``). The password segment
-    # excludes ``{`` so credential interpolation placeholders
-    # (``https://u:{{$credentials.pw}}@host``) don't trip the scanner;
-    # plain URLs / host:port never match (no ``@``). The scheme is capped at 32
-    # chars: unbounded, every start in a long ``a.b.a.b…`` run rescans the run.
     re.compile(rb"\b[A-Za-z][A-Za-z0-9+.\-]{0,31}://[^/\s:@]*:[^/\s@{]+@"),
-    # Slack tokens (bot / user / app / refresh / legacy).
     re.compile(rb"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"),
-    # Telegram bot tokens — ``<bot_id>:<35-char secret>``.
     re.compile(rb"\b\d{6,}:[A-Za-z0-9_-]{30,}\b"),
-    # Google OAuth access tokens.
     re.compile(rb"\bya29\.[A-Za-z0-9_\-]{10,}"),
-    # GitHub server-to-server / OAuth / user-to-server tokens.
     re.compile(rb"\bgh[sou]_[A-Za-z0-9]{30,}\b"),
-    # GitLab personal access tokens.
     re.compile(rb"\bglpat-[A-Za-z0-9_\-]{10,}\b"),
-    # Token-bearing query strings — ``?access_token=…`` / ``&api_key=…``.
-    # ``{`` is excluded from the value so interpolation placeholders
-    # (``?token={{$credentials.x}}``) stay allowed. The leading ``[?&#]``
-    # also catches OAuth implicit-flow fragments (``#access_token=…``).
-    # Credential-bearing query keys are enumerated explicitly so a benign
-    # ``?key=home-v2`` cache key isn't swept up unless it really names a
-    # secret (``sig``/``signature``/``password``/``session``/``code`` …).
     re.compile(
         rb"[?&#](?:access_token|api_key|apikey|token|secret|key|"
         rb"sig|signature|password|pwd|session|sessionid|auth_code|code)"
@@ -90,15 +60,9 @@ SECRET_CONTENT_PATTERNS: tuple[re.Pattern[bytes], ...] = (
 )
 
 
-# Cap per-file scan size. A 10 MB .skill can still contain a useful
-# scripts/ tree but reading multi-GB blobs through ``read_bytes`` would
-# OOM the worker. ~256 KB covers normal config / SKILL.md / scripts.
 _MAX_CONTENT_SCAN_BYTES = 256 * 1024
 
 
-# Binary extensions where content scanning would only produce false
-# negatives (compressed) or false positives (random ASCII inside
-# images). Skip the content step for these; filename pattern still runs.
 _BINARY_EXTENSIONS: frozenset[str] = frozenset(
     {
         ".png",
@@ -137,21 +101,9 @@ class SecretFinding:
     """
 
     path: str
-    kind: str  # 'filename' | 'content'
+    kind: str
     pattern: str
 
-
-# ---------------------------------------------------------------------------
-# env_vars / headers literal-secret policy (allowlist-oriented)
-# ---------------------------------------------------------------------------
-#
-# ``SECRET_CONTENT_PATTERNS`` is a *blocklist* — it catches known token
-# shapes but misses opaque/custom secrets (an account-scoped bearer with
-# no recognizable prefix). The publish gate for MCP ``env_vars`` /
-# ``headers`` flips to an *allowlist*: a value is rejected unless it's
-# clearly benign config. ``is_suspicious_secret_value`` below encodes that
-# policy so the MCP payload builder and the agent-spec MCP dependency check
-# stay in sync.
 
 _AUTH_HEADER_NAMES: frozenset[str] = frozenset(
     {
@@ -176,38 +128,17 @@ def _is_auth_header_name(header_name: str) -> bool:
     return header_name.strip().lower() in _AUTH_HEADER_NAMES
 
 
-# Separators that turn a value into a *structured identifier* rather than
-# an opaque blob. A model name (``claude-3-5-sonnet-20241022``), a region
-# (``prod-cluster-us-east-1a-replica``), a UUID, a reverse-DNS namespace
-# (``com.example.service``), an npm spec (``@scope/pkg@latest``) and a
-# ``Key: value`` pair all carry these. ``@`` is included because scoped
-# package args / email-like identifiers use it but opaque base64/hex
-# secrets never do (URL userinfo ``user:pass@host`` is caught earlier by
-# the content patterns / URL branch).
 _VALUE_SEPARATORS = frozenset("-_./:@ ")
 
-# Minimum length for an unstructured (separator-free) value to even be
-# considered an opaque secret. Below this every value passes.
 _OPAQUE_VALUE_MIN_LEN = 20
 
-# Shannon-entropy floor (bits/char) for a continuous run to read as
-# random secret material rather than a low-entropy identifier.
 _OPAQUE_ENTROPY_MIN = 3.0
 
-# A pure-hex digest (md5/sha-style) has low per-char entropy but is still
-# a classic secret/token shape, so a continuous hex run of this length is
-# flagged even when its entropy dips below ``_OPAQUE_ENTROPY_MIN``. A small
-# entropy floor still excludes a degenerate single-char repeat (``B*40``),
-# which carries no real secret material and is an accepted residual miss.
 _HEX_DIGEST_MIN_LEN = 32
 _HEX_DIGEST_MIN_ENTROPY = 2.0
 
-# A bare scheme://host(:port)/path URL is benign config even when long.
 _URL_VALUE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*://", re.IGNORECASE)
 
-# A MIME / media type like ``application/json``. The subtype length is
-# capped so an opaque secret smuggled as ``application/x-<secret>`` is not
-# auto-allowed — values past the cap fall through to the opaque check.
 _MIME_VALUE_RE = re.compile(r"^[A-Za-z0-9.\-]+/[A-Za-z0-9.\-+]{1,40}(?:\s*;.*)?$")
 
 _HEX_RUN_RE = re.compile(r"^[0-9a-fA-F]+$")
@@ -260,8 +191,6 @@ def _is_opaque_secret_run(value: str) -> bool:
     if len(value) < _OPAQUE_VALUE_MIN_LEN:
         return False
 
-    # Strip a single leading ``label=`` / ``label:`` so a ``session=<blob>``
-    # cookie crumb is judged on its value, not the label noise.
     core = value
     for sep in ("=", ":"):
         if sep in core:
@@ -314,32 +243,20 @@ def is_suspicious_secret_value(value: object, *, header_name: str | None = None)
     if _looks_like_credential_placeholder(stripped):
         return False
 
-    # Known token shapes (sk-, ghp_, Slack, query secrets, URL userinfo …)
-    # are always blocked regardless of structure/length.
     if _matches_content_pattern(stripped):
         return True
 
     is_auth_header = header_name is not None and _is_auth_header_name(header_name)
 
-    # URLs are benign endpoints unless their query/fragment hides a secret.
     if _URL_VALUE_RE.match(stripped):
         return _rescan_url_value(stripped)
 
-    # MIME types with a sane subtype length are benign config — but a
-    # secret smuggled as ``application/x-<blob>`` is cross-checked: the
-    # subtype itself is run through the opaque-secret heuristic, so a
-    # structured subtype (``x-www-form-urlencoded``) passes while a
-    # continuous high-entropy one (``x-realsecrettoken12345``) is caught.
     if _MIME_VALUE_RE.match(stripped):
         subtype = stripped.split("/", 1)[1].split(";", 1)[0].strip()
         return _is_opaque_secret_run(subtype)
 
     opaque = _is_opaque_secret_run(stripped)
 
-    # A credential-carrying header still requires the value to actually
-    # look secret (content pattern handled above, or an opaque run). A
-    # benign literal under ``Authorization`` (e.g. ``Negotiate``) is not a
-    # leak; an opaque bearer is.
     if is_auth_header and opaque:
         return True
 
@@ -373,8 +290,6 @@ def _check_content(rel_path: str, file_path: Path) -> list[SecretFinding]:
     if suffix in _BINARY_EXTENSIONS:
         return []
     try:
-        # ``read_bytes`` then slice — keeps the file handle dance simple
-        # under the cap. Small files (most config blobs) are <8 KB.
         head = file_path.read_bytes()[:_MAX_CONTENT_SCAN_BYTES]
     except OSError:
         return []
@@ -408,8 +323,6 @@ def scan_package(extracted_dir: Path) -> list[SecretFinding]:
         try:
             rel = entry.relative_to(root).as_posix()
         except ValueError:
-            # Should not happen because ``rglob`` stays under root, but
-            # tolerate to avoid a 500.
             continue
 
         name_hit = _check_filename(rel)

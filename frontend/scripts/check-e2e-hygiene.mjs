@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -15,10 +14,6 @@ const SKIP_PATH_PARTS = new Set([
   'test-results',
 ])
 
-// Screenshot tours deliberately pause on fixed delays so animations/streams
-// settle before each capture — waiting on a DOM condition would freeze the
-// exact frame the tour is trying to show. The other hygiene rules
-// (focused-test, unreviewed-skip, forced-action) still apply there.
 const FIXED_TIMEOUT_EXEMPT_RE = /^e2e\/captures\//
 
 function normalizePath(filePath) {

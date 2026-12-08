@@ -68,8 +68,6 @@ def _bound_slots(rows: Sequence[_Child], pending: PendingCheckpoint) -> dict[str
         task_matches = False
         for row in rows:
             prefix = tuple(row.namespace.split(NS_SEP))
-            # A cancelled delegated task can still own an unanswered root interrupt.
-            # The root's durable Pregel task ID survives a missing journal namespace.
             matching_task = bool(root_task_id and prefix[0].partition(":")[2] == root_task_id)
             matching_ns = bool(namespace and row.namespace and namespace[: len(prefix)] == prefix)
             task_matches = task_matches or matching_task
@@ -127,7 +125,7 @@ async def _check_batch(
     lock: bool,
 ) -> frozenset[str]:
     if conversation.source == INDEPENDENT_JOB_SOURCE:
-        return frozenset()  # The independent child has its own conversation and F05 authority.
+        return frozenset()
     if (
         parent.conversation_id != conversation.id
         or parent.agent_id is None
@@ -162,8 +160,6 @@ async def _check_batch(
         )
         if enrolled:
             raise _denied()
-    # Standard resume covers every open interrupt. A retained F04 row remains
-    # authoritative when an old journal omitted the namespace on its interrupt.
     waiting = [row for row in rows if row.status == "awaiting_approval"]
     if not waiting and not legacy:
         return frozenset()
@@ -198,8 +194,6 @@ async def _check_batch(
     if rows != await _child_rows(db, lineage) or before != await db.scalar(epoch):
         raise _denied()
     await require_private_actor(db, context)
-    # Only successful, whole-batch proof can attribute a missing namespace. The
-    # current snapshot, the native response and its claim all use this same path.
     namespaces = dict(bound)
     for ident, binding in legacy.items():
         if binding is not None:

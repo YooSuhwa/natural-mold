@@ -70,8 +70,6 @@ function physicalKey(activity: RunActivity, provisional: string, physical: strin
   if (activity.runId !== provisional) return
   if (activity.id === terminalId(provisional)) return terminalId(physical)
   if (!nativeKinds.has(activity.kind)) return
-  // Only this reducer's canonical UI tuple may be rewritten. Treat its lane and
-  // entity as opaque values, even if either contains the provisional run ID.
   let tuple: unknown
   try {
     tuple = JSON.parse(activity.id)
@@ -86,8 +84,6 @@ function physicalKey(activity: RunActivity, provisional: string, physical: strin
   return key(physical, activity.kind, entity, lane ?? undefined)
 }
 
-/** A verified receipt binds a locally observed submission to its physical run.
- * This rekeys presentation rows only; it cannot produce a run or a credential. */
 export function rebindAgUiNativeActivities(
   current: Entries,
   provisional: string,
@@ -113,8 +109,6 @@ export function rebindAgUiNativeActivities(
     }
     const existing = retained.get(id)
     if (existing) {
-      // A snapshot may already contain the start, while the stream observed its end.
-      // A terminal physical row always wins over an older open observation.
       if (open(existing) && !open(item)) {
         supplemented.set(id, {
           ...existing,
@@ -153,7 +147,6 @@ function finishRun(current: Entries, event: Record<string, unknown>, runId: stri
   const next: RunActivity[] = current.map((item) => {
     if (item.runId !== runId || !open(item)) return item
     let closed = status
-    // An unanswered call is pending frontend input even on a successful run.
     if (item.kind === 'tool' && (pending.has(item.toolCallId) || status === 'complete')) {
       closed = 'requires_action'
     }
@@ -201,8 +194,6 @@ function finishRun(current: Entries, event: Record<string, unknown>, runId: stri
   return next
 }
 
-/** Only public lifecycle, name and identity fields enter the summary. Tool arguments,
- * replies, reasoning, interrupt payloads and execution traces remain outside it. */
 export function reduceAgUiNativeActivities(
   current: Entries,
   event: Record<string, unknown>,
@@ -317,14 +308,10 @@ export function reduceAgUiNativeActivities(
     case 'RUN_ERROR':
       return lane ? current : finishRun(current, event, runId)
     default:
-      // In particular, TOOL_CALL_END only closes the arguments, and text/tool deltas
-      // must not re-render the summary for each token.
       return current
   }
 }
 
-/** Keep active indicators last for the existing live summary. A confirmed terminal
- * event closes transient custom indicators that do not carry their own final state. */
 export function mergeAgUiRunActivities(
   native: Entries,
   custom: Entries,

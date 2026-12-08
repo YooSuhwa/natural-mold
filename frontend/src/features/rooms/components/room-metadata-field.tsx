@@ -75,8 +75,6 @@ function ProtectedField({
   const t = useTranslations('roomMetadata')
   const version = field === 'instructions' ? room.instruction_version : room.metadata_version
   const value = room[field]
-  // The content version stays fixed when only publication policy changes.
-  // Remount the form and abort its request before displaying the new projection.
   const [projection, setProjection] = useState({ value, version, generation: 0 })
   if (projection.value !== value || projection.version !== version) {
     const policyChanged = projection.version === version && projection.value !== value
@@ -186,7 +184,6 @@ function EditableRoomField({
         setNotice('conflict')
         await onRefresh()
       } else {
-        // The original command ID must survive a lost receipt or unavailable detector.
         setNotice(status === 422 ? 'blocked' : 'retry')
       }
     } finally {
@@ -203,7 +200,6 @@ function EditableRoomField({
     required: true,
     onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       const characters = Array.from(event.target.value)
-      // Match the server's Unicode code-point limits, including two-unit emoji.
       setDraft({
         ...draft,
         text: characters.slice(0, limits[field]).join(''),

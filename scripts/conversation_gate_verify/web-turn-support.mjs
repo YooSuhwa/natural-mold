@@ -16,7 +16,6 @@ export async function observeResponse(page, target, mode) {
       }
       window.fetch = fetch
       return fetch.call(this, input, init).then(response => {
-        // Let the application consume the original stream with its own reader.
         void response.clone().text().then(
           text => window[binding]({ text }),
           () => window[binding]({ error: true }),
@@ -32,8 +31,6 @@ export async function readWire(response, captured) {
   try {
     return { wire: (await response.body()).toString('utf8'), method: 'browser-response' }
   } catch {
-    // Chromium can evict a completed fetch from its Network.getResponseBody cache.
-    // The clone captures the same POST and body, with no second network call.
     let timeout
     try {
       const copy = await Promise.race([captured, new Promise((_, reject) => {
@@ -101,8 +98,6 @@ export function assertDatabase(db, before, enforced, version, site) {
   assert.equal(metric.usageComplete, true)
   assert.equal(metric.promptTokens, 30)
   assert.equal(metric.completionTokens, 12)
-  // This first-turn fixture has a long explicit pause after its first delta.
-  // The existing server content predicate fires on the final values event.
   assert.ok(metric.ttftMs >= 4500 && metric.ttftMs <= metric.elapsedMs,
     'server TTFT no longer tracks first observed model content')
 }

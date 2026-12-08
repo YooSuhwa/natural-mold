@@ -130,7 +130,6 @@ async def test_http_agent_projection_never_exposes_foreign_private_children(
         assert response.status_code == (404 if moved else 201), response.text
         return
     response = await agent_case.client.get(endpoint)
-    # Then: normal graph works; surviving foreign children must be denied or omitted.
     if moved:
         assert marker not in response.text
     else:

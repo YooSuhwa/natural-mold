@@ -57,7 +57,6 @@ def test_discovery_rejects_same_name_active_root_replacement(
 
     monkeypatch.setattr(discovery.os, "stat", replace_after_stat)
 
-    # When/Then: a stable name cannot hide a changed device/inode identity.
     with pytest.raises(ManifestValidationError, match=r"^probe_error$"):
         discovery.discover_and_probe(root, active_run_root=str(active))
     assert replaced is True
@@ -71,7 +70,6 @@ def test_discovery_rejects_forged_active_wrapper_exclusion(
     forged = tmp_path / ".moldy-test-run.forged"
     forged.mkdir(mode=0o700)
 
-    # When/Then: it cannot suppress global orphan detection.
     with pytest.raises(ManifestValidationError, match=r"^active_run_root$"):
         discovery.discover_and_probe(root, active_run_root=str(forged))
 
@@ -106,7 +104,6 @@ def test_discovery_rejects_fully_forged_active_wrapper_environment(
         lambda argv, _timeout: subprocess.CompletedProcess(argv, 0, "/bin/zsh\n", ""),
     )
 
-    # When/Then: flags alone cannot authorize a residue exclusion.
     with pytest.raises(ManifestValidationError, match=r"^active_run_root$"):
         discovery._active_from_environment()
 
@@ -138,7 +135,6 @@ def test_discovery_accepts_active_root_from_canonical_wrapper_parent(
         lambda argv, _timeout: subprocess.CompletedProcess(argv, 0, parent_command, ""),
     )
 
-    # When/Then: the checker may exclude only the wrapper-created current root.
     assert discovery._active_from_environment() == str(candidate)
 
 

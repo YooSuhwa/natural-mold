@@ -87,7 +87,6 @@ async def confirm_build(
         created = await on_resource_created(db, agent, mode=authz.mode)
         await commit_and_apply(db, authz, created)
     else:
-        # Repair sessions whose old image transfer rolled back the status after creation.
         session.status = BuilderStatus.COMPLETED
         session.error_message = None
         await db.commit()
@@ -106,7 +105,6 @@ async def _create_agent_from_draft(
     if not model:
         model = await resolve_model(db, "", strict=False)
     if not model:
-        # default도 없으면 → DB의 아무 모델 사용
         from app.models.model import Model as ModelORM
 
         any_result = await db.execute(select(ModelORM).limit(1))
@@ -122,7 +120,6 @@ async def _create_agent_from_draft(
     )
 
     await registration.admit(db, context, "agent")
-    # D17 (E-06): account-carrying tools/MCP servers need can_share unless owned.
     await require_attachable(
         db,
         context,
@@ -140,8 +137,6 @@ async def _create_agent_from_draft(
         identity_mode=validate_identity_mode(
             config.get("identity_mode") or AGENT_IDENTITY_PER_USER
         ),
-        # Only types the settings picker offers: the builder model may write a name the
-        # catalog lacks or a type the runtime installs itself, and neither would run.
         middleware_configs=[
             {"type": mw_name, "params": {}}
             for mw_name in config.get("middlewares", [])
@@ -154,9 +149,9 @@ async def _create_agent_from_draft(
         AgentMcpToolLink(mcp_tool_id=mt.id, delegated_by=actor) for mt in mcp_tools_to_link
     ]
     agent.skill_links = [AgentSkillLink(skill_id=s.id, delegated_by=actor) for s in skills_to_link]
-    await lock_delegations(db, context)  # E-02 order: org row before the agent/link writes
+    await lock_delegations(db, context)
     db.add(agent)
-    await db.flush()  # agent.id 할당을 위해 flush 필요
+    await db.flush()
 
     added = await added_keys(
         db,

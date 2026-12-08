@@ -89,7 +89,6 @@ logger = logging.getLogger("app.services.conversation_run_worker")
 
 ConfigTransform = Callable[[AgentConfig], AgentConfig]
 Transition = Callable[..., Awaitable[tuple[ConversationRun | None, bool]]]
-# Deterministic legacy fallbacks, keyed by the unsupported reason.
 FALLBACKS: Counter[str] = Counter()
 
 
@@ -117,8 +116,6 @@ class PreparedRunStart:
     started: bool
     executor: Executor | None = None
     run_metrics: RunMetricsAccumulator | None = None
-    # Resolver's locked metadata config + the lease's run-scoped secret set: the
-    # worker uses it for redaction, cost model and the artifact recorder.
     cfg: AgentConfig | None = None
     binding: PreparedRunBinding | None = None
 
@@ -248,8 +245,6 @@ async def _start_prepared(
         if not await automatic_run_can_start(db, run, conversation.context):
             raise PreparedRunTransactionError(RUN_NOT_MATERIALIZABLE)
         if runner.resume and inputs.cfg.output_schema is not None:
-            # A resumed workflow step needs its root response_format to settle the step.
-            # The prepared compiler currently supports response formats for children only.
             raise unsupported("workflow_resume_schema")
         prepared = await resolver(db, run)
         locked.append(run)
@@ -267,7 +262,6 @@ async def _start_prepared(
     )
     context = conversation.context
     try:
-        # F-06: decide the run before the materialization locks (sealed memo under them).
         from app.authz.room_execution_context import RoomExecutionContext
 
         async with predecided_run(
@@ -288,8 +282,6 @@ async def _start_prepared(
             )
     except (AppError, RoomBudgetExceeded) as error:
         if locked:
-            # Once the resolver returned, lease reservation may already have retired
-            # this physical run. The caller must durably fail it before any retry.
             raise PreparedStartError from error
         raise
     except PreparedRunUnsupportedError as error:

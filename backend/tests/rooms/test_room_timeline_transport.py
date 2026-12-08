@@ -239,8 +239,6 @@ async def test_office_live_boundary_excludes_replayed_groups_after_each_open(
     await writer.accept("room_post", text="First live post")
     assert await consume(first, 1) == ["live", "First live post"]
 
-    # The first connection's live post and the offline post precede the new subscription's
-    # watermark. Both must replay without arming a second notification.
     await writer.accept("room_post", text="While disconnected")
     resumed = await transport.observe(
         actor, expires, room, None, after=snapshot.cursor, live_provenance=True
@@ -307,7 +305,6 @@ async def test_application_headers_preserve_authorization_order_at_the_asgi_send
         task = asyncio.create_task(raw_test_app(scope, receive, send))
         try:
             await first_was_sent.wait()
-            # Let any buffering middleware request the next element before the real send returns.
             await asyncio.sleep(0.02)
             allowed = False
         finally:

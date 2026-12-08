@@ -24,8 +24,6 @@ export type WorkflowFlowEdge = Edge<WorkflowEdgeData, 'workflow'>
 
 export function WorkflowEdgeLine(props: EdgeProps<WorkflowFlowEdge>) {
   const t = useTranslations('workflows')
-  // Turn just above the target, not halfway: a line that skips rows (a "no" branch joining
-  // later) then runs down beside the cards between instead of across them.
   const [path, labelX, labelY] = getSmoothStepPath({
     ...props,
     centerY: props.targetY - ROW_GAP / 2,

@@ -169,8 +169,6 @@ class ChildTaskLifecycle:
                 )
                 await db.commit()
             if child_id is None:
-                # An untracked call admitted under the legacy policy can retain its original
-                # compiler and guards, including when another child resumed after opt-out.
                 legacy = _invocation.set(self)
                 try:
                     return await handler(request)
@@ -192,7 +190,6 @@ class ChildTaskLifecycle:
                 await self._finish(task, "awaiting_approval")
                 raise
             except asyncio.CancelledError:
-                # If the parent was already fenced, keep cancellation propagating.
                 with suppress(ChildTaskStopped):
                     await self._finish(task, "cancelled")
                 raise
@@ -204,7 +201,6 @@ class ChildTaskLifecycle:
             finally:
                 _invocation.reset(token)
         except ChildTaskStopped:
-            # One unavailable target must not cancel an unrelated sibling tool call.
             return ToolMessage(
                 content="The delegated task stopped.",
                 tool_call_id=call_id,
@@ -226,7 +222,6 @@ class ChildTaskLifecycle:
                             db, context=self.context, child_id=task.child_id, run_id=task.run_id
                         )
                 except (AppError, DispatchDeniedError, SQLAlchemyError, TimeoutError):
-                    # The call is already admitted. Fence new calls at their own boundary.
                     continue
                 if cancelled:
                     raise ChildTaskStopped("cancelled")
@@ -285,7 +280,6 @@ class ChildInstructionMiddleware(AgentMiddleware[Any, Any, Any]):
         if task is None:
             return None
         await self.lifecycle.check(task)
-        # The model must see all tool results before a new user message.
         outstanding: set[str] = set()
         for item in state["messages"]:
             if isinstance(item, AIMessage):
@@ -305,8 +299,6 @@ class ChildInstructionMiddleware(AgentMiddleware[Any, Any, Any]):
         messages = []
         for instruction_id, text, freshly_claimed in instructions:
             message_id = child_instruction_message_id(instruction_id)
-            # A prior worker may have delivered and compacted this instruction.
-            # Without checkpoint proof it stays uncertain and is never inserted again.
             if freshly_claimed and message_id not in present:
                 messages.append(
                     HumanMessage(
@@ -358,8 +350,6 @@ class ChildInstructionMiddleware(AgentMiddleware[Any, Any, Any]):
 class DelegatedTaskDispatch(AgentMiddleware[Any, Any, Any]):
     """Track only task calls targeting a graph assembled from a verified child binding."""
 
-    # Stock SubAgentMiddleware derives its private keys from the parent's schemas.
-    # Exclude the child-only proof on both child input and return.
     state_schema = ChildInstructionState
 
     def __init__(self, lifecycles: Mapping[str, ChildTaskLifecycle]) -> None:

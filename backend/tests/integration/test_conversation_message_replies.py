@@ -85,8 +85,6 @@ async def test_concurrent_recovery_answers_two_senders_from_their_own_run(
         assert root is not None
         root.status, root.is_active = "interrupted", False
         parent = root.id
-        # A real approval can recur. A depth guard that silently loses the first request
-        # leaves the result outstanding forever once the user reaches the 33rd decision.
         for depth in range(resumes):
             run = ConversationRun(
                 conversation_id=target,

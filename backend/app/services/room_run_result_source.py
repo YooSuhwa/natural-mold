@@ -70,8 +70,6 @@ class _Answer:
             if supplement_reply_digest(self.run_id, call, identity) == expected:
                 self.calls.popleft()
                 matched = True
-        # The initial call may already include an instruction. Only a confirmed
-        # later dispatch may replace a completed answer; never join their text.
         if self.seen and not matched:
             return False
         self.seen.add(identity)
@@ -113,7 +111,6 @@ class _Answer:
         return True
 
     def accept(self, entry: JournalEntry, policy_version: str) -> bool:
-        # Entries without this exact storage pin may be legacy SSE or reconstructed wire views.
         if entry.conversation_gate_version != policy_version:
             return False
         for frame, event in enumerate(entry.events):
@@ -140,8 +137,6 @@ class _Answer:
 async def _dispatched_replies(
     db: AsyncSession, *, run_id: UUID, assignment_id: UUID
 ) -> deque[tuple[UUID, str]] | None:
-    # These immutable acknowledgments come from the fenced provider boundary. A
-    # single model call can consume several adjacent instructions as one batch.
     row = RoomSupplement
     batches: dict[UUID, str] = {}
     previous = None
@@ -248,7 +243,6 @@ async def load_room_run_result_source(
     text = "".join(answer.parts)
     if not text.strip():
         return None
-    # Mask the complete field as one value. A credential may span two checked deltas.
     secrets = await collect_strict_history_secrets(db, conversation.agent_id, conversation.id)
     safe = project_and_redact_protocol_data("messages", text, secret_values=secrets)
     if not isinstance(safe, str) or not safe.strip():

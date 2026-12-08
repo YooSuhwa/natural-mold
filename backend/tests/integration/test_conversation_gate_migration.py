@@ -113,7 +113,6 @@ def test_upgrade_preserves_legacy_command_and_isolates_admission_fields() -> Non
 
         command.upgrade(config, _TARGET)
         with lab.admin.connect() as db:
-            # Execute exactly the projections of the previous binary on the upgraded schema.
             assert [db.execute(query).mappings().one() for query in old_queries] == before
             inputs, receipts = _tables(db)
 

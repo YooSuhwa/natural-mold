@@ -27,9 +27,6 @@ NORI_ANALYZER: Final = "nori"
 FALLBACK_ANALYZER: Final = "suffix"
 ANALYZERS: Final = (NORI_ANALYZER, FALLBACK_ANALYZER)
 
-# Parts of speech Nori drops: endings, particles, affixes, punctuation, interjections,
-# adverbs and determiners (what is left is nouns, verb and adjective stems, foreign words
-# and numbers).
 _NORI_STOPTAGS: Final = (
     "E",
     "IC",
@@ -59,8 +56,6 @@ _NORI_ANALYZER_BODY: Final = {
     "filter": [{"type": "nori_part_of_speech", "stoptags": list(_NORI_STOPTAGS)}, "lowercase"],
 }
 
-# Longest first. A suffix is cut only when at least two characters stay (GBrain's rule),
-# so "회의" and "평가" keep their last syllable.
 _SUFFIXES: Final = tuple(
     sorted(
         {
@@ -151,8 +146,6 @@ _SUFFIXES: Final = tuple(
     )
 )
 _MIN_STEM: Final = 2
-# These rarely end a noun, so one syllable may stay ("팀은" -> "팀"); so do particles of two
-# or more syllables ("표에서" -> "표", "칸으로" -> "칸"; eval, 2026-11-07).
 _SHORT_STEM_PARTICLES: Final = frozenset(
     {
         "은",
@@ -204,7 +197,6 @@ _STOPWORDS: Final = frozenset(
         "이거",
         "저거",
         "뭐",
-        # question words and fillers that carry no topic (eval: they diluted termShare)
         "거",
         "어떻게",
         "어디",
@@ -236,7 +228,6 @@ _STOPWORDS: Final = frozenset(
         "please",
     }
 )
-# A run of Hangul, or a run of Latin letters and digits: "세션PostgreSQL17" is two words.
 _WORD: Final = re.compile(r"[가-힣]+|[A-Za-z0-9]+")
 _MAX_TEXT: Final = 4000
 
@@ -274,7 +265,7 @@ def fallback_terms(text: str) -> tuple[str, ...]:
     for match in _WORD.finditer(text[:_MAX_TEXT]):
         word = match.group(0).lower()
         if "가" <= word[0] <= "힣":
-            if word in _SUFFIXES:  # a particle left alone ("…17로")
+            if word in _SUFFIXES:
                 continue
             word = _strip(word)
         words.append(word)
@@ -292,7 +283,6 @@ def _http() -> httpx.AsyncClient:
             if settings.opensearch_username
             else None
         )
-        # One pooled client: a fresh connection per call would not fit the time limit.
         _client = outbound_http_client(auth=auth)
     return _client
 

@@ -22,7 +22,6 @@ export function useWorkflow(id: string) {
   return useQuery({ queryKey: workflowQueryKeys.detail(id), queryFn: () => workflowsApi.get(id) })
 }
 
-/** Issues of one saved draft revision: a new revision is a new key, never a stale list. */
 export function useWorkflowIssues(id: string, revision: number | undefined, enabled = true) {
   return useQuery({
     queryKey: workflowQueryKeys.issues(id, revision ?? 0),
@@ -34,7 +33,6 @@ export function useWorkflowIssues(id: string, revision: number | undefined, enab
 export function useCreateWorkflow() {
   const qc = useQueryClient()
   return useMutation({
-    // A template's definition is saved as the first draft right after creating.
     mutationFn: async ({ name, definition }: { name: string; definition?: WorkflowDefinition }) => {
       const created = await workflowsApi.create(name)
       if (!definition) return created
@@ -89,7 +87,6 @@ export function usePublishWorkflow(id: string) {
   })
 }
 
-/** Published versions, newest first; a publish refreshes them (it invalidates ``all``). */
 export function useWorkflowVersions(id: string) {
   return useQuery({
     queryKey: workflowQueryKeys.versions(id),
@@ -97,7 +94,6 @@ export function useWorkflowVersions(id: string) {
   })
 }
 
-/** A published version (immutable: it never goes stale). */
 export function useWorkflowVersion(id: string, versionNo: number | null | undefined) {
   return useQuery({
     queryKey: workflowQueryKeys.version(id, versionNo ?? 0),
@@ -119,7 +115,6 @@ export function useWorkflowRuns(id: string) {
   return useQuery({ queryKey: workflowQueryKeys.runs(id), queryFn: () => workflowsApi.runs(id) })
 }
 
-/** A run polls while it can still change (running, waiting, canceling). */
 export function useWorkflowRun(runId: string) {
   return useQuery({
     queryKey: workflowQueryKeys.run(runId),
@@ -137,7 +132,6 @@ export function useCancelWorkflowRun(runId: string) {
   })
 }
 
-/** The run a chat's workflow tool call started; polled until it ends (the chat card). */
 export function useToolCallWorkflowRun(conversationId: string | undefined, toolCallId: string) {
   return useQuery({
     queryKey: workflowQueryKeys.toolCallRun(conversationId ?? '', toolCallId),

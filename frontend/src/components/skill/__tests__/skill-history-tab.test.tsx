@@ -5,7 +5,6 @@ import type { SkillRevisionDetail, SkillRevisionSummary } from '@/lib/types/skil
 
 import type { SkillDetailTabSlots } from '../skill-detail-tab-shell'
 
-// 구 DialogShell 렌더러 삭제(Phase 2) — 테스트는 슬롯을 평면 렌더한다.
 function renderTestSlots(slots: SkillDetailTabSlots) {
   return (
     <>
@@ -27,7 +26,6 @@ vi.mock('@/lib/hooks/use-skill-revisions', () => ({
   useSkillRevisions: (...args: readonly unknown[]) => mockUseSkillRevisions(...args),
   useSkillRevision: (...args: readonly unknown[]) => mockUseSkillRevision(...args),
   useRollbackSkillRevision: (...args: readonly unknown[]) => mockUseRollbackSkillRevision(...args),
-  // M4 diff 카드 — 이 테스트의 관심사가 아니라 로딩 상태로 고정.
   useSkillRevisionFiles: () => ({ data: undefined, isLoading: true, isError: false }),
   useSkillRevisionFileContent: () => ({ data: undefined, isLoading: true, isError: false }),
 }))

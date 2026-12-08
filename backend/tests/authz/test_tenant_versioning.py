@@ -65,7 +65,6 @@ def test_tenant_version_requires_one_complete_current_etag(
 
 
 def test_bump_timestamp_strictly_advances_tenant_version() -> None:
-    # Given: a future tenant timestamp to prove the microsecond floor is honored.
     original = datetime.now(UTC) + timedelta(days=1)
     tenant = Tenant(
         name="Tenant",

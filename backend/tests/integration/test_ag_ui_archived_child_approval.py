@@ -70,8 +70,6 @@ _TABLES = (
 
 
 async def _restore_rows(connection: psycopg.AsyncConnection[Any], archive: dict[str, Any]) -> None:
-    # The original writer predates some current columns. Insert exactly the old
-    # columns, allowing ordinary PostgreSQL migration defaults to populate newer ones.
     for table in _TABLES:
         rows = archive.get(table)
         if not rows and table in _JOURNAL_TABLES:
@@ -124,8 +122,6 @@ async def _archived_run(*, recorded: bool = False) -> AsyncIterator[OldRun]:
             await psycopg.AsyncConnection.connect(dsn, autocommit=True) as connection,
             AsyncPostgresSaver.from_conn_string(dsn) as saver,
         ):
-            # IDs remain byte-identical to the archived graph. Serialize only this
-            # fixture when two test processes use the same disposable database.
             await connection.execute(
                 "SELECT pg_advisory_lock(hashtext('moldy-agui-archived-child-032'))"
             )
@@ -188,8 +184,6 @@ async def old_run(
                 approvals.aware(approval.expires_at),
             )
             assert created < expires
-        # Exercise an actual still-open historical slot at its recorded time. Re-running
-        # the suite years later must neither edit the persisted TTL nor expire the fixture.
         waiting = created + (expires - created) / 2
         monkeypatch.setattr(approvals, "now", lambda: waiting)
         yield case
@@ -205,8 +199,6 @@ async def _deny_unselected_branch(case: OldRun, patch: pytest.MonkeyPatch) -> No
         )
         parent = await saver.aget_tuple(head.parent_config)
         assert parent
-        # Materialize a second, genuine root-namespace child of the same parent.
-        # Leave the archived pending checkpoint as the native thread's latest head.
         sibling = copy_checkpoint(parent.checkpoint)
         sibling["id"] = str(UUID(int=UUID(head.checkpoint["id"]).int - 1))
         assert parent.checkpoint["id"] < sibling["id"] < head.checkpoint["id"]
@@ -248,8 +240,6 @@ async def test_archived_delegated_approval_obeys_current_grant_and_resumes_once(
             await _deny_unselected_branch(case, branch)
         with monkeypatch.context() as revoked:
             await assert_standard_resume(case, revoked=True, monkeypatch=revoked)
-        # Restore the same delegation, leaving the original checkpoint, run,
-        # participants and unresolved decision exactly as the old writer persisted them.
         async with case.db.begin() as db:
             assert (
                 await db.scalar(

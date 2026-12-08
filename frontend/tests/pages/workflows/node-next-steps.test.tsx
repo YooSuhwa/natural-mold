@@ -42,7 +42,6 @@ describe('next steps in the step settings', () => {
     const no = screen.getByLabelText('아니오일 때')
     expect(yes).toHaveValue('done')
     expect(no).toHaveValue('')
-    // The start node and the decision itself are never offered.
     expect([...(no as HTMLSelectElement).options].map((option) => option.value)).toEqual([
       '',
       'done',
@@ -114,7 +113,6 @@ describe('loops in the step settings', () => {
     await user.clear(rounds)
     await user.type(rounds, '50')
     await user.tab()
-    // Clamped to the server's cap.
     expect(onChange).toHaveBeenLastCalledWith(
       expect.objectContaining({ id: 'decide', repeat: { max_rounds: 10 } }),
     )

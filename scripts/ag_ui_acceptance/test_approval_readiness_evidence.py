@@ -1,6 +1,5 @@
 """Require a bounded, single-attempt proof for the first native approval."""
 
-# ruff: noqa: S101 -- pytest assertions.
 import base64
 import json
 from pathlib import Path

@@ -1,7 +1,5 @@
 """Stage 3-2 manager proposals against the tenant-scoped command service and real grants."""
 
-# ruff: noqa: S101 -- failing assertions are the acceptance criteria
-
 from __future__ import annotations
 
 from collections.abc import Awaitable
@@ -133,7 +131,6 @@ async def verify_proposal_denials(
 
     overdue = await propose()
     async with fx.db("requester") as db:
-        # Only the expiry instant is moved. The real command takes its normal clock path.
         row = await db.get(RoomWorkCommand, overdue)
         assert row is not None
         assert row.status == "proposed"
@@ -151,8 +148,6 @@ async def verify_proposal_denials(
             fx.agent_grants[replacement_id] = await give(
                 manager, "agent", str(replacement_id), "user", str(fx.requester_id), "consumer"
             )
-    # The separate replacement grant was restored without changing the requester's room
-    # membership. Leave no live decision for the subsequent positive consent journey.
     closed = await decide("requester", revoked, reject=True)
     assert closed.status == "rejected"
     assert await _task_effects(fx, task_id) == before

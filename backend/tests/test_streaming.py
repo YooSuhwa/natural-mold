@@ -44,8 +44,6 @@ def test_format_sse_complex_data():
 def test_format_sse_with_event_id_emits_id_line():
     result = format_sse("content_delta", {"delta": "hi"}, event_id="msg-1-3")
     assert "id: msg-1-3\n" in result
-    # event/id/data 순서 — 클라이언트 파서가 라인 단위로 처리하므로 무관하지만
-    # 서버 형식 일관성을 위해 검증.
     lines = result.strip().split("\n")
     assert lines[0] == "event: content_delta"
     assert lines[1] == "id: msg-1-3"
@@ -172,7 +170,6 @@ async def test_stream_content_delta():
     events = [e async for e in stream_agent_response(agent, [], {})]
 
     content_events = [e for e in events if "content_delta" in e]
-    # streaming.py batches deltas per LLM chunk (with middleware JSON filtering)
     assert len(content_events) >= 1
     concatenated = "".join(
         json.loads(e.split("data: ")[1].strip())["delta"] for e in content_events
@@ -191,7 +188,6 @@ async def test_stream_multiple_content_deltas():
     events = [e async for e in stream_agent_response(agent, [], {})]
 
     content_events = [e for e in events if "content_delta" in e]
-    # streaming.py batches deltas per LLM chunk
     assert len(content_events) >= 2
     concatenated = "".join(
         json.loads(e.split("data: ")[1].strip())["delta"] for e in content_events
@@ -337,11 +333,7 @@ async def test_stream_memory_tool_result_emits_memory_event():
     shared_events = [
         next(event for event in trace_sink if event["event"] == "memory_proposed"),
         next(event for event in persisted if event["event"] == "memory_proposed"),
-        next(
-            event
-            for event in broker._buffer  # noqa: SLF001 - sink identity regression
-            if event["event"] == "memory_proposed"
-        ),
+        next(event for event in broker._buffer if event["event"] == "memory_proposed"),
     ]
     for shared_event in shared_events:
         assert shared_event["data"]["content"] == "<redacted>"
@@ -385,7 +377,6 @@ async def test_stream_usage_metadata():
     end_data = json.loads(end_event.split("data: ")[1].strip())
     assert end_data["usage"]["prompt_tokens"] == 100
     assert end_data["usage"]["completion_tokens"] == 50
-    # cache_creation/cache_read는 details가 없으면 0으로 채워진다.
     assert end_data["usage"]["cache_creation_tokens"] == 0
     assert end_data["usage"]["cache_read_tokens"] == 0
 
@@ -398,8 +389,8 @@ async def test_stream_updates_usage_sink_before_generator_cancellation():
     agent = BlockingAfterFirstChunkAgent((ai_chunk, {}))
 
     stream = stream_agent_response(agent, [], {}, usage_sink=usage_sink)
-    await anext(stream)  # message_start
-    await anext(stream)  # content_delta from first AI chunk
+    await anext(stream)
+    await anext(stream)
 
     assert usage_sink["prompt_tokens"] == 17
     assert usage_sink["completion_tokens"] == 9
@@ -455,7 +446,6 @@ async def test_stream_emits_unique_event_ids_per_chunk():
     assert len(ids) == len(events), "every emitted SSE event must carry an id line"
     assert len(set(ids)) == len(ids), "event ids must be unique across the stream"
 
-    # 형식: ``{uuid}-{seq}``, seq는 1..N
     msg_id = ids[0].rsplit("-", 1)[0]
     seqs = [int(i.rsplit("-", 1)[1]) for i in ids]
     assert seqs == list(range(1, len(ids) + 1))
@@ -469,7 +459,7 @@ async def test_stream_exception_yields_error():
     class ErrorAgent:
         async def astream(self, *args, **kwargs):
             raise RuntimeError("LLM connection failed")
-            yield  # make it an async generator  # noqa: E501
+            yield
 
     agent = ErrorAgent()
     events = [e async for e in stream_agent_response(agent, [], {})]
@@ -487,7 +477,7 @@ async def test_stream_exception_records_error_sink_and_failed_end_status():
     class ErrorAgent:
         async def astream(self, *args, **kwargs):
             raise RuntimeError("LLM connection failed")
-            yield  # make it an async generator
+            yield
 
     errors: list[StreamErrorRecord] = []
     events = [
@@ -705,11 +695,8 @@ async def test_stream_dual_writes_to_broker_and_trace_sink():
     assert broker.last_event_id is not None
     assert broker.last_event_id.startswith("run-x-")
 
-    # trace_sink and broker buffer agree on event ids (subset; broker buffer
-    # is bounded, but sink stores all).
     sink_ids = [e["id"] for e in trace_sink]
-    buffer_ids = [e["id"] for e in broker._buffer]  # noqa: SLF001
-    # Every buffered id is in trace_sink (trace_sink is the source of truth).
+    buffer_ids = [e["id"] for e in broker._buffer]
     assert set(buffer_ids).issubset(set(sink_ids))
 
 
@@ -730,8 +717,6 @@ async def test_stream_persist_callback_final_flush_in_finally():
         )
     ]
 
-    # 짧은 stream (이벤트 < 32, 시간 < 2s) 이라 fire-and-forget partial flush
-    # 는 안 트리거되지만 finally 의 final flush 가 한 번은 호출되어야 한다.
     assert len(captured_chunks) >= 1
     flat_ids = [evt["id"] for chunk in captured_chunks for evt in chunk]
     assert all(eid.startswith("run-y-") for eid in flat_ids)
@@ -793,9 +778,7 @@ async def test_stream_projects_internal_offloads_for_all_egress_sinks() -> None:
         event["data"] for event in persisted if event["event"] == "tool_call_result"
     )
     broker_result = next(
-        event["data"]
-        for event in broker._buffer
-        if event["event"] == "tool_call_result"  # noqa: SLF001
+        event["data"] for event in broker._buffer if event["event"] == "tool_call_result"
     )
 
     all_outputs = [sse_result, trace_result, persisted_result, broker_result]
@@ -874,8 +857,6 @@ async def test_stream_broker_close_called_even_on_exception():
     agent = FailingAgent()
     broker = EventBroker("run-fail")
 
-    # streaming.py 는 예외를 emit("error") 로 변환하므로 generator 가 깔끔하게
-    # 종료된다. 우리는 finally 의 broker.close 만 검증.
     _ = [e async for e in stream_agent_response(agent, [], {}, broker=broker, run_id="run-fail")]
     assert broker.is_closed is True
 
@@ -887,10 +868,6 @@ async def test_failed_partial_flush_retries_in_finally():
     DB 일시 장애로 한 chunk가 실패해도 final flush가 한 번 더 시도하여
     silent data loss를 막는 회귀 가드.
     """
-    # 32 events 임계치를 넘기는 chunk 1개를 발생시키기 위해 LLM 응답을
-    # 길게 만든다. content_delta 한 번 + message_start/end → 약 3개
-    # 이벤트라 batch_size 임계치는 안 닿지만, time 임계치(2s)를 인위적으로
-    # 강제하기 어렵다. 대신 _FLUSH_BATCH_SIZE를 monkey patch.
     from app.agent_runtime import streaming as streaming_mod
 
     original_batch = streaming_mod._FLUSH_BATCH_SIZE
@@ -941,7 +918,6 @@ async def test_inflight_flush_cap_throttles_create_task():
     async def slow_callback(chunk: list[dict[str, Any]]) -> None:
         flush_count["n"] += 1
         flush_started.set()
-        # 첫 호출은 release까지 대기 — in-flight 점유
         if flush_count["n"] == 1:
             await flush_release.wait()
 
@@ -959,8 +935,6 @@ async def test_inflight_flush_cap_throttles_create_task():
 
         consume_task = asyncio.create_task(consume())
         await asyncio.wait_for(flush_started.wait(), timeout=2.0)
-        # 다른 emit들은 cap 때문에 새 task 안 만들고 buffer에 쌓임.
-        # release하면 finally의 final flush가 잔여를 처리.
         flush_release.set()
         await asyncio.wait_for(consume_task, timeout=5.0)
     finally:

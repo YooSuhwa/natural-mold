@@ -27,7 +27,6 @@ describe('useWorkflowRunApproval', () => {
   afterEach(() => vi.useRealTimers())
 
   it('keeps asking until the request of a run that just started waiting shows up', async () => {
-    // The page opened while the run was still classifying; the inbox has nothing yet.
     list.mockResolvedValueOnce({ items: [] }).mockResolvedValue({ items: [request] })
     const { result } = renderHook(
       () => useWorkflowRunApproval('run-1', 'waiting', 'review', true),

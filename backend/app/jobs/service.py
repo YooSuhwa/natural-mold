@@ -44,10 +44,8 @@ from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.job import TERMINAL_STATES, Job, JobWorker
 
-# Retry delays grow with each attempt and stop growing at the last one.
 _BACKOFF_SECONDS: Final = (10, 60, 300, 900)
 _MESSAGE_LIMIT: Final = 500
-# Between two reads of a job someone waits for: while wakes arrive, and while they do not.
 _WAIT_HEARD_SECONDS: Final = 5.0
 _WAIT_UNHEARD_SECONDS: Final = 1.0
 
@@ -73,8 +71,6 @@ async def owned_job(db: AsyncSession, job_id: uuid.UUID, context: OrgContext) ->
         raise missing
     owned = owned.where(Job.type == ref.type)
     if ref.type in CHAT_JOBS:
-        # A legacy or incorrectly typed job can still reference a Room run.
-        # Check its parent before reading progress and result fields.
         try:
             run_id = uuid.UUID(ref.resource_id or "")
         except ValueError:
@@ -151,7 +147,6 @@ async def enqueue(
         async with db.begin_nested():
             job = (await db.scalars(create.returning(Job))).one()
     except IntegrityError:
-        # Another request enqueued the same key at the same time: return that one.
         if request.idempotency_key is None:
             raise
         existing = await _by_key(db, context.tenant_id, request.type, request.idempotency_key)
@@ -180,7 +175,7 @@ class Claim:
     actor_id: uuid.UUID | None
     type: str
     attempt: int
-    lease_deadline: float  # this process's monotonic deadline for the confirmed lease
+    lease_deadline: float
 
 
 async def claim(
@@ -224,7 +219,6 @@ async def claim_batch(
             .where(Job.type.in_(types), due)
             .order_by(Job.run_after, Job.created_at, Job.id)
             .limit(limit)
-            # Handlers load the payload under the company's RLS scope after commit.
             .options(defer(Job.payload, raiseload=True), defer(Job.result, raiseload=True))
             .with_for_update(skip_locked=True)
         )
@@ -278,7 +272,6 @@ async def _held(
     if attempt is not None:
         query = query.where(Job.attempts == attempt)
     locked = aliased(Job, query.with_for_update().cte("locked_job"))
-    # In PostgreSQL the row-locking CTE executes before the outer clock_timestamp().
     clock = (
         func.clock_timestamp(type_=DateTime(timezone=True)) if is_postgres(db) else queue_clock(db)
     )
@@ -377,7 +370,6 @@ async def defer_start(db: AsyncSession, job_id: uuid.UUID, worker_id: str, *, at
             job.locked_by = None
             job.lease_until = None
             job.run_after = moment + timedelta(seconds=15)
-            # Attempts fence late completions even when the same worker claims again.
             job.max_attempts += 1
     await db.commit()
 
@@ -500,7 +492,6 @@ async def record_worker(
         index_elements=[JobWorker.worker_id],
         set_={"heartbeat_at": clock, "job_types": statement.excluded.job_types},
     )
-    # Callers can already hold this worker in the session's identity map.
     (
         await db.scalars(upsert.returning(JobWorker), execution_options={"populate_existing": True})
     ).one()
@@ -524,7 +515,7 @@ def heartbeat_age(row: JobWorker, *, at: datetime | None = None) -> timedelta:
 class QueueSummary:
     queued: int
     running: int
-    overdue: int  # queued and due for longer than OVERDUE
+    overdue: int
     failed_last_day: int
 
 

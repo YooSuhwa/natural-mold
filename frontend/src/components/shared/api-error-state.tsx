@@ -25,7 +25,6 @@ export const API_ERROR_MESSAGE_KEY: Record<ApiErrorUiKind, string> = {
   unknown: 'unknown',
 }
 
-/** Refusals that say more than their status: the message names what to do next. */
 const API_ERROR_CODE_MESSAGE_KEY: Record<string, string | undefined> = {
   registration_not_approved: 'registrationNotApproved',
   registration_review_required: 'registrationReviewRequired',
@@ -40,18 +39,11 @@ export interface ApiErrorResource {
 
 interface ApiErrorStateProps {
   error: unknown
-  /** The resource the screen shows: a 403 `permission_required` offers an access request. */
   resource?: ApiErrorResource
   onRetry?: () => void
-  /** Extra actions (e.g. back to the list). */
   children?: ReactNode
 }
 
-/**
- * The shared screen-level error (plan 13.1): 401, 403 `permission_required` (H-01 request
- * access), `capability_required`, `org_access_denied`, 404, 409 `agent_not_ready`
- * (S21 panel), 429 `quota_exceeded`, 503 `authz_unavailable`, anything else.
- */
 export function ApiErrorState({ error, resource, onRetry, children }: ApiErrorStateProps) {
   const t = useTranslations('common.apiError')
   const ui = mapApiErrorToUiState(error)
@@ -116,7 +108,6 @@ export function ApiErrorState({ error, resource, onRetry, children }: ApiErrorSt
   )
 }
 
-/** Toast text for a failed mutation: the shared message, or `fallback` for unknown errors. */
 export function useApiErrorMessage(): (error: unknown, fallback: string) => string {
   const t = useTranslations('common.apiError')
   return (error, fallback) => {

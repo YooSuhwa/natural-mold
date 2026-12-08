@@ -45,7 +45,6 @@ def test_frozen_ddl_matches_the_captured_pre_promotion_sql_for_both_dialects() -
     path = Path(__file__).resolve().parents[2] / "schema_drafts/org_authz/m77/ddl_contract.json"
     original = TypeAdapter(tuple[str, ...]).validate_python(json.loads(path.read_text()))
     current = ddl_signature(baseline_metadata())
-    # Then: SQL definitions match; constraint ordering within CREATE TABLE is immaterial.
     assert len(current) == len(original) == 282
     for expected, actual in zip(original, current, strict=True):
         expected_lines = sorted(

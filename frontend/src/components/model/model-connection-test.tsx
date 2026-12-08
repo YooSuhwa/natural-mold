@@ -1,15 +1,5 @@
 'use client'
 
-/**
- * Model Connection Test card.
- *
- * Single component reused in five touchpoints (DataTable row action, bulk
- * "Test Selected", Add dialog Custom-ID tab, Edit dialog, ModelSelect Custom
- * mode). Mirrors the prior-art UX from upstream gateway dashboards (success
- * card, error card, "Show Details" tabs, copy-curl) — see NOTICES.md for
- * attribution.
- */
-
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
@@ -34,9 +24,7 @@ interface BaseProps {
   credentialId: string
   autoStart?: boolean
   onComplete?: (result: ModelTestResponse) => void
-  /** Optional human label used in the loading message. */
   modelLabel?: string
-  /** Render the cost-warning banner. Defaults to true. */
   showCostBanner?: boolean
   className?: string
 }
@@ -51,7 +39,6 @@ interface PreviewProps extends BaseProps {
   provider: string
   modelName: string
   baseUrl?: string | null
-  /** Embedding models embed one text at ``embeddingDimensions`` instead of chatting. */
   kind?: ModelKind
   embeddingDimensions?: number | null
 }
@@ -127,7 +114,6 @@ export function ModelConnectionTest(props: Props) {
     if (!credentialId) return
     // eslint-disable-next-line react-hooks/set-state-in-effect -- auto-start intentionally kicks off one mutation on mount.
     runTest()
-    // We intentionally fire on mount only; subsequent runs are user-initiated.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -350,11 +336,6 @@ function formatUsd(value: number | null | undefined): string | null {
   })
 }
 
-/**
- * Defense-in-depth: backend already masks Authorization headers, but we
- * re-mask on the way to the screen in case a misconfigured backend response
- * leaks a bearer token. We never want to render an API key cleartext.
- */
 function maskSensitive(req: {
   headers: Record<string, string>
   body: unknown

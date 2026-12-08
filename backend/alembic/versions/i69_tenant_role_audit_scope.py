@@ -9,10 +9,7 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # Migration owner must actually see all companies to rule out ambiguous matches.
     op.execute("SET LOCAL row_security = off")
-    # Older signup used the enrollment org for the company's role and membership audit too.
-    # These operations apply company-wide regardless of which org the actor entered through.
     op.execute("""
         UPDATE audit_events SET org_id = NULL
         WHERE tenant_id IS NOT NULL AND org_id IS NOT NULL AND (
@@ -107,5 +104,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Attribution remains valid for older readers. Clearing it would hide genuine records.
     pass

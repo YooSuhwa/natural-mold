@@ -127,7 +127,7 @@ def _now(now: datetime | None) -> datetime:
 
 
 async def _ensure_id(db: AsyncSession, row: LifecycleRow) -> UUID:
-    if row.id is None:  # python-side uuid default is assigned at flush
+    if row.id is None:
         await db.flush()
     return row.id
 
@@ -180,7 +180,7 @@ async def on_resource_deleted(
     now: datetime | None = None,
 ) -> LifecycleChange:
     """Call in the transaction that deletes the resource, including a room soft delete."""
-    await drop_bindings_for(db, row)  # every mode: per-user connections die with it (F-04)
+    await drop_bindings_for(db, row)
     project = _active(mode)
     if not project and not isinstance(row, Room):
         return LifecycleChange()
@@ -207,7 +207,7 @@ async def _grants_of(db: AsyncSession, row: LifecycleRow) -> list[ResourceGrant]
     kind, rid = resource_type_of(row), row.id
     on_object = (ResourceGrant.resource_type == kind) & (ResourceGrant.resource_id == rid)
     clauses: list[Any] = [on_object]
-    if kind == "agent":  # delegations by the agent (7.2.1: "그 에이전트가 주체인 튜플")
+    if kind == "agent":
         clauses.append(
             (ResourceGrant.principal_type == "agent") & (ResourceGrant.principal_id == rid)
         )
@@ -231,7 +231,7 @@ async def _queue(
     org_id, tenant_id = getattr(row, "org_id", None), getattr(row, "tenant_id", None)
     if not ops:
         return LifecycleChange()
-    if org_id is None or tenant_id is None:  # platform/company rows: no org-scoped marker
+    if org_id is None or tenant_id is None:
         ids = await enqueue(db, ops, source_table=row.__tablename__, source_id=row.id, now=now)
         return LifecycleChange(tuple(ids))
     obj = f"{resource_type_of(row)}:{row.id}"

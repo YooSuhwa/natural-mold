@@ -141,11 +141,11 @@ def _q3() -> WorkflowDefinition:
 class Case:
     name: str
     request: str
-    start: str = "empty"  # or "q3"
+    start: str = "empty"
     kind: str = "proposal"
     kinds: frozenset[str] = frozenset()
     agents: tuple[str, ...] = ()
-    check: str | None = None  # an extra named check on the proposal
+    check: str | None = None
 
 
 CASES = [
@@ -422,7 +422,6 @@ async def main() -> None:
                 )
             )
     CACHE.parent.mkdir(parents=True, exist_ok=True)
-    # Only the replies this run used: a changed prompt leaves no stale entries behind.
     kept = {key: cache[key] for key in sorted(used)}
     CACHE.write_text(json.dumps(kept, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
     (HERE / "results.json").write_text(

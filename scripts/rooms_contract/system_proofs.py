@@ -13,14 +13,10 @@ from .system_scan import scope_nodes
 from .system_supplements import FORWARDED as SUPPLEMENT_FORWARDED
 from .system_timeline import FORWARDED as TIMELINE_FORWARDED
 
-# The command state also matters for these calls. A fresh admission has no command,
-# and an accepted input inherits the recorded command only on an eligible retry.
 INPUT_POLICY_CALLS = frozenset(
     {"require_admitted_room_message", "check_deferred_room_message", "assignment_message_policy"}
 )
 
-# These APIs verify a persisted actor, run or admitted input before a handoff.
-# Dispatchers and jobs are audited independently of the constructor signatures.
 AUTHORITY_CALLS = (
     frozenset(
         {
@@ -127,8 +123,6 @@ def proof_calls(body: list[ast.stmt]) -> list[ProofCall]:
     return sorted(edge for _, edge in proof_invocations(body))
 
 
-# Required uses of a newly resolved proof. A matching constructor earlier in the
-# function cannot authorize sending an unrelated context to one of these consumers.
 EXECUTION_FORWARDED = {
     "conversation_runs.jobs._bound_job_type": (
         "verified_control_version(row.control_pin, present=row.has_control_pin)",

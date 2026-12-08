@@ -42,7 +42,7 @@ BLOCK = "<recalled_memories>세션 만료는 30분</recalled_memories>"
 class _Capture(GenericFakeChatModel):
     seen: list[list[Any]] = []
 
-    def _generate(self, messages, stop=None, run_manager=None, **kwargs):  # type: ignore[override]
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
         _Capture.seen.append(list(messages))
         return super()._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
 
@@ -117,7 +117,6 @@ async def test_only_the_root_agent_gets_recall_and_search(
     monkeypatch.setattr(executor, "_memory_write_policy_for_run", AsyncMock(return_value="off"))
     monkeypatch.setattr(executor, "_load_memory_context", fake_context)
     cfg = _cfg()
-    # A child built from the parent's config must not pick up the parent's recall.
     cfg.memory_recall_block = None if root else BLOCK
     cfg.memory_search_scopes = None if root else "both"
     components = await executor._prepare_runtime_components(
@@ -260,7 +259,6 @@ async def test_a_saved_memory_gets_terms_now_and_a_vector_from_the_job(
     totals = await memory_index._run(context)
     assert totals["embedded"] == 1
     rows = list(await db.scalars(select(MemoryEmbedding).execution_options(populate_existing=True)))
-    # The backfill keeps only the model in use (5.5).
     assert [(row.model, row.text_hash) for row in rows] == [
         ("fake-embed", memory_embedder.text_hash(record.content))
     ]

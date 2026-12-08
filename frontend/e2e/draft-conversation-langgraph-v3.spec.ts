@@ -922,7 +922,6 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       })
       await expect(page.getByText(EMPTY_STATE_TEXT)).toBeVisible({ timeout: 20_000 })
 
-      // 2) 첫 메시지 전송 → draft가 real 대화로 승격되고 URL이 replaceState로 교체된다.
       const prompt = `안녕? E2E_BACK_NAV_${Date.now()}`
       await sendMessage(page, prompt)
       await expect(page).toHaveURL(
@@ -938,9 +937,6 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       })
       await waitRunIdle(request, promotedConversationId)
 
-      // 3) 뒤로가기. draft route는 replaceState로 교체됐으므로 history 직전 엔트리는
-      //    opener 대화여야 한다. 회귀 버그(OLD URL의 stale state 재사용)에서는 엉뚱한
-      //    대화나 `/new`로 돌아갔다.
       await page.goBack()
       await expect(page).toHaveURL(
         new RegExp(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}$`),

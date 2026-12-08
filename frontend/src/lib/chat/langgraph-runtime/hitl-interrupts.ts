@@ -13,8 +13,6 @@ export interface ResolvedInterruptToolCall {
   readonly toolCall: ToolCallInfo
   readonly result: ApprovalResult
   readonly userMessageId?: string
-  /** Original action (unredacted name/args) — lets the raw-pill strip match the
-   * underlying model tool call even when the synthetic tool_args are redacted. */
   readonly action?: ActionRequest
 }
 
@@ -34,9 +32,6 @@ function hasToolCallId(message: BaseMessage, ids: ReadonlySet<string>): boolean 
 }
 
 function sameArgs(left: Record<string, unknown>, right: Record<string, unknown>): boolean {
-  // Order-insensitive: like interruptedActionKey, this compares args from two
-  // serialization paths (interrupt event vs message stream) whose key order can
-  // differ, so a plain JSON.stringify could miss an equal match.
   return stableStringify(left) === stableStringify(right)
 }
 
@@ -61,9 +56,6 @@ function stripHitLMetadata(args: Record<string, unknown>): Record<string, unknow
     Object.entries(args).filter(
       ([key, value]) =>
         !HITL_METADATA_KEYS.has(key) &&
-        // ask_user text prompts are serialized both as `{ question }` and as
-        // `{ question, options: [] }`. The empty optional field must not create
-        // a second synthetic card during checkpoint hydration.
         !(key === 'options' && Array.isArray(value) && value.length === 0),
     ),
   )
@@ -108,14 +100,6 @@ function hydratedRequiresActionMessage(
   })
 }
 
-/**
- * IN-PLACE MUTATION 계약: `draft`는 **호출자 소유의 shallow copy**여야 한다.
- * 이 함수는 매칭되는 메시지 슬롯을 새 메시지 객체로 교체(slot 단위 immutable
- * replace)하지만 배열 자체는 in place로 수정한다. 유일한 호출자
- * (`appendInterruptToolCallMessages`)가 `[...messages]`로 만든 사본을 넘기므로
- * 원본 인자 배열은 변형되지 않는다. 다른 위치에서 호출할 때도 반드시 사본을
- * 넘길 것 — 원본 배열을 그대로 넘기면 호출자의 배열이 변형된다.
- */
 function hydrateExistingAskUserToolCallMetadata(
   draft: BaseMessage[],
   payload: StandardInterruptPayload,
@@ -127,9 +111,6 @@ function hydrateExistingAskUserToolCallMetadata(
   for (const synthetic of syntheticToolCalls) {
     if (synthetic.name !== 'ask_user') continue
 
-    // Track which (message, tool-call) slots are already bound so two
-    // arg-equivalent ask_user interrupts don't both hydrate the SAME first
-    // match (the second slot would never be hydrated → duplicate/incorrect card).
     for (const [messageIndex, message] of draft.entries()) {
       const toolCalls = mutableToolCalls(message)
       if (!toolCalls) continue
@@ -274,10 +255,6 @@ function interruptedAssistantMessage(payload: StandardInterruptPayload): BaseMes
   )
 }
 
-// Order-insensitive serialization — the interrupt action args and the raw model
-// tool_call args come from different serialization paths (interrupt event vs
-// message stream), so a plain JSON.stringify could differ by key order and miss
-// the match (leaving the redundant pill).
 function stableStringify(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`
   if (value && typeof value === 'object') {
@@ -293,14 +270,6 @@ function interruptedActionKey(name: string, args: Record<string, unknown>): stri
   return `${name} ${stableStringify(args)}`
 }
 
-/**
- * Keys of the raw model tool calls that an approval card already represents —
- * so the raw ``execute_in_skill``/etc. pill isn't rendered redundantly next to
- * the card. Covers pending interrupts (their ``action_requests``) and resolved
- * ones (the original tool_name/tool_args carried on the synthetic
- * ``request_approval`` call). ``ask_user`` is excluded — it is the tool itself,
- * hydrated in place rather than shown as a separate pill.
- */
 function interruptedRawToolCallKeys(
   payloads: readonly StandardInterruptPayload[],
   resolved: readonly ResolvedInterruptToolCall[],
@@ -313,9 +282,6 @@ function interruptedRawToolCallKeys(
     }
   }
   for (const item of resolved) {
-    // Prefer the original action (unredacted) so a secret-bearing tool still
-    // matches its raw pill after resolution; fall back to the synthetic's
-    // tool_name/tool_args for older resolved entries without it.
     if (item.action && item.action.name !== 'ask_user') {
       keys.add(interruptedActionKey(item.action.name, item.action.args))
       continue
@@ -335,9 +301,6 @@ function messageHasText(message: BaseMessage): boolean {
   const content = message.content
   if (typeof content === 'string') return content.trim().length > 0
   if (!Array.isArray(content)) return false
-  // A block-array message (real Anthropic/etc.) whose only blocks are tool_use
-  // renders as an empty bubble once its tool_calls are stripped — treat it as
-  // text-less so it gets dropped, keeping messages with real text/reasoning.
   return content.some((block: unknown) => {
     if (typeof block === 'string') return block.trim().length > 0
     if (isRecord(block)) return block.type !== 'tool_use' && block.type !== 'tool_call'
@@ -351,13 +314,6 @@ function withToolCalls(message: BaseMessage, toolCalls: readonly MutableToolCall
   })
 }
 
-/**
- * Drop the raw model tool calls that an approval card already represents (and
- * their now-orphaned tool results), so the approval card is the single element
- * for that call instead of sitting next to a redundant, confusingly-statused
- * ``execute_in_skill … 완료`` pill. Non-interrupt tool calls are untouched; with
- * no interrupts (e.g. after reload) this is a no-op.
- */
 export function stripInterruptedRawToolCalls(
   messages: readonly BaseMessage[],
   payloads: readonly StandardInterruptPayload[],

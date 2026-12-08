@@ -35,7 +35,6 @@ from app.models.agent_trigger import AgentTrigger
 
 READ: Final = "can_view_config"
 WRITE: Final = "can_edit"
-# Permission the actor needs on a resource it links to an agent (plan 10.6).
 LINK_PERMISSIONS: Final[dict[str, str]] = {
     "tool": "can_use",
     "skill": "can_use",
@@ -44,7 +43,6 @@ LINK_PERMISSIONS: Final[dict[str, str]] = {
 }
 _DENIED: Final = frozenset({403, 404})
 
-# ORM rows and ``select(Model.id, ...)`` result rows both expose ``id``.
 _ROW_ID: Final[Callable[[Any], UUID]] = attrgetter("id")
 
 
