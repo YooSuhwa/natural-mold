@@ -95,9 +95,7 @@ def build_child_failure_diagnostics(output: str) -> ChildFailureDiagnostics:
     candidates.sort(key=lambda record: not record.startswith("heartbeat check: "))
     retained = candidates[:STRUCTURAL_RECORD_LIMIT]
     bounded = [record[:STRUCTURAL_RECORD_CHAR_LIMIT] for record in retained]
-    truncated_text_count = sum(
-        len(record) > STRUCTURAL_RECORD_CHAR_LIMIT for record in retained
-    )
+    truncated_text_count = sum(len(record) > STRUCTURAL_RECORD_CHAR_LIMIT for record in retained)
     omitted_count = len(candidates) - len(retained)
     schema_candidates: list[str] = []
     for match in _MISSING_COLUMN.finditer(output):
@@ -107,9 +105,7 @@ def build_child_failure_diagnostics(output: str) -> ChildFailureDiagnostics:
             schema_candidates.append(f"relation:{relation}")
     unique_schema_identifiers = list(dict.fromkeys(schema_candidates))
     schema_identifiers = unique_schema_identifiers[:SCHEMA_IDENTIFIER_LIMIT]
-    omitted_schema_identifiers = len(unique_schema_identifiers) - len(
-        schema_identifiers
-    )
+    omitted_schema_identifiers = len(unique_schema_identifiers) - len(schema_identifiers)
     return {
         "schema_version": 1,
         "raw_output_chars": len(output),
