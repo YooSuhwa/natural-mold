@@ -1,3 +1,4 @@
+import { scriptedModelId } from '../helpers/scripted-model'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { APIRequestContext, Browser, Locator, Page } from '@playwright/test'
@@ -79,21 +80,6 @@ export async function captureLocator(
   const dir = path.join(CAPTURE_ROOT, wave)
   await fs.mkdir(dir, { recursive: true })
   await locator.screenshot({ path: path.join(dir, filename) })
-}
-
-export async function scriptedModelId(request: APIRequestContext): Promise<string> {
-  const models = await apiGetJson(request, `${API_BASE}/api/models`)
-  if (!Array.isArray(models)) throw new Error('models did not return an array')
-  const model = models.find(
-    (row) =>
-      isRecord(row) &&
-      row.provider === 'e2e_scripted' &&
-      row.model_name === 'document-artifact-scripted',
-  )
-  if (!isRecord(model) || typeof model.id !== 'string') {
-    throw new Error('E2E scripted model is not seeded')
-  }
-  return model.id
 }
 
 /** Plausible production-shaped agents so dashboards/lists look real, not test-y. */
@@ -323,3 +309,5 @@ export async function createConversation(
  */
 export const TINY_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAUAAAADICAIAAAAWZq/8AAABvUlEQVR42u3TQQkAAAgEwesq2N8GhvAlDEyChU31AE9FAjAwYGDAwGBgwMCAgQEDg4EBAwMGBgMDBgYMDBgYDAwYGDAwYGAwMGBgwMBgYMDAgIEBA4OBAQMDBgYMDAYGDAwYGAwMGBgwMGBgMDBgYMDAYGAVwMCAgQEDg4EBAwMGBgwMBgYMDBgYDAwYGDAwYGAwMGBgwMCAgcHAgIEBA4OBAQMDBgYMDAYGDAwYGDAwGBgwMGBgMDBgYMDAgIHBwICBAQODgQEDAwYGDAwGBgwMGBgwMBgYMDBgYMDAYGDAwYGDAwGBgwMCAgcHAgIEBAwMGBgMDBgYMDAYGDAwGBgwMGBgwMBgYMDBgYMDAYGDAwICBwcCAgQEDAwYGAwMGBgwMBgYMDBgYMDAYGDAwYGDAwGBgwMCAgYHBwICBAQMDBgYDAwYGDAwYGAwMGBgwMBgYMDBgYMDAYGDAwICBwcAqgIEBAwMGBgMDBgYMDBgYDAwYGDAwGBgwMGBgwMBgYMDAgIEBA4OBAQMDBgYDAwYGDAwYGAwMGBgwMGBgMDBgYMDAYGDAwICBAQODgQEDAwYGAwMGBgwMGBgMDBgYMDBgYDAwYGDgYgGi4L1CRSPgHQAAAABJRU5ErkJggg=='
+
+export { scriptedModelId }

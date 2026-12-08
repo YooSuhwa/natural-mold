@@ -1,8 +1,9 @@
+import { scriptedModelId } from './helpers/scripted-model'
 import type { APIRequestContext } from '@playwright/test'
 import { z } from 'zod'
 
 import { readAgUiSnapshot, snapshotToolCalls } from './helpers/chat-history-evidence'
-import { API_BASE, apiDeleteOk, apiGetJson, apiPostJson, expect, loginApi, test } from './fixtures'
+import { API_BASE, apiDeleteOk, apiPostJson, expect, loginApi, test } from './fixtures'
 import {
   databaseState,
   observeMutations,
@@ -10,7 +11,6 @@ import {
   standardCommand,
 } from './helpers/ag-ui-cutover'
 import { observeSelectedApprovalReads } from './helpers/approval-readiness-fetch'
-import { SCRIPTED_MODEL, SCRIPTED_PROVIDER } from './langgraph-v3-helpers'
 
 const question = z.object({
   mode: z.literal('option_list'),
@@ -96,19 +96,13 @@ const snapshotSlots = z.object({ interrupts: z.array(z.object({ reason: z.string
 
 async function setupQuestion(request: APIRequestContext, profile: Profile) {
   const csrfHeaders = await loginApi(request)
-  const models = z
-    .array(z.object({ id: z.string().uuid(), provider: z.string(), model_name: z.string() }))
-    .parse(await apiGetJson(request, API_BASE + '/api/models'))
-  const model = models.find(
-    (row) => row.provider === SCRIPTED_PROVIDER && row.model_name === SCRIPTED_MODEL,
-  )
-  if (!model) throw new Error('The scripted question model is missing.')
+  const modelId = await scriptedModelId(request)
   // Set agent policy before the conversation takes its immutable runtime snapshot.
   const { id: agentId } = z.object({ id: z.string().uuid() }).parse(
     await apiPostJson(request, API_BASE + '/api/agents', csrfHeaders, {
       name: 'E2E question ' + profile + ' ' + Date.now(),
       system_prompt: 'Ask the scripted question and acknowledge its answer.',
-      model_id: model.id,
+      model_id: modelId,
       middleware_configs:
         profile === 'native'
           ? [{ type: 'human_in_the_loop', params: { interrupt_on: { ask_user: false } } }]

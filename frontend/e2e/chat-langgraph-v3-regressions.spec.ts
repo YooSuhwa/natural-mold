@@ -1,3 +1,4 @@
+import { scriptedModelId } from './helpers/scripted-model'
 import type { APIRequestContext, Page } from '@playwright/test'
 import {
   API_BASE,
@@ -26,8 +27,6 @@ import {
 } from './langgraph-v3-helpers'
 import { waitForThreadStateText } from './langgraph-v3-state-helpers'
 
-const SCRIPTED_PROVIDER = 'e2e_scripted'
-const SCRIPTED_MODEL = 'document-artifact-scripted'
 const SECRET_TOOL_ARGS_REQUEST = 'secret_tool_arg=true'
 const SECRET_TOOL_ARG_VALUE = 'moldy-e2e-secret-token-should-not-persist'
 const TOKEN_USAGE_MARKER = 'E2E_TOKEN_USAGE_STREAM'
@@ -46,15 +45,6 @@ interface MessageRow {
   readonly branchIndex: number | null
   readonly branchTotal: number | null
   readonly siblingCheckpointIds: readonly string[]
-}
-
-async function scriptedModelId(request: APIRequestContext): Promise<string> {
-  const models = records(await apiGetJson(request, `${API_BASE}/api/models`), 'models')
-  const model = models.find(
-    (row) => row.provider === SCRIPTED_PROVIDER && row.model_name === SCRIPTED_MODEL,
-  )
-  if (!model) throw new Error('E2E scripted model is not seeded')
-  return stringField(model, 'id', 'scripted model')
 }
 
 async function createScriptedAgent(
@@ -250,7 +240,6 @@ function firstDebugTraceId(value: unknown): string {
 
 test.describe('LangGraph v3 regression coverage', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
-
 
   test('restores an interrupted HITL run after reload and redacts protocol traces/share data', async ({
     page,

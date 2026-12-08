@@ -6,7 +6,7 @@ import {
   setupLangGraphV3Agent,
 } from '../langgraph-v3-helpers'
 import { capture, captureLocator, DESKTOP_VIEWPORT, settle, warmUpChatRoute } from './_capture-helpers'
-import { isSeededScriptedModel } from '../helpers/scripted-model'
+import { scriptedModelId } from '../helpers/scripted-model'
 
 /**
  * Wave 1 시나리오 캡처 — "에이전트 팀의 하루" 스토리로 Wave 1 기능을 순서대로 시연:
@@ -34,14 +34,6 @@ async function findOpenWikiTemplateId(request: APIRequestContext): Promise<strin
   )
   if (!isRecord(tpl) || typeof tpl.id !== 'string') throw new Error('OpenWiki template missing')
   return tpl.id
-}
-
-async function findScriptedModelId(request: APIRequestContext): Promise<string> {
-  const models = await apiGetJson(request, `${API_BASE}/api/models`)
-  if (!Array.isArray(models)) throw new Error('models list failed')
-  const model = models.find(isSeededScriptedModel)
-  if (!isRecord(model) || typeof model.id !== 'string') throw new Error('scripted model missing')
-  return model.id
 }
 
 async function createConversation(
@@ -87,7 +79,7 @@ test.describe('Wave 1 scenario captures', () => {
 
     // ── 1막: 온보딩 — 템플릿 원클릭 에이전트의 빈 화면 (능력 칩 + 스타터) ──
     const templateId = await findOpenWikiTemplateId(request)
-    const modelId = await findScriptedModelId(request)
+    const modelId = await scriptedModelId(request)
     const onboardAgent = await apiPostJson(request, `${API_BASE}/api/agents`, csrfHeaders, {
       name: OPENWIKI_TEMPLATE_NAME,
       system_prompt: 'wave1 onboarding demo',

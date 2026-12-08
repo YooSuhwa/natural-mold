@@ -1,36 +1,9 @@
+import { scriptedModelId } from './helpers/scripted-model'
 import { expect, isRecord, loginApi, test } from './fixtures'
-import type { APIRequestContext } from '@playwright/test'
 import { ONBOARDING_DISMISSED_FLAG, SUPER_USER_WELCOMED_FLAG } from '../src/lib/auth/session-flags'
 
 const BACKEND_PORT = process.env.E2E_BACKEND_PORT ?? '8001'
 const API_BASE = process.env.E2E_API_BASE_URL ?? `http://localhost:${BACKEND_PORT}`
-const SCRIPTED_PROVIDER = 'e2e_scripted'
-const SCRIPTED_MODEL_NAME = 'document-artifact-scripted'
-
-async function getScriptedModelId(request: APIRequestContext): Promise<string> {
-  const modelsRes = await request.get(`${API_BASE}/api/models`)
-  expect(modelsRes.ok(), `GET ${API_BASE}/api/models → ${modelsRes.status()}`).toBeTruthy()
-
-  const body: unknown = await modelsRes.json()
-  if (!Array.isArray(body)) {
-    throw new Error('E2E model seed response must be an array')
-  }
-
-  const scriptedModel = body.find((item: unknown) => {
-    if (!isRecord(item)) return false
-    return (
-      item.provider === SCRIPTED_PROVIDER &&
-      item.model_name === SCRIPTED_MODEL_NAME &&
-      typeof item.id === 'string'
-    )
-  })
-  if (!isRecord(scriptedModel) || typeof scriptedModel.id !== 'string') {
-    throw new Error(
-      `Required E2E seed model is missing: ${SCRIPTED_PROVIDER}/${SCRIPTED_MODEL_NAME}`,
-    )
-  }
-  return scriptedModel.id
-}
 
 async function getEntityId(responseBody: unknown, resource: string): Promise<string> {
   if (!isRecord(responseBody) || typeof responseBody.id !== 'string') {
@@ -52,10 +25,6 @@ test.beforeEach(async ({ page }) => {
   )
 })
 
-// ---------------------------------------------------------------------------
-// Smoke Test - Static Pages
-// ---------------------------------------------------------------------------
-
 test.describe('Smoke Test - Static Pages', () => {
   test('/ - dashboard loads without errors', async ({ page, errors }) => {
     await page.goto('/')
@@ -63,9 +32,8 @@ test.describe('Smoke Test - Static Pages', () => {
 
     const main = page.getByRole('main')
 
-    // Verify personalized dashboard hero rendered
     await expect(page.getByRole('heading', { name: /E2E User님/ })).toBeVisible()
-    // Verify quick action cards
+
     await expect(main.getByText('대화로 만들기')).toBeVisible()
     await expect(main.getByText('템플릿으로 만들기')).toBeVisible()
 
@@ -144,10 +112,6 @@ test.describe('Smoke Test - Static Pages', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// Smoke Test - Dynamic Pages (require agent + conversation via API)
-// ---------------------------------------------------------------------------
-
 test.describe('Smoke Test - Dynamic Pages', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
 
@@ -158,9 +122,8 @@ test.describe('Smoke Test - Dynamic Pages', () => {
   test.beforeAll(async ({ request }) => {
     csrfHeaders = await loginApi(request)
 
-    const modelId = await getScriptedModelId(request)
+    const modelId = await scriptedModelId(request)
 
-    // Create test agent
     const agentRes = await request.post(`${API_BASE}/api/agents`, {
       headers: csrfHeaders,
       data: {
@@ -172,7 +135,6 @@ test.describe('Smoke Test - Dynamic Pages', () => {
     expect(agentRes.ok()).toBeTruthy()
     agentId = await getEntityId(await agentRes.json(), 'agent')
 
-    // Create conversation
     const convRes = await request.post(`${API_BASE}/api/agents/${agentId}/conversations`, {
       headers: csrfHeaders,
       data: {},
@@ -248,10 +210,6 @@ test.describe('Smoke Test - Dynamic Pages', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// Smoke Test - Chat Navigator (통합 사이드바)
-// ---------------------------------------------------------------------------
-
 test.describe('Smoke Test - Chat Navigator', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
 
@@ -262,7 +220,7 @@ test.describe('Smoke Test - Chat Navigator', () => {
   test.beforeAll(async ({ request }) => {
     csrfHeaders = await loginApi(request)
 
-    const modelId = await getScriptedModelId(request)
+    const modelId = await scriptedModelId(request)
     const agentRes = await request.post(`${API_BASE}/api/agents`, {
       headers: csrfHeaders,
       data: {
@@ -351,10 +309,6 @@ test.describe('Smoke Test - Chat Navigator', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// Smoke Test - Dialogs
-// ---------------------------------------------------------------------------
-
 test.describe('Smoke Test - Dialogs', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
 
@@ -364,7 +318,7 @@ test.describe('Smoke Test - Dialogs', () => {
   test.beforeAll(async ({ request }) => {
     csrfHeaders = await loginApi(request)
 
-    const modelId = await getScriptedModelId(request)
+    const modelId = await scriptedModelId(request)
     const agentRes = await request.post(`${API_BASE}/api/agents`, {
       headers: csrfHeaders,
       data: {
@@ -517,10 +471,6 @@ test.describe('Smoke Test - Dialogs', () => {
     expect(errors.network).toEqual([])
   })
 })
-
-// ---------------------------------------------------------------------------
-// Smoke Test - Conversational Creation Page (mocked API)
-// ---------------------------------------------------------------------------
 
 test.describe('Smoke Test - Conversational Creation', () => {
   test('/agents/new/conversational - page loads with mocked session', async ({ page, errors }) => {
