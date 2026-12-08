@@ -20,11 +20,7 @@ describe('JSX accessibility guard', () => {
         path.join(scriptsDir, 'check-jsx-a11y.mjs'),
         path.join(root, 'scripts/check-jsx-a11y.mjs'),
       )
-      copyFileSync(
-        path.join(frontendRoot, 'eslint.config.mjs'),
-        path.join(root, 'eslint.config.mjs'),
-      )
-      copyFileSync(
+      symlinkSync(
         path.join(frontendRoot, 'eslint.a11y.config.mjs'),
         path.join(root, 'eslint.a11y.config.mjs'),
       )
@@ -41,7 +37,7 @@ describe('JSX accessibility guard', () => {
         encoding: 'utf8',
       })
 
-      expect(result.status).toBe(1)
+      expect(result.status, result.stderr).toBe(1)
       expect(result.stderr).toContain('New JSX a11y warning(s): 1')
       expect(result.stdout).toContain('jsx-a11y/control-has-associated-label')
     } finally {
