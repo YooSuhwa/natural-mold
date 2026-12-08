@@ -38,7 +38,6 @@ describe('SkillsPage legacy redirect', () => {
   })
 
   it('dot-segment/경로 탈출 detailId는 redirect하지 않고 목록으로 수렴한다', async () => {
-    // `..` → /skills/../source → /source 탈출 클래스 (R5)
     await expect(run({ detailId: '..' })).resolves.toBeTruthy()
     await expect(run({ detailId: '.' })).resolves.toBeTruthy()
     await expect(run({ detailId: 'a/b' })).resolves.toBeTruthy()

@@ -126,7 +126,7 @@ def test_a_tool_that_always_asks_keeps_its_own_entry() -> None:
     merged = with_approvals({"send": own}, [_send(calls)], RULES)
 
     assert merged["send"] is own
-    assert callable(merged["write_file"]["when"])  # Deep Agents' own tools too
+    assert callable(merged["write_file"]["when"])
 
 
 def test_the_answer_is_the_same_for_the_same_arguments() -> None:

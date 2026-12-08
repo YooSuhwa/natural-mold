@@ -55,7 +55,6 @@ def test_a_company_has_background_work_off_until_its_administrator_turns_it_on()
     assert decide(CHAT_WORK_NOTIFICATIONS, alone).value is False
     assert check_storable(AGENTS_ASYNC_SUBAGENTS, "company", True, Stored(kind="company")) is True
     with pytest.raises(ValidationError):
-        # What does depend on it still says so.
         check_storable(
             AGENTS_ASYNC_SUBAGENTS, "organization", True, Stored(kind="company", company={})
         )
@@ -118,7 +117,6 @@ def test_an_organization_can_lower_a_limit_its_company_set_and_not_raise_it() ->
         with pytest.raises(AppError) as exc:
             check_storable(ASYNC_MAX_CONCURRENT, "organization", "5", stored)
         assert (exc.value.status, exc.value.code) == (422, "limit_exceeds_parent")
-    # A value outside the list was never stored.
     assert numeric_limit(ASYNC_MAX_CONCURRENT, Stored(company={ASYNC_MAX_CONCURRENT: "99"})) == 3
 
 

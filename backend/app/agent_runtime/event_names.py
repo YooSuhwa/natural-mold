@@ -14,7 +14,6 @@ from __future__ import annotations
 
 from typing import Final
 
-# Producer side — ``streaming.py`` 의 emit 클로저가 발행하는 표준 이벤트.
 MESSAGE_START: Final = "message_start"
 CONTENT_DELTA: Final = "content_delta"
 MESSAGE_END: Final = "message_end"

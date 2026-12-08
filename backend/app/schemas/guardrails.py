@@ -130,8 +130,6 @@ class AgentGuardrailUpdate(BaseModel):
     rule_overrides: dict[str, GuardrailRuleOverride] = Field(default_factory=dict, max_length=40)
 
 
-# --- company policy per tool (tool-governance-plan 3.4) ---------------------------------
-
 ApprovalModeName = Literal["always", "when", "never"]
 ToolPolicyKind = Literal["mcp_server", "mcp_tool", "tool", "builtin", "skill", "agent"]
 
@@ -197,8 +195,6 @@ class ToolPolicyImpactOut(BaseModel):
     total: int
     warnings: list[ToolPolicyWarning] = Field(default_factory=list)
 
-
-# --- company registration settings (tool-governance-plan 3.6) ---------------------------
 
 RegistrationKind = Literal["mcp_server", "tool", "skill", "agent"]
 

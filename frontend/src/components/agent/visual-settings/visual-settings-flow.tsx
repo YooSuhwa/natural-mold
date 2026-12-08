@@ -186,7 +186,6 @@ export function VisualSettingsFlow({
     Set<string>
   >(() => new Set(agent?.middleware_configs?.map((mc) => mc.type) ?? []))
 
-  // controlledState 제공 시 모든 편집 state는 페이지(workbench) owns. 그렇지 않으면 internal state.
   const controlledEditor = useMemo<ControlledVisualEditor | null>(() => {
     if (!embedded || !controlledState || !controlledHandlers) return null
     return { state: controlledState, handlers: controlledHandlers }
@@ -234,7 +233,6 @@ export function VisualSettingsFlow({
     ? controlledEditor.handlers.onMaxTokensChange
     : setInternalMaxTokens
 
-  // Sync state from agent prop (edit mode only, uncontrolled only)
   useEffect(() => {
     if (isControlled) return
     if (mode !== 'edit' || !agent) return
@@ -256,7 +254,6 @@ export function VisualSettingsFlow({
     )
   }, [agent, mode, isControlled])
 
-  // Set default model when models load in create mode (uncontrolled only)
   useEffect(() => {
     if (isControlled) return
     if (mode === 'create' && !internalModelId && models.length > 0) {

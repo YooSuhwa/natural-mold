@@ -238,7 +238,6 @@ export interface WorkflowRunSummary {
   finished_at: string | null
   /** Started by a chat's workflow tool: the conversation it came from (workflow-tool-plan). */
   parent_conversation_id?: string | null
-  /** How it started (workflow-starts-sharing-plan). */
   started_from?: WorkflowRunStart
 }
 

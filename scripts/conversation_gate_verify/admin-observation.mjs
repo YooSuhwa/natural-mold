@@ -118,7 +118,6 @@ async function checkPreview(ctx, policyPath, initial, tenant) {
   await type.selectOption('PERSON')
   await ctx.expect(action).toHaveValue('observe')
   await ctx.step('published-company-type-rules')
-  // Test the saved name override on a real turn before switching to company-wide observation.
   const {conversation, composer} = await openChat(ctx, 'Gate name observation')
   const nameMessage = '이름: 홍길동. 간단히 답해 주세요.'
   await composer.fill(nameMessage)

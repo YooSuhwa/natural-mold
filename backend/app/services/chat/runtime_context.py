@@ -49,11 +49,6 @@ from app.tools.keys import default_config
 logger = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------------------
-# Agent context assembly (single-path, greenfield)
-# ---------------------------------------------------------------------------
-
-
 def _agent_runtime_load_options() -> list[Any]:
     # Scalar relationships can join their owner without multiplying collection rows.
     # Keep independent collections in separate SELECTs even for a broad agent tree.

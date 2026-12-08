@@ -1,4 +1,3 @@
-// Compare the roster, room commands and real Three.js employees on the same room page.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
@@ -253,7 +252,6 @@ async function verifyOverflow(context, room, order, initialActive, fixture) {
     await panel.getByRole('button', { name: '패널 닫기' }).click()
     await cancel(outside[0])
 
-    // A later-numbered desk starts resting earlier than a lower-numbered desk.
     const oldest = first[4], newer = first[2]
     for (const id of [oldest, newer]) {
       await cancel(id)

@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, PrivateAttr
 
 from app.schemas.artifact import ArtifactSummary
 from app.schemas.assistant import AssistantEditResult
-from app.schemas.conversation_resume import Decision as Decision  # re-export (G-06 move)
+from app.schemas.conversation_resume import Decision as Decision
 from app.schemas.conversation_resume import ResumeRequest as ResumeRequest
 from app.schemas.conversation_run import ConversationRunHistoryResponse, ConversationRunResponse
 
@@ -150,7 +150,6 @@ class FileItem(BaseModel):
     size_bytes: int | None = None
     preview_url: str
     download_url: str
-    # attached → the user message; generated → the assistant_msg_id.
     message_id: str | None = None
     created_at: UtcDatetime
     editable: bool
@@ -162,9 +161,6 @@ class FileItem(BaseModel):
 
 class MessageCreate(BaseModel):
     content: str
-    # Optional list of upload ids that should be attached to this message.
-    # The router links them by patching ``MessageAttachment.message_id`` after
-    # the LangGraph stream stamps the assistant message.
     attachments: list[MessageAttachmentRef] | None = None
 
 
@@ -287,10 +283,6 @@ class MessagesEnvelope(BaseModel):
     assistant_edit: AssistantEditResult | None = None
     active_tip_message_id: uuid.UUID | None = None
     active_checkpoint_id: str | None = None
-    # W7-4 — conversation 단위 누적 비용 (USD). 메시지 단위는 model_id를 추적
-    # 하지 않으므로 ``MessageResponse.usage.estimated_cost``를 채울 수 없는데,
-    # ``token_usages`` 테이블이 turn마다 cost를 누적하므로 합산해 envelope에
-    # 발행한다. 클라이언트의 Composer 토큰 바가 새로고침 후에도 cost를 표시.
     total_estimated_cost: float = 0.0
 
 

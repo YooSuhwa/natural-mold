@@ -10,11 +10,6 @@ import {
   settle,
 } from './_capture-helpers'
 
-/**
- * Wave 8 (feedback): sidebar navigator sort/view menu, the opener-question empty
- * chat state, and the conversational builder captured step-by-step (incl. the
- * image-generation phase). Gated by E2E_CAPTURE_TOUR=1.
- */
 
 const WAVE = 'wave8-builder-extras'
 
@@ -56,14 +51,11 @@ test.describe('Wave 8 — builder + extras captures', () => {
     try {
       await nav(page, '/')
       await settle(page, 1_200)
-      // The navigator options live behind the "탐색 옵션" (⋯) button in the
-      // sidebar agent-list header (alongside + and search).
       const trigger = page.getByRole('button', { name: '탐색 옵션' }).first()
       await trigger.click().catch(() => {})
       await page.getByRole('menu').first().waitFor({ state: 'visible', timeout: 8_000 }).catch(() => {})
       await page.waitForTimeout(400)
       await capture(page, WAVE, '01-sidebar-navigator-menu.png')
-      // Open the "보기 방식" submenu to reveal the view modes (에이전트별 / 최근 에이전트 / 최근 대화).
       await page.getByText('보기 방식').first().hover().catch(() => {})
       await page.waitForTimeout(700)
       await capture(page, WAVE, '02-sidebar-view-modes.png')

@@ -19,20 +19,9 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 
-// ──────────────────────────────────────────────
-// toolIcon — 채팅 도구 pill/그룹 헤더의 leading 아이콘 해석.
-//
-// 런타임 주입 빌트인 + 알려진 registry 도구는 "미리 정해진 세트"라 이름 기준
-// 고정 매핑을 둔다. 매핑에 없는 도구(임의 MCP 등)는 generic 렌치로 폴백.
-// (도구가 가진 backend ``icon_id``를 채팅까지 노출하는 건 후속 — 현재 ToolBrief는
-// icon_id를 싣지 않는다.)
-// ──────────────────────────────────────────────
-
 const EXACT_TOOL_ICONS: Readonly<Record<string, LucideIcon>> = {
-  // temporal
   current_datetime: ClockIcon,
   resolve_relative_date: ClockIcon,
-  // web / search
   web_search: SearchIcon,
   research_search: SearchIcon,
   tavily_search: SearchIcon,
@@ -40,24 +29,19 @@ const EXACT_TOOL_ICONS: Readonly<Record<string, LucideIcon>> = {
   google_news_search: SearchIcon,
   web_scraper: GlobeIcon,
   http_request: GlobeIcon,
-  // files (deepagents virtual FS)
   read_file: FileTextIcon,
   write_file: FilePlusIcon,
   edit_file: FilePenIcon,
   ls: FolderIcon,
-  // planning / skills / delegation
   write_todos: ListChecksIcon,
   execute_in_skill: BookOpenIcon,
   task: UsersIcon,
-  // HiTL
   ask_user: MessageCircleIcon,
   ask_clarifying_question: MessageCircleIcon,
   request_approval: ShieldCheckIcon,
-  // google workspace
   gmail_send: MailIcon,
   google_calendar_event: CalendarIcon,
   google_chat_webhook: MessageSquareIcon,
-  // memory
   propose_memory: BrainIcon,
   save_user_memory: BrainIcon,
   save_agent_memory: BrainIcon,

@@ -2,7 +2,6 @@
 # /// script
 # requires-python = ">=3.12"
 # ///
-# ─── How to run ───
 # cd backend && uv run python ../scripts/check_project_facts.py
 # allow: SIZE_OK — this stdlib-only repository gate stays directly executable without helper drift.
 """Deterministically check tracked project facts without loading runtime configuration."""

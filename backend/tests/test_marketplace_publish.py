@@ -89,11 +89,6 @@ async def _make_user_skill(db: AsyncSession, *, tmp_path: Path, name: str = "dem
     return skill
 
 
-# ---------------------------------------------------------------------------
-# Publish — happy paths
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_publish_creates_item_version_and_publication_link(
     client: AsyncClient, db: AsyncSession, tmp_path: Path
@@ -133,7 +128,6 @@ async def test_publish_creates_item_version_and_publication_link(
     assert item.owner_user_id == TEST_USER_ID
     assert item.latest_version_id == version_id
 
-    # Publication link wired up.
     from sqlalchemy import select
 
     link = (
@@ -227,11 +221,6 @@ async def test_publish_restricted_requires_acl(
     assert r.status_code == 422, r.text
 
 
-# ---------------------------------------------------------------------------
-# Secret scan
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_upload_rejects_env_file(
     client: AsyncClient, db: AsyncSession, tmp_path: Path
@@ -304,11 +293,6 @@ async def test_upload_allows_placeholder_sk_example(
         )
 
     assert r.status_code == 201, r.text
-
-
-# ---------------------------------------------------------------------------
-# Patch + ACL + disable
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

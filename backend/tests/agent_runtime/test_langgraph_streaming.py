@@ -69,7 +69,6 @@ async def test_langgraph_streaming_projects_usage_metadata_to_custom_event() -> 
     usage_event_data = payloads[2]["params"]["data"]
     assert usage_event_data["name"] == "usage"
     usage_payload = usage_event_data["payload"]
-    # 핵심 usage(토큰/비용) 키는 정확히 일치한다.
     for key, value in {
         "assistant_msg_id": "assistant-usage-1",
         "run_id": "run-usage",
@@ -292,7 +291,7 @@ async def test_langgraph_streaming_survives_total_persist_failure() -> None:
     ]
 
     payloads = [sse_payload(chunk) for chunk in chunks]
-    assert len(payloads) == 42  # lifecycle running + 40 messages + lifecycle completed
+    assert len(payloads) == 42
     assert payloads[-1]["params"]["data"] == {"event": "completed"}
 
 

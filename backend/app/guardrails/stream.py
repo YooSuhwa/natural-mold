@@ -75,7 +75,7 @@ class StreamRedactor:
         elif isinstance(message, ToolMessage):
             stage = "tool_result"
         else:
-            return message  # the user's own input
+            return message
         content = message.content
         if isinstance(content, str):
             checked = await self.check(content, stage)

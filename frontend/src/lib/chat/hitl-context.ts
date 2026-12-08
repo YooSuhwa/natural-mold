@@ -27,7 +27,6 @@ export interface HiTLContextValue {
 
 export const HiTLContext = createContext<HiTLContextValue | null>(null)
 
-/** Tool UI 컴포넌트에서 HiTL resume을 호출하기 위한 훅 */
 export function useHiTL() {
   return useContext(HiTLContext)
 }

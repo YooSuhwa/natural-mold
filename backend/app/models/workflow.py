@@ -146,7 +146,6 @@ class WorkflowRun(RequiredOrgScope, Base):
         ForeignKey("conversation_runs.id", ondelete="SET NULL"), nullable=True
     )
     chat_resumed_at: Mapped[datetime | None] = mapped_column(nullable=True)
-    # How it started (workflow-starts-sharing-plan 3.1-3.2) and the schedule or webhook.
     started_from: Mapped[str] = mapped_column(
         String(20), nullable=False, default="manual", server_default="manual"
     )

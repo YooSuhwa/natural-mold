@@ -77,7 +77,6 @@ class TestCreateChatModel:
         """Unknown provider should fall back to ChatOpenAI (the default in .get())."""
         from app.agent_runtime.model_factory import PROVIDER_MAP
 
-        # "ollama" is not in PROVIDER_MAP, so it falls through to the default
         assert "ollama" not in PROVIDER_MAP
 
     def test_unknown_provider_uses_default(self):
@@ -87,7 +86,7 @@ class TestCreateChatModel:
             patch("app.agent_runtime.model_factory.ChatOpenAI", mock_cls),
             patch.dict(
                 "app.agent_runtime.model_factory.PROVIDER_MAP",
-                clear=True,  # empty map so "ollama" misses
+                clear=True,
             ),
         ):
             from app.agent_runtime.model_factory import create_chat_model

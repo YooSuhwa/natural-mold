@@ -97,10 +97,6 @@ def test_build_skill_zip_bytes_normalizes_paths_and_slug() -> None:
     }
 
 
-# ---------------------------------------------------------------------------
-# 디스크 기반 zip (Phase 1.5 — 바이너리 asset 보존)
-# ---------------------------------------------------------------------------
-
 PNG_BYTES = b"\x89PNG\r\n\x1a\n\x00\x00binary-payload"
 
 

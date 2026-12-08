@@ -366,11 +366,6 @@ async def stream_agent_response(
         nonlocal seq
         seq += 1
         event_id = f"{msg_id}-{seq}"
-        # 단일 dict 인스턴스를 trace_sink/broker/flush_buffer 가 공유. 구조가
-        # ``BrokeredEvent`` TypedDict(id/event/data 3 키)와 동일해 broker 측
-        # 에서 추가 변환 불필요. emit 이후 누구도 mutate하지 않으므로 공유
-        # 안전 (리뷰: dict 1개만 allocate해서 메모리 절반). pyright invariant
-        # 한계로 BrokeredEvent → dict[str, Any] cast 명시.
         live_data = project_and_redact_protocol_data(event, data, redact_memory=False)
         shared_data = project_and_redact_protocol_data(event, live_data)
         evt_dict: dict[str, Any] = {"id": event_id, "event": event, "data": shared_data}
@@ -435,7 +430,7 @@ async def stream_agent_response(
     try:
         yield emit(event_names.MESSAGE_START, start_data)
         if excluded := excluded_capabilities_payload(excluded_capabilities):
-            yield emit(event_names.EXCLUDED_CAPABILITIES, excluded)  # F-06 / plan 13.6
+            yield emit(event_names.EXCLUDED_CAPABILITIES, excluded)
         try:
             async for chunk in agent.astream(
                 actual_input,
@@ -472,7 +467,6 @@ async def stream_agent_response(
                         if extracted.estimated_cost is None:
                             usage_sink.pop("estimated_cost", None)
                         usage_sink.update(usage_data)
-                # W6: AI 메시지의 raw id 수집 (caller가 sink 제공 시).
                 if msg_id_sink is not None and msg.type in ("ai", "AIMessageChunk"):
                     raw_id = getattr(msg, "id", None)
                     if isinstance(raw_id, str) and raw_id and raw_id not in _seen_ai_msg_ids:
@@ -488,7 +482,6 @@ async def stream_agent_response(
                         _pending = ""
                         for ch in delta:
                             if ch == "{" and _brace_depth == 0:
-                                # Flush pending text before entering JSON buffering
                                 if _pending:
                                     full_content += _pending
                                     yield emit(event_names.CONTENT_DELTA, {"delta": _pending})
@@ -502,7 +495,6 @@ async def stream_agent_response(
                                 elif ch == "}":
                                     _brace_depth -= 1
                                     if _brace_depth == 0:
-                                        # Outermost brace closed — check if middleware output
                                         if _is_tool_selector_json(_buf):
                                             _buf = ""
                                         else:
@@ -511,7 +503,6 @@ async def stream_agent_response(
                                             _buf = ""
                             else:
                                 _pending += ch
-                        # Flush remaining pending text from this LLM chunk
                         if _pending:
                             full_content += _pending
                             yield emit(event_names.CONTENT_DELTA, {"delta": _pending})
@@ -557,7 +548,6 @@ async def stream_agent_response(
 
                 if msg.type == "tool":
                     tool_name = msg.name if hasattr(msg, "name") else ""
-                    # Internal middleware tool result도 UI 노출 X (start와 대칭)
                     if tool_name not in _INTERNAL_TOOL_NAMES:
                         result = msg.content if isinstance(msg.content, str) else str(msg.content)
                         result_payload = {"tool_name": tool_name, "result": result}
@@ -660,12 +650,6 @@ async def stream_agent_response(
             },
         )
     finally:
-        # W3-out M2 — final flush + background flush join + broker close.
-        # 무조건 실행되어야 함 (정상 종료 / GraphInterrupt / Exception / 클라이언트
-        # disconnect 시 generator aclose() 모두). 실패는 swallow + log.
-        # 순서가 중요: (1) background tasks join → 진행 중 partial flush가
-        # 끝나서 retry_buffer가 확정. (2) retry_buffer + flush_buffer 합쳐서
-        # 한 번에 final flush → DB 일시 장애로 누락된 chunk 회복 마지막 기회.
         closing = True
         if flush_timer is not None:
             flush_timer.cancel()

@@ -1,11 +1,3 @@
-/**
- * Top-to-bottom layout for a workflow (workflow-plan 3.7, Q7: positions are never stored).
- *
- * 1차 graphs are small DAGs (≤ 50 nodes, no loops), so a layered layout is enough and needs
- * no layout library: each node's row is its longest distance from a root, and nodes in a
- * row are ordered by the average column of their parents (branches stay under the node
- * they came from), then spread around the centre.
- */
 import type { EdgeWhen, WorkflowDefinition } from '@/lib/types/workflow'
 
 import { forwardOf } from './loops'

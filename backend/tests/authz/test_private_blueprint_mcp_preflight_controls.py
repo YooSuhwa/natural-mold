@@ -33,7 +33,6 @@ async def test_mcp_control_when_strategy_selects_same_request_candidates(
     private_scopes: PrivateScopes,
     strategy: Literal["always_new", "install_missing", "reuse_existing"],
 ) -> None:
-    # Given: two named tools reference the same exact MCP server spec.
     own = private_scopes.first
     model = Model(provider="openai", model_name="fixture", display_name="Fixture")
     existing = McpServer(
@@ -59,7 +58,6 @@ async def test_mcp_control_when_strategy_selects_same_request_candidates(
     root = blueprint(own, {"mcp_tools": rows})
     db.add(root)
     await db.commit()
-    # When: accepted full service executes the chosen strategy.
     with materialization_sql(db) as dml:
         agent = await create_agent_from_blueprint(
             db,
@@ -108,7 +106,6 @@ async def test_denied_graph_when_unrelated_changes_are_staged(
     db: AsyncSession,
     private_scopes: PrivateScopes,
 ) -> None:
-    # Given: persisted valid root and separate unsaved new/dirty rows.
     own = private_scopes.first
     model = Model(provider="openai", model_name="fixture", display_name="Fixture")
     root = blueprint(own, {"tools": new_tool(), "skills": [{"slug": "missing"}]})
@@ -124,7 +121,6 @@ async def test_denied_graph_when_unrelated_changes_are_staged(
     )
     db.add(pending)
     model.display_name = "Unrelated dirty"
-    # When: full graph fails after its early proposed Tool.
     with materialization_sql(db) as dml, pytest.raises(AppError):
         await create_agent_from_blueprint(
             db,
@@ -143,7 +139,6 @@ async def test_mcp_control_when_legacy_skip_and_payload_defaults_apply(
     db: AsyncSession,
     private_scopes: PrivateScopes,
 ) -> None:
-    # Given: skipped rows, native list conversion and arbitrary JSON schema payload.
     own = private_scopes.first
     model = Model(provider="openai", model_name="fixture", display_name="Fixture")
     root = blueprint(
@@ -167,7 +162,6 @@ async def test_mcp_control_when_legacy_skip_and_payload_defaults_apply(
     )
     db.add_all([model, root])
     await db.commit()
-    # When: the complete real materialization accepts the historically supported input.
     await create_agent_from_blueprint(
         db, blueprint_id=root.id, context=own, body=CreateAgentFromBlueprintIn(model_id=model.id)
     )

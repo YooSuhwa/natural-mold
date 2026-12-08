@@ -19,9 +19,6 @@ from app.credentials.registry import registry
 BACKEND = Path(__file__).resolve().parents[2]
 VERSIONS = BACKEND / "alembic" / "versions"
 
-# Direct ``httpx.AsyncClient(...)``/``httpx.Client(...)`` left outside ``app/outbound``
-# (no credential on these calls). The count may only go down. The zero-retry model lease
-# transports (``lease_owned_model_client``) keep their own pinned trust store.
 RATCHET: dict[str, int] = {
     "app/agent_runtime/builder_v3/image_gen.py": 1,
     "app/observability/langfuse.py": 1,

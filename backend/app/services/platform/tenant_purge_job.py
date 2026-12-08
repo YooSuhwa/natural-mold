@@ -51,7 +51,7 @@ async def due_tenants(maker: Callable[[], AsyncSession] | None, now: datetime) -
 
 async def run_tenant_purge_job(
     *,
-    maker: Callable[[], AsyncSession] | None = None,  # tests pass their session factory
+    maker: Callable[[], AsyncSession] | None = None,
     now: datetime | None = None,
     still_leader: Leadership = always_leader,
 ) -> list[PurgeResult]:

@@ -133,7 +133,6 @@ def test_usage_not_emitted_when_metadata_has_no_usage() -> None:
 
 
 def test_usage_sink_receives_same_timing_snapshot_as_emitted_event() -> None:
-    # Given: provider usage arrives after a known first-token boundary.
     event = stored_protocol_event(
         run_id="run-1",
         thread_id="thread-1",
@@ -147,7 +146,6 @@ def test_usage_sink_receives_same_timing_snapshot_as_emitted_event() -> None:
     )
     usage_sink: dict[str, object] = {}
 
-    # When: usage is projected to its custom protocol event.
     usage_event, _seq = collect_protocol_usage_event(
         event,
         next_seq=event["seq"],

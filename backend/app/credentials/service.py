@@ -87,9 +87,6 @@ def _oauth_identity_changed(existing: dict[str, Any], payload: dict[str, Any]) -
     return False
 
 
-# -- Encrypt / decrypt -------------------------------------------------------
-
-
 def encrypt_data(data: dict[str, Any]) -> tuple[str, str, list[str]]:
     """Serialize and encrypt ``data``. Returns ``(blob, key_id, field_keys)``."""
 
@@ -121,9 +118,6 @@ async def decrypt_with_external(source: Credential | str) -> dict[str, Any]:
     else:
         raw = decrypt_data(source)
     return await resolve_external_refs(raw)
-
-
-# -- Queries -----------------------------------------------------------------
 
 
 async def list_for_user(db: AsyncSession, context: OrgContext) -> list[Credential]:
@@ -213,8 +207,6 @@ async def find_system_by_definition(db: AsyncSession, definition_key: str) -> Cr
     return result.scalar_one_or_none()
 
 
-# -- LLM provider key bulk reader --------------------------------------------
-
 # ADR-013: maps Credential.definition_key → ``_ENV_FALLBACK`` key (the latter
 # matches ``settings.<key>_api_key``). ``openai_compatible`` is intentionally
 # omitted — builder/assistant sub-agents need a single api_key plus base_url
@@ -303,9 +295,6 @@ async def get_provider_keys(
     return out
 
 
-# -- Audit log ---------------------------------------------------------------
-
-
 async def write_audit_log(
     db: AsyncSession,
     *,
@@ -350,9 +339,6 @@ async def write_audit_log(
     )
     db.add(log)
     return log
-
-
-# -- Mutations ---------------------------------------------------------------
 
 
 async def create(

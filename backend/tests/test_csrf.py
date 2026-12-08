@@ -55,7 +55,6 @@ async def test_mutation_with_mismatched_header_returns_403(raw_client: AsyncClie
     """Header != cookie → 403 even when both are well-formed."""
 
     await _login(raw_client)
-    # Forge a different (valid-format) JWT for X-CSRF-Token.
     import uuid
 
     other_token = create_csrf_token(uuid.uuid4())

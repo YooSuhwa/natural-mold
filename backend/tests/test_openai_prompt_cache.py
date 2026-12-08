@@ -189,7 +189,6 @@ async def test_same_wire_input_concurrent_scopes_and_opt_out(
                     await asyncio.sleep(0)
                     response = await model.ainvoke("same input")
                     assert response.usage_metadata == off.usage_metadata
-                    # The mock provider echoes the wire key to its own caller.
                     assert isinstance(response.content, str)
                     keys.append(response.content)
             return keys

@@ -2,7 +2,6 @@ import { settle } from '../captures/_capture-helpers'
 import { settleUi } from './org-authz-api'
 import type { TourContext } from './org-authz-tour'
 
-/** U-02 company settings, H-08 SSO, U-03 organization settings, U-04 member removal. */
 export async function companyAndOrgSteps(t: TourContext): Promise<void> {
   const { page, dialog } = t
   await t.step('u02-overview', async () => {

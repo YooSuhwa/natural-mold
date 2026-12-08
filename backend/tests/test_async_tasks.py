@@ -275,7 +275,7 @@ async def test_the_parent_is_given_the_result_once_whatever_it_is_doing(
     await _end(db, job.child_run_id)
 
     await results.deliver_job_result(job.id, OWNER)
-    await results.deliver_job_result(job.id, OWNER)  # repeated after a crash: nothing new
+    await results.deliver_job_result(job.id, OWNER)
 
     inputs, steers = await _inbox(db, parent.scope.conversation_id)
     await db.refresh(job)

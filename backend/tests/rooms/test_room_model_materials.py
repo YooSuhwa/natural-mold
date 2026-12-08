@@ -291,7 +291,6 @@ async def test_instruction_selects_immutable_v1_with_no_files_on_message(
     delivery = await db.scalar(select(RoomDelivery).where(RoomDelivery.request_id == request.id))
     assert delivery is not None and delivery.conversation_id is not None
     await db.commit()
-    # Let the queue acquire and bind the physical run, then drive its provider in-process.
     monkeypatch.setattr(worker, "async_session", TestSession)
     monkeypatch.setattr(worker, "launch_claimed_input", AsyncMock())
     claimed = await worker.dispatch_next_for_conversation(delivery.conversation_id)

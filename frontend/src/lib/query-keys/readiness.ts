@@ -1,4 +1,3 @@
-/** `['readiness', agentId]` (plan 13.1); summaries per agent under the same root. */
 export const readinessQueryKeys = {
   all: ['readiness'] as const,
   detail: (agentId: string) => ['readiness', agentId] as const,

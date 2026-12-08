@@ -193,7 +193,6 @@ CASES = [
         check="loop",
     ),
     Case("ambiguous", "문서 처리하는 흐름 하나 만들어 줘.", kind="question"),
-    # The remaining nodes (workflow-nodes-plan): for_each + llm, switch, ask + notify, llm decision.
     Case(
         "fanout_research",
         "주제를 입력받아 웹 조사 에이전트가 하위 주제 목록을 만들고, "

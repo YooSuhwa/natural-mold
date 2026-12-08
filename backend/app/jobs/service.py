@@ -125,7 +125,6 @@ class EnqueueRequest:
     resource_id: str | None = None
     idempotency_key: str | None = None
     max_attempts: int = 3
-    # A moment, or an expression the storing statement evaluates.
     run_after: datetime | ColumnElement[datetime] | None = None
 
 

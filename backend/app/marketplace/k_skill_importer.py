@@ -59,11 +59,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------------------
-# Discovery
-# ---------------------------------------------------------------------------
-
-
 # Spec §5.3 — directory names we never recurse into. Mirrors upstream's
 # own ``.skillignore`` plus the local meta dirs that may appear when an
 # operator clones the repo with their own editor / CI configs in place.
@@ -119,11 +114,6 @@ def discover_skills(repo_dir: Path) -> list[Path]:
     return candidates
 
 
-# ---------------------------------------------------------------------------
-# Validation
-# ---------------------------------------------------------------------------
-
-
 def validate_skill(skill_dir: Path) -> tuple[bool, dict[str, Any] | None, str | None]:
     """Read + sanity-check the skill's SKILL.md frontmatter.
 
@@ -154,11 +144,6 @@ def validate_skill(skill_dir: Path) -> tuple[bool, dict[str, Any] | None, str | 
     return True, metadata, None
 
 
-# ---------------------------------------------------------------------------
-# Hashing
-# ---------------------------------------------------------------------------
-
-
 def compute_content_hash(skill_dir: Path) -> str:
     """Canonical SHA-256 of the skill's bytes.
 
@@ -181,11 +166,6 @@ def compute_content_hash(skill_dir: Path) -> str:
         except OSError:
             continue
     return hasher.hexdigest()
-
-
-# ---------------------------------------------------------------------------
-# Execution profile inference (Spec §5.7)
-# ---------------------------------------------------------------------------
 
 
 _PROFILE_READY_PYTHON_HINTS = ("requirements.txt", "pyproject.toml")
@@ -234,11 +214,6 @@ def infer_execution_profile(skill_dir: Path) -> dict[str, Any]:
     }
 
 
-# ---------------------------------------------------------------------------
-# Slug / hint helpers
-# ---------------------------------------------------------------------------
-
-
 def _slugify(name: str) -> str:
     import re
 
@@ -270,11 +245,6 @@ def collect_regex_hints(skill_dir: Path) -> list[str]:
             for match in pattern.findall(text):
                 hits.add(str(match))
     return sorted(hits)
-
-
-# ---------------------------------------------------------------------------
-# Action + report types
-# ---------------------------------------------------------------------------
 
 
 class ImportAction(StrEnum):
@@ -362,11 +332,6 @@ class SyncReport:
             ],
             "deprecated": list(self.deprecated),
         }
-
-
-# ---------------------------------------------------------------------------
-# Per-skill import
-# ---------------------------------------------------------------------------
 
 
 def _now() -> datetime:
@@ -489,7 +454,7 @@ async def import_skill(
             org_id=None,
             tenant_id=None,
             is_system=True,
-            is_listed=True,  # System imports list immediately.
+            is_listed=True,
             name=str(metadata.get("display_name") or upstream_name),
             slug=_slugify(upstream_name),
             description=str(metadata.get("description") or "")[:1024] or None,
@@ -540,7 +505,6 @@ async def import_skill(
             hints=hints,
         )
 
-    # New version path — copy bytes into the system storage tree.
     import asyncio
 
     version_id = uuid.uuid4()
@@ -604,11 +568,6 @@ async def import_skill(
         version_id=version.id,
         hints=hints,
     )
-
-
-# ---------------------------------------------------------------------------
-# Orchestration
-# ---------------------------------------------------------------------------
 
 
 async def run_sync(
@@ -688,14 +647,6 @@ async def run_sync(
     return report
 
 
-# ---------------------------------------------------------------------------
-# Side-effect-free helpers reused by tests
-# ---------------------------------------------------------------------------
-
-
-# Re-export ``MarketplacePublicationLink`` only so future Slice F2 work
-# (linking a published skill back into an upstream pin) can grab the
-# import without re-deriving the module path.
 _PUB_LINK_HINT = MarketplacePublicationLink
 
 __all__ = [

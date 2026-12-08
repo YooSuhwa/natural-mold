@@ -21,7 +21,6 @@ pytest_plugins = ["tests.authz.org_context_fixture"]
 async def test_resend_returns_new_link_and_old_link_cannot_join(
     db: AsyncSession, raw_client: AsyncClient, org_fixture: OrgFixture
 ) -> None:
-    # Given: an organization admin's original invitation link.
     await grant_admin(db, org_fixture)
     path = f"/api/orgs/{org_fixture.first}/invitations"
     original = await raw_client.post(
@@ -30,7 +29,6 @@ async def test_resend_returns_new_link_and_old_link_cannot_join(
         headers=org_fixture.session.headers(),
     )
     key = UUID(original.json()["id"])
-    # When: the admin reissues this invitation.
     replacement = await raw_client.post(
         f"{path}/{key}/resend", headers=org_fixture.session.headers()
     )
@@ -61,14 +59,12 @@ async def test_resend_returns_new_link_and_old_link_cannot_join(
 async def test_resend_requires_member_management_and_csrf(
     db: AsyncSession, raw_client: AsyncClient, org_fixture: OrgFixture
 ) -> None:
-    # Given: an invitation and an organization member without management rights.
     await grant_admin(db, org_fixture)
     path = f"/api/orgs/{org_fixture.first}/invitations"
     created = await raw_client.post(
         path, json={"email": "restricted@example.com"}, headers=org_fixture.session.headers()
     )
     recipient = await register_session(raw_client, email="restricted@example.com", name="Recipient")
-    # When: the member attempts to resend a manager's invitation.
     result = await raw_client.post(
         f"{path}/{created.json()['id']}/resend", headers=recipient.headers()
     )

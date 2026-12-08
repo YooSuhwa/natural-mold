@@ -58,7 +58,6 @@ describe('ResourceShareDialog', () => {
   })
 
   afterEach(() => {
-    // No React/Base UI warnings (missing title/description, act, keys, props).
     consoleTrap.assertClean()
     consoleTrap.restore()
   })

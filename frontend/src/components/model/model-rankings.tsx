@@ -58,7 +58,6 @@ interface RankingCellProps {
   className?: string
 }
 
-/** Compact table cell — number or muted em-dash. */
 export function RankingCell({ value, format, className }: RankingCellProps) {
   const t = useTranslations('model.rankings')
   const formatted = formatRankingValue(value, format)
@@ -76,7 +75,6 @@ interface RankingHeaderProps {
   rankingKey: ModelRankingKey
 }
 
-/** Column header label + ⓘ tooltip describing what the score represents. */
 export function RankingHeader({ rankingKey }: RankingHeaderProps) {
   const t = useTranslations('model.rankings')
   const meta = RANKING_META[rankingKey]
@@ -213,11 +211,6 @@ export function RankingBadge({ rankingKey, value, className }: RankingBadgeProps
   )
 }
 
-/**
- * Highest-priority ranking comparator for sorting discover results. Models
- * with at least one non-null benchmark sort above models with none, and
- * within those LMArena → LiveBench → AA Index is the tie-break order.
- */
 export function rankingScoreFor(rankings: ModelRankings | null | undefined): number {
   if (!rankings) return -1
   if (typeof rankings.lmarena === 'number') return rankings.lmarena

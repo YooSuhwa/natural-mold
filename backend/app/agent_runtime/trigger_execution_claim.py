@@ -37,7 +37,7 @@ class TriggerClaim:
     blocked_tools: list[Any]
     tools_config: list[dict[str, Any]]
     run: AgentTriggerRun
-    blocked_links: list[dict[str, object]] = field(default_factory=list)  # F-03 (10.6)
+    blocked_links: list[dict[str, object]] = field(default_factory=list)
     agent_skills: list[dict[str, Any]] | None = None  # the boundary's allowed skills (F-06)
     access_plan: RuntimeAccessPlan | None = None
 

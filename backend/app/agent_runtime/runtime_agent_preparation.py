@@ -366,7 +366,6 @@ async def _prepare_agent(
     )
     last_mark = time.perf_counter()
 
-    # 5. 에이전트 빌드 — create_deep_agent + checkpointer
     build_started = time.perf_counter()
     if cfg.room_execution is not None:
         if not isinstance(components.backend, ScopedOffloadBackend):

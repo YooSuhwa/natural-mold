@@ -79,7 +79,6 @@ async def test_trigger_crud(client: AsyncClient):
     model_id = await _create_model(client)
     agent_id = await _create_agent(client, model_id)
 
-    # Create trigger
     resp = await client.post(
         f"/api/agents/{agent_id}/triggers",
         json={
@@ -95,12 +94,10 @@ async def test_trigger_crud(client: AsyncClient):
     assert trigger["status"] == "active"
     trigger_id = trigger["id"]
 
-    # List triggers
     resp = await client.get(f"/api/agents/{agent_id}/triggers")
     assert resp.status_code == 200
     assert len(resp.json()) == 1
 
-    # Update trigger — pause
     resp = await client.put(
         f"/api/agents/{agent_id}/triggers/{trigger_id}",
         json={"status": "paused"},
@@ -108,11 +105,9 @@ async def test_trigger_crud(client: AsyncClient):
     assert resp.status_code == 200
     assert resp.json()["status"] == "paused"
 
-    # Delete trigger
     resp = await client.delete(f"/api/agents/{agent_id}/triggers/{trigger_id}")
     assert resp.status_code == 204
 
-    # Verify deleted
     resp = await client.get(f"/api/agents/{agent_id}/triggers")
     assert len(resp.json()) == 0
 
@@ -282,7 +277,6 @@ async def test_update_trigger_reactivate(client: AsyncClient):
     model_id = await _create_model(client)
     agent_id = await _create_agent(client, model_id)
 
-    # Create
     resp = await client.post(
         f"/api/agents/{agent_id}/triggers",
         json={
@@ -293,14 +287,12 @@ async def test_update_trigger_reactivate(client: AsyncClient):
     )
     trigger_id = resp.json()["id"]
 
-    # Pause
     resp = await client.put(
         f"/api/agents/{agent_id}/triggers/{trigger_id}",
         json={"status": "paused"},
     )
     assert resp.json()["status"] == "paused"
 
-    # Reactivate
     resp = await client.put(
         f"/api/agents/{agent_id}/triggers/{trigger_id}",
         json={"status": "active"},
@@ -325,7 +317,6 @@ async def test_update_trigger_schedule_change(client: AsyncClient):
     )
     trigger_id = resp.json()["id"]
 
-    # Update schedule config
     resp = await client.put(
         f"/api/agents/{agent_id}/triggers/{trigger_id}",
         json={"schedule_config": {"interval_minutes": 30}},
@@ -339,7 +330,6 @@ async def test_trigger_validation(client: AsyncClient):
     model_id = await _create_model(client)
     agent_id = await _create_agent(client, model_id)
 
-    # Invalid trigger type
     resp = await client.post(
         f"/api/agents/{agent_id}/triggers",
         json={
@@ -351,7 +341,6 @@ async def test_trigger_validation(client: AsyncClient):
     assert resp.status_code == 422
     assert resp.json()["error"]["code"] == "INVALID_TRIGGER_TYPE"
 
-    # Interval without minutes
     resp = await client.post(
         f"/api/agents/{agent_id}/triggers",
         json={

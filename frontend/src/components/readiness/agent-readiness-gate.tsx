@@ -36,7 +36,7 @@ export function AgentReadinessGate({
   useEffect(
     () =>
       onAgentNotReady((signal) => {
-        if (!signalMatches(signal, agentId, conversationId)) return // e.g. the side chat
+        if (!signalMatches(signal, agentId, conversationId)) return
         void qc.invalidateQueries({ queryKey: readinessQueryKeys.detail(agentId) })
         setOpen(true)
       }),

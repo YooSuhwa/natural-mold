@@ -13,10 +13,6 @@ import {
 } from 'lucide-react'
 import { CollapsiblePill, pillStatusFromAssistantUi, type PillStatus } from './collapsible-pill'
 
-// ──────────────────────────────────────────────
-// Types
-// ──────────────────────────────────────────────
-
 interface ReadFileArgs {
   file_path?: string
   path?: string
@@ -34,10 +30,6 @@ interface EditFileArgs {
   old_string?: string
   new_string?: string
 }
-
-// ──────────────────────────────────────────────
-// Helpers
-// ──────────────────────────────────────────────
 
 function extractFilename(path?: string): string {
   if (!path) return 'file'
@@ -98,10 +90,6 @@ export function isWriteFileUnavailable(result: unknown): boolean {
   )
 }
 
-// ──────────────────────────────────────────────
-// CodeBlock — 코드 미리보기 (Shiki 없이 기본 스타일)
-// ──────────────────────────────────────────────
-
 function CodeBlock({
   code,
   filename,
@@ -126,7 +114,6 @@ function CodeBlock({
 
   return (
     <div className="moldy-code-panel moldy-ui-caption">
-      {/* File header */}
       <div className="moldy-code-header flex items-center justify-between px-3 py-1.5">
         <span className="moldy-code-muted font-mono">{filename}</span>
         <div className="flex items-center gap-2">
@@ -146,7 +133,6 @@ function CodeBlock({
           </button>
         </div>
       </div>
-      {/* Code */}
       <div className="overflow-x-auto p-3">
         <pre className="moldy-code-text font-mono leading-relaxed">
           {visibleLines.map((line, i) => (
@@ -167,10 +153,6 @@ function CodeBlock({
     </div>
   )
 }
-
-// ──────────────────────────────────────────────
-// DiffBlock — edit_file 전용 diff 표시
-// ──────────────────────────────────────────────
 
 function DiffBlock({
   oldStr,
@@ -240,18 +222,12 @@ function FileToolPill({
   )
 }
 
-// ──────────────────────────────────────────────
-// ReadFileToolUI
-// ──────────────────────────────────────────────
-
 export function ReadFileToolUI({
   args,
   result,
   status,
 }: ToolCallMessagePartProps<ReadFileArgs, unknown>) {
-  return (
-    <ReadFileToolView args={args} result={result} statusType={status.type} />
-  )
+  return <ReadFileToolView args={args} result={result} statusType={status.type} />
 }
 
 function ReadFileToolView({
@@ -290,18 +266,12 @@ function ReadFileToolView({
   )
 }
 
-// ──────────────────────────────────────────────
-// WriteFileToolUI
-// ──────────────────────────────────────────────
-
 export function WriteFileToolUI({
   args,
   result,
   status,
 }: ToolCallMessagePartProps<WriteFileArgs, unknown>) {
-  return (
-    <WriteFileToolView args={args} result={result} statusType={status.type} />
-  )
+  return <WriteFileToolView args={args} result={result} statusType={status.type} />
 }
 
 function WriteFileToolView({
@@ -339,18 +309,12 @@ function WriteFileToolView({
   )
 }
 
-// ──────────────────────────────────────────────
-// EditFileToolUI
-// ──────────────────────────────────────────────
-
 export function EditFileToolUI({
   args,
   result,
   status,
 }: ToolCallMessagePartProps<EditFileArgs, unknown>) {
-  return (
-    <EditFileToolView args={args} result={result} statusType={status.type} />
-  )
+  return <EditFileToolView args={args} result={result} statusType={status.type} />
 }
 
 function EditFileToolView({

@@ -125,11 +125,11 @@ def test_the_model_takes_exactly_the_schema() -> None:
     model = output_model(SCHEMA)
     assert model.model_validate(GOOD).model_dump(mode="json")["customer"]["orders"] is None
     for bad in (
-        {"urgent": True},  # required missing
-        {**GOOD, "category": "spam"},  # outside the enum
-        {**GOOD, "extra": 1},  # unknown key
-        {**GOOD, "customer": {"name": "Kim", "x": 1}},  # unknown nested key
-        {**GOOD, "tags": "a"},  # not a list
+        {"urgent": True},
+        {**GOOD, "category": "spam"},
+        {**GOOD, "extra": 1},
+        {**GOOD, "customer": {"name": "Kim", "x": 1}},
+        {**GOOD, "tags": "a"},
     ):
         with pytest.raises(ValidationError):
             model.model_validate(bad)

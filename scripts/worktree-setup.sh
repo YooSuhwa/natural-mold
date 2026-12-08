@@ -1,18 +1,13 @@
 #!/usr/bin/env bash
 # worktree-setup.sh — git worktree 진입 후 1회 실행.
-#
 # 매번 .env 를 따로 만들지 않도록 main checkout 의 backend/.env 를 symlink
 # 로 연결한다. main 의 .env 가 ground truth — JWT_SECRET / ENCRYPTION_KEYS
 # / DATABASE_URL 이 같아야 세션 공유 + 기존 credential 복호화가 정상이다.
-#
-# 사용 예 (worktree 안에서):
 #   bash scripts/worktree-setup.sh
-#
 # 멱등 — 여러 번 실행해도 안전.
 
 set -euo pipefail
 
-# 현재 cwd 가 git worktree 인지 확인
 toplevel=$(git rev-parse --show-toplevel 2>/dev/null || true)
 if [[ -z "$toplevel" ]]; then
   echo "✗ git repository 가 아닙니다. cwd 를 worktree 안으로 옮겨서 다시 실행하세요." >&2
@@ -46,7 +41,6 @@ worktree_data="$toplevel/backend/data"
 main_data="$main_path/backend/data"
 mkdir -p "$main_data" "$toplevel/backend"
 
-# Keep local artifacts intact if the user needs to reconcile two stores.
 if [[ -L "$worktree_data" ]]; then
   if [[ ! "$worktree_data" -ef "$main_data" ]]; then
     echo "기존 backend/data 링크가 main과 다릅니다: $worktree_data" >&2

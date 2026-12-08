@@ -38,17 +38,13 @@ HKDF_INFO = b"moldy-encryption-v1"
 SALT_LEN = 32
 IV_LEN = 12
 AUTH_TAG_LEN = 16
-HKDF_OUT_LEN = SALT_LEN + IV_LEN  # derived material: 32-byte AES key + 12-byte IV — wait, see below
-# Note: HKDF derives AES_KEY_LEN (32) + IV_LEN (12) = 44 bytes total.
+HKDF_OUT_LEN = SALT_LEN + IV_LEN
 AES_KEY_LEN = 32
-HKDF_TOTAL_LEN = AES_KEY_LEN + IV_LEN  # 44
+HKDF_TOTAL_LEN = AES_KEY_LEN + IV_LEN
 
 # Minimum decoded blob length: version(1) + salt(32) + tag(16). GCM permits a zero-length
 # ciphertext (auth tag still authenticates the empty message), so the minimum is 49 bytes.
 _MIN_BLOB_LEN = 1 + SALT_LEN + AUTH_TAG_LEN
-
-
-# -- Errors ------------------------------------------------------------------
 
 
 class CipherError(Exception):
@@ -65,9 +61,6 @@ class DecryptionError(CipherError):
 
 class TenantKeyError(DecryptionError):
     """A company data key is unavailable, misconfigured or used without row context."""
-
-
-# -- Key utilities -----------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -89,9 +82,6 @@ class CipherKey:
                 f"got {len(raw)} bytes"
             )
         return cls(raw=raw, key_id=hashlib.sha256(raw).hexdigest()[:8])
-
-
-# -- Core encrypt / decrypt --------------------------------------------------
 
 
 def _derive(key: bytes, salt: bytes) -> tuple[bytes, bytes]:

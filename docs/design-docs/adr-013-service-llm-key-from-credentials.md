@@ -163,3 +163,7 @@ LLM_DEFINITION_TO_ENV_KEY: dict[str, str] = {
 3. **Hook**: `_ENV_FALLBACK.update()` (mutable dict) — startup 1회 + CRUD 3곳 (`definition_key` LLM 화이트리스트 분기).
 4. **매핑**: `anthropic`, `openai` 1:1 / `google_genai → google` / `openrouter` 1:1 / `openai_compatible` skip.
 5. **Backward compat**: `.env` priority 보존. 기존 사용자 영향 0.
+
+## 모델 설정 화면의 초기 선택
+
+모델 설정과 테스트 화면의 자격증명 선택기는 사용자가 저장한 기본값이 아직 목록에 있으면 우선 표시한다. 없으면 공급자가 일치하는 자격증명, 이어서 목록의 첫 LLM 자격증명을 제안한다. 이 순서는 화면을 열었을 때의 초기 선택을 정한다. 실행 시 사용할 키는 서버에서 별도로 결정한다. [선택기](../../frontend/src/lib/utils/credential-resolution.ts)

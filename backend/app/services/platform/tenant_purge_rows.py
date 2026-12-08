@@ -60,7 +60,7 @@ async def _guard(db: AsyncSession, tenant_id: UUID, now: datetime) -> Tenant | N
     tenant = await db.get(Tenant, tenant_id)
     if tenant is None:
         return None
-    tenant = await lock_tenant(db, tenant_id)  # re-read under the lock (L9)
+    tenant = await lock_tenant(db, tenant_id)
     if tenant.status != "deletion_scheduled" or not due_passed(tenant, now):
         return None
     active = await db.scalar(

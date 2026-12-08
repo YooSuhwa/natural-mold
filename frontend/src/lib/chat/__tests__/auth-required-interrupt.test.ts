@@ -76,7 +76,7 @@ describe('auth_required interrupts', () => {
     const [firstCall] = standardInterruptToToolCalls(first)
     const [secondCall] = standardInterruptToToolCalls(second)
     expect(secondCall.id).not.toBe(firstCall.id)
-    expect(secondCall.args.hitl_interrupt_id).toBe('int-1') // resume still targets the real id
+    expect(secondCall.args.hitl_interrupt_id).toBe('int-1')
   })
 
   it('parses items defensively (streaming or malformed args never throw)', () => {
@@ -101,7 +101,6 @@ describe('auth_required interrupts', () => {
     expect(authRequiredItems(undefined)).toEqual([])
   })
 
-  // G-05: legacy SSE / AG-UI / reconnect synthesis carry the raw value with its kind.
   it('normalizes the discriminated wire payload of the legacy and reconnect paths', () => {
     const wire = {
       ...value,

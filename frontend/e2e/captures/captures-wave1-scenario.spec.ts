@@ -85,7 +85,6 @@ test.describe('Wave 1 scenario captures', () => {
     const setup = await setupLangGraphV3Agent(request)
     const { csrfHeaders } = setup
 
-    // ── 1막: 온보딩 — 템플릿 원클릭 에이전트의 빈 화면 (능력 칩 + 스타터) ──
     const templateId = await findOpenWikiTemplateId(request)
     const modelId = await findScriptedModelId(request)
     const onboardAgent = await apiPostJson(request, `${API_BASE}/api/agents`, csrfHeaders, {
@@ -115,7 +114,6 @@ test.describe('Wave 1 scenario captures', () => {
     await settle(page)
     await capture(page, WAVE, '01-starter-filled-composer.png')
 
-    // ── 2막: 미션 — 계획·위임·아티팩트가 있는 풀 런 ─────────────────────
     const missionConversationId = await createConversation(
       request,
       csrfHeaders,
@@ -128,7 +126,6 @@ test.describe('Wave 1 scenario captures', () => {
       `바이럴 리포트 준비해줘 E2E_LANGGRAPH_V3 code_artifact=true subagent=${setup.childRuntimeName}`,
     )
 
-    // 미션 컨트롤 바 — 스트리밍 중 라이브 체크리스트.
     const missionControl = page.locator('[data-moldy-mission-control]')
     await expect(missionControl).toBeVisible({ timeout: 60_000 })
     await expect(missionControl.getByText('1/3 완료')).toBeVisible({ timeout: 30_000 })
@@ -154,7 +151,6 @@ test.describe('Wave 1 scenario captures', () => {
     await pendingApprove.last().click()
     await expect(page.getByText(FINAL_TEXT).first()).toBeVisible({ timeout: 120_000 })
 
-    // 런이 끝나도 미션 컨트롤은 남는다 — 펼쳐서 체크리스트 캡처.
     await expect(missionControl).toBeVisible()
     await missionControl.getByText(/작업 계획|Task plan/).click()
     await expect(missionControl.getByText('Collect LangGraph v3 runtime evidence')).toBeVisible({
@@ -164,14 +160,12 @@ test.describe('Wave 1 scenario captures', () => {
     await capture(page, WAVE, '04-mission-control-after-run.png')
     await missionControl.getByText(/작업 계획|Task plan/).click()
 
-    // 완료된 서브에이전트 pill — 접힌 상태에서도 결과 첫 줄 요약이 보인다.
     const subagentSummary = page.locator('[data-moldy-subagent-summary]').first()
     await expect(subagentSummary).toBeVisible({ timeout: 30_000 })
     await expect(subagentSummary).toContainText('E2E subagent')
     await settle(page)
     await capture(page, WAVE, '05-subagent-pill-summary.png')
 
-    // 아티팩트 레일 — write_file로 만든 파이썬 파일이 하이라이트되어 보인다.
     await page.getByRole('button', { name: /파일 패널|Artifacts/ }).click()
     const rail = page.getByRole('complementary')
     const codeArtifactButton = rail.getByRole('button', { name: new RegExp(CODE_ARTIFACT) }).last()
@@ -182,7 +176,6 @@ test.describe('Wave 1 scenario captures', () => {
     await settle(page)
     await capture(page, WAVE, '06-artifact-code-highlight.png')
 
-    // ── 3막: 스트리밍 타이핑 캐럿 (미드스트림) ───────────────────────────
     const caretConversationId = await createConversation(
       request,
       csrfHeaders,
@@ -198,7 +191,6 @@ test.describe('Wave 1 scenario captures', () => {
     await capture(page, WAVE, '07-streaming-caret.png')
     await stopButton.waitFor({ state: 'hidden', timeout: 90_000 })
 
-    // ── 4막: 밤샘 다이제스트 — 스케줄 활동 배지 ─────────────────────────
     const activityResponse = await request.patch(
       `${API_BASE}/api/e2e/conversations/${missionConversationId}/activity`,
       {
@@ -219,7 +211,6 @@ test.describe('Wave 1 scenario captures', () => {
     )
     await captureLocator(sessionRow, WAVE, '09-schedule-digest-row.png')
 
-    // ── 에필로그: 리로드 복원 — 미션 컨트롤은 thread state hydrate로 돌아온다 ──
     await gotoChat(page, setup.parentAgentId, missionConversationId)
     await expect(missionControl).toBeVisible({ timeout: 60_000 })
     await expect(missionControl.getByText('1/3 완료')).toBeVisible({ timeout: 30_000 })

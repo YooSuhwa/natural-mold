@@ -26,7 +26,7 @@ async def test_sealed_command_pins_branch_through_worker_claim(
     case = await seed_deferred(db, private_scopes.first)
     await db.commit()
     target = ConversationBranchMutation(case.conversation_id, case.context, case.checkpoint_id)
-    await set_active_branch(db, target)  # repeated selection is read-equivalent
+    await set_active_branch(db, target)
     other = ConversationBranchMutation(case.conversation_id, case.context, str(uuid4()))
     with pytest.raises(ConflictError, match="접수된"):
         await set_active_branch(db, other)

@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# I-09 TLS integration lane (org-authz plan 15.2.1; done-when "TLS 구성에서 통합 레인 통과").
-#
 #   bash scripts/run-internal-tls-lane.sh
-#
 # Brings up postgres + openfga-postgres + openfga with docker-compose.tls.yml in a
 # throwaway Compose project (fresh certs, loopback-only ports), runs
 # tests/authz/test_i09_tls_lane.py from the host, then removes the

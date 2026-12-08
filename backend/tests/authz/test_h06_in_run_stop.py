@@ -57,7 +57,7 @@ def _cfg(agent_id: UUID | None, root_agent_id: UUID | None = None) -> SimpleName
 async def test_guard_is_installed_whenever_a_tier_of_the_subject_has_a_limit(
     db: AsyncSession, agent_id: UUID
 ) -> None:
-    assert await with_usage_guard(["m"], _cfg(agent_id)) == ["m"]  # no limit anywhere
+    assert await with_usage_guard(["m"], _cfg(agent_id)) == ["m"]
     await set_agent_limit(db, agent_id, "5")
     _, guard = await with_usage_guard(["m"], _cfg(agent_id))
     assert isinstance(guard, UsageLimitGuardMiddleware)
@@ -70,7 +70,7 @@ async def test_child_runtime_uses_the_root_agent_tier(db: AsyncSession, agent_id
     await set_agent_limit(db, agent_id, "5")  # the root's limit, not the child's
     (guard,) = await with_usage_guard([], _cfg(child, root_agent_id=agent_id))
     assert isinstance(guard, UsageLimitGuardMiddleware) and guard.subject.agent_id == agent_id
-    assert await with_usage_guard([], _cfg(child)) == []  # a child limit-free on its own
+    assert await with_usage_guard([], _cfg(child)) == []
 
 
 async def test_a_failing_lookup_installs_no_guard(

@@ -124,7 +124,6 @@ class McpServer(CredentialModeColumns, NullableOrgScope, Base):
     )
 
 
-# Re-export status / transport constants for callers that prefer named values.
 TRANSPORTS = (_Tx.STDIO, _Tx.SSE, _Tx.STREAMABLE_HTTP)
 STATUSES = (
     _Status.UNKNOWN,

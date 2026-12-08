@@ -59,7 +59,6 @@ export async function followOriginal(page, roomId, handoff, output, role) {
   await expect(selected).toHaveAttribute('data-moldy-message-version', String(handoff.version), wait)
   await expect(selected).toHaveAttribute('data-room-assignment-id', handoff.expectedAssignmentId, wait)
   await expect(selected).toHaveAttribute('data-moldy-author-kind', 'agent', wait)
-  // The request and the later successor have distinct IDs in the same work thread.
   assert.notEqual(source.id, handoff.successorResultId)
   const request = message(thread, handoff.messageId).filter({ hasText: 'E2E_ROOM_HANDOFF_SAMPLE 3' })
   await expect(request).toBeVisible(wait)

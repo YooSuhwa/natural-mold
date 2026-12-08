@@ -77,13 +77,10 @@ _STORED_EVENTS: Final = frozenset(
 _STARTED: Final = "run_started"
 _FINISHED: Final = "run_finished"
 _ERROR: Final = "error"
-# The worker's closing frames: the request's stream ends with one of them.
 _CLOSING: Final = frozenset({_FINISHED, _ERROR})
-# Stored frames are committed when this many wait, or this long after the first of them.
 _FLUSH_EVENTS: Final = 32
 _FLUSH_SECONDS: Final = 0.25
 _STOPPED: Final = "Agent run was stopped"
-# Between two looks at a job nobody has claimed yet.
 _CLAIM_UNHEARD: Final = 0.25
 _CLAIM_HEARD: Final = 1.0
 
@@ -689,7 +686,6 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
                     return {"status": run.status}
             failure = _failure(error)
             await close_unstarted(db, execution_id)
-            # The stored message is the error's own text, as the request path stored it.
             message = failure["message"] if isinstance(error, AppError) else str(error)
             if frames is None:
                 await runtime_service.mark_run_failed(

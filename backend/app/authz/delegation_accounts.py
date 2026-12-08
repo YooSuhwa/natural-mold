@@ -50,7 +50,7 @@ async def delegation_carriers(db: AsyncSession, agent_id: UUID) -> list[Carrier]
     )
     grants = rows.tuples().all()
     held: dict[str, dict[UUID, UUID | None]] = {}
-    for kind, model in _CARRYING.items():  # one IN query per carrying type (E-06 note 6)
+    for kind, model in _CARRYING.items():
         ids = {rid for k, rid in grants if k == kind}
         if ids:
             found_ids = await db.execute(
@@ -112,7 +112,7 @@ async def describe(db: AsyncSession, found: Iterable[Carrier]) -> list[dict[str,
 async def delegated_accounts(db: AsyncSession, agent_id: UUID) -> list[dict[str, object]]:
     """Everything sharing ``agent_id`` lends: current links plus delegation grants."""
     links = await agent_carriers(db, agent_id)
-    lent = {cid for kind, _, cid in links if kind == "agent"}  # the model credential link
+    lent = {cid for kind, _, cid in links if kind == "agent"}
     grants = [
         c
         for c in await delegation_carriers(db, agent_id)

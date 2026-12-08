@@ -141,9 +141,6 @@ async def _audit(
     )
 
 
-# --- company policy ---------------------------------------------------------------------
-
-
 def _policy_snapshot(tenant: Tenant) -> dict[str, Any] | None:
     saved = guardrail_policy.policy_from_settings(tenant.settings)
     return guardrail_policy.policy_to_settings(saved) if saved else None
@@ -220,9 +217,6 @@ async def update_policy(
     result = await policy_view(db, tenant)
     await db.commit()
     return result
-
-
-# --- company templates ------------------------------------------------------------------
 
 
 def _template_out(template: GuardrailTemplate) -> GuardrailTemplateOut:
@@ -530,9 +524,6 @@ async def revert_template(
     await db.commit()
     await db.refresh(template)
     return _template_out(template)
-
-
-# --- agent bindings ---------------------------------------------------------------------
 
 
 async def _agent(db: AsyncSession, agent_id: uuid.UUID, scope: OrgContext) -> Agent:

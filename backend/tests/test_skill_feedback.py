@@ -70,11 +70,6 @@ async def _seed_completed_run(
     return run
 
 
-# ---------------------------------------------------------------------------
-# Skill-level feedback
-# ---------------------------------------------------------------------------
-
-
 async def test_skill_feedback_upsert_roundtrip(
     client: AsyncClient,
     db: AsyncSession,
@@ -118,7 +113,6 @@ async def test_skill_feedback_upsert_roundtrip(
     assert after.json()["mine"] is None
     assert after.json()["down_count"] == 0
 
-    # Idempotent delete.
     again = await client.delete(f"/api/skills/{skill.id}/feedback")
     assert again.status_code == 204
 
@@ -136,7 +130,7 @@ async def test_skill_feedback_aggregates_other_users(
     response = await client.get(f"/api/skills/{skill.id}/feedback")
     body = response.json()
     assert body["up_count"] == 1
-    assert body["mine"] is None  # someone else's rating, not mine
+    assert body["mine"] is None
 
 
 async def test_skill_feedback_unknown_and_foreign_skill_404(
@@ -155,11 +149,6 @@ async def test_skill_feedback_unknown_and_foreign_skill_404(
         json={"rating": "up"},
     )
     assert response.status_code == 404  # enumeration-safe
-
-
-# ---------------------------------------------------------------------------
-# Per-case feedback
-# ---------------------------------------------------------------------------
 
 
 async def test_case_feedback_upsert_roundtrip(
@@ -183,7 +172,6 @@ async def test_case_feedback_upsert_roundtrip(
     assert put.json()["verdict"] == "disagree"
     assert put.json()["case_index"] == 1
 
-    # Upsert — same case flips verdict without growing the list.
     await client.put(f"{base}/case-feedback", json={"case_index": 1, "verdict": "agree"})
     listing = await client.get(f"{base}/case-feedback")
     assert len(listing.json()) == 1

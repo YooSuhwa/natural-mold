@@ -1,10 +1,3 @@
-/**
- * Portable, versioned runtime metadata owned by an agent.
- *
- * This intentionally excludes resolved provenance and conversation snapshots:
- * those values belong to the server-side execution boundary and must never be
- * copied through agent settings, marketplace, or deployment payloads.
- */
 export interface RuntimePolicyFilesystemV1 {
   mode: 'inspect' | 'artifact_write'
 }

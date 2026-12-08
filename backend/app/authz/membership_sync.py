@@ -250,7 +250,7 @@ def _marker_order(
     item: tuple[MarkerKey, tuple[RevocationScope, list[TupleOp]]],
 ) -> tuple[bytes, str]:
     (org, subject), _ = item
-    return (org.bytes, subject)  # the organization lock order
+    return (org.bytes, subject)
 
 
 async def apply_membership_outbox(db: AsyncSession, authz: AuthzDecisions) -> OutboxRun:

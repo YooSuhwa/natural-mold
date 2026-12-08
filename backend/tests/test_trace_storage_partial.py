@@ -70,11 +70,6 @@ def _chunk(msg_id: str, start_seq: int, count: int) -> list[dict]:
     ]
 
 
-# --------------------------------------------------------------------------
-# append_events — insert + merge
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_append_events_creates_new_row() -> None:
     conv_id = await _seed_conversation()
@@ -93,7 +88,7 @@ async def test_append_events_creates_new_row() -> None:
         assert record.assistant_msg_id == msg_id
         assert record.status == "streaming"
         assert record.last_event_id == f"{msg_id}-3"
-        assert record.completed_at is None  # finalize_turn이 아직 안 불림
+        assert record.completed_at is None
         assert len(await trace_storage.load_events(db, record)) == 3
 
 
@@ -201,7 +196,7 @@ async def test_append_events_dedups_by_id() -> None:
             db,
             conversation_id=conv_id,
             assistant_msg_id=msg_id,
-            events_chunk=chunk,  # same chunk again
+            events_chunk=chunk,
         )
         await db.commit()
 
@@ -256,11 +251,6 @@ async def test_append_events_empty_chunk_is_noop() -> None:
         )
         await db.commit()
         assert result is None
-
-
-# --------------------------------------------------------------------------
-# finalize_turn
-# --------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -358,11 +348,6 @@ async def test_finalize_turn_returns_none_when_row_missing() -> None:
         assert result is None
 
 
-# --------------------------------------------------------------------------
-# record_turn backward-compat — 새로 도입한 status 컬럼 기본값 확인.
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_record_turn_sets_status_completed() -> None:
     """기존 ``record_turn`` 경로는 status='completed' 로 기록되어야 한다."""
@@ -378,7 +363,6 @@ async def test_record_turn_sets_status_completed() -> None:
         assert record is not None
         assert record.status == "completed"
         assert record.completed_at is not None
-        # m34 — updated_at 컬럼이 server_default(now)로 채워져야 함.
         assert record.updated_at is not None
 
 
@@ -442,11 +426,6 @@ async def test_append_events_sets_updated_at_on_insert_and_update() -> None:
         assert record is not None
         assert record.updated_at is not None
         assert len(await trace_storage.load_events(db, record)) == 2
-
-
-# --------------------------------------------------------------------------
-# BE-P5(d) — known_event_ids 캐시 경로 + load_persisted_event_ids 시드
-# --------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

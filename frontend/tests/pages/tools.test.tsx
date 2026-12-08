@@ -30,8 +30,6 @@ vi.mock('@/lib/hooks/use-tools', () => ({
     mutate: mockDeleteTool,
     isPending: false,
   }),
-  // ``useCreateCustomTool``은 ``useCreateTool``로 통합되어 사라짐 — 테스트
-  // 셋업이 stale이라 mock은 보존하되 실제 hook으로 alias.
   useCreateTool: () => ({
     mutateAsync: vi.fn(),
     isPending: false,

@@ -135,7 +135,7 @@ async def test_sso_login_through_one_company_is_refused_by_another_requiring_sso
         refused = await oidc_login(raw_client, idp, connection)
     assert sso_error_of(refused) == "sso_required"
     assert settings.cookie_name_access not in refused.cookies
-    await _require(db, TEST_TENANT_ID, (TEST_USER_ID,))  # A itself requiring SSO is fine
+    await _require(db, TEST_TENANT_ID, (TEST_USER_ID,))
     tenant_b = await db.get(Tenant, OTHER_TENANT)
     assert tenant_b is not None
     store_sso_policy(tenant_b, SsoPolicy("optional"))

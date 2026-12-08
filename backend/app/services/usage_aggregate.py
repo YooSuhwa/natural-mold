@@ -155,13 +155,11 @@ async def get_daily_spend(
             context=context,
         )
 
-    # -- Resolve labels for ``group_by=target`` ----------------------------
     label_lookup: dict[uuid.UUID, str] = {}
     if group_by == "target":
         target_ids = [r.target_id for r in rows if getattr(r, "target_id", None) is not None]
         label_lookup = await _label_map(db, target_kind, list(set(target_ids)))
 
-    # -- Marshal --------------------------------------------------------
     output: list[dict[str, Any]] = []
     for row in rows:
         entry: dict[str, Any] = {

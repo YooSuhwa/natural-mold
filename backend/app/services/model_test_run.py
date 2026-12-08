@@ -54,7 +54,7 @@ async def probe_registered_model(
         await model_service.load_model(db, model_id, context, authz), user
     )
     cred = await model_test_credential(db, model, credential_id, context, authz)
-    if model.kind == "embedding":  # memory plan Q14: embed a text instead of chatting
+    if model.kind == "embedding":
         result = await run_embedding_test(
             provider=model.provider,
             model_name=model.model_name,

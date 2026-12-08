@@ -47,10 +47,8 @@ async def test_new_third_hop_physical_child_blocks_rollback(
             private_payload="private-third-hop-payload",
         )
     )
-    # When: rollback discovers real descendants absent from application metadata.
     with pytest.raises(ValueError, match="m82.*physical_event_refs"):
         await connection.run_sync(execute, m82.downgrade)
-    # Then: the third-hop row and its inherited scope survive the refused rollback.
     assert await connection.scalar(sa.select(descendant.c.id)) == key
     await assert_scopes_preserved(connection)
 
@@ -60,7 +58,6 @@ async def test_incomplete_dependency_snapshot_aborts_before_writes(
     migrated_connection: AsyncConnection,
     corruption: str,
 ) -> None:
-    # Given: reserved provenance is missing a whole inventory, a table, or a FK reference key.
     connection = migrated_connection
     tenant = schema_metadata(scope_columns=True).tables["tenants"]
     settings = JSON_ADAPTER.validate_python(await connection.scalar(sa.select(tenant.c.settings)))
@@ -80,10 +77,8 @@ async def test_incomplete_dependency_snapshot_aborts_before_writes(
         snapshot["dependencies"] = TypeAdapter(JsonValue).validate_python(dependencies)
     settings[KEY] = snapshot
     await connection.execute(sa.update(tenant).values(settings=settings))
-    # When: rollback cannot prove a complete physical dependency snapshot.
     with pytest.raises(ValueError, match="m82"):
         await connection.run_sync(execute, m82.downgrade)
-    # Then: no original parent scope has been cleared.
     await assert_scopes_preserved(connection)
 
 
@@ -107,9 +102,7 @@ async def test_clean_rollback_keeps_original_children_without_storing_secret_pay
     assert b"dependent-private-message" not in encoded
     assert b"dependent-private-chunk" not in encoded
     assert b"fixture-ciphertext" not in encoded
-    # When: clean rollback has verified all original identity/reference values.
     await connection.run_sync(execute, m82.downgrade)
-    # Then: original dependent identities and their payloads remain unchanged.
     event_row = (await connection.execute(sa.select(metadata.tables["message_events"]))).one()
     chunk_row = (await connection.execute(sa.select(metadata.tables["message_event_chunks"]))).one()
     assert (event_row.id, chunk_row.id, chunk_row.message_event_id) == (event, chunk, event)

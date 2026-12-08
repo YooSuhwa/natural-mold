@@ -12,7 +12,6 @@ import { ApiError, mapApiErrorToUiState, type ApiErrorUiKind } from '@/lib/api/c
 import type { RequestLevel, RequestableType } from '@/lib/types/access-request'
 import { cn } from '@/lib/utils'
 
-/** i18n key under `common.apiError` per kind. */
 export const API_ERROR_MESSAGE_KEY: Record<ApiErrorUiKind, string> = {
   unauthenticated: 'unauthenticated',
   permission_required: 'permissionRequired',

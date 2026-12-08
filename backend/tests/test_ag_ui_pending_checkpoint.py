@@ -141,7 +141,6 @@ async def test_parallel_partial_resume_excludes_finished_task_on_same_checkpoint
     await graph.ainvoke(Command(resume={left: "answered"}), config)
     saved = await chat.saver.aget_tuple(config)
     assert saved is not None
-    # The old interrupt still occurs verbatim in the saver's raw writes.
     assert left in {
         item.id
         for _, channel, writes in saved.pending_writes or ()
@@ -267,7 +266,6 @@ async def test_selected_ancestor_resolves_to_leaf_but_missing_and_sibling_refuse
     await chat.set_selection(str(uuid4()))
     assert await chat.read(raise_on_unavailable=True) is None
 
-    # Fork directly from the same ancestor for a different physical run.
     other_run = uuid4()
     fork: RunnableConfig = {
         "configurable": {
@@ -331,7 +329,6 @@ async def test_legacy_checkpoint_requires_actual_matching_parent_evidence(chat: 
     pending = await chat.read()
     assert pending is not None and [item["id"] for item in pending.interrupts] == [iid]
 
-    # An old journal can supply a missing namespace, but cannot invent another live slot.
     ids = (iid, "retired")
     chat.db.add(
         MessageEvent(
@@ -389,8 +386,6 @@ async def test_unknown_and_workflow_interrupts_do_not_supply_client_approval_for
         item = next(item for item in saved.interrupts if item["id"] == slot.id)
         assert item["value"] == {"type": expected}
 
-    # The SDK can deserialize an old write without a unique ID into an Interrupt
-    # with its default placeholder. Even a genuine approval payload cannot repair it.
     config = chat.config()
     snapshot = await graph.aget_state(config)
     task = next(task for task in snapshot.tasks if task.name == "mixed")

@@ -16,10 +16,6 @@ import { useChatConversationId } from '@/components/chat/conversation-context'
 import { chatRightRailAtom } from '@/lib/stores/chat-right-rail'
 import { toolCallChildLabel } from '@/lib/chat/tool-group-meta'
 
-// ──────────────────────────────────────────────
-// ToolFallbackPanel — 확장 가능 도구 패널
-// ──────────────────────────────────────────────
-
 interface ToolFallbackPanelProps {
   toolName: string
   args: Record<string, unknown>
@@ -28,7 +24,6 @@ interface ToolFallbackPanelProps {
   toolCallId?: string
 }
 
-/** 도구 결과 JSON에서 이미지 URL을 추출 */
 function extractImageUrls(data: unknown): string[] {
   const urls: string[] = []
   if (!data) return urls
@@ -59,9 +54,7 @@ function extractImageUrls(data: unknown): string[] {
   if (typeof data === 'string') {
     try {
       walk(JSON.parse(data))
-    } catch {
-      // not JSON
-    }
+    } catch {}
   } else if (typeof data === 'object') {
     walk(data)
   }
@@ -77,9 +70,7 @@ function extractImageUrls(data: unknown): string[] {
       ) {
         try {
           walk(JSON.parse((item as Record<string, unknown>).text as string))
-        } catch {
-          // not JSON
-        }
+        } catch {}
       }
     }
   }
@@ -249,17 +240,12 @@ export function ToolFallbackPanel({
   )
 }
 
-// ──────────────────────────────────────────────
-// GenericToolFallback — 미등록 도구용 폴백 UI
-// ──────────────────────────────────────────────
-
 function resolveStatus(statusType: string): 'running' | 'complete' | 'error' {
   if (statusType === 'running') return 'running'
   if (statusType === 'complete') return 'complete'
   return 'error'
 }
 
-/** 등록되지 않은 도구를 위한 GroupedParts 폴백 UI. */
 export function GenericToolFallback({
   toolName,
   args,

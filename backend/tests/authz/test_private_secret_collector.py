@@ -139,7 +139,6 @@ async def test_same_org_peer_agent_secret_is_not_collected_through_owned_convers
     peer_agent.llm_credential_id = credential.id
     collector_case.conversation.agent_id = peer_agent.id
     await db.commit()
-    # When read-time redaction collects resources for the conversation's direct owner.
     secrets = await collect_conversation_secret_values(db, collector_case.conversation, scope)
     # Then another member's private credential is never read through the malformed link.
     assert "dummy-peer-collector-secret" not in secrets

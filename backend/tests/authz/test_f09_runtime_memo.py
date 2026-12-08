@@ -165,7 +165,7 @@ async def test_propose_agent_memo_files_a_proposal_for_editors(
         )
         return {tool.name: tool for tool in built}
 
-    assert "propose_agent_memo" not in tools(is_trigger_mode=False)  # owner runs: unchanged
+    assert "propose_agent_memo" not in tools(is_trigger_mode=False)
     assert "propose_agent_memo" not in tools(is_trigger_mode=True, agent_memo_proposals=True)
     tool = tools(is_trigger_mode=False, agent_memo_proposals=True)["propose_agent_memo"]
     off = json.loads(await tool.ainvoke({"content": "Use the ops channel"}))

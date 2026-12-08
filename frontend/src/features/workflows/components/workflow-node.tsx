@@ -41,7 +41,6 @@ const DIFF_TONE: Record<Exclude<DiffStatus, 'same'>, string> = {
 
 export type WorkflowFlowNode = Node<WorkflowNodeData, 'workflow'>
 
-/** The short kind marker on a card (appendix D): IN, A, IF, ✓, FX, OUT, X. */
 export const KIND_TAG: Record<WorkflowNodeType, string> = {
   start: 'IN',
   agent: 'A',
@@ -68,7 +67,6 @@ export function handleId(when: EdgeWhen | null): string {
   return when ?? 'next'
 }
 
-/** One node card: icon, title, kind, issue badge, one handle per exit. */
 export function WorkflowNodeCard({ id, data }: NodeProps<WorkflowFlowNode>) {
   const t = useTranslations('workflows')
   const Icon = NODE_ICONS[data.type]

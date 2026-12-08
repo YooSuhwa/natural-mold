@@ -25,7 +25,6 @@ export interface McpServer {
   last_pinged_at: string | null
   last_tool_count: number | null
   last_error: string | null
-  // S17 backend additions (m26 migration).
   is_system: boolean
   health_status: string | null
   health_polled_at: string | null
@@ -172,8 +171,6 @@ export interface McpServerWizardData {
   env_vars: Record<string, string>
   headers: Record<string, string>
 }
-
-// -- M8: Server-Type Registry (one-click catalog) ---------------------------
 
 export interface McpRegistryEntry {
   key: string

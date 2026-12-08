@@ -45,7 +45,6 @@ async def test_private_target_denial_has_no_sql_write(
     action: Action,
     missing: bool,
 ) -> None:
-    # Given an active captured owner and pending private content unrelated to the denied target.
     pending = await db.get(Agent, api_case.second.agent_id)
     assert pending is not None
     pending_id, original = pending.id, pending.name
@@ -55,7 +54,6 @@ async def test_private_target_denial_has_no_sql_write(
     flush = Mock()
     event.listen(db.sync_session, "before_flush", flush)
     denied = False
-    # When the real public production service receives a foreign or missing target.
     try:
         match action:
             case "create_deployment":
@@ -102,9 +100,7 @@ async def test_private_target_denial_has_no_sql_write(
 async def test_authorized_mutation_control(
     db: AsyncSession, private_scopes: PrivateScopes, api_case: ApiCase
 ) -> None:
-    # Given a legitimate owned Deployment and its captured active organization.
     own = private_scopes.first
-    # When ordinary owner updates and creates an exact-bound Key.
     row = await service.update_deployment(
         db, own, api_case.first.id, AgentDeploymentUpdate(allow_background=True)
     )

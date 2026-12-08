@@ -50,7 +50,6 @@ export function SkillBuilderAutoRequest({ text }: { readonly text: string | null
     if (!text || sentRef.current || !isThreadEmpty) return
     sentRef.current = true
     try {
-      // clarifying-question-ui와 동일 패턴 — thread에 직접 user message append.
       aui.thread.append({
         content: [{ type: 'text', text }],
         runConfig: { custom: { initialSkillBuilderRequest: true } },

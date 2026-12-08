@@ -182,7 +182,6 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
   surfaces.windowLight(root, -7.0, -6.7, 5.3, 2.6, 0.08);
   surfaces.windowLight(root, 4.85, -6.7, 5.2, 2.65, 0.08);
   surfaces.windowLight(root, -10.95, -4.62, 4, 2.7, 1.52);
-  // Pinned notices and a low display shelf give the back and entry walls a readable scale.
   const notice = k.group(walls[3], -2.75, 2.22, 0.18);
   k.box(notice, oak, 1.6, 0.93, 0.1, 0, 0, 0);
   k.box(notice, "#c49363", 1.46, 0.79, 0.04, 0, 0, 0.07);

@@ -69,7 +69,6 @@ B12_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"POST {_A}/{{tenant_id}}/suspend": CompanyRoute("SUPER", 200, False),
     f"POST {_A}/{{tenant_id}}/resume": CompanyRoute("SUPER", 200, False),
 }
-# E-09 company publication policy and approval queue (9.7, S05).
 E09_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_T}/policies": CompanyRoute("SELF", 200, False),
     f"PUT {_T}/policies": CompanyRoute("GOVERNANCE", 200, True),
@@ -77,7 +76,6 @@ E09_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"POST {_T}/publication-requests/{{item_id}}/approve": CompanyRoute("GOVERNANCE", 200, False),
     f"POST {_T}/publication-requests/{{item_id}}/reject": CompanyRoute("GOVERNANCE", 200, False),
 }
-# E-07 company settings tier: models, shared credentials, catalog policy, service LLM.
 _G: Final = "GOVERNANCE"
 E07_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_T}/catalog-policy": CompanyRoute(_G, 200, False),
@@ -99,7 +97,6 @@ E08_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_R}": CompanyRoute("SELF", 200, False),
     f"PUT {_R}": CompanyRoute("GOVERNANCE", 200, True),
 }
-# Registered feature settings the company turns on or off (``app.feature_settings``).
 FEATURE_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_T}/features": CompanyRoute("SELF", 200, False),
     f"PUT {_T}/features/{{key}}": CompanyRoute("GOVERNANCE", 200, True),
@@ -108,7 +105,6 @@ FEATURE_ROUTES: Final[dict[str, CompanyRoute]] = {
 H03_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_T}/audit-events": CompanyRoute("SELF", 200, False),
 }
-# H-06 usage limits and company usage (8.7, 9.7, S08·S10·S26).
 H06_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_T}/usage": CompanyRoute("SELF", 200, False),
     f"GET {_T}/limits": CompanyRoute("SELF", 200, False),
@@ -148,7 +144,6 @@ H04_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"POST {_Z}/reconcile": CompanyRoute("SUPER", 202, False, saas_only=False),
     f"GET {_Z}/reconcile/{{job_id}}": CompanyRoute("SUPER", 200, False, saas_only=False),
 }
-# I-07 company export, deletion schedule and download (9.7, S04).
 I07_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"POST {_A}/{{tenant_id}}/export": CompanyRoute("SUPER", 202, False),
     f"GET {_A}/{{tenant_id}}/exports": CompanyRoute("SUPER", 200, False),
@@ -156,12 +151,10 @@ I07_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"POST {_A}/{{tenant_id}}/schedule-deletion": CompanyRoute("SUPER", 200, False),
     f"POST {_A}/{{tenant_id}}/cancel-deletion": CompanyRoute("SUPER", 200, False),
 }
-# U-01 operator company limits and deletion state reads (S03/S04).
 U01_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_A}/{{tenant_id}}/limits": CompanyRoute("SUPER", 200, False),
     f"GET {_A}/{{tenant_id}}/deletion": CompanyRoute("SUPER", 200, False),
 }
-# Guardrail policy and templates (guardrail-minimum-plan.md §3.4).
 _GR: Final = f"{_T}/guardrails"
 GUARDRAIL_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_GR}": CompanyRoute("SELF", 200, False),

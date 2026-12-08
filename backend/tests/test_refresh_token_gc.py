@@ -31,14 +31,12 @@ async def test_gc_deletes_rows_past_retention_only() -> None:
     now = datetime.now(UTC)
     async with TestSession() as db:
         user = await make_user(db)
-        # Way past cutoff (10 days expired) — should be deleted.
         old_revoked = await make_refresh_token(
             db, user.id, expires_at=now - timedelta(days=10), revoked=True
         )
         old_active = await make_refresh_token(db, user.id, expires_at=now - timedelta(days=10))
         # Just inside retention (12h past expiry) — should survive.
         recent_expired = await make_refresh_token(db, user.id, expires_at=now - timedelta(hours=12))
-        # Still valid — never touch.
         future = await make_refresh_token(db, user.id, expires_at=now + timedelta(days=15))
         await db.commit()
         old_revoked_id = old_revoked.id

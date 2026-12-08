@@ -227,9 +227,6 @@ def evaluate_writes(data: dict, model: str) -> list[dict]:
     return rows
 
 
-# --- consolidation -------------------------------------------------------------------
-
-
 def _model_call(model: str) -> memory_consolidation.ModelCall:
     async def call(system: str, user: str) -> tuple[str, int, int]:
         reply = gateway.complete(
@@ -291,9 +288,6 @@ async def evaluate_consolidation(data: dict, model: str) -> list[dict]:
             if not proposals:
                 rows.append({"person": person["id"], "outcome": outcome.outcome, "action": None})
     return rows
-
-
-# --- summary -------------------------------------------------------------------------
 
 
 def _ci(values: list[float]) -> list[float]:

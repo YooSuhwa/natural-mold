@@ -49,4 +49,4 @@ async def test_assistant_run_refuses_after_can_edit_is_revoked(
     with pytest.raises(AppError) as denied:
         await _build(shared)
     assert (denied.value.status, denied.value.code) == (404, "AGENT_NOT_FOUND")
-    seams.assert_called_once()  # no second graph is built
+    seams.assert_called_once()

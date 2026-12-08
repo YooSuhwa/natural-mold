@@ -54,9 +54,6 @@ async def _ensure_test_user(db: AsyncSession):
     await db.commit()
 
 
-# -- Catalog -----------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_tool_types_catalog(client: AsyncClient) -> None:
     response = await client.get("/api/tool-types")
@@ -186,9 +183,6 @@ async def test_runtime_only_flag_survives_catalog_serialization(
     body = response.json()
     query_field = next(p for p in body["parameters"] if p["name"] == "query")
     assert query_field["runtime_only"] is True
-
-
-# -- CRUD --------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -407,9 +401,6 @@ async def test_other_user_cannot_access(client: AsyncClient, db: AsyncSession) -
     assert "Other's Tool" not in names
 
 
-# -- Run endpoint --------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_run_endpoint_stamps_last_used_at(
     client: AsyncClient, db: AsyncSession, monkeypatch
@@ -463,9 +454,6 @@ async def test_run_endpoint_stamps_last_used_at(
     assert succeeded.json()["success"] is True
     await db.refresh(tool)
     assert tool.last_used_at is not None
-
-
-# -- Runner: HTTP Request ----------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -564,9 +552,6 @@ async def test_run_http_request_with_credential(db: AsyncSession) -> None:
     assert captured["auth"] == "Bearer supersecret"
 
 
-# -- Runner: Naver via GenericAuth -------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_run_naver_search_uses_credential_headers(db: AsyncSession) -> None:
     cred = await create_test_credential(
@@ -615,9 +600,6 @@ async def test_run_naver_search_uses_credential_headers(db: AsyncSession) -> Non
     assert "openapi.naver.com/v1/search/blog.json" in captured["url"]
     assert captured["client_id"] == "id-1"
     assert captured["client_secret"] == "sec-2"
-
-
-# -- Runner: Tavily hosted search -------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -706,9 +688,6 @@ async def test_run_tavily_search_requires_hosted_key(monkeypatch) -> None:
                     http_client=client,
                 )
             )
-
-
-# -- Runner: validation / error envelope -------------------------------------
 
 
 @pytest.mark.asyncio

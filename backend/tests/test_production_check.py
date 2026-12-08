@@ -51,7 +51,7 @@ def _make(**overrides: object) -> Settings:
 
 def test_clean_production_settings_pass() -> None:
     assert collect_production_warnings(_make()) == []
-    enforce_production_safety(_make())  # must not raise
+    enforce_production_safety(_make())
 
 
 @pytest.mark.parametrize(
@@ -77,7 +77,7 @@ def test_production_mode_refuses_to_boot_on_any_issue() -> None:
     with pytest.raises(RuntimeError) as exc:
         enforce_production_safety(settings)
     assert "COOKIE_SECURE" in str(exc.value)
-    assert "APP_ENV=dev" in str(exc.value)  # bypass hint preserved
+    assert "APP_ENV=dev" in str(exc.value)
 
 
 def test_dev_mode_logs_but_does_not_raise(caplog: pytest.LogCaptureFixture) -> None:

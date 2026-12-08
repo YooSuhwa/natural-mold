@@ -43,7 +43,7 @@ async def enroll_default_organization(
     ensure_signup_scope_active(enrollment.scope)
     administrator = enrollment.bootstrap or enrollment.personal
     if not administrator:
-        await require_member_capacity(db, company.id)  # H-06 member_limit
+        await require_member_capacity(db, company.id)
     sync = await capture_user(db, company.id, user.id, org.id)
     db.add(TenantMember(tenant_id=company.id, user_id=user.id))
     db.add(

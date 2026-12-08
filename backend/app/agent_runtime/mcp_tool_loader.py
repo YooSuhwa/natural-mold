@@ -70,8 +70,6 @@ def _server_label(config: dict[str, Any]) -> str:
     return urlunsplit((parts.scheme, parts.netloc.rpartition("@")[2], parts.path, "", ""))
 
 
-# OpenAI's tool-name pattern, which Anthropic's and Gemini's accept too (Gemini also wants a
-# leading letter, which ``_qualified_name`` always gives).
 _UNSAFE_NAME_CHARS = re.compile(r"[^A-Za-z0-9_-]+")
 _MAX_TOOL_NAME = 64
 
@@ -81,7 +79,7 @@ class _Origin:
     """The server a loaded tool comes from, as a renamed tool names it (never by its URL)."""
 
     server_name: str
-    identity: str  # the server's id, else its plan key: only ever hashed
+    identity: str
 
 
 def _origin(config: dict[str, Any], key: str) -> _Origin:
@@ -248,17 +246,10 @@ class _McpPlan:
 
 
 def _transport_headers(tc: dict) -> dict[str, str]:
-    # transport 헤더는 `mcp_transport_headers`(신규 경로, connection
-    # 경유) 우선 사용. legacy auth_config["headers"]도 fallback.
     return tc.get("mcp_transport_headers") or _auth_config_to_headers(tc.get("auth_config"))
 
 
 def _server_key(tc: dict) -> str:
-    # 정렬된 JSON 직렬화의 SHA256 단축 해시 — process 재시작 후에도 같은
-    # (url, headers) 조합이 같은 key(서버 id 없는 설정은 이름 digest의 재료)를
-    # 생성하도록 deterministic 사용. `hash()`는 PYTHONHASHSEED 때문에
-    # process-randomized라 HiTL resume 시 tool name이 바뀜 (Codex 8차 adversarial F2).
-    # Headers usually carry a token, so a set of them enters keyed, like the URL credentials.
     headers = _transport_headers(tc) or {}
     material = json.dumps(headers, sort_keys=True).encode()
     headers_digest = (
@@ -271,10 +262,6 @@ def _server_key(tc: dict) -> str:
 
 def _plan_mcp_servers(mcp_configs: list[dict]) -> _McpPlan:
     plan = _McpPlan()
-    # 1. MCP 서버 (URL, transport headers)별로 그룹화 — 같은 URL이어도 다른
-    # 연결이 다른 헤더(X-Tenant 등)를 쓸 수 있으므로 URL만으로 묶으면 멀티
-    # 테넌트 MCP gateway에서 cross-tenant 헤더 혼선이 발생한다 (Codex 7차
-    # adversarial P2). 헤더 조합도 함께 키로 사용해 분리.
     for tc in mcp_configs:
         url = tc["mcp_server_url"]
         tool_name = tc.get("mcp_tool_name", tc["name"])
@@ -303,7 +290,6 @@ def _plan_mcp_servers(mcp_configs: list[dict]) -> _McpPlan:
             plan.tool_auth[tool_name] = auth
             plan.server_tool_auth.setdefault(key, {})[tool_name] = auth
 
-    # auth 파라미터 키 수집 (스키마에서 숨길 대상)
     for auth in plan.tool_auth.values():
         plan.auth_param_keys.update(auth.keys())
     return plan
@@ -391,8 +377,6 @@ def _wrap_selected_tool(
 
 
 def _disambiguate(collected: list[tuple[BaseTool, _Origin]]) -> list[BaseTool]:
-    # 3. 중복 이름 disambiguation — 겹치는 이름만 서버 prefix (`_qualified_name`).
-    # 겹치지 않는 이름은 승인·사용량에 보이던 그대로 둔다; ref는 원래 이름을 유지.
     name_counts: dict[str, int] = {}
     for tool, _ in collected:
         name_counts[tool.name] = name_counts.get(tool.name, 0) + 1
@@ -411,10 +395,9 @@ async def _build_mcp_tools(mcp_configs: list[dict]) -> list[BaseTool]:
     if not mcp_configs:
         return []
 
-    mcp_configs, blocked = split_blocked(mcp_configs)  # 11.9 credential destinations
+    mcp_configs, blocked = split_blocked(mcp_configs)
     plan = _plan_mcp_servers(mcp_configs)
 
-    # 2. 서버별로 도구 로딩 + 필터링 — (tool, origin) 쌍으로 추적
     collected: list[tuple[BaseTool, _Origin]] = [
         (stub, _origin(blocked_config, _server_key(blocked_config)))
         for blocked_config, stub in blocked

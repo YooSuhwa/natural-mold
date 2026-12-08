@@ -104,8 +104,6 @@ function remainsVisible(cue: Pending, row: Assignment) {
   );
 }
 
-/** Only journal groups after the admitted live marker can enqueue a gesture. A fresh read
- * confirms its participants and exact object before it reaches the scene. */
 export class OfficeCollaborationTracker {
   private readonly committed = new Map<string, Baseline>();
   private readonly firstRead = new Map<string, Baseline>();
@@ -316,7 +314,6 @@ export class OfficeCollaborationTracker {
         continue;
       }
       const version = versions.get(cue.assignmentId);
-      // A GET started before the live event may still corroborate an older board.
       if (version !== undefined && version < cue.version) continue;
       const confirmed = cues.length;
       if (cue.kind === "handoff") {
@@ -440,8 +437,6 @@ export class OfficeCollaborationTracker {
         this.awaitingReplies.set(id, { ...ask, resumeUntil: ask.resumeUntil ?? Date.now() + 12_000 });
       else this.awaitingReplies.delete(id);
     }
-    // A server-requested re-read can interrupt a live reply before its current
-    // placement is confirmed. Only keep an unshown reply from the old cursor.
     for (const [key, cue] of unshown)
       this.pending.set(key, { ...cue, resumeUntil: cue.resumeUntil ?? Date.now() + 12_000 });
   }

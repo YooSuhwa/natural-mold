@@ -92,7 +92,7 @@ async def test_a_wake_is_sent_at_commit_and_never_on_rollback(db: AsyncSession) 
     key = uuid.uuid4()
     with wake.Waiter(key) as waiter:
         await wake.announce(db, key)
-        assert await waiter.wait(0.05) is False  # nothing was committed yet
+        assert await waiter.wait(0.05) is False
         await db.commit()
         assert await waiter.wait(0.05) is True
 
@@ -110,7 +110,7 @@ async def test_a_commit_between_read_and_sleep_still_wakes(db: AsyncSession) -> 
     key = uuid.uuid4()
     with wake.Waiter(key) as waiter:
         await wake.announce(db, key)
-        await db.commit()  # the reader was reading, not sleeping
+        await db.commit()
         assert await waiter.wait(5) is True
         assert await waiter.wait(0.01) is False  # one commit wakes once
 
@@ -197,7 +197,7 @@ async def test_an_enqueued_job_is_claimed_without_waiting_for_the_poll(db: Async
     worker = Worker(worker_id="wake-1", poll_seconds=60, maker=TestSession, types=("test.wake",))
     serving = asyncio.create_task(worker.run_forever())
     try:
-        await asyncio.sleep(0.2)  # the worker found nothing and sleeps on its long timer
+        await asyncio.sleep(0.2)
         await service.enqueue(
             db, OWNER, service.EnqueueRequest("test.wake", {}), actor_id=OWNER.user_id
         )

@@ -95,7 +95,6 @@ async def test_files_endpoint_merges_generated_and_attached(
     assert generated["editable"] is True
     assert generated["name"] == "report.md"
 
-    # Single created_at-sorted (newest first) stream.
     times = [i["created_at"] for i in items]
     assert times == sorted(times, reverse=True)
 
@@ -128,7 +127,7 @@ async def test_generated_file_jump_uses_linked_message_id_not_run_id(
             select(ConversationArtifact).where(ConversationArtifact.conversation_id == conv_id)
         )
     ).scalar_one()
-    assert artifact.assistant_msg_id != real_msg_id  # run id differs from the message id
+    assert artifact.assistant_msg_id != real_msg_id
 
     resp = await client.get(f"/api/conversations/{conv_id}/files")
     generated = next(i for i in resp.json() if i["source"] == "generated")

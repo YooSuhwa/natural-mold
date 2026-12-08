@@ -35,12 +35,10 @@ pytest_plugins = ["tests.authz.org_context_fixture"]
 async def test_default_signup_joins_default_org_and_bootstraps_first_administrators(
     db: AsyncSession, raw_client: AsyncClient
 ) -> None:
-    # Given: the installation's migrated default company and org.
     organization = await seed_registration_default(db)
     with pytest.MonkeyPatch.context() as options:
         options.setattr(settings, "allow_first_user_as_admin", True)
         options.setattr(settings, "registration_policy", "default_org")
-        # When: the first account is created.
         response = await raw_client.post(
             "/api/auth/register",
             json={
@@ -89,11 +87,9 @@ async def test_default_signup_joins_default_org_and_bootstraps_first_administrat
 async def test_restricted_signup_without_link_creates_no_account_or_session(
     db: AsyncSession, raw_client: AsyncClient, policy: Literal["closed", "invite_only"]
 ) -> None:
-    # Given: an installation whose account signup is restricted.
     await seed_registration_default(db)
     with pytest.MonkeyPatch.context() as options:
         options.setattr(settings, "registration_policy", policy)
-        # When: a public caller submits an account without an invitation.
         response = await raw_client.post(
             "/api/auth/register",
             json={
@@ -112,7 +108,6 @@ async def test_restricted_signup_without_link_creates_no_account_or_session(
 async def test_invitation_only_signup_consumes_link_and_joins_only_invited_org(
     db: AsyncSession, raw_client: AsyncClient, org_fixture: OrgFixture
 ) -> None:
-    # Given: an explicit invitation issued by another company's organization admin.
     await seed_registration_default(db)
     await grant_admin(db, org_fixture)
     created = await raw_client.post(
@@ -123,7 +118,6 @@ async def test_invitation_only_signup_consumes_link_and_joins_only_invited_org(
     assert created.status_code == 201
     with pytest.MonkeyPatch.context() as options:
         options.setattr(settings, "registration_policy", "invite_only")
-        # When: that email creates an account with the link's secret.
         result = await raw_client.post(
             "/api/auth/register",
             json={
@@ -152,11 +146,9 @@ async def test_invitation_only_signup_consumes_link_and_joins_only_invited_org(
 async def test_invalid_signup_link_rolls_back_account_creation(
     db: AsyncSession, raw_client: AsyncClient
 ) -> None:
-    # Given: an invitation-only installation and an unknown link.
     await seed_registration_default(db)
     with pytest.MonkeyPatch.context() as options:
         options.setattr(settings, "registration_policy", "invite_only")
-        # When: a caller tries to create an account using that link.
         result = await raw_client.post(
             "/api/auth/register",
             json={
@@ -174,13 +166,11 @@ async def test_invalid_signup_link_rolls_back_account_creation(
 async def test_default_company_identity_survives_a_slug_rename(
     db: AsyncSession, raw_client: AsyncClient
 ) -> None:
-    # Given: the migrated default company's display/routing slug has changed.
     organization = await seed_registration_default(db)
     tenant = await db.get(Tenant, organization.tenant_id)
     assert tenant is not None
     tenant.slug = "renamed-default"
     await db.commit()
-    # When: a public account is created under default-org policy.
     result = await raw_client.post(
         "/api/auth/register",
         json={
@@ -198,11 +188,9 @@ async def test_default_company_identity_survives_a_slug_rename(
 async def test_missing_default_refuses_signup_instead_of_creating_an_unscoped_account(
     db: AsyncSession, raw_client: AsyncClient
 ) -> None:
-    # Given: installation bootstrap is incomplete.
     organization = await seed_registration_default(db)
     await db.delete(organization)
     await db.commit()
-    # When: a caller attempts public signup.
     result = await raw_client.post(
         "/api/auth/register",
         json={
@@ -218,7 +206,6 @@ async def test_missing_default_refuses_signup_instead_of_creating_an_unscoped_ac
 
 
 async def test_org_cannot_reopen_company_signup(db: AsyncSession, raw_client: AsyncClient) -> None:
-    # Given: company signup is closed while its org policy attempts to reopen it.
     organization = await seed_registration_default(db)
     tenant = await db.get(Tenant, organization.tenant_id)
     assert tenant is not None
@@ -227,7 +214,6 @@ async def test_org_cannot_reopen_company_signup(db: AsyncSession, raw_client: As
     await db.commit()
     with pytest.MonkeyPatch.context() as options:
         options.setattr(settings, "allow_first_user_as_admin", False)
-        # When: a public caller submits signup.
         result = await raw_client.post(
             "/api/auth/register",
             json={

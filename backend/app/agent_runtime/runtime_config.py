@@ -118,11 +118,6 @@ class AgentConfig:
     agent_runtime_name: str | None = None
     subagents_config: list[dict[str, Any]] | None = None
     subagent_display_names: dict[str, str] | None = None
-    # W2-3 memory recall visibility — briefs of the long-term memory records
-    # injected into this run's system prompt. Populated by the component
-    # builder (``_load_memory_context``) during prepare, then shipped once per
-    # run as the ``moldy.memory_recalled`` stream-head event (same contract as
-    # ``subagent_display_names``). ``None``/empty → no event.
     recalled_memories: list[dict[str, Any]] | None = None
     # 스킬 스튜디오 phase 1 (AD-1/AD-2/AD-5) — ``standard`` 이외 값이면
     # ``_prepare_runtime_components`` 가 전용 분기(빌더 프롬프트/도구/드래프트
@@ -268,11 +263,6 @@ class AgentConfig:
         return self.cost_per_input_token, self.cost_per_output_token
 
     def __post_init__(self) -> None:
-        # ADR-016 §6 — 프로덕션 callsite(``conversations`` 라우터,
-        # ``trigger_executor``)는 ``agent_id`` + ``user_id`` 둘 다 채운다.
-        # 한쪽만 채워진 상태로 hook framework 가 호출되면 권한 트레이싱이
-        # silently None 으로 떨어져 "누구의 호출인가" 추적이 불가능해진다.
-        # 즉시 fail-fast.
         if self.agent_id and not self.user_id:
             raise ValueError(
                 "AgentConfig.user_id is required when agent_id is set "

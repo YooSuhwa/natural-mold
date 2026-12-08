@@ -16,7 +16,6 @@ from postgres_runner_runtime import run_test_child  # noqa: E402
 def test_queue_concurrency_runner_selects_reviewed_queue_and_steering_cases(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given a disposable-lane environment and command capture.
     dsns = build_lane_dsns(
         user="runner",
         password="dummy",
@@ -36,7 +35,6 @@ def test_queue_concurrency_runner_selects_reviewed_queue_and_steering_cases(
 
     monkeypatch.setattr("postgres_runner_runtime.run_command", record_command)
 
-    # When the named queue lane resolves its child command.
     exit_code, _output = run_test_child(environment, "queue-concurrency")
 
     # Then queue locks, steering races and cross-process recovery run together.

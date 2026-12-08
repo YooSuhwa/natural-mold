@@ -173,7 +173,6 @@ async def test_a_firing_is_not_started_again_after_its_worker_died(
                 db, worker_id=first.worker_id, types=(TRIGGER_JOB,), lease=lease
             )
         assert claim is not None
-        # The first worker executes the firing and dies holding the job.
         from app.agent_runtime.trigger_executor import execute_trigger
 
         original = await execute_trigger(
@@ -495,7 +494,7 @@ async def test_a_long_firing_on_a_worker_is_not_swept_as_stale(
                 .values(heartbeat_at=aged, started_at=aged, created_at=aged)
             )
             await db.commit()
-        await asyncio.sleep(0.5)  # the worker beats the run it executes
+        await asyncio.sleep(0.5)
 
         # The sweep of an API process: its registry knows nothing of the worker's run.
         conversation_run_worker.reset_run_task_registry_for_tests(
@@ -558,6 +557,6 @@ async def test_run_now_is_taken_back_when_the_workers_left(
 
     assert response.status_code == 200, response.text
     assert response.json()["status"] == "success"
-    assert executed == [True]  # the request ran the trigger itself, once
+    assert executed == [True]
     [job] = await _jobs()
     assert job.state == "canceled"

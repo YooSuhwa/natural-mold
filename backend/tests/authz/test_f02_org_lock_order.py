@@ -96,7 +96,7 @@ async def test_assistant_link_writes_and_archive_take_it_exclusively_first(
     assert_no_upgrade(removed)
     path = f"/api/agents/{agent.id}"
     assert (await client.put(path, json={"sub_agent_ids": [str(child.id)]})).status_code == 200
-    with org_row_locks() as archived:  # revokes the parent's subagent delegation
+    with org_row_locks() as archived:
         assert (await client.delete(f"/api/agents/{child.id}")).status_code == 204
     assert_no_upgrade(archived)
     async with TestSession() as check:

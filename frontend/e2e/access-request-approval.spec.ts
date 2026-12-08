@@ -41,7 +41,6 @@ interface AccessRequestRow {
   expires_at: string
 }
 
-/** The backend's side of the scenario: one skill, one request queue, one grant flag. */
 function accessServer() {
   const state = { granted: false, requests: [] as AccessRequestRow[] }
   const skill = {
@@ -134,7 +133,6 @@ test.describe('Access request → approval → immediate use (E2E #7)', () => {
     const server = accessServer()
     await server.install(page, 'member')
 
-    // 1. The member hits the 403 and sends a request from the permission state.
     await page.goto(`/skills/${SKILL_ID}/settings`)
     await expect(page.getByRole('heading', { name: '권한이 필요해요' })).toBeVisible()
     await page.getByRole('button', { name: '권한 요청' }).click()
@@ -169,7 +167,6 @@ test.describe('Access request → approval → immediate use (E2E #7)', () => {
       await managerContext.close()
     }
 
-    // 3. Immediate use: the member's reload opens the skill instead of the 403 state.
     await page.reload()
     await expect(page.getByRole('heading', { name: '권한이 필요해요' })).toHaveCount(0)
     expect(server.state.granted).toBe(true)

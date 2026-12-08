@@ -340,7 +340,6 @@ it("shows the question and draws the answer once with the two real employees", (
       expect(
         actors[1].handPoint("right", hand).distanceTo(gripWorld),
       ).toBeLessThan(0.00001);
-      // At least one vertex of the actual nib touches its tip, while the grip is inside the barrel.
       expect(
         Math.min(
           ...markerMeshes.map((mesh) => distanceToGeometry(mesh, tipWorld)),

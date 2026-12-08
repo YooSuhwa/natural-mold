@@ -99,7 +99,7 @@ async def test_purge_deletes_every_company_row_and_leaves_the_other_company(
         await _counts(other.tenant_id),
         await _counts(),
     )
-    assert sum(1 for count in doomed_rows.values() if count) >= 30  # a broad graph
+    assert sum(1 for count in doomed_rows.values() if count) >= 30
 
     results = await run_tenant_purge_job(maker=TestSession, now=NOW)
 
@@ -184,7 +184,7 @@ async def test_cleanup_after_the_row_commit_resumes_and_is_idempotent(
     monkeypatch.setattr(tenant_purge, "remove_company_files", broken)
     assert await run_tenant_purge_job(maker=TestSession, now=NOW) == []  # cleanup failed
     async with TestSession() as db:
-        assert await db.get(Tenant, doomed.tenant_id) is None  # rows committed
+        assert await db.get(Tenant, doomed.tenant_id) is None
         receipt = await db.get(TenantPurge, doomed.tenant_id)
         assert receipt is not None and receipt.status == "rows_deleted"
     assert sum((await _counts(doomed.tenant_id)).values()) == 0

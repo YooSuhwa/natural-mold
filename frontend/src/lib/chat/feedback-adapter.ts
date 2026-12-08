@@ -10,7 +10,6 @@ import type { Message } from '@/lib/types'
 
 type Rating = 'up' | 'down'
 
-/** A public feedback target read from a freshly fetched messages list. */
 export interface RefreshedFeedbackTarget {
   readonly id: string
   readonly rating: Rating | undefined

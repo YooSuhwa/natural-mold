@@ -99,7 +99,6 @@ describe('MemoryRecallChip', () => {
     })
     renderChip(store)
     expect(screen.getByText('count(2)')).toBeInTheDocument()
-    // 접힌 기본 상태.
     expect(screen.queryByText('한국어로 답변 선호')).not.toBeInTheDocument()
     await user.click(screen.getByText('title'))
     expect(screen.getByText('한국어로 답변 선호')).toBeInTheDocument()

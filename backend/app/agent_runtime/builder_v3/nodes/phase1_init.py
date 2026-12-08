@@ -24,7 +24,6 @@ async def phase1_init(state: BuilderState) -> dict:
 
     todos = state.get("todos") or initial_todos()
 
-    # 진입: Phase 1 in_progress
     in_progress_todos = update_phase_status(todos, 1, "in_progress")
     intro_msgs, _ = make_tool_card(
         PHASE_TIMELINE_TOOL,
@@ -38,7 +37,6 @@ async def phase1_init(state: BuilderState) -> dict:
     # 작업 — 단순한 path 문자열 (실제 파일 생성 없음, 메타용)
     project_path = f"agent_builds/{state.get('session_id', 'session')}"
 
-    # 완료 메시지 + 카드 갱신
     complete_msgs = build_phase_complete(
         1,
         in_progress_todos,

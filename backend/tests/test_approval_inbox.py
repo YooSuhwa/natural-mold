@@ -365,7 +365,7 @@ async def test_the_sweep_ends_an_expired_request_with_a_rejection_and_tells_the_
         await db.scalars(select(Notification).where(Notification.kind == "approval.decided"))
     )
     assert note.user_id == row.subject_user_id and note.payload["status"] == "expired"
-    assert await inbox.expire_due() == 0  # handled once
+    assert await inbox.expire_due() == 0
 
 
 @pytest.mark.asyncio

@@ -55,7 +55,7 @@ def _enforce(agent_id: UUID, *perms: str, unavailable: bool = False) -> AuthzSer
 async def _agent() -> UUID:
     async with TestSession() as db:
         await seed(db)
-        return (await shared_agent(db)).id  # owned by the other org member
+        return (await shared_agent(db)).id
 
 
 def _code(response) -> str:
@@ -227,4 +227,4 @@ async def test_a_non_owner_editor_manages_the_agents_memory_settings(
     )
     assert audited.owner_user_id != CALLER
     install(legacy_service())
-    assert (await client.get(url)).status_code == 404  # legacy: still the owner's only
+    assert (await client.get(url)).status_code == 404

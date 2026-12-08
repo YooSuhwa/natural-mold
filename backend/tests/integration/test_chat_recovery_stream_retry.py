@@ -144,7 +144,6 @@ async def test_gateway_retry_fences_replaced_worker_before_second_send(
         )
 
         async def admission() -> None:
-            # Pause before the real durable admission on the second attempt.
             if gateway.models:
                 first_attempt_failed.set()
                 await handoff_committed.wait()

@@ -100,5 +100,5 @@ def test_upgraded_table_matches_the_orm_and_downgrade_restores_c01(at_c01: Conne
     assert "uq_authz_outbox_seq" not in {
         index["name"] for index in inspect(at_c01).get_indexes("authz_outbox")
     }
-    migration.upgrade()  # repeatable
+    migration.upgrade()
     assert {"seq", "tuple_key"} <= {c["name"] for c in inspect(at_c01).get_columns("authz_outbox")}

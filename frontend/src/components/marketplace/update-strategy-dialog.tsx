@@ -45,7 +45,6 @@ const STRATEGIES: StrategyOption[] = [
 ]
 
 export function UpdateStrategyDialog({ item, open, onOpenChange }: UpdateStrategyDialogProps) {
-  // 대상이 바뀌면 key로 상태를 초기화한다.
   return (
     <UpdateStrategyDialogInner
       key={item?.installation.installation_id ?? 'closed'}

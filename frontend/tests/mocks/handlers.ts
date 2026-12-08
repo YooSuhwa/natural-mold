@@ -35,7 +35,6 @@ const APPROVED_REGISTRATION = {
 }
 
 export const handlers = [
-  // ── Organizations (sidebar switcher; empty list renders nothing) ──
   http.get(`${API_BASE}/api/approvals/pending-count`, () => HttpResponse.json({ count: 0 })),
   // No feature is on unless a test says so.
   http.get(`${API_BASE}/api/me/settings`, () => HttpResponse.json({ settings: [] })),
@@ -43,7 +42,6 @@ export const handlers = [
     return HttpResponse.json([])
   }),
 
-  // ── Registration review and MCP tool blocks (approved, nobody blocked) ──
   http.get(`${API_BASE}/api/mcp-servers/:id/registration`, () =>
     HttpResponse.json(APPROVED_REGISTRATION),
   ),
@@ -54,7 +52,6 @@ export const handlers = [
     HttpResponse.json({ items: [] }),
   ),
 
-  // ── Agents ─────────────────────────────────────────────────────
   http.get(`${API_BASE}/api/agents`, () => {
     return HttpResponse.json(mockAgentList)
   }),
@@ -94,7 +91,6 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 })
   }),
 
-  // ── Models ─────────────────────────────────────────────────────
   http.get(`${API_BASE}/api/models`, () => {
     return HttpResponse.json(mockModelList)
   }),
@@ -114,12 +110,10 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 })
   }),
 
-  // ── Tools ──────────────────────────────────────────────────────
   http.get(`${API_BASE}/api/tools`, () => {
     return HttpResponse.json(mockToolList)
   }),
 
-  // ``POST /api/tools`` (이전 ``/api/tools/custom``)로 통합. definition_key 기반.
   http.post(`${API_BASE}/api/tools`, async ({ request }) => {
     const body = (await request.json()) as Record<string, unknown>
     return HttpResponse.json({
@@ -144,7 +138,6 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 })
   }),
 
-  // ── Credentials ────────────────────────────────────────────────
   http.get(`${API_BASE}/api/credentials`, () => {
     return HttpResponse.json(mockCredentialList)
   }),
@@ -170,7 +163,6 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 })
   }),
 
-  // ── Templates ──────────────────────────────────────────────────
   http.get(`${API_BASE}/api/templates`, () => {
     return HttpResponse.json(mockTemplateList)
   }),
@@ -179,12 +171,10 @@ export const handlers = [
     return HttpResponse.json({ ...mockTemplate, id: params.id })
   }),
 
-  // ── Agent Blueprints ──────────────────────────────────────────
   http.get(`${API_BASE}/api/agent-blueprints`, () => {
     return HttpResponse.json([])
   }),
 
-  // ── Conversations ──────────────────────────────────────────────
   http.get(`${API_BASE}/api/agents/:agentId/conversations`, () => {
     return HttpResponse.json(mockConversationList)
   }),
@@ -233,7 +223,6 @@ export const handlers = [
     })
   }),
 
-  // ── Triggers ───────────────────────────────────────────────────
   http.get(`${API_BASE}/api/triggers`, () => {
     return HttpResponse.json(mockTriggerList)
   }),
@@ -296,7 +285,6 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 })
   }),
 
-  // ── Usage ──────────────────────────────────────────────────────
   http.get(`${API_BASE}/api/agents/:agentId/usage`, () => {
     return HttpResponse.json({ total_tokens: 100000, estimated_cost: 0.85 })
   }),
@@ -305,7 +293,6 @@ export const handlers = [
     return HttpResponse.json(mockUsageSummary)
   }),
 
-  // ── Marketplace ─────────────────────────────────────────────────
   http.get(`${API_BASE}/api/marketplace/items/page`, () => {
     return HttpResponse.json(mockMarketplaceItemsPage)
   }),
@@ -314,7 +301,6 @@ export const handlers = [
     return HttpResponse.json(mockMarketplaceItemsPage.items)
   }),
 
-  // ── Builder v2 ──────────────────────────────────────────────────
   http.post(`${API_BASE}/api/builder`, async ({ request }) => {
     const body = (await request.json()) as Record<string, unknown>
     return HttpResponse.json({

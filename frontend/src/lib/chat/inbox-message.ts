@@ -96,7 +96,6 @@ function field(header: string, name: string): string | undefined {
 export function parseInboxMessage(text: string | null | undefined): InboxMessage | null {
   if (typeof text !== 'string') return null
   for (const format of FORMATS) {
-    // The label sentence, the rest of its line, then the container on the next line.
     if (!text.startsWith(`${format.lead} `)) continue
     const lineEnd = text.indexOf('\n')
     const open = `<${format.container}>`

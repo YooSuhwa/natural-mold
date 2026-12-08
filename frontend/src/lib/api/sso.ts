@@ -12,8 +12,6 @@ import type {
 } from '@/lib/types/sso'
 import type { AuthResponse } from '@/lib/types/user'
 
-/** Company SSO API (plan 10.10, S30; H-08). */
-
 /** Public, pre-session POST: no CSRF header, no refresh-retry (like /api/auth/login). */
 async function publicPost<T>(path: string, body: unknown, headers?: HeadersInit): Promise<T> {
   let response: Response

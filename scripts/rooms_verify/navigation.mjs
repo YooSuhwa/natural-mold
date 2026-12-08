@@ -160,7 +160,6 @@ async function listAndSidebar({ page, api }, traffic) {
   await expect(sidebarRows(page).nth(2)).toHaveAttribute('aria-current', 'page', timing)
   assert.equal(await sidebarRows(page).nth(2).getAttribute('href'), top[2])
 
-  // A new public activity changes the server order while this room remains open.
   const newRoom = await api('POST', '/api/rooms', {})
   assert.equal(newRoom.status(), 201)
   const added = await newRoom.json()

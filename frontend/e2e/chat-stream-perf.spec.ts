@@ -56,17 +56,6 @@ function backendTiming(conversationId: string, sampleId: string) {
   }
 }
 
-/**
- * Streaming PERFORMANCE tripwire (text-only E2E_SLOW_STREAM: 6 chunks x 0.75s
- * server-side = ~4.5s spread). Not a tight benchmark — the shared checkpointer
- * pool makes absolute latency vary (see repo CLAUDE.md). Instead this guards two
- * coarse, meaningful properties and records the measured numbers:
- *   1. no hang / gross slowdown (generous upper bounds on TTFT + total)
- *   2. the stream renders PROGRESSIVELY, not buffered-and-dumped at the end
- *      (the first chunk must become visible well before the last).
- *
- * Run with --workers=1 to keep the shared-pool variance down.
- */
 test.describe('Chat streaming performance', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
 
@@ -143,7 +132,6 @@ test.describe('Chat streaming performance', () => {
         description: `TTFT=${Math.round(ttftMs)}ms total=${Math.round(totalMs)}ms spread=${Math.round(spreadMs)}ms`,
       })
 
-      // Tripwire bounds (catch hangs, not micro-regressions).
       expect(ttftMs, `time-to-first-token too slow: ${Math.round(ttftMs)}ms`).toBeLessThan(20_000)
       expect(totalMs, `total stream too slow: ${Math.round(totalMs)}ms`).toBeLessThan(40_000)
       // Progressive rendering: the 6x0.75s stream must spread over time, not

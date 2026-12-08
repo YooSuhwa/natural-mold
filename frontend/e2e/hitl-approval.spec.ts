@@ -137,7 +137,6 @@ test.describe('HITL tool approval — reject', () => {
   test.beforeAll(async ({ request }) => {
     csrf = await login(request)
 
-    // Install the seeded docx skill so execute_in_skill is available.
     const items = await getJson<
       { id: string; slug: string; installation: { installed_resource_id?: string | null } }[]
     >(request, `${API}/api/marketplace/items?resource_type=skill&source_kind=system_seed&limit=200`)

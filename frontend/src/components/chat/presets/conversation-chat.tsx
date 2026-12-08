@@ -137,7 +137,6 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
 function ChatWithAgent(props: BoundOptions & { agentId: string }) {
   const agentQuery = useAgent(props.agentId)
   const agent = props.agent ?? agentQuery.data
-  // 채팅 도구 pill 아이콘용 — 이 에이전트 도구의 toolName → registry icon_id.
   const toolIconIds = useMemo<Record<string, string>>(() => {
     const map: Record<string, string> = {}
     for (const tool of agent?.tools ?? []) {

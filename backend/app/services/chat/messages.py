@@ -123,9 +123,6 @@ async def list_messages_from_checkpointer(
         ts = datetime.fromisoformat(iso) if iso else fallback_base + timedelta(milliseconds=idx)
         timestamps.append(ts)
 
-    # W7-4 — conversation의 agent에 연결된 model 단가를 한 번 조회해 넘긴다.
-    # 메시지마다 model이 다를 수 있으나(fallback chain) 단순화 — 95% 케이스인
-    # default model 단가만 사용해 근사. 정확한 누적은 Daily Spend가 별도로 추적.
     cost_per_input, cost_per_output = await _resolve_agent_model_pricing(db, conversation)
 
     responses = langchain_messages_to_response(
@@ -165,7 +162,6 @@ async def list_messages_from_checkpointer(
         resp.branch_checkpoint_id = node.introduced_by_checkpoint_id
         if node.parent_id:
             resp.parent_id = raw_to_uuid.get(node.parent_id)
-        # Sibling map keyed by the raw langchain id.
         raw_id = str(getattr(node.message, "id", None) or f"synthetic-{idx}")
         sibling_entries = tree.branches_by_message.get(raw_id, [])
         resp.siblings = [_sibling_uuid(s.message_id, idx) for s in sibling_entries]
@@ -183,10 +179,6 @@ async def list_messages_from_checkpointer(
     secrets = tuple(await collect_conversation_secret_values(db, conversation, context))
     _redact_response_tool_calls(responses, secret_values=secrets)
 
-    # Hydrate per-message feedback (current user) + attachments/artifacts. Wrapped in
-    # broad try/except so a missing migration (m27/m28 not yet applied) or
-    # any other query glitch degrades gracefully — the message list still
-    # renders, just without the side-channel metadata.
     feedback_by_msg: dict[str, str] = {}
     attachments_by_msg: dict[str, list[MessageAttachmentBrief]] = {}
     artifacts_by_msg: dict[str, list[Any]] = {}

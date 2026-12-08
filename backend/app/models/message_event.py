@@ -64,8 +64,6 @@ class MessageEvent(Base):
         default=lambda: datetime.now(UTC).replace(tzinfo=None),
         nullable=False,
     )
-    # 스트림 종료 시각. None이면 진행 중(Phase 1은 종료 시점에만 한 번 기록하므로
-    # 항상 생성과 동시에 set되지만, W3-out 진행형 영속화 도입 시 의미가 갈라진다).
     completed_at: Mapped[datetime | None] = mapped_column(nullable=True)
     # W3-out M2 — turn lifecycle:
     #   'streaming'  : 진행 중. partial flush로 events가 점진적 추가됨.

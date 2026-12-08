@@ -118,7 +118,7 @@ class PinnedBackend(httpcore.AsyncNetworkBackend):
                 return await self._inner.connect_tcp(address, port, timeout, **kwargs)
             except (httpcore.ConnectError, httpcore.ConnectTimeout, OSError) as exc:
                 last = exc
-        if last is None:  # unreachable: public_addresses never returns an empty list
+        if last is None:
             raise OutboundBlockedError(f"host '{host}' has no address to dial")
         raise last
 

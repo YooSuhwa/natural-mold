@@ -62,11 +62,9 @@ async def _other_company(db: AsyncSession, user_id: UUID, status: str = "active"
 
 
 async def test_removal_from_last_company_revokes_refresh_tokens(db: AsyncSession) -> None:
-    # Given: a member of exactly one company holding a live refresh token.
     fixture = await company_exit_fixture(db)
     token = await _issue_refresh(db, fixture.target.id)
 
-    # When: the company removes the member and the caller commits.
     await exit_tenant_member(
         TenantMemberExitRequest(db, fixture.tenant.id, fixture.target.id, fixture.actor)
     )
@@ -88,7 +86,6 @@ async def test_removal_keeps_refresh_tokens_while_another_company_remains(
     await _other_company(db, fixture.target.id, other_status)
     await _issue_refresh(db, fixture.target.id)
 
-    # When: only the first company removes the member.
     await exit_tenant_member(
         TenantMemberExitRequest(db, fixture.tenant.id, fixture.target.id, fixture.actor)
     )
@@ -99,17 +96,14 @@ async def test_removal_keeps_refresh_tokens_while_another_company_remains(
 
 
 async def test_failed_company_exit_leaves_refresh_tokens(db: AsyncSession) -> None:
-    # Given: the actor is the last company administrator (exit refused).
     fixture = await company_exit_fixture(db)
     await _issue_refresh(db, fixture.actor.id)
 
-    # When: the actor tries to remove themself.
     with pytest.raises(AppError):
         await exit_tenant_member(
             TenantMemberExitRequest(db, fixture.tenant.id, fixture.actor.id, fixture.actor)
         )
 
-    # Then: no session was revoked.
     assert await _active_rows(db, fixture.actor.id) == 1
 
 
@@ -134,7 +128,6 @@ async def test_deleted_company_hook_revokes_members_without_another_company(
     for user_id in (fixture.actor.id, fixture.target.id, removed.id, outsider.id):
         await _issue_refresh(db, user_id)
 
-    # When: the purge flow calls the hook before deleting membership rows.
     revoked = await revoke_sessions_for_deleted_tenant(db, fixture.tenant.id)
     await db.commit()
 
@@ -148,7 +141,6 @@ async def test_deleted_company_hook_revokes_members_without_another_company(
 
 
 async def test_rotation_locks_user_row_before_refresh_token_row(db: AsyncSession) -> None:
-    # Given: a live refresh token and a recorder of executed SQL.
     fixture = await company_exit_fixture(db)
     token = await _issue_refresh(db, fixture.target.id)
     statements: list[str] = []
@@ -159,7 +151,6 @@ async def test_rotation_locks_user_row_before_refresh_token_row(db: AsyncSession
     engine = db.get_bind()
     event.listen(engine, "before_cursor_execute", record)
     try:
-        # When: the token rotates.
         await auth_service.rotate_refresh(db, token, _request())
     finally:
         event.remove(engine, "before_cursor_execute", record)

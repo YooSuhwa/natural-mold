@@ -16,7 +16,6 @@ export function delegationsToConfirm(error: unknown): DelegatedAccount[] | null 
       resource_id,
       name: typeof name === 'string' ? name : resource_id,
     }
-    // E-06: which credential and whose account, when the backend says so.
     for (const key of ['credential_id', 'credential_name', 'owner_name'] as const) {
       const value = record[key]
       if (typeof value === 'string') account[key] = value

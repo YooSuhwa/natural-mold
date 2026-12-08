@@ -237,7 +237,6 @@ class EventBroker:
                     yielded_ids.add(evt_id)
                 yield evt
 
-            # Closed-at-subscribe case: drain buffer only, no live wait.
             if already_closed:
                 return
 

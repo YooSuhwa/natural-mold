@@ -226,7 +226,6 @@ describe('StreamingMessageLoadingIndicator', () => {
       />,
     )
 
-    // Files are live-only, so they render in the loading panel...
     expect(screen.getByText('파일')).toBeInTheDocument()
     // ...but the todos are not duplicated here — the assistant message's
     // persistent "Plan" card (write_todos tool-ui) is their single source.

@@ -271,7 +271,6 @@ test.describe('Chat navigator live integration', () => {
       await expect(page.getByRole('menuitem', { name: '고정 해제', exact: true })).toBeVisible()
       await page.keyboard.press('Escape')
 
-      // ── Rename ──
       const newTitle = `Renamed mgmt ${Date.now()}`
       await openRowMenu(targetRow)
       await page.getByRole('menuitem', { name: '이름 변경', exact: true }).click()
@@ -293,7 +292,6 @@ test.describe('Chat navigator live integration', () => {
       await expect(keepRow).toHaveCount(0, { timeout: 15_000 })
       await expect.poll(() => conversationStatus(keep.id), { timeout: 15_000 }).toBe(404)
 
-      // The pinned + renamed target survived the delete.
       await expect(targetRow).toBeVisible()
 
       expect(errors.console).toEqual([])
@@ -405,7 +403,6 @@ test.describe('Chat navigator live integration', () => {
 
       await page.goto('/tools', { waitUntil: 'domcontentloaded', timeout: 120_000 })
 
-      // Expand this agent's group (scoped by its unique name) to reveal its rows.
       await page
         .locator('div', { has: page.getByRole('link', { name: agentName, exact: true }) })
         .getByRole('button', { name: '에이전트 펼치기' })
@@ -417,7 +414,6 @@ test.describe('Chat navigator live integration', () => {
       )
       await expect(row).toBeVisible({ timeout: 20_000 })
 
-      // Open the row menu → 공유 → ShareDialog.
       await row.hover()
       await row.getByRole('button', { name: '대화 메뉴' }).click()
       await page.getByRole('menuitem', { name: '공유', exact: true }).click()
@@ -426,19 +422,15 @@ test.describe('Chat navigator live integration', () => {
       const createButton = dialog.getByRole('button', { name: '공유 링크 만들기', exact: true })
       const revokeButton = dialog.getByRole('button', { name: '공유 해제', exact: true })
 
-      // A private conversation opens on the create action.
       await expect(createButton).toBeVisible({ timeout: 15_000 })
 
-      // Create the public link → the dialog flips to the shared state (revoke action).
       await createButton.click()
       await expect(revokeButton).toBeVisible({ timeout: 15_000 })
 
-      // The dialog surfaces the real public link; capture its token.
       const shareUrl = await dialog.getByRole('textbox', { name: '공유 링크' }).inputValue()
       const token = shareUrl.split('/shared/')[1] ?? ''
       expect(token, 'share token in dialog link').toBeTruthy()
 
-      // Revoke → the dialog flips back to private and the public link 404s.
       await revokeButton.click()
       await expect(createButton).toBeVisible({ timeout: 15_000 })
       await expect

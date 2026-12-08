@@ -49,11 +49,6 @@ from app.services.spend_flush import flush_by_tenant
 logger = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------------------
-# SpendEntry
-# ---------------------------------------------------------------------------
-
-
 @dataclass
 class SpendEntry:
     """Single accounting event produced by :class:`SpendHook`.
@@ -95,11 +90,6 @@ def collect_run_spend(tenant_id: uuid.UUID, entries: list[SpendEntry]) -> Iterat
         _terminal_spend.reset(token)
 
 
-# ---------------------------------------------------------------------------
-# DailySpendUpdateQueue
-# ---------------------------------------------------------------------------
-
-
 class DailySpendUpdateQueue:
     """In-process buffer + background drainer for spend aggregates.
 
@@ -122,8 +112,6 @@ class DailySpendUpdateQueue:
         self._task: asyncio.Task[None] | None = None
         # Tests mock this with their own ``async_sessionmaker``.
         self._session_factory: Callable[[], AsyncSession] | None = None
-
-    # -- producer side -------------------------------------------------------
 
     def add(self, entry: SpendEntry) -> None:
         """Enqueue an entry without awaiting.
@@ -153,8 +141,6 @@ class DailySpendUpdateQueue:
                 "spend queue is full (max=%d); dropping entry to protect runtime",
                 self._max_queue_size,
             )
-
-    # -- lifecycle -----------------------------------------------------------
 
     async def start(self) -> None:
         """Begin the background drain loop. Idempotent."""
@@ -188,8 +174,6 @@ class DailySpendUpdateQueue:
             self._queue = None
         logger.info("spend writer stopped")
 
-    # -- private -------------------------------------------------------------
-
     def _ensure_queue(self) -> asyncio.Queue[SpendEntry]:
         if self._queue is None:
             # Touching ``get_running_loop`` here surfaces a useful error when a
@@ -205,7 +189,6 @@ class DailySpendUpdateQueue:
         while True:
             entries: list[SpendEntry] = []
             try:
-                # Wait for at least one entry, bounded by the flush interval.
                 first = await asyncio.wait_for(self._queue.get(), timeout=self._flush_interval)
                 entries.append(first)
             except TimeoutError:

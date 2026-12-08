@@ -163,7 +163,6 @@ async def test_a_worker_executes_the_stream_and_the_request_sends_the_same_frame
     assert frames[0][1]["run_id"] == run.public_id == frames[-1][1]["run_id"]
     assert [data["delta"] for name, data in frames if name == "message"] == ["Hel", "lo"]
     assert frames[3][1]["kind"] == "tool_call_start"
-    # Executed once, by the worker, from the accepted run's own messages.
     assert seen == [MESSAGES]
     job = await _job()
     assert job.payload == {"api_run_id": str(run.id), "native": False}
@@ -323,7 +322,7 @@ async def test_a_stream_nobody_can_take_is_taken_back_and_executed_by_the_reques
         )
     )
     await asyncio.wait_for(accepted.wait(), 10)
-    async with TestSession() as other:  # the last run worker left before it claimed the job
+    async with TestSession() as other:
         await other.execute(delete(JobWorker))
         await other.commit()
     site.forget_workers()
@@ -357,7 +356,7 @@ async def test_a_caller_that_goes_away_stops_the_run_its_worker_executes(
     reading = asyncio.Event()
 
     async def started(_self: Any, _conversation_id: Any) -> bool:
-        return True  # a worker took the job
+        return True
 
     async def endless(*_: Any, **__: Any) -> AsyncGenerator[str, None]:
         reading.set()
@@ -376,7 +375,7 @@ async def test_a_caller_that_goes_away_stops_the_run_its_worker_executes(
     )
     await asyncio.wait_for(reading.wait(), 10)
 
-    sending.cancel()  # the connection is gone before the stream ended
+    sending.cancel()
     with pytest.raises(asyncio.CancelledError):
         await sending
     await asyncio.sleep(0.2)
@@ -407,7 +406,6 @@ async def test_a_caller_that_goes_away_while_no_worker_has_taken_the_run_stops_i
     await asyncio.sleep(0.2)
 
     assert (await _execution(await _run())).cancel_requested_at is not None
-    # A worker that gets to the job later does not execute the stopped run.
     await worker.run_once()
     await worker.drain()
     assert seen == []
@@ -430,7 +428,7 @@ async def test_a_lost_worker_ends_the_stream_with_an_error_not_with_a_normal_end
     )
     await asyncio.wait_for(accepted.wait(), 10)
     run = await _run()
-    async with TestSession() as other:  # a worker stored two frames, then died
+    async with TestSession() as other:
         job = await other.scalar(select(Job).where(Job.type == API_JOB))
         execution = await other.get(ConversationRun, run.conversation_run_id)
         assert job is not None and execution is not None and run.conversation_id is not None
@@ -504,7 +502,7 @@ async def test_frames_are_stored_while_the_run_goes_on_and_survive_a_failed_flus
     await frames.start()
     assert await stored() == ["run_started"]
     await frames.add(_chunk("content_delta", content="a"))
-    assert await stored() == ["run_started", "content_delta"]  # first text commits immediately
+    assert await stored() == ["run_started", "content_delta"]
 
     # A flush that fails keeps its frames for the next one.
     real, failing = trace_storage.append_events, True
@@ -524,7 +522,7 @@ async def test_frames_are_stored_while_the_run_goes_on_and_survive_a_failed_flus
     failing = False
     await frames.add(_chunk("message_start", id="ignored"))  # not a frame the adapters read
     await frames.add(_chunk("content_delta", content="c"))
-    await frames.add(_chunk("content_delta", content="d"))  # the third buffered frame
+    await frames.add(_chunk("content_delta", content="d"))
 
     assert await stored() == ["run_started"] + ["content_delta"] * 4
     await frames.end(db)

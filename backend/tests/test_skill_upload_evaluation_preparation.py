@@ -28,7 +28,6 @@ async def test_upload_package_with_claude_evals_creates_evaluation_set(
     db: AsyncSession,
     tmp_path: Path,
 ) -> None:
-    # Given: a package upload that contains Claude-style evals/evals.json.
     package = _zip_with(
         {
             "SKILL.md": _skill_md("upload-eval"),
@@ -47,14 +46,12 @@ async def test_upload_package_with_claude_evals_creates_evaluation_set(
         }
     )
 
-    # When: the package is uploaded.
     with patch.object(skill_service.settings, "data_root", str(tmp_path)):
         response = await client.post(
             "/api/skills/upload",
             files={"file": ("upload.skill", package, "application/zip")},
         )
 
-    # Then: a prepared evaluation set exists and no run is created.
     assert response.status_code == 201, response.text
     skill_id = uuid.UUID(response.json()["id"])
     evaluation_set = await _latest_evaluation_set(db, skill_id)
@@ -81,10 +78,8 @@ async def test_upload_package_without_evals_succeeds_without_run(
     db: AsyncSession,
     tmp_path: Path,
 ) -> None:
-    # Given: a package upload without embedded evals and without system LLM setup.
     package = _zip_with({"SKILL.md": _skill_md("upload-no-eval")})
 
-    # When: the package is uploaded.
     with patch.object(skill_service.settings, "data_root", str(tmp_path)):
         response = await client.post(
             "/api/skills/upload",
@@ -155,10 +150,8 @@ async def test_upload_package_succeeds_when_auto_prepare_fails(
     db: AsyncSession,
     tmp_path: Path,
 ) -> None:
-    # Given: a package without evals and an LLM preparation failure.
     package = _zip_with({"SKILL.md": _skill_md("upload-prepare-fails")})
 
-    # When: the package is uploaded.
     with (
         patch.object(skill_service.settings, "data_root", str(tmp_path)),
         patch(

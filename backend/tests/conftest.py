@@ -362,7 +362,7 @@ def make_refresh_token(
     row = RefreshToken(
         id=uuid.uuid4(),
         user_id=user_id,
-        token_hash=uuid.uuid4().hex * 2,  # 64-char unique
+        token_hash=uuid.uuid4().hex * 2,
         issued_at=datetime.now(UTC),
         expires_at=expires_at or datetime.now(UTC) + timedelta(days=14),
         revoked_at=datetime.now(UTC) if revoked else None,

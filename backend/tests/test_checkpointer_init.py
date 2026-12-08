@@ -10,10 +10,6 @@ import pytest
 
 import app.agent_runtime.checkpointer as mod
 
-# ---------------------------------------------------------------------------
-# init_checkpointer
-# ---------------------------------------------------------------------------
-
 
 def _install_fake_checkpointer_modules(monkeypatch, pool_cls: type, saver_cls: type) -> None:
     class PsycopgPoolModule(ModuleType):
@@ -53,17 +49,14 @@ async def test_checkpointer_module_globals_wiring():
     mock_saver = AsyncMock()
 
     try:
-        # Reset module globals
         mod._pool = None
         mod._checkpointer = None
 
-        # Simulate the assignments init_checkpointer would make
         mod._pool = mock_pool
         await mock_pool.open()
         mod._checkpointer = mock_saver
         await mock_saver.setup()
 
-        # Verify pool was opened and saver was set up
         mock_pool.open.assert_awaited_once()
         mock_saver.setup.assert_awaited_once()
         assert mod._pool is mock_pool
@@ -278,24 +271,14 @@ async def test_shutdown_checkpointer_preserves_owner_when_close_fails():
         mod._checkpointer = orig_cp
 
 
-# ---------------------------------------------------------------------------
-# delete_thread — with pool
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_delete_thread_with_pool():
     """delete_thread executes DELETE queries when pool is available."""
     orig_pool = mod._pool
     orig_cp = mod._checkpointer
 
-    # mock_conn.execute() is awaitable
     mock_conn = AsyncMock()
 
-    # conn.transaction() returns a sync context manager (psycopg)
-    # but in the code it's used as `async with conn.transaction():`
-    # AsyncMock handles this — but we need transaction() to return
-    # an async context manager, not a coroutine.
     mock_tx = MagicMock()
     mock_tx.__aenter__ = AsyncMock(return_value=None)
     mock_tx.__aexit__ = AsyncMock(return_value=False)
@@ -315,7 +298,6 @@ async def test_delete_thread_with_pool():
 
         await mod.delete_thread("thread-abc")
 
-        # Verify that 3 DELETE queries were executed
         assert mock_conn.execute.await_count == 3
     finally:
         mod._pool = orig_pool

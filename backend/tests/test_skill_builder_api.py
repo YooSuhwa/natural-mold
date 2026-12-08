@@ -87,7 +87,6 @@ async def test_start_create_session(client: AsyncClient, db: AsyncSession, tmp_p
     assert response.status_code == 201, response.text
     body = response.json()
     assert body["mode"] == "create"
-    # v2: 세션은 빌더 챗 상태 기계의 ACTIVE로 시작한다.
     assert body["status"] == "active"
     assert body["source_skill_id"] is None
     # v2: 히든 에이전트의 draft conversation + 워크스페이스가 붙는다.

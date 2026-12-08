@@ -197,7 +197,7 @@ def test_upgrade_adds_columns_and_one_grant_per_delegated_connection(lane: Lane)
         )
     ).all()
     grants = _delegations(lane.connection)
-    assert len(links) == len(grants) == 6  # connection count = delegation grant count
+    assert len(links) == len(grants) == 6
     by_key = {(g[0], g[1], g[2]): g for g in grants}
     expected = {
         ("tool", ids["tool"], parent),

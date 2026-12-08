@@ -373,9 +373,6 @@ def _finish(run: WorkflowRun, status: str, code: str | None, message: str | None
     run.finished_at = _now()
 
 
-# --- the job ---------------------------------------------------------------------------
-
-
 @dataclass(frozen=True, slots=True)
 class _Next:
     node: Node | None  # None: the run is finished or must stop
@@ -665,7 +662,6 @@ async def _simple_node(
         await _step_row(db, run, node, position, output={"reason": node.reason}, **done)
         _finish(run, "failed", "workflow_fail_node", node.reason or "실패 종료 노드")
     elif isinstance(node, ApprovalNode):
-        # The run waits for the runner's decision in the approval inbox (W2b).
         step = await _step_row(db, run, node, position, status="waiting", round=round_no)
         await workflow_approvals.request(db, run, step, node, values)
         run.status = "waiting"
@@ -743,7 +739,7 @@ async def run_job(job: JobContext) -> dict[str, Any]:
             context = _context(job, run)
             step, node = await _advance(db, run, context)
             prepared: agent_step.PreparedStep | agent_step.StepOutcome | None = None
-            outside: dict[str, Any] | None = None  # values for a model/tool step
+            outside: dict[str, Any] | None = None
             title = ""
             if step is not None and node is not None and not isinstance(node, AgentNode):
                 workflow = await db.get(Workflow, run.workflow_id)

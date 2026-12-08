@@ -53,7 +53,6 @@ export function SkillStudioShell() {
       : null
   const contextSkillId = context.skillId ?? builderSkillId ?? builderIndexSkillId
   const { data: contextSkill } = useSkill(contextSkillId)
-  // Plan 13.9: the improve (builder) entry needs can_edit on the context skill.
   const canImprove = useResourceAccess('skill', contextSkill ? [contextSkill] : null).can(
     contextSkill,
     'can_edit',
@@ -68,7 +67,6 @@ export function SkillStudioShell() {
   }
 
   function handleSwitchSkill(skill: Skill) {
-    // 활성 탭 유지(§2.2) — 빌더 탭에서는 대상 스킬 스코프의 빌더 인덱스로.
     if (context.activeTab === 'builder') {
       router.push(skillStudioTabHref('builder', skill.id) ?? '/skills/builder')
       return

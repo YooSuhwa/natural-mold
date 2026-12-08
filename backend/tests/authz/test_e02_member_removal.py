@@ -74,7 +74,7 @@ async def test_preview_lists_what_the_removal_settles_and_stops(
     assert [(o["resource_type"], o["resource_id"]) for o in body["owned"]] == [
         ("agent", str(agent.id))
     ]
-    assert body["owned"][0]["blocked_by"] is None  # the leaver's own entry points stop
+    assert body["owned"][0]["blocked_by"] is None
     assert [g["resource_id"] for g in body["grants"]] == [str(shared.id)]
     assert body["group_ids"] == [str(group)]
     assert (body["trigger_ids"], body["deployment_ids"], body["api_key_ids"]) == (
@@ -83,7 +83,7 @@ async def test_preview_lists_what_the_removal_settles_and_stops(
         [str(key.id)],
     )
     assert body["is_last_admin"] is False
-    assert await _member_status() == "active"  # read only
+    assert await _member_status() == "active"
 
 
 async def test_owned_resources_block_removal_and_are_listed(

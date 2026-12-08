@@ -1,6 +1,5 @@
 import type { TemplateSegment, WorkflowDefinition } from '@/lib/types/workflow'
 
-/** Workflow templates offered when creating a workflow (workflow-plan 3.7 "시작"). */
 export const WORKFLOW_TEMPLATES = ['blank', 'inquiry', 'rewrite'] as const
 export type WorkflowTemplate = (typeof WORKFLOW_TEMPLATES)[number]
 
@@ -16,11 +15,6 @@ type Translate = (key: string) => string
 const text = (value: string): TemplateSegment => ({ text: value })
 const ref = (node: string, path: string): TemplateSegment => ({ ref: { node, path } })
 
-/**
- * Q3 업무 "고객 문의 답변 초안": classify (category, urgency) → urgent? → manager approval →
- * answer draft → transform → output; a rejection ends in failure. Uses all seven node kinds.
- * ``t`` is the ``workflows.templates.inquiry`` translator: labels and texts are user copy.
- */
 export function inquiryTemplate(
   agents: { classifier: string; writer: string },
   t: Translate,

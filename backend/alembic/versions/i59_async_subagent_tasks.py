@@ -108,7 +108,7 @@ def _record_allowed(connection: sa.Connection, *, only_used: bool) -> None:
     for tenant_id, stored in connection.execute(companies):
         current = dict(stored) if isinstance(stored, dict) else {}
         if current.get("kind") == "personal":
-            continue  # on by default
+            continue
         features = current.get("features")
         features = dict(features) if isinstance(features, dict) else {}
         added = {key: True for key in _FEATURES if key not in features}

@@ -23,7 +23,6 @@ from tests.integration._seed import seed_conversation_with_agent
 async def test_direct_worker_rejects_foreign_org_before_registering_task(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given a queued run and a config captured in another organization.
     conversation_id = await seed_conversation_with_agent()
     conversation = await db.get(Conversation, conversation_id)
     assert conversation is not None and conversation.agent_id is not None
@@ -56,7 +55,6 @@ async def test_direct_worker_rejects_foreign_org_before_registering_task(
         raise AssertionError("Unauthorized executor must never run")
         yield ""  # pragma: no cover
 
-    # When the direct worker entrypoint receives the mismatched context.
     try:
         with pytest.raises(AppError) as rejected:
             await worker.start_conversation_run(
@@ -82,7 +80,6 @@ async def test_worker_rechecks_membership_at_running_transition(
 ) -> None:
     from app.authz.conversation_run_scope import RunConversationTarget, RunExecutionTarget
 
-    # Given a queued run and an execution target captured while membership was active.
     conversation_id = await seed_conversation_with_agent()
     conversation = await db.get(Conversation, conversation_id)
     assert conversation is not None and conversation.agent_id is not None
@@ -109,7 +106,6 @@ async def test_worker_rechecks_membership_at_running_transition(
     await db.commit()
     monkeypatch.setattr(worker, "async_session", TestSession)
 
-    # When the detached worker tries to claim execution after revocation.
     loaded, started = await worker._transition_to_running(target, worker_instance_id="revoked")
 
     # Then it aborts before running while preserving durable cancellation maintenance.

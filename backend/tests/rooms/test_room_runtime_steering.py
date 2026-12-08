@@ -68,7 +68,6 @@ def test_compiler_refuses_private_delivery_store_on_a_room(
     monkeypatch.setattr(settings, "chat_steer_enabled", True)
     monkeypatch.setattr(settings, "inbox_agent_sources_enabled", True)
     ordinary = _cfg(thread_id=cfg.thread_id, steer_store=CONVERSATION_STEERS)
-    # Bypass the hydration guard deliberately to exercise the compiler itself.
     cfg.steer_store = CONVERSATION_STEERS
     output = tmp_path if prepared else None
 

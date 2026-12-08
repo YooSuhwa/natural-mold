@@ -29,7 +29,6 @@ export const mergeConversationSubagentNamesAtom = atom(
   },
 )
 
-/** Resolve a runtime_name to its display name, falling back to the raw name. */
 export function resolveSubagentDisplayName(
   names: Record<string, string> | undefined,
   rawName: string,

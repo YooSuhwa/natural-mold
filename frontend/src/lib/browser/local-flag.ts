@@ -14,7 +14,5 @@ export function readLocalFlag(key: string): boolean {
 export function writeLocalFlag(key: string): void {
   try {
     window.localStorage.setItem(key, '1')
-  } catch {
-    // Storage unavailable: the flag lasts for this visit only.
-  }
+  } catch {}
 }

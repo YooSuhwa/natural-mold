@@ -44,7 +44,6 @@ export interface Skill {
   last_modified_at: string
   created_at: string
   updated_at: string
-  // ADR-017 Slice A — origin/publication/installation summaries
   origin_summary?: ResourceOriginSummary | null
   publication_summary?: ResourcePublicationSummary | null
   installation?: InstallationSummary | null

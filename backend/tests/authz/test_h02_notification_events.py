@@ -40,7 +40,7 @@ async def test_request_notifies_the_owner_and_never_the_requester(
 ) -> None:
     tool = await add_tool(db, owner=OTHER_USER_ID, name="영업 리포트")
     await _request(client, authz, tool.id)
-    await client.post(REQUESTS, json=body("tool", tool.id))  # duplicate: same request
+    await client.post(REQUESTS, json=body("tool", tool.id))
     assert await rows(TEST_USER_ID) == []
     [row] = await rows(OTHER_USER_ID)
     assert (row.kind, row.actor_id, row.target_id) == (
@@ -48,7 +48,7 @@ async def test_request_notifies_the_owner_and_never_the_requester(
         TEST_USER_ID,
         tool.id,
     )
-    assert row.payload == {"target_name": "영업 리포트", "level": "editor"}  # no reason text
+    assert row.payload == {"target_name": "영업 리포트", "level": "editor"}
     authz.use(mode="legacy")
     with acting_as(test_app, OTHER_USER_ID):
         [item] = (await client.get(PATH)).json()["items"]
@@ -90,7 +90,7 @@ async def test_share_to_a_user_notifies_them_and_group_shares_do_not(
         "consumer",
     )
     await _clear()
-    again = await client.post(f"{base('tool', tool.id)}/grants", json=share)  # no-op re-share
+    again = await client.post(f"{base('tool', tool.id)}/grants", json=share)
     assert again.status_code in (200, 201)
     assert await rows(OTHER_USER_ID) == []
     share["level"] = "viewer"  # a level change is a new grant
@@ -116,4 +116,4 @@ async def test_transfer_notifies_the_new_owner(client: AsyncClient, db: AsyncSes
         "new_owner",
         "/tools",
     )
-    assert await rows(TEST_USER_ID) == []  # the owner moved it themselves
+    assert await rows(TEST_USER_ID) == []

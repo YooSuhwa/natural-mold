@@ -63,11 +63,6 @@ async def _seed_conversation() -> uuid.UUID:
         return conv.id
 
 
-# ---------------------------------------------------------------------------
-# Snapshot cache
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_public_share_view_uses_snapshot_cache(client: AsyncClient):
     """Second request must hit cache — only one checkpointer walk happens."""
@@ -85,7 +80,6 @@ async def test_public_share_view_uses_snapshot_cache(client: AsyncClient):
     assert first.status_code == 200
     assert second.status_code == 200
     assert first.json() == second.json()
-    # Two requests, one underlying expensive call → cache hit on the second.
     assert walk.await_count == 1
 
 
@@ -115,7 +109,6 @@ async def test_revoking_share_invalidates_cached_snapshot(client: AsyncClient):
         "app.routers.shares.chat_service.list_messages_from_checkpointer",
         new=AsyncMock(return_value=[]),
     ):
-        # Warm the cache.
         first = await client.get(f"/api/shares/{token}")
         assert first.status_code == 200
 
@@ -125,11 +118,6 @@ async def test_revoking_share_invalidates_cached_snapshot(client: AsyncClient):
     # Cache must not serve a stale view after revoke.
     after = await client.get(f"/api/shares/{token}")
     assert after.status_code == 404
-
-
-# ---------------------------------------------------------------------------
-# Rate limit
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -142,13 +130,9 @@ async def test_public_share_rate_limit_returns_429_when_enabled():
     """
     conv_id = await _seed_conversation()
 
-    # Re-enable + lower the limit for this app's lifetime. Restore in finally.
     saved_enabled = limiter.enabled
     limiter.enabled = True
 
-    # slowapi reads decorator strings at decoration time, so we can't
-    # retroactively tighten the existing route. Instead drive the limiter's
-    # in-memory storage to near-cap before the request.
     try:
         from app.dependencies import verify_csrf
         from tests.conftest import _bypass_verify_csrf
@@ -162,7 +146,6 @@ async def test_public_share_rate_limit_returns_429_when_enabled():
         app.dependency_overrides[get_current_user] = override_get_current_user
         app.dependency_overrides[verify_csrf] = _bypass_verify_csrf
 
-        # Mint a token the public route can resolve.
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
             token = (await ac.post(f"/api/conversations/{conv_id}/share")).json()["share_token"]
 
@@ -170,9 +153,6 @@ async def test_public_share_rate_limit_returns_429_when_enabled():
                 "app.routers.shares.chat_service.list_messages_from_checkpointer",
                 new=AsyncMock(return_value=[]),
             ):
-                # Hammer until 429 — bound the loop so a regression doesn't
-                # spin forever. Default config is 60/min; 80 calls is enough
-                # to exceed it from a single client.
                 seen_429 = False
                 for _ in range(120):
                     resp = await ac.get(f"/api/shares/{token}")

@@ -166,7 +166,7 @@ def build_skill_builder_tools(
         eval_file = SkillEvalFile(name=template.label, evals=cases)
         content = json.dumps(eval_file.model_dump(mode="json"), ensure_ascii=False, indent=2)
         try:
-            parse_evals_json(content)  # 스키마 가드 — 기록 전 라운드트립 검증
+            parse_evals_json(content)
         except SkillEvalSchemaError:
             logger.exception("generate_evals produced invalid schema (session=%s)", session_id)
             return _json_dumps({"error": "generated evals failed schema validation"})

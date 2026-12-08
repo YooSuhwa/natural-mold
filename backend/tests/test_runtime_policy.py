@@ -17,10 +17,8 @@ from app.agent_runtime.runtime_policy import (
 
 
 def test_explicit_v1_defaults_are_behavior_equivalent_to_legacy_null() -> None:
-    # Given a legacy NULL row and an explicit v1-default row.
     explicit = {"version": 1}
 
-    # When both cross the strict resolver boundary.
     legacy = resolve_runtime_policy(None)
     stored = resolve_runtime_policy(explicit)
 
@@ -33,10 +31,8 @@ def test_explicit_v1_defaults_are_behavior_equivalent_to_legacy_null() -> None:
 
 
 def test_explicit_false_survives_strict_parse_and_canonical_serialization() -> None:
-    # Given an explicit Todo opt-out alongside defaulted policy sections.
     raw = {"version": 1, "todo": {"enabled": False}}
 
-    # When it is resolved and serialized for JSON persistence.
     resolved = resolve_runtime_policy(raw)
 
     # Then false remains false and is never collapsed by truthiness.
@@ -47,10 +43,8 @@ def test_explicit_false_survives_strict_parse_and_canonical_serialization() -> N
 
 @pytest.mark.parametrize("version", [None, True, 1.0, "1", 2])
 def test_runtime_policy_rejects_missing_or_non_exact_version(version: JsonValue) -> None:
-    # Given a missing or non-exact version discriminator.
     raw: JsonObject = {} if version is None else {"version": version}
 
-    # When the untrusted value crosses the policy boundary.
     with pytest.raises(ValidationError):
         resolve_runtime_policy(raw)
 
@@ -78,9 +72,7 @@ def test_runtime_policy_rejects_missing_or_non_exact_version(version: JsonValue)
 def test_runtime_policy_rejects_unknown_or_malformed_nested_values(
     raw: JsonObject,
 ) -> None:
-    # Given an unknown field, legacy-only mode, coercible bool, or invalid summary choice.
 
-    # When the strict resolver parses it.
     with pytest.raises(ValidationError):
         resolve_runtime_policy(raw)
 
@@ -88,7 +80,6 @@ def test_runtime_policy_rejects_unknown_or_malformed_nested_values(
 
 
 def test_canonical_json_and_hash_are_deterministic_for_equivalent_input_order() -> None:
-    # Given equivalent policies whose untrusted key order differs.
     left = {
         "version": 1,
         "filesystem": {"mode": "inspect"},
@@ -102,7 +93,6 @@ def test_canonical_json_and_hash_are_deterministic_for_equivalent_input_order() 
         "version": 1,
     }
 
-    # When both are resolved to their canonical UTF-8 JSON representation.
     left_resolved = resolve_runtime_policy(left)
     right_resolved = resolve_runtime_policy(right)
     encoded = left_resolved.canonical_json.encode("utf-8")

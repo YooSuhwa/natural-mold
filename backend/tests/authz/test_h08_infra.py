@@ -127,7 +127,7 @@ async def test_jwks_is_cached_and_refetched_for_an_unknown_kid(
             raw_client.cookies.clear()
         assert idp.fetched.count("/jwks") == 1
         assert idp.fetched.count("/.well-known/openid-configuration") == 1
-        idp.kid = "k2"  # the IdP rotated its signing key
+        idp.kid = "k2"
         assert sso_error_of(await oidc_login(raw_client, idp, connection)) is None
         assert idp.fetched.count("/jwks") == 2
 

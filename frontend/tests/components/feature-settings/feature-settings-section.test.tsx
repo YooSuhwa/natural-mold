@@ -439,7 +439,6 @@ describe('feature settings sections', () => {
     expect(subagents).not.toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByTestId(`feature-${NOTICES}`)).not.toHaveAttribute('aria-disabled', 'true')
     expect(screen.queryByTestId(`feature-${ASYNC}-reason`)).not.toBeInTheDocument()
-    // Neither description says one needs the other.
     expect(screen.queryByText(/작업 종료 알림이 켜져 있어야/)).not.toBeInTheDocument()
   })
 
@@ -594,7 +593,6 @@ describe('feature settings sections', () => {
         at: '2026-11-27T03:00:00Z',
       },
     ])
-    // The screen reads the saved view back after the write.
     api.organization.mockResolvedValueOnce(withLimit({})).mockResolvedValue(saved)
     api.putOrganization.mockResolvedValue(saved)
     render(<OrganizationFeaturesSection orgId="org-1" canEdit />)

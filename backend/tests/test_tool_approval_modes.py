@@ -150,7 +150,7 @@ def test_the_layer_table(
     grants: tuple[str, ...],
     expected: tuple[str, str],
 ) -> None:
-    if isinstance(company, tuple):  # ("always", actions): the tool is always asked
+    if isinstance(company, tuple):
         policy: ToolRiskPolicy | None = _company(company[1], frozenset({name}))
     else:
         policy = _company(company) if company else None
@@ -176,11 +176,11 @@ def test_what_a_conversation_may_allow() -> None:
     assert grantable(
         "note", W, settings=None, company=_company({"write_internal": "approval_relaxable"})
     )
-    assert not grantable("mail", X, settings=None, company=None)  # forced by default
+    assert not grantable("mail", X, settings=None, company=None)
     assert grantable("mail", X, settings=None, company=_company(RELAXED))
     always = _settings(tools={"mail": {"mode": "always"}})
     assert not grantable("mail", X, settings=always, company=_company(RELAXED))
-    assert not grantable("search", R, settings=None, company=None)  # nothing to lift
+    assert not grantable("search", R, settings=None, company=None)
 
 
 def test_rules_read_args_only_and_new_text_ops_hold() -> None:
@@ -242,8 +242,8 @@ def test_apply_lifts_conditions_and_records_what_runs_unasked(
     tools = [_Tool(name, level) for name, level in levels.items()]
     applied = tool_modes.apply(interrupt_on, tools, plan)  # type: ignore[arg-type]
     result = applied.interrupt_on or {}
-    assert "note" not in result  # mode auto
-    assert result["ask_user"] == {"allowed_decisions": ["respond"]}  # untouched
+    assert "note" not in result
+    assert result["ask_user"] == {"allowed_decisions": ["respond"]}
     assert "search" in result and "도구 설정: 항상 묻기" in result["search"]["description"](
         {"name": "search", "args": {}}, None, None
     )
@@ -289,9 +289,6 @@ def test_company_policy_reads_relaxable_and_always_ask() -> None:
     )
     assert policy_from_actions(None, frozenset({"mail"})) is not None
     assert policy_from_actions(None) is None
-
-
-# --- the API --------------------------------------------------------------------------------
 
 
 async def _agent_with_mail(db: AsyncSession, settings: dict[str, Any] | None = None) -> Agent:
@@ -496,8 +493,6 @@ def test_a_run_pins_the_always_ask_list_with_the_actions() -> None:
     assert "always_ask_tools" not in plain  # earlier pins keep their shape
 
 
-# --- resource keys (tool-governance-plan 3.2) -----------------------------------------------
-
 A = ToolRef("mcp:a", "search", "mcp_server:1")
 B = ToolRef("mcp:b", "search", "mcp_server:2")
 
@@ -600,7 +595,7 @@ def test_refs_come_from_the_tool_rows() -> None:
     ) == ToolRef("builtin:web_search", "web_search")
     assert ref_of("write_file") == ToolRef("builtin:write_file", "write_file")
     assert resolve([A, B], "mcp:b") == B
-    assert resolve([A, B], "search") is None  # two tools carry the name
+    assert resolve([A, B], "search") is None
     assert resolve([A], "search") == A
     assert resolve([A], "srv_1_search") is None
 
@@ -634,9 +629,6 @@ async def test_a_grant_made_by_name_is_revoked_by_key(
     url = f"/api/conversations/{conversation.id}/tool-grants"
     assert (await client.delete(f"{url}/{key}")).status_code == 204
     assert (await client.get(url)).json() == []
-
-
-# --- a tool's own default (tool-governance-plan 3.3) ------------------------------------------
 
 
 def _with_default(mode: str, layer: str = "tool", rule: Any = None, name: str = "mail") -> ToolRef:
@@ -735,7 +727,7 @@ def test_a_tool_default_beats_its_servers_and_leaves_plain_configs_alone() -> No
     assert resolved_default(own, server) == {"mode": "never", "rule": None, "layer": "tool"}
     assert resolved_default(None, server) == {"mode": "always", "rule": None, "layer": "server"}
     assert resolved_default({}, None) is None
-    assert default_config(None, None) == {}  # a config without a default is what it was
+    assert default_config(None, None) == {}
     assert default_config(None, {"mode": "when", "rule": RULE}) == {
         "approval_default": {"mode": "when", "rule": RULE, "layer": "server"}
     }
@@ -861,7 +853,6 @@ async def test_a_tool_editor_sets_and_clears_the_default_and_the_table_follows(
     # The company's default keeps external mutations forced: the tool's default cannot speak.
     assert {cell["layer"] for cell in mail["cells"]} == {"company_forced"}
 
-    # An update over an existing default (not only the first write).
     again = await client.put(url, json={"default": {"mode": "always"}})
     assert again.json()["approval_default"] == {"mode": "always"}
     cleared = await client.put(url, json={"default": None})

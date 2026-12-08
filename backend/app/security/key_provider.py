@@ -77,8 +77,6 @@ def reset_cache() -> None:
     get_keys.cache_clear()
 
 
-# -- Company data key wrapping (envelope encryption, B-16) -------------------
-
 _WRAP_INFO = b"moldy-tenant-data-key-wrap-v1"
 
 

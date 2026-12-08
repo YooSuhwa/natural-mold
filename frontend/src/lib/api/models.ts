@@ -1,5 +1,3 @@
-// Model catalog client: CRUD, credential-driven discovery, and connection tests.
-
 import { apiFetch } from './client'
 import type {
   DiscoveredModel,

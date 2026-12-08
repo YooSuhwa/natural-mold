@@ -91,7 +91,6 @@ async def test_gc_deletes_only_old_unsent_uploads(db: AsyncSession, tmp_path: Pa
     assert orphan_id not in remaining
     assert survivor_ids <= remaining
 
-    # Blob of the collected orphan is gone; survivors' blobs untouched.
     assert not _exists(orphan_file)
     assert all(_exists(f) for f in survivor_files)
 

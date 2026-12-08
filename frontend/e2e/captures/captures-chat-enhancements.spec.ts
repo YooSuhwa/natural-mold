@@ -8,12 +8,6 @@ import {
 } from '../langgraph-v3-helpers'
 import { capture, DESKTOP_VIEWPORT } from './_capture-helpers'
 
-/**
- * Wave 6 — chat enhancements (user feedback): ask_user shape variants
- * (multi-select, free text, multi-step question_flow), an EXPANDED web-search
- * group, the write_todos plan, the recolored generative-UI chart, and the agent
- * summary popover in the chat header. Gated by E2E_CAPTURE_TOUR=1.
- */
 
 const WAVE = 'wave6-chat-enhancements'
 
@@ -117,7 +111,6 @@ test.describe('Wave 6 — chat enhancement captures', () => {
         run: async (cid) => {
           await send(cid, 'E2E_SEARCH_GROUP')
           await settleStream(page)
-          // Expand the collapsed search group to reveal the source list.
           const groupHeader = page.getByText(/웹 검색|검색|tavily/).first()
           await groupHeader.click().catch(() => {})
           await page.waitForTimeout(800)
@@ -151,8 +144,6 @@ test.describe('Wave 6 — chat enhancement captures', () => {
         run: async (cid) => {
           await gotoChat(page, agentId, cid)
           await page.waitForTimeout(1_500)
-          // The chat header shows the agent name + an info affordance; hover/click
-          // it to surface the agent summary popover.
           const info = page.locator('header button, [data-slot="chat-header"] button').first()
           await info.hover().catch(() => {})
           await info.click().catch(() => {})

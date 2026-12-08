@@ -55,7 +55,7 @@ class ExitResolution(BaseModel):
 class MemberRemoval(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    reason: str = Field(min_length=1, max_length=500)  # governance audit reason (10.7)
+    reason: str = Field(min_length=1, max_length=500)
     resolutions: list[ExitResolution] = Field(default_factory=list, max_length=500)
 
 

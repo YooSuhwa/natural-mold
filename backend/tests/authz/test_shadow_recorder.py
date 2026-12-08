@@ -66,7 +66,7 @@ async def submit_all(verdict: Verdict, *samples: ShadowSample, request_id: str) 
 
 async def test_worker_aggregates_disagreements_on_the_unique_key() -> None:
     first = await submit_all(Verdict.FORBIDDEN, sample(), sample(), request_id="req-1")
-    await submit_all(Verdict.FORBIDDEN, sample(), request_id="req-2")  # upsert increments
+    await submit_all(Verdict.FORBIDDEN, sample(), request_id="req-2")
     [row] = await rows()
     assert (row.route, row.principal, row.object, row.permission) == (
         "/api/agents/{agent_id}",
@@ -115,7 +115,7 @@ async def test_end_to_end_through_the_service_hook() -> None:
     await svc.require(
         user(), "edit", AGENT, min_visible="view", resource_org_id=ORG, legacy=Verdict.ALLOW
     )
-    assert client.queries == []  # OpenFGA was not consulted on the request path
+    assert client.queries == []
     await holder[0].stop()
     [row] = await rows()
     assert (row.permission, row.legacy, row.fga) == ("edit", True, False)
@@ -156,7 +156,7 @@ async def test_stop_drains_queued_samples() -> None:
     await rec.stop()
     assert len(calls) == 10
     rec.submit(sample())
-    assert rec.counters().dropped == 1  # closed after stop
+    assert rec.counters().dropped == 1
 
 
 async def test_stop_gives_up_after_the_timeout_and_counts_the_rest() -> None:
@@ -190,4 +190,4 @@ async def test_lifespan_start_and_stop_in_shadow_mode() -> None:
     rec.submit(sample())
     await stop_shadow_recorder()
     assert rec.counters().evaluated == 1
-    await stop_shadow_recorder()  # idempotent
+    await stop_shadow_recorder()

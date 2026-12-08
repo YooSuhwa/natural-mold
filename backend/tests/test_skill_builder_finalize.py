@@ -85,11 +85,6 @@ async def _audit_actions(db: AsyncSession) -> set[str]:
     return {row[0] for row in result.all()}
 
 
-# ---------------------------------------------------------------------------
-# 생성 (create)
-# ---------------------------------------------------------------------------
-
-
 async def test_finalize_create_produces_skill_revision_and_deeplink(
     db: AsyncSession,
 ) -> None:
@@ -203,7 +198,6 @@ async def test_finalize_blocks_secret_bearing_draft(db: AsyncSession) -> None:
     codes = {issue["code"] for issue in result["validation_result"]["issues"]}
     assert "SECRET_DETECTED" in codes
     assert "skill_builder.secret_scan_blocked" in await _audit_actions(db)
-    # 확정 실패 — skills row가 생기지 않는다.
     assert await db.scalar(select(Skill.id)) is None
 
 
@@ -273,18 +267,13 @@ async def test_finalize_returns_package_invalid_and_releases_claim(
 
     assert result["error_code"] == "PACKAGE_INVALID"
     await db.refresh(session)
-    assert session.status == "review"  # CONFIRMING 잠금이 풀려 있어야 한다.
+    assert session.status == "review"
 
     # 재시도는 CONFIRMING 게이트에 막히지 않는다.
     second = await finalize_draft_session(
         db, session_id=session.id, context=unit_context(TEST_USER_ID)
     )
     assert second["error_code"] == "PACKAGE_INVALID"
-
-
-# ---------------------------------------------------------------------------
-# 개선 (improve) — start v2로 시드된 세션 사용
-# ---------------------------------------------------------------------------
 
 
 async def _start_improve_session(
@@ -385,7 +374,7 @@ async def test_finalize_improve_preserves_seeded_binary_asset(
     session = await db.get(SkillBuilderSession, uuid.UUID(start.json()["id"]))
     assert session is not None
     root = workspace.resolve_workspace_dir(session.draft_workspace_path or "")
-    assert (root / "assets" / "logo.png").read_bytes() == PNG_BYTES  # 시드 확인
+    assert (root / "assets" / "logo.png").read_bytes() == PNG_BYTES
     (root / "SKILL.md").write_text(
         _skill_md(body="Use when summarizing meeting notes. Improved."),
         encoding="utf-8",
@@ -405,7 +394,6 @@ async def test_finalize_improve_conflicts_when_source_changed(
     client: AsyncClient, db: AsyncSession
 ) -> None:
     session, source = await _start_improve_session(client, db)
-    # 세션이 열린 사이 원본이 바뀐 상황 재현.
     source.content_hash = "0" * 64
     await db.commit()
 
@@ -418,11 +406,6 @@ async def test_finalize_improve_conflicts_when_source_changed(
     await db.refresh(session)
     assert session.status == "review"
     assert session.finalized_skill_id is None
-
-
-# ---------------------------------------------------------------------------
-# 도구 노출 + HITL 정책 (항상 승인 카드, 세션 동의 불가)
-# ---------------------------------------------------------------------------
 
 
 async def test_finalize_tool_requires_approval_and_never_session_consent() -> None:
@@ -494,7 +477,7 @@ async def test_finalize_releases_claim_on_source_skill_not_found(
     assert first["error_code"] == "SOURCE_SKILL_NOT_FOUND"
 
     await db.refresh(session)
-    assert session.status == "review"  # CONFIRMING 잠금이 풀려 있어야 한다.
+    assert session.status == "review"
 
     # 재시도는 CONFIRMING 게이트에 막히지 않고 같은 오류를 다시 보고한다(self-heal).
     second = await finalize_draft_session(
@@ -526,4 +509,4 @@ async def test_finalize_releases_claim_when_cancelled(
         await finalize_draft_session(db, session_id=session.id, context=unit_context(TEST_USER_ID))
 
     await db.refresh(session)
-    assert session.status == "review"  # 잠금이 풀려 재시도 가능해야 한다.
+    assert session.status == "review"

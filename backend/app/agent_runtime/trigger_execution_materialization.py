@@ -103,7 +103,7 @@ async def materialize_trigger_run(
         await db.refresh(run)
         return TriggerOutcome(run)
 
-    if claim.blocked_links:  # F-03 (10.6): a required link is broken
+    if claim.blocked_links:
         reason = blocked_reason(claim.blocked_links)
         logger.warning("Trigger %s blocked: %s", trigger_id, reason)
         await trigger_service.finish_blocked_trigger_run(  # F-08: reason_code + run.blocked audit

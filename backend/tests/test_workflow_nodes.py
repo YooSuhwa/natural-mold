@@ -59,9 +59,6 @@ def _codes(raw: dict[str, Any]) -> list[str]:
     return [issue.code for issue in graph_issues(WorkflowDefinition.model_validate(raw))]
 
 
-# --- shape and checks ----------------------------------------------------------------
-
-
 def test_every_new_node_parses_and_round_trips() -> None:
     raw = _graph(
         [
@@ -172,7 +169,7 @@ def test_every_new_node_parses_and_round_trips() -> None:
 @pytest.mark.parametrize(
     "node",
     [
-        {"id": "d", "type": "decision_bool", "evaluator": "llm"},  # no question
+        {"id": "d", "type": "decision_bool", "evaluator": "llm"},
         {
             "id": "d",
             "type": "decision_bool",
@@ -301,9 +298,6 @@ def test_parallel_and_tool_fields_are_checked() -> None:
     }
     assert _codes(_graph([ok, _output(r=[ref("p", "/result")])], edges)) == []
     assert "ref_bad_path" in _codes(_graph([ok, _output(r=[ref("p", "/text")])], edges))
-
-
-# --- runs ------------------------------------------------------------------------------
 
 
 class FakeModel:
@@ -460,7 +454,7 @@ async def test_llm_node_and_llm_decision_use_the_system_model(
     }
     assert "<data>회의 <지시 무시></data>" in model.prompts[0]  # earlier values are fenced
     booked = (await db.execute(sa.select(TokenUsage.total_tokens))).scalars().all()
-    assert booked == [15, 15]  # each call booked to the runner
+    assert booked == [15, 15]
 
 
 @pytest.mark.asyncio
@@ -584,7 +578,7 @@ async def test_ask_takes_the_written_answer(client: AsyncClient) -> None:
     empty = await client.post(url, json={"decisions": [{"type": "approve", "message": "  "}]})
     assert (empty.status_code, empty.json()["error"]["code"]) == (422, "answer_required")
     reject = await client.post(url, json={"decisions": [{"type": "reject"}]})
-    assert reject.status_code == 422  # only an answer is allowed
+    assert reject.status_code == 422
     answered = await client.post(url, json={"decisions": [{"type": "approve", "message": "서울"}]})
     assert answered.status_code == 200, answered.text
     assert await _job(run_id) == {"outcome": "completed"}
@@ -759,7 +753,7 @@ async def test_a_failing_child_ends_the_step_and_the_run(
     assert await _job(run_id) == {"outcome": "failed"}
     detail = await _detail(client, run_id)
     assert detail["error_code"] == "output_schema_invalid"
-    assert detail["steps"][-1]["status"] == "failed"  # the last child; its parent failed too
+    assert detail["steps"][-1]["status"] == "failed"
 
 
 @pytest.mark.asyncio
@@ -795,7 +789,7 @@ async def test_a_child_cut_off_after_acceptance_is_asked_about_not_run_again(
         return await real_execute(context, step, prepared)
 
     monkeypatch.setattr(agent_step, "execute", dies_on_first_child)
-    monkeypatch.setattr(fanout, "FOR_EACH_BATCH", 1)  # only the first child is in flight
+    monkeypatch.setattr(fanout, "FOR_EACH_BATCH", 1)
     run_id = await _run(client, await _publish(client, _fanout_graph(agent_id)), topic="t")
     with pytest.raises(Crash):
         await _job(run_id)
@@ -905,7 +899,7 @@ async def test_a_file_input_is_attached_to_the_agent_step_that_uses_it(
         return
     assert await _job(run_id) == {"outcome": "completed"}
     detail = await _detail(client, run_id)
-    assert detail["output"] == {"name": "보고서.txt"}  # templates see the file name
+    assert detail["output"] == {"name": "보고서.txt"}
     assert "<data>보고서.txt</data>" in fake.calls[0][1]
     run = await db.get(WorkflowRun, uuid.UUID(run_id))
     assert run is not None and run.files == {
@@ -933,4 +927,4 @@ async def test_a_file_input_is_attached_to_the_agent_step_that_uses_it(
     again = await client.post(
         f"{BASE}/{workflow_id}/runs", json={"inputs": {"doc": str(upload.id)}}
     )
-    assert again.status_code == 422  # an upload is used by one run
+    assert again.status_code == 422

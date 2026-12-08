@@ -30,8 +30,6 @@ function facts(file, source) {
   return { imports, namespaces, strings }
 }
 
-// Check dependencies that just lost a production consumer. Framework entry points and
-// existing unreferenced modules have independent lifecycles.
 export function lostConsumers(removed, current, catalog) {
   const liveImports = new Set()
   const liveStrings = new Set()
@@ -59,7 +57,6 @@ export function lostConsumers(removed, current, catalog) {
         issues.add('unreferenced module ' + target)
     }
     for (const ns of namespaces) {
-      // Also recognize parent and relative dotted lookups (t('dialog.title')).
       const parts = ns.split('.')
       if (!parts.reduce((obj, key) => obj?.[key], catalog)) continue
       const possible = parts.map((_, i) => parts.slice(i).join('.'))

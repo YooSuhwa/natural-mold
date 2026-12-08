@@ -26,7 +26,6 @@ function useAgentId(): string | undefined {
 export function ConversationGrantButton({ tool }: { tool: string | undefined }) {
   const agentId = useAgentId()
   const conversationId = useChatConversationId() ?? undefined
-  // Outside a conversation page (tests, previews) there is nothing to allow.
   if (!agentId || !conversationId || !tool) return null
   return <GrantButton agentId={agentId} conversationId={conversationId} tool={tool} />
 }

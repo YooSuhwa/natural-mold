@@ -161,7 +161,7 @@ async def test_shadow_builder_start_answers_legacy_and_samples_the_capability(
 
 
 async def test_enforce_graph_finalization_publishes_owner_tuples_before_success(monkeypatch):
-    monkeypatch.setattr("app.database.async_session", TestSession)  # outbox apply sessions
+    monkeypatch.setattr("app.database.async_session", TestSession)
     monkeypatch.setattr(phase8_build, "async_session_factory", TestSession)
     from tests.test_builder_router import _seed
 

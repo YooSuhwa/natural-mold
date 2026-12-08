@@ -16,8 +16,6 @@ from app.agent_runtime.protocol_redaction import (
 )
 from app.agent_runtime.run_secrets import get_run_secrets, reset_run_secrets, set_run_secrets
 
-# --- (b) _mask_known_values masks injected secrets, leaves prose intact -----
-
 
 def test_mask_known_values_masks_secret_in_string_leaf() -> None:
     secret = "sk-proj-abcdef0123456789ABCDEF"
@@ -58,12 +56,11 @@ def test_mask_masks_secret_dict_keys() -> None:
     # ADR-021 review #2 — a secret echoed as a dict KEY must be masked too, not
     # just its occurrence inside values. Value-only masking leaked the key.
     out = _mask_known_values({"my-secret-token": "my-secret-token at end"}, ["my-secret-token"])
-    assert "my-secret-token" not in out  # key masked, not preserved
+    assert "my-secret-token" not in out
     assert out == {REDACTED_SENSITIVE_FIELD: f"{REDACTED_SENSITIVE_FIELD} at end"}
 
 
 def test_mask_preserves_non_secret_keys() -> None:
-    # Keys that don't contain a run secret are left verbatim (no over-masking).
     secret = "sk-secret-value-123"
     out = _mask_known_values({"status": "ok", "api_key": secret}, [secret])
     assert out == {"status": "ok", "api_key": REDACTED_SENSITIVE_FIELD}
@@ -76,12 +73,9 @@ def test_mask_secret_key_collision_collapses_without_leak() -> None:
     out = _mask_known_values(
         {"secretAAAAA": "vA", "secretBBBBB": "vB"}, ["secretAAAAA", "secretBBBBB"]
     )
-    assert list(out.keys()) == [REDACTED_SENSITIVE_FIELD]  # collapsed, no plaintext key
+    assert list(out.keys()) == [REDACTED_SENSITIVE_FIELD]
     assert "secretAAAAA" not in out
     assert "secretBBBBB" not in out
-
-
-# --- (c) propagation via ContextVar without an explicit arg -----------------
 
 
 def test_redact_masks_via_contextvar_without_explicit_arg() -> None:
@@ -97,7 +91,6 @@ def test_redact_masks_via_contextvar_without_explicit_arg() -> None:
 
 
 def test_redact_masks_secret_in_tool_output_via_contextvar() -> None:
-    # A DB-injected DSN password (in the run set) appears in tool output.
     dsn_password = "p@ssw0rd-injected-secret-value"
     token = set_run_secrets([dsn_password])
     try:
@@ -111,7 +104,6 @@ def test_redact_masks_secret_in_tool_output_via_contextvar() -> None:
 
 
 def test_explicit_secret_values_arg_overrides_contextvar() -> None:
-    # Explicit arg is honoured even with no ContextVar set.
     assert get_run_secrets() is None
     secret = "explicit-arg-secret-value"
     result = redact_protocol_data(
@@ -120,9 +112,6 @@ def test_explicit_secret_values_arg_overrides_contextvar() -> None:
         secret_values=[secret],
     )
     assert secret not in json.dumps(result)
-
-
-# --- (d) ContextVar reset → no leak across runs -----------------------------
 
 
 def test_no_leak_across_runs() -> None:

@@ -28,7 +28,6 @@ const SELECT_CLASS =
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
 const TOOLS: readonly WorkflowToolName[] = ['web_search', 'web_scraper', 'current_datetime']
 
-/** Builds a template field for this node (the panel's ``field`` helper). */
 export type FieldOf = (
   label: string,
   value: TemplateSegment[] | undefined,

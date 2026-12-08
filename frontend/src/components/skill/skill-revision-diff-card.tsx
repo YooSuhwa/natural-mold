@@ -137,7 +137,6 @@ function DiffLines({
   readonly currentText: string
 }) {
   const t = useTranslations('skill.studio.versions')
-  // 부모 리렌더(rollback pending 등)마다 diff를 재계산하지 않는다.
   const lines = useMemo(
     () => computeCappedRevisionDiffLines(parentText, currentText),
     [parentText, currentText],

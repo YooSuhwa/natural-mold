@@ -67,7 +67,6 @@ async def require_no_owned_resources(
     for kind, query in owner_queries(user_id, org_exit=True):
         if await db.scalar(query.limit(1)) is None:
             continue
-        # m81's physical scope exists before B-06 promotes the corresponding ORM mappings.
         owned = await db.scalars(
             query.where(column("org_id", Uuid()) == context.organization.id)
             .order_by(column("id", Uuid()))

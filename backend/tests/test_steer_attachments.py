@@ -192,7 +192,6 @@ async def test_attachments_wait_for_the_installation_to_allow_them(
     assert refused.value.detail["code"] == "STEER_ATTACHMENTS_DISABLED"  # type: ignore[index]
     await db.rollback()
     await db.refresh(run)
-    # Text alone works as before, and nothing was linked.
     assert (await _send(db, run, "텍스트만")).attachment_ids == []
     linked = await db.scalar(
         select(MessageAttachment.conversation_id).where(MessageAttachment.id == upload_id)
@@ -316,7 +315,6 @@ async def test_references_are_frozen_then_authorized_again_when_the_run_takes_th
     assert "untrusted reference data" in text and "<resource-context-json>" in text
     assert "reference" in text
 
-    # The source is gone by the time a later instruction's run takes it.
     later = await _send(db, run, "다음 지시", resources=resources)
     await db.delete(source)
     await db.commit()
@@ -441,7 +439,7 @@ async def test_an_edited_rollover_does_not_settle_the_instruction(
     await queue_at_end(db, row, OWNER)
     queued = await db.get(ConversationRunInput, row.queued_input_id)
     assert queued is not None
-    queued.attachment_ids = []  # the owner removed the file before it ran
+    queued.attachment_ids = []
     queued.source = "chat"
     await db.commit()
 
@@ -513,7 +511,6 @@ async def test_the_attachment_middleware_reads_an_upload_linked_after_the_run_st
     assert blocks[0] == {"type": "text", "text": "이것도"}
     assert "added while working" in str(blocks[1])
     assert "찾을 수 없어" in str(blocks[2])
-    # Each id is looked up once; a file still missing stays a note.
     assert asked == [{"late", "gone"}]
 
 
@@ -845,7 +842,7 @@ async def test_a_worker_that_cannot_project_attachments_leaves_them_for_the_next
     task = asyncio.create_task(graph.ainvoke({"messages": [HumanMessage(content="go")]}, config))
     try:
         await asyncio.wait_for(started.wait(), 20)
-        monkeypatch.setattr(settings, "chat_steer_attachments_enabled", True)  # the API's view
+        monkeypatch.setattr(settings, "chat_steer_attachments_enabled", True)
         with_files = await _send(
             db,
             run,

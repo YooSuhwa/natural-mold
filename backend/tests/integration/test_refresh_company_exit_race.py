@@ -83,7 +83,6 @@ async def _seed(db: AsyncSession) -> tuple[Tenant, CurrentUser, User, str]:
 async def test_rotation_holding_token_lock_cannot_outlive_company_exit(
     maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given: a sole-company member whose refresh rotation pauses after its row locks.
     async with maker() as setup:
         tenant, actor, target, token = await _seed(setup)
     locked, release = asyncio.Event(), asyncio.Event()
@@ -106,12 +105,11 @@ async def test_rotation_holding_token_lock_cannot_outlive_company_exit(
             await exit_tenant_member(TenantMemberExitRequest(db, tenant.id, target.id, actor))
             await db.commit()
 
-    # When: the company exit starts while rotation holds its locks, then rotation resumes.
     rotation = asyncio.create_task(rotate())
     await asyncio.wait_for(locked.wait(), 10)
     removal = asyncio.create_task(remove())
     await asyncio.sleep(0.5)
-    assert not removal.done()  # exit waits on the user row share lock
+    assert not removal.done()
     release.set()
     await asyncio.wait_for(asyncio.gather(rotation, removal), 20)
 

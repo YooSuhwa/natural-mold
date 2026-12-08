@@ -2,7 +2,6 @@
 # /// script
 # requires-python = ">=3.12"
 # ///
-# ─── How to run ───
 # cd backend && uv run python ../scripts/check_docs_consistency.py
 # allow: SIZE_OK — the stdlib-only repository gate is intentionally self-contained.
 """Validate tracked Markdown, registered HTML execution plans, and their navigation."""

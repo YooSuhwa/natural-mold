@@ -43,7 +43,6 @@ async def test_org_removal_preflights_before_marking_member_removed(
     org_fixture: OrgFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given: an organization administrator removes an ordinary active member.
     await grant_admin(db, org_fixture)
     target = User(email="preflight-member@example.com", name="Preflight member")
     db.add(target)
@@ -72,27 +71,22 @@ async def test_org_removal_preflights_before_marking_member_removed(
     roster = await raw_client.get(f"/api/orgs/{org_fixture.first}/members")
     headers = {**org_fixture.session.headers(), "If-Match": roster.headers["etag"]}
 
-    # When: the removal path reaches its ownership preflight.
     removed = await raw_client.delete(
         f"/api/orgs/{org_fixture.first}/members/{target.id}", headers=headers
     )
 
-    # Then: preflight observes the still-active member and the request can commit afterward.
     assert removed.status_code == 204
     assert observed_statuses == ["active"]
 
 
 async def test_three_org_company_exit_applies_every_effect_once(db: AsyncSession) -> None:
-    # Given: one member has memberships and assignments in three organizations.
     fixture = await company_exit_fixture(db)
 
-    # When: the company-wide exit is applied and the caller commits.
     result = await exit_tenant_member(
         TenantMemberExitRequest(db, fixture.tenant.id, fixture.target.id, fixture.actor)
     )
     await db.commit()
 
-    # Then: every organization and company fact is removed with bounded audits.
     assert result.organization_ids == tuple(
         sorted(
             (organization.id for organization in fixture.organizations),
@@ -159,7 +153,6 @@ async def test_late_org_ownership_conflict_leaves_all_memberships_and_audits_unc
     )
     await db.commit()
 
-    # When: company exit preflights every organization.
     with pytest.raises(AppError) as captured:
         await exit_tenant_member(
             TenantMemberExitRequest(db, fixture.tenant.id, fixture.target.id, fixture.actor)
@@ -182,7 +175,6 @@ async def test_late_org_ownership_conflict_leaves_all_memberships_and_audits_unc
 async def test_late_apply_failure_rolls_back_every_organization(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given: a valid three-organization exit whose second apply fails.
     fixture = await company_exit_fixture(db)
     original_apply = member_exit.apply_member_exit
     calls = 0
@@ -196,7 +188,6 @@ async def test_late_apply_failure_rolls_back_every_organization(
 
     monkeypatch.setattr(member_exit, "apply_member_exit", fail_second_apply)
 
-    # When: the late failure is raised after one in-memory apply.
     with pytest.raises(InjectedLateFailure):
         await exit_tenant_member(
             TenantMemberExitRequest(db, fixture.tenant.id, fixture.target.id, fixture.actor)

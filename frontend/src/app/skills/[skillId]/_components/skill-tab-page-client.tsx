@@ -145,7 +145,6 @@ function SkillTabBody({
       footer: null,
     })
   }
-  // source + ?revision= — 리비전 스냅샷 read-only 뷰어 (M4).
   if (revisionId) {
     // key — 같은 위치에서 ?revision=만 바뀔 때(back/forward) selectedPath 상태 리셋.
     return <SkillRevisionSourceViewer key={revisionId} skillId={skill.id} revisionId={revisionId} />

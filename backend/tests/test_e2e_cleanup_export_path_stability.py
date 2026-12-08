@@ -20,17 +20,14 @@ def test_pinned_directory_allows_unrelated_outer_ancestor_churn(tmp_path: Path) 
     unrelated_sibling = tmp_path.parent / f"{tmp_path.name}-unrelated"
 
     with _PinnedDirectory(trust_root) as pinned:
-        # When an unrelated sibling changes only the shared outer ancestor.
         unrelated_sibling.mkdir()
         try:
-            # Then the pinned trust root remains valid.
             pinned.validate("export_directory")
         finally:
             unrelated_sibling.rmdir()
 
 
 def test_pinned_directory_rejects_pinned_root_swap_back(tmp_path: Path) -> None:
-    # Given an explicit pinned trust root and a same-parent replacement directory.
     trust_root = tmp_path / "trusted-root"
     replacement = tmp_path / "attacker-root"
     saved = tmp_path / "saved-root"

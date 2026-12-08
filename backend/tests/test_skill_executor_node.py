@@ -140,7 +140,6 @@ async def test_execute_in_skill_kills_subprocess_on_cancellation(tmp_path: Path)
             }
         )
     )
-    # subprocess 가 실제로 시작될 때까지 대기 (스크립트가 PID 파일을 씀)
     for _ in range(250):
         if pid_file.exists() and pid_file.read_text().strip():
             break
@@ -162,5 +161,5 @@ async def test_execute_in_skill_kills_subprocess_on_cancellation(tmp_path: Path)
             break
         await asyncio.sleep(0.02)
     else:
-        os.kill(pid, 9)  # 테스트 실패 시 고아 프로세스 정리
+        os.kill(pid, 9)
         raise AssertionError("skill subprocess survived cancellation")

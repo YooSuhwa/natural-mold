@@ -71,9 +71,6 @@ def owner_context(resource: Resource) -> OrgContext | None:
     )
 
 
-# --- the card ----------------------------------------------------------------------
-
-
 async def _credential_name(db: AsyncSession, credential_id: uuid.UUID | None) -> str | None:
     if credential_id is None:
         return None
@@ -167,9 +164,6 @@ def _reason(row: ApprovalRequest) -> Reason:
     return value if value in ("new", "changed", "tools") else "new"
 
 
-# --- who decides -------------------------------------------------------------------
-
-
 async def deciders(db: AsyncSession, row: ApprovalRequest) -> set[uuid.UUID]:
     """Company administrators and the administrators of the resource's organization."""
     found = set(
@@ -192,9 +186,6 @@ async def can_decide(db: AsyncSession, row: ApprovalRequest, context: OrgContext
         return False
     scope = await registration.decider_scope(db, context)
     return scope == "company" or (scope == "organization" and row.org_id == context.org_id)
-
-
-# --- the request -------------------------------------------------------------------
 
 
 async def load_resource(db: AsyncSession, row: ApprovalRequest) -> Resource | None:
@@ -355,15 +346,12 @@ async def refresh(db: AsyncSession, row: ApprovalRequest, resource: Resource) ->
     return True
 
 
-# --- changes after the registration ------------------------------------------------
-
-
 async def recheck(db: AsyncSession, context: OrgContext, server: McpServer, *, before: str) -> None:
     """After an edit: a changed connection by someone under review waits again (3.7)."""
     after = fingerprint(server)
     if after == before:
         row = await pending_request(db, server)
-        if row is not None:  # the name or description on a waiting card
+        if row is not None:
             await refresh(db, row, server)
         return
     if await registration.review_needed(db, context, "mcp_server"):
@@ -464,9 +452,6 @@ async def status(db: AsyncSession, resource: Resource) -> dict[str, Any]:
             "decided_at": row.decided_at,
         },
     }
-
-
-# --- the decision ------------------------------------------------------------------
 
 
 def _card_tools(row: ApprovalRequest) -> list[dict[str, Any]]:

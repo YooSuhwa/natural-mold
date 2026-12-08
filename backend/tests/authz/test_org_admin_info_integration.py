@@ -82,7 +82,6 @@ async def test_live_b11_metadata_policy_uses_real_session_and_locked_versions(
                 assert original.status_code == 200
                 assert "opaque_existing_setting" not in original.json()["settings"]
                 headers = {**login.headers(), "If-Match": original.headers["etag"]}
-                # When: two separate request transactions race with that version.
                 responses: list[Response] = []
 
                 async def change_name(name: str) -> None:
@@ -121,7 +120,6 @@ async def test_live_b11_metadata_policy_uses_real_session_and_locked_versions(
                     assert len(events) == 1
                     assert events[0].actor_user_id == user_id
 
-                # The same real schema supports manual groups and tagged assignment deltas.
                 headers["If-Match"] = successful.headers["etag"]
                 created = await client.post(
                     f"/api/orgs/{organization.id}/groups",

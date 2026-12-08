@@ -63,7 +63,6 @@ async def test_builder_model_calls_are_private_but_metered_in_the_ag_ui_journal_
 
 
 def test_callback_measures_each_model_interval_without_retaining_messages() -> None:
-    # Given: a real callback lifecycle around two model calls separated by tool wait.
     clock = FakeMonotonicClock(1.0)
     accumulator = RunMetricsAccumulator(started_at=0.0, monotonic=clock)
     config = configure_run_metrics_callback({}, accumulator)
@@ -71,7 +70,6 @@ def test_callback_measures_each_model_interval_without_retaining_messages() -> N
     first_run_id = UUID("00000000-0000-0000-0000-000000000001")
     second_run_id = UUID("00000000-0000-0000-0000-000000000002")
 
-    # When: LangChain invokes callback boundaries with sensitive prompt content.
     callback.on_chat_model_start(
         {"name": "scripted-model"},
         [[{"role": "user", "content": "secret prompt must not be retained"}]],
@@ -110,12 +108,10 @@ def test_callback_measures_each_model_interval_without_retaining_messages() -> N
 
 
 def test_callback_preserves_existing_callback_list_without_mutating_input() -> None:
-    # Given: a runnable config already has a user callback list.
     existing = ExistingCallback()
     original_callbacks = [existing]
     accumulator = RunMetricsAccumulator(started_at=0.0)
 
-    # When: run metrics instrumentation is configured.
     configured = configure_run_metrics_callback(
         {"callbacks": original_callbacks, "tags": ["existing"]},
         accumulator,
@@ -130,11 +126,9 @@ def test_callback_preserves_existing_callback_list_without_mutating_input() -> N
 
 
 def test_callback_copies_existing_callback_manager_before_adding_handler() -> None:
-    # Given: a callback manager provider already owns one handler.
     existing = ExistingCallback()
     manager = CallbackManager([existing])
 
-    # When: metrics instrumentation is attached.
     configured = configure_run_metrics_callback(
         {"callbacks": manager},
         RunMetricsAccumulator(started_at=0.0),
@@ -149,14 +143,12 @@ def test_callback_copies_existing_callback_manager_before_adding_handler() -> No
 
 
 def test_callback_keeps_overlapping_model_invocations_distinct() -> None:
-    # Given: root and subagent model calls overlap for one second.
     clock = FakeMonotonicClock(1.0)
     accumulator = RunMetricsAccumulator(started_at=0.0, monotonic=clock)
     callback = configure_run_metrics_callback({}, accumulator)["callbacks"][0]
     root_run_id = UUID("00000000-0000-0000-0000-000000000003")
     child_run_id = UUID("00000000-0000-0000-0000-000000000004")
 
-    # When: both real lifecycle pairs are delivered by LangChain.
     callback.on_chat_model_start({}, [[]], run_id=root_run_id)
     clock.now = 2.0
     accumulator.observe(

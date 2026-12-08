@@ -44,7 +44,6 @@ export function pillStatusFromAssistantUi(
 interface CollapsiblePillProps {
   status: PillStatus
   kind?: PillKind
-  /** 헤더 좌측의 굵은 라벨 (도구명/서브에이전트명/사고 단계명). */
   title: string
   /** 라벨 우측의 보조 텍스트 또는 카운트 ("검색 중…", "5건" 등). */
   meta?: ReactNode
@@ -76,9 +75,7 @@ const STATUS_META: Record<
   {
     Icon: LucideIcon
     iconClass: string
-    /** 컨테이너 보더/배경 변형 (error/cancelled에 약한 틴트). */
     containerClass: string
-    /** 회전/스피너 동작이 필요한 상태인지. */
     spin?: boolean
   }
 > = {
@@ -149,7 +146,6 @@ export function CollapsiblePill({
     setExpanded((value) => !value)
   }
   const { Icon: StatusIcon, iconClass, containerClass, spin } = STATUS_META[status]
-  // leadingIcon이 명시되면 그것을 사용, 없으면 kind 매핑 폴백
   const HeaderIcon = leadingIcon ?? (kind ? KIND_ICON[kind] : null)
   const expandable =
     renderBody !== undefined || (children !== undefined && children !== null && children !== false)
@@ -165,7 +161,6 @@ export function CollapsiblePill({
     </>
   )
 
-  // pill 전체를 버튼으로: children 없고 onClick만 주어진 케이스
   if (!expandable && onClick) {
     if (trailing) {
       return (

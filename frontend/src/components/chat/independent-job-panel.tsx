@@ -55,7 +55,6 @@ function StopJob({
   )
 }
 
-/** The task's latest steps (tool names only) and, once it finished, its answer. */
 function JobProgress({ job }: { job: IndependentChatJob }) {
   const t = useTranslations('chat.independentJobs')
   const progress = useIndependentJobProgress(job, true)

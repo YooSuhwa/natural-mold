@@ -166,9 +166,6 @@ def _atomic_write_json(path: Path, payload: Any) -> None:
     tmp.replace(path)
 
 
-# ---- Snapshot readers ------------------------------------------------------
-
-
 def load_snapshot(source: str, sources_dir: Path | None = None) -> Any | None:
     """Read a single snapshot file, returning ``None`` if absent."""
 

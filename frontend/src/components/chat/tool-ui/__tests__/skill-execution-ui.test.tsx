@@ -44,7 +44,6 @@ describe('SkillExecutionToolUI render', () => {
     result?: unknown
     statusType?: string
   }) {
-    // 현재 Toolkit에 등록되는 실제 렌더러를 직접 호출한다.
     const { SkillExecutionToolUI } = await import('../skill-execution-ui')
     const renderFn = SkillExecutionToolUI as unknown as (props: unknown) => ReactNode
     // renderFn을 Provider "아래의" 컴포넌트 렌더 중에 호출해야
@@ -92,12 +91,10 @@ describe('SkillExecutionToolUI render', () => {
       },
       result: 'ok\n\nOUTPUT_FILES: out.csv, chart.png',
     })
-    // 파일이 있으면 기본 펼침 — 링크가 바로 보인다.
     const link = screen.getByText('out.csv').closest('a')
     expect(link).not.toBeNull()
     expect(link?.getAttribute('href')).toContain('/api/conversations/conv-77/files/out.csv')
     expect(screen.getByText('python scripts/aggregate.py')).toBeInTheDocument()
-    // 접었다 펴도 유지.
     await user.click(screen.getByText('data-report'))
     expect(screen.queryByText('python scripts/aggregate.py')).not.toBeInTheDocument()
   })

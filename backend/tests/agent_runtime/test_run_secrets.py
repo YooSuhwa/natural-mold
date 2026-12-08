@@ -12,8 +12,6 @@ from app.agent_runtime.run_secrets import (
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
 
-# --- collect_secret_values: flattening + min-length + Bearer body ----------
-
 
 def test_collect_flattens_nested_dict_and_list() -> None:
     obj = {
@@ -37,7 +35,6 @@ def test_collect_drops_values_under_min_length() -> None:
 
 def test_collect_extracts_bearer_token_body() -> None:
     result = collect_secret_values("Bearer my-opaque-bearer-token-body")
-    # Both the full header value and the bare token body are collected.
     assert "Bearer my-opaque-bearer-token-body" in result
     assert "my-opaque-bearer-token-body" in result
 
@@ -58,9 +55,8 @@ def test_collect_pair_shape_takes_value_only() -> None:
     )
     assert "Authorization" not in result
     assert "Bearer supersecrettoken12345" in result
-    assert "supersecrettoken12345" in result  # bare body still split out
+    assert "supersecrettoken12345" in result
 
-    # ``{key, value}`` variant behaves the same.
     keyed = collect_secret_values({"key": "x-api-name", "value": "longsecret999"})
     assert "x-api-name" not in keyed
     assert "longsecret999" in keyed
@@ -73,9 +69,9 @@ def test_collect_pair_shape_keeps_sibling_secrets() -> None:
     result = collect_secret_values(
         {"name": "Authorization", "value": "Bearer aaaaa11111", "token": "sk-sibling-secret-99999"}
     )
-    assert "Authorization" not in result  # meta field still skipped
+    assert "Authorization" not in result
     assert "Bearer aaaaa11111" in result
-    assert "sk-sibling-secret-99999" in result  # sibling secret survives
+    assert "sk-sibling-secret-99999" in result
 
 
 def test_collect_ignores_non_str_leaves() -> None:
@@ -87,9 +83,6 @@ def test_collect_handles_none_and_empty() -> None:
     assert collect_secret_values(None) == set()
     assert collect_secret_values({}) == set()
     assert collect_secret_values([]) == set()
-
-
-# --- set/get/reset + add (lazy union) --------------------------------------
 
 
 def test_set_then_get_returns_collected_values() -> None:
@@ -127,7 +120,7 @@ def test_add_run_secrets_unions_in_place() -> None:
         assert get_run_secrets() is live
         assert "eager-secret-value" in (live or set())
         assert "lazy-secret-value" in (live or set())
-        assert "ignored-short" in (live or set())  # 13 chars >= 5
+        assert "ignored-short" in (live or set())
     finally:
         reset_run_secrets(token)
 
@@ -143,7 +136,6 @@ def test_reset_restores_previous_state_no_leak() -> None:
     assert get_run_secrets() is None
     token = set_run_secrets(["run-one-secret-value"])
     reset_run_secrets(token)
-    # No leak across runs.
     assert get_run_secrets() is None
 
 

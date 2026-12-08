@@ -184,7 +184,7 @@ async def test_agent_acting_for_a_user_is_denied_during_the_users_revocation(db:
     )
     svc = overlaid(client)
     assert await svc.check(agent, "can_run", AGENT)
-    await revoke(db, ORG, tenant, "membership", f"organization:{ORG}")  # subject user:USER
+    await revoke(db, ORG, tenant, "membership", f"organization:{ORG}")
     assert not await svc.check(agent, "can_run", AGENT)
     assert await svc.check(unrelated, "can_run", AGENT)
 
@@ -209,7 +209,7 @@ async def test_commit_refreshes_the_pending_hint(db: AsyncSession, monkeypatch):
     await record_revocation(
         db, org_id=ORG, tenant_id=tenant, scope="grant", subject=SUBJECT, object=AGENT
     )
-    clock.now += 0.9  # a slow transaction ...
+    clock.now += 0.9
     await db.commit()  # ... commits: lookups are forced for a full ttl from here
     clock.now += 0.6
     assert await hint.any_pending(_zero) is True

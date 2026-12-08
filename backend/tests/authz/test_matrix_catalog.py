@@ -25,7 +25,7 @@ from tests.authz.skill_route_testkit import _skill
 from tests.authz.unit_scope_fixture import create_test_credential, unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 
-__all__ = ["matrix"]  # fixture re-export
+__all__ = ["matrix"]
 Seed = Callable[[], Awaitable[Target]]
 
 

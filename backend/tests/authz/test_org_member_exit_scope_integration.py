@@ -128,7 +128,6 @@ async def test_exit_entry_points_only_affect_the_selected_organization() -> None
                 )
                 # Given: the departing user's resource is owned only in the other org.
                 await require_no_owned_resources(db, context, user.id)
-                # When: suspension pauses the selected org's entry points.
                 await pause_member_triggers(db, context, user.id)
                 # Then: another org's trigger remains active and neither key is revoked.
                 statuses = [
@@ -141,7 +140,6 @@ async def test_exit_entry_points_only_affect_the_selected_organization() -> None
                     for key in key_ids
                 ]
                 assert all(revoked)
-                # When: permanent exit revokes the selected org's key.
                 await stop_member_entry_points(db, context, user.id)
                 # Then: the other key remains valid.
                 assert (

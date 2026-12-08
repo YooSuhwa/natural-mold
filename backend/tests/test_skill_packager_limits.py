@@ -24,7 +24,6 @@ def test_extract_package_rejects_uncompressed_total_beyond_package_limit(
     )
     assert len(zip_bytes) < 1024
 
-    # When / Then: extraction rejects the expanded total before persisting the package.
     with (
         patch.object(settings, "skill_max_package_bytes", 1024),
         pytest.raises(PackageError, match="package too large after extraction"),

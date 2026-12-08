@@ -211,7 +211,6 @@ async def test_recovery_coalesces_checked_growing_prefix_and_only_requester_can_
             first_view.body
         )
         assert ROOM_PROGRESS_EMAIL not in next_view.body
-        # Verify committed private storage too: no split address is ever assembled there.
         chunks = list(
             await db.scalars(
                 select(MessageEventChunk.events)

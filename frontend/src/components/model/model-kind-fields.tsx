@@ -121,7 +121,6 @@ export function ModelKindFields({
   )
 }
 
-/** List badge: "대화" or "임베딩 · 1024차원". */
 export function ModelKindBadge({
   kind,
   dimensions,

@@ -57,7 +57,6 @@ async def test_concurrent_signup_bootstraps_exactly_one_platform_org_and_company
     monkeypatch.setattr(settings, "registration_policy", "default_org")
     monkeypatch.setattr(settings, "allow_first_user_as_admin", True)
     async with signup_app(monkeypatch) as stack:
-        # Given: an actual migrated empty installation.
         responses: list[Response] = []
 
         async def signup(email: str) -> None:
@@ -72,7 +71,6 @@ async def test_concurrent_signup_bootstraps_exactly_one_platform_org_and_company
                 )
             )
 
-        # When: two account-creation transactions race.
         async with anyio.create_task_group() as tasks:
             tasks.start_soon(signup, "first-native@example.com")
             tasks.start_soon(signup, "second-native@example.com")
@@ -126,9 +124,7 @@ async def test_invitation_backed_signup_rejects_mismatch_without_orphan_and_comm
         )
         assert invitation.status_code == 201
         monkeypatch.setattr(settings, "registration_policy", "invite_only")
-        # Given: the real invitation-only installation and an email-bound link.
         token = invitation.json()["token"]
-        # When: another email submits the same secret during account creation.
         rejected = await stack.client.post(
             "/api/auth/register",
             json={

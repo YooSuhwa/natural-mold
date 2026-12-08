@@ -76,7 +76,6 @@ async def test_retry_after_error_rolls_back_only_the_failed_command(
     assert broken.status == "stopping"
     assert held.status == "applied"
     assert broken.next_check_at.replace(tzinfo=UTC) > due
-    # Simulate the next time this failed command is due.
     broken.next_check_at = due
     await db.commit()
     assert await recovery.recover_room_commands() == 1
@@ -198,7 +197,6 @@ async def test_recovery_retires_reassignment_revoked_after_stop(
     await db.refresh(command)
     assert command.status == "superseded" and command.result_assignment_id is None
 
-    # Make it due again so the second scan proves terminal exclusion.
     command.next_check_at = due
     await db.commit()
     assert await recovery.recover_room_commands() == 0

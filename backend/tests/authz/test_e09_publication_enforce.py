@@ -32,7 +32,7 @@ COMPANY_TUPLE = f"tenant:{TEST_TENANT_ID}#member installer "
 
 @pytest.fixture(autouse=True)
 async def _scope(db: AsyncSession, test_app: FastAPI, monkeypatch):
-    monkeypatch.setattr("app.database.async_session", TestSession)  # outbox apply sessions
+    monkeypatch.setattr("app.database.async_session", TestSession)
     await seed_scope(db)
     await seed_outsider(db)
     with acting_as(test_app, MEMBER, TEST_ORG_ID):

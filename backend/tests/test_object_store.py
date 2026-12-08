@@ -51,7 +51,7 @@ async def store_contract(store: ObjectStore, tmp_path: Path) -> None:
         await store.read_bytes(KEY)
     health = await store.health()
     assert health.ok, health.detail
-    assert await store.list_prefix("tmp/moldy-probe/") == []  # the probe cleans up
+    assert await store.list_prefix("tmp/moldy-probe/") == []
 
 
 async def test_the_local_store_meets_the_contract(tmp_path: Path) -> None:

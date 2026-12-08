@@ -43,7 +43,6 @@ describe('useTaskApprovals', () => {
     await act(() => vi.advanceTimersByTimeAsync(3_000))
     await waitFor(() => expect(list).toHaveBeenCalledTimes(3))
 
-    // No task waits any more: polling stops.
     rerender({ on: false })
     await act(() => vi.advanceTimersByTimeAsync(9_000))
     expect(list).toHaveBeenCalledTimes(3)

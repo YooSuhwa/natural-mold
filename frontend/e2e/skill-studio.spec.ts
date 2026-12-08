@@ -1,7 +1,6 @@
 import { test, expect } from './fixtures'
 import { mockOwnerResourcePermissions } from './helpers/resource-permissions-mock'
 
-// Phase 2 — 스킬 스튜디오 6탭 IA: 탭 내비/컨텍스트 바/스킬 스위처/빌더 인덱스.
 
 const now = '2026-07-11T00:00:00.000Z'
 
@@ -107,17 +106,14 @@ test.describe('Skill studio IA', () => {
 
     await page.goto('/skills')
     await expect(page.getByText('Alpha Notes')).toBeVisible()
-    // 목록 탭에서는 스킬 스코프 탭이 비활성이다.
     await expect(page.getByTestId('studio-tab-source')).toBeDisabled()
     await expect(page.getByTestId('studio-context-bar')).toBeHidden()
 
-    // 행 클릭 → 소스 탭.
     await page.getByText('Alpha Notes').click()
     await page.waitForURL(/\/skills\/skill-alpha\/source/)
     await expect(page.getByTestId('studio-context-bar')).toContainText('Alpha Notes')
     await expect(page.getByTestId('studio-context-bar')).toContainText('연결 에이전트')
 
-    // 탭 내비게이션: 평가 → 버전 → 설정.
     await page.getByTestId('studio-tab-evaluation').click()
     await page.waitForURL(/\/skills\/skill-alpha\/evaluation/)
     await page.getByTestId('studio-tab-versions').click()

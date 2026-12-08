@@ -23,7 +23,6 @@ interface GuardrailPolicyFormProps {
   readOnly: boolean
 }
 
-/** Company mode, default template and locked rules (plan §3.4). */
 export function GuardrailPolicyForm({ tenantId, policy, readOnly }: GuardrailPolicyFormProps) {
   const t = useTranslations('guardrails')
   const ruleLabel = useRuleLabel()

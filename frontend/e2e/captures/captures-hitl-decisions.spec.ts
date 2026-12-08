@@ -133,7 +133,6 @@ test.describe('Wave 10 — HITL approval decision captures', () => {
 
     try {
       await runSteps([
-        // ── Single (execute_in_skill → [approve, reject], NO 수정 button) ──
         {
           file: '01-single-card.png',
           run: async () => {
@@ -167,7 +166,6 @@ test.describe('Wave 10 — HITL approval decision captures', () => {
             await capture(page, WAVE, '03-single-rejected.png')
           },
         },
-        // ── Edit-capable (edit_file → [approve, edit, reject], 수정 button shown) ──
         {
           file: '04-edit-card.png',
           run: async () => {
@@ -180,7 +178,6 @@ test.describe('Wave 10 — HITL approval decision captures', () => {
           run: async () => {
             await sendAndWaitCard('HITL field editor', 'E2E_HITL_EDIT')
             await page.getByRole('button', { name: '수정', exact: true }).last().click()
-            // One control per arg; the sensitive key (api_key) is locked read-only.
             await expect(page.getByLabel('file_path').last()).toBeVisible({ timeout: 10_000 })
             await expect(page.getByLabel('api_key').last()).toBeDisabled()
             await page.waitForTimeout(400)
@@ -193,7 +190,6 @@ test.describe('Wave 10 — HITL approval decision captures', () => {
             await sendAndWaitCard('HITL 수정 후 승인', 'E2E_HITL_EDIT')
             await page.getByRole('button', { name: '수정', exact: true }).last().click()
             await expect(page.getByLabel('new_string').last()).toBeVisible({ timeout: 10_000 })
-            // Edit a non-secret field to show the editor is interactive.
             await page.getByLabel('new_string').last().fill('region: eu-west-1')
             await page.getByRole('button', { name: '수정 후 승인' }).last().click()
             await expect(page.getByText('수정 승인됨', { exact: true }).last()).toBeVisible({
@@ -252,8 +248,6 @@ test.describe('Wave 10 — HITL approval decision captures', () => {
           file: '07-multi-card.png',
           run: async () => {
             await gotoSendMulti('HITL 멀티 카드')
-            // ONE grouped container wrapping both mounted decisions, with only
-            // the current action visible (ask_user-style paging).
             await expect(group).toBeVisible({ timeout: 20_000 })
             await expect(card).toHaveCount(2, { timeout: 20_000 })
             await expect(
@@ -267,7 +261,6 @@ test.describe('Wave 10 — HITL approval decision captures', () => {
           file: '08-multi-approved.png',
           run: async () => {
             await gotoSendMulti('HITL 멀티 승인')
-            // One "모두 승인" click drives every action; the coordinator resumes once.
             await page.getByTestId('approval-approve-all-button').click()
             await expect(page.getByText('승인됨', { exact: true })).toHaveCount(2, {
               timeout: 30_000,

@@ -18,7 +18,7 @@ from tests.authz.e01_support import (
 from tests.authz.unit_scope_fixture import TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, TestSession
 
-__all__ = ["authz"]  # fixture re-export
+__all__ = ["authz"]
 URL = "/api/credential-bindings"
 
 
@@ -76,7 +76,7 @@ async def test_connect_replace_list_and_disconnect(client: AsyncClient, db: Asyn
 async def test_only_per_user_resources_take_connections(
     client: AsyncClient, db: AsyncSession
 ) -> None:
-    tool = await add_tool(db)  # no credential: mode none
+    tool = await add_tool(db)
     credential = await add_credential(db)
     response = await client.put(f"{URL}/tool/{tool.id}", json={"credential_id": str(credential.id)})
     assert (response.status_code, response.json()["error"]["code"]) == (
@@ -115,7 +115,7 @@ async def test_legacy_hides_foreign_tools_and_credentials(
     other = await client.put(
         f"{URL}/tool/{mine.id}", json={"credential_id": str(foreign_credential.id)}
     )
-    assert other.status_code == 404  # the existing attach-time credential 404
+    assert other.status_code == 404
     assert await _rows() == []
 
 
@@ -130,7 +130,7 @@ async def test_enforce_connects_my_credential_to_a_shared_resource(
     denied = await client.put(
         f"{URL}/mcp_server/{server.id}", json={"credential_id": str(token.id)}
     )
-    assert denied.status_code == 404, denied.text  # no credential#can_use
+    assert denied.status_code == 404, denied.text
     authz.use(allow(("can_use", f"mcp_server:{server.id}"), ("can_use", f"credential:{token.id}")))
     ok = await client.put(f"{URL}/mcp_server/{server.id}", json={"credential_id": str(token.id)})
     assert ok.status_code == 200, ok.text

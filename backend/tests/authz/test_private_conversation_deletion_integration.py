@@ -28,7 +28,6 @@ async def test_native_delete_stops_before_foreign_child_or_revoked_actor_effects
     tmp_path: Path,
     kind: Literal["own", "revoked", "foreign_child"],
 ) -> None:
-    # Given a real private actor and independently migrated current-schema database.
     monkeypatch.setattr(settings, "registration_policy", "default_org")
     checkpoint_delete = AsyncMock()
     monkeypatch.setattr("app.agent_runtime.checkpointer.delete_thread", checkpoint_delete)

@@ -65,7 +65,7 @@ async def test_readiness_uses_the_planners_effective_required(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     agent = await shared_agent(db, mode="fixed")
-    lent = await link_tool(db, agent, await add_tool(db, owner=THIRD_USER_ID))  # optional
+    lent = await link_tool(db, agent, await add_tool(db, owner=THIRD_USER_ID))
     client = RecordingClient(allowed=frozenset(runnable(agent)))
     types = frozenset({"agent", "llm_model"})  # tools not enforced yet: the run is refused
     authz = AuthzService(client, mode="enforce", enforce_types=types)  # type: ignore[arg-type]
@@ -126,7 +126,7 @@ async def test_summary_caches_hidden_agents_and_skips_visibility_checks(
         response = await client.post("/api/agents/readiness-summary", json=body)
         assert response.status_code == 200, response.text
         assert list(response.json()) == [str(mine.id)]
-    assert calls == [{"with_visibility": False}] * 2  # second round: both cached
+    assert calls == [{"with_visibility": False}] * 2
 
 
 def test_summary_is_rate_limited_per_caller() -> None:

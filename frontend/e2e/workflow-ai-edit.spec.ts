@@ -116,7 +116,6 @@ test.describe('workflow AI editing', () => {
     expect(kept.draft_revision).toBe(before.draft_revision)
     expect(kept.draft_definition.nodes.map((node) => node.id)).toEqual(['start'])
 
-    // Ask again and apply: an ordinary draft save, checked like any other.
     await ask(page, '주제를 받아 조사하고 요약을 결과로 내보내 줘')
     await expect(plans).toHaveCount(2, SLOW)
     await plan.getByRole('button', { name: '바뀌는 점 보기' }).click()
@@ -142,7 +141,6 @@ test.describe('workflow AI editing', () => {
     await page.getByRole('button', { name: '다시 하기' }).click()
     await expect(nodes).toHaveCount(3)
 
-    // Re-wiring by hand: cut the research step's exit, the checks flag the dead end, wire it back.
     await page.getByRole('tab', { name: '설정' }).click()
     await nodes.filter({ hasText: '자료 조사' }).click()
     const next = page.getByLabel('끝나면')

@@ -147,11 +147,6 @@ class SkillTextContentResponse(BaseModel):
     content: str
 
 
-# ---------------------------------------------------------------------------
-# Credential binding API (ADR-017 Slice D)
-# ---------------------------------------------------------------------------
-
-
 class SkillCredentialRequirementOut(BaseModel):
     """One ``credential_requirements`` entry stored on the skill row.
 

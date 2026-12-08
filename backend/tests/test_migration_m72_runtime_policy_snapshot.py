@@ -26,10 +26,8 @@ def _load_migration() -> ModuleType:
 
 
 def test_m72_revision_chain_and_default_literal_match_runtime_resolver() -> None:
-    # Given the isolated migration-local compatibility literal.
     migration = _load_migration()
 
-    # When migration metadata and policy bytes are compared with the runtime contract.
     migration_json = json.dumps(migration._DEFAULT_POLICY, separators=(",", ":"), sort_keys=True)
 
     # Then M72 is linear and backfills the exact resolver-owned canonical policy.
@@ -43,7 +41,6 @@ def test_m72_revision_chain_and_default_literal_match_runtime_resolver() -> None
 def test_m72_backfills_existing_rows_keeps_new_rows_nullable_and_downgrades(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given legacy conversations/runs for standard and Skill Builder agents.
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
 
@@ -73,7 +70,6 @@ def test_m72_backfills_existing_rows_keeps_new_rows_nullable_and_downgrades(
         context = MigrationContext.configure(connection)
         monkeypatch.setattr(alembic_op, "_proxy", Operations(context), raising=False)
 
-        # When M72 upgrades the legacy schema.
         migration.upgrade()
 
         # Then existing rows and runs receive exact source/hash/version tuples.
@@ -94,7 +90,6 @@ def test_m72_backfills_existing_rows_keeps_new_rows_nullable_and_downgrades(
             ("r2", 1, migration._DEFAULT_HASH, "server_owned"),
         ]
 
-        # When old code inserts a new row without policy columns.
         connection.exec_driver_sql(
             "INSERT INTO conversations (id, agent_id) VALUES ('c3', 'standard')"
         )
@@ -110,10 +105,8 @@ def test_m72_backfills_existing_rows_keeps_new_rows_nullable_and_downgrades(
         assert columns["runtime_policy_snapshot"]["default"] is None
         assert columns["runtime_policy_version"]["default"] is None
 
-        # When M72 is downgraded.
         migration.downgrade()
 
-        # Then only its additive fields are removed.
         assert "runtime_policy_snapshot" not in {
             column["name"] for column in inspect(connection).get_columns("conversations")
         }

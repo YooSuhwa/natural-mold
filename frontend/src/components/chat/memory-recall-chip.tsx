@@ -44,13 +44,6 @@ function MemoryRecallList({ memories }: { readonly memories: readonly RecalledMe
   )
 }
 
-/**
- * 리로드 경로 — 영속화된 회상 이벤트는 기억 내용이 `<redacted>`로 마스킹돼
- * 있으므로(공유/스냅샷 안전 계약), brief의 id로 메모리 API에서 내용을
- * 재조회해 합친다. memory-tool-ui가 proposal을 서버 재조회로 복원하는 것과
- * 같은 패턴 — 소유자 전용 API라 공유 페이지에서는 복원되지 않는다.
- * (이 컴포넌트는 redacted brief가 있을 때만 마운트되어 불필요한 fetch가 없다.)
- */
 function MemoryRecallListWithJoin({
   memories,
 }: {

@@ -93,7 +93,6 @@ async def test_full_reversible_draft_chain_and_deferred_cleanup_on_sqlite() -> N
             assert len(tables) == 83
             assert "marketplace_item_acl" not in tables
             assert "authz_shadow_diffs" not in tables
-            # Then: cleanup never removed private conversation rows or their owners.
             conversations = schema_metadata(scope_columns=True).tables["conversations"]
             rows = (
                 (await connection.execute(sa.select(conversations.c.id, conversations.c.user_id)))

@@ -82,7 +82,6 @@ export interface AgentDeploymentCreateRequest {
   approval_policy?: DeploymentApprovalPolicy
 }
 
-/** Only fields accepted by the deployment PATCH endpoint. */
 export interface AgentDeploymentUpdateRequest {
   status?: 'active' | 'disabled'
   allow_streaming?: boolean

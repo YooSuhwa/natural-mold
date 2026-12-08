@@ -15,7 +15,6 @@ export function useToolApproval(agentId: string | undefined) {
   })
 }
 
-/** Tools allowed for this conversation (approval-modes-plan Q5). */
 export function useToolGrants(conversationId: string | undefined) {
   return useQuery({
     queryKey: toolApprovalQueryKeys.grants(conversationId ?? ''),

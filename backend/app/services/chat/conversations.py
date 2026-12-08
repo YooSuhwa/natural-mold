@@ -104,11 +104,6 @@ __all__ += ["AGENT_RUNTIME_PROFILE_SKILL_BUILDER", "AGENT_RUNTIME_PROFILE_STANDA
 __all__ += ["ConversationSort", "ConversationPolicyTarget", "ConversationPromotion", "or_"]
 
 
-# ---------------------------------------------------------------------------
-# Conversations CRUD
-# ---------------------------------------------------------------------------
-
-
 async def list_conversations(
     db: AsyncSession, agent_id: uuid.UUID, context: OrgContext
 ) -> list[Conversation]:

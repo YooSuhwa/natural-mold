@@ -214,7 +214,6 @@ function ToolPolicyEditor({
       }
     : EMPTY
   const [draft, setDraft] = useState<ToolPolicyUpdate>(start)
-  // What saving would undo, for the draft it was asked about.
   const [preview, setPreview] = useState<ToolPolicyImpact | null>(null)
 
   const allowed = draft.allowed_modes ?? MODES

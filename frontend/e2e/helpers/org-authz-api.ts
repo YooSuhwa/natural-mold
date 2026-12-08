@@ -2,7 +2,6 @@ import type { APIRequestContext } from '@playwright/test'
 
 import { API_BASE, isRecord } from '../fixtures'
 
-/** Shared API plumbing of the org-authz capture tour and its axe scan. */
 
 export type Json = Record<string, unknown>
 
@@ -33,7 +32,6 @@ export async function call(
   try {
     body = text ? JSON.parse(text) : null
   } catch {
-    // keep text
   }
   if (!response.ok()) log(`${method} ${url} -> ${response.status()} ${text.slice(0, 300)}`)
   return { status: response.status(), body, etag: response.headers()['etag'] }

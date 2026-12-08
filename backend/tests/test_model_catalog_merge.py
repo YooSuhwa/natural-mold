@@ -29,7 +29,7 @@ def test_merge_combines_sources_with_priority() -> None:
             "openai/gpt-4o": {
                 "litellm_provider": "openai",
                 "max_input_tokens": 128000,
-                "input_cost_per_token": 1e-05,  # less accurate
+                "input_cost_per_token": 1e-05,
             }
         },
         "openrouter": {
@@ -52,7 +52,6 @@ def test_merge_combines_sources_with_priority() -> None:
     assert pm["cost_per_output_token"] == "0.00002"
     # Both sources contribute; merged sources reflect order seen.
     assert pm["sources"] == ["openrouter", "litellm"]
-    # Context window agrees.
     assert pm["context_window"] == 128000
 
     # Top-level model row inherits the same merged data.
@@ -148,7 +147,6 @@ def test_resolve_walks_three_layers_and_inherits_nulls() -> None:
 
     # Provider metadata stays under its own key.
     assert resolved["provider"]["api_type"] == "openai"
-    # Model defaults flow in.
     assert resolved["context_window"] == 128000
     assert resolved["cost_per_input_token"] == "0.000005"
     # Provider override fills the missing field + supplies provider_model_id.

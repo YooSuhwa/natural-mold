@@ -127,7 +127,7 @@ async def test_bound_identity_survives_commits_and_never_becomes_a_company(
         await db.execute(text("SELECT 1"))
         await db.commit()
         await db.execute(text("SELECT 1"))
-        await bind_identity(db)  # idempotent
+        await bind_identity(db)
         with pytest.raises(SessionScopeError):
             await bind_tenant(db, SessionTenant(TENANT, USER))
     assert _scope(calls) == ["identity", "identity"]

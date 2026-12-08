@@ -80,7 +80,7 @@ async def test_one_live_run_at_a_time_and_the_slot_is_released(db: AsyncSession)
 async def test_failed_run_is_recorded_and_frees_the_slot(db: AsyncSession):
     fx = await _bootstrapped(db)
     drift(fx)
-    fx.store.fail_calls = 100  # the store read fails
+    fx.store.fail_calls = 100
     run = await _claim(db)
     assert await execute_run(TestSession, fx.store, run.id, drain=True, now=START) is None
     row = await _row(run.id)
@@ -161,7 +161,7 @@ async def test_heartbeat_keeps_a_live_run_from_being_abandoned(
     beaten = asyncio.Event()
 
     async def slow(*_args: object, **_kwargs: object) -> None:
-        async with TestSession() as other:  # age the row, then let a beat refresh it
+        async with TestSession() as other:
             await other.execute(update(Run).where(Run.id == run.id).values(updated_at=old))
             await other.commit()
         for _ in range(100):
@@ -169,14 +169,14 @@ async def test_heartbeat_keeps_a_live_run_from_being_abandoned(
             if (await _row(run.id)).updated_at.replace(tzinfo=UTC) > old + timedelta(minutes=1):
                 beaten.set()
                 break
-        await reconcile_runs.close_stale(TestSession)  # the leader tick sees a fresh beat
+        await reconcile_runs.close_stale(TestSession)
         raise RuntimeError("stop")
 
     monkeypatch.setattr(reconcile_runs, "reconcile_store", slow)
     await execute_run(TestSession, object(), run.id, drain=True)  # type: ignore[arg-type]
     assert beaten.is_set()
     row = await _row(run.id)
-    assert (row.status, row.error) == ("failed", "RuntimeError")  # not "abandoned"
+    assert (row.status, row.error) == ("failed", "RuntimeError")
 
 
 async def test_startup_cleanup_is_a_legacy_noop_and_frees_dead_runs(
@@ -201,7 +201,7 @@ async def test_the_heartbeat_has_stopped_before_the_run_returns(
     monkeypatch.setattr(reconcile_runs, "HEARTBEAT", timedelta(milliseconds=5))
 
     async def fail(*_args: object, **_kwargs: object) -> None:
-        await asyncio.sleep(0.05)  # let a few beats run
+        await asyncio.sleep(0.05)
         raise RuntimeError("stop")
 
     monkeypatch.setattr(reconcile_runs, "reconcile_store", fail)
@@ -209,5 +209,5 @@ async def test_the_heartbeat_has_stopped_before_the_run_returns(
     beats = [
         t for t in asyncio.all_tasks() if getattr(t.get_coro(), "__qualname__", "") == "_heartbeat"
     ]
-    assert beats == []  # no beat left writing after the final status
+    assert beats == []
     assert ((await _row(run.id)).status, (await _row(run.id)).error) == ("failed", "RuntimeError")

@@ -74,7 +74,6 @@ async def test_gc_preserves_drafts_with_recorded_child_work(
             assert_never(unreachable)
     await db.commit()
     parent_id = parent.id
-    # When platform maintenance collects only genuinely empty abandoned drafts.
     deleted = await gc_orphan_draft_conversations(db, DraftConversationCleanup(PlatformScope(), 24))
     # Then child work is never removed through a draft-row cascade.
     assert deleted == 0
@@ -114,7 +113,6 @@ def _conv(agent_id: uuid.UUID, *, source: str, age_hours: float) -> Conversation
 async def test_gc_deletes_only_old_empty_drafts(db: AsyncSession) -> None:
     agent_id = await _seed_agent(db)
 
-    # Old empty draft — the only one that should be collected.
     old_draft = _conv(agent_id, source="draft", age_hours=48)
     # Recent draft (well inside the 24h window) — user may still be typing.
     recent_draft = _conv(agent_id, source="draft", age_hours=1)

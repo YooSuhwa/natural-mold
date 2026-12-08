@@ -80,11 +80,6 @@ PUBLIC_DISTRIBUTION_VISIBILITIES = {"public", "unlisted"}
 NON_PRIVATE_VISIBILITIES = {"public", "unlisted", "restricted"}
 
 
-# ---------------------------------------------------------------------------
-# Storage layout
-# ---------------------------------------------------------------------------
-
-
 def _version_snapshot_dir(tenant_id: uuid.UUID | None, version_id: uuid.UUID) -> str:
     """Immutable version snapshot — distinct from per-user ``data/skills/<id>`` so
     deleting a user-owned skill never strands an installed copy elsewhere (Spec §6.4).
@@ -101,11 +96,6 @@ def _slugify(value: str) -> str:
     base = value.strip().lower().replace("_", "-").replace(" ", "-")
     cleaned = re.sub(r"[^a-z0-9-]+", "-", base).strip("-")
     return cleaned or "item"
-
-
-# ---------------------------------------------------------------------------
-# Internal: snapshot the skill payload
-# ---------------------------------------------------------------------------
 
 
 async def _snapshot_skill(skill: Skill, *, dest: Path) -> tuple[Path, int, dict]:
@@ -170,11 +160,6 @@ def _dir_size(p: Path) -> int:
             except OSError:
                 continue
     return total
-
-
-# ---------------------------------------------------------------------------
-# Publish
-# ---------------------------------------------------------------------------
 
 
 async def _next_version_number(db: AsyncSession, item_id: uuid.UUID) -> int:
@@ -279,7 +264,6 @@ async def publish_skill(
         # this shape, but a hand-crafted call site could bypass it.
         raise marketplace_acl_required()
 
-    # Resolve / create the item row -----------------------------------------
     item: MarketplaceItem | None = None
     if body.item_id is not None:
         if authorize is None or not authorize.enforced:
@@ -352,7 +336,6 @@ async def publish_skill(
         await asyncio.to_thread(shutil.rmtree, tmp_target, ignore_errors=True)
 
     snapshot_path, total_bytes, payload = await _snapshot_skill(skill, dest=tmp_target)
-    # Compute the canonical content hash for dedup.
     hash_obj = hashlib.sha256()
     if snapshot_path.is_file():
         hash_obj.update(snapshot_path.read_bytes())
@@ -375,7 +358,6 @@ async def publish_skill(
         await asyncio.to_thread(shutil.rmtree, tmp_target, ignore_errors=True)
         raise
 
-    # Dedup against the most recent version on this item.
     existing_version = (
         await db.execute(
             select(MarketplaceVersion)
@@ -387,7 +369,6 @@ async def publish_skill(
     ).scalar_one_or_none()
 
     if existing_version is not None:
-        # Re-use the prior snapshot — discard the tmp copy.
         await asyncio.to_thread(shutil.rmtree, tmp_target, ignore_errors=True)
         version = existing_version
     else:
@@ -417,14 +398,11 @@ async def publish_skill(
             await asyncio.to_thread(shutil.rmtree, snapshot_target, ignore_errors=True)
         await asyncio.to_thread(tmp_target.rename, snapshot_target)
 
-    # Update item metadata: visibility, name (if not bumping an existing item
-    # without explicit name change), pointer to latest version, status.
     item.latest_version_id = version.id
     item.visibility = body.visibility
     item.status = "published"
     item.published_at = _now()
     item.updated_at = _now()
-    # First publish — capture name / description / tags supplied in the body.
     if body.item_id is None:
         item.name = body.name
         item.slug = _slugify(body.name)
@@ -472,11 +450,6 @@ async def publish_skill(
         content_hash[:8],
     )
     return item
-
-
-# ---------------------------------------------------------------------------
-# Item management
-# ---------------------------------------------------------------------------
 
 
 async def _managed_item(

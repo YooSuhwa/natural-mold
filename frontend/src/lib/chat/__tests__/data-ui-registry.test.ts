@@ -40,9 +40,7 @@ describe('resolveDataUI', () => {
   })
 
   it('returns null when data_table props fail validation (fail-safe)', () => {
-    // columns missing header
     expect(resolveDataUI('data_table', { columns: [{ key: 'a' }], rows: [] })).toBeNull()
-    // rows not an array
     expect(resolveDataUI('data_table', { columns: [], rows: {} })).toBeNull()
     expect(resolveDataUI('data_table', {})).toBeNull()
   })
@@ -58,9 +56,7 @@ describe('resolveDataUI', () => {
   })
 
   it('returns null when chart props fail validation (fail-safe)', () => {
-    // invalid chartType
     expect(resolveDataUI('chart', { chartType: 'pie', series: [] })).toBeNull()
-    // non-numeric value
     expect(
       resolveDataUI('chart', { chartType: 'bar', series: [{ label: 'a', value: 'x' }] }),
     ).toBeNull()
@@ -79,9 +75,7 @@ describe('resolveDataUI', () => {
   })
 
   it('returns null when stats props fail validation (fail-safe)', () => {
-    // item missing value
     expect(resolveDataUI('stats', { items: [{ label: 'a' }] })).toBeNull()
-    // delta not a number
     expect(resolveDataUI('stats', { items: [{ label: 'a', value: 1, delta: 'x' }] })).toBeNull()
     expect(resolveDataUI('stats', {})).toBeNull()
   })
@@ -98,9 +92,7 @@ describe('resolveDataUI', () => {
   })
 
   it('returns null when terminal props fail validation (fail-safe)', () => {
-    // lines wrong type
     expect(resolveDataUI('terminal', { lines: 123 })).toBeNull()
-    // exitCode not a number
     expect(resolveDataUI('terminal', { lines: 'x', exitCode: 'nope' })).toBeNull()
     expect(resolveDataUI('terminal', {})).toBeNull()
   })

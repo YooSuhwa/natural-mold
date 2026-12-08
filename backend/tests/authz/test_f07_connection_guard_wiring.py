@@ -143,8 +143,8 @@ async def test_the_policy_maps_bound_tools_exclusions_and_fresh_checks(
         "Excluded Tool": "permission_required",
         "Excluded_Tool": "permission_required",
     }
-    assert set(policy.checks) == {"post_message"}  # only rows the plan decided via FGA
-    assert await policy.checks["post_message"]() is False  # fresh decision: no tuple
+    assert set(policy.checks) == {"post_message"}
+    assert await policy.checks["post_message"]() is False
     granted = enforce((principal, "can_invoke", f"mcp_tool:{MCP_TOOL_ID}"))
     monkeypatch.setattr(policy_module, "current_authz", lambda: granted)
     rebuilt = build_connection_guard_policy(_cfg(_plan()), tools, mode="interrupt")

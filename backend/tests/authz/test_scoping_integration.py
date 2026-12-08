@@ -14,7 +14,6 @@ pytestmark = pytest.mark.integration
 
 
 def test_private_parent_scope_excludes_other_company_in_postgres_for_operator() -> None:
-    # Given: one owner has child records in two different companies and orgs.
     context = OrgContext(
         org_id=UUID(int=1), tenant_id=UUID(int=10), user_id=UUID(int=100), is_super_user=True
     )
@@ -41,7 +40,6 @@ def test_private_parent_scope_excludes_other_company_in_postgres_for_operator() 
             connection.execute(
                 insert(ScopedChild), [{"id": 1, "parent_id": 1}, {"id": 2, "parent_id": 2}]
             )
-            # When: the operator's private child lookup executes on PostgreSQL.
             parent = PrivateParent(
                 model=ScopedResource, on=ScopedChild.parent_id == ScopedResource.id
             )

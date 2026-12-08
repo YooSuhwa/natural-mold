@@ -8,11 +8,8 @@ import { PhaseCard, PhaseCardHeader } from './phase-card'
 export type IntentConfidence = 'high' | 'medium' | 'low'
 
 export interface IntentSummaryCardProps {
-  /** 에이전트 이름 (예: '기술 뉴스 모니터'). */
   name: string
-  /** 에이전트 설명 (한 단락). */
   description: string
-  /** 태그 (요약 키워드, 0~N개). */
   tags?: string[]
   /** 의도 분석 확신도. 헤더 우측 라벨에 반영. */
   confidence?: IntentConfidence

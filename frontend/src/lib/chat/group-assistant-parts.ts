@@ -52,18 +52,15 @@ export type GroupToolNode = {
   readonly indices: readonly number[]
 }
 
-/** GroupedParts render fn이 받는 노드 — group 노드 / leaf part / indicator 중 하나. */
 export type GroupedRenderInfo = {
   readonly part: GroupToolNode | EnrichedPartState | { readonly type: 'indicator' }
   readonly children: ReactNode
 }
 
-/** part가 group-tool 노드인지(= GROUP_TOOL_PREFIX로 시작하는 합성 type인지). */
 export function isGroupToolNode(part: { readonly type: string }): part is GroupToolNode {
   return part.type.startsWith(GROUP_TOOL_PREFIX)
 }
 
-/** group-tool 노드의 type에서 원래 toolName을 복원. */
 export function groupToolName(node: GroupToolNode): string {
   const raw = node.type.slice(GROUP_TOOL_PREFIX.length)
   // request_approval은 `request_approval:<interruptId>`로 인코딩 — 도구명만 복원.

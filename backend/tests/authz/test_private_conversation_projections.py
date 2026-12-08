@@ -92,8 +92,6 @@ async def test_private_conversation_projection_hides_foreign_or_missing_agent(
     projection_scenario: ProjectionScenario,
     reader: Literal["ui", "runtime"],
 ) -> None:
-    # Given a directly owned history with a mismatched or absent live Agent.
-    # When a conversation reader hydrates its child projection.
     match reader:
         case "ui":
             row = await conversations.get_owned_ui_conversation_with_agent(

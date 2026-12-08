@@ -83,11 +83,9 @@ def _ledger(writer: ModuleType, tmp_path: Path) -> Path:
 def test_append_rejects_nested_credential_keys_and_secret_values(
     tmp_path: Path, payload: dict[str, JSONValue]
 ) -> None:
-    # Given: a valid ledger and nested or value-shaped dummy credential material.
     writer = _load_writer()
     ledger = _ledger(writer, tmp_path)
 
-    # When / Then: recursive classification fails closed.
     with pytest.raises(writer.LedgerError):
         writer.append_operation(
             ledger,
@@ -117,7 +115,6 @@ def test_append_rejects_nested_credential_keys_and_secret_values(
 def test_append_rejects_raw_paths_and_embedded_assignments_under_ordinary_keys(
     tmp_path: Path, unsafe_value: str
 ) -> None:
-    # Given: an unsafe string is nested beneath an ordinary key and list.
     writer = _load_writer()
     ledger = _ledger(writer, tmp_path)
     original = ledger.read_bytes()
@@ -135,14 +132,12 @@ def test_append_rejects_raw_paths_and_embedded_assignments_under_ordinary_keys(
 
 
 def test_append_preserves_safe_prose_and_exact_size_boundary(tmp_path: Path) -> None:
-    # Given: prose that mentions auth concepts without carrying a secret.
     writer = _load_writer()
     ledger = _ledger(writer, tmp_path)
     overhead = len(writer.canonical_line({"note": ""}))
     exact = {"note": "x" * (16_384 - overhead)}
     oversized = {"note": "x" * (16_385 - overhead)}
 
-    # When: safe prose and an exactly bounded payload are appended.
     writer.append_operation(
         ledger,
         task_id="02",

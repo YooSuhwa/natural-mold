@@ -96,8 +96,6 @@ export function useKSkillSyncStatus(enabled = true) {
   })
 }
 
-// ---------- Mutations ----------
-
 function invalidateAllItems(qc: ReturnType<typeof useQueryClient>) {
   // Item `my_permissions` (H-05) follow every share/manage/install change.
   qc.invalidateQueries({ queryKey: grantQueryKeys.type('marketplace_item') })

@@ -26,7 +26,6 @@ if TYPE_CHECKING:
     from app.authz.service import AuthzService
     from app.models.agent import Agent
 
-# The 11.0 rows whose agents bind tools/credentials/models through this boundary.
 RunPath = Literal[
     "chat",  # send, edit/regenerate, resume, protocol run.start/fork, side chat, queue
     "trigger",

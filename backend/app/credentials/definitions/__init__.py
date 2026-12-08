@@ -45,7 +45,6 @@ for _definition in (
     http_basic,
     mcp_secret,
     mcp_oauth2,
-    # ADR-017 Slice D — 8 new definitions for marketplace skills.
     srt_account,
     ktx_account,
     foresttrip_account,

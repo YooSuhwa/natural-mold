@@ -1,4 +1,3 @@
-/** Check the visible and walkable entrances on the Office Vite demo's actual scene. */
 import { officeStudioUrl } from "./office_studio_url.mjs";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -28,7 +27,6 @@ try {
     () => {},
   );
 
-  // Observe the real app's room after construction, including all employees and cutaway walls.
   await page.route("**/src/scene/room.ts*", async (route) => {
     const source = new URL(route.request().url());
     if (source.searchParams.has("layout-source")) return route.continue();

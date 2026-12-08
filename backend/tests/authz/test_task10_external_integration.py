@@ -71,7 +71,7 @@ async def test_native_agent_api_archive_commits_during_parked_send_then_succeeds
 
     run = asyncio.create_task(runtime_service.execute_owned_wait(api.execution))
     await gate.wait_entered()
-    response = await finish(task10_lane.lifecycle(admin, "archive"))  # never waits on the send
+    response = await finish(task10_lane.lifecycle(admin, "archive"))
     assert not run.done()
     gate.release.set()
     output = await finish(run)
@@ -142,7 +142,7 @@ async def test_native_trigger_claim_first_finishes_through_archived_lease(
     claim = asyncio.create_task(tkit.execute(seeded))
     await gate.wait_entered()
     assert (await finish(task10_lane.lifecycle(admin, "archive"))).status_code == 200
-    assert not claim.done()  # the parked first send holds no lock
+    assert not claim.done()
     gate.release.set()
     await finish(claim)
 

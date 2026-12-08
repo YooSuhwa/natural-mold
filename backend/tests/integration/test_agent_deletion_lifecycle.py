@@ -37,7 +37,6 @@ from tests.integration.test_conversation_run_delete_races import (
 async def test_agent_delete_rejects_run_while_worker_holds_run_lock(
     pg_factory: async_sessionmaker[AsyncSession], graph: SeededGraph
 ) -> None:
-    # Given: a durable active run and its worker's independent row lock.
     async with pg_factory() as seed_db:
         run = await _create_run(seed_db, graph)
         run_id = run.id
@@ -66,7 +65,6 @@ async def test_agent_delete_rejects_run_while_worker_holds_run_lock(
             await delete_db.commit()
             finished.set()
 
-        # When: archive waits for the owning worker's terminal row update.
         async with anyio.create_task_group() as tasks:
             tasks.start_soon(archive)
             await attempted.wait()
@@ -89,7 +87,6 @@ async def test_agent_delete_rejects_run_while_worker_holds_run_lock(
 async def test_run_creation_first_fences_agent_delete_until_commit(
     pg_factory: async_sessionmaker[AsyncSession], graph: SeededGraph
 ) -> None:
-    # Given: run creation holds its conversation fence before committing.
     async with pg_factory() as create_db, pg_factory() as delete_db:
         agent = await delete_db.get(Agent, graph.agent_id)
         assert agent is not None
@@ -113,7 +110,6 @@ async def test_run_creation_first_fences_agent_delete_until_commit(
             await delete_db.commit()
             finished.set()
 
-        # When: deletion contends with that same conversation's run creation.
         async with anyio.create_task_group() as tasks:
             tasks.start_soon(remove)
             await attempted.wait()
@@ -123,7 +119,6 @@ async def test_run_creation_first_fences_agent_delete_until_commit(
             with anyio.fail_after(5):
                 await finished.wait()
 
-    # Then: the committed run survives with durable cancellation intent.
     await _assert_graph(pg_factory, graph, user_present=True, conversation_present=True)
     async with pg_factory() as verify_db:
         stored = await verify_db.get(ConversationRun, run.id)
@@ -135,7 +130,6 @@ async def test_run_creation_first_fences_agent_delete_until_commit(
 async def test_agent_archive_first_fences_owned_execution_then_returns_archived(
     pg_factory: async_sessionmaker[AsyncSession], graph: SeededGraph
 ) -> None:
-    # Given: archive owns the lifecycle lock before owned execution acceptance.
     async with pg_factory() as delete_db, pg_factory() as create_db:
         agent = await delete_db.get(Agent, graph.agent_id)
         assert agent is not None
@@ -162,7 +156,6 @@ async def test_agent_archive_first_fences_owned_execution_then_returns_archived(
 
         await agent_service.delete_agent(delete_db, agent, context=unit_context(graph.user_id))
 
-        # When: the contender waits on the lifecycle lock until archive commits.
         async with anyio.create_task_group() as tasks:
             tasks.start_soon(create)
             await attempted.wait()
@@ -172,7 +165,6 @@ async def test_agent_archive_first_fences_owned_execution_then_returns_archived(
             with anyio.fail_after(5):
                 await finished.wait()
 
-    # Then: retained history remains and no new run or participant was accepted.
     async with pg_factory() as verify_db:
         assert await verify_db.get(User, graph.user_id) is not None
         assert await verify_db.get(Conversation, graph.conversation_id) is not None
@@ -265,7 +257,6 @@ async def test_archive_that_revokes_a_subagent_delegation_does_not_deadlock_an_e
                 await delete_db.commit()
                 finished.set()
 
-            # When: the archive waits behind the executor, which then takes the lifecycle lock.
             async with anyio.create_task_group() as tasks:
                 tasks.start_soon(archive)
                 await attempted.wait()
@@ -277,7 +268,6 @@ async def test_archive_that_revokes_a_subagent_delegation_does_not_deadlock_an_e
                 with anyio.fail_after(5):
                     await finished.wait()
 
-        # Then: the archive committed and revoked the parent's delegation.
         async with pg_factory() as verify_db:
             archived = await verify_db.get(Agent, graph.agent_id)
             assert archived is not None and archived.archived_at is not None

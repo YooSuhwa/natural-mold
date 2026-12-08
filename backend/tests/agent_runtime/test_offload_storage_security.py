@@ -71,7 +71,6 @@ def test_missing_secure_platform_capability_creates_no_offload_tree(
 def test_storage_creation_rejects_symlink_race(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given
     outside = tmp_path / "outside"
     outside.mkdir()
     original_mkdir = os.mkdir
@@ -87,14 +86,12 @@ def test_storage_creation_rejects_symlink_race(
 
     monkeypatch.setattr(os, "mkdir", install)
 
-    # When / Then
     with pytest.raises(OffloadSecurityError, match="symlink"):
         _backend(tmp_path)
     assert not list(outside.rglob("*"))
 
 
 def test_post_construction_symlink_swap_cannot_redirect_io(tmp_path: Path) -> None:
-    # Given
     backend = _backend(tmp_path)
     history, _ = _history(backend)
     spill = f"{backend.artifacts_root}/large_tool_results/tool"
@@ -106,7 +103,6 @@ def test_post_construction_symlink_swap_cannot_redirect_io(tmp_path: Path) -> No
     outside.mkdir()
     root.symlink_to(outside, target_is_directory=True)
 
-    # When
     results = (
         backend.read(history),
         backend.write(history, "redirected"),
@@ -118,21 +114,18 @@ def test_post_construction_symlink_swap_cannot_redirect_io(tmp_path: Path) -> No
         backend.write(spill, "redirected"),
     )
 
-    # Then
     assert all(result.error for result in results)
     assert not list(outside.rglob("*"))
 
 
 @pytest.mark.parametrize("operation", ["read", "write", "edit", "delete", "download", "upload"])
 def test_operations_reject_external_hardlinks(tmp_path: Path, operation: str) -> None:
-    # Given
     backend = _backend(tmp_path)
     path, physical = _history(backend)
     outside = tmp_path / "outside.txt"
     outside.write_text("outside")
     os.link(outside, physical)
 
-    # When
     match operation:
         case "read":
             error = backend.read(path).error
@@ -149,7 +142,6 @@ def test_operations_reject_external_hardlinks(tmp_path: Path, operation: str) ->
         case unreachable:
             raise AssertionError(unreachable)
 
-    # Then
     assert error and str(physical) not in error and physical.name not in error
     assert outside.read_text() == "outside"
 
@@ -157,7 +149,6 @@ def test_operations_reject_external_hardlinks(tmp_path: Path, operation: str) ->
 def test_write_rejects_hardlink_create_race(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given
     backend = _backend(tmp_path)
     path, physical = _history(backend)
     outside = tmp_path / "outside.txt"
@@ -174,7 +165,6 @@ def test_write_rejects_hardlink_create_race(
 
     monkeypatch.setattr(os, "open", install)
 
-    # When / Then
     result = backend.write(path, "replacement")
     assert installed and result.error and outside.read_text() == "outside"
 
@@ -183,7 +173,6 @@ def test_write_rejects_hardlink_create_race(
 def test_updates_replace_raced_hardlink_without_mutating_target(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str
 ) -> None:
-    # Given
     backend = _backend(tmp_path)
     path, physical = _history(backend)
     assert backend.write(path, "private").error is None
@@ -208,7 +197,6 @@ def test_updates_replace_raced_hardlink_without_mutating_target(
 
     monkeypatch.setattr(os, "replace", install)
 
-    # When
     match operation:
         case "write":
             error = backend.write(path, "replacement").error
@@ -219,7 +207,6 @@ def test_updates_replace_raced_hardlink_without_mutating_target(
         case unreachable:
             raise AssertionError(unreachable)
 
-    # Then
     assert raced and error is None and outside.read_text() == "outside"
     assert physical.read_text() == "replacement"
 
@@ -228,7 +215,6 @@ def test_updates_replace_raced_hardlink_without_mutating_target(
 def test_migration_rejects_hardlinked_source_or_destination(
     tmp_path: Path, destination_linked: bool
 ) -> None:
-    # Given
     filename = "session_0123456789abcdef0123456789abcdef.md"
     backend = _backend(tmp_path, verified=frozenset({filename}))
     _, destination = _history(backend)
@@ -242,7 +228,6 @@ def test_migration_rejects_hardlinked_source_or_destination(
     else:
         os.link(outside, source)
 
-    # When / Then
     with pytest.raises(OffloadSecurityError) as captured:
         backend.migrate_legacy_history(LegacyHistoryKind.SESSION, source_filename=filename)
     assert str(outside) not in str(captured.value)
@@ -252,7 +237,6 @@ def test_migration_rejects_hardlinked_source_or_destination(
 def test_atomic_migration_install_cannot_clobber_noncooperative_race(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given
     destination = tmp_path / "leaf"
     outside = tmp_path / "outside.txt"
     outside.write_bytes(b"outside")
@@ -281,7 +265,6 @@ def test_atomic_migration_install_cannot_clobber_noncooperative_race(
 
     monkeypatch.setattr(os, "link", install)
 
-    # When / Then
     with pytest.raises(OffloadSecurityError):
         atomic_write_new_or_equal(destination, b"migration")
     assert raced and destination.read_bytes() == outside.read_bytes()
@@ -289,10 +272,8 @@ def test_atomic_migration_install_cannot_clobber_noncooperative_race(
 
 @patch("app.agent_runtime.runtime_component_builder.create_deep_agent")
 def test_build_agent_rejects_untrusted_child_actor(mock_create: MagicMock, tmp_path: Path) -> None:
-    # Given
     from app.agent_runtime.runtime_component_builder import build_agent
 
-    # When / Then
     with pytest.raises(ValueError, match="trusted actor identity"):
         build_agent(
             FakeListChatModel(responses=["done"]),

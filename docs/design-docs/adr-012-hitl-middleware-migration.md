@@ -140,6 +140,12 @@ class Decision(BaseModel):
 현재 `consumeStream` 의 `case 'interrupt'` 는 단일 interrupt 가정 (`onInterrupt(payload)`).
 표준 미들웨어는 한 AIMessage 의 모든 tool_call 묶음 → frontend 가 배열 큐로 처리.
 
+AG-UI는 한 체크포인트에서 대기 중인 결정을 한 요청으로 제출한다. 자식 작업 하나라도 읽기 전용이면 나머지 작업의 응답 버튼도 숨긴다. 사용자가 선택을 마치기 전에 다른 작업의 요청이 바뀌거나 새 체크포인트를 확인하면, 도구 ID와 선택지가 같아 보여도 임시 선택을 비운다. [승인 대상 확인](../../frontend/src/lib/ag-ui/approval-admission.ts) · [일괄 응답](../../frontend/src/lib/ag-ui/chat-actions-interrupts.ts)
+
+복원된 AG-UI 승인 카드와 사용자 입력 카드의 카운트다운은 남은 시간을 보여 준다. 카운트다운이 끝나도 브라우저는 재개를 요청하지 않는다. 만료 처리는 서버가 맡으므로 대화를 다시 연 사람이 의도하지 않은 응답을 보낼 일이 없다. [승인 카드](../../frontend/src/components/chat/tool-ui/approval-card.tsx) · [사용자 입력 카드](../../frontend/src/components/chat/tool-ui/user-input-ui.tsx)
+
+승인 인자는 필드별로 편집해 JSON 문법 오류 하나가 전체 입력을 무효화하는 일을 피한다. 비밀 값은 읽기 전용 마스크로 표시한다. 편집을 승인하면 서버가 체크포인트에서 같은 순서의 액션을 찾아 원래 값을 복원한다. [승인 편집기](../../frontend/src/components/chat/tool-ui/approval-card.tsx) · [서버 복원](../../backend/app/services/conversation_resume_redaction.py)
+
 ### 8. APScheduler 트리거는 명시 차단
 
 `execute_agent_invoke` 경로 (트리거) 는 사용자 비동기 환경 — interrupt 불가.
@@ -214,6 +220,14 @@ Frontend:
 **보존 (수정 금지)**: `builder_v3/graph.py`, `state.py`, `phase{2,3,4,5,7,8}*.py`, `_helpers.parse_approval_response` (dict|str 호환), `pending_tool_call_id` stale 검증.
 
 ---
+
+## 저장된 승인 요청의 복구와 편집
+
+예전 SDK로 저장한 대화도 현재 선택된 체크포인트에 고유 ID가 있는 미결 요청만 다시 승인할 수 있다. 예전 이벤트 저널은 해당 ID가 어느 하위 작업에서 왔는지 보완하는 데 쓴다. 저널에만 남은 요청이나 SDK가 복원하면서 기본 ID를 붙인 요청은 승인 대상으로 표시하지 않는다. 처리한 요청에 새 결정을 제출하면 거절한다. 상위 체크포인트에서 하위 호출을 확인했어도 하위 대화 기록을 복원할 근거가 없으면 그 메시지는 표시하지 않는다.
+
+사용자가 승인 화면에서 인자를 편집하면 서버는 결정의 순서로 원래 도구 호출을 찾는다. 가려진 인자는 체크포인트의 같은 호출에서 복원하고, 도구 이름도 그 호출에서 채운다. 숨긴 값을 복원할 수 없거나 전달할 도구 이름을 확인할 수 없으면 재개를 거절한다. 이렇게 해야 비밀 값을 브라우저에 보내지 않고도 LangChain에 필요한 이름과 인자를 함께 전달할 수 있다.
+
+기존 데이터의 회귀 검증은 `test_ag_ui_pending_checkpoint.py`, `test_ag_ui_read_consumed_legacy.py`, 편집 인자의 복원은 `test_hitl_wire.py`가 담당한다.
 
 ## 위험 + 완화
 

@@ -29,7 +29,6 @@ export function reflectedInterior() {
   return reflection;
 }
 
-/** Shared room textures and the tinted water-case glazing. */
 export function roomFinishes(dispatcherLabel: string) {
   const outside = document.createElement("canvas");
   outside.width = 1536;

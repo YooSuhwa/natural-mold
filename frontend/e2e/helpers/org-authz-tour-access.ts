@@ -73,7 +73,6 @@ function notifications(orgId: string, agentId: string | null, member1AgentId: st
   ]
 }
 
-/** H-01 access requests, H-02 notifications, H-04 authz sync, H-05 read-only, invite page. */
 export async function accessSteps(t: TourContext): Promise<void> {
   const { page, seed: s, dialog } = t
   await t.step('h01-permission', async () => {

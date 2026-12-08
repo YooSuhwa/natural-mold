@@ -13,7 +13,6 @@ function requireId(id: string | null, what: string): string {
   return id
 }
 
-/** E-04 share dialogs, G-04 readiness, G-05 auth_required card (route-played). */
 export async function sharingSteps(t: TourContext): Promise<void> {
   const { page, seed: s, dialog } = t
   await t.step('e04-share', async () => {

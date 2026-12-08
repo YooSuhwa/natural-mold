@@ -1,9 +1,6 @@
 import type { ArtifactSummary } from './artifact'
 import type { RuntimePolicyV1 } from './runtime-policy'
 
-// Re-exports for greenfield domain types. Legacy types (Connection, Provider,
-// CredentialFieldDef, etc.) were removed alongside the routers they mirrored.
-
 export * from './credential'
 export * from './tool'
 export * from './mcp'
@@ -19,8 +16,6 @@ export * from './agent-api'
 export * from './audit'
 export * from './artifact'
 export * from './runtime-policy'
-
-// ---------- Agent ---------------------------------------------------------
 
 export type AgentIdentityMode = 'fixed' | 'per_user'
 
@@ -111,9 +106,7 @@ export interface Agent {
   model_fallback_ids?: string[] | null
   /** Stored portable policy; null is the legacy compatibility state. */
   runtime_policy: RuntimePolicyV1 | null
-  /** Server-resolved policy for display only; never include it in writes. */
   runtime_policy_effective: RuntimePolicyV1
-  /** Provenance of the stored/effective agent policy; never include it in writes. */
   runtime_policy_source: 'legacy_compat' | 'stored'
   /** S29: linked tool / MCP tool / skill / subagent ids whose link is required. */
   required_link_ids?: string[]
@@ -177,8 +170,6 @@ export interface AgentUpdateRequest {
   runtime_policy?: RuntimePolicyV1 | null
 }
 
-// ---------- Template ------------------------------------------------------
-
 export interface Template {
   id: string
   name: string
@@ -191,8 +182,6 @@ export interface Template {
   usage_example: string | null
   created_at: string
 }
-
-// ---------- Conversation / Messages ---------------------------------------
 
 export type ConversationSort = 'updated' | 'created'
 export type AgentSort = 'recent' | 'created'
@@ -404,7 +393,6 @@ export interface Message {
   usage?: TokenUsageBreakdown | null
 }
 
-/** W7 — 메시지별 토큰 사용량 4종 분해 (+ 스트리밍 timing). */
 export interface TokenUsageBreakdown {
   prompt_tokens: number
   completion_tokens: number
@@ -413,9 +401,7 @@ export interface TokenUsageBreakdown {
   estimated_cost?: number
   /** 스트리밍 timing (live-only, 새로고침 후 undefined). 첫 토큰까지(ms). */
   ttft_ms?: number
-  /** 총 생성 시간(ms). */
   generation_ms?: number
-  /** 출력 토큰/초. */
   tokens_per_second?: number
 }
 
@@ -504,8 +490,6 @@ export interface UploadResponse {
   created_at: string
 }
 
-// ---------- SSE -----------------------------------------------------------
-
 export type SSEEventType =
   | 'message_start'
   | 'content_delta'
@@ -521,8 +505,6 @@ export type SSEEventType =
   | 'interrupt'
   | 'stale'
   | 'moldy.excluded_capabilities'
-
-// ── HiTL — interrupt wire (LangChain HumanInTheLoopMiddleware 표준) ──────
 
 /** `HITLRequest.action_requests[i]` 한 항목. */
 export interface ActionRequest {
@@ -663,8 +645,6 @@ export interface UserInputQuestion {
   required?: boolean
 }
 
-// ---------- Usage ---------------------------------------------------------
-
 export interface UsageSummary {
   period: string
   total_tokens: number
@@ -680,8 +660,6 @@ export interface AgentUsageRow {
   total_tokens: number
   estimated_cost: number
 }
-
-// ---------- Builder / Assistant -------------------------------------------
 
 export interface BuilderSession {
   has_room_return?: boolean
@@ -776,8 +754,6 @@ export interface AssistantToolCallResult {
   summary: string
 }
 
-// ---------- Trigger -------------------------------------------------------
-
 export interface AgentTrigger {
   id: string
   agent_id: string
@@ -871,12 +847,6 @@ import type { ToolInstance } from './tool'
  * @deprecated Use `ToolInstance` from `@/lib/types/tool` directly.
  */
 export type Tool = ToolInstance
-
-// `Model` is now exported from `./model` (M7 catalog overhaul). The legacy
-// alias to `ModelCatalogEntry` was removed since the canonical type lives in
-// `./model.ts` and is already re-exported above.
-
-// ---------- Middleware (catalog item from /api/middlewares) ----------------
 
 export interface MiddlewareRegistryItem {
   type: string

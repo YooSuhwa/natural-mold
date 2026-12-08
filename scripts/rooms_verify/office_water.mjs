@@ -1,4 +1,3 @@
-/** Check physical contact, dispenser ownership and desk return in the Vite scene. */
 import { officeStudioUrl } from "./office_studio_url.mjs";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";

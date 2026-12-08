@@ -31,9 +31,6 @@ async def _ensure_test_user(db: AsyncSession):
         await db.commit()
 
 
-# -- is_token_expired --------------------------------------------------------
-
-
 def test_is_token_expired_missing_token() -> None:
     assert is_token_expired({}) is True
 
@@ -63,9 +60,6 @@ def test_is_token_expired_iso_format_supported() -> None:
     assert is_token_expired({"access_token": "tok", "expires_at": iso}) is False
 
 
-# -- refresh_oauth_token -----------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_refresh_oauth_token_invokes_pre_authentication() -> None:
     captured: dict[str, Any] = {}
@@ -86,7 +80,6 @@ async def test_refresh_oauth_token_invokes_pre_authentication() -> None:
     )
     assert refreshed["access_token"] == "fresh"
     assert refreshed["expires_at"] == 9999999999.0
-    # Original fields are preserved.
     assert refreshed["refresh_token"] == "rt-123"
     # The hook receives a copy of the credentials.
     assert captured["refresh_token"] == "rt-123"
@@ -116,9 +109,6 @@ async def test_refresh_oauth_token_invalid_return_type() -> None:
     )
     with pytest.raises(RuntimeError):
         await refresh_oauth_token(definition, {})
-
-
-# -- Audit-log integration ---------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -171,6 +161,5 @@ async def test_refresh_writes_audit_log(db: AsyncSession) -> None:
     actions = [log.action for log in logs]
     assert "refresh" in actions
 
-    # And the new payload decrypts cleanly.
     decoded = credential_service.decrypt_data(cred.data_encrypted)
     assert decoded["access_token"] == "fresh"

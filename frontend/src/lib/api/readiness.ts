@@ -1,7 +1,6 @@
 import { apiFetch } from './client'
 import type { AgentReadiness, ReadinessSummary } from '@/lib/types/readiness'
 
-/** Readiness check API (plan 12.3; G-01, G-04). */
 export const readinessApi = {
   get: (agentId: string) =>
     apiFetch<AgentReadiness>(`/api/agents/${encodeURIComponent(agentId)}/readiness?source=CHAT`),

@@ -110,11 +110,6 @@ async def _seed_skills(db: AsyncSession, *, names: list[str]) -> list[Skill]:
     return skills
 
 
-# ---------------------------------------------------------------------------
-# create_session
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_create_session(db: AsyncSession):
     await _seed_user(db)
@@ -127,11 +122,6 @@ async def test_create_session(db: AsyncSession):
     assert session.user_id == TEST_USER_ID
     assert session.current_phase == 0
     assert session.draft_config is None
-
-
-# ---------------------------------------------------------------------------
-# get_session / get_session_not_found
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -153,11 +143,6 @@ async def test_get_session_not_found(db: AsyncSession) -> None:
     assert result is None
 
 
-# ---------------------------------------------------------------------------
-# claim_for_confirming
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_claim_for_confirming(db: AsyncSession):
     """PREVIEW -> CONFIRMING transition succeeds."""
@@ -165,7 +150,6 @@ async def test_claim_for_confirming(db: AsyncSession):
     await db.commit()
 
     session = await create_session(db, unit_context(TEST_USER_ID), "테스트")
-    # Manually set status to PREVIEW
     session.status = BuilderStatus.PREVIEW
     await db.commit()
 
@@ -175,11 +159,6 @@ async def test_claim_for_confirming(db: AsyncSession):
     reloaded = await get_session(db, session.id, unit_context(TEST_USER_ID))
     assert reloaded is not None
     assert reloaded.status == BuilderStatus.CONFIRMING
-
-
-# ---------------------------------------------------------------------------
-# confirm_build
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -296,7 +275,6 @@ async def test_confirm_build_links_mcp_tools(db: AsyncSession):
     assert agent is not None
     # Tool 테이블에는 없으므로 agent.tool_links 는 비어 있어야 함
     assert len(agent.tool_links) == 0
-    # McpTool 두 개 모두 연결되어야 함
     linked_ids = {link.mcp_tool_id for link in agent.mcp_tool_links}
     assert linked_ids == {mt.id for mt in mcp_tools}
 
@@ -440,7 +418,6 @@ async def test_confirm_build_mcp_cross_user_blocked(db: AsyncSession):
     await _seed_user(db)
     await _seed_model(db)
 
-    # 다른 사용자의 server + tool 시드
     other_user_id = uuid.uuid4()
     other = User(id=other_user_id, email="other@test.com", name="Other")
     db.add(other)
@@ -499,7 +476,6 @@ async def test_confirm_build_no_model(db: AsyncSession):
 
     agent = await confirm_build(db, session.id, context=unit_context(TEST_USER_ID))
     assert agent is not None
-    # Should fall back to default model
     assert agent.model_id == model.id
 
 
@@ -510,7 +486,6 @@ async def test_confirm_build_idempotent(db: AsyncSession):
     await _seed_model(db)
     await db.commit()
 
-    # Create session and confirm
     session = await create_session(db, unit_context(TEST_USER_ID), "테스트")
     session.status = BuilderStatus.PREVIEW
     session.draft_config = {
@@ -583,11 +558,6 @@ async def test_builder_confirmation_recovers_on_both_sides_of_the_commit(
     assert projection.await_count == 2
 
 
-# ---------------------------------------------------------------------------
-# _get_middlewares_catalog
-# ---------------------------------------------------------------------------
-
-
 def test_get_middlewares_catalog():
     """Returns middleware registry as list of dicts."""
     result = _get_middlewares_catalog()
@@ -597,11 +567,6 @@ def test_get_middlewares_catalog():
     # deepagents 빌트인 타입(summarization, todo_list 등)은 제외됨
     assert "summarization" not in types
     assert "tool_retry" in types
-
-
-# ---------------------------------------------------------------------------
-# _get_default_model_name
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -678,11 +643,6 @@ async def test_get_default_model_name_empty(db: AsyncSession):
         assert result == ""
 
 
-# ---------------------------------------------------------------------------
-# confirm_build — no draft_config
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_confirm_build_no_draft_config(db: AsyncSession):
     """An approved session requires a persisted draft."""
@@ -699,11 +659,6 @@ async def test_confirm_build_no_draft_config(db: AsyncSession):
     with pytest.raises(ValidationError) as captured:
         await confirm_build(db, session.id, context=unit_context(TEST_USER_ID))
     assert captured.value.code == "NO_DRAFT_CONFIG"
-
-
-# ---------------------------------------------------------------------------
-# confirm_build — no models at all
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -731,15 +686,9 @@ async def test_confirm_build_no_models_raises(db: AsyncSession):
         await confirm_build(db, session.id, context=unit_context(TEST_USER_ID))
     assert captured.value.code == "MODEL_NOT_FOUND"
 
-    # Session should be rolled back to PREVIEW
     reloaded = await get_session(db, session.id, unit_context(TEST_USER_ID))
     assert reloaded is not None
     assert reloaded.status == BuilderStatus.PREVIEW
-
-
-# ---------------------------------------------------------------------------
-# get_agent_by_id
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

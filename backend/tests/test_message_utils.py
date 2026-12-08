@@ -177,8 +177,8 @@ class TestLangchainMessagesToResponse:
         conv_id = uuid.uuid4()
         msg = AIMessage(
             content=[
-                {"type": "text"},  # no text
-                {"type": "text", "text": None},  # null
+                {"type": "text"},
+                {"type": "text", "text": None},
                 {"type": "text", "text": "정상"},
             ]
         )

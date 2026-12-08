@@ -154,7 +154,6 @@ export function coffeeBar(k: ModelKit, cabinet: Group) {
   k.box(brewer, enamel, 1.28, 0.37, 0.76, 0, 0.91, -0.005, 0.14);
   k.box(brewer, "#bb8059", 1.12, 0.2, 0.044, 0, 0.93, 0.37, 0.02);
   k.box(brewer, steel, 1.1, 0.047, 0.6, 0, 1.1, -0.015);
-  // Pressure dial, portafilter and steam wand project past the enamel body.
   k.oval(brewer, brass, 0.145, 0.145, 0.048, -0.2, 0.94, 0.39);
   k.oval(brewer, "#f4dfb5", 0.11, 0.11, 0.014, -0.2, 0.94, 0.433);
   k.box(
@@ -333,7 +332,6 @@ export function fishTank(k: ModelKit, aquarium: Group, finishes: Finishes) {
     gradient.addColorStop(1, "#557f71");
     c.fillStyle = gradient;
     c.fillRect(0, 0, 320, 192);
-    // Shallow arcs break into shorter highlights deeper in the tank.
     for (let row = 0; row < 7; row++) {
       c.strokeStyle = "rgba(212,246,219," + (0.31 - row * 0.038) + ")";
       c.lineWidth = 2.1 - row * 0.15;

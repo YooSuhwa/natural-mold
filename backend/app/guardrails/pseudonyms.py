@@ -36,7 +36,7 @@ from app.security import cipher, key_provider
 logger = logging.getLogger(__name__)
 
 TOKEN = re.compile(r"<<([A-Z][A-Z_]{0,38}[A-Z])_([1-9][0-9]{0,5})>>")
-MAX_TOKEN_LENGTH = 52  # "<<" + 40 + "_" + 6 + ">>"
+MAX_TOKEN_LENGTH = 52
 
 
 def token(entity: str, number: int) -> str:

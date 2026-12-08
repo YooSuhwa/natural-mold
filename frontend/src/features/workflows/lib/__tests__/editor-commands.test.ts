@@ -112,7 +112,6 @@ describe('layout', () => {
     }
     const placed = layout(definition)
     expect(placed.get('yes')?.x).toBeLessThan(placed.get('no')?.x ?? 0)
-    // Still centred under the decision.
     const centre = ((placed.get('yes')?.x ?? 0) + (placed.get('no')?.x ?? 0)) / 2
     expect(centre).toBe(placed.get('d')?.x)
   })

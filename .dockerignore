@@ -1,9 +1,7 @@
-# Git
 .git
 .gitignore
 .gitattributes
 
-# Python
 __pycache__
 *.py[cod]
 *$py.class
@@ -18,7 +16,6 @@ dist/
 build/
 *.egg
 
-# Node / Next.js
 node_modules
 frontend/node_modules
 frontend/.next
@@ -26,13 +23,11 @@ frontend/out
 .pnpm-store
 package-lock.json
 
-# IDE
 .idea/
 .vscode/
 *.swp
 *.swo
 
-# Tests / coverage
 tests/
 backend/tests
 .pytest_cache/
@@ -42,7 +37,6 @@ coverage/
 .mypy_cache/
 .ruff_cache/
 
-# Docs & misc
 docs/
 *.md
 !README.md
@@ -52,7 +46,6 @@ docs/
 *.log
 logs/
 
-# Claude / agent harness artifacts
 .claude/
 .codex/
 .playwright-mcp/

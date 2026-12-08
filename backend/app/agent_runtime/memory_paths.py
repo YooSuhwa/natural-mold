@@ -33,8 +33,8 @@ RunPath = Literal["chat", "trigger", "api", "channel", "subagent", "workflow"]
 class MemoryPathAccess:
     user_scope: bool  # the runner's personal global memory
     agent_scope: bool  # the runner's memory for this agent
-    write_tools: bool  # memory write tools may be attached
-    memo_mount: bool  # legacy mode: AGENTS.md mounted as a writable memory source
+    write_tools: bool
+    memo_mount: bool
 
 
 _ACCESS: Final[dict[str, MemoryPathAccess]] = {

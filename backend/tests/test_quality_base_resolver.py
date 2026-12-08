@@ -84,20 +84,16 @@ def _check(checker: Path, repo: Path, base: str) -> subprocess.CompletedProcess[
 def test_resolver_uses_explicit_event_base(
     environment_key: str, event_name: str, git_repo: tuple[Path, str]
 ) -> None:
-    # Given a pull request or normal push with an explicit base.
     repo, base = git_repo
 
-    # When the resolver runs.
     result = _run(repo, {"QUALITY_EVENT_NAME": event_name, environment_key: base})
 
-    # Then it emits only that full SHA.
     assert result.returncode == 0
     assert result.stdout == f"{base}\n"
     assert result.stderr == ""
 
 
 def test_resolver_uses_default_merge_base_for_new_branch(git_repo: tuple[Path, str]) -> None:
-    # Given a new branch two Python commits ahead of the remote default branch.
     repo, base = git_repo
     _git(repo, "update-ref", "refs/remotes/origin/main", base)
     for index in range(2):
@@ -106,7 +102,6 @@ def test_resolver_uses_default_merge_base_for_new_branch(git_repo: tuple[Path, s
         _git(repo, "add", "--", path.name)
         _git(repo, "commit", "-qm", f"commit {index}")
 
-    # When a zero-before push is resolved and checked.
     result = _run(
         repo,
         {
@@ -129,10 +124,8 @@ def test_resolver_uses_default_merge_base_for_new_branch(git_repo: tuple[Path, s
 def test_resolver_rejects_invalid_or_missing_default_ref(
     default_branch: str, git_repo: tuple[Path, str]
 ) -> None:
-    # Given an invalid or unavailable remote default ref.
     repo, _ = git_repo
 
-    # When the zero-before fallback runs.
     result = _run(
         repo,
         {
@@ -162,10 +155,8 @@ def test_resolver_rejects_invalid_or_missing_default_ref(
 def test_resolver_rejects_malformed_event_values(
     environment: dict[str, str], git_repo: tuple[Path, str]
 ) -> None:
-    # Given malformed event metadata.
     repo, _ = git_repo
 
-    # When the resolver parses the boundary.
     result = _run(repo, environment)
 
     # Then fixed output reflects none of the supplied values.
@@ -177,7 +168,6 @@ def test_resolver_rejects_malformed_event_values(
 def test_nonancestor_before_is_not_fallback_and_checker_rejects(
     git_repo: tuple[Path, str],
 ) -> None:
-    # Given a nonzero before commit outside current HEAD ancestry.
     repo, _ = git_repo
     _git(repo, "checkout", "-qb", "other")
     (repo / "other.py").write_text("other = 1\n")
@@ -186,7 +176,6 @@ def test_nonancestor_before_is_not_fallback_and_checker_rejects(
     nonancestor = _git(repo, "rev-parse", "HEAD").stdout.decode().strip()
     _git(repo, "checkout", "-q", "main")
 
-    # When the resolver emits before and the checker validates ancestry.
     resolved = _run(
         repo,
         {"QUALITY_EVENT_NAME": "push", "QUALITY_PUSH_BEFORE_SHA": nonancestor},

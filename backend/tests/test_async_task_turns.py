@@ -479,7 +479,6 @@ async def test_follow_ups_to_finished_tasks_count_towards_the_cap(
     for job in jobs[:2]:
         await _finish(db, job.child_run_id)
 
-    # Three are unfinished. Two follow-ups open the finished two again: five.
     for job in jobs[:2]:
         await service.update_task(db, parent.scope, job.id, "더 찾아봐", f"again-{job.id}")
         await db.commit()

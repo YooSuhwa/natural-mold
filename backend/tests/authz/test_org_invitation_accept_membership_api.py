@@ -79,7 +79,6 @@ async def test_acceptance_cannot_restore_blocked_membership_or_stale_groups(
         case unreachable:
             assert_never(unreachable)
     await db.commit()
-    # When: the old link is presented.
     result = await raw_client.post(
         "/api/invitations/accept",
         json={"token": invitation.token},

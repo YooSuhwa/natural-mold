@@ -73,9 +73,6 @@ async def _cfg_with_tools(
     return cfg
 
 
-# --- links -------------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_only_my_published_workflows_can_be_linked_and_breaks_show(
     client: AsyncClient, db: AsyncSession
@@ -145,9 +142,6 @@ async def test_tools_are_built_for_the_root_chat_run_only(
     for path in ("workflow", "subagent", "trigger", "api"):
         cfg = await _cfg_with_tools(db, agent.id, uuid.uuid4(), path)
         assert chat_tool.workflow_tools_for_run(cfg, None) == []
-
-
-# --- calling the tool: wait, resume, idempotency ------------------------------------------
 
 
 class State(TypedDict):
@@ -248,9 +242,6 @@ async def test_a_run_that_cannot_start_answers_at_once(
     result = await _graph(tool).ainvoke({"result": ""}, {"configurable": {"thread_id": "t-3"}})
     assert "__interrupt__" not in result
     assert json.loads(result["result"])["code"] == "WORKFLOW_AGENT_CHANGED"
-
-
-# --- the resume sweep --------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

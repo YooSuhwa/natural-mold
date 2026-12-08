@@ -139,7 +139,6 @@ class CredentialTester:
         base = resolve_deep(spec.request, credentials)
         if not isinstance(base, dict):
             raise ValueError("test.request must resolve to a dict")
-        # Apply the definition's authenticate recipe on top of the test request.
         return apply_authentication(definition.authenticate, base, credentials)
 
 

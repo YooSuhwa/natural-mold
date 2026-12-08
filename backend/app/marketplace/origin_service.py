@@ -52,10 +52,6 @@ if TYPE_CHECKING:
     from app.models.skill import Skill
 
 
-# ---------------------------------------------------------------------------
-# Labels for ResourceOriginSummaryOut
-# ---------------------------------------------------------------------------
-
 _ORIGIN_LABELS: dict[str, str] = {
     "created_by_me": "직접 만든 리소스",
     "imported_by_me": "내가 가져온 리소스",
@@ -64,11 +60,6 @@ _ORIGIN_LABELS: dict[str, str] = {
     "community": "커뮤니티",
     "system_seed": "기본 제공",
 }
-
-
-# ---------------------------------------------------------------------------
-# Origin
-# ---------------------------------------------------------------------------
 
 
 def derive_origin_summary_for_skill(skill: Skill, user: CurrentUser) -> ResourceOriginSummaryOut:
@@ -100,9 +91,6 @@ def derive_origin_summary_for_skill(skill: Skill, user: CurrentUser) -> Resource
         and skill.origin_user_id != user.id
         and skill.source_kind in ("user", "import")
     ):
-        # Without a join on the source item we conservatively report
-        # ``shared_with_me``; the marketplace catalog already gates by
-        # visibility, so leaks here are limited to label text.
         kind = "shared_with_me"
     elif skill.origin_user_id == user.id and skill.source_marketplace_item_id is not None:
         kind = "imported_by_me"
@@ -117,11 +105,6 @@ def derive_origin_summary_for_skill(skill: Skill, user: CurrentUser) -> Resource
         marketplace_item_id=skill.origin_marketplace_item_id,
         marketplace_version_id=skill.origin_marketplace_version_id,
     )
-
-
-# ---------------------------------------------------------------------------
-# Publication
-# ---------------------------------------------------------------------------
 
 
 def _derive_publication_state(
@@ -281,11 +264,6 @@ async def bulk_derive_publication_summaries_for_skills(
             shared_user_count=acl_counts.get(item.id, 0),
         )
     return summaries
-
-
-# ---------------------------------------------------------------------------
-# Installation
-# ---------------------------------------------------------------------------
 
 
 async def derive_installation_summary(
@@ -596,7 +574,7 @@ async def _load_installation_prefetch(
     blueprint_ids: set[uuid.UUID] = set()
     for installation in installations:
         if installation.item_id is None or installation.version_id is None:
-            continue  # source_removed (I-07)
+            continue
         if installation.installed_mcp_server_id is not None:
             server_ids.add(installation.installed_mcp_server_id)
             version_targets.add(ItemVersionTarget(installation.item_id, installation.version_id))
@@ -717,7 +695,7 @@ async def bulk_derive_installation_summaries(
     }
     for installation in installations:
         if installation.item_id is None:
-            continue  # source_removed (I-07)
+            continue
         item = items_by_id[installation.item_id]
         dirty = bool(installation.is_dirty)
         status = installation.install_status
@@ -796,11 +774,6 @@ async def bulk_derive_skill_installation_summaries(
             dirty=bool(row.is_dirty or skill.is_dirty),
         )
     return summaries
-
-
-# ---------------------------------------------------------------------------
-# Credential summary (server hint for "needs setup")
-# ---------------------------------------------------------------------------
 
 
 def derive_credential_summary(

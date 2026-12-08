@@ -70,7 +70,6 @@ export function canStart(overall: ReadinessOverall): boolean {
   return overall === 'ready' || overall === 'limited'
 }
 
-/** Required items still to connect by me (the panel summary count). */
 export function pendingConnections(items: readonly ReadinessItem[]): number {
   return items.filter((item) => item.required && item.result === 'connect_by_me').length
 }

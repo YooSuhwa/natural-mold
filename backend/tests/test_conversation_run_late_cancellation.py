@@ -40,7 +40,6 @@ from tests.integration import _seed as seed_helpers
 async def test_owner_finalizer_honors_remote_cancel_after_executor_exhaustion(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given a real owner task and a queued steer successor.
     session_factory = TestSession
     postgres_engine: AsyncEngine | None = None
     raw_postgres_url = os.environ.get("LATE_CANCEL_DATABASE_URL")

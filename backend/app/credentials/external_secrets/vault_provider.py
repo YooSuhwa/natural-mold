@@ -93,8 +93,6 @@ class VaultSecretsProvider(SecretsProvider):
         if field is not None:
             value = data.get(field)
             return None if value is None else str(value)
-        # Return a deterministic string representation when no field is given.
-        # Callers should normally include a field component.
         if not data:
             return None
         if len(data) == 1:

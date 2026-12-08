@@ -28,7 +28,7 @@ DEFAULT_MODELS = [
         "is_default": False,
         "cost_per_input_token": Decimal("0.0000025"),
         "cost_per_output_token": Decimal("0.00001"),
-        "context_window": 400000,  # OpenAI GPT-5 family context window
+        "context_window": 400000,
     },
     {
         "provider": "openai",
@@ -37,7 +37,7 @@ DEFAULT_MODELS = [
         "is_default": False,
         "cost_per_input_token": Decimal("0.0000025"),
         "cost_per_output_token": Decimal("0.000015"),
-        "context_window": 400000,  # OpenAI GPT-5 family context window
+        "context_window": 400000,
     },
     {
         "provider": "google",

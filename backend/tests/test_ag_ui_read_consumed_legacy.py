@@ -108,7 +108,6 @@ async def _assert_history(case: OldRun, monkeypatch: pytest.MonkeyPatch, *, reta
             assert before.status_code == 200
             expected_decision = _issued_decision(case, before.json())
         with monkeypatch.context() as writer:
-            # Posts the real standard command twice and verifies one completed native effect.
             await assert_standard_resume(case, revoked=False, monkeypatch=writer)
         async with case.db() as db:
             successor = (
@@ -126,7 +125,6 @@ async def _assert_history(case: OldRun, monkeypatch: pytest.MonkeyPatch, *, reta
 
         snapshot, frames, allowed_cursor = await _read_public_views(client, case)
         _assert_consumed(case, snapshot, frames, expected_decision)
-        # A new submission cannot decide the historical approval a second time.
         csrf = create_csrf_token(case.user_id)
         client.cookies.set(settings.cookie_name_csrf, csrf)
         again = await client.post(
@@ -163,7 +161,6 @@ async def _assert_history(case: OldRun, monkeypatch: pytest.MonkeyPatch, *, reta
             assert child["subagentRunId"] in json.dumps(frames)
             assert "record_review" in json.dumps(frames)
         else:
-            # The native root proves the issuer, but it cannot supply missing child messages.
             assert not snapshot["subagents"] and not any(f.get("subagentRunId") for f in frames)
 
         async with case.db.begin() as db:
@@ -173,7 +170,6 @@ async def _assert_history(case: OldRun, monkeypatch: pytest.MonkeyPatch, *, reta
                 )
             ).one()
             assert receipt.checkpoint_id == old_checkpoint
-            # Keep the genuine successor, but remove the link to the approval it consumed.
             receipt.checkpoint_id = None
         hidden, unproven, _ = await _read_public_views(client, case)
         _assert_child_hidden(case, hidden, unproven)

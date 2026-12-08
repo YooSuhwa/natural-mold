@@ -22,10 +22,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("app.agent_runtime.model_factory")
 
-# ---------------------------------------------------------------------------
-# Model fallback (M10)
-# ---------------------------------------------------------------------------
-
 
 # Recoverable error classes — fall back on the next model in the chain.
 # Keep this list narrow: a programming error (e.g., ``TypeError``) should
@@ -178,7 +174,6 @@ async def create_chat_model_with_fallback(
 
     last_error: BaseException | None = None
 
-    # 1) Primary attempt.
     try:
         model = model_attr("create_chat_model")(
             primary_provider,
@@ -219,7 +214,6 @@ async def create_chat_model_with_fallback(
         if not fallback_ids or not _is_fallback_recoverable(exc):
             raise
 
-    # 2) Walk fallbacks in order.
     for fallback_id in fallback_ids:
         resolved = await _resolve_model_for_fallback(db, fallback_id)
         if resolved is None:
@@ -259,6 +253,5 @@ async def create_chat_model_with_fallback(
             if not _is_fallback_recoverable(exc):
                 raise
 
-    # 3) Everything failed — re-raise the most recent error.
     assert last_error is not None  # noqa: S101 — fallback-loop invariant (type narrowing)
     raise last_error

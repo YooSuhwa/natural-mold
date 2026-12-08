@@ -101,10 +101,8 @@ def _append_worker(writer_path: str, ledger_path: str, worker: int) -> None:
 
 
 def test_golden_genesis_is_byte_exact() -> None:
-    # Given: the immutable plan's fixed bootstrap vector.
     writer = _load_writer()
 
-    # When: genesis is canonicalized using an injected clock.
     entry = writer.build_genesis(_golden_facts(), clock=_fixed_clock)
     line = writer.canonical_line(entry)
 
@@ -116,7 +114,6 @@ def test_golden_genesis_is_byte_exact() -> None:
 
 @pytest.mark.parametrize("mutation", ["missing", "extra", "reordered"])
 def test_bootstrap_rejects_non_exact_facts(mutation: str) -> None:
-    # Given: a missing, extra, or reordered bootstrap fact set.
     writer = _load_writer()
     facts = _golden_facts()
     if mutation == "missing":
@@ -134,7 +131,6 @@ def test_bootstrap_rejects_non_exact_facts(mutation: str) -> None:
 
 
 def test_bootstrap_refuses_existing_ledger(tmp_path: Path) -> None:
-    # Given: an existing ledger, even if it is empty.
     writer = _load_writer()
     ledger = tmp_path / "operations.ndjson"
     ledger.touch()
@@ -146,12 +142,10 @@ def test_bootstrap_refuses_existing_ledger(tmp_path: Path) -> None:
 
 
 def test_parallel_writers_form_gap_free_hash_chain(tmp_path: Path) -> None:
-    # Given: one valid genesis and 32 independent processes.
     writer = _load_writer()
     ledger = tmp_path / "operations.ndjson"
     writer.write_genesis(ledger, writer.build_genesis(_golden_facts(), clock=_fixed_clock))
 
-    # When: all writers append concurrently.
     context = multiprocessing.get_context("spawn")
     processes = [
         context.Process(target=_append_worker, args=(str(WRITER_PATH), str(ledger), worker))
@@ -176,7 +170,6 @@ def test_parallel_writers_form_gap_free_hash_chain(tmp_path: Path) -> None:
                 process.kill()
                 process.join()
 
-    # Then: every child succeeds and the ledger is one valid gap-free sequence.
     assert all(process.exitcode == 0 for process in processes)
     entries = writer.verify_ledger(ledger)
     assert [entry["sequence"] for entry in entries] == list(range(33))
@@ -186,7 +179,6 @@ def test_parallel_writers_form_gap_free_hash_chain(tmp_path: Path) -> None:
 def test_lock_open_failure_is_not_retried_or_written(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given: a valid ledger whose parent disappears at the lock-open boundary.
     writer = _load_writer()
     ledger = tmp_path / "operations.ndjson"
     writer.write_genesis(ledger, writer.build_genesis(_golden_facts(), clock=_fixed_clock))
@@ -218,13 +210,11 @@ def test_lock_open_failure_is_not_retried_or_written(
 
 
 def test_append_rejects_wrong_previous_hash_and_seal(tmp_path: Path) -> None:
-    # Given: a valid ledger whose current tip is known.
     writer = _load_writer()
     ledger = tmp_path / "operations.ndjson"
     genesis = writer.build_genesis(_golden_facts(), clock=_fixed_clock)
     writer.write_genesis(ledger, genesis)
 
-    # When / Then: stale writers fail closed.
     with pytest.raises(writer.LedgerError):
         writer.append_operation(
             ledger,
@@ -267,12 +257,10 @@ def test_append_rejects_wrong_previous_hash_and_seal(tmp_path: Path) -> None:
 def test_append_rejects_float_and_secret_or_path_payloads(
     tmp_path: Path, payload: dict[str, JSONValue]
 ) -> None:
-    # Given: a valid ledger and unsafe evidence arguments.
     writer = _load_writer()
     ledger = tmp_path / "operations.ndjson"
     writer.write_genesis(ledger, writer.build_genesis(_golden_facts(), clock=_fixed_clock))
 
-    # When / Then: unsafe evidence cannot be serialized.
     with pytest.raises(writer.LedgerError):
         writer.append_operation(
             ledger,
@@ -290,7 +278,6 @@ def test_append_rejects_float_and_secret_or_path_payloads(
     ],
 )
 def test_append_detects_complete_direct_write(tmp_path: Path, corruption: bytes) -> None:
-    # Given: a valid prefix followed by bytes not produced by the writer.
     writer = _load_writer()
     ledger = tmp_path / "operations.ndjson"
     writer.write_genesis(ledger, writer.build_genesis(_golden_facts(), clock=_fixed_clock))
@@ -317,7 +304,6 @@ def test_append_detects_complete_direct_write(tmp_path: Path, corruption: bytes)
 def test_interruption_preserves_or_validly_advances_prefix(
     tmp_path: Path, stage: str, expected_count: int
 ) -> None:
-    # Given: a valid prefix and an interruption hook at a durability boundary.
     writer = _load_writer()
     ledger = tmp_path / "operations.ndjson"
     writer.write_genesis(ledger, writer.build_genesis(_golden_facts(), clock=_fixed_clock))
@@ -326,7 +312,6 @@ def test_interruption_preserves_or_validly_advances_prefix(
         if point == stage:
             raise writer.InjectedInterruption(stage)
 
-    # When: the append is interrupted.
     with pytest.raises(writer.InjectedInterruption):
         writer.append_operation(
             ledger,
@@ -342,9 +327,7 @@ def test_interruption_preserves_or_validly_advances_prefix(
 
 
 def test_cli_has_no_timestamp_override() -> None:
-    # Given: production CLI help is the public clock boundary.
 
-    # When: help is requested.
     result = subprocess.run(
         [sys.executable, str(WRITER_PATH), "append", "--help"],
         cwd=REPO_ROOT,

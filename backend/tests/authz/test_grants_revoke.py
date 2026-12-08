@@ -149,7 +149,7 @@ async def test_narrowing_in_place_denies_until_the_rewrite_lands(db: AsyncSessio
     assert row.tuple["replace"] is True and await count_pending(db) == 1
     store.fail_calls = 1
     await grants.apply(change)
-    assert await count_pending(db) == 1  # rewrite not confirmed: still denied
+    assert await count_pending(db) == 1
     await process_outbox(TestSession, store, now=clock.tick(5))
     [stored] = store.stored()
     assert stored.condition is not None and stored.condition.name == "non_expired_grant"
@@ -165,7 +165,7 @@ async def test_a_failed_row_holds_back_later_rows_of_its_key(db: AsyncSession):
     revoke = await grants.revoke(db, world.ctx, change.grant.id)
     await db.commit()
     store.fail_calls = 1
-    await grants.apply(revoke)  # the delete is now in backoff
+    await grants.apply(revoke)
     again = await grants.grant(db, world.ctx, target, viewer(world.member))
     await db.commit()
     assert (await grants.apply(again)).deferred == again.outbox_ids
@@ -193,6 +193,6 @@ async def test_a_revoke_does_not_close_a_pending_narrowing_of_the_same_pair(db: 
     revoke = await grants.revoke(db, world.ctx, shared.grant.id)
     await db.commit()
     assert (await grants.apply(revoke)).processed == revoke.outbox_ids
-    assert await count_pending(db) == 1  # only the revoke's marker closed
+    assert await count_pending(db) == 1
     await process_outbox(TestSession, store, now=clock.tick(5))
     assert await count_pending(db) == 0

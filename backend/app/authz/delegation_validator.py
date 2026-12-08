@@ -77,7 +77,7 @@ class DelegationReport:
     unenforced: list[BrokenLink] = field(default_factory=list)  # would break; not acted on
     failed: list[DelegatedLink] = field(default_factory=list)  # skipped, logged
     revoked_grant_ids: list[UUID] = field(default_factory=list)
-    manager_cache: dict[UUID, set[UUID]] = field(default_factory=dict, repr=False)  # H-02
+    manager_cache: dict[UUID, set[UUID]] = field(default_factory=dict, repr=False)
     change: LifecycleChange = field(default_factory=LifecycleChange)
 
 
@@ -193,7 +193,7 @@ async def _break(
     if grant is None or await _still_linked(db, link):
         return []
     audit = {"reason": item.reason, "trigger": trigger, "link": link.table}
-    closed = await grants.revoke_as_system(db, grant.id, audit=audit)  # re-read, locked
+    closed = await grants.revoke_as_system(db, grant.id, audit=audit)
     if closed is None:
         return []
     report.revoked_grant_ids.append(grant.id)

@@ -46,8 +46,6 @@ from app.tools.execution_scope import ToolRunOptions, ToolRunTarget
 from app.tools.registry import registry as tool_registry
 from app.tools.runner import ToolRunResult, run_tool
 
-# -- Queries -------------------------------------------------------------------
-
 
 async def load_owned(
     db: AsyncSession,
@@ -116,9 +114,6 @@ async def list_tools(
     return await gate_list(
         authz, context, "tool", "can_use", rows, lambda t: t.id, candidates=lambda: page(pool)
     )
-
-
-# -- Mutations -------------------------------------------------------------------
 
 
 async def create_tool(
@@ -200,9 +195,6 @@ async def run_tool_instance(
     return result
 
 
-# -- Side effects ----------------------------------------------------------------
-
-
 async def record_tool_audit(
     db: AsyncSession,
     *,
@@ -228,9 +220,6 @@ async def record_tool_audit(
         request=request,
         metadata={"definition_key": tool.definition_key, **(metadata or {})},
     )
-
-
-# -- Assistant/builder catalog ---------------------------------------------------
 
 
 async def get_tools_catalog(db: AsyncSession, context: OrgContext) -> list[dict[str, Any]]:

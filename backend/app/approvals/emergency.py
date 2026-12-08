@@ -404,9 +404,6 @@ async def visible_stops(
     ]
 
 
-# --- enforcement ----------------------------------------------------------------------
-
-
 async def stop_for_agent(
     db: AsyncSession, *, tenant_id: uuid.UUID, agent_id: uuid.UUID
 ) -> EmergencyStop | None:

@@ -152,7 +152,6 @@ async def test_a_proposal_saves_nothing_until_it_is_accepted(
     assert proposal.definition is not None
     assert [n["id"] for n in proposal.definition["nodes"]] == ["start", "classify", "done"]
 
-    # Nothing written: the draft is still the empty one at revision 1.
     stored = await db.get(Workflow, uuid.UUID(workflow["id"]))
     assert stored is not None
     await db.refresh(stored)
@@ -265,7 +264,7 @@ async def test_checks_still_apply_to_a_proposal_that_keeps_an_issue(
     await db.commit()
     workflow = await _create(client)
     dangling = build(str(agent.id))
-    dangling["commands"] = dangling["commands"][:-1]  # classify leads nowhere
+    dangling["commands"] = dangling["commands"][:-1]
     model.append(FakeModel(*(dangling for _ in range(ai_edit.REPAIRS + 1))))
 
     proposal = await _assist(db, workflow, "분류 흐름")
@@ -342,7 +341,6 @@ def test_commands_apply_in_order_and_name_what_failed() -> None:
     assert "review" not in {node.id for node in result.nodes}
     assert all("review" not in (edge.from_, edge.to) for edge in result.edges)
     assert result.inputs == []
-    # The base draft is never touched.
     assert "review" in {node.id for node in base.nodes}
 
 

@@ -43,7 +43,6 @@ async function submitSteer(
 ) {
   const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
   await composer.fill(text)
-  // "지금 반영" opens the choice; the running work takes the instruction.
   const apply = page.locator('[data-moldy-queue-steer-new]')
   await expect(apply).toBeEnabled({ timeout: 15_000 })
   await apply.click()
@@ -225,7 +224,6 @@ test.describe('same-run chat instructions', () => {
       await expect(approval).toBeVisible()
       const resumedRunId = await approveExecuteInSkill(page)
       await waitForRunStatus(request, setup.conversationId, resumedRunId, 'completed')
-      // ...and the run that resumes it applies it.
       await expect
         .poll(
           async () => {

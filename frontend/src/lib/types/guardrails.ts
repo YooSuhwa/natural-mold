@@ -233,7 +233,6 @@ export interface RegistrationRule {
 }
 
 export interface RegistrationRuleView extends RegistrationRule {
-  /** Whether this kind can be held for review at all. */
   reviewable: boolean
 }
 

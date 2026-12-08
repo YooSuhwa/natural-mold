@@ -69,7 +69,7 @@ def room_model_connections(cfg: AgentConfig) -> tuple[RoomModelConnection, ...]:
     for entry in cfg.model_fallback_chain or ():
         inherited = "api_key" not in entry and same_route(cfg.provider, cfg.base_url, entry)
         if not inherited and not entry.get("api_key"):
-            continue  # _candidate_key excludes this unavailable route before graph construction.
+            continue
         if not entry.get("model_id") or (not inherited and not entry.get("resolved_credential_id")):
             raise agent_not_found()
         credential = primary.credential_id if inherited else UUID(entry["resolved_credential_id"])

@@ -73,6 +73,34 @@ key designated to the organization. There is never a fallback to a system key.
   companies, `fixed` and `per_user`, a company shared key, and each entry point
   (chat, API, trigger, subagent).
 
+#### MCP 연결 식별과 도구 이름
+
+MCP 도구를 탐색할 때는 서버 URL과 전송 헤더를 함께 비교한다. 같은 게이트웨이 주소라도
+`X-Tenant`나 인증 헤더가 다르면 다른 계정의 도구를 받을 수 있다. 헤더를 정렬해
+직렬화하고, 헤더 값과 URL의 인증 정보·경로 매개변수·쿼리는 서버의 마스터 키로
+계산한 HMAC으로 구분한다. 이렇게 하면 연결을 구분하면서도 도구 이름에 비밀값이
+드러나거나 이름만으로 짧은 토큰의 추측값을 대조하는 일을 막을 수 있다.
+
+도구 이름이 겹치지 않으면 원래 이름을 유지한다. 그래야 기존 승인 카드와 사용량
+기록에서 같은 도구를 알아볼 수 있다. 이름이 겹치면 기본 실행 경로에서는 서버 이름과
+짧은 해시를 붙인다. 여러 모델 제공자가 받도록 영문자로 시작하고 영문·숫자·밑줄·
+붙임표만 써서 64자 이내로 만든다. 해시에는 등록된 서버
+ID와 원래 도구 이름을 사용한다. 서버 ID가 없는 예전 설정에는 연결 식별값을 쓴다.
+같은 설정과 마스터 키라면 다른 워커에서 승인 대기를 재개해도 같은 이름을 얻어야 한다.
+프로세스마다 달라지는 Python의 `hash()`는 이 용도에 맞지 않는다.
+
+준비된 실행에서는 충돌한 이름에 `srv_`로 시작하는 식별자를 붙인다. 한 연결이
+등록 서버 하나에만 대응하고 그 서버의 연결도 하나라면 서버 ID를 사용하므로
+자격 증명을 교체해도 별칭을 복원할 수 있다. 그 밖의 경우에는 연결 식별값을
+사용하므로 자격 증명이나 마스터 키를 교체하면 이름이 달라질 수 있다.
+두 실행 경로 모두 도구 참조에 원래 이름을 보관하고, 저장된 승인 규칙을 이번 실행에서
+모델이 호출할 이름에 적용한다.
+
+구현과 회귀 사례는 [기본 MCP 로더](../../backend/app/agent_runtime/mcp_tool_loader.py),
+[준비된 실행의 MCP 로더](../../backend/app/agent_runtime/mcp_strict_loader.py),
+[연결·이름 테스트](../../backend/tests/test_mcp_tool_names.py),
+[승인 규칙 테스트](../../backend/tests/test_hitl_renamed_mcp_tools.py)에 있다.
+
 ### 3. Revocation timing
 
 **Today.** Every execution entry goes through the canonical gateway

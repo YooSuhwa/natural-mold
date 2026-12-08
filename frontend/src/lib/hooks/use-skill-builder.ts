@@ -68,7 +68,6 @@ export function useStartSkillBuilder() {
     mutationFn: (data: SkillBuilderStartRequest) => skillBuilderApi.start(data),
     onSuccess: (session) => {
       qc.setQueryData(skillBuilderKeys.detail(session.id), session)
-      // 빌더 인덱스 목록(staleTime 15s)에 새 세션이 즉시 반영되게 한다.
       qc.invalidateQueries({ queryKey: skillBuilderKeys.lists })
     },
   })

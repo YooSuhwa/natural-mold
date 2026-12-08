@@ -102,12 +102,10 @@ export function dispenser(k: ModelKit, g: Group, glass: MeshStandardMaterial) {
   const shell = k.box(g, enamel, 0.9, 0.46, 0.84, 0, 0.35, 0, 0.075);
   shell.material.roughness = 0.43;
   k.box(g, trim, 0.69, 0.025, 0.023, 0, 0.24, 0.42);
-  // Side cheeks and a shallow back panel form an open cup bay.
   for (const x of [-0.395, 0.395]) {
     k.box(g, enamel, 0.11, 0.63, 0.58, x, 0.86, 0.12, 0.05);
   }
   k.box(g, "#78928f", 0.7, 0.58, 0.04, 0, 0.86, 0.265);
-  // Stamp the compressor cover and vents into each service side.
   for (const side of [-1, 1]) {
     k.box(g, "#d9cfbb", 0.012, 0.39, 0.49, side * 0.45, 0.354, 0, 0.006);
     k.box(g, "#ede2ce", 0.014, 0.371, 0.466, side * 0.454, 0.354, 0, 0.006);

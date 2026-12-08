@@ -198,16 +198,13 @@ describe('ArtifactPanelContent', () => {
 
     renderPanel('list')
 
-    // 첨부 섹션 + 배지 + 파일명이 보인다.
     expect(screen.getByText('내가 보낸 파일')).toBeInTheDocument()
     expect(screen.getByText('첨부')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /sent\.png/ })).toBeInTheDocument()
-    // 읽기 전용: edit/save/remove 류 액션이 없다.
     expect(screen.queryByRole('button', { name: /제거|삭제|편집|수정|저장/ })).toBeNull()
     // 다운로드 어포던스는 존재한다(base-ui Button이 <a>에 role=button을 부여).
     const download = screen.getByRole('button', { name: '다운로드' })
     expect(download.getAttribute('href')).toContain('/api/uploads/attach-1')
-    // 생성 섹션도 그대로 함께 렌더된다(레그레션).
     expect(screen.getByText('생성된 파일')).toBeInTheDocument()
   })
 

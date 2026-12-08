@@ -173,7 +173,6 @@ describe('InstallWizard', () => {
 
     render(<InstallWizard item={agentItem()} open onOpenChange={vi.fn()} />)
 
-    // Error UI is shown — no install/next progression, no infinite loading.
     expect(
       screen.getByText('버전 정보를 불러오지 못했습니다. 자격증명 설정 단계를 위해 다시 시도하세요.'),
     ).toBeInTheDocument()

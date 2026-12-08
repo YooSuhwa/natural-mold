@@ -31,7 +31,6 @@ pytest_plugins = ["tests.authz.org_context_fixture"]
 async def test_company_exit_checks_active_membership_before_company_authority(
     db: AsyncSession, actor_state: str, expected: tuple[int, str]
 ) -> None:
-    # Given: a foreign, inactive, or active non-admin actor targets an active company member.
     fixture = await company_exit_fixture(db)
     actor = fixture.actor
     if actor_state == "foreign":
@@ -66,7 +65,6 @@ async def test_company_exit_checks_active_membership_before_company_authority(
         )
         await db.commit()
 
-    # When: the actor requests a company-wide exit.
     with pytest.raises(AppError) as captured:
         await exit_tenant_member(
             TenantMemberExitRequest(db, fixture.tenant.id, fixture.target.id, actor)
@@ -79,7 +77,6 @@ async def test_company_exit_checks_active_membership_before_company_authority(
 async def test_denied_company_exit_does_not_autoflush_unrelated_pending_tenant(
     db: AsyncSession,
 ) -> None:
-    # Given: an active non-admin attempts exit while an unrelated Tenant is pending.
     fixture = await company_exit_fixture(db)
     pending = Tenant(
         name="Pending unrelated company",
@@ -96,7 +93,6 @@ async def test_denied_company_exit_does_not_autoflush_unrelated_pending_tenant(
         is_super_user=False,
     )
 
-    # When: the fresh authority check denies the request.
     try:
         with pytest.raises(AppError) as captured:
             await exit_tenant_member(
@@ -119,7 +115,6 @@ async def test_denied_company_exit_does_not_autoflush_unrelated_pending_tenant(
 async def test_company_exit_reloads_preloaded_actor_role_after_external_revocation(
     db: AsyncSession,
 ) -> None:
-    # Given: this session cached admin, then another committed session revoked it.
     fixture = await company_exit_fixture(db)
     cached = await db.scalar(
         select(TenantRoleGrant).where(
@@ -138,7 +133,6 @@ async def test_company_exit_reloads_preloaded_actor_role_after_external_revocati
         )
         await other.commit()
 
-    # When: the cached session attempts a company-wide exit.
     with pytest.raises(AppError) as captured:
         await exit_tenant_member(
             TenantMemberExitRequest(db, fixture.tenant.id, fixture.target.id, fixture.actor)
@@ -153,14 +147,12 @@ async def test_company_exit_reloads_preloaded_actor_role_after_external_revocati
 async def test_company_exit_rejects_suspended_company_under_the_tenant_lock(
     db: AsyncSession,
 ) -> None:
-    # Given: the actor and target remain active members of a suspended company.
     fixture = await company_exit_fixture(db)
     await db.execute(
         update(Tenant).where(Tenant.id == fixture.tenant.id).values(status="suspended")
     )
     await db.commit()
 
-    # When: the administrator requests a company-wide exit.
     with pytest.raises(AppError) as captured:
         await exit_tenant_member(
             TenantMemberExitRequest(db, fixture.tenant.id, fixture.target.id, fixture.actor)

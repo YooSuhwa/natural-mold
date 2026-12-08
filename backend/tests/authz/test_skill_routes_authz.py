@@ -130,14 +130,14 @@ async def test_shadow_answers_legacy_and_samples_each_decision(client: AsyncClie
 
 
 async def test_builder_target_needs_create_cap_or_source_edit():
-    await _skill(name="mine")  # seeds the caller's membership
+    await _skill(name="mine")
     source = await _skill(OTHER_USER_ID, name="source")
     await _share(source)
     context = unit_context(TEST_USER_ID)
     legacy = AuthzService(RecordingClient(unavailable=True), mode="legacy")
     async with TestSession() as db:
         await authorize_builder_target(db, legacy, context, None)
-        await authorize_builder_target(db, legacy, context, source)  # service keeps deciding
+        await authorize_builder_target(db, legacy, context, source)
         with pytest.raises(AppError) as cap:
             await authorize_builder_target(db, _enforce(), context, None)
         assert cap.value.code == "capability_required"

@@ -193,7 +193,7 @@ async def test_a_request_starts_the_other_conversation_and_its_answer_comes_back
     await _finish(db, claimed.run)
 
     await service.reply_for_run(claimed.run.id, OWNER)
-    await service.reply_for_run(claimed.run.id, OWNER)  # repeated after a crash: nothing new
+    await service.reply_for_run(claimed.run.id, OWNER)
 
     (reply,) = await _replies(db, scope.conversation_id)
     assert isinstance(reply, ConversationRunSteer)  # the sender is still working
@@ -223,7 +223,7 @@ async def test_send_returns_only_a_title_safe_for_another_conversation(db: Async
     _, title = await service.send(
         db, scope, target, "request", expect_reply=False, tool_call_id="1"
     )
-    assert title == ""  # An ordinary, untitled conversation is reachable.
+    assert title == ""
     await db.commit()
     room.title = "Protected title"
     await db.commit()
@@ -310,7 +310,6 @@ async def test_the_user_can_turn_requests_from_other_conversations_off(
     owner.preferences = {CONVERSATION_MESSAGES_RECEIVE: True}
     await db.commit()
     assert (await _send(db, scope, target)).created is True
-    # The organization's switch closes it for everyone in it.
     monkeypatch.setattr(settings, "inbox_agent_sources_enabled", False)
     with pytest.raises(SendRefused, match="turned off"):
         await _send(db, scope, target, call="call-2")
@@ -380,7 +379,6 @@ async def test_a_run_sends_only_a_few_requests(db: AsyncSession) -> None:
     others = [await _sibling(db, target, f"세션 {index}") for index in range(MAX_SENDS_PER_RUN)]
     for index, other in enumerate(others):
         await _send(db, scope, other, call=f"call-{index}")
-    # The same call repeated is the request already sent, not another one.
     again = await _send(db, scope, others[0], call="call-0")
     assert again.created is False
 

@@ -66,11 +66,6 @@ if TYPE_CHECKING:
     from app.dependencies import CurrentUser
 
 
-# ---------------------------------------------------------------------------
-# Catalog query construction
-# ---------------------------------------------------------------------------
-
-
 def _catalog_owner_predicate(user: CurrentUser) -> ColumnElement[bool]:
     """Use the same existing owner visibility clause for detail and listing."""
     return MarketplaceItem.owner_user_id == user.id
@@ -191,8 +186,6 @@ def _apply_filters(stmt, filters: MarketplaceItemListFilters):
     if filters.resource_type:
         stmt = stmt.where(MarketplaceItem.resource_type == filters.resource_type)
     if filters.q:
-        # Case-insensitive substring across name/description. ILIKE on
-        # Postgres / LIKE on SQLite (case-insensitive by default).
         needle = f"%{filters.q.lower()}%"
         stmt = stmt.where(
             or_(
@@ -206,9 +199,6 @@ def _apply_filters(stmt, filters: MarketplaceItemListFilters):
         stmt = stmt.where(MarketplaceItem.is_listed == filters.is_listed)
     if filters.source_kind:
         stmt = stmt.where(MarketplaceItem.source_kind == filters.source_kind)
-    # Note: category/installed/install_state/support_level filtered post-load
-    # (categories is a JSON column; installed needs a join we materialize
-    # after the page is fetched to keep the SQL simple).
     return stmt
 
 
@@ -327,11 +317,6 @@ async def _apply_post_load_filters(
     return filtered
 
 
-# ---------------------------------------------------------------------------
-# Item → response projection
-# ---------------------------------------------------------------------------
-
-
 async def _project_item(
     db: AsyncSession,
     item: MarketplaceItem,
@@ -343,7 +328,6 @@ async def _project_item(
 ) -> MarketplaceItemOut:
     latest_version_summary: MarketplaceVersionSummary | None = None
     if item.latest_version_id is not None:
-        # ``latest_version`` may be eager-loaded; fall back to a lookup.
         lv = item.latest_version
         if lv is None:
             lv = await load_item_version(db, item.id, item.latest_version_id)
@@ -511,11 +495,6 @@ def _publication_state_for_owner(item: MarketplaceItem) -> str:
         if item.visibility == "unlisted":
             return "published_unlisted"
     return "not_published"
-
-
-# ---------------------------------------------------------------------------
-# Public API
-# ---------------------------------------------------------------------------
 
 
 async def list_items(
@@ -772,7 +751,6 @@ async def get_version(
     return MarketplaceVersionDetail.model_validate(version)
 
 
-# Re-exports for router import convenience.
 __all__ = [
     "get_item",
     "get_version",
@@ -783,6 +761,4 @@ __all__ = [
 ]
 
 
-# Silence unused import — ``can_install_item`` is referenced by future
-# slices; keep the import here so the module's surface is stable.
 _ = can_install_item

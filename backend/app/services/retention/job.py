@@ -26,7 +26,7 @@ SWEPT_TENANT_STATUSES = ("active", "suspended")  # deletion_scheduled belongs to
 
 async def run_retention_sweep(
     *,
-    maker: Callable[[], AsyncSession] | None = None,  # tests pass their session factory
+    maker: Callable[[], AsyncSession] | None = None,
     now: datetime | None = None,
     checkpointer: BaseCheckpointSaver[str] | None = None,
     still_leader: Leadership | None = None,

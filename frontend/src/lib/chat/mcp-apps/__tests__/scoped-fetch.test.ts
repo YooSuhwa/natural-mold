@@ -6,11 +6,9 @@ const ROUTE_TOKEN = `moldy-mcp-app-v1:${RUN_ID}:call-route-1`
 
 describe('MCP Apps scoped RemoteHost fetch', () => {
   it('routes a widget tool call through the immutable invocation endpoint', async () => {
-    // Given a host request whose local token was bound to one rendered tool part.
     const invoke = vi.fn().mockResolvedValue({ structuredContent: { ok: true } })
     const scopedFetch = createMcpAppsScopedFetch('conversation-1', invoke)
 
-    // When assistant-ui RemoteHost calls the scoped fetch adapter.
     const response = await scopedFetch('/ignored-thread-wide-host', {
       method: 'POST',
       body: JSON.stringify({
@@ -34,11 +32,9 @@ describe('MCP Apps scoped RemoteHost fetch', () => {
   })
 
   it('rejects a forged routing token without touching the backend', async () => {
-    // Given a forged widget request with no renderer-issued token.
     const invoke = vi.fn()
     const scopedFetch = createMcpAppsScopedFetch('conversation-1', invoke)
 
-    // When the request crosses the browser host boundary.
     const request = scopedFetch('/ignored', {
       method: 'POST',
       body: JSON.stringify({
@@ -56,11 +52,9 @@ describe('MCP Apps scoped RemoteHost fetch', () => {
     ['stale', Object.assign(new Error('MCP App context is stale'), { status: 409 })],
     ['denied', Object.assign(new Error('MCP App tool is forbidden'), { status: 403 })],
   ])('propagates a backend %s decision to the renderer fallback', async (_label, error) => {
-    // Given the authority endpoint rejects a previously rendered context.
     const invoke = vi.fn().mockRejectedValue(error)
     const scopedFetch = createMcpAppsScopedFetch('conversation-1', invoke)
 
-    // When a data-plane request is attempted.
     const request = scopedFetch('/ignored', {
       method: 'POST',
       body: JSON.stringify({
@@ -75,7 +69,6 @@ describe('MCP Apps scoped RemoteHost fetch', () => {
   })
 
   it('injects a restrictive CSP ahead of a valid MCP App document', async () => {
-    // Given a bound resource response with a narrowly declared connect origin.
     const invoke = vi.fn().mockResolvedValue({
       uri: 'ui://maps/route.html',
       mimeType: 'text/html;profile=mcp-app',
@@ -92,7 +85,6 @@ describe('MCP Apps scoped RemoteHost fetch', () => {
     })
     const scopedFetch = createMcpAppsScopedFetch('conversation-1', invoke)
 
-    // When the official RemoteHost loads the resource through the adapter.
     const response = await scopedFetch('/ignored', {
       method: 'POST',
       body: JSON.stringify({

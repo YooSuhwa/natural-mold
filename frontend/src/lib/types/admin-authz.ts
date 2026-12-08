@@ -1,5 +1,3 @@
-/** Operator authorization-sync screen (plan 14.3, S27; H-04). Mirrors `app/schemas/admin_authz.py`. */
-
 export type FgaStatus = 'ok' | 'degraded' | 'down' | 'disabled'
 export type ReconcileRunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'skipped'
 

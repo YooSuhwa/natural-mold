@@ -117,7 +117,7 @@ async def test_a_non_editor_memo_write_becomes_a_proposal_editors_decide(
     agent = await shared_agent(db)
     _can_run(monkeypatch, agent.id)
     caller = unit_context(CALLER)
-    with pytest.raises(AppError) as off:  # new agents start with the memo switched off
+    with pytest.raises(AppError) as off:
         await _propose(db, agent.id)
     assert off.value.code == "AGENT_MEMO_DISABLED"
     await _enable(db, agent.id)
@@ -131,7 +131,7 @@ async def test_a_non_editor_memo_write_becomes_a_proposal_editors_decide(
         await memory_service.approve_memory_proposal(db, proposal_id=proposal.id, context=caller)
         is None
     )
-    assert agent_memo_service.read_memo(agent.id) == ""  # nothing was written
+    assert agent_memo_service.read_memo(agent.id) == ""
     editor = unit_context(CALLER)  # the route decided can_edit; the service trusts it
     assert [p.id for p in await agent_memo_service.list_memo_proposals(db, agent)] == [proposal.id]
     decided = await agent_memo_service.decide_memo_proposal(
@@ -142,7 +142,7 @@ async def test_a_non_editor_memo_write_becomes_a_proposal_editors_decide(
     again = await agent_memo_service.decide_memo_proposal(
         db, actor=editor, agent=agent, proposal_id=proposal.id, approve=True
     )
-    assert again is None  # idempotent: decided once, appended once
+    assert again is None
     assert agent_memo_service.read_memo(agent.id) == "- Reports go to #ops\n"
     assert await audit_actions(agent.id) == ["agent_memo.proposal_decide"]
 
@@ -170,7 +170,7 @@ async def test_pending_proposals_are_capped_and_approval_respects_the_size_cap(
     assert len(agent_memo_service.read_memo(agent_id)) == MAX_AGENT_MEMO_LENGTH - 4
     await db.refresh(agent)
     still = await agent_memo_service.list_memo_proposals(db, agent)
-    assert first_id in [row.id for row in still]  # nothing committed
+    assert first_id in [row.id for row in still]
 
 
 async def test_a_failed_commit_leaves_the_memo_untouched(

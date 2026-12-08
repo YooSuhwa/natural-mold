@@ -40,15 +40,9 @@ _RESPONSE_PREVIEW_LIMIT = 240
 # Same idea for raw provider errors (bag truncation > full stack trace).
 _ERROR_MESSAGE_LIMIT = 300
 
-# The canonical probe prompt. Short, deterministic, and obviously a test.
 _TEST_PROMPT = "Reply with just the word 'pong'."
 
 ErrorKind = Literal["auth", "not_found", "rate_limit", "timeout", "other"]
-
-
-# ---------------------------------------------------------------------------
-# Result containers
-# ---------------------------------------------------------------------------
 
 
 @dataclass
@@ -98,11 +92,6 @@ class ModelTestResult:
             "curl_command": self.curl_command,
             "metadata": self.metadata or None,
         }
-
-
-# ---------------------------------------------------------------------------
-# Public entry point
-# ---------------------------------------------------------------------------
 
 
 async def run_model_test(
@@ -283,11 +272,6 @@ async def run_embedding_test(
     )
 
 
-# ---------------------------------------------------------------------------
-# Internals
-# ---------------------------------------------------------------------------
-
-
 async def _invoke_with_timeout(
     *,
     chat_model: BaseChatModel,
@@ -354,9 +338,6 @@ async def _invoke_with_timeout(
         raw_response={"content": text, "usage": dict(usage)},
         curl_command=curl_command,
     )
-
-
-# ---- Error classification --------------------------------------------------
 
 
 _AUTH_HINTS = (
@@ -441,9 +422,6 @@ def _status_code_of(exc: Exception) -> int | None:
     return None
 
 
-# ---- Request reconstruction + curl rendering -------------------------------
-
-
 _REDACTED = "***"
 _CURL_PLACEHOLDER = "${API_KEY}"
 
@@ -486,13 +464,6 @@ def _reconstruct_request(
     }
 
 
-# OpenAI's GPT-5 / o-series families reject ``max_tokens`` and ``temperature``
-# overrides — the wire payload uses ``max_completion_tokens`` instead. We
-# mirror the runtime decision here so ``raw_request`` / curl reflect the
-# bytes actually sent rather than the legacy shape. Single source of truth
-# (``is_gpt5_family``) lives in ``model_factory`` — see ADR-014.
-
-
 def _provider_wire_shape(
     *,
     provider: str,
@@ -509,7 +480,6 @@ def _provider_wire_shape(
         "messages": [{"role": "user", "content": _TEST_PROMPT}],
     }
     if is_gpt5:
-        # GPT-5 family — new field name, no temperature override.
         body["max_completion_tokens"] = TEST_COMPLETION_TOKEN_CAP
     else:
         # cap = 200: reasoning 미지원 모델 = 항상 짧은 응답이라 비용 동일,
@@ -564,9 +534,6 @@ def _build_curl(request: dict[str, Any]) -> str:
         f"  -H '{name}: {value}' \\\n" for name, value in headers.items() if value
     )
     return f"curl -X {method} '{url}' \\\n{header_lines}  -d '{body_str}'"
-
-
-# ---- Misc helpers ----------------------------------------------------------
 
 
 def _extract_text(response: Any) -> str:

@@ -297,7 +297,7 @@ async def test_final_canonical_read_rechecks_grant_source_and_expiry(
         candidate_floor=0.8,
         now=NOW,
     )
-    assert run_embedding.await_count == 1  # The first read admitted the candidate.
+    assert run_embedding.await_count == 1
     assert ranked.items == []
 
 

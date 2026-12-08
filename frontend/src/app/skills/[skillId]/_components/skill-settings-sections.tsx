@@ -189,7 +189,6 @@ function SettingsSection({
   )
 }
 
-/** SkillMetadataTab의 4슬롯 출력을 설정 섹션 안에 평면 배치한다. */
 function renderSettingsSectionSlots(slots: SkillDetailTabSlots): ReactNode {
   return (
     <>

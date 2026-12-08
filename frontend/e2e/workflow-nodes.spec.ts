@@ -221,7 +221,6 @@ test.describe('workflow nodes — every remaining kind', () => {
       inputs: { topic: '뉴스' },
     })
     await page.goto(`/workflows/${workflowId}/runs/${run.id}`)
-    // The ask step: answered right on the run page.
     await expect(page.getByText('어느 지역 기준인가요?')).toBeVisible(SLOW)
     await page.getByRole('textbox', { name: '답' }).fill('서울')
     await page.getByRole('button', { name: '답 보내기' }).click()

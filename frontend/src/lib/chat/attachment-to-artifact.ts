@@ -1,6 +1,5 @@
 import type { ArtifactKind, ArtifactSummary, MessageAttachmentBrief } from '@/lib/types'
 
-/** filename → 확장자(소문자, 선행 점 제거). 확장자가 없으면 null. */
 export function extensionFromFilename(filename: string): string | null {
   const dot = filename.lastIndexOf('.')
   if (dot <= 0 || dot === filename.length - 1) return null

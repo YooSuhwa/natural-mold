@@ -110,7 +110,6 @@ async def test_colliding_names_are_provider_safe_and_carry_no_url_part(
         assert not any(part in name for part in URL_PARTS), name
     for tool in tools:
         assert not any(part in tool.description for part in CREDENTIALS)
-    # Readable for the model: the server's name leads, the tool's name follows.
     assert names[0].startswith("hub_work_") and names[0].endswith("_search")
     assert names[2].startswith("hub_personal_") and names[2].endswith("_search")
     assert len(names[1]) == 64 and names[1].startswith("hub_work_")
@@ -171,7 +170,6 @@ async def test_names_stay_unique_when_two_servers_give_the_same_prefix(
     prefix: str,
     with_ids: bool,
 ) -> None:
-    # Two long names alike until past the cut, as well as one short name.
     cut_a, cut_b = f"{LONG}_alpha", f"{LONG}_beta"
     configs = []
     for url, name in ((SECRET_URL, a_name), (PLAIN_URL, b_name)):
@@ -234,7 +232,7 @@ async def test_only_colliding_names_change_and_refs_keep_the_original_name(
     )
 
     by_ref = {ref_of(tool).key: tool for tool in tools}
-    assert by_ref[f"mcp:{configs[1]['mcp_tool_id']}"].name == "fetch"  # as it was
+    assert by_ref[f"mcp:{configs[1]['mcp_tool_id']}"].name == "fetch"
     for config in (configs[0], configs[2]):
         tool = by_ref[f"mcp:{config['mcp_tool_id']}"]
         assert tool.name != "search" and tool.name.endswith("_search")
@@ -365,7 +363,7 @@ async def test_urls_that_differ_only_in_credentials_never_share_a_connection(
             "https://mcp.example.test/mcp;key=ALICE-SECRET",
             "https://mcp.example.test/mcp;key=BOB-SECRET",
         ),
-        ("https://mcp.example.test/mcp;", "https://mcp.example.test/mcp"),  # another path still
+        ("https://mcp.example.test/mcp;", "https://mcp.example.test/mcp"),
         # Without the scheme, the https server's calls could go out over http.
         ("http://mcp.example.test/mcp", "https://mcp.example.test/mcp"),
         # ".", ":" and "/" all became "_": two hosts.
@@ -457,9 +455,9 @@ async def test_a_header_token_reaches_lease_ids_only_keyed(monkeypatch: pytest.M
 
     pin = {"X-Pin": "4829"}
     first = await reason("30" * 32, pin)
-    assert await reason("30" * 32, pin) == first  # the same in every process for one key
-    assert await reason("30" * 32, {"X-Pin": "4830"}) != first  # another token, another server
-    assert await reason("31" * 32, pin) != first  # does not follow from the headers alone
+    assert await reason("30" * 32, pin) == first
+    assert await reason("30" * 32, {"X-Pin": "4830"}) != first
+    assert await reason("31" * 32, pin) != first
     # No headers, nothing secret: the id is the same under any master key.
     assert await reason("30" * 32, None) == await reason("31" * 32, None)
 

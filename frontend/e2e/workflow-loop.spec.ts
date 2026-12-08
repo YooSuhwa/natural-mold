@@ -86,7 +86,6 @@ test.describe('workflow loop — rewrite until the review passes', () => {
     await expect(page).toHaveURL(/\/workflows\/[0-9a-f-]{36}$/, SLOW)
     workflowId = page.url().split('/').pop() ?? ''
 
-    // The loop is on the canvas and nothing blocks publishing.
     await expect(page.locator('.react-flow__node')).toHaveCount(8, SLOW)
     await expect(page.getByText('↺ 최대 3회')).toBeVisible()
     await expect(page.getByText('게시할 수 있어요').first()).toBeVisible(SLOW)

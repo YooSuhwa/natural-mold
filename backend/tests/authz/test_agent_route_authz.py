@@ -129,8 +129,8 @@ async def test_shadow_answers_legacy_and_records_samples(client: AsyncClient, te
 async def test_enforce_create_then_get_reads_its_own_write(
     client: AsyncClient, test_app: FastAPI, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setattr("app.database.async_session", TestSession)  # outbox apply sessions
-    seeded = await seed_agent(owner=TEST_USER_ID)  # membership + a model to bind
+    monkeypatch.setattr("app.database.async_session", TestSession)
+    seeded = await seed_agent(owner=TEST_USER_ID)
     async with TestSession() as db:
         model_id = (await db.get(Agent, uuid.UUID(seeded))).model_id  # type: ignore[union-attr]
     store = AgentOwnerStore()

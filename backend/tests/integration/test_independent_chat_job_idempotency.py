@@ -265,7 +265,6 @@ async def test_preparing_independent_job_twice_recalls_locally_before_marker(
         recalls = select(MemoryRecall.record_id).where(MemoryRecall.run_id == str(child_run_id))
         count = select(MemoryRecord.recall_count).where(MemoryRecord.id == record.id)
         for commit in (False, True):
-            # Start with fresh sessions/configs as a restarted worker would after a crash.
             async with (
                 tenant_session(context, maker=sessions) as owner,
                 tenant_session(context, maker=sessions) as observer,

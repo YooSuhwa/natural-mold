@@ -28,11 +28,8 @@ import { CountdownBadge } from './countdown-badge'
 import { ConversationGrantButton } from '@/features/tool-approval/components/conversation-tool-grants'
 
 interface ApprovalArgs {
-  /** 승인 대상 도구명 */
   tool_name?: string
-  /** 도구 실행 인자 */
   tool_args?: Record<string, unknown>
-  /** 왜 승인이 필요한지 설명 */
   description?: string
   /** 메시지 (description 대체) */
   message?: string
@@ -254,8 +251,6 @@ function ArgsPreview({ args }: { args: Record<string, unknown> }) {
         />
       </button>
       {expanded && (
-        // Readable key/value list instead of a raw JSON dump — each arg name is a
-        // label and its value renders plainly (mono only for non-scalar JSON).
         <dl className="space-y-1.5 border-t border-border/40 px-3 py-2">
           {entries.map(([key, value]) => (
             <div key={key} className="moldy-approval-args-grid">
@@ -278,13 +273,6 @@ function ArgsPreview({ args }: { args: Record<string, unknown> }) {
   )
 }
 
-/**
- * Field-based editor for approval args. Each value is editable in its own
- * control instead of one raw JSON blob, so a syntax error in a single field
- * can't abort the whole submit. Secret keys (`isSensitiveDisplayKey`) are
- * locked read-only as `<redacted>` — the backend restores them from the
- * checkpoint by index, so the frontend never reconstructs or leaks them.
- */
 function ArgsEditor({
   value,
   onChange,
@@ -424,11 +412,9 @@ function ApprovalFields({
   // (session_consent_eligible)가 있을 때만 렌더/전송된다.
   const [consentSession, setConsentSession] = useState(false)
 
-  // 카드 인스턴스별 안정 키 — args.approval_id 우선, 없으면 마운트 시 생성
   const fallbackId = useId()
   const approvalId = args?.approval_id ?? `approval-${fallbackId}`
 
-  // requires-action 상태일 때만 timer 활성
   const isPending = status.type !== 'complete' && status.type !== 'running' && result == null
   // 그룹(멀티액션) 안에서 렌더될 때는 compact 모드 — 자체 헤더/카운트다운을 숨기고
   // (그룹 컨테이너가 대신 보여준다) "모두 승인"을 위해 승인 콜백을 등록한다.
@@ -538,7 +524,6 @@ function ApprovalFields({
   // 만료 시 자동 reject — handleDecision 변동에 영향받지 않도록 ref로 보관
   const expireMessage = t('autoRejected')
   const handleExpire = useCallback(() => {
-    // Viewing a restored AG-UI approval must never resume its run when a local timer expires.
     if (hitl?.canRespond !== undefined || hitl?.canRespondTo !== undefined) return
     if (submitting || decision !== null) return
     void handleDecision('rejected', { reasonOverride: expireMessage })
@@ -603,7 +588,6 @@ function ApprovalFields({
     handleDecision,
   ])
 
-  // ── 완료 상태 ──
   if (status.type === 'complete' || visibleResult !== null) {
     // The native SDK closes the pending part before a committed decision is
     // read back. Completion alone does not say what the reviewer selected.
@@ -623,7 +607,6 @@ function ApprovalFields({
     )
   }
 
-  // ── 로딩 상태 ──
   if (status.type === 'running') {
     return (
       <div className="moldy-chat-card flex items-center gap-2 px-3 py-2 text-xs">
@@ -633,7 +616,6 @@ function ApprovalFields({
     )
   }
 
-  // ── requires-action: 승인 카드 ──
   const toolName = resolveApprovalToolName(args?.tool_name, args?.tool_args) ?? t('toolCall')
   const rawDescription = cleanApprovalDescription(args?.description ?? args?.message)
   const description = rawDescription ? redactSensitiveText(rawDescription) : undefined
@@ -641,7 +623,6 @@ function ApprovalFields({
 
   const body = (
     <div className="space-y-3 p-4">
-      {/* Tool name + description */}
       <div>
         <div className="mb-1 flex items-center gap-1.5">
           <WrenchIcon className="size-3 text-muted-foreground" />
@@ -654,7 +635,6 @@ function ApprovalFields({
               actual skill/tool, so expanding is only needed to inspect details. */}
       {toolArgs && Object.keys(toolArgs).length > 0 && <ArgsPreview args={toolArgs} />}
 
-      {/* 거부 사유 입력 (거부 선택 시) */}
       {decision === 'rejected' && !submitting && (
         <textarea
           aria-label={t('rejectReasonLabel')}
@@ -671,8 +651,6 @@ function ApprovalFields({
         />
       )}
 
-      {/* 수정 인자 입력 (수정 선택 시) — 칸별 field editor. 시크릿 키는
-              read-only 잠금, 비-scalar는 칸별 JSON. raw JSON textarea 아님. */}
       {showEdit && !submitting && (
         <fieldset disabled={!canRespond}>
           <ArgsEditor value={draft} onChange={setDraft} onInteract={onInteract} />
@@ -715,10 +693,8 @@ function ApprovalFields({
         </p>
       )}
 
-      {/* Action buttons */}
       {!submitting ? (
         <div className="flex flex-wrap items-center justify-end gap-2">
-          {/* 승인 */}
           {canApprove && (
             <button
               type="button"
@@ -733,7 +709,6 @@ function ApprovalFields({
             </button>
           )}
 
-          {/* 수정 후 승인 — allowed_decisions에 edit이 있을 때만 노출 */}
           {canEdit &&
             (!showEdit ? (
               <button
@@ -762,7 +737,6 @@ function ApprovalFields({
               </button>
             ))}
 
-          {/* 거부 */}
           {canReject &&
             (decision !== 'rejected' ? (
               <button
@@ -797,8 +771,6 @@ function ApprovalFields({
     </div>
   )
 
-  // 그룹(멀티액션) 안: 헤더/카운트다운 없이 compact 블록. 그룹 컨테이너가
-  // "승인 대기 N건" 헤더와 단일 카운트다운, "모두 승인"을 소유한다.
   if (grouped) {
     return (
       <div
@@ -819,7 +791,6 @@ function ApprovalFields({
       data-testid={cardTestId}
       data-hitl-total-actions={totalActions}
     >
-      {/* Header */}
       <div className="flex items-center gap-2 border-b border-border/60 px-4 py-3">
         <ShieldCheckIcon className="moldy-status-icon size-4" />
         <span className="text-sm font-medium">{t('approvalRequired')}</span>

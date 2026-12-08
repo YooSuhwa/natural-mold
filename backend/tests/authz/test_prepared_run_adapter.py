@@ -192,7 +192,6 @@ async def _attachment(db: AsyncSession, seeded: akit.Seeded) -> None:
     )
 
 
-# case -> (overrides, expected reason suffix)
 CASES: dict[str, tuple[dict[str, Any], str]] = {
     "middleware": ({"mutate": _middleware}, "middleware:model_retry"),
     "moderation": ({"mutate": _moderation}, "middleware:openai_moderation"),

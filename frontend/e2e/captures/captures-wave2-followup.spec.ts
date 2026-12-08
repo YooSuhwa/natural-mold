@@ -75,7 +75,6 @@ test.describe('Wave 2 follow-up ghost + composer history captures', () => {
     const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
     const ghost = page.locator('[data-moldy-followup-ghost]')
 
-    // ── 1막: 런 종료 → 고스트 제안이 입력창에 연하게 나타난다 ───────────
     await sendMessage(page, FIRST_MESSAGE)
     await expect(page.getByText(SCRIPTED_READY).first()).toBeVisible({ timeout: 120_000 })
     await expect(ghost).toBeVisible({ timeout: 30_000 })
@@ -83,7 +82,6 @@ test.describe('Wave 2 follow-up ghost + composer history captures', () => {
     await settle(page)
     await capture(page, WAVE, '00-ghost-suggestion.png')
 
-    // ── 2막: → 키로 제안이 실제 입력으로 채워진다 (고스트는 소진) ────────
     await composer.click()
     await page.keyboard.press('ArrowRight')
     await expect(composer).toHaveValue(SUGGESTION, { timeout: 10_000 })
@@ -91,7 +89,6 @@ test.describe('Wave 2 follow-up ghost + composer history captures', () => {
     await settle(page)
     await capture(page, WAVE, '01-ghost-accepted-arrow-right.png')
 
-    // ── 3막: 타이핑하면 사라지고, 지우면 돌아오고, Esc로 해제 ────────────
     await composer.fill('')
     await sendMessage(page, SECOND_MESSAGE)
     await expect(page.getByText(SCRIPTED_READY).nth(1)).toBeVisible({ timeout: 120_000 })
@@ -100,14 +97,11 @@ test.describe('Wave 2 follow-up ghost + composer history captures', () => {
     await expect(ghost).toBeHidden()
     await settle(page)
     await capture(page, WAVE, '02-ghost-dismissed-by-typing.png')
-    // 입력을 지우면 (아직 소진되지 않은) 제안이 다시 나타난다.
     await composer.fill('')
     await expect(ghost).toBeVisible({ timeout: 10_000 })
-    // Esc → 이번 제안 해제.
     await composer.press('Escape')
     await expect(ghost).toBeHidden()
 
-    // ── 4막: ↑/↓ 입력 히스토리 — 최신순 탐색 + draft 복원 ────────────────
     await composer.pressSequentially('작성 중이던 초안')
     await composer.press('ArrowUp')
     await expect(composer).toHaveValue(SECOND_MESSAGE, { timeout: 10_000 })
@@ -123,7 +117,6 @@ test.describe('Wave 2 follow-up ghost + composer history captures', () => {
     await settle(page)
     await capture(page, WAVE, '04-history-draft-restored.png')
 
-    // ── 5막: 토글 OFF — 런이 끝나도 고스트가 뜨지 않는다 ────────────────
     await composer.fill('')
     const toggle = page.locator('[data-moldy-followup-toggle]').last()
     await expect(toggle).toHaveAttribute('data-moldy-followup-toggle', 'on')
@@ -135,7 +128,6 @@ test.describe('Wave 2 follow-up ghost + composer history captures', () => {
     await settle(page)
     await capture(page, WAVE, '05-followup-toggle-off.png')
 
-    // 정리 — 다음 spec을 위해 토글 복원.
     await toggle.click()
     await expect(toggle).toHaveAttribute('data-moldy-followup-toggle', 'on')
   })

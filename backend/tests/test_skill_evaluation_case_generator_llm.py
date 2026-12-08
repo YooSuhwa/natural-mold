@@ -33,7 +33,6 @@ async def test_llm_generator_returns_normalized_eval_payload(
     db: AsyncSession,
     tmp_path: Path,
 ) -> None:
-    # Given: a package skill and an LLM that returns Moldy eval JSON.
     skill = await _package_skill(db, tmp_path, skill_body="Use when summarizing notes.")
     model = _fake_builder_model(
         {
@@ -50,11 +49,9 @@ async def test_llm_generator_returns_normalized_eval_payload(
         }
     )
 
-    # When: smoke evals are generated.
     with patch(_DATA_ROOT_PATCH, str(tmp_path)):
         generated = await generate_skill_smoke_eval_payload(db, skill=skill, model_builder=model)
 
-    # Then: the output is normalized and marked as generated.
     assert generated.model_name == "fake-smoke-model"
     assert generated.payload["name"] == "Generated smoke evaluation"
     evals = generated.payload["evals"]
@@ -72,11 +69,9 @@ async def test_llm_generator_rejects_invalid_model_json(
     db: AsyncSession,
     tmp_path: Path,
 ) -> None:
-    # Given: a package skill and an LLM that returns invalid JSON.
     skill = await _package_skill(db, tmp_path, skill_body="Use when extracting data.")
     model = _fake_builder_model_text("not json")
 
-    # When/Then: generation fails with a typed error.
     with (
         patch(_DATA_ROOT_PATCH, str(tmp_path)),
         pytest.raises(SkillEvaluationCaseGenerationError, match="invalid JSON"),
@@ -88,17 +83,14 @@ async def test_llm_generator_caps_case_count(
     db: AsyncSession,
     tmp_path: Path,
 ) -> None:
-    # Given: a model that returns more cases than the generator limit.
     skill = await _package_skill(db, tmp_path, skill_body="Use when drafting emails.")
     model = _fake_builder_model(
         {"evals": [{"input": f"Task {index}", "expected": "Result"} for index in range(8)]}
     )
 
-    # When: smoke evals are generated.
     with patch(_DATA_ROOT_PATCH, str(tmp_path)):
         generated = await generate_skill_smoke_eval_payload(db, skill=skill, model_builder=model)
 
-    # Then: the returned payload is capped to five cases.
     evals = generated.payload["evals"]
     assert isinstance(evals, list)
     assert len(evals) == 5
@@ -180,7 +172,6 @@ async def test_llm_generator_does_not_run_when_system_model_missing(
     db: AsyncSession,
     tmp_path: Path,
 ) -> None:
-    # Given: a model builder that raises the system LLM configuration error.
     skill = await _package_skill(db, tmp_path, skill_body="Use when researching.")
 
     async def missing_model(_db: AsyncSession) -> SkillBuilderChatModel:

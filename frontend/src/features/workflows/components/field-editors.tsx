@@ -200,7 +200,6 @@ export function ValuePicker({
   )
 }
 
-/** A rule condition (판단 방식: 규칙): all or any of value comparisons. */
 export function ConditionEditor({
   condition,
   values,
@@ -333,7 +332,6 @@ export function ConditionEditor({
   )
 }
 
-/** The workflow's start inputs: what the run form asks for. */
 export function InputsEditor({
   inputs,
   onChange,

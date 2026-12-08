@@ -44,7 +44,7 @@ def mark_completed_through(todos: list[PhaseTodo] | None, phase_id: int) -> list
     new_todos: list[PhaseTodo] = []
     for t in base:
         if t["id"] <= phase_id:
-            new_todos.append({**t, "status": "completed"})  # type: ignore[typeddict-item]
+            new_todos.append({**t, "status": "completed"})
         else:
             new_todos.append(t)
     return new_todos

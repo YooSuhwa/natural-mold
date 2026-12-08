@@ -146,7 +146,7 @@ async def share(
     if not is_owner(row, ctx):
         check_self(ctx, body, held)
     await require_org_wide(db, authz, ctx, body)
-    await registration.require_shareable(db, ctx, kind.name)  # member_sharing (3.6)
+    await registration.require_shareable(db, ctx, kind.name)
     await require_no_personal_accounts(db, row)  # 10.4, E-05: before any confirmation
     await require_delegation_confirmed(db, kind, row, body, held)
     same = [g for g in held if g.relation == body.level]
@@ -175,7 +175,7 @@ async def share(
         change = await grants.grant(db, ctx, target, request)
     outbox += change.outbox_ids
     await recheck_owner(db, kind, row.id, owner)
-    if notify and not same and body.principal.type == "user":  # new level, user targets
+    if notify and not same and body.principal.type == "user":
         await grant_received(db, ctx, kind.name, row, body.principal.id, body.level)
     return ShareResult(change.grant, created=not same, change=LifecycleChange(tuple(outbox)))
 

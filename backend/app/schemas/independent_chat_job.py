@@ -42,7 +42,6 @@ class IndependentJobOut(BaseModel):
     reason_code: str | None = None
     # ``agent``: the parent agent started it (``start_async_task``); ``user``: the chat screen.
     origin: Literal["user", "agent"] = "user"
-    # The child agent's model, as the task card shows it (C1).
     model_name: str | None = None
 
 

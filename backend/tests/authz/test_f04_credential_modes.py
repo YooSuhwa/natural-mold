@@ -23,7 +23,7 @@ from tests.authz.e01_support import (
 from tests.authz.unit_scope_fixture import TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, TestSession
 
-__all__ = ["authz"]  # fixture re-export
+__all__ = ["authz"]
 MAIL = "google_workspace_oauth2"
 
 

@@ -123,7 +123,6 @@
 }
 
 :root {
-  /* Text on light surfaces: the fill above is 3.7:1 on white, below WCAG AA. */
   --moldy-shadow-focus: 0 0 0 3px var(--builder-primary-bg);
   --moldy-code-bg: oklch(0.18 0.024 170);
   --moldy-code-header: oklch(0.225 0.028 170);
@@ -751,7 +750,6 @@
     --moldy-usage-bar-color: var(--usage-chart-requests);
   }
 
-  /* Phase 3 skill A/B baseline arm — muted contrast against the with-skill bar. */
   .moldy-usage-bar[data-usage-metric='baseline'] {
     --moldy-usage-bar-color: var(--muted-foreground);
   }
@@ -767,7 +765,6 @@
       linear-gradient(135deg, var(--moldy-mint), var(--moldy-sky), var(--moldy-violet)) border-box;
   }
 
-  /* Workflow loops (workflow-loop-plan 3.4): the back-edge is dashed. */
   .moldy-flow-loop .react-flow__edge-path {
     stroke-dasharray: 6 4;
   }
@@ -910,7 +907,6 @@
     animation: moldy-jump-highlight 1.5s ease-out;
   }
 
-  /* G6 in-conversation search — inline match highlight (CSS Custom Highlight API). */
   ::highlight(moldy-search-match) {
     background-color: color-mix(in srgb, var(--status-warn) 28%, transparent);
   }
@@ -3051,7 +3047,6 @@
   }
 }
 
-/* 스크롤은 동작하되 시각적 스크롤바는 숨김 — 대시보드 카드 영역 등에서 사용 */
 @utility scrollbar-hide {
   scrollbar-width: none;
   -ms-overflow-style: none;

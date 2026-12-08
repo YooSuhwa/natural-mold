@@ -226,10 +226,6 @@ function SharedError() {
   )
 }
 
-/**
- * Naive 200 wpm estimate. Tool calls / non-string content count as 0 to
- * avoid wild over-estimates from serialized payloads.
- */
 function useReadingMinutes(messages: Message[]): number {
   return useMemo(() => {
     const totalWords = messages.reduce((acc, m) => {

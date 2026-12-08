@@ -159,7 +159,7 @@ async def transfer_row(
     except IntegrityError as error:  # a concurrent rename took the name
         raise authorization_error("transfer_name_conflict") from error
     if moved.rowcount != 1:  # type: ignore[attr-defined]  # CursorResult for DML
-        raise authorization_error("stale_version")  # transferred concurrently
+        raise authorization_error("stale_version")
     if isinstance(row, Agent):
         await retire_room_agent(db, agent_id=row.id, org_id=ctx.org_id, tenant_id=ctx.tenant_id)
     owner_change = await on_owner_changed(db, row, previous_owner_id=previous, mode=authz.mode)

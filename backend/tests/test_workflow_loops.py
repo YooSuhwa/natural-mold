@@ -93,9 +93,6 @@ def _node(raw: dict[str, Any], node_id: str) -> dict[str, Any]:
     return next(node for node in raw["nodes"] if node["id"] == node_id)
 
 
-# --- publish checks -------------------------------------------------------------------
-
-
 def test_a_bounded_loop_from_a_decision_is_clean() -> None:
     raw = rewrite_until_passed()
     assert _codes(raw) == []
@@ -208,12 +205,12 @@ def test_previous_round_values_only_inside_the_loop_and_only_from_later_steps() 
     _node(raw, "review")["prompt"][1] = {
         "ref": {"node": "draft", "path": "/text", "previous": True}
     }
-    assert _codes(raw) == ["ref_previous_scope"]  # draft already ran in this round
+    assert _codes(raw) == ["ref_previous_scope"]
     raw = rewrite_until_passed()
     _node(raw, "done")["fields"]["why"] = [
         {"ref": {"node": "review", "path": "/feedback", "previous": True}}
     ]
-    assert _codes(raw) == ["ref_previous_scope"]  # done is outside the loop
+    assert _codes(raw) == ["ref_previous_scope"]
 
 
 def test_stored_definitions_keep_their_shape() -> None:
@@ -225,9 +222,6 @@ def test_stored_definitions_keep_their_shape() -> None:
     plain = copy.deepcopy(rewrite_until_passed())
     del _node(plain, "passed")["repeat"]
     assert "repeat" not in WorkflowDefinition.model_validate(plain).dump()["nodes"][3]
-
-
-# --- running ---------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -316,7 +310,7 @@ async def test_the_limit_exit_after_the_last_round_is_audited(
     assert await _job(run_id) == {"outcome": "failed"}
     detail = (await client.get(f"/api/workflow-runs/{run_id}")).json()
     assert _trail(detail)[-2:] == [("passed", 2, "limit"), ("stop", 1, None)]
-    assert len(fake.calls) == 4  # two rounds, never a third
+    assert len(fake.calls) == 4
     last = detail["steps"][-2]["output"]
     assert (last["limit_reached"], last["reason"], last["round"]) == (True, "max_rounds", 2)
     (event,) = (
@@ -382,4 +376,4 @@ async def test_a_worker_dying_mid_round_resumes_that_round_once(
     assert await _job(run_id) == {"outcome": "completed"}
     detail = (await client.get(f"/api/workflow-runs/{run_id}")).json()
     assert [(n, r) for n, r, _ in _trail(detail)].count(("review", 2)) == 1
-    assert len(fake.calls) == 4  # nothing ran twice
+    assert len(fake.calls) == 4

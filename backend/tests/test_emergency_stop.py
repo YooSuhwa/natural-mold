@@ -46,7 +46,7 @@ async def _agent_with_work(db: AsyncSession) -> tuple[Conversation, dict[str, An
     )
     assert interrupted is not None
     interrupted.tenant_id, interrupted.org_id = conversation.tenant_id, conversation.org_id
-    other = await seed_conversation(db)  # a second conversation of a second agent
+    other = await seed_conversation(db)
     running = ConversationRun(
         conversation_id=other.id,
         agent_id=agent_id,
@@ -132,7 +132,6 @@ async def test_stopping_an_agent_blocks_first_then_stops_everything_it_has_going
         "canceled",
         "emergency_stop",
     )
-    # The same target again is the same stop.
     again = await _stop(client, "agent", work["agent_id"])
     assert again.json()["id"] == body["id"]
 
@@ -218,7 +217,7 @@ async def test_a_release_needs_a_reason_restores_the_deployments_and_keeps_sched
         deployment = await check.get(AgentDeployment, work["deployment"])
         trigger = await check.get(AgentTrigger, work["trigger"])
     assert deployment is not None and deployment.status == "active"
-    assert trigger is not None and trigger.status == "paused"  # its owner resumes it
+    assert trigger is not None and trigger.status == "paused"
     await emergency.refuse_run(db, tenant_id=conversation.tenant_id, agent_id=work["agent_id"])
     assert (await client.get(URL)).json()["items"] == []
     history = (await client.get(f"{URL}?active=false")).json()["items"]

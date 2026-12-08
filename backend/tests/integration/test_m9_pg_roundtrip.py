@@ -122,10 +122,8 @@ def test_m9_roundtrip_preserves_user_created_mcp_connections(
     pg_engine: Engine,
     alembic_config: Config,
 ) -> None:
-    # Build an isolated m8 baseline from an empty database.
     command.upgrade(alembic_config, "m8_add_connections")
 
-    # Seed an mcp_server row (+ its corresponding tools row) to be migrated
     user_id = uuid.uuid4()
     server_id = uuid.uuid4()
     tool_id = uuid.uuid4()
@@ -168,10 +166,8 @@ def test_m9_roundtrip_preserves_user_created_mcp_connections(
             },
         )
 
-    # Apply m9
     command.upgrade(alembic_config, "m9_migrate_mcp_to_connections")
 
-    # Migrated row exists; tool FK pivoted; tracking table recorded
     with pg_engine.connect() as conn:
         migrated = conn.execute(
             sa.text(
@@ -203,7 +199,6 @@ def test_m9_roundtrip_preserves_user_created_mcp_connections(
         ).scalar()
         assert pivoted == migrated[0]
 
-    # Simulate a user manually creating another mcp-type connection
     user_conn_id = uuid.uuid4()
     with pg_engine.begin() as conn:
         conn.execute(
@@ -233,7 +228,6 @@ def test_m9_roundtrip_preserves_user_created_mcp_connections(
         ).fetchall()
         ids = {row[0] for row in rows}
         assert user_conn_id in ids, "user-created MCP connection was wiped"
-        # migrated one is gone
         assert len(ids) == 1
 
     # Re-upgrade to verify the migration remains idempotent. The isolated

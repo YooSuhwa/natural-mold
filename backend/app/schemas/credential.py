@@ -11,8 +11,6 @@ from pydantic import BaseModel, Field, computed_field, field_validator
 from app.credentials.personal import is_personal_definition
 from app.schemas.markers import check_reserved_marker
 
-# ---- Catalog ---------------------------------------------------------------
-
 
 class CredentialFieldSchema(BaseModel):
     name: str
@@ -38,9 +36,6 @@ class CredentialDefinitionSchema(BaseModel):
     properties: list[CredentialFieldSchema] = Field(default_factory=list)
     has_test: bool = False
     has_oauth: bool = False
-
-
-# ---- CRUD ------------------------------------------------------------------
 
 
 class CredentialCreate(BaseModel):
@@ -107,9 +102,6 @@ class CredentialResponse(BaseModel):
         return is_personal_definition(self.definition_key)
 
 
-# ---- Test ------------------------------------------------------------------
-
-
 class CredentialTestResponse(BaseModel):
     success: bool
     http_status: int | None = None
@@ -120,9 +112,6 @@ class CredentialTestResponse(BaseModel):
 class PreviewTestRequest(BaseModel):
     definition_key: str
     data: dict[str, Any]
-
-
-# ---- Audit log -------------------------------------------------------------
 
 
 class CredentialAuditLogResponse(BaseModel):
@@ -136,9 +125,6 @@ class CredentialAuditLogResponse(BaseModel):
     error: str | None = None
     log_metadata: dict[str, Any] | None = None
     created_at: datetime
-
-
-# ---- OAuth2 helpers --------------------------------------------------------
 
 
 class OAuth2AuthStartRequest(BaseModel):

@@ -23,7 +23,6 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 
-// Mock React.use() for params Promise
 vi.mock('react', async () => {
   const actual = await vi.importActual('react')
   return {
@@ -129,12 +128,10 @@ vi.mock('@/components/model/model-select', () => ({
   ),
 }))
 
-// Mock AssistantPanel
 vi.mock('@/components/agent/assistant-panel', () => ({
   AssistantPanel: () => <div data-testid="assistant-panel" />,
 }))
 
-// Mock complex UI components
 vi.mock('@/components/ui/alert-dialog', () => ({
   AlertDialog: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   AlertDialogContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -177,12 +174,10 @@ vi.mock('@/components/shared/delete-confirm-dialog', () => ({
     ) : null,
 }))
 
-// Mock Slider component
 vi.mock('@/components/ui/slider', () => ({
   Slider: () => <div data-testid="slider" />,
 }))
 
-// Agent fixture with new required fields
 const fullAgent = {
   ...mockAgent,
   runtime_name: 'test_agent',
@@ -283,7 +278,6 @@ describe('AgentSettingsPage', () => {
         params={{ agentId: 'agent-1' } as unknown as Promise<{ agentId: string }>}
       />,
     )
-    // ``tabs.form`` = "폼", ``tabs.visual`` = "비주얼"
     expect(screen.getByRole('tab', { name: /폼/ })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /비주얼/ })).toBeInTheDocument()
   })

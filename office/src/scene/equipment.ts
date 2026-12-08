@@ -13,7 +13,6 @@ import { honey, oak } from "./furniture";
 export { arcade, pingPong } from "./games";
 
 export function printerBench(k: ModelKit, g: Group) {
-  // Printed sheets, a desktop printer and drawers share the back-wall bench.
   k.box(g, honey, 2.7, 1.08, 0.91, 0, 0.54, 0);
   for (const x of [-0.66, 0.66])
     for (const y of [0.28, 0.76]) {

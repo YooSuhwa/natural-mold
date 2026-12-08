@@ -91,7 +91,7 @@ async def _launch_claimed_input(
     scope = await facade_attr("_input_company")(input_id)
     if scope is None:
         return None
-    async with facade_attr("_company_session")(scope) as db:  # I-06: the input's company
+    async with facade_attr("_company_session")(scope) as db:
         identity = await metadata.load_queue_input_identity(db, input_id)
         if identity is None or identity.run_id is None or identity.status != "claimed":
             return None
@@ -377,7 +377,7 @@ async def _fail_claimed_input(
     scope = await facade_attr("_input_company")(input_id)
     if scope is None:
         return
-    async with facade_attr("_company_session")(scope) as db:  # I-06: the input's company
+    async with facade_attr("_company_session")(scope) as db:
         identity = await metadata.load_queue_input_identity(db, input_id)
         if (
             identity is None

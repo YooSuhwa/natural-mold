@@ -68,15 +68,12 @@ def wire() -> Iterator[tuple[FgaWire, AuthzSettings]]:
 
 
 async def test_check_retries_when_server_returns_transient_failure(wire):
-    # Given: one transient server failure followed by a real SDK response.
     fixture, config = wire
     fixture.statuses = [503, 200]
-    # When: permission is checked through the pinned SDK adapter.
     async with client.open_client(config) as fga:
         result = await fga.check(
             client.CheckQuery(user="user:u", relation="can_run", object="agent:a")
         )
-        # Then: retries stay bounded and one successful operation is observed.
         assert result is True
         assert fga.metrics.counts[("check", "success")] == 1
     assert len(fixture.requests) == 2
@@ -88,16 +85,13 @@ async def test_check_fails_closed_when_server_never_responds_in_budget(wire):
     fixture, config = wire
     fixture.wait.clear()
     config.openfga_timeout_ms = 40
-    # When: an authorization request exceeds its entire operation budget.
     async with client.open_client(config) as fga:
         with pytest.raises(client.AuthzUnavailable):
             await fga.check(client.CheckQuery(user="user:u", relation="can_run", object="agent:a"))
-        # Then: failure is explicit and observable, never an implicit allow.
         assert fga.metrics.counts[("check", "error")] == 1
 
 
 async def test_batch_maps_correlation_ids_when_response_order_is_reversed(wire):
-    # Given: FGA returns checks in a different order than the request.
     fixture, config = wire
     fixture.payload = json.dumps(
         {"result": {"1": {"allowed": False}, "0": {"allowed": True}}}
@@ -106,15 +100,12 @@ async def test_batch_maps_correlation_ids_when_response_order_is_reversed(wire):
         client.CheckQuery(user="user:u", relation="can_run", object="agent:a"),
         client.CheckQuery(user="user:u", relation="can_run", object="agent:b"),
     )
-    # When: the batch completes.
     async with client.open_client(config) as fga:
         result = await fga.batch_check(queries)
-    # Then: each answer stays associated with the original check.
     assert result == (True, False)
 
 
 async def test_batch_fails_closed_when_any_check_has_error(wire):
-    # Given: one item failed in a successful HTTP batch response.
     fixture, config = wire
     fixture.payload = b'{"result":{"0":{"error":{"input_error":"validation_error"}}}}'
     # When / Then: partial batch errors cannot become a cached allow.

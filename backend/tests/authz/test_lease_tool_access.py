@@ -148,7 +148,7 @@ async def _run(lease, calls: list[dict[str, Any]]) -> tuple[list[ToolMessage], A
     agent = create_agent(model=model, tools=tools, middleware=[guard])
     result = await agent.ainvoke(cast(Any, {"messages": [HumanMessage("go")]}))
     messages = [m for m in result["messages"] if isinstance(m, ToolMessage)]
-    assert result["messages"][-1].content == "ok"  # graph reaches a bounded terminal state
+    assert result["messages"][-1].content == "ok"
     return messages, guard
 
 
@@ -289,7 +289,7 @@ async def test_handler_raised_dispatch_denial_becomes_bounded_error(db: AsyncSes
 
     messages, guard = await _run(lease, calls)
 
-    assert CALLS == ["nested:in_permit=True"]  # the handler ran inside its permit
+    assert CALLS == ["nested:in_permit=True"]
     assert [(m.tool_call_id, m.status, str(m.content)) for m in messages] == [
         ("call-nested", "error", "Tool call denied: nested_permit_denied")
     ]

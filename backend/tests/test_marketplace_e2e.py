@@ -55,10 +55,6 @@ from tests.authz.unit_scope_fixture import (
 )
 from tests.conftest import TestSession, override_get_db
 
-# ---------------------------------------------------------------------------
-# Helpers — multi-user clients + seed data
-# ---------------------------------------------------------------------------
-
 
 def _now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
@@ -200,11 +196,6 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
         yield session
 
 
-# ===========================================================================
-# Scenario 10.1 — built-in skill (k-skill) install + agent attach
-# ===========================================================================
-
-
 class TestScenario_10_1_BuiltInSkillInstall:
     """PRD §10.1: 사용자가 Marketplace에서 ``korean-spell-check`` 같은
     built-in skill을 찾아 install → 자기 ``skills`` row 생성 → agent 설정에서
@@ -231,13 +222,11 @@ class TestScenario_10_1_BuiltInSkillInstall:
 
         with patch.object(skill_service.settings, "data_root", str(tmp_path)):
             async with await _client_for(_user(user_id)) as client:
-                # Catalog returns the system item.
                 catalog = await client.get("/api/marketplace/items?visibility=system")
                 assert catalog.status_code == 200
                 catalog_slugs = {r["slug"] for r in catalog.json()}
                 assert item.slug in catalog_slugs
 
-                # Install creates a user-owned Skill row.
                 inst = await client.post(
                     f"/api/marketplace/items/{item.id}/install",
                     json={"install_mode": "reuse_or_update"},
@@ -261,11 +250,6 @@ class TestScenario_10_1_BuiltInSkillInstall:
         )
 
 
-# ===========================================================================
-# Scenario 10.2 — credential required → needs_setup → binding → active
-# ===========================================================================
-
-
 class TestScenario_10_2_CredentialRequiredFlow:
     """PRD §10.2: ``srt-booking`` 설치 시 SRT 계정 credential 필요.
     binding 없이 install_missing_credentials=needs_setup → install_status='needs_setup'.
@@ -286,7 +270,6 @@ class TestScenario_10_2_CredentialRequiredFlow:
             is_system=True,
             source_kind="k-skill",
         )
-        # Attach a required SRT credential requirement.
         version.credential_requirements = [
             {
                 "key": "srt_account",
@@ -320,11 +303,6 @@ class TestScenario_10_2_CredentialRequiredFlow:
         )
 
 
-# ===========================================================================
-# Scenario 10.3 — user publishes own skill → another user installs
-# ===========================================================================
-
-
 class TestScenario_10_3_PublishThenInstallByPeer:
     """PRD §10.3: 사용자 A가 자기 skill을 public publish → 사용자 B가 install."""
 
@@ -338,7 +316,6 @@ class TestScenario_10_3_PublishThenInstallByPeer:
         await _seed_user(db_session, user_b)
 
         with patch.object(skill_service.settings, "data_root", str(tmp_path)):
-            # User A creates a text skill + publishes it.
             skill = await create_test_text_skill(
                 db_session,
                 TextSkillCreation(
@@ -369,7 +346,6 @@ class TestScenario_10_3_PublishThenInstallByPeer:
             async with await _client_for(_user(user_b)) as client_b:
                 detail = await client_b.get(f"/api/marketplace/items/{item_id}")
                 assert detail.status_code == 200, detail.text
-                # User B installs.
                 inst = await client_b.post(
                     f"/api/marketplace/items/{item_id}/install",
                     json={"install_mode": "reuse_or_update"},
@@ -385,11 +361,6 @@ class TestScenario_10_3_PublishThenInstallByPeer:
         assert new_skill.source_marketplace_item_id == uuid.UUID(item_id)
         # Origin reflects "I imported it" (not k-skill, not created_by_me).
         assert new_skill.origin_kind in ("community", "imported_by_me")
-
-
-# ===========================================================================
-# Scenario 10.4 — restricted ACL: only allowed users see/install
-# ===========================================================================
 
 
 class TestScenario_10_4_RestrictedACL:
@@ -426,7 +397,6 @@ class TestScenario_10_4_RestrictedACL:
             storage_path=snap,
             visibility="restricted",
         )
-        # Insert ACL entry for user B.
         from app.models.marketplace import MarketplaceItemACL
 
         db_session.add(MarketplaceItemACL(item_id=item.id, user_id=user_b, permission="install"))
@@ -445,7 +415,6 @@ class TestScenario_10_4_RestrictedACL:
                 "non-ACL install must collapse to 404, not 403 — enumeration oracle leak"
             )
 
-            # User B — full flow.
             async with await _client_for(_user(user_b)) as client_b:
                 r_detail_b = await client_b.get(f"/api/marketplace/items/{item.id}")
                 assert r_detail_b.status_code == 200
@@ -454,11 +423,6 @@ class TestScenario_10_4_RestrictedACL:
                     json={"install_mode": "reuse_or_update"},
                 )
         assert r_install_b.status_code == 201, r_install_b.text
-
-
-# ===========================================================================
-# Scenario 10.5 — update available: overwrite vs install_new_copy
-# ===========================================================================
 
 
 class TestScenario_10_5_UpdateStrategies:
@@ -509,7 +473,6 @@ class TestScenario_10_5_UpdateStrategies:
                 fresh_item.latest_version_id = v2.id
                 await db_session.commit()
 
-                # Apply overwrite strategy.
                 upd = await client.post(
                     f"/api/marketplace/installations/{installation_id}/update",
                     json={"strategy": "overwrite"},
@@ -517,15 +480,9 @@ class TestScenario_10_5_UpdateStrategies:
 
         assert upd.status_code == 200, upd.text
         body = upd.json()
-        # Installation now points at v2.
         assert body["version_id"] == str(v2.id)
         assert body["installed_skill_id"] == installed_skill_id
         assert body["is_dirty"] is False  # overwrite resets dirty
-
-
-# ===========================================================================
-# Scenario 10.6 — publication status visible on owner's skill detail
-# ===========================================================================
 
 
 class TestScenario_10_6_PublicationStatusBadge:
@@ -550,12 +507,10 @@ class TestScenario_10_6_PublicationStatusBadge:
             await db_session.commit()
 
             async with await _client_for(_user(user_id)) as client:
-                # Before publish — not_published.
                 r0 = await client.get(f"/api/skills/{skill.id}")
                 assert r0.status_code == 200
                 assert r0.json()["publication_summary"]["state"] == "not_published"
 
-                # Publish as private — published_private.
                 pub = await client.post(
                     f"/api/marketplace/items/from-skill/{skill.id}",
                     json={"visibility": "private", "name": "Pub Probe"},
@@ -566,11 +521,6 @@ class TestScenario_10_6_PublicationStatusBadge:
                 assert r1.status_code == 200
                 state = r1.json()["publication_summary"]["state"]
                 assert state == "published_private", f"expected published_private, got {state!r}"
-
-
-# ===========================================================================
-# Scenario 10.7 — super_user lists a public-unlisted item
-# ===========================================================================
 
 
 class TestScenario_10_7_SuperUserListsItem:
@@ -597,13 +547,9 @@ class TestScenario_10_7_SuperUserListsItem:
         )
 
         async with await _client_for(_user(user_id)) as client:
-            # Default catalog excludes unlisted-public.
             r0 = await client.get("/api/marketplace/items?visibility=public&is_listed=true")
             assert item.slug not in {row["slug"] for row in r0.json()}
 
-        # Super_user flips the flag (admin endpoint may not exist yet —
-        # exercise the DB invariant directly to confirm the catalog
-        # respects ``is_listed`` immediately).
         fresh_item = await db_session.get(MarketplaceItem, item.id)
         assert fresh_item is not None
         fresh_item.is_listed = True

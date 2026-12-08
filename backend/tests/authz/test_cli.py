@@ -10,7 +10,6 @@ from app.config import settings
 async def test_read_commands_reject_missing_pinned_model(
     monkeypatch: pytest.MonkeyPatch, command: str
 ) -> None:
-    # Given: neither a store nor a model has been pinned after bootstrap.
     monkeypatch.setattr(settings, "openfga_store_id", "")
     monkeypatch.setattr(settings, "openfga_model_id", "")
     # When / Then: never fall back to an unrelated server's latest model.

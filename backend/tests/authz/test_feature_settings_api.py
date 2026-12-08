@@ -275,7 +275,6 @@ async def test_a_company_admin_turns_it_on_with_a_version_and_a_record(
     await db.refresh(tenant)
     assert tenant.settings["features"] == {CHAT_STEER: True}
 
-    # Saving the same value again changes neither the version nor the history.
     again = await _put(client, COMPANY, True)
     assert again.headers["ETag"] == changed.headers["ETag"]
     assert len(again.json()["history"]) == 1
@@ -295,7 +294,6 @@ async def test_an_operator_stop_does_not_change_what_the_company_itself_says(
     row = _steer((await client.get(COMPANY)).json())
     inherited = _steer((await client.get(ORG)).json())
 
-    # Off because of the operator, and the company's own switch is still off by default.
     assert (row["value"], row["blocked_by"], row["allowed_above"]) == (False, "operator", False)
     assert (inherited["blocked_by"], inherited["own"], inherited["allowed_above"]) == (
         "operator",
@@ -358,7 +356,6 @@ async def test_an_organization_turns_off_what_the_company_allows(
     assert (entry["before"], entry["after"]) == (None, False)
     [event] = [e for e in await actions(TEST_ORG_ID) if e.action == "feature.setting_update"]
     assert event.org_id == TEST_ORG_ID and event.tenant_id == TEST_TENANT_ID
-    # The company's own history is separate from the organization's.
     assert len((await client.get(COMPANY)).json()["history"]) == 1
     mine = {row["key"]: row for row in (await client.get(MINE)).json()["settings"]}
     assert (mine[CHAT_STEER]["value"], mine[CHAT_STEER]["blocked_by"]) == (False, "organization")

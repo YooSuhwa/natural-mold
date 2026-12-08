@@ -234,7 +234,7 @@ async def test_a_run_that_began_is_not_started_again_by_the_next_worker(
         claim = await service.claim(other, worker_id=first.worker_id, types=(API_JOB,), lease=lease)
         assert claim is not None
         run = (await other.scalars(select(AgentApiRun))).one()
-        run.status = "running"  # what the first worker's execution recorded
+        run.status = "running"
         job = await other.get(Job, claim.job_id)
         assert job is not None
         job.lease_until = service.now() - timedelta(seconds=1)
@@ -404,7 +404,7 @@ async def test_a_run_whose_workers_left_is_taken_back_by_the_request(
         )
     )
     await asyncio.wait_for(waiting.wait(), 10)
-    async with TestSession() as other:  # the last run worker is gone before it claimed
+    async with TestSession() as other:
         await other.execute(delete(JobWorker))
         if not deployment_still_active:
             stored = await other.get(AgentDeployment, deployment.id)

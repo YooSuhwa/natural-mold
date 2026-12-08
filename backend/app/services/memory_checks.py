@@ -56,7 +56,6 @@ _MIN_JOINED_DIGITS = 9
 
 _KO = r"(?<![가-힣])"  # a Korean keyword starts a word (particles may follow)
 _SENSITIVE_PATTERNS = (
-    # health / medical
     re.compile(
         _KO + r"(질병|질환|병원|진단|투병|입원|수술|처방|복용|정신과|우울증|공황|불면증|"
         r"당뇨|고혈압|암 진단|항암|치매|장애|임신|난임|유산|건강 상태|병력)"
@@ -67,17 +66,14 @@ _SENSITIVE_PATTERNS = (
         r"disabilit\w*|hiv|medical condition)\b",
         re.IGNORECASE,
     ),
-    # religion
     re.compile(_KO + r"(종교|신앙|교회|성당|사찰|예배|미사|불교|기독교|천주교|개신교|이슬람|무교)"),
     re.compile(
         r"\b(religio\w*|church|mosque|synagogue|christian|muslim|buddhis\w*|catholic|"
         r"jewish|atheist)\b",
         re.IGNORECASE,
     ),
-    # trade union
     re.compile(_KO + r"(노조|노동조합|조합원)"),
     re.compile(r"\b(labou?r union|trade union|union member\w*)\b", re.IGNORECASE),
-    # politics
     re.compile(
         _KO + r"(정당|정치 성향|정치적 성향|지지 정당|지지하는 정당|당원|더불어민주당|"
         r"국민의힘|정의당|투표했)"
@@ -86,12 +82,10 @@ _SENSITIVE_PATTERNS = (
         r"\b(political (party|view\w*|affiliation)|voted for|democrat\w*|republican\w*)\b",
         re.IGNORECASE,
     ),
-    # sex life / orientation
     re.compile(_KO + r"(성생활|성적 지향|성 정체성|성정체성|동성애|성소수자|양성애|트랜스젠더)"),
     re.compile(
         r"\b(sex life|sexual orientation|gay|lesbian|bisexual|transgender)\b", re.IGNORECASE
     ),
-    # criminal record
     re.compile(
         _KO + r"(전과(?![목])|범죄 경력|범죄경력|범죄 기록|징역|집행유예|벌금형|수감|구속|체포|"
         r"실형|기소)"
@@ -192,8 +186,6 @@ def check_memory_text(text: str) -> MemoryCheck:
     )
     return MemoryCheck(rejected=None, flags=frozenset(flags), sensitivity=sensitivity)
 
-
-# --- near-duplicate guard (GBrain, §3.5 / §5.3-2-6) --------------------------------------
 
 _NEGATIONS = (
     re.compile(r"(?<![가-힣])안(?= )"),  # "안 해" (안녕/안내 untouched)

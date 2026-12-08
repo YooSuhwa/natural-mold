@@ -25,7 +25,6 @@ async def test_member_reads_org_metadata_and_cannot_change_policy(
 ) -> None:
     # Given: an active builder/member without organization governance authority.
     response = await raw_client.get(f"/api/orgs/{org_fixture.first}")
-    # When: the member reads organization information.
     assert response.status_code == 200
     body = response.json()
     assert body["id"] == str(org_fixture.first)
@@ -60,7 +59,6 @@ async def test_scoped_admin_updates_policy_and_stale_version_is_rejected(
     original = await raw_client.get(f"/api/orgs/{org_fixture.first}")
     assert original.status_code == 200
     headers = {**org_fixture.session.headers(), "If-Match": original.headers["etag"]}
-    # When: an organization admin updates metadata and one known policy field.
     changed = await raw_client.patch(
         f"/api/orgs/{org_fixture.first}",
         json={"name": "New organization", "settings": {"default_member_role": "builder"}},

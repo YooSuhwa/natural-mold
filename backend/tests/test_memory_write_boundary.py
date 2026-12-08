@@ -6,7 +6,6 @@ from pathlib import Path
 import pytest
 
 APP = Path(__file__).resolve().parents[1] / "app"
-# Constructors and SQLAlchemy bulk writes both bypass admission at the API boundary.
 ALLOWED = {
     "MemoryRecord": {
         ("services/memory_service.py", "create_memory_record"),

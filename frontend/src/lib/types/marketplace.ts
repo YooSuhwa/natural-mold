@@ -1,8 +1,3 @@
-// Marketplace domain types — mirror backend `app/marketplace/schemas.py`.
-// Phase 1 (ADR-017) — Skill marketplace only. Agents/MCP entries reserved
-// for Phase 2+ but already typed so the same components can branch by
-// ``resource_type``.
-
 export type MarketplaceResourceType = 'agent' | 'mcp' | 'skill'
 
 export type MarketplaceVisibility = 'private' | 'restricted' | 'public' | 'unlisted' | 'system'
@@ -151,10 +146,6 @@ export interface MarketplaceItemsPage {
   next_offset?: number | null
 }
 
-// ---------------------------------------------------------------------------
-// Credential requirements (skill side + publish side)
-// ---------------------------------------------------------------------------
-
 export type RequirementInjection = 'env' | 'config'
 export type RequirementScope = 'user' | 'system_dependency' | 'manual'
 
@@ -181,10 +172,6 @@ export interface SkillCredentialBinding {
   created_at: string
   updated_at: string
 }
-
-// ---------------------------------------------------------------------------
-// Install / update
-// ---------------------------------------------------------------------------
 
 export type InstallMode = 'reuse_or_update' | 'new_copy' | 'overwrite_existing'
 export type InstallMissingCredentialsMode = 'reject' | 'needs_setup'
@@ -246,10 +233,6 @@ export interface CreateAgentFromBlueprintBody {
   dependency_bindings?: Record<string, Record<string, string>>
 }
 
-// ---------------------------------------------------------------------------
-// Publish / manage
-// ---------------------------------------------------------------------------
-
 export interface PublishSkillBody {
   item_id?: string | null
   visibility: 'private' | 'restricted' | 'public' | 'unlisted'
@@ -310,10 +293,6 @@ export interface MarketplaceItemACLBody {
   permission?: 'view' | 'install' | 'manage'
 }
 
-// ---------------------------------------------------------------------------
-// Catalog filters (query params)
-// ---------------------------------------------------------------------------
-
 export interface MarketplaceListFilters {
   resource_type?: MarketplaceResourceType
   q?: string
@@ -327,10 +306,6 @@ export interface MarketplaceListFilters {
   limit?: number
   offset?: number
 }
-
-// ---------------------------------------------------------------------------
-// k-skill sync status (admin)
-// ---------------------------------------------------------------------------
 
 export interface KSkillSyncStatusItem {
   id: string

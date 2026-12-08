@@ -152,9 +152,6 @@ _VALUE_MASK_PATTERNS: Final = (
     # own response; the ``eyJ`` anchor + fixed 3-segment shape is highly
     # specific (near-zero false positive) and linear.
     (re.compile(r"\beyJ[\w-]+\.[\w-]+\.[\w-]+"), "<redacted>"),
-    # OpenAI-style keys: ``sk-...`` (incl. ``sk-proj-...``) with a long body.
-    # KEPT (M2): covers an ``sk-`` key the LLM echoes/generates that is not in
-    # the run set; anchored prefix + ``{20,}`` bounded body keeps it linear.
     (re.compile(r"\bsk-(?:[A-Za-z0-9_-]+-)?[A-Za-z0-9]{20,}"), "<redacted>"),
     # Non-standard auth cookie token names emitted as ``moldy_at=...``.
     # KEPT (M2): app-specific cookie names that an external system / browser

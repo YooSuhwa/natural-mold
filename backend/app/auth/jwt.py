@@ -50,10 +50,6 @@ class TokenPayload(BaseModel):
     is_super_user: bool = False
 
 
-# ---------------------------------------------------------------------------
-# Secret resolution
-# ---------------------------------------------------------------------------
-
 # Dev fallback — ephemeral key, regenerated each process restart. WARNING
 # is emitted once so any production deploy without ``JWT_SECRET`` set is
 # obvious in logs; tests silence via ``caplog`` filter when desired.
@@ -76,11 +72,6 @@ def _resolve_secret() -> str:
     if _ephemeral_secret is None:
         _ephemeral_secret = secrets.token_urlsafe(48)
     return _ephemeral_secret
-
-
-# ---------------------------------------------------------------------------
-# Encoders
-# ---------------------------------------------------------------------------
 
 
 def _encode(payload: dict[str, object]) -> str:
@@ -156,11 +147,6 @@ def create_csrf_token(user_id: uuid.UUID) -> str:
         "jti": uuid.uuid4().hex,
     }
     return _encode(payload)
-
-
-# ---------------------------------------------------------------------------
-# Decoder
-# ---------------------------------------------------------------------------
 
 
 def decode_token(token: str, *, expected_type: TokenType) -> TokenPayload:

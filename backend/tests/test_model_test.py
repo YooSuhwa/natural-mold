@@ -37,10 +37,6 @@ from app.services.model_test import (
 from tests.authz.unit_scope_fixture import create_test_credential, unit_context
 from tests.conftest import TEST_USER_ID
 
-# ---------------------------------------------------------------------------
-# Test fixtures + helpers
-# ---------------------------------------------------------------------------
-
 
 @pytest.fixture(autouse=True)
 async def _ensure_test_user(db: AsyncSession):
@@ -88,11 +84,6 @@ def _delay_ainvoke(seconds: float):
     return patch.object(ChatOpenAI, "ainvoke", _ainvoke)
 
 
-# ---------------------------------------------------------------------------
-# Pure helpers — clean error / curl / classify
-# ---------------------------------------------------------------------------
-
-
 def test_clean_error_strips_provider_prefix() -> None:
     raw = "litellm.AuthenticationError: invalid api key"
     assert _clean_error_message(raw) == "invalid api key"
@@ -124,7 +115,6 @@ def test_build_curl_masks_authorization_bearer() -> None:
     )
     curl = _build_curl(request)
 
-    # The placeholder is in the curl, the secret is not.
     assert "${API_KEY}" in curl
     assert "sk-very-secret-do-not-leak" not in curl
     # The reconstructed request body should mention masked Authorization too —
@@ -155,7 +145,6 @@ def test_build_curl_masks_google_query_string_key() -> None:
     )
     curl = _build_curl(request)
     assert "AIza-secret" not in curl
-    # Replaced ``key=***`` → ``key=${API_KEY}``.
     assert "key=${API_KEY}" in curl
 
 
@@ -196,11 +185,6 @@ def test_classify_timeout_for_httpx_timeout() -> None:
     assert err.kind == "timeout"
 
 
-# ---------------------------------------------------------------------------
-# run_model_test — happy + error paths
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_run_model_test_success_with_pricing() -> None:
     with _stub_ainvoke("pong", tokens_in=5, tokens_out=2):
@@ -218,7 +202,6 @@ async def test_run_model_test_success_with_pricing() -> None:
     assert result.response == "pong"
     assert result.tokens_in == 5
     assert result.tokens_out == 2
-    # 5 * 0.000001 + 2 * 0.000002 = 0.000009
     assert result.estimated_cost_usd == pytest.approx(0.000009, rel=1e-6)
     assert result.error is None
     assert result.curl_command is not None
@@ -307,11 +290,6 @@ async def test_run_model_test_timeout(monkeypatch) -> None:
 
     assert result.success is False
     assert result.error and result.error.kind == "timeout"
-
-
-# ---------------------------------------------------------------------------
-# Router: /api/models/{id}/test
-# ---------------------------------------------------------------------------
 
 
 async def _create_credential(
@@ -426,11 +404,6 @@ async def test_router_test_registered_model_404_for_unknown_credential(
     assert response.status_code == 404
 
 
-# ---------------------------------------------------------------------------
-# Router: /api/models/test-preview
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_router_test_preview_success(client: AsyncClient, db: AsyncSession) -> None:
     cred_id = await _create_credential(db)
@@ -492,11 +465,6 @@ async def test_router_test_preview_404_for_unknown_credential(
     assert response.status_code == 404
 
 
-# ---------------------------------------------------------------------------
-# Curl regex sanity (cross-check between helper and router payload)
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_router_curl_never_contains_real_key(client: AsyncClient, db: AsyncSession) -> None:
     cred_id = await _create_credential(db, data={"api_key": "sk-LEAK-DETECTOR"})
@@ -525,13 +493,7 @@ def test_curl_command_format_is_shell_safe() -> None:
     )
     curl = _build_curl(request)
     assert curl.startswith("curl -X POST '")
-    # ``-d`` block carries the JSON body — match a JSON-ish opener.
     assert re.search(r"-d '\{", curl) is not None
-
-
-# ---------------------------------------------------------------------------
-# Embedding models (memory plan Q14): embed one text instead of chatting
-# ---------------------------------------------------------------------------
 
 
 def _embedding_reply(width: int, status: int = 200) -> httpx.MockTransport:

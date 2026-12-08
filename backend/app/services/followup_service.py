@@ -72,7 +72,6 @@ def _sanitize_suggestion(raw: str) -> str | None:
         if not text or text.startswith("```"):
             continue
         text = text.lstrip("-*•").strip()
-        # "1. " / "1) " 류 번호 접두 제거.
         head = text.split(" ", 1)
         if len(head) == 2 and head[0].rstrip(".)").isdigit():
             text = head[1].strip()

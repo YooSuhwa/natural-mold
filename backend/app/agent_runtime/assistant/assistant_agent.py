@@ -32,9 +32,6 @@ from app.services.system_credential_resolver import resolve_system_model
 
 logger = logging.getLogger(__name__)
 
-# Assistant 시스템 프롬프트 파일 경로
-# __file__ = backend/app/agent_runtime/assistant/assistant_agent.py
-# .parent = assistant/ (prompt.md와 같은 디렉토리)
 _PROMPT_PATH = Path(__file__).resolve().parent / "prompt.md"
 
 

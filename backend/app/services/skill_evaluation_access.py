@@ -67,7 +67,7 @@ class SkillEvaluationAccessPlanner:
         if self.authz is None:
             try:
                 self.authz = authz_runtime.runtime_authz()
-            except RuntimeError:  # the process service is not running
+            except RuntimeError:
                 raise SkillEvaluationAuthzUnavailable from None
         return self.authz
 

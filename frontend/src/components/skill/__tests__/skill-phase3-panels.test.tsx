@@ -232,7 +232,6 @@ describe('SkillFeedbackCard', () => {
     const user = userEvent.setup()
     render(<SkillFeedbackCard skillId="skill-1" />)
 
-    // Switch to down without opening the comment editor.
     await user.click(screen.getByTestId('skill-feedback-down'))
 
     expect(mockUpsertFeedback).toHaveBeenCalledWith(

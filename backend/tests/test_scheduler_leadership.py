@@ -27,7 +27,6 @@ from tests.conftest import TEST_USER_ID, TestSession
 async def test_nonleader_retries_and_activates_scheduler_after_takeover(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given a process that does not currently hold scheduler leadership.
     runtime = importlib.import_module("app.scheduler_runtime")
     events: list[str] = []
 
@@ -50,7 +49,6 @@ async def test_nonleader_retries_and_activates_scheduler_after_takeover(
     monkeypatch.setattr(runtime, "activate_scheduler", activate)
     monkeypatch.setattr(runtime, "stop_scheduler", stop)
 
-    # When one leadership maintenance tick runs.
     is_leader = await runtime.maintain_scheduler_leadership()
 
     # Then the stale local scheduler is fenced before the process takes over.
@@ -62,7 +60,6 @@ async def test_nonleader_retries_and_activates_scheduler_after_takeover(
 async def test_failed_takeover_releases_leadership_for_next_retry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given leadership is acquired but shared-trigger reconciliation fails.
     runtime = importlib.import_module("app.scheduler_runtime")
     events: list[str] = []
     monkeypatch.setattr(runtime, "scheduler_leader_is_healthy", AsyncMock(return_value=False))
@@ -79,7 +76,6 @@ async def test_failed_takeover_releases_leadership_for_next_retry(
 
     monkeypatch.setattr(runtime, "release_scheduler_leader", release)
 
-    # When the new leader cannot finish activation.
     is_leader = await runtime.maintain_scheduler_leadership()
 
     # Then its paused scheduler and lock are cleared so the next tick can retry.
@@ -91,7 +87,6 @@ async def test_failed_takeover_releases_leadership_for_next_retry(
 async def test_scheduled_trigger_is_fenced_immediately_after_leadership_loss(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given a due trigger in a process that no longer owns scheduler leadership.
     import app.agent_runtime.trigger_executor as trigger_executor
     import app.scheduler as scheduler
 
@@ -99,7 +94,6 @@ async def test_scheduled_trigger_is_fenced_immediately_after_leadership_loss(
     monkeypatch.setattr(trigger_executor, "execute_trigger", execute_trigger)
     monkeypatch.setattr(scheduler, "scheduler_leader_is_healthy", AsyncMock(return_value=False))
 
-    # When the stale process attempts to execute its persisted scheduled job.
     await scheduler.execute_scheduled_trigger(str(uuid.uuid4()), "schedule-fingerprint")
 
     # Then user work is fenced before the trigger executor is entered.
@@ -110,7 +104,6 @@ async def test_scheduled_trigger_is_fenced_immediately_after_leadership_loss(
 async def test_scheduler_activation_reconciles_persisted_jobs_before_resume(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given a newly elected leader with a stopped scheduler.
     runtime = importlib.import_module("app.scheduler_runtime")
     events: list[str] = []
 
@@ -153,7 +146,6 @@ async def test_scheduler_activation_reconciles_persisted_jobs_before_resume(
     ):
         monkeypatch.setattr(runtime, registration_name, lambda: None)
 
-    # When leadership activation rebuilds process-local jobs.
     await runtime.activate_scheduler()
 
     # Then persisted jobs cannot execute until shared definitions are reconciled.
@@ -164,13 +156,11 @@ async def test_scheduler_activation_reconciles_persisted_jobs_before_resume(
 async def test_leader_owned_maintenance_job_is_fenced_after_lock_loss(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given a persisted maintenance job in a process that lost leadership.
     runtime = importlib.import_module("app.scheduler_runtime")
     rotation = AsyncMock()
     monkeypatch.setattr(runtime, "scheduler_leader_is_healthy", AsyncMock(return_value=False))
     monkeypatch.setattr(runtime, "rotate_credentials_to_active_key", rotation)
 
-    # When the old scheduler submits the due job before its next monitor tick.
     await runtime.run_leader_scheduler_job(LeaderSchedulerJobId.CREDENTIAL_ROTATION)
 
     # Then maintenance work is fenced before touching shared state.
@@ -181,7 +171,6 @@ async def test_leader_owned_maintenance_job_is_fenced_after_lock_loss(
 async def test_maintenance_job_registration_uses_leader_fenced_dispatcher(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given a running scheduler owned by this process.
     import app.scheduler as scheduler_module
     import app.scheduler_runtime as runtime
 
@@ -190,7 +179,6 @@ async def test_maintenance_job_registration_uses_leader_fenced_dispatcher(
     monkeypatch.setattr(scheduler_module, "get_scheduler", lambda: scheduler)
 
     try:
-        # When a persisted maintenance job is registered.
         scheduler_module.register_broker_eviction_job()
 
         # Then the durable job targets the leadership-fenced dispatcher.
@@ -242,7 +230,6 @@ async def test_leader_reconciles_trigger_changes_written_by_another_process(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given active and paused definitions written to the shared database.
     runtime = importlib.import_module("app.scheduler_runtime")
     active = await _seed_trigger(db, status="active")
     paused = await _seed_trigger(db, status="paused")
@@ -256,10 +243,8 @@ async def test_leader_reconciles_trigger_changes_written_by_another_process(
     add_trigger_job(paused.id, "interval", {"interval_minutes": 10})
 
     try:
-        # When the leader performs its periodic database reconciliation.
         await runtime.reconcile_trigger_jobs()
 
-        # Then only the active database definition has a scheduled job.
         assert scheduler.get_job(f"trigger_{active.id}") is not None
         assert scheduler.get_job(f"trigger_{paused.id}") is None
         async with TestSession() as verification_db:
@@ -278,7 +263,6 @@ async def test_reconciliation_preserves_next_run_for_unchanged_interval(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given a leader that has already scheduled an active interval trigger.
     runtime = importlib.import_module("app.scheduler_runtime")
     active = await _seed_trigger(db, status="active")
     scheduler = AsyncIOScheduler(jobstores={"default": MemoryJobStore()})
@@ -293,7 +277,6 @@ async def test_reconciliation_preserves_next_run_for_unchanged_interval(
         assert first_job is not None
         first_next_run = first_job.next_run_time
 
-        # When the same database definition is reconciled again.
         await runtime.reconcile_trigger_jobs()
 
         # Then its existing cadence is preserved instead of restarting the interval.
@@ -309,7 +292,6 @@ async def test_reconciliation_replaces_job_after_remote_schedule_change(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given an active trigger already scheduled from the shared database.
     runtime = importlib.import_module("app.scheduler_runtime")
     active = await _seed_trigger(db, status="active")
     scheduler = AsyncIOScheduler(jobstores={"default": MemoryJobStore()})
@@ -323,7 +305,6 @@ async def test_reconciliation_replaces_job_after_remote_schedule_change(
         active.schedule_config = {"interval_minutes": 20}
         await db.commit()
 
-        # When the leader observes a schedule change written by another process.
         await runtime.reconcile_trigger_jobs()
 
         # Then the process-local job is replaced with the new cadence.
@@ -341,7 +322,6 @@ async def test_reconciliation_skips_an_unusable_schedule_and_keeps_the_rest(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Both jobs are registered before one schedule becomes unreadable.
     runtime = importlib.import_module("app.scheduler_runtime")
     good = await _seed_trigger(db, status="active")
     bad = await _seed_trigger(db, status="active")

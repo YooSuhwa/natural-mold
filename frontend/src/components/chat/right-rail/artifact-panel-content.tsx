@@ -46,7 +46,6 @@ function selectedArtifactForPayload(
   return items[0] ?? null
 }
 
-/** 생성 산출물 1개 행 — 클릭 시 우측 레일 미리보기 페인으로 전환(기존 동작 유지). */
 function GeneratedFileRow({
   artifact,
   active,

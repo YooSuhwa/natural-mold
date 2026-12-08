@@ -73,7 +73,7 @@ class ToolDenial:
 class LeaseBoundToolMiddleware(AgentMiddleware):
     """Zero-tool leaf guard binding every tool dispatch to one prepared lease."""
 
-    tools = ()  # the guard never contributes a tool schema
+    tools = ()
 
     def __init__(
         self,

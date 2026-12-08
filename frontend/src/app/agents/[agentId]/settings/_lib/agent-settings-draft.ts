@@ -24,7 +24,6 @@ export type AgentSettingsDraft = {
   selectedMcpToolIds: Set<string>
   selectedSkillIds: Set<string>
   selectedSubAgentIds: Set<string>
-  /** S29: linked ids whose link is required (12.2). */
   requiredLinkIds: Set<string>
   temperature: number
   topP: number
@@ -76,7 +75,6 @@ function runtimePoliciesEqual(
   return jsonEqual(comparablePolicy(left), comparablePolicy(right))
 }
 
-// Every wire section must participate when an editor decides whether to save.
 function comparablePolicy(policy: RuntimePolicyV1) {
   return {
     version: policy.version,

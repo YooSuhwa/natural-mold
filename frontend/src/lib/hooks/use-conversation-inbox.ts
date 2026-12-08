@@ -40,7 +40,7 @@ export function useAgentInboxSteers(conversationId: string | null | undefined, w
   const history = useQuery({
     queryKey: conversationQueryKeys.steers(conversationId ?? ''),
     queryFn: ({ signal }) => conversationRunSteersApi.list(conversationId ?? '', signal),
-    enabled: false, // Observe the history already loaded by the composer.
+    enabled: false,
     select: mayHaveOutstandingAgentSteers,
   })
   const enabled = Boolean(conversationId) && (accepting || history.data === true)

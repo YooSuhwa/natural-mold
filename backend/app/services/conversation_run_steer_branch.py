@@ -175,7 +175,7 @@ async def pin_steer_continuation(
             if await _pin(db, conversation, queued, steer, context):
                 return True
         except SQLAlchemyError:
-            raise  # Let the worker retry the entire transaction.
+            raise
         except Exception as exc:  # noqa: BLE001 - an unproven branch cannot start a new run
             logger.warning("Steer branch unavailable for %s (%s)", steer.id, type(exc).__name__)
         steer.status = "needs_review"

@@ -118,7 +118,6 @@ async def measure(
     if mode == "shape_only":
         request.criteria = [criterion.model_copy(update={"reference_rows": []})]
     elif mode == "single_source":
-        # This separate user instruction specifies a single exact source for the entire table.
         request.criteria = [
             criterion.model_copy(
                 update={"reference_rows": [], "column_equals": {"source": _SINGLE_SOURCE}}

@@ -75,7 +75,6 @@ describe('deriveStatusRows', () => {
     const byKey = Object.fromEntries(rows.map((row) => [row.key, row]))
     expect(byKey.trigger.tone).toBe('good')
     expect(byKey.frontmatter.tone).toBe('pass')
-    // 미분류 이슈가 없으면 폴백 행도 없다.
     expect(byKey.other).toBeUndefined()
   })
 
@@ -103,7 +102,7 @@ describe('deriveStatusRows', () => {
     const byKey = Object.fromEntries(rows.map((row) => [row.key, row]))
     expect(byKey.other).toBeDefined()
     expect(byKey.other.tone).toBe('error')
-    expect(byKey.other.count).toBe(2) // info는 제외
+    expect(byKey.other.count).toBe(2)
     expect(byKey.other.detail).toContain('Only .py')
     // NETWORK_PROFILE_MISSING/CREDENTIAL_ENV_*는 moldyMetadata 버킷으로 흡수된다.
     const networkRows = deriveStatusRows({

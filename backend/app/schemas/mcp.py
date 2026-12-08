@@ -24,9 +24,6 @@ assert set(STATUSES) == {  # noqa: S101 — import-time consistency check
 }
 
 
-# ---- McpServer -------------------------------------------------------------
-
-
 class McpServerCreate(BaseModel):
     name: str
     description: str | None = None
@@ -161,9 +158,6 @@ class McpDiscoverResponse(BaseModel):
     error: str | None = None
 
 
-# ---- Probe (preview without persistence) -----------------------------------
-
-
 class McpProbeRequest(BaseModel):
     """Body for ``POST /api/mcp-servers/probe``.
 
@@ -206,9 +200,6 @@ class McpToolWithServerResponse(BaseModel):
     server_name: str
 
 
-# ---- Registry (curated catalog) --------------------------------------------
-
-
 class McpRegistryEntry(BaseModel):
     """A single entry from ``app/data/mcp_server_registry.json``."""
 
@@ -223,9 +214,6 @@ class McpRegistryEntry(BaseModel):
     env_vars: dict[str, str] = Field(default_factory=dict)
     credential_definition_key: str | None = None
     documentation_url: str | None = None
-
-
-# ---- Import / Export ------------------------------------------------------
 
 
 class McpImportEntry(BaseModel):

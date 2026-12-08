@@ -248,7 +248,6 @@ async def test_another_confirmed_requester_cannot_adopt_the_authors_message(
     assert denied.value.status == 404
     await assert_no_work(db)
 
-    # The same member may send their own message to this shared agent.
     await bind_request_authz(authz)
     own = await make_direct_message(db, work.room, period, [agent.id])
     await db.commit()

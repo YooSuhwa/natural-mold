@@ -96,7 +96,6 @@ export async function scriptedModelId(request: APIRequestContext): Promise<strin
   return model.id
 }
 
-/** Plausible production-shaped agents so dashboards/lists look real, not test-y. */
 export const REALISTIC_AGENTS: ReadonlyArray<{
   readonly name: string
   readonly description: string
@@ -175,7 +174,6 @@ export async function settle(page: Page, ms = 800): Promise<void> {
   await page.waitForTimeout(ms)
 }
 
-// ── Rich seed (wave 7) ──────────────────────────────────────────────────────
 
 export async function installDocxSkill(
   request: APIRequestContext,

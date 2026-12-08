@@ -376,8 +376,6 @@ async def prepare_runtime_components_impl(
             system_prompt += "\n" + skills_block
 
     memory_sources: list[str] | None = None
-    # Plan 15 (5.2): only a chat run may mount or write the legacy memo (no schedule, API
-    # run or child agent edits AGENTS.md).
     memo_mounted = not governed and memory_access(cfg.run_path).memo_mount
     if include_agent_memory_file and cfg.agent_id and memo_mounted:
         (bindings.data_dir / "agents" / cfg.agent_id).mkdir(parents=True, exist_ok=True)

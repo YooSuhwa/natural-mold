@@ -118,8 +118,8 @@ async def test_update_grants_new_links_revokes_removed_and_keeps_shared_servers(
     body = {"tool_ids": [str(keep.id)], "mcp_tool_ids": [str(first.id)]}
     assert (await client.put(path, json=body)).status_code == 200
     grants = await _delegations(agent.id)
-    assert set(grants) == {("tool", keep.id), ("mcp_server", server.id)}  # server still used
-    assert grants[("tool", keep.id)].id == kept.id  # unchanged, not re-granted
+    assert set(grants) == {("tool", keep.id), ("mcp_server", server.id)}
+    assert grants[("tool", keep.id)].id == kept.id
     closed = {
         **await _delegations(agent.id, "revoking"),
         **await _delegations(agent.id, "revoked"),
@@ -128,7 +128,7 @@ async def test_update_grants_new_links_revokes_removed_and_keeps_shared_servers(
     assert "delegation.revoke" in await audit_actions(drop.id)
 
     assert (await client.put(path, json={"mcp_tool_ids": []})).status_code == 200
-    assert set(await _delegations(agent.id)) == {("tool", keep.id)}  # last server tool gone
+    assert set(await _delegations(agent.id)) == {("tool", keep.id)}
 
 
 async def test_kept_links_keep_delegator_required_and_status(

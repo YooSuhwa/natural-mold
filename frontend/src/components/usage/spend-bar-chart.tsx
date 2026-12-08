@@ -1,15 +1,5 @@
 'use client'
 
-/**
- * Top-N target spend chart (M10).
- *
- * Companion to SpendLineChart. Used when the user picks `group_by='target'`
- * to compare cost / tokens / requests across agents or models.
- *
- * Plain SVG, sorted desc by metric, top N (default 10) with a single label
- * column on the left. Same minimal-impact rationale as SpendLineChart.
- */
-
 import { useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 

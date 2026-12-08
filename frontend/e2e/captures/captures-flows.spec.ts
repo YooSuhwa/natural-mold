@@ -9,11 +9,6 @@ import {
   warmUpChatRoute,
 } from './_capture-helpers'
 
-/**
- * Wave 1 — hero flows (the two demo videos): natural-language agent creation
- * (builder) and a multi-turn daily conversation exercising chat components.
- * Step-by-step captures. Gated by E2E_CAPTURE_TOUR=1.
- */
 
 const WAVE = 'wave1-flows'
 
@@ -92,7 +87,6 @@ test.describe('Wave 1 — hero flow captures', () => {
       await settleStream()
       await capture(page, WAVE, '01b-greeting-reply.png')
 
-      // Turn 1 — a rich, formatted answer (natural-language trigger).
       await sendMessage(
         page,
         '이번 주 홈트 루틴을 체크리스트, 표, 코드, 수식, 이미지, 링크, 인용문, Mermaid 다이어그램으로 정리해줘',
@@ -101,7 +95,6 @@ test.describe('Wave 1 — hero flow captures', () => {
       await page.locator('svg').first().waitFor({ state: 'visible', timeout: 12_000 }).catch(() => {})
       await capture(page, WAVE, '02-rich-answer.png')
 
-      // Turn 2 — an interactive ask_user card (natural-language trigger).
       await sendMessage(page, '운동 후 간식을 ask_user로 사과, 포도, 배 중에 골라줘')
       await page
         .getByText(/어떤 과일이 좋아요|🍎 사과|입력이 필요합니다/)

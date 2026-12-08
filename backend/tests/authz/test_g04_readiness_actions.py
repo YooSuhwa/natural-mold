@@ -59,7 +59,7 @@ async def test_required_link_ids_set_and_clear_the_link_flag(
         links = await check.scalars(select(AgentToolLink).where(AgentToolLink.agent_id == agent.id))
         assert {link.tool_id: link.required for link in links} == {web.id: True, other.id: False}
     response = await client.put(f"/api/agents/{agent.id}", json={"name": "renamed"})
-    assert response.json()["required_link_ids"] == [str(web.id)]  # omitted: kept
+    assert response.json()["required_link_ids"] == [str(web.id)]
     response = await client.put(
         f"/api/agents/{agent.id}", json={"required_link_ids": [str(skill.id)]}
     )
@@ -103,7 +103,7 @@ async def test_notify_owner_sends_owner_needed_once_a_day(
     response = await client.post(url)
     assert response.status_code == 202, response.text
     assert response.json() == {"notified": 1}
-    assert (await client.post(url)).status_code == 202  # merged for 24 hours
+    assert (await client.post(url)).status_code == 202
     [row] = await rows(OWNER, "connection.owner_needed")
     assert (row.target_type, row.target_id) == ("credential", credential.id)
 

@@ -199,7 +199,6 @@ def get_scheduler() -> ServingScheduler:
                     url = url.set(drivername="postgresql+psycopg")
                 jobstores["default"] = SQLAlchemyJobStore(url=url)
             except Exception:
-                # Fallback to memory jobstore (e.g., in test environment)
                 from apscheduler.jobstores.memory import MemoryJobStore
 
                 jobstores["default"] = MemoryJobStore()
@@ -402,10 +401,6 @@ def resume_trigger_job(trigger_id: uuid.UUID) -> None:
         logger.debug("Trigger job %s not found in scheduler", trigger_id)
 
 
-# ---------------------------------------------------------------------------
-# Credential rotation
-# ---------------------------------------------------------------------------
-
 CREDENTIAL_ROTATION_JOB_ID = "credential_rotation"
 _ROTATION_BATCH = 100
 
@@ -474,10 +469,6 @@ def register_credential_rotation_job() -> None:
     )
 
 
-# ---------------------------------------------------------------------------
-# Model catalog updater
-# ---------------------------------------------------------------------------
-
 CATALOG_UPDATE_JOB_ID = "catalog_update"
 CATALOG_BOOTSTRAP_JOB_ID = "catalog_update_bootstrap"
 
@@ -534,10 +525,6 @@ def _register_catalog_bootstrap_job_if_missing() -> None:
     logger.info("Scheduled model catalog bootstrap because %s is missing", catalog_path)
 
 
-# ---------------------------------------------------------------------------
-# Health check sweep
-# ---------------------------------------------------------------------------
-
 HEALTH_CHECK_JOB_ID = "health_check_sweep"
 
 
@@ -574,10 +561,6 @@ def register_health_check_job() -> None:
     )
 
 
-# ---------------------------------------------------------------------------
-# Refresh-token GC (ADR-016 §4.2)
-# ---------------------------------------------------------------------------
-
 REFRESH_TOKEN_GC_JOB_ID = "refresh_token_gc"  # noqa: S105 — scheduler job id, not a secret
 
 
@@ -605,10 +588,6 @@ def register_refresh_token_gc_job() -> None:
         log_extra=f" (retention={settings.refresh_token_gc_retention_days}d)",
     )
 
-
-# ---------------------------------------------------------------------------
-# Orphan draft-conversation GC
-# ---------------------------------------------------------------------------
 
 DRAFT_CONVERSATION_GC_JOB_ID = "draft_conversation_gc"
 
@@ -647,10 +626,6 @@ def register_draft_conversation_gc_job() -> None:
         log_extra=f" (retention={settings.draft_conversation_gc_retention_hours}h)",
     )
 
-
-# ---------------------------------------------------------------------------
-# Skill draft workspace GC (스킬 스튜디오 phase 1, AD-2)
-# ---------------------------------------------------------------------------
 
 SKILL_DRAFT_GC_JOB_ID = "skill_draft_workspace_gc"
 
@@ -729,10 +704,6 @@ def register_orphan_attachment_gc_job() -> None:
     )
 
 
-# ---------------------------------------------------------------------------
-# Lightweight MCP health polling
-# ---------------------------------------------------------------------------
-
 MCP_HEALTH_JOB_ID = "mcp_health_poll"
 
 
@@ -779,10 +750,6 @@ def register_mcp_health_job() -> None:
     )
     logger.info("Scheduled mcp health poll: every %d minutes", minutes)
 
-
-# ---------------------------------------------------------------------------
-# W3-out M4 — EventBroker eviction
-# ---------------------------------------------------------------------------
 
 BROKER_EVICTION_JOB_ID = "broker_eviction"
 _BROKER_EVICTION_INTERVAL_SECONDS = 60
@@ -1029,14 +996,9 @@ def register_conversation_run_stale_sweep_job() -> None:
     logger.info("Scheduled chat run recovery sweep: every %ds", recovery_seconds)
 
 
-# ---------------------------------------------------------------------------
-# ADR-017 Slice E — Skill runtime root cleanup
-# ---------------------------------------------------------------------------
-
-
 SKILL_RUNTIME_CLEANUP_JOB_ID = "skill_runtime_cleanup"
-_SKILL_RUNTIME_CLEANUP_INTERVAL_SECONDS = 600  # 10 minutes
-_SKILL_RUNTIME_RETENTION_SECONDS = 3600  # 1 hour
+_SKILL_RUNTIME_CLEANUP_INTERVAL_SECONDS = 600
+_SKILL_RUNTIME_RETENTION_SECONDS = 3600
 
 
 def cleanup_skill_runtime_roots() -> None:
@@ -1127,11 +1089,6 @@ def register_broker_eviction_job() -> None:
     )
 
 
-# ---------------------------------------------------------------------------
-# C-05 authorization sync (plan 8.6): bodies in ``app.authz.jobs``
-# ---------------------------------------------------------------------------
-
-
 async def authz_job_run(job_id: LeaderSchedulerJobId) -> None:
     """Outbox drain / reconcile / expiry cleanup / backlog alert; no-op in legacy mode."""
 
@@ -1197,11 +1154,6 @@ def register_room_membership_recovery_job() -> None:
         coalesce=True,
         max_instances=1,
     )
-
-
-# ---------------------------------------------------------------------------
-# E-08 retention sweep (plan 6.2, 10.7): body in ``app.services.retention.job``
-# ---------------------------------------------------------------------------
 
 
 async def retention_sweep_run() -> None:

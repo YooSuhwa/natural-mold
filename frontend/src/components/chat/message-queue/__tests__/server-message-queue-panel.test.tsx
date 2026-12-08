@@ -326,7 +326,6 @@ describe('ServerMessageQueuePanel', () => {
       expect(within(row).queryByRole('button', { name: 'Edit' })).toBeNull()
       await user.click(within(row).getByRole('button', { name: 'Remove' }))
       expect(queue.remove).toHaveBeenCalledWith('input-3')
-      // What the user typed keeps its own controls.
       expect(screen.getAllByRole('button', { name: 'Steer' })).toHaveLength(2)
     } finally {
       mocks.queueItems.pop()

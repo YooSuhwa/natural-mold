@@ -20,11 +20,9 @@ ITEM = (
 )
 SHARED_KINDS = ("skill", "tool", "mcp_server")
 CASES: list[tuple[str, rows.Row, set[RelationTuple]]] = [
-    # tenant_members active row -> user member tenant
     ("tenant_member_active", rows.TenantMemberRow(T, U), specs("user:U member tenant:T")),
     ("tenant_member_suspended", rows.TenantMemberRow(T, U, "suspended"), set()),
     ("tenant_member_removed", rows.TenantMemberRow(T, U, "removed"), set()),
-    # tenant_role_grants -> user admin|auditor tenant
     ("tenant_role_admin", rows.TenantRoleRow(T, U, "admin"), specs("user:U admin tenant:T")),
     ("tenant_role_auditor", rows.TenantRoleRow(T, U, "auditor"), specs("user:U auditor tenant:T")),
     # organizations -> tenant tenant organization (archive keeps tuples, 7.2.1)
@@ -73,7 +71,6 @@ CASES: list[tuple[str, rows.Row, set[RelationTuple]]] = [
         rows.MarketplaceItemRow(R, ORG, T, U, tenant_publication="rejected"),
         specs(*ITEM),
     ),
-    # organization_members active row -> user member organization
     ("org_member_active", rows.OrgMemberRow(ORG, U), specs("user:U member organization:O")),
     ("org_member_suspended", rows.OrgMemberRow(ORG, U, "suspended"), set()),
     ("org_member_removed", rows.OrgMemberRow(ORG, U, "removed"), set()),
@@ -93,7 +90,6 @@ CASES: list[tuple[str, rows.Row, set[RelationTuple]]] = [
         rows.OrgRoleRow(ORG, "auditor", "user", U),
         specs("user:U auditor organization:O"),
     ),
-    # groups -> organization org group; group_members -> user member group
     ("group", rows.GroupRow(G, ORG), specs("organization:O org group:G")),
     ("group_member", rows.GroupMemberRow(G, ORG, U), specs("user:U member group:G")),
     # org_capability_grants -> user | group#member | organization#member  cap_* organization
@@ -136,7 +132,6 @@ CASES: list[tuple[str, rows.Row, set[RelationTuple]]] = [
         set(),
     ),
     ("system_marketplace_item", rows.MarketplaceItemRow(R, None, None, None, True), set()),
-    # mcp_tools -> mcp_server server mcp_tool
     ("mcp_tool", rows.McpToolRow(R, S), specs("mcp_server:S server mcp_tool:R")),
 ]
 

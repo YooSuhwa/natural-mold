@@ -122,9 +122,6 @@ def _part(
     return found.kind, found.layer
 
 
-# --- which part a call means ----------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("tool", "args", "expected"),
     [
@@ -158,9 +155,6 @@ def test_a_skill_and_a_child_agent_are_named_by_their_row() -> None:
     assert with_default.default == {"mode": "always", "rule": None, "layer": "tool"}
     assert parts_of(_SkillTool(SKILL_A)) == {"alpha": SKILL_A}  # type: ignore[arg-type]
     assert parts_of("execute_in_skill") == {}
-
-
-# --- the decision for one skill -------------------------------------------------------------
 
 
 def test_a_skill_follows_the_whole_tool_until_something_names_the_skill() -> None:
@@ -235,7 +229,7 @@ def test_a_skills_own_default_asks_but_lifts_only_for_the_root_agent() -> None:
     assert _part(free) == ("auto", "tool_default")
     assert _part(free, root=False) == ("ask", "risk_default")
     assert _part(free, company=_company()) == ("ask", "company_forced")
-    assert _part(broken, company=allow) == ("ask", "tool_default")  # unreadable: asks
+    assert _part(broken, company=allow) == ("ask", "tool_default")
     # The agent's own word about the skill comes before the skill's default.
     assert _part(asking, settings=_settings(**{"skill:a1": {"mode": "never"}})) == (
         "auto",
@@ -263,9 +257,6 @@ def test_a_switched_off_skill_is_not_given_to_a_run() -> None:
     assert not asking.switched_off(SKILL_A)
     # A blocked level alone is not "this very skill was switched off".
     assert not _company({"code_execution": "block"}).switched_off(SKILL_A)
-
-
-# --- delegation to a child agent ------------------------------------------------------------
 
 
 def _child(
@@ -315,9 +306,6 @@ def test_the_company_decides_delegation_to_an_agent() -> None:
     assert _child(company=every) == ("ask", "company_tool_default")
     assert _child(OTHER_CHILD, company=every) == ("ask", "company_tool_default")
     assert _child(company=_company(always=frozenset({"task"}))) == ("ask", "company_always")
-
-
-# --- the run's interrupt entries ------------------------------------------------------------
 
 
 def _apply(
@@ -378,7 +366,7 @@ def test_the_whole_tool_set_free_keeps_the_skill_that_asks() -> None:
     assert when(_skill_call("alpha")) is False
     assert when(_skill_call("beta", to="x@corp.com")) is True
     assert when(_skill_call("beta", to="x@else.com")) is False
-    assert when(_skill_call("gamma")) is False  # the whole tool was set free
+    assert when(_skill_call("gamma")) is False
     assert applied.auto_parts == {"execute_in_skill": {"alpha": ("skill:a1", "tool_never")}}
 
 
@@ -613,9 +601,6 @@ def test_a_published_agent_does_not_carry_settings_about_the_publishers_rows() -
     }
 
 
-# --- the API --------------------------------------------------------------------------------
-
-
 def _skill(name: str, **values: Any) -> Skill:
     fields: dict[str, Any] = {
         "id": uuid.uuid4(),
@@ -828,14 +813,13 @@ async def test_a_company_policy_can_name_a_skill_or_an_agent(
         {"code": "risky_without_asking", "risk_level": "code_execution"}
     ]
     assert handed.status_code == 200, handed.text
-    assert handed.json()["warnings"] == []  # delegation itself changes nothing
+    assert handed.json()["warnings"] == []
     stored = await _stored(skill_key)
     assert stored is not None and stored.allowed_modes == ["never"]
     [event] = [e for e in await actions(skill_key) if e.action == "resource_policy.updated"]
     assert event.event_metadata is not None
     assert event.event_metadata["after"]["allowed_modes"] == ["never"]
 
-    # What a run of this company reads.
     from app.guardrails.policy import tool_policies
 
     async with TestSession() as check:

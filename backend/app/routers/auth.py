@@ -47,11 +47,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/auth", tags=["auth"], dependencies=[Depends(get_identity_db)])
 
 
-# ---------------------------------------------------------------------------
-# Endpoints
-# ---------------------------------------------------------------------------
-
-
 @router.post("/register", response_model=AuthResponse, status_code=201)
 @authz_policy(PUBLIC)
 @limiter.limit("5/hour")
@@ -149,7 +144,7 @@ async def login_endpoint(
         )
         await db.commit()
         raise
-    method = await pending_link_method(db, request, user)  # H-08 link-pending confirm
+    method = await pending_link_method(db, request, user)
     await login_gate(db, user, request, method)  # H-08 SSO required / break-glass
     access, refresh, csrf = await auth_service.issue_tokens(db, user, request, method)
     await user_service.record_login_success(db, user, ip=auth_service.client_ip(request))

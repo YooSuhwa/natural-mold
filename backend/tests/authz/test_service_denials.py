@@ -27,9 +27,9 @@ from tests.authz.authz_service_testkit import (
 @pytest.mark.parametrize(
     ("resource_org", "allowed", "consulted"),
     [
-        (None, grants("can_run", "can_edit"), False),  # resource does not exist
-        (OTHER_ORG, grants("can_run", "can_edit"), False),  # other organization's resource
-        (ORG, frozenset(), True),  # no minimum visibility
+        (None, grants("can_run", "can_edit"), False),
+        (OTHER_ORG, grants("can_run", "can_edit"), False),
+        (ORG, frozenset(), True),
         (ORG, grants("can_edit"), True),  # action without visibility still hides existence
     ],
 )
@@ -102,7 +102,6 @@ async def test_access_request_uses_legacy_visibility_when_not_enforced():
     assert client.queries == []
 
 
-# 8.4 row 4: missing organization capability -> 403 capability_required.
 async def test_missing_capability_is_capability_required():
     ctx = OrgContext(org_id=ORG, tenant_id=uuid4(), user_id=USER)
     client = RecordingClient()
@@ -152,7 +151,6 @@ def test_quota_exceeded_carries_usage_details():
     }
 
 
-# 8.4 row 8: OpenFGA outage in enforce mode -> 503 authz_unavailable (fail closed).
 async def test_enforce_outage_is_authz_unavailable():
     with pytest.raises(AppError) as caught:
         await require(service(RecordingClient(unavailable=True)))

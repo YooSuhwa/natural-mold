@@ -39,7 +39,6 @@ export function timberGrain() {
   });
 }
 
-/** A botanical plate and an actual calendar grid for the two wall frames. */
 function wallPrint(calendar: boolean) {
   return drawnTexture(192, 240, (c) => {
     c.fillStyle = "#efe3c7";

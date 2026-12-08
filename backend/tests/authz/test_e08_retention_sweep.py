@@ -100,7 +100,7 @@ async def test_re_adding_a_removed_member_restores_their_data(
     memory = await add_memory(db, OTHER_USER_ID)
     removed = await remove(client, {"reason": "left"})
     assert removed.status_code == 200, removed.text
-    assert (await sweep())[TEST_ORG_ID].removed_member_conversations == 0  # inside 30 days
+    assert (await sweep())[TEST_ORG_ID].removed_member_conversations == 0
     headers = {"If-Match": await version(client)}
     added = await client.post(MEMBERS, json={"user_id": str(OTHER_USER_ID)}, headers=headers)
     assert added.status_code in {200, 201}, added.text

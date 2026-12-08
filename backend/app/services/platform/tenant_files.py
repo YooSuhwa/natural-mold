@@ -53,7 +53,7 @@ logger = logging.getLogger(__name__)
 @dataclass(slots=True)
 class CompanyFiles:
     conversations: list[DeletedConversation] = field(default_factory=list)
-    attachments: list[tuple[UUID, Path]] = field(default_factory=list)  # every attachment
+    attachments: list[tuple[UUID, Path]] = field(default_factory=list)
     room_objects: list[tuple[UUID, UUID]] = field(default_factory=list)  # (room id, object id)
     agent_dirs: list[tuple[str, Path]] = field(default_factory=list)  # (archive name, dir)
     skill_dirs: list[tuple[UUID, Path]] = field(default_factory=list)
@@ -238,7 +238,7 @@ async def remove_company_files(files: CompanyFiles, *, tenant_id: UUID) -> None:
             get_object_store(), tenant_id=tenant_id, room_id=room_id, object_id=object_id
         )
     for item in files.conversations:
-        await clean_up_files(item)  # checkpoints, offloads, attachments, artifact tree
+        await clean_up_files(item)
     paths = [path for _, path in files.attachments]
     paths += [path for _, path in files.agent_dirs]
     paths += [path for _, path in files.skill_dirs]

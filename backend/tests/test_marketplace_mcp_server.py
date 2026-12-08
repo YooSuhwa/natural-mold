@@ -752,7 +752,6 @@ async def test_install_mcp_reuse_or_update_preserves_manual_tool_toggle(
     assert initial_response.status_code == 201, initial_response.text
     server_id = uuid.UUID(initial_response.json()["installed_mcp_server_id"])
 
-    # The user manually disables one of the installed tools.
     toggled = (
         await db.execute(
             select(McpTool).where(McpTool.server_id == server_id, McpTool.name == "create_issue")
@@ -1156,7 +1155,6 @@ async def test_update_mcp_installation_deletes_renamed_tool_and_agent_link(
     ).scalar_one()
     old_tool_id = installed_fetch.id
 
-    # An agent links the installed ``fetch`` tool.
     model = Model(
         id=uuid.uuid4(),
         provider="openai",
@@ -1183,7 +1181,6 @@ async def test_update_mcp_installation_deletes_renamed_tool_and_agent_link(
     db.add(AgentMcpToolLink(agent_id=agent_id, mcp_tool_id=old_tool_id))
     await db.commit()
 
-    # Publisher renames ``fetch`` -> ``fetch_v2`` and cuts a new version.
     renamed = (
         await db.execute(
             select(McpTool).where(McpTool.server_id == source.id, McpTool.name == "fetch")
@@ -1216,6 +1213,5 @@ async def test_update_mcp_installation_deletes_renamed_tool_and_agent_link(
     installed_server = await db.get(McpServer, installed_server_id)
     assert installed_server is not None
     assert installed_server.last_tool_count == len(installed_tools)
-    # Old row and its agent link are gone.
     assert await db.get(McpTool, old_tool_id) is None
     assert await db.get(AgentMcpToolLink, (agent_id, old_tool_id)) is None

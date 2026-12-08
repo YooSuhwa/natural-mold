@@ -250,7 +250,7 @@ async def _run_conversation(
             cfg=cfg,
             user=user,
             run_id=ctx.run_id,
-            output_dir=prepared_start.lease_output_dir(start),  # M1: index the lease output
+            output_dir=prepared_start.lease_output_dir(start),
         )
         configure_run_steering(run, cfg)
         cache_enabled = run_feature(run, PROMPT_CACHE)
@@ -463,9 +463,6 @@ async def _run_conversation(
         try:
             if finalize_needed:
                 effective_status = final_status
-                # Interrupted runs still commit before trace finalization so resume can
-                # find the parent. Other runs keep trace first; a late cancellation is
-                # reconciled inside the subsequent locked transition before queue dispatch.
                 commit_first = (
                     fence is not None or final_status == "interrupted" or rejected_before_start
                 )
@@ -474,7 +471,6 @@ async def _run_conversation(
                     if rejected_before_start and terminal_status_committed:
                         await _publish_error(ctx, "에이전트 실행 중 오류가 발생했습니다.")
                     if effective_status == "interrupted":
-                        # The approval inbox's row for each approval interrupt (17.2).
                         await record_interrupted_run_best_effort(
                             run_id, cfg.org_context, secret_values=cfg.secret_values
                         )
@@ -553,7 +549,7 @@ async def _run_conversation(
         finally:
             owner_context.close()
 
-        await prepared_start.remove_lease_run_root(start)  # after terminalization (M1)
+        await prepared_start.remove_lease_run_root(start)
         ctx.broker.close(error=failure)
         registry.discard(run_id)
         if finalize_needed:

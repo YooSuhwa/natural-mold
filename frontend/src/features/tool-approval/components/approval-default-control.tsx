@@ -32,7 +32,6 @@ export function ApprovalDefaultControl({
   noneLabel: string
   value: ToolApprovalToolV1 | null | undefined
   disabled?: boolean
-  /** A table cell: no visible label or hint. */
   compact?: boolean
   /** Saves the value; the control shows it until the returned promise settles. */
   onChange: (next: ToolApprovalToolV1 | null) => void | Promise<void>

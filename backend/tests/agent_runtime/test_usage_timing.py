@@ -30,7 +30,7 @@ def test_omits_ttft_when_no_first_token() -> None:
     now = time.monotonic()
     timing = compute_usage_timing(started_at=now - 0.5, first_token_at=None, completion_tokens=0)
     assert "ttft_ms" not in timing
-    assert timing["generation_ms"] > 0  # 총시간은 항상 측정
+    assert timing["generation_ms"] > 0
 
 
 def test_omits_tokens_per_second_when_no_completion() -> None:

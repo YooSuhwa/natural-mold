@@ -91,7 +91,7 @@ async def test_a_guarded_run_stays_on_the_lease_and_blocks_a_secret(
     result = await invoke_prepared(handle_for(lease))
     reply = result["messages"][-1]
     assert "비밀값이" in str(reply.content) and "kr-default" in str(reply.content)
-    assert seeded.root_model not in kit.SENDS  # the model was never called
+    assert seeded.root_model not in kit.SENDS
     await get_prepared_run_registry().terminalize(seeded.run_id)
 
 

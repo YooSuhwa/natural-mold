@@ -76,14 +76,18 @@ jobs:
         run: |
           quality_base="$(uv run python scripts/resolve_quality_base.py)"
           printf 'QUALITY_BASE_SHA=%s\n' "$quality_base" >> "$GITHUB_ENV"
+      - name: Install comment parsers for repository checks
+        run: uv pip install --python .venv/bin/python --requirement ../scripts/comment_audit/requirements.txt
       - name: Changed Python type ratchet
-        # The repository-wide type backlog predates this accumulated bootstrap PR.
-        # Keep the check visible but non-blocking only for accumulated bootstrap PR #300
-        # while the backlog is retired; every other workflow run remains enforcing.
         continue-on-error: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 300 }}
         run: uv run python scripts/check_changed_python_types.py --base "$QUALITY_BASE_SHA"
       - name: Changed Python format ratchet
         run: uv run python scripts/check_changed_python_format.py --base "$QUALITY_BASE_SHA"
+      - name: Check repository comment ratchet
+        working-directory: .
+        run: |
+          backend/.venv/bin/python -m unittest discover -s scripts/comment_audit
+          backend/.venv/bin/python scripts/comment_audit/lint.py --base "$QUALITY_BASE_SHA"
 
   backend-unit:
     strategy:
@@ -191,7 +195,6 @@ jobs:
         run: |
           uv run python ../scripts/check-isolation-cleanup.py \
             --discover ../.omo/evidence/project-restart-consolidated-roadmap
-      # A red lane names its failed nodes; only strings shaped like pytest node ids print.
       - name: List failed PostgreSQL lane nodes
         if: ${{ failure() && steps.postgres_lane.outcome == 'failure' }}
         working-directory: .
@@ -344,7 +347,6 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
-      # pnpm version comes from the root package.json "packageManager" field.
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -357,12 +359,6 @@ jobs:
       - run: uv sync --frozen --all-extras
         working-directory: backend
       - run: pnpm lint
-      # Custom guards (docs/lint-hardening-plan.md §A) — only guards whose
-      # ENFORCING mode is green are wired. Not wired yet: lint:a11y carries
-      # real violations needing component fixes (A-2), and
-      # lint:frontend-architecture's non-strict
-      # mode always exits 0 (no gate value) while its strict mode is red
-      # (7 blocking issues in the current baseline) — wire it once those are fixed.
       - name: Detect dependencies left behind by deleted features
         env:
           QUALITY_EVENT_NAME: ${{ github.event_name }}

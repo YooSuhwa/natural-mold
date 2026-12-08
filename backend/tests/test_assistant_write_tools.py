@@ -71,7 +71,6 @@ async def _seed_full(db: AsyncSession) -> tuple[uuid.UUID, uuid.UUID]:
     link = AgentToolLink(agent_id=agent.id, tool_id=tool.id)
     db.add(link)
 
-    # Add a second tool (not linked to agent) for add_tool test
     tool2 = Tool(
         name="Web Scraper",
         definition_key="builtin:web_scraper",
@@ -130,11 +129,6 @@ def _build_read_tools(db: AsyncSession, agent_id: uuid.UUID):
     return build_read_tools(db, agent_id, unit_context(TEST_USER_ID))
 
 
-# ---------------------------------------------------------------------------
-# add_tool_to_agent
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_add_tool_to_agent(db: AsyncSession, patch_write_session):
     agent_id, _ = await _seed_full(db)
@@ -146,11 +140,6 @@ async def test_add_tool_to_agent(db: AsyncSession, patch_write_session):
     assert "Web Scraper" in result
 
 
-# ---------------------------------------------------------------------------
-# remove_tool_from_agent
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_remove_tool_from_agent(db: AsyncSession, patch_write_session):
     agent_id, _ = await _seed_full(db)
@@ -160,11 +149,6 @@ async def test_remove_tool_from_agent(db: AsyncSession, patch_write_session):
     result = await tool.ainvoke({"tool_names": ["Web Search"]})
     assert "제거 완료" in result
     assert "Web Search" in result
-
-
-# ---------------------------------------------------------------------------
-# edit_system_prompt
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -181,7 +165,6 @@ async def test_edit_system_prompt(db: AsyncSession, patch_write_session):
     )
     assert "수정 완료" in result
 
-    # Verify the change persisted via read tool
     read_tools = _build_read_tools(db, agent_id)
     config_tool = _find_tool(read_tools, "get_agent_config")
     config_result = await config_tool.ainvoke({})
@@ -202,11 +185,6 @@ async def test_edit_system_prompt_not_found(db: AsyncSession, patch_write_sessio
         }
     )
     assert "찾을 수 없습니다" in result
-
-
-# ---------------------------------------------------------------------------
-# update_agent_identity_mode
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -252,11 +230,6 @@ async def test_update_agent_identity_mode_rejects_per_user_with_active_schedule(
     assert "활성 스케줄" in result
 
 
-# ---------------------------------------------------------------------------
-# update_system_prompt
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_update_system_prompt(db: AsyncSession, patch_write_session):
     agent_id, _ = await _seed_full(db)
@@ -266,17 +239,11 @@ async def test_update_system_prompt(db: AsyncSession, patch_write_session):
     result = await tool.ainvoke({"new_system_prompt": "Brand new prompt."})
     assert "전체 교체 완료" in result
 
-    # Verify
     read_tools = _build_read_tools(db, agent_id)
     config_tool = _find_tool(read_tools, "get_agent_config")
     config_result = await config_tool.ainvoke({})
     data = json.loads(config_result)
     assert data["system_prompt"] == "Brand new prompt."
-
-
-# ---------------------------------------------------------------------------
-# update_model_config — valid range
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -290,33 +257,20 @@ async def test_update_model_config(db: AsyncSession, patch_write_session):
     assert "temperature: 1.5" in result
 
 
-# ---------------------------------------------------------------------------
-# update_model_config — invalid ranges
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_update_model_config_invalid(db: AsyncSession, patch_write_session):
     agent_id, _ = await _seed_full(db)
     tools = _build_write_tools(db, agent_id)
     tool = _find_tool(tools, "update_model_config")
 
-    # Temperature out of range
     result = await tool.ainvoke({"temperature": 3.0})
     assert "0.0~2.0" in result
 
-    # top_p out of range
     result = await tool.ainvoke({"top_p": 1.5})
     assert "0.0~1.0" in result
 
-    # max_tokens negative
     result = await tool.ainvoke({"max_tokens": -1})
     assert "양수" in result
-
-
-# ---------------------------------------------------------------------------
-# add_middleware_to_agent
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -336,9 +290,7 @@ async def test_add_middleware_already_exists(db: AsyncSession, patch_write_sessi
     tools = _build_write_tools(db, agent_id)
     tool = _find_tool(tools, "add_middleware_to_agent")
 
-    # First add
     assert "추가 완료" in await tool.ainvoke({"middleware_names": ["tool_retry"]})
-    # Second add should say already exists
     result = await tool.ainvoke({"middleware_names": ["tool_retry"]})
     assert "추가할 미들웨어가 없습니다" in result
 
@@ -405,17 +357,11 @@ async def test_add_middleware_refuses_what_the_runtime_installs(
         assert not agent.middleware_configs
 
 
-# ---------------------------------------------------------------------------
-# remove_middleware_from_agent
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_remove_middleware_from_agent(db: AsyncSession, patch_write_session):
     agent_id, _ = await _seed_full(db)
     tools = _build_write_tools(db, agent_id)
 
-    # Add first, then remove
     add_tool = _find_tool(tools, "add_middleware_to_agent")
     await add_tool.ainvoke({"middleware_names": ["tool_retry"]})
 
@@ -433,11 +379,6 @@ async def test_remove_middleware_not_found(db: AsyncSession, patch_write_session
 
     result = await tool.ainvoke({"middleware_names": ["nonexistent"]})
     assert "해당 미들웨어가 없습니다" in result
-
-
-# ---------------------------------------------------------------------------
-# add_subagent_to_agent / remove_subagent_from_agent
-# ---------------------------------------------------------------------------
 
 
 async def _create_sibling_agent(db: AsyncSession, name: str = "Sibling Agent") -> uuid.UUID:
@@ -476,7 +417,6 @@ async def test_add_subagent_to_agent(db: AsyncSession, patch_write_session):
     assert "추가 완료" in result
     assert "Helper" in result
 
-    # Verify DB state
     from sqlalchemy import select
 
     from app.models.agent_subagent import AgentSubAgentLink
@@ -524,7 +464,6 @@ async def test_remove_subagent_from_agent(db: AsyncSession, patch_write_session)
     assert "제거 완료" in result
     assert "ToRemove" in result
 
-    # Verify DB
     from sqlalchemy import select
 
     from app.models.agent_subagent import AgentSubAgentLink
@@ -543,11 +482,6 @@ async def test_remove_subagent_not_linked(db: AsyncSession, patch_write_session)
 
     result = await tool.ainvoke({"agent_ids": [str(uuid.uuid4())]})
     assert "에이전트에 없습니다" in result
-
-
-# ---------------------------------------------------------------------------
-# add_skill_to_agent / remove_skill_from_agent
-# ---------------------------------------------------------------------------
 
 
 async def _create_skill(db: AsyncSession, name: str) -> uuid.UUID:
@@ -581,7 +515,6 @@ async def test_add_skill_to_agent(db: AsyncSession, patch_write_session):
     assert "추가 완료" in result
     assert "MySkill" in result
 
-    # Verify DB
     from sqlalchemy import select
 
     from app.models.skill import AgentSkillLink
@@ -625,17 +558,11 @@ async def test_remove_skill_not_linked(db: AsyncSession, patch_write_session):
     assert "에이전트에 없습니다" in result
 
 
-# ---------------------------------------------------------------------------
-# update_middleware_config
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_update_middleware_config(db: AsyncSession, patch_write_session):
     agent_id, _ = await _seed_full(db)
     tools = _build_write_tools(db, agent_id)
 
-    # Add middleware first
     add_tool = _find_tool(tools, "add_middleware_to_agent")
     await add_tool.ainvoke({"middleware_names": ["model_call_limit"]})
 
@@ -705,11 +632,6 @@ async def test_update_middleware_config_not_found(db: AsyncSession, patch_write_
     assert "찾을 수 없습니다" in result
 
 
-# ---------------------------------------------------------------------------
-# update_chat_openers
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_update_chat_openers(db: AsyncSession, patch_write_session):
     agent_id, _ = await _seed_full(db)
@@ -718,11 +640,6 @@ async def test_update_chat_openers(db: AsyncSession, patch_write_session):
 
     result = await tool.ainvoke({"openers": ["안녕하세요", "도움이 필요하세요?"]})
     assert "2개 설정 완료" in result
-
-
-# ---------------------------------------------------------------------------
-# update_recursion_limit
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -747,11 +664,6 @@ async def test_update_recursion_limit_out_of_range(db: AsyncSession, patch_write
 
     result = await tool.ainvoke({"limit": 300})
     assert "10~200" in result
-
-
-# ---------------------------------------------------------------------------
-# create_cron_schedule
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -889,17 +801,11 @@ async def test_create_cron_schedule_invalid_cron_expression(db: AsyncSession, pa
     assert "유효하지 않은 cron 표현식" in result
 
 
-# ---------------------------------------------------------------------------
-# update_cron_schedule
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_update_cron_schedule(db: AsyncSession, patch_write_session):
     agent_id, _ = await _seed_full(db)
     tools = _build_write_tools(db, agent_id)
 
-    # Create first
     create_tool = _find_tool(tools, "create_cron_schedule")
     create_result = await create_tool.ainvoke(
         {
@@ -908,7 +814,6 @@ async def test_update_cron_schedule(db: AsyncSession, patch_write_session):
             "cron_expression": "0 * * * *",
         }
     )
-    # Extract ID
     schedule_id = _extract_schedule_id(create_result)
 
     update_tool = _find_tool(tools, "update_cron_schedule")
@@ -1026,11 +931,6 @@ async def test_update_cron_schedule_not_found(db: AsyncSession, patch_write_sess
     assert "찾을 수 없습니다" in result
 
 
-# ---------------------------------------------------------------------------
-# delete_cron_schedule
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_delete_cron_schedule(db: AsyncSession, patch_write_session):
     agent_id, _ = await _seed_full(db)
@@ -1069,11 +969,6 @@ async def test_delete_cron_schedule_not_found(db: AsyncSession, patch_write_sess
 
     result = await tool.ainvoke({"schedule_id": str(uuid.uuid4())})
     assert "찾을 수 없습니다" in result
-
-
-# ---------------------------------------------------------------------------
-# enable_cron_schedule
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -1144,11 +1039,6 @@ async def test_enable_cron_schedule_returns_fixed_identity_error(
     result = await tool.ainvoke({"schedule_id": str(trigger.id)})
     assert "스케줄 설정이 올바르지 않습니다" in result
     assert "identity_mode must be fixed" in result
-
-
-# ---------------------------------------------------------------------------
-# disable_cron_schedule
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

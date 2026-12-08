@@ -53,11 +53,6 @@ def _now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
-# ---------------------------------------------------------------------------
-# MarketplaceItem
-# ---------------------------------------------------------------------------
-
-
 class MarketplaceItem(NullableOrgScope, Base):
     """Catalog entry — a single shareable resource shell.
 
@@ -187,7 +182,6 @@ class MarketplaceItem(NullableOrgScope, Base):
     )
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    # Relationships -----------------------------------------------------
     owner: Mapped[User | None] = relationship("User", foreign_keys=[owner_user_id])
     versions: Mapped[list[MarketplaceVersion]] = relationship(
         "MarketplaceVersion",
@@ -219,11 +213,6 @@ class MarketplaceItem(NullableOrgScope, Base):
     )
 
 
-# ---------------------------------------------------------------------------
-# MarketplaceItemACL
-# ---------------------------------------------------------------------------
-
-
 class MarketplaceItemACL(Base):
     """Recipient list for ``visibility='restricted'`` items."""
 
@@ -251,11 +240,6 @@ class MarketplaceItemACL(Base):
 
     item: Mapped[MarketplaceItem] = relationship("MarketplaceItem", back_populates="acl_entries")
     user: Mapped[User] = relationship("User")
-
-
-# ---------------------------------------------------------------------------
-# MarketplaceVersion
-# ---------------------------------------------------------------------------
 
 
 class MarketplaceVersion(Base):
@@ -315,7 +299,6 @@ class MarketplaceVersion(Base):
         DateTime(timezone=True), nullable=False, default=_now
     )
 
-    # Relationships -----------------------------------------------------
     item: Mapped[MarketplaceItem] = relationship(
         "MarketplaceItem",
         back_populates="versions",
@@ -327,11 +310,6 @@ class MarketplaceVersion(Base):
         foreign_keys="MarketplaceInstallation.version_id",
     )
     created_by_user: Mapped[User | None] = relationship("User", foreign_keys=[created_by])
-
-
-# ---------------------------------------------------------------------------
-# MarketplaceInstallation
-# ---------------------------------------------------------------------------
 
 
 class MarketplaceInstallation(RequiredOrgScope, Base):
@@ -403,7 +381,6 @@ class MarketplaceInstallation(RequiredOrgScope, Base):
         DateTime(timezone=True), nullable=False, default=_now, onupdate=_now
     )
 
-    # Relationships -----------------------------------------------------
     item: Mapped[MarketplaceItem | None] = relationship(
         "MarketplaceItem", back_populates="installations", foreign_keys=[item_id]
     )
@@ -421,11 +398,6 @@ class MarketplaceInstallation(RequiredOrgScope, Base):
     installed_mcp_server: Mapped[McpServer | None] = relationship(
         "McpServer", foreign_keys=[installed_mcp_server_id]
     )
-
-
-# ---------------------------------------------------------------------------
-# MarketplacePublicationLink
-# ---------------------------------------------------------------------------
 
 
 class MarketplacePublicationLink(Base):
@@ -485,11 +457,6 @@ class MarketplacePublicationLink(Base):
     user: Mapped[User] = relationship("User", foreign_keys=[user_id])
 
 
-# ---------------------------------------------------------------------------
-# SkillCredentialBinding
-# ---------------------------------------------------------------------------
-
-
 class SkillCredentialBinding(Base):
     """Per-user binding between a skill's credential_requirements[].key
     and a concrete ``credentials`` row.
@@ -547,5 +514,4 @@ __all__ = [
 ]
 
 
-# Cast for type checker — populate Any so attribute access doesn't shadow.
 _ANY: Any = None

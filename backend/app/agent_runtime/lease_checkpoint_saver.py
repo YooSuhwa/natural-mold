@@ -76,8 +76,6 @@ class LeaseCheckpointSaver(BaseCheckpointSaver[str]):
     def get_next_version(self, current: str | None, channel: None) -> str:
         return self._upstream.get_next_version(current, channel)
 
-    # -- lineage checks -----------------------------------------------------
-
     def _scope(self, config: RunnableConfig | None) -> tuple[str, str | None]:
         configurable = (config or {}).get("configurable") or {}
         if configurable.get("thread_id") != self._seed.thread_id:
@@ -109,8 +107,6 @@ class LeaseCheckpointSaver(BaseCheckpointSaver[str]):
                 "checkpoint_id": checkpoint_id,
             }
         }
-
-    # -- reads --------------------------------------------------------------
 
     async def aget_tuple(self, config: RunnableConfig) -> CheckpointTuple | None:
         namespace, checkpoint_id = self._scope(config)
@@ -201,8 +197,6 @@ class LeaseCheckpointSaver(BaseCheckpointSaver[str]):
             result[name] = entry
         return result
 
-    # -- writes -------------------------------------------------------------
-
     async def aput(
         self,
         config: RunnableConfig,
@@ -259,8 +253,6 @@ class LeaseCheckpointSaver(BaseCheckpointSaver[str]):
         await self._upstream.aput_writes(config, writes, task_id, task_path)
         if self._is_seed(namespace, checkpoint_id):
             self._lineage.seed_writes.setdefault(namespace, []).append((task_id, list(writes)))
-
-    # -- denied surface -----------------------------------------------------
 
     def _deny(self, *_args: Any, **_kwargs: Any) -> NoReturn:
         raise CheckpointLineageDeniedError("method")

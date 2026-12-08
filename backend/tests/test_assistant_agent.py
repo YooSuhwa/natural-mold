@@ -15,16 +15,10 @@ async def _open_gate(*_args: object, saver: Callable[[], object]) -> object:
     return saver()
 
 
-# ---------------------------------------------------------------------------
-# _load_system_prompt — file exists
-# ---------------------------------------------------------------------------
-
-
 def test_load_system_prompt_from_file(tmp_path):
     """_load_system_prompt reads file and returns content."""
     import app.agent_runtime.assistant.assistant_agent as mod
 
-    # Clear the lru_cache before testing
     mod._load_system_prompt.cache_clear()
 
     prompt_file = tmp_path / "test_prompt.md"
@@ -35,11 +29,6 @@ def test_load_system_prompt_from_file(tmp_path):
 
     assert result == "You are a test assistant."
     mod._load_system_prompt.cache_clear()
-
-
-# ---------------------------------------------------------------------------
-# _load_system_prompt — file not found → fallback
-# ---------------------------------------------------------------------------
 
 
 def test_load_system_prompt_fallback(tmp_path):
@@ -56,11 +45,6 @@ def test_load_system_prompt_fallback(tmp_path):
     assert "Moldy Agent Assistant" in result
     assert "VERIFY" in result
     mod._load_system_prompt.cache_clear()
-
-
-# ---------------------------------------------------------------------------
-# build_assistant_agent — integrates model, tools, prompt, checkpointer
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

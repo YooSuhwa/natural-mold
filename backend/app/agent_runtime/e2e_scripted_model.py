@@ -586,7 +586,6 @@ UI_DATA_KIND_BY_MARKER = {
     "E2E_UI_DATA_STATS": "stats",
     "E2E_UI_DATA_TERMINAL": "terminal",
 }
-# Backward-compatible aliases.
 UI_DATA_DEMO_TOOL_NAME = UI_DATA_TOOL_NAME
 UI_DATA_DEMO_TOOL_CALL_ID = UI_DATA_TOOL_CALL_ID
 
@@ -1353,10 +1352,6 @@ class E2EScriptedChatModel(BaseChatModel):
         if _is_hitl_multi_request(human_text):
             message = AIMessage(
                 content="",
-                # Deep-copy each call's args too (not just the outer dict) so a
-                # downstream in-place mutation can't corrupt the module-level
-                # HITL_MULTI_TOOL_CALLS constant across runs — matching the
-                # dict(tool_args) copy in _document_tool_call.
                 tool_calls=[{**call, "args": dict(call["args"])} for call in HITL_MULTI_TOOL_CALLS],
             )
             return ChatResult(generations=[ChatGeneration(message=message)])

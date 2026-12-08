@@ -119,7 +119,6 @@ async def list_deployment_candidates(
         select(Agent)
         .where(
             private_scope_predicate(Agent, context),
-            # 히든 런타임 에이전트는 API 배포 후보에서 제외.
             Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
             Agent.archived_at.is_(None),
         )
@@ -290,7 +289,7 @@ async def create_api_key(
             "select at least one deployment or allow all deployments",
         )
     deployments = await _load_deployments_for_key(db, context, data.deployment_ids)
-    for deployment in deployments:  # every linked deployment's agent (plan 9.2)
+    for deployment in deployments:
         await require_can_deploy(
             context, deployment.agent_id, not_found=ValidationError(*_UNAVAILABLE)
         )

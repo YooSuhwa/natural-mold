@@ -16,7 +16,6 @@ pytestmark = pytest.mark.integration
 async def test_native_constraints_and_retention_boundaries(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given a real migrated PostgreSQL graph with every retained Agent reference.
     async with registered_lifecycle_fixture(monkeypatch) as fixture:
         graph = fixture.graph
         async with fixture.sessions() as db:
@@ -48,7 +47,6 @@ async def test_native_constraints_and_retention_boundaries(
                 for table, column, parent, rule, nullable in foreign_keys.tuples()
             }
 
-            # When invalid lifecycle, participant, binding, receipt and snapshot states are tried.
             with pytest.raises(IntegrityError, match="ck_conversations_agent_lifecycle_binding"):
                 async with db.begin_nested():
                     await db.execute(
@@ -141,7 +139,6 @@ async def test_native_constraints_and_retention_boundaries(
                 "YES",
             )
 
-            # When the fixture Agent is physically removed after its Conversations are detached.
             await db.execute(
                 text(
                     "UPDATE conversations SET agent_id=NULL, agent_lifecycle_state='purged', "
@@ -155,7 +152,6 @@ async def test_native_constraints_and_retention_boundaries(
             )
             await db.commit()
 
-            # Then history remains detached while operational deployment/trigger rows are gone.
             retained_nulls = await db.execute(
                 text(
                     "SELECT "
@@ -189,14 +185,12 @@ async def test_native_constraints_and_retention_boundaries(
             )
             assert retained_nulls.one() == (3, 3, 1, 1, 1, 1, 1, 0, 0)
 
-            # When the Conversation retention root is deleted.
             await db.execute(
                 text("DELETE FROM conversations WHERE id=:conversation_id"),
                 {"conversation_id": graph.conversation_ids[0]},
             )
             await db.commit()
 
-            # Then its descendants are removed by Conversation CASCADE.
             descendants = await db.execute(
                 text(
                     "SELECT "

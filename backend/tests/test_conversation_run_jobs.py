@@ -383,7 +383,7 @@ async def test_a_second_worker_finishes_the_job_of_a_run_that_already_ended(
 
     [job] = await _jobs()
     assert (job.state, job.result) == ("succeeded", {"status": "completed"})
-    assert seen == []  # the run is not executed a second time
+    assert seen == []
 
 
 async def test_a_worker_takes_only_the_job_types_it_was_started_for(db: AsyncSession) -> None:
@@ -470,7 +470,7 @@ async def test_an_accepted_resume_or_edit_is_handed_to_the_worker_once(
 
     monkeypatch.setattr(conversation_run_queue_worker, "start_conversation_run", start)
 
-    assert await delivery.dispatch_ag_ui_run(case.run_id) is None  # nothing started here
+    assert await delivery.dispatch_ag_ui_run(case.run_id) is None
 
     assert started == []
     [job] = await _jobs()
@@ -610,7 +610,7 @@ async def test_the_api_starts_a_handed_run_itself_once_no_run_worker_is_left(
     run, job = await _handed(db, monkeypatch)
     assert await conversation_run_queue_worker.recover_conversation_queue() == 0
     await _no_run_worker(db)
-    monkeypatch.setattr(settings, "chat_run_execution", "api")  # the operator switched back
+    monkeypatch.setattr(settings, "chat_run_execution", "api")
 
     assert await conversation_run_queue_worker.recover_conversation_queue() == 1
     tasks = conversation_run_worker.get_run_task_registry()
@@ -708,7 +708,6 @@ async def test_a_stopping_worker_gives_back_the_job_of_a_run_it_only_watches(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run, _ = await _handed(db, monkeypatch)
-    # Another process is executing it and is alive.
     await conversation_run_service.transition_run(db, run, "running", worker_instance_id="other")
     await db.commit()
     worker = _run_worker("leaving")

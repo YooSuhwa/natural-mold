@@ -271,7 +271,6 @@ class ParallelNode(_Node):
 
 
 ToolName = Literal["web_search", "web_scraper", "current_datetime"]
-# The arguments each read-only tool takes (N7).
 TOOL_ARGS: Final[dict[str, frozenset[str]]] = {
     "web_search": frozenset({"query"}),
     "web_scraper": frozenset({"url"}),

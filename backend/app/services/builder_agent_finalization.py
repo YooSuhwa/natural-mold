@@ -101,11 +101,9 @@ async def confirm_build(
 async def _create_agent_from_draft(
     db: AsyncSession, session: BuilderSession, context: OrgContext, config: dict[str, Any]
 ) -> Agent:
-    # 모델 매칭 — strict 조회 실패 시 fallback
     model_name = config.get("model_name", "")
     model = await resolve_model(db, model_name, strict=True) if model_name else None
     if not model:
-        # strict 실패 → default 모델로 fallback
         model = await resolve_model(db, "", strict=False)
     if not model:
         # default도 없으면 → DB의 아무 모델 사용
@@ -119,7 +117,6 @@ async def _create_agent_from_draft(
             "사용 가능한 모델이 없습니다. 모델 설정 페이지에서 모델을 등록해주세요.",
         )
 
-    # 항목 매칭 — 이름으로 Tool / McpTool / Skill 3-way 분리 조회
     tools_to_link, mcp_tools_to_link, skills_to_link = await _resolve_tools(
         db, context, config.get("tools", [])
     )
@@ -132,7 +129,6 @@ async def _create_agent_from_draft(
         tool_ids=[t.id for t in tools_to_link],
         mcp_tool_ids=[mt.id for mt in mcp_tools_to_link],
     )
-    # 에이전트 생성
     agent = Agent(
         user_id=context.user_id,
         org_id=context.org_id,
@@ -152,7 +148,7 @@ async def _create_agent_from_draft(
             if is_offered(mw_name)
         ],
     )
-    actor = context.user_id  # F-02: delegator of the links (10.6)
+    actor = context.user_id
     agent.tool_links = [AgentToolLink(tool_id=t.id, delegated_by=actor) for t in tools_to_link]
     agent.mcp_tool_links = [
         AgentMcpToolLink(mcp_tool_id=mt.id, delegated_by=actor) for mt in mcp_tools_to_link
@@ -168,7 +164,7 @@ async def _create_agent_from_draft(
         mcp_tool_ids=[mt.id for mt in mcp_tools_to_link],
         skill_ids=[s.id for s in skills_to_link],
     )
-    await sync_agent_delegations(db, context, agent.id, added=added)  # F-02: 위임 기록
+    await sync_agent_delegations(db, context, agent.id, added=added)
     session.status = BuilderStatus.COMPLETED
     session.agent_id = agent.id
     session.error_message = None

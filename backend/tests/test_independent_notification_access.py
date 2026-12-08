@@ -266,7 +266,6 @@ async def test_authz_outage_retries_pending_delivery_and_masks_existing_result(
     assert receipt.status == "pending" and receipt.attempt_count == 1
     assert receipt.notification_id is None and receipt.finished_at is None
     assert await db.scalar(select(Notification.id)) is None
-    # Move the stored next attempt into the past instead of sleeping through the retry delay.
     receipt.available_at = datetime.now(UTC) - timedelta(seconds=1)
     await db.commit()
 

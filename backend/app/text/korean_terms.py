@@ -64,7 +64,6 @@ _NORI_ANALYZER_BODY: Final = {
 _SUFFIXES: Final = tuple(
     sorted(
         {
-            # endings
             "했습니다",
             "합니다",
             "입니다",
@@ -96,7 +95,6 @@ _SUFFIXES: Final = tuple(
             "아요",
             "세요",
             "니다",
-            # particles
             "에서부터",
             "으로부터",
             "로부터",

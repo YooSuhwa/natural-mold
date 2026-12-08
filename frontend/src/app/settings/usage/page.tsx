@@ -206,7 +206,6 @@ export default function UsagePage() {
             </Button>
           </div>
         )}
-        {/* Filter bar */}
         <ResourcePanel className="flex-none overflow-visible">
           <ResourcePanel.Toolbar className="border-b-0">
             <div className="flex flex-wrap items-end gap-3" data-testid="usage-filter-bar">
@@ -298,7 +297,6 @@ export default function UsagePage() {
           </ResourcePanel.Toolbar>
         </ResourcePanel>
 
-        {/* Chart area */}
         <ResourcePanel className="flex-none">
           <ResourcePanel.Body className="space-y-3 bg-background/25">
             {history.isError ? null : dailyLoading ? (
@@ -317,7 +315,6 @@ export default function UsagePage() {
           </ResourcePanel.Body>
         </ResourcePanel>
 
-        {/* Raw data table + CSV export */}
         <SettingsSectionCard
           title={t('tableTitle')}
           actions={

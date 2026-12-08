@@ -286,7 +286,7 @@ async def test_only_a_successful_run_queues_the_job_and_a_failure_never_breaks_i
         db, trigger=trigger, run=run, conversation=conversation, status="failed"
     )
     assert await db.scalar(select(Job).where(Job.type == tm.TRIGGER_MEMO_JOB)) is None
-    await finish_trigger_run(  # nothing to read: no proposal
+    await finish_trigger_run(
         db, trigger=trigger, run=run, conversation=conversation, status="success"
     )
     assert await db.scalar(select(Job).where(Job.type == tm.TRIGGER_MEMO_JOB)) is None

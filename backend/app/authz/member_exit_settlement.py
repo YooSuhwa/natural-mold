@@ -117,7 +117,7 @@ class MemberExitSettlement:
             else:
                 await self._transfer(ctx, item, row)
         await self.revoke_held()
-        await cancel_member_requests(self.db, ctx, self.user_id)  # H-01, audited
+        await cancel_member_requests(self.db, ctx, self.user_id)
 
     @property
     def _reason(self) -> str | None:

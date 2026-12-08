@@ -149,7 +149,6 @@ def test_a_default_keeps_the_work_only_for_companies_that_used_it(
                 .where(Tenant.id == unused)
                 .values(settings={"features": {"other": True}})
             )
-        # An upgrade that names neither switch: the new defaults are on.
         _name_switches(
             monkeypatch, independent_chat_jobs_enabled=None, chat_work_notifications_enabled=None
         )

@@ -66,10 +66,10 @@ async def test_share_revoke_breaks_the_subagent_link_and_refuses_the_parent_run(
 ) -> None:
     fake = GraphFake()
     _, parent, child, tool, grant = await _chain(db, monkeypatch, fake)
-    await require_runnable_links(db, parent.id)  # ready before the revocation
+    await require_runnable_links(db, parent.id)
     authz.use(client=fake)  # the route decides with the same OpenFGA stand-in
 
-    response = await client.delete(f"/api/grants/{grant.id}")  # I give up the share
+    response = await client.delete(f"/api/grants/{grant.id}")
     assert response.status_code == 204, response.text
 
     assert await link_state(child.id, tool.id) == ("broken", "delegator_lost_access")
@@ -99,7 +99,7 @@ async def test_share_revoke_breaks_the_subagent_link_and_refuses_the_parent_run(
     async with TestSession() as run:
         use_runtime_link_view(run)
         loaded = await chat_service.get_agent_with_tools(run, child.id, CTX)
-        assert loaded is not None and loaded.tool_links == []  # never bound to a run
+        assert loaded is not None and loaded.tool_links == []
 
 
 async def test_daily_sweep_breaks_what_no_event_reported(

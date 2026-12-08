@@ -26,7 +26,6 @@ interface SkillExecutionArgs {
   [key: string]: unknown
 }
 
-/** skill_directory 가상 경로에서 스킬 이름(마지막 세그먼트)을 뽑는다. */
 export function skillNameFromDirectory(directory: unknown): string | null {
   if (typeof directory !== 'string') return null
   const segments = directory.split('/').filter(Boolean)
@@ -128,8 +127,6 @@ function SkillExecutionRender({
   )
 }
 
-export function SkillExecutionToolUI(
-  props: ToolCallMessagePartProps<SkillExecutionArgs, unknown>,
-) {
+export function SkillExecutionToolUI(props: ToolCallMessagePartProps<SkillExecutionArgs, unknown>) {
   return <SkillExecutionRender {...props} />
 }

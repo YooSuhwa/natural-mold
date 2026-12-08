@@ -488,7 +488,7 @@ async def test_a_missing_tool_stub_is_disambiguated_like_the_live_tool(
 
     first, _ = _missing_configs("https://one.example.test/mcp", "One")
     second, _ = _missing_configs("https://two.example.test/mcp", "Two")
-    configs = [first[1], second[1]]  # both servers' "gone"
+    configs = [first[1], second[1]]
 
     async def build(listed_by: dict[str, list[str]]) -> list[str]:
         await mcp_cache.clear_mcp_tool_cache()

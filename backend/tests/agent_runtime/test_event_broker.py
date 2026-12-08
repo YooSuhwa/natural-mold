@@ -42,11 +42,6 @@ async def _collect(
     return events
 
 
-# --------------------------------------------------------------------------
-# Core publish/subscribe
-# --------------------------------------------------------------------------
-
-
 async def test_publish_subscribe_single_listener() -> None:
     broker = EventBroker("run-1")
     consumer_task = asyncio.create_task(_collect(broker, limit=3))
@@ -111,16 +106,10 @@ async def test_multiple_listeners_broadcast() -> None:
     assert [e["id"] for e in received_b] == ["run-1-1", "run-1-2"]
 
 
-# --------------------------------------------------------------------------
-# Ring buffer behavior
-# --------------------------------------------------------------------------
-
-
 async def test_ring_buffer_drops_oldest() -> None:
     broker = EventBroker("run-1", buffer_size=3)
     for i in range(1, 6):
         await broker.publish(_make_event(i))
-    # Internal buffer should retain only last 3 events.
     assert len(broker._buffer) == 3  # noqa: SLF001
     assert [e["id"] for e in broker._buffer] == [  # noqa: SLF001
         "run-1-3",
@@ -141,11 +130,6 @@ async def test_subscribe_after_ring_eviction_returns_buffer_only() -> None:
     assert [e["id"] for e in received] == ["run-1-3", "run-1-4", "run-1-5"]
 
 
-# --------------------------------------------------------------------------
-# Close semantics
-# --------------------------------------------------------------------------
-
-
 async def test_close_terminates_subscribe() -> None:
     broker = EventBroker("run-1")
 
@@ -159,7 +143,6 @@ async def test_close_terminates_subscribe() -> None:
     await asyncio.sleep(0)
 
     await broker.publish(_make_event(1))
-    # close should make the iterator exit cleanly.
     broker.close()
 
     received = await asyncio.wait_for(task, timeout=1.0)
@@ -182,7 +165,6 @@ async def test_subscribe_aclose_releases_listener_slot() -> None:
     agen = broker.subscribe()
     first = await agen.__anext__()
     assert first["id"] == "run-1-1"
-    # listener 가 등록된 상태.
     assert len(broker._listeners) == 1  # noqa: SLF001 — invariant probe
 
     # client disconnect 시뮬레이션 — generator close.
@@ -191,7 +173,6 @@ async def test_subscribe_aclose_releases_listener_slot() -> None:
     assert len(broker._listeners) == 0, (  # noqa: SLF001
         "subscribe finally 블록이 listener 를 정리하지 않음"
     )
-    # broker 는 살아있어야 (다른 listener 등록 가능).
     assert not broker.is_closed
     broker.close()
 
@@ -227,11 +208,6 @@ async def test_close_is_idempotent() -> None:
     assert broker.closed_at == first_closed_at
 
 
-# --------------------------------------------------------------------------
-# Slow-listener backpressure
-# --------------------------------------------------------------------------
-
-
 async def test_slow_listener_disconnect() -> None:
     """가득 찬 queue를 가진 slow listener는 disconnect되고 fast listener는 정상."""
     broker = EventBroker("run-1", listener_queue_maxsize=3)
@@ -245,7 +221,6 @@ async def test_slow_listener_disconnect() -> None:
             fast_received.append(evt)
 
     async def slow_consume() -> None:
-        # 등록만 하고 첫 await 후 절대 진행하지 않게 한다.
         agen = broker.subscribe()
         started.set()
         # Pull a single event then sleep — queue will fill.
@@ -278,7 +253,6 @@ async def test_slow_listener_disconnect() -> None:
     # Allow event loop to drain.
     await asyncio.sleep(0.05)
 
-    # Confirm slow listener was removed.
     assert len(broker._listeners) == 1  # noqa: SLF001
 
     # Fast listener should still receive all 10 events; close to terminate.
@@ -286,15 +260,9 @@ async def test_slow_listener_disconnect() -> None:
     await asyncio.wait_for(fast_task, timeout=1.0)
     assert [e["id"] for e in fast_received] == [f"run-1-{i}" for i in range(1, 11)]
 
-    # Tear down the slow consumer (it's still parked on sleep).
     slow_task.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await slow_task
-
-
-# --------------------------------------------------------------------------
-# BrokerRegistry
-# --------------------------------------------------------------------------
 
 
 def test_registry_get_or_create_idempotent() -> None:
@@ -396,20 +364,10 @@ def test_registry_close_for_conversation_silent_when_no_match(
     assert not any("close_for_conversation" in r.message for r in caplog.records)
 
 
-# --------------------------------------------------------------------------
-# Smoke: ensure module-level singleton exists and is the right type.
-# --------------------------------------------------------------------------
-
-
 def test_module_level_registry_singleton() -> None:
     from app.agent_runtime import event_broker as eb
 
     assert isinstance(eb.registry, BrokerRegistry)
-
-
-# ---------------------------------------------------------------------------
-# In-band memory caps (M2 보강 — M4 APScheduler GC 도래 전 안전망)
-# ---------------------------------------------------------------------------
 
 
 def test_registry_lru_cap_evicts_oldest_closed() -> None:
@@ -419,10 +377,10 @@ def test_registry_lru_cap_evicts_oldest_closed() -> None:
     b2 = reg.get_or_create("r2")
     b3 = reg.get_or_create("r3")
     b1.close()
-    b2.close()  # b1, b2 closed; b3 live
+    b2.close()
     # 4번째 broker 등록 — b1(가장 먼저 들어온 closed) 이 빠져야 함
     reg.get_or_create("r4")
-    assert reg.get("r1") is None  # evicted
+    assert reg.get("r1") is None
     assert reg.get("r2") is b2  # closed but still under cap
     assert reg.get("r3") is b3
     assert reg.get("r4") is not None
@@ -436,7 +394,7 @@ def test_registry_lru_cap_force_closes_live_when_all_live() -> None:
     # b1, b2 모두 live. 새 broker 추가 시 b1이 강제 close + pop.
     reg.get_or_create("r3")
     assert reg.get("r1") is None
-    assert b1.is_closed  # 강제 close됨
+    assert b1.is_closed
     assert reg.get("r2") is not None
     assert reg.get("r3") is not None
 
@@ -447,7 +405,6 @@ def test_registry_evict_expired_force_closes_stale_live() -> None:
 
     reg = BrokerRegistry(max_live_age_seconds=10)
     broker = reg.get_or_create("stale-live")
-    # created_at을 인위적으로 과거로 조작
     broker.created_at = broker.created_at - timedelta(seconds=20)
     # 1차 호출: 강제 close (return 0 — 아직 closed_at + ttl 미경과)
     evicted = reg.evict_expired(ttl_seconds=300)
@@ -487,20 +444,15 @@ def test_registry_evict_expired_uses_naive_datetime_comparison() -> None:
     assert reg.get("run-x") is None
 
 
-# ---------------------------------------------------------------------------
-# W3-out M4 — close_all (shutdown hook)
-# ---------------------------------------------------------------------------
-
-
 def test_registry_close_all_closes_only_live_brokers() -> None:
     reg = BrokerRegistry()
     b1 = reg.get_or_create("r1")
     b2 = reg.get_or_create("r2")
     b3 = reg.get_or_create("r3")
-    b2.close()  # already closed before close_all
+    b2.close()
 
     closed = reg.close_all()
-    assert closed == 2  # only b1 + b3 newly closed
+    assert closed == 2
     assert b1.is_closed
     assert b2.is_closed
     assert b3.is_closed
@@ -511,7 +463,6 @@ def test_registry_close_all_is_idempotent() -> None:
     reg.get_or_create("r1")
     reg.get_or_create("r2")
     assert reg.close_all() == 2
-    # 두 번째 호출은 모두 이미 closed → 0 반환
     assert reg.close_all() == 0
 
 
@@ -530,7 +481,7 @@ async def test_subscribe_when_already_closed_emits_sentinel() -> None:
     patch가 필요하지만 본 케이스가 fix된 분기를 그대로 통과한다.)
     """
     broker = EventBroker("race-test")
-    broker.close()  # already closed before subscribe
+    broker.close()
     received: list[BrokeredEvent] = []
     async for evt in broker.subscribe():
         received.append(evt)

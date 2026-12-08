@@ -117,7 +117,7 @@ async def test_a_childs_failing_middleware_blocks_even_on_an_optional_link(
         [{"type": "openai_moderation", "params": {}}, {"type": "shell_tool", "params": {}}],
         provider="anthropic",
     )
-    db.add(AgentSubAgentLink(parent_agent_id=parent.id, sub_agent_id=child.id))  # optional
+    db.add(AgentSubAgentLink(parent_agent_id=parent.id, sub_agent_id=child.id))
     await db.commit()
     readiness = await assess(db, parent, legacy_service())
 

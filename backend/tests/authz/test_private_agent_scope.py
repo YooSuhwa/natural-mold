@@ -104,13 +104,11 @@ async def test_agent_delete_foreign_scope_matches_missing_target(
     agent_case: AgentCase,
     private_scopes: PrivateScopes,
 ) -> None:
-    # Given an authenticated owner whose selected company differs from the target Agent.
     agent_case.client.cookies.set(ACTIVE_ORG_COOKIE, str(private_scopes.second.org_id))
     csrf = agent_case.client.cookies.get("moldy_csrf")
     assert csrf is not None
     headers = {"X-CSRF-Token": csrf}
 
-    # When the owner deletes the foreign-scope target and an absent target.
     foreign = await agent_case.client.delete(f"/api/agents/{agent_case.agent_id}", headers=headers)
     missing = await agent_case.client.delete(f"/api/agents/{uuid4()}", headers=headers)
 

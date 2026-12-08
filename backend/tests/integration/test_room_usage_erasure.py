@@ -45,7 +45,7 @@ async def test_account_cascade_preserves_request_subtotal_once(
         try:
             async with sessions() as db:
                 rows = await seed_unit_room_execution(db, agent_owner_id=OTHER_USER_ID)
-                rows.room.user_id = OTHER_USER_ID  # The requester transferred this shared room.
+                rows.room.user_id = OTHER_USER_ID
                 requester, conversation = rows.actor.user_id, rows.conversation.id
                 room, request, assignment = rows.room.id, rows.request.id, rows.assignment.id
                 await db.commit()

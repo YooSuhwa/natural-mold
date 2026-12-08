@@ -78,11 +78,6 @@ class HealthSummaryEntry(BaseModel):
     checked_at: Any | None = None
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
 async def _latest_for(
     db: AsyncSession, target_kind: str, target_ids: list[uuid.UUID]
 ) -> dict[uuid.UUID, HealthCheckHistory]:
@@ -146,11 +141,6 @@ def _summary_from(
         error_message=history.error_message,
         checked_at=history.checked_at,
     )
-
-
-# ---------------------------------------------------------------------------
-# Endpoints
-# ---------------------------------------------------------------------------
 
 
 @router.get("/models", response_model=list[HealthSummaryEntry])

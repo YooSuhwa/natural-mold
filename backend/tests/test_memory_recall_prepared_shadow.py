@@ -25,7 +25,7 @@ from tests.test_memory_recall_shadow import (
     _drain_shadow,
     _observations,
 )
-from tests.test_memory_recall_shadow import approved as approved  # noqa: F401 (pytest fixture)
+from tests.test_memory_recall_shadow import approved as approved
 from tests.test_memory_service import _seed_agent
 
 pytestmark = pytest.mark.asyncio

@@ -657,7 +657,6 @@ async def test_create_agent_from_uninstalled_blueprint_is_blocked(
     uninstall_response = await client.delete(f"/api/marketplace/installations/{installation_id}")
     assert uninstall_response.status_code in (200, 204), uninstall_response.text
 
-    # Detail GET is hidden (404)…
     detail_response = await client.get(f"/api/agent-blueprints/{blueprint_id}")
     assert detail_response.status_code == 404, detail_response.text
 
@@ -2009,7 +2008,6 @@ async def test_agent_blueprint_list_after_uninstall_and_reinstall(
     delete_response = await client.delete(f"/api/marketplace/installations/{first_installation_id}")
     assert delete_response.status_code == 204, delete_response.text
 
-    # The soft-uninstalled blueprint must vanish from list + detail.
     after_uninstall = await client.get("/api/agent-blueprints")
     assert after_uninstall.status_code == 200, after_uninstall.text
     assert all(row["id"] != first_blueprint_id for row in after_uninstall.json())

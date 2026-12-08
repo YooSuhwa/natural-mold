@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.agent_runtime.identity import AGENT_IDENTITY_PER_USER, validate_identity_mode
 from app.agent_runtime.runtime_policy import RuntimePolicySnapshotSource, RuntimePolicyV1
-from app.schemas.skill import SkillBrief as SkillBrief  # noqa: F401 — used in AgentResponse
+from app.schemas.skill import SkillBrief as SkillBrief
 
 MAX_OPENER_QUESTIONS = 12
 OPENER_QUESTION_MAX_LENGTH = 200
@@ -76,7 +76,6 @@ class AgentCreate(BaseModel):
     template_id: uuid.UUID | None = None
     model_params: dict[str, Any] | None = None
     opener_questions: list[str] | None = None
-    # Optional ordered list of fallback model ids — see model_factory.
     model_fallback_ids: list[uuid.UUID] | None = None
     identity_mode: str = AGENT_IDENTITY_PER_USER
     runtime_policy: RuntimePolicyV1 | None = None
@@ -235,7 +234,6 @@ class AgentResponse(BaseModel):
     # endpoints leave it None and the frontend sidebar falls back to ``updated_at``.
     last_used_at: datetime | None = None
     unread_count: int = 0
-    # S29: linked tool / MCP tool / skill / subagent ids marked required (12.2).
     required_link_ids: list[uuid.UUID] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}

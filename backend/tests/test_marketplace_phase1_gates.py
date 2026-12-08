@@ -50,10 +50,6 @@ from app.models.marketplace import MarketplaceItem, MarketplaceItemACL
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 
 def _item(
     *,
@@ -89,11 +85,6 @@ def _cu(uid: uuid.UUID, *, is_super: bool = False):
     from app.dependencies import CurrentUser
 
     return CurrentUser(id=uid, email=f"{uid.hex[:8]}@t", name="U", is_super_user=is_super)
-
-
-# ===========================================================================
-# Gate 1 — Access control (4-user × 5-visibility × 2-status matrix)
-# ===========================================================================
 
 
 class TestGate1AccessControl:
@@ -147,15 +138,9 @@ class TestGate1AccessControl:
         item = _item(visibility="public", status="disabled", owner_id=owner, is_listed=True)
         # Owner can VIEW but not install (Spec §10.8 disabled gate).
         assert can_install_item(item, _cu(owner)) is False
-        # Non-owner → completely blocked.
         assert can_install_item(item, _cu(uuid.uuid4())) is False
         # super_user → rescue path.
         assert can_install_item(item, _cu(uuid.uuid4(), is_super=True)) is True
-
-
-# ===========================================================================
-# Gate 2 — Secret safety (filename + content patterns + redaction)
-# ===========================================================================
 
 
 class TestGate2SecretSafety:
@@ -170,7 +155,6 @@ class TestGate2SecretSafety:
         assert len(SECRET_FILE_PATTERNS) >= 9
 
     def test_content_pattern_count_meets_spec(self) -> None:
-        # 6 content rules: sk-, PEM, AWS, GCP, ghp_, sk_live_.
         assert len(SECRET_CONTENT_PATTERNS) >= 6
 
     def test_env_file_blocked(self, tmp_path: Path) -> None:
@@ -192,11 +176,6 @@ class TestGate2SecretSafety:
         out = redact_keys({"password": "hunter2", "user": "kim"})
         assert out["password"] == "<redacted>"
         assert out["user"] == "kim"
-
-
-# ===========================================================================
-# Gate 3 — Runtime isolation (per-thread + selected-skill mount)
-# ===========================================================================
 
 
 class TestGate3RuntimeIsolation:
@@ -238,13 +217,7 @@ class TestGate3RuntimeIsolation:
         )
 
     def test_cleanup_no_runtime_dir_is_safe(self, tmp_path: Path) -> None:
-        # Empty data dir → 0 removed, no exception.
         assert cleanup_stale_runtime_roots(tmp_path) == 0
-
-
-# ===========================================================================
-# Gate 4 — Credential runtime (fail-fast + mapped env only)
-# ===========================================================================
 
 
 class TestGate4CredentialRuntime:
@@ -281,11 +254,6 @@ class TestGate4CredentialRuntime:
             )
 
 
-# ===========================================================================
-# Gate 5 — k-skill sync (CLI behaviour)
-# ===========================================================================
-
-
 class TestGate5KSkillSync:
     """PRD §13 #5 — k-skill importer CLI. 단위 테스트는 jensen이
     ``test_k_skill_importer.py``에서 다룸 (있다면). 이 게이트는
@@ -312,11 +280,6 @@ class TestGate5KSkillSync:
             pytest.skip("k-skill importer CLI not present (M7 미완료)")
         else:
             assert hasattr(mod, "main") or hasattr(mod, "__name__")
-
-
-# ===========================================================================
-# Gate 6 — Backward compatibility (skills API + agent_skills)
-# ===========================================================================
 
 
 class TestGate6BackwardCompatibility:
@@ -379,11 +342,6 @@ class TestGate6BackwardCompatibility:
         }
 
 
-# ===========================================================================
-# Gate 7 — Listing 승인 (public+is_listed=False excluded from catalog)
-# ===========================================================================
-
-
 class TestGate7Listing:
     """PRD §13 #7 — public 항목은 ``is_listed=True``로 토글되기 전까지
     카탈로그 기본 검색에 노출되지 않음. Full coverage in
@@ -417,11 +375,6 @@ class TestGate7Listing:
             )
 
 
-# ===========================================================================
-# Gate 8 — ADR-016 정합 (router auth + CSRF)
-# ===========================================================================
-
-
 class TestGate8AuthCsrf:
     """PRD §13 #8 — 모든 신규 라우터가 ``get_current_user`` 또는
     ``require_super_user`` 의존성을 가짐. 상태 변경은 ``verify_csrf``."""
@@ -430,8 +383,6 @@ class TestGate8AuthCsrf:
         from app.routers import marketplace as router_mod
 
         src = inspect.getsource(router_mod)
-        # Find every @router.post / @router.patch / @router.delete and
-        # confirm verify_csrf appears within ~30 lines after it.
         import re
 
         mutation_re = re.compile(
@@ -451,9 +402,6 @@ class TestGate8AuthCsrf:
         from app.routers import marketplace as router_mod
 
         src = inspect.getsource(router_mod)
-        # Every route uses either get_current_user or require_super_user.
-        # The admin sync endpoint uses the latter; everything else uses
-        # the former.
         assert "get_current_user" in src
         assert "require_super_user" in src
 
@@ -497,11 +445,6 @@ class TestGate8AuthCsrf:
         assert r.status_code == 403, (
             f"non-super-user admin call must 403, got {r.status_code} ({r.text[:120]})"
         )
-
-
-# ===========================================================================
-# Summary smoke — count gate coverage so a missing class is loud
-# ===========================================================================
 
 
 def test_phase1_gate_classes_present() -> None:

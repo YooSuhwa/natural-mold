@@ -17,7 +17,7 @@ from app.agent_runtime.offload_storage_fd import directory_flags as _directory_f
 from app.agent_runtime.offload_storage_fd import open_scoped_directory as _open_scoped_directory
 from app.agent_runtime.offload_storage_fd import raise_directory_error as _raise_directory_error
 from app.agent_runtime.offload_storage_fd import (
-    safe_dir,  # noqa: F401 -- compatibility export for the scoped storage facade
+    safe_dir,
 )
 from app.agent_runtime.offload_storage_io import (
     imported_session_path,

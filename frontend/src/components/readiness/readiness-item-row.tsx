@@ -47,7 +47,6 @@ interface ReadinessItemRowProps {
   readonly onAction: (action: ReadinessItemAction) => void
 }
 
-/** One S21 row: name (or a count), required/optional, the 12.1 result and its button. */
 export function ReadinessItemRow({
   item,
   action,

@@ -355,7 +355,6 @@ test.describe('LangGraph v3 regression coverage', () => {
       await expect(page.getByText('Render delegated subagent progress').first()).toBeVisible({
         timeout: 30_000,
       })
-      // Live (before any reload): the subagent card is expanded with its result.
       await expect(subagentChip).toBeVisible()
       await expect(subagentResult).toBeVisible()
 
@@ -471,7 +470,6 @@ test.describe('LangGraph v3 regression coverage', () => {
       await expect(page.locator(`[data-moldy-run-spinner="${conversationId}"]`)).toBeVisible({
         timeout: 10_000,
       })
-      // Ensure reload happens after the durable active-run record is visible to the API.
       await waitForActiveRun(request, conversationId)
 
       await page.reload()

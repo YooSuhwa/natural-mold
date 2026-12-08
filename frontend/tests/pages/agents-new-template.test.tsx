@@ -82,7 +82,6 @@ describe('TemplateSelectionPage', () => {
   it('renders loading state with skeletons', () => {
     mockUseTemplates.mockReturnValue({ data: undefined, isLoading: true })
     const { container } = render(<TemplateSelectionPage />)
-    // Skeletons are rendered (4 skeleton cards)
     const skeletons = container.querySelectorAll("[data-slot='skeleton']")
     expect(skeletons.length).toBeGreaterThan(0)
   })

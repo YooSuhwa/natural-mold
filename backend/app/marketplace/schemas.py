@@ -12,10 +12,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-# ---------------------------------------------------------------------------
-# Origin / publication / installation summaries (embedded in many responses)
-# ---------------------------------------------------------------------------
-
 
 class ResourceOriginSummaryOut(BaseModel):
     """Where the current user's installed resource came from."""
@@ -75,11 +71,6 @@ class CredentialSummaryOut(BaseModel):
     missing_required_count: int = 0
 
 
-# ---------------------------------------------------------------------------
-# Version
-# ---------------------------------------------------------------------------
-
-
 class MarketplaceVersionSummary(BaseModel):
     id: uuid.UUID
     version_label: str
@@ -113,11 +104,6 @@ class MarketplaceVersionDetail(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
-
-
-# ---------------------------------------------------------------------------
-# Item
-# ---------------------------------------------------------------------------
 
 
 class MarketplaceItemOut(BaseModel):
@@ -170,11 +156,6 @@ class MarketplaceItemsPage(BaseModel):
     next_offset: int | None = None
 
 
-# ---------------------------------------------------------------------------
-# Credential requirements
-# ---------------------------------------------------------------------------
-
-
 class CredentialRequirementOut(BaseModel):
     """Public-facing view of a version's credential requirement entry."""
 
@@ -192,11 +173,6 @@ class CredentialRequirementIn(CredentialRequirementOut):
     """Publish/k-skill import input. Adds env_map projection."""
 
     env_map: dict[str, str] | None = None
-
-
-# ---------------------------------------------------------------------------
-# Install / update
-# ---------------------------------------------------------------------------
 
 
 class InstallMarketplaceItemIn(BaseModel):
@@ -263,11 +239,6 @@ class CreateAgentFromBlueprintIn(BaseModel):
     )
 
 
-# ---------------------------------------------------------------------------
-# Publish (Slice C; declared here so origin_service / routers can reference)
-# ---------------------------------------------------------------------------
-
-
 class PublishSkillIn(BaseModel):
     item_id: uuid.UUID | None = None
     visibility: Literal["private", "restricted", "public", "unlisted"]
@@ -283,7 +254,6 @@ class PublishSkillIn(BaseModel):
     @model_validator(mode="after")
     def _validate_acl(self) -> PublishSkillIn:
         if self.visibility == "restricted" and not self.acl_user_ids:
-            # Match the error_codes ``marketplace_acl_required`` (400).
             raise ValueError("marketplace_acl_required")
         return self
 
@@ -371,11 +341,6 @@ class MarketplaceItemACLIn(BaseModel):
 
     user_ids: list[uuid.UUID] = Field(default_factory=list)
     permission: Literal["view", "install", "manage"] = "install"
-
-
-# ---------------------------------------------------------------------------
-# Catalog filters
-# ---------------------------------------------------------------------------
 
 
 class MarketplaceItemListFilters(BaseModel):

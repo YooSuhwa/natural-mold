@@ -22,7 +22,7 @@ branch_labels = None
 depends_on = None
 
 BEFORE = ["CHAT", "TRIGGER", "CHANNEL", "SUBAGENT", "API"]
-AFTER = [*BEFORE, "WORKFLOW"]  # tuple_types.RUN_SOURCES
+AFTER = [*BEFORE, "WORKFLOW"]
 
 _grants = sa.table(
     "resource_grants",

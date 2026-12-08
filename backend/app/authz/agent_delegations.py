@@ -191,16 +191,16 @@ async def sync_agent_delegations(
     service: GrantService | None = None,
 ) -> LifecycleChange:
     """Grant ``added`` objects still linked, revoke unlinked ones (see module doc)."""
-    if db.sync_session.info.get("authz.runtime_link_view"):  # F-03 broken_links view
+    if db.sync_session.info.get("authz.runtime_link_view"):
         raise RuntimeError("delegations synced on a session with the runtime link view")
     await db.flush()
-    wanted = await linked_objects(db, agent_id, kinds)  # ``kinds``: only these link types
+    wanted = await linked_objects(db, agent_id, kinds)
     found = await link_grants(db, {agent_id})
     held = {(g.resource_type, g.resource_id): g for g in found if g.resource_type in kinds}
     stale = [k for k in held.keys() - wanted if held[k].org_id == ctx.org_id]  # foreign: skip
     new = [k for k in (set(added) & wanted) - held.keys() if await _grantable(db, ctx, k)]
     if not stale and not new:
-        return LifecycleChange()  # nothing to write: no lock
+        return LifecycleChange()
     await lock_delegations(db, ctx)  # before any grant write (re-lock when callers took it)
     grants = service or GrantService()
     outbox: list[UUID] = []

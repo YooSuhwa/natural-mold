@@ -249,7 +249,6 @@ describe('IndependentJobPanel', () => {
 
     expect(await screen.findByRole('heading', { name: '승인이 필요한 작업' })).toBeVisible()
     expect(list).toHaveBeenCalledWith('pending', parentId)
-    // Which task asks: the child agent and the same short reference as its row.
     expect(screen.getByRole('heading', { name: `조사 담당 #${job.id.slice(0, 8)}` })).toBeVisible()
     expect(screen.getByRole('group', { name: 'send_email 결정' })).toBeVisible()
     expect(screen.getByText(/"to": "kim@example\.com"/)).toHaveTextContent('가격 조사 결과')

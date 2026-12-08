@@ -80,7 +80,6 @@ function mergeConversationRow(current: Conversation | undefined, next: Conversat
   return current ? { ...current, ...next } : next
 }
 
-// M1 — 순수 캐시 upsert 헬퍼는 단위 테스트 대상이라 export한다.
 export function upsertConversationList(
   rows: readonly Conversation[] | undefined,
   conversation: Conversation,
@@ -123,8 +122,6 @@ export function upsertGlobalConversationPages(
       if (index !== 0) return { ...page, items: rowsWithoutConversation }
       return {
         ...page,
-        // `...conversation`이 모든 필드(agent 포함)를 덮으므로 existing은 빈
-        // 객체 fallback이면 충분하다.
         items: [{ ...(existing ?? {}), ...conversation }, ...rowsWithoutConversation],
       }
     }),
@@ -195,7 +192,6 @@ export function useGlobalConversationPages(
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.next_cursor ?? undefined,
     enabled: options.enabled ?? true,
-    // 백그라운드 run이 보이는 동안 navigator도 1초 폴링으로 상태를 따라간다
     refetchInterval: (query) =>
       conversationPagesContainActiveRun(query.state.data?.pages) ? 1000 : false,
   })

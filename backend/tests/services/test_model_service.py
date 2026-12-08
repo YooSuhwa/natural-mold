@@ -97,7 +97,6 @@ async def test_resolve_model_tolerates_duplicate_display_name(db: AsyncSession):
 
     resolved = await resolve_model(db, "Same Name", strict=True)
     assert resolved is not None
-    # is_default desc → openai_compatible row 가 먼저
     assert resolved.provider == "openai_compatible"
 
 

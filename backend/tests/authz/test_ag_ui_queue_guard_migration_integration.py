@@ -168,7 +168,6 @@ async def assert_retained(db: AsyncSession, owner: Actor, input_id: UUID, status
 
 
 async def saved_rows(db: AsyncSession, owner: Actor) -> list[dict[str, object]]:
-    # Each table must have exactly the original row; include all columns in the comparison.
     result = []
     for name, key in (
         ("conversations", "id"),

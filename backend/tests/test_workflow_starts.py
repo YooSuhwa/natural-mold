@@ -66,11 +66,8 @@ def _schedule(**overrides: Any) -> dict[str, Any]:
     }
 
 
-# --- timing -------------------------------------------------------------------------------
-
-
 def test_next_fire_follows_the_kind_and_time_zone() -> None:
-    noon = datetime(2026, 11, 9, 3, 0)  # 12:00 in Seoul
+    noon = datetime(2026, 11, 9, 3, 0)
     assert starts.next_fire("interval", {"minutes": 30}, "Asia/Seoul", noon) == datetime(
         2026, 11, 9, 3, 30
     )
@@ -96,9 +93,6 @@ def test_bad_timing_is_refused(kind: str, config: dict[str, Any]) -> None:
     with pytest.raises(starts.AppError) as raised:
         starts.check_timing(kind, config, "Asia/Seoul")
     assert raised.value.status == 422
-
-
-# --- schedules ------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -203,9 +197,6 @@ async def test_three_refused_starts_pause_the_schedule_and_tell_its_maker(
     assert (await db.execute(sa.select(WorkflowRun))).scalars().all() == []
 
 
-# --- webhooks -------------------------------------------------------------------------------
-
-
 async def _webhook(client: AsyncClient, workflow_id: str) -> dict[str, Any]:
     made = await client.post(f"{BASE}/{workflow_id}/webhooks", json={"name": "주문 시스템"})
     assert made.status_code == 201, made.text
@@ -220,7 +211,7 @@ async def test_a_webhook_starts_runs_and_reads_only_its_own(
     hook = await _webhook(client, workflow_id)
     assert hook["token"].startswith("mwh_") and hook["token"].endswith(hook["token_hint"])
     listed = (await client.get(f"{BASE}/{workflow_id}/webhooks")).json()
-    assert "token" not in listed[0]  # shown once
+    assert "token" not in listed[0]
     url = f"/hooks/workflows/{hook['public_id']}/runs"
     auth = {"Authorization": f"Bearer {hook['token']}"}
     no_token = await client.post(url, json={"inputs": {"inquiry": "x"}})

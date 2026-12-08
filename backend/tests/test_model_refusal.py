@@ -93,9 +93,6 @@ async def _last(agent: Any, config: RunnableConfig) -> AIMessage:
     return (await agent.aget_state(config)).values["messages"][-1]
 
 
-# --- recognition ----------------------------------------------------------------------
-
-
 def test_an_explicit_refusal_is_recognized() -> None:
     assert classify_refusal(_refused()) == Refusal(
         "refusal", explanation="Model refused to produce the requested output"
@@ -157,9 +154,6 @@ def test_a_refusal_is_never_retried() -> None:
 def test_a_refusal_that_fails_a_run_has_its_own_error_code() -> None:
     assert run_error_code(_refused(), "runtime_error") == "model_refused"
     assert run_error_code(TimeoutError("slow"), "runtime_error") == "runtime_error"
-
-
-# --- the chain ------------------------------------------------------------------------
 
 
 async def test_a_refused_request_is_not_sent_to_the_fallback_model() -> None:
@@ -321,9 +315,6 @@ async def test_protected_chat_does_not_resend_a_provider_refusal(
     assert REQUEST not in sent and notice.content not in sent
     assert REFUSED_INPUT_TEXT in sent and "안녕" in sent
     assert answer.content == "안녕하세요!"
-
-
-# --- assembly -------------------------------------------------------------------------
 
 
 def test_the_notice_wraps_the_chain_and_the_response_check_is_innermost() -> None:

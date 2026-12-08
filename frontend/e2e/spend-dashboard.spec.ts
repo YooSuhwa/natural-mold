@@ -77,31 +77,25 @@ test.describe('Spend Dashboard', () => {
 
     await page.goto('/usage')
 
-    // Summary cards — 4 cards, current month rollup.
     await expect(page.getByText('이번 달 비용')).toBeVisible()
     await expect(page.getByText('625,000', { exact: true })).toBeVisible()
     await expect(page.getByText('이번 달 토큰')).toBeVisible()
     await expect(page.getByText('이번 달 요청')).toBeVisible()
     await expect(page.getByText('평균 비용/요청')).toBeVisible()
 
-    // Default group_by=date → line chart visible, bar chart not.
     await expect(page.getByTestId('spend-line-chart')).toBeVisible()
     await expect(page.getByTestId('spend-bar-chart')).toHaveCount(0)
 
-    // 10 line points = 10 daily entries.
     await expect(page.getByTestId('spend-line-point')).toHaveCount(10)
 
-    // Filter bar present.
     await expect(page.getByTestId('usage-filter-bar')).toBeVisible()
     await expect(page.getByTestId('group-by-tabs')).toBeVisible()
 
-    // Toggle group_by → Target. Bar chart should now be visible.
     await page.getByTestId('group-by-tabs').getByRole('tab', { name: '대상' }).click()
 
     await expect(page.getByTestId('spend-bar-chart')).toBeVisible()
     await expect(page.getByTestId('spend-line-chart')).toHaveCount(0)
 
-    // Two bar rows for the two agents in the target payload.
     await expect(page.getByTestId('spend-bar-row')).toHaveCount(2)
     // Bar chart and the raw-data table both render the labels — pick the
     // chart-scoped instance to avoid strict-mode collisions.

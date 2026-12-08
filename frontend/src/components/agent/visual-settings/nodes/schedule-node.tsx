@@ -86,7 +86,6 @@ export function ScheduleNode({ data }: NodeProps) {
   return (
     <>
       <div className="moldy-flow-node w-56 nowheel">
-        {/* Header */}
         <div className="flex items-center justify-between border-b px-3 py-2">
           <span className="moldy-ui-micro font-semibold uppercase tracking-wider text-muted-foreground">
             {t('title')}
@@ -97,7 +96,6 @@ export function ScheduleNode({ data }: NodeProps) {
           </Button>
         </div>
 
-        {/* Content */}
         <div>
           {triggers.length === 0 ? (
             <div className="px-3 py-4 text-center text-xs text-muted-foreground">

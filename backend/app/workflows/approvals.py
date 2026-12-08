@@ -187,7 +187,6 @@ async def _business_request(
         source="workflow",
         subject_user_id=run.user_id,
         requester_user_id=run.user_id,
-        # The runner unless the approval node names someone else (plan 3.4).
         decider_user_id=decider or run.user_id,
         actions=actions,
         args_digest=service.digest(actions),

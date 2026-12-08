@@ -8,7 +8,6 @@ import type { WorkflowDefinition } from '@/lib/types/workflow'
 import { readingOrder } from '../lib/layout'
 import { NODE_ICONS } from '../lib/node-catalog'
 
-/** Narrow screens: the same workflow as an ordered list of steps. */
 export function StepList({
   definition,
   titleOf,

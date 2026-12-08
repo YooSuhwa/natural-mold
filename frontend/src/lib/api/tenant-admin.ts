@@ -41,7 +41,6 @@ function write(method: string, version: string | null, body?: unknown): RequestI
   }
 }
 
-/** S05 company profile and policies, S06 members and invitations (B-11, E-09). */
 export const tenantAdminApi = {
   rename: (tenantId: string, name: string, version: string) =>
     apiFetch<TenantOverview>(tenantPath(tenantId), write('PATCH', version, { name })),

@@ -74,7 +74,7 @@ async def load_skill_builder_run_session(
     re-read; only a target that changed in between is decided again (under the lock).
     """
     query = _session_query(conversation_id, context)
-    decided: tuple[UUID | None] | None = None  # the target decided before the lock
+    decided: tuple[UUID | None] | None = None
     if current_authz().mode == "enforce":
         unlocked = await db.execute(
             query.with_only_columns(SkillBuilderSession.source_skill_id).execution_options(

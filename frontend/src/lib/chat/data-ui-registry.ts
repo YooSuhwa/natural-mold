@@ -65,8 +65,6 @@ const terminalProps = z.object({
   command: z.string().optional(),
 })
 
-// Each entry is internally type-aligned via defineDataUI. Phase 2 complete:
-// data_table, chart, stats, terminal.
 export const DATA_UI_REGISTRY = {
   demo_note: defineDataUI(demoNoteProps, DemoNoteCard),
   data_table: defineDataUI(dataTableProps, DataTableCard),

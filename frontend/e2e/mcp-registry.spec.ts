@@ -152,31 +152,24 @@ test.describe('MCP server wizard — From Registry', () => {
       .first()
       .click()
 
-    // Step 1: Registry quick-start is visible.
     await expect(page.getByText('빠른 시작')).toBeVisible()
 
-    // Click GitHub card.
     await page.getByTestId('registry-card-github').click()
 
-    // Auto-filled name should be visible.
     await expect(page.getByLabel('이름')).toHaveValue('GitHub')
 
     await page.getByRole('button', { name: '인증으로 계속 →' }).click()
 
-    // Step 2: Auth — credential filter limits to http_bearer.
     await expect(page.getByText('http_bearer 타입 자격증명으로 필터링되었습니다.')).toBeVisible()
-    // Pick the bearer credential
     await page.getByRole('combobox').click()
     await page.getByRole('option', { name: /GitHub PAT/i }).click()
 
     await page.getByRole('button', { name: '도구로 계속 →' }).click()
 
-    // Step 3: Discover + save
     await expect(page.getByText('1개 도구 발견됨')).toBeVisible()
     await expect(page.getByRole('checkbox')).toHaveCount(0)
     await page.getByRole('button', { name: '서버 저장' }).click()
 
-    // After close, the table should show the new server (mocked list).
     await expect(page.getByText('GitHub').first()).toBeVisible()
   })
 })

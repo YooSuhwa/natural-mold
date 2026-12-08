@@ -38,7 +38,7 @@ async def test_enforce_lists_shared_agents_confirmed_by_openfga(
         listed = (await client.get("/api/agents")).json()
         summary = (await client.get("/api/agents/summary")).json()
     by_id = {item["id"]: item for item in listed}
-    assert set(by_id) == {mine, shared}  # never a candidate without a grant
+    assert set(by_id) == {mine, shared}
     assert by_id[mine]["system_prompt"] == "secret prompt"
     assert by_id[shared]["view"] == "runner" and "system_prompt" not in by_id[shared]
     assert {row["id"]: row["my_permissions"] for row in summary} == {

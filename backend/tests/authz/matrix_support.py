@@ -71,7 +71,7 @@ class Probe:
     known: Mapping[tuple[str, str], int] = field(default_factory=dict)
     gate: ResourcePolicy | None = None  # an in-route re-check ("추가 확인") on the target
 
-    def __str__(self) -> str:  # readable parametrize ids
+    def __str__(self) -> str:
         return self.route
 
 

@@ -12,7 +12,6 @@ function path(resourceType: BindableResourceType, resourceId: string): string {
   return `${BASE}/${resourceType}/${encodeURIComponent(resourceId)}`
 }
 
-/** Per-user connections (plan 9.x `CRUD /api/credential-bindings`, S23; F-04). */
 export const credentialBindingsApi = {
   list: (resourceType?: BindableResourceType) =>
     apiFetch<CredentialBinding[]>(resourceType ? `${BASE}?resource_type=${resourceType}` : BASE),

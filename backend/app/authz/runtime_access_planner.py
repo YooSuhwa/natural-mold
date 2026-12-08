@@ -231,7 +231,7 @@ class RuntimeAccessPlanner:
         elif (holder.org_id, holder.tenant_id) != (ctx.org_id, ctx.tenant_id):
             principal, foreign = account, True
         elif holder.user_id == subject.account_user_id:
-            draft.kept[kind].append(link)  # owner fast path: the run account's own row
+            draft.kept[kind].append(link)
             return
         elif not enforced:
             # Partial enforcement: the type keeps the owner answer, so the run is not ready.

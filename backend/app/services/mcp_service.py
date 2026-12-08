@@ -59,9 +59,6 @@ def server_candidates(context: OrgContext) -> ColumnElement[bool]:
     return candidate_predicate(McpServer, "mcp_server", context, platform=True)
 
 
-# -- Queries -------------------------------------------------------------------
-
-
 async def load_owned(
     db: AsyncSession,
     server_id: uuid.UUID,
@@ -203,9 +200,6 @@ async def list_all_tools(
     return await gate_list(authz, context, "mcp_tool", "can_invoke", rows, lambda row: row[0].id)
 
 
-# -- Validation ------------------------------------------------------------------
-
-
 def validate_payload_consistency(
     transport: str | None,
     url: str | None,
@@ -224,9 +218,6 @@ def validate_payload_consistency(
             status_code=422,
             detail="stdio transport requires command",
         )
-
-
-# -- Mutations -------------------------------------------------------------------
 
 
 async def create_server(
@@ -369,7 +360,6 @@ async def update_server(
 async def delete_server(
     db: AsyncSession, *, server: McpServer, context: OrgContext, authz: AuthzService | None = None
 ) -> None:
-    # Manual cascade for SQLite tests where ondelete=CASCADE isn't enforced.
     server = await _reload(db, server.id, context, authz)
     for row in await load_tools_for(db, server.id, context, authz=authz):
         await db.delete(row)
@@ -517,13 +507,7 @@ async def import_servers(
     return result
 
 
-# -- Side effects ----------------------------------------------------------------
-
-
 async def invalidate_runtime_mcp_cache() -> None:
-    # Deferred import — app.agent_runtime pulls in the full runtime stack and
-    # importing it at module load would create a services <-> agent_runtime
-    # cycle (BE-S4 tracks the root cause).
     from app.agent_runtime.mcp_cache import clear_mcp_tool_cache
 
     await clear_mcp_tool_cache()
@@ -637,9 +621,6 @@ async def record_import_audit(
             "overwrite": overwrite,
         },
     )
-
-
-# -- Tool review (D11, app.mcp.review) -------------------------------------------------
 
 
 async def server_tool(db: AsyncSession, server: McpServer, tool_id: uuid.UUID) -> McpTool:

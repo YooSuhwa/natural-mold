@@ -81,9 +81,9 @@ async def test_runtime_refuses_key_whose_owner_lost_can_deploy(client, db, insta
     hidden = await client.post("/v1/threads", headers=auth, json=body)
     assert hidden.status_code == 404 and _code(hidden) == "AGENT_DEPLOYMENT_NOT_FOUND"
     listed = await client.get("/v1/agents", headers=auth)
-    assert listed.status_code == 200 and listed.json() == {"data": []}  # the key stays valid
+    assert listed.status_code == 200 and listed.json() == {"data": []}
     install(_service("enforce", {(USER, "can_run", f"agent:{agent.id}")}))
-    runner = await client.post("/v1/threads", headers=auth, json=body)  # opaque on /v1
+    runner = await client.post("/v1/threads", headers=auth, json=body)
     assert runner.status_code == 404 and _code(runner) == "AGENT_DEPLOYMENT_NOT_FOUND"
     install(_service("enforce", _deployer(agent.id)))
     created = await client.post("/v1/threads", headers=auth, json=body)
@@ -140,7 +140,7 @@ async def test_thread_lookup_and_run_wait_recheck_per_request(
 async def test_shadow_answers_legacy_and_samples_can_deploy(client, db, install) -> None:
     agent, deployment, _key, cleartext = await _seed_deployed_agent_with_key(db)
     samples: list[ShadowSample] = []
-    install(_service("shadow", samples=samples))  # OpenFGA would deny everything
+    install(_service("shadow", samples=samples))
     response = await client.post(
         "/v1/threads",
         headers={"Authorization": f"Bearer {cleartext}"},
@@ -188,6 +188,6 @@ async def test_deployment_and_key_management_require_can_deploy(client, db, inst
         f"/api/agent-api/deployments/{deployment_id}", json={"status": "disabled"}
     )
     assert patch.status_code == 404 and _code(patch) == "AGENT_DEPLOYMENT_NOT_FOUND"
-    assert (await client.get("/api/agent-api/keys")).json() == []  # PRIVATE reads unaffected
+    assert (await client.get("/api/agent-api/keys")).json() == []
     install(_service("enforce", _deployer(agent.id)))
     assert (await client.post("/api/agent-api/keys", json=key)).status_code == 201

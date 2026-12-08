@@ -36,7 +36,6 @@ async def test_tool_graph_preflight_when_late_dependency_resolves(
     kind: Literal["skill", "subagent", "builtin"],
     denied: bool,
 ) -> None:
-    # Given: Tool creation precedes an own or foreign dependency.
     own = private_scopes.first
     target = private_scopes.second if denied else own
     model = Model(provider="openai", model_name="fixture", display_name="Fixture")
@@ -86,7 +85,6 @@ async def test_tool_graph_preflight_when_late_dependency_resolves(
     root = blueprint(own, capabilities)
     db.add(root)
     await db.commit()
-    # When: the actual service decides the entire graph.
     with materialization_sql(db) as dml:
         if denied:
             with pytest.raises(AppError) as caught:
@@ -129,7 +127,6 @@ async def test_mcp_graph_preflight_when_late_server_missing(
     assignment: bool,
     denied: bool,
 ) -> None:
-    # Given: early MCP creation or assignment, followed by a missing server.
     own = private_scopes.first
     model = Model(provider="openai", model_name="fixture", display_name="Fixture")
     credential = Credential(

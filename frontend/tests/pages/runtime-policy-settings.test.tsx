@@ -450,7 +450,6 @@ describe('RuntimePolicySettings with features the organization has off', () => {
       expect(toggle).toHaveAttribute('aria-disabled', 'true')
     }
     expect(strategy).toBeDisabled()
-    // What the agent saved is still what the screen shows.
     expect(past).not.toBeChecked()
     expect(messages).toBeChecked()
     expect(allow).toBeChecked()
@@ -459,9 +458,7 @@ describe('RuntimePolicySettings with features the organization has off', () => {
 
     const user = userEvent.setup()
     for (const toggle of [past, messages, allow, notify]) await user.click(toggle)
-    // The draft is never touched, so saving the agent keeps every value.
     expect(onValueChange).not.toHaveBeenCalled()
-    // The settings that do not depend on a feature still work.
     await user.click(screen.getByRole('switch', { name: '할 일 목록 사용' }))
     expect(onValueChange).toHaveBeenCalledExactlyOnceWith({ ...SAVED, todo: { enabled: false } })
   })

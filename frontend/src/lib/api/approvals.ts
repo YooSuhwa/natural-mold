@@ -31,7 +31,6 @@ export const approvalsApi = {
     apiFetch<{ items: RunStatusView[] }>(`/api/approvals/runs?state=${state}`),
 }
 
-/** Emergency stop API (plan 17.4). */
 export const emergencyStopsApi = {
   list: (active: boolean) =>
     apiFetch<{ items: EmergencyStopView[] }>(`/api/emergency-stops?active=${active}`),

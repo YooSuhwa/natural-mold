@@ -73,7 +73,7 @@ async def test_next_attempt_observes_changed_owner_state(prepared: bool, change:
             await db.commit()
 
     await run_owned_execution(runtime_request(run, agent, conversation), operation)
-    await check_stream_attempt()  # Context was reset by the owner.
+    await check_stream_attempt()
 
 
 async def test_prepared_archive_authority_stays_with_its_dispatch_permit() -> None:

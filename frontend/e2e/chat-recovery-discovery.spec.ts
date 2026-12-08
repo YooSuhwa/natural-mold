@@ -192,7 +192,6 @@ test.describe('Task 8 recovery and discovery browser acceptance', () => {
       await expect(page.locator('[data-moldy-stop-button="true"]')).toHaveCount(0)
       const canceledNotice = page.locator(`[data-moldy-message-id="moldy-canceled-${activeRunId}"]`)
       await expect(canceledNotice).toBeVisible({ timeout: 15_000 })
-      // Wait for the live activity summary to hand off to the persisted canceled summary.
       await expect(canceledSummary).toHaveCount(1, { timeout: 15_000 })
       await expect(canceledSummary).toBeVisible({ timeout: 15_000 })
       await expect(canceledSummary).toContainText('도구 총 0')

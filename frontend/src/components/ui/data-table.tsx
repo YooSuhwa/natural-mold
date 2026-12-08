@@ -230,19 +230,6 @@ export function DataTable<T>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filtered, pageSize, columnFilters, loading])
 
-  // Notify parent when the selection changes. We map back to the source rows
-  // so callers receive the original objects (not table-wrapper rows).
-  // `filtered` is a dep on purpose: when the parent swaps/shrinks `data`
-  // (external search/filter), selected keys can point at rows no longer in
-  // the model — without re-running, the parent would keep a stale selection
-  // (bulk bar count/targets diverge from visible checkboxes).
-  // The row-id signature guard makes the effect convergent: parents that pass
-  // unstable `data` identities would otherwise loop (notify → parent setState
-  // → new data → notify …, "Maximum update depth exceeded"). NOTE the guard
-  // is id-based: same ids with refreshed row objects do NOT re-notify — treat
-  // the callback payload as "which rows", and derive fresh objects from your
-  // current data at action time (store ids, not object snapshots).
-  // 반쪽 controlled 결합은 조용히 죽는다 — 개발 모드에서 즉시 경고.
   if (
     process.env.NODE_ENV !== 'production' &&
     (rowSelectionState === undefined) !== (onRowSelectionStateChange === undefined)

@@ -70,7 +70,7 @@ SERVERS = ((f"{ORIGINS[0]}/mcp", "Jira A"), (f"{ORIGINS[1]}/mcp", "Jira B"))
 DELETE, SEARCH = "delete_issue", "search_issues"  # external mutation; read-only (name prefix)
 # Names the run's own tools carry too; ``execute`` is a read-only query (``readOnlyHint``).
 EDIT, EXECUTE, ASK = "edit_file", "execute", "ask_user"
-LISTED = (DELETE, SEARCH, EDIT, EXECUTE, ASK)  # what each server lists
+LISTED = (DELETE, SEARCH, EDIT, EXECUTE, ASK)
 ALLOW = {"external_mutation": "allow"}
 
 
@@ -390,7 +390,7 @@ async def test_the_effective_table_says_ask_exactly_where_the_run_asks(
 
     assert run.applied_settings == settings
     by_name = {tool.name: ref_of(tool).key for tool in _mcp(run.tools)}
-    assert len(by_name) == 4 and not {DELETE, SEARCH} & set(by_name)  # all renamed
+    assert len(by_name) == 4 and not {DELETE, SEARCH} & set(by_name)
     assert {by_name[name] for name in run.asked} == {
         k for k, kind in table.items() if kind == "ask"
     }
@@ -410,7 +410,7 @@ async def _lease(tmp_path: Path, cfg: AgentConfig) -> tuple[list[BaseTool], dict
     removes the default asks where the company allows the level.
     """
     bindings = _runtime_preparation_bindings()
-    require_lease_supported(  # the agent is one a lease runs
+    require_lease_supported(
         cfg,
         builtin_types=bindings.deepagent_builtin_types,
         provider_middleware=bindings.get_provider_middleware(cfg.provider),
@@ -483,8 +483,8 @@ async def test_a_tool_named_like_the_runs_own_asks_only_for_an_ask_saved_for_it(
     tools, policy = await _lease(tmp_path, cfg)
     run = await _run(monkeypatch, cfg)
 
-    assert asks == (set(table) if saved else set())  # both tools, or neither
-    assert len(tools) == 2 and not {tool} & {t.name for t in tools}  # both renamed
+    assert asks == (set(table) if saved else set())
+    assert len(tools) == 2 and not {tool} & {t.name for t in tools}
     assert {ref_of(t).key for t in tools if policy.get(t.name)} == asks
     by_name = {t.name: ref_of(t).key for t in _mcp(run.tools)}
     assert {by_name[name] for name in run.asked} == asks

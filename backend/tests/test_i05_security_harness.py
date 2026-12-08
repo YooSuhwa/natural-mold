@@ -42,7 +42,7 @@ def handler(request: httpx.Request) -> httpx.Response:
     if method != "GET" and request.headers.get("x-csrf-token") != CSRF:
         return httpx.Response(403, json={"error": {"code": "csrf_mismatch"}})
     if path == "/api/me/active-org":
-        cookie = "moldy_active_org=o1; Path=/; SameSite=lax; Secure"  # HttpOnly missing
+        cookie = "moldy_active_org=o1; Path=/; SameSite=lax; Secure"
         return httpx.Response(200, json={}, headers={"set-cookie": cookie})
     if path.startswith("/api/skills/"):  # deliberately leaky family
         return httpx.Response(200, json={"id": path.rsplit("/", 1)[-1]})

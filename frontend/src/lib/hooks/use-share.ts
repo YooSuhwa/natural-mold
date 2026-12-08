@@ -41,9 +41,6 @@ export function usePublicShare(shareToken: string) {
     queryKey: shareKeys.public(shareToken),
     queryFn: () => sharesApi.getPublic(shareToken),
     enabled: !!shareToken,
-    // The public snapshot is immutable per token — owner revocation is a
-    // hard 404 rather than stale data — so caching forever avoids an
-    // expensive checkpoint walk on every back-button / re-mount.
     refetchOnWindowFocus: false,
     staleTime: Infinity,
     gcTime: Infinity,

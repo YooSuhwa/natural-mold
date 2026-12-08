@@ -61,7 +61,6 @@ export function ModelDiscoverPanel({
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [saving, setSaving] = useState(false)
-  // model_name → bool: whether the per-row preview test is shown.
   const [testRow, setTestRow] = useState<string | null>(null)
 
   const llmCredentials = useMemo<Credential[]>(() => {

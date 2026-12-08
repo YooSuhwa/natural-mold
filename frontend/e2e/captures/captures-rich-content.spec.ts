@@ -72,7 +72,6 @@ test.describe('Wave 7 — rich content captures', () => {
       await settle(page)
       await capture(page, WAVE, '01-edit-overview.png')
 
-      // Right-panel tabs (Fix/테스트/오프너/스케줄/설정/API) + left form's 비주얼 toggle.
       const tabs: ReadonlyArray<readonly [RegExp, string]> = [
         [/비주얼/, '02-edit-form-visual.png'],
         [/테스트/, '03-edit-test.png'],
@@ -127,7 +126,6 @@ test.describe('Wave 7 — rich content captures', () => {
   test('schedules — registered trigger', async ({ page, request }) => {
     test.setTimeout(180_000)
     const csrf = await loginApi(request)
-    // Triggers require a fixed-identity agent on the openai_compatible model.
     const { agentId, childId } = await createConfiguredAgent(request, csrf)
     await addIntervalTrigger(request, csrf, agentId, 30)
     try {
@@ -165,7 +163,6 @@ test.describe('Wave 7 — rich content captures', () => {
         const composer = page.getByPlaceholder('메시지 입력...')
         await composer.waitFor({ state: 'visible', timeout: 90_000 })
 
-        // Attach an image in the composer → capture the staged chip.
         const [chooser] = await Promise.all([
           page.waitForEvent('filechooser'),
           page.getByRole('button', { name: '파일 첨부' }).click(),
@@ -202,7 +199,6 @@ test.describe('Wave 7 — rich content captures', () => {
         await page.waitForTimeout(800)
         await capture(page, WAVE, '15-attachment-bubble.png')
 
-        // Click the inline thumbnail → full-screen lightbox (depends only on 15).
         await inlineImg.click()
         await page.waitForTimeout(1_200)
         await capture(page, WAVE, '17-image-lightbox.png')
@@ -211,7 +207,6 @@ test.describe('Wave 7 — rich content captures', () => {
         console.warn(`[capture-tour] attachment bubble/lightbox failed: ${String(error)}`)
       }
 
-      // Generate a real artifact (skill agent) so the Files (생성된 파일) list isn't empty.
       const { agentId: skillAgentId, childId } = await createRichAgent(request, csrf)
       try {
         const cid2 = await createConversation(request, csrf, skillAgentId, '문서 생성')
@@ -274,7 +269,6 @@ test.describe('Wave 7 — rich content captures', () => {
         .catch(() => {})
       await page.getByText(/Trace 상세|트레이스/).first().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {})
       await settle(page, 1_800)
-      // Capture the trace page as loaded first (proves it rendered).
       await capture(page, WAVE, '18-trace.png')
       // Span selection MUST be scoped to the trace grid — an unscoped getByText
       // matched the sidebar's "새 에이전트" and navigated to the creation hub.

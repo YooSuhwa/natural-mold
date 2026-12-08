@@ -127,7 +127,7 @@ async def build_subagents_config(
     subagents: list[dict[str, Any]] = []
     display_names: dict[str, str] = {}
 
-    plan = parent_cfg.access_plan  # F-06: the links the parent's run may bind
+    plan = parent_cfg.access_plan
     company = parent_cfg.tool_risk
     # The access plan can come from an earlier session. Keep its authorization
     # decisions, but bind children from the tree loaded under the current locks.

@@ -100,7 +100,7 @@ async def test_version_stats_groups_and_orders(
     # Insert in the reverse of the expected output ([A, B, C]) so insertion
     # order is a decoy.
     db.add(
-        _run(  # A: two completed runs (0.5 → 0.7) + one failed (ignored)
+        _run(
             skill_id=skill.id,
             set_id=eval_set.id,
             version="1.0.0",
@@ -132,7 +132,7 @@ async def test_version_stats_groups_and_orders(
         )
     )
     db.add(
-        _run(  # B: same version 1.0.0 but a DIFFERENT content hash
+        _run(
             skill_id=skill.id,
             set_id=eval_set.id,
             version="1.0.0",
@@ -142,7 +142,7 @@ async def test_version_stats_groups_and_orders(
         )
     )
     db.add(
-        _run(  # C: 1.1.0, earliest last run → must sort FIRST
+        _run(
             skill_id=skill.id,
             set_id=eval_set.id,
             version="1.1.0",
@@ -166,8 +166,8 @@ async def test_version_stats_groups_and_orders(
         ("1.0.0", "hash-v1"),
     ]
 
-    a = body[2]  # 1.0.0 / hash-v1
-    assert a["run_count"] == 2  # failed run excluded
+    a = body[2]
+    assert a["run_count"] == 2
     assert a["latest_pass_rate"] == 0.7
     assert a["avg_pass_rate"] == pytest.approx(0.6)
     assert a["latest_pass_rate_delta"] == pytest.approx(0.4)
@@ -177,7 +177,7 @@ async def test_version_stats_groups_and_orders(
     assert b["run_count"] == 1
     assert b["latest_pass_rate"] == 0.9
 
-    c = body[0]  # 1.1.0
+    c = body[0]
     assert c["run_count"] == 1
     assert c["latest_pass_rate"] == 1.0
 

@@ -56,8 +56,6 @@ def build_read_tools(
     이미 닫혀 있을 수 있으므로, 매 호출마다 새 세션을 열어야 안전하다.
     """
 
-    # ------ helpers ------
-
     def _session() -> AsyncSession:
         # call-time module lookup keeps ``async_session_factory`` patchable.
         return tenant_session(context, maker=async_session_factory)
@@ -65,8 +63,6 @@ def build_read_tools(
     async def _get_agent() -> Agent | None:
         async with _session() as session:
             return await get_agent_with_eager_load(session, agent_id, context)
-
-    # ------ 1. get_agent_config ------
 
     async def get_agent_config() -> str:
         """현재 에이전트의 전체 설정을 조회합니다."""
@@ -124,8 +120,6 @@ def build_read_tools(
             indent=2,
         )
 
-    # ------ 2. get_model_config ------
-
     async def get_model_config() -> str:
         """현재 에이전트의 모델 설정을 조회합니다."""
         agent = await _get_agent()
@@ -142,8 +136,6 @@ def build_read_tools(
             ensure_ascii=False,
         )
 
-    # ------ 3. list_available_tools ------
-
     async def list_available_tools() -> str:
         """시스템에서 사용 가능한 도구 목록을 조회합니다."""
         if await _get_agent() is None:
@@ -151,8 +143,6 @@ def build_read_tools(
         async with _session() as session:
             items = await get_tools_catalog(session, context)
             return json.dumps(items, ensure_ascii=False, indent=2)
-
-    # ------ 5. list_available_middlewares ------
 
     async def list_available_middlewares() -> str:
         """시스템에서 사용 가능한 미들웨어 목록을 조회합니다."""
@@ -168,8 +158,6 @@ def build_read_tools(
         ]
         return json.dumps(items, ensure_ascii=False, indent=2)
 
-    # ------ 6. list_available_subagents ------
-
     async def list_available_subagents() -> str:
         """서브에이전트로 사용 가능한 에이전트 목록을 조회합니다."""
         if await _get_agent() is None:
@@ -179,12 +167,10 @@ def build_read_tools(
                 select(Agent.id, Agent.name, Agent.description, Agent.model_id).where(
                     private_scope_predicate(Agent, context),
                     Agent.id != agent_id,
-                    # 히든 런타임 에이전트는 서브에이전트 후보에서 제외.
                     Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
                 )
             )
             rows = await keep_linkable(context, "agent", result.all())
-            # model display_name은 별도 쿼리로 가져온다
             model_ids = {r.model_id for r in rows if r.model_id}
             model_names: dict[str, str] = {}
             if model_ids:
@@ -202,8 +188,6 @@ def build_read_tools(
                 for r in rows
             ]
             return json.dumps(items, ensure_ascii=False, indent=2)
-
-    # ------ 6-2. list_available_skills ------
 
     async def list_available_skills() -> str:
         """사용 가능한 스킬 목록을 조회합니다."""
@@ -223,8 +207,6 @@ def build_read_tools(
                 for s in skills
             ]
             return json.dumps(items, ensure_ascii=False, indent=2)
-
-    # ------ 7. list_available_models ------
 
     async def list_available_models() -> str:
         """사용 가능한 모델 목록을 조회합니다."""
@@ -248,11 +230,8 @@ def build_read_tools(
             ]
             return json.dumps(items, ensure_ascii=False, indent=2)
 
-    # ------ 8. get_agent_required_secrets ------
-
     async def get_agent_required_secrets() -> str:
         """에이전트에 필요한 API 키 목록을 조회합니다."""
-        # PoC: 도구 타입별 필요 키 반환
         agent = await _get_agent()
         if not agent:
             return "에이전트를 찾을 수 없습니다."
@@ -265,20 +244,15 @@ def build_read_tools(
         return json.dumps(
             {
                 "required": sorted(required),
-                "registered": [],  # PoC: 시크릿 스토어 미구현
+                "registered": [],
                 "missing": sorted(required),
             },
             ensure_ascii=False,
         )
 
-    # ------ 9. get_user_secrets ------
-
     async def get_user_secrets() -> str:
         """사용자가 등록한 시크릿 목록을 조회합니다."""
-        # PoC: 시크릿 스토어 미구현
         return json.dumps({"secrets": []}, ensure_ascii=False)
-
-    # ------ 10. get_chat_openers ------
 
     async def get_chat_openers() -> str:  # noqa: D401
         """현재 에이전트의 채팅 시작 질문 목록을 조회합니다."""
@@ -288,8 +262,6 @@ def build_read_tools(
         openers = agent.opener_questions or []
         return json.dumps({"chat_openers": openers}, ensure_ascii=False)
 
-    # ------ 11. get_recursion_limit ------
-
     async def get_recursion_limit() -> str:
         """현재 에이전트의 재귀 한도를 조회합니다."""
         agent = await _get_agent()
@@ -298,14 +270,9 @@ def build_read_tools(
         limit = (agent.model_params or {}).get("recursion_limit", 25)
         return json.dumps({"recursion_limit": limit}, ensure_ascii=False)
 
-    # ------ 12. list_permanent_files ------
-
     async def list_permanent_files() -> str:
         """에이전트에 업로드된 영구 파일 목록을 조회합니다."""
-        # PoC: 파일 업로드 미구현
         return json.dumps({"files": []}, ensure_ascii=False)
-
-    # ------ 13. get_file_content ------
 
     async def get_file_content(file_id: str) -> str:
         """파일 내용을 미리봅니다.
@@ -314,8 +281,6 @@ def build_read_tools(
             file_id: 파일 고유 ID
         """
         return f"파일 '{file_id}'을(를) 찾을 수 없습니다."
-
-    # ------ 14. search_system_prompt ------
 
     async def search_system_prompt(keyword: str) -> str:
         """시스템 프롬프트에서 키워드를 검색합니다.
@@ -338,8 +303,6 @@ def build_read_tools(
             },
             ensure_ascii=False,
         )
-
-    # ------ 15. list_cron_schedules ------
 
     def _serialize_schedule_for_assistant(t: AgentTrigger) -> dict[str, object]:
         return {
@@ -384,8 +347,6 @@ def build_read_tools(
             items = [_serialize_schedule_for_assistant(t) for t in triggers]
             return json.dumps(items, ensure_ascii=False, indent=2)
 
-    # ------ 16. get_cron_schedule ------
-
     async def get_cron_schedule(schedule_id: str) -> str:
         """특정 크론 스케줄의 상세 정보를 조회합니다.
 
@@ -413,8 +374,6 @@ def build_read_tools(
                 _serialize_schedule_for_assistant(t),
                 ensure_ascii=False,
             )
-
-    # ------ Build tools list ------
 
     return [
         StructuredTool.from_function(

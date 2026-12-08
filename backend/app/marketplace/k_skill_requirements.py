@@ -21,10 +21,6 @@ from __future__ import annotations
 import re
 from typing import Any
 
-# ---------------------------------------------------------------------------
-# Curated map: upstream skill name → requirement entries
-# ---------------------------------------------------------------------------
-
 
 def _account_req(
     key: str,
@@ -129,7 +125,6 @@ def _manual_login_req(
 # Each entry is a list because future skills may bind more than one
 # credential (e.g. Google Workspace OAuth + a project ID API key).
 K_SKILL_REQUIREMENT_MAP: dict[str, list[dict[str, Any]]] = {
-    # Travel / booking
     "srt-booking": [
         _account_req(
             "srt_login",
@@ -160,7 +155,6 @@ K_SKILL_REQUIREMENT_MAP: dict[str, list[dict[str, Any]]] = {
             env_pass="KSKILL_FORESTTRIP_PASSWORD",  # noqa: S106 — env var *name*, not a value
         ),
     ],
-    # Public-data APIs
     "korean-patent-search": [
         _api_key_req(
             "kipris_key",
@@ -226,14 +220,8 @@ K_SKILL_REQUIREMENT_MAP: dict[str, list[dict[str, Any]]] = {
             description="카카오톡 macOS 앱이 로그인된 상태로 실행되어야 한다.",
         ),
     ],
-    # No credentials required.
     "korean-spell-check": [],
 }
-
-
-# ---------------------------------------------------------------------------
-# Review-only regex hints
-# ---------------------------------------------------------------------------
 
 
 # When the importer scans a k-skill's source it logs hits against these

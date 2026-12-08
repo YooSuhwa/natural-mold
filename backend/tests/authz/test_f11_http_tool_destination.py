@@ -98,7 +98,7 @@ async def test_a_tool_run_to_an_allowed_host_carries_the_credential(db: AsyncSes
     wire = Wire()
     result = await _test_run(db, tool, wire)
     assert result.success, result.error
-    assert wire.leaked()  # the bearer reached the allowed host
+    assert wire.leaked()
 
 
 async def test_a_credentialed_http_tool_refuses_http(db: AsyncSession) -> None:

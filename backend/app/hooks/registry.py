@@ -31,8 +31,6 @@ class HookRegistry:
     def __init__(self) -> None:
         self._hooks: list[CustomHook] = []
 
-    # -- Registration --------------------------------------------------------
-
     def register(self, hook: CustomHook) -> None:
         existing = {h.name: idx for idx, h in enumerate(self._hooks)}
         if hook.name in existing:
@@ -47,8 +45,6 @@ class HookRegistry:
         """Drop every registered hook. Used by tests for isolation."""
 
         self._hooks.clear()
-
-    # -- Dispatch ------------------------------------------------------------
 
     async def run_pre(self, ctx: HookContext) -> None:
         for hook in self._hooks:
@@ -94,7 +90,6 @@ class HookRegistry:
                 )
 
 
-# Module-global singleton — imported by the runtime + builtin hooks.
 hooks = HookRegistry()
 
 

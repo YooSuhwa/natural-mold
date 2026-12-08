@@ -28,24 +28,19 @@ async def _run_scraper(monkeypatch: pytest.MonkeyPatch, handler, url: str) -> st
         return result
 
 
-# ---------------------------------------------------------------------------
-# ensure_url_allowed — unit level
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     "url",
     [
-        "http://169.254.169.254/latest/meta-data/",  # cloud metadata
-        "http://127.0.0.1:8001/api/credentials",  # loopback
-        "http://10.0.0.5/",  # RFC-1918
-        "http://192.168.1.1/",  # RFC-1918
+        "http://169.254.169.254/latest/meta-data/",
+        "http://127.0.0.1:8001/api/credentials",
+        "http://10.0.0.5/",
+        "http://192.168.1.1/",
         "http://100.64.0.1/",  # carrier-grade NAT
-        "http://[::1]/",  # IPv6 loopback
-        "http://0.0.0.0/",  # unspecified
-        "file:///etc/passwd",  # non-http scheme
-        "ftp://93.184.216.34/",  # non-http scheme
-        "http://",  # no host
+        "http://[::1]/",
+        "http://0.0.0.0/",
+        "file:///etc/passwd",
+        "ftp://93.184.216.34/",
+        "http://",
     ],
 )
 async def test_ensure_url_allowed_blocks(url: str) -> None:
@@ -76,13 +71,8 @@ async def test_ensure_url_allowed_accepts_public(monkeypatch: pytest.MonkeyPatch
         return [PUBLIC_IP]
 
     monkeypatch.setattr(url_guard, "_resolve_host", fake_resolve)
-    await ensure_url_allowed("https://example.com/page")  # no raise
+    await ensure_url_allowed("https://example.com/page")
     await ensure_url_allowed(f"http://{PUBLIC_IP}/page")  # IP literal, no DNS
-
-
-# ---------------------------------------------------------------------------
-# scrape_url — tool level
-# ---------------------------------------------------------------------------
 
 
 async def test_scraper_blocks_metadata_url_without_request(
@@ -144,4 +134,4 @@ async def test_scraper_caps_body_size(monkeypatch: pytest.MonkeyPatch) -> None:
 
     result = await _run_scraper(monkeypatch, handler, f"http://{PUBLIC_IP}/big")
     assert not result.startswith("Error:")
-    assert len(result) < 200  # bounded read, far below the 10k payload
+    assert len(result) < 200

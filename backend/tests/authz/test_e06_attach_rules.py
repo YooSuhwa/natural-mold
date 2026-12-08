@@ -135,4 +135,4 @@ async def test_agent_create_and_update_pass_the_added_resources(
     path = f"/api/agents/{created.json()['id']}"
     updated = await client.put(path, json={"tool_ids": [str(first.id), str(second.id)]})
     assert updated.status_code == 200, updated.text
-    assert spy[-1] == {"tool_ids": [str(second.id)], "mcp_tool_ids": []}  # only the added one
+    assert spy[-1] == {"tool_ids": [str(second.id)], "mcp_tool_ids": []}

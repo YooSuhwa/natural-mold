@@ -27,9 +27,7 @@ pytest_plugins = ["tests.authz.org_context_fixture"]
 async def test_acceptance_joins_company_org_group_role_and_selects_org_atomically(
     db: AsyncSession, raw_client: AsyncClient, org_fixture: OrgFixture
 ) -> None:
-    # Given: an existing authenticated account and a pending invitation with role/group.
     invitation = await pending_invitation(db, raw_client, org_fixture)
-    # When: the invited account accepts its link.
     result = await raw_client.post(
         "/api/invitations/accept",
         json={"token": invitation.token},
@@ -93,7 +91,6 @@ async def test_unusable_link_never_creates_membership(
     org_fixture: OrgFixture,
     state: Literal["expired", "revoked", "unknown"],
 ) -> None:
-    # Given: an unusable invitation link.
     invitation = await pending_invitation(db, raw_client, org_fixture)
     row = await db.get(OrgInvitation, invitation.id)
     assert row is not None
@@ -109,7 +106,6 @@ async def test_unusable_link_never_creates_membership(
         case unreachable:
             assert_never(unreachable)
     await db.commit()
-    # When: the invited account attempts acceptance.
     result = await raw_client.post(
         "/api/invitations/accept", json={"token": token}, headers=invitation.session.headers()
     )
@@ -124,10 +120,8 @@ async def test_unusable_link_never_creates_membership(
 async def test_other_email_cannot_accept_link_or_learn_target_email(
     db: AsyncSession, raw_client: AsyncClient, org_fixture: OrgFixture
 ) -> None:
-    # Given: a valid link presented by another authenticated account.
     invitation = await pending_invitation(db, raw_client, org_fixture)
     wrong = await register_session(raw_client, email="wrong@example.com", name="Wrong")
-    # When: the other account attempts acceptance.
     result = await raw_client.post(
         "/api/invitations/accept", json={"token": invitation.token}, headers=wrong.headers()
     )
@@ -140,13 +134,11 @@ async def test_other_email_cannot_accept_link_or_learn_target_email(
 async def test_company_suspension_and_csrf_refuse_acceptance_before_mutation(
     db: AsyncSession, raw_client: AsyncClient, org_fixture: OrgFixture
 ) -> None:
-    # Given: a valid link to a suspended company.
     invitation = await pending_invitation(db, raw_client, org_fixture)
     company = await db.get(Tenant, org_fixture.tenant)
     assert company is not None
     company.status = "suspended"
     await db.commit()
-    # When: the account submits acceptance with and without CSRF.
     denied = await raw_client.post(
         "/api/invitations/accept",
         json={"token": invitation.token},
@@ -166,9 +158,7 @@ async def test_company_suspension_and_csrf_refuse_acceptance_before_mutation(
 async def test_invalid_token_length_never_echoes_the_secret_in_validation_details(
     db: AsyncSession, raw_client: AsyncClient, org_fixture: OrgFixture
 ) -> None:
-    # Given: an oversized secret which fails request parsing.
     invitation = await pending_invitation(db, raw_client, org_fixture)
-    # When: the request is rejected by schema validation.
     result = await raw_client.post(
         "/api/invitations/accept",
         json={"token": invitation.token + "x" * 300},
@@ -190,7 +180,6 @@ async def test_existing_invitation_hash_survives_signing_secret_rotation(
             "/api/auth/login", json={"email": "recipient@example.com", "password": "correct horse"}
         )
         assert logged_in.status_code == 200
-        # When: the account authenticates under the new key and accepts the old link.
         result = await raw_client.post(
             "/api/invitations/accept",
             json={"token": invitation.token},

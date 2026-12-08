@@ -137,7 +137,6 @@ def _public_card(
             or not valid_stored_steer(event, conversation_id=UUID(thread), run_id=event["run_id"])
         ):
             return None
-        # valid_stored_steer verifies the exact four-field schema and identity.
         card = dict(payload)
     elif name == "subagent_names":
         names = payload.get("names")

@@ -92,7 +92,7 @@ def _coerce_case_status(row: JsonObject, status_key: str, score_key: str) -> Non
     passed = (
         isinstance(score, int | float)
         and not isinstance(score, bool)
-        and math.isfinite(score)  # inf/nan is garbage → not a pass
+        and math.isfinite(score)
         and score >= 0.5
     )
     row[status_key] = "passed" if passed else "failed"

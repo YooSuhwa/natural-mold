@@ -22,7 +22,6 @@ async def test_native_skill_binding_requires_matching_company(
 ) -> None:
     monkeypatch.setattr(settings, "registration_policy", "default_org")
     async with signup_app(monkeypatch) as stack:
-        # Given one user with private credential roots in two companies.
         registered = await stack.client.post(
             "/api/auth/register",
             json={
@@ -89,7 +88,6 @@ async def test_native_skill_binding_requires_matching_company(
             await db.commit()
             skill_id, own_id, foreign_id = skill.id, own.id, foreign.id
 
-        # When the same user's other-company credential is proposed through HTTP.
         rejected = await stack.client.put(
             f"/api/skills/{skill_id}/credential-bindings/credential",
             headers=headers,

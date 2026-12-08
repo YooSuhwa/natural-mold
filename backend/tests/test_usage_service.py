@@ -155,11 +155,6 @@ async def _seed_usage(
     await db.flush()
 
 
-# ---------------------------------------------------------------------------
-# get_agent_usage
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_get_agent_usage_with_data(db: AsyncSession):
     user_id, model_id = await _seed_user_and_model(db)
@@ -201,11 +196,6 @@ async def test_get_agent_usage_with_period(db: AsyncSession):
     result = await get_agent_usage(db, agent_id, period="7d")
 
     assert result["period"] == "7d"
-
-
-# ---------------------------------------------------------------------------
-# get_usage_summary
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

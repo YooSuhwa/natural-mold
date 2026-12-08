@@ -65,7 +65,6 @@ async def test_fresh_signup_sees_catalog_models_in_enforce_after_the_drain(
     await drain(store)
     store.failing_objects = {f"organization:{ORG}", f"tenant:{TENANT}"}
     monkeypatch.setattr(raw_test_app.state, "authz", AuthzService(store, mode="enforce"), False)
-    # When: a new account signs up into the default organization.
     await register_session(raw_client, email="fresh-signup@example.com", name="Fresh")
     user = await db.scalar(select(User).where(User.email == "fresh-signup@example.com"))
     assert user is not None
@@ -181,7 +180,6 @@ async def test_role_capability_and_group_changes_track_expected_tuples(
         assert changed.status_code == 200, changed.text
         await assert_parity(store)
     assert ("auditor", f"organization:{org_fixture.first}") in user_tuples(store, user.id)
-    # Group membership: add and remove the new member, then delete the group.
     headers = await _headers(raw_client, org_fixture, "/members")
     members = f"{base}/groups/{group.id}/members"
     added = await raw_client.post(members, json={"user_id": str(user.id)}, headers=headers)

@@ -51,7 +51,6 @@ test.describe('Auth — signup', () => {
     await page.getByRole('checkbox').check()
     await page.getByRole('button', { name: '가입하기', exact: true }).click()
 
-    // Register auto-authenticates and redirects to the dashboard.
     await page.waitForURL((url) => url.pathname === '/')
     const onboarding = page.getByRole('dialog', { name: 'Moldy에 오신 것을 환영합니다' })
     await expect(onboarding).toBeVisible()

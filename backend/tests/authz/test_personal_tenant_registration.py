@@ -63,9 +63,7 @@ async def _companies(db: AsyncSession, user_id: UUID) -> list[UUID]:
 async def test_uninvited_signup_creates_and_administers_its_own_company(
     db: AsyncSession, raw_client: AsyncClient
 ) -> None:
-    # Given: an installation that gives self-service signups their own company.
     default = await seed_registration_default(db)
-    # When: an uninvited account is created.
     response = await raw_client.post(
         "/api/auth/register",
         json={"email": "solo@example.com", "password": "correct horse", "name": "Solo"},
@@ -106,12 +104,9 @@ async def test_uninvited_signup_creates_and_administers_its_own_company(
 async def test_each_personal_signup_gets_a_separate_company(
     db: AsyncSession, raw_client: AsyncClient
 ) -> None:
-    # Given: personal-company signup.
     await seed_registration_default(db)
-    # When: two strangers sign up.
     first = await _register(raw_client, "first-person@example.com")
     second = await _register(raw_client, "second-person@example.com")
-    # Then: neither shares a company with the other.
     assert set(await _companies(db, first)).isdisjoint(await _companies(db, second))
 
 
@@ -121,10 +116,8 @@ async def test_first_account_still_administers_the_default_company(
     personal_signup: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given: personal-company signup with first-user bootstrap enabled.
     default = await seed_registration_default(db)
     monkeypatch.setattr(settings, "allow_first_user_as_admin", True)
-    # When: the installation's first account is created.
     user_id = await _register(raw_client, "operator@example.com")
     # Then: it is the operator in the default company and no personal company exists.
     assert await _companies(db, user_id) == [default.tenant_id]
@@ -136,14 +129,12 @@ async def test_first_account_still_administers_the_default_company(
 async def test_personal_company_takes_only_the_configured_default_limits(
     db: AsyncSession, raw_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given: installation-wide defaults for new companies.
     await seed_registration_default(db)
     monkeypatch.setattr(
         settings,
         "tenant_default_limits",
         '{"member_limit": 5, "monthly_spend_limit": 20, "request_rate_limit": 30}',
     )
-    # When: a personal company is created.
     user_id = await _register(raw_client, "limited@example.com")
     # Then: the set keys are stored; absent keys stay absent (unlimited/allowed).
     [company_id] = await _companies(db, user_id)
@@ -160,7 +151,6 @@ async def test_personal_company_takes_only_the_configured_default_limits(
 async def test_invited_signup_still_joins_the_inviting_organization(
     db: AsyncSession, raw_client: AsyncClient, org_fixture: OrgFixture
 ) -> None:
-    # Given: an organization invitation under personal-company signup.
     await seed_registration_default(db)
     await grant_admin(db, org_fixture)
     created = await raw_client.post(
@@ -169,7 +159,6 @@ async def test_invited_signup_still_joins_the_inviting_organization(
         headers=org_fixture.session.headers(),
     )
     assert created.status_code == 201
-    # When: the invited email signs up with the link.
     user_id = await _register(
         raw_client, "invited-person@example.com", invitation_token=created.json()["token"]
     )
@@ -212,10 +201,8 @@ def test_personal_signup_refuses_to_start_with_unusable_default_limits(limits: s
 async def test_organization_list_reports_the_personal_company_kind(
     db: AsyncSession, raw_client: AsyncClient
 ) -> None:
-    # Given: a personal signup and the operator in the default company.
     await seed_registration_default(db)
     await _register(raw_client, "kind@example.com")
-    # When: the account lists its organizations.
     listed = await raw_client.get("/api/me/organizations")
     # Then: the screens can tell its own company apart from a shared one.
     assert listed.status_code == 200, listed.text
@@ -229,7 +216,6 @@ async def test_enforced_personal_signup_sees_the_platform_catalog_at_once(
     personal_signup: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given: enforced authorization on a tuple store and one visible platform model.
     monkeypatch.setattr("app.database.async_session", TestSession)
     await seed_registration_default(db)
     model = Model(provider="openai", model_name="visible-personal", display_name="Visible")

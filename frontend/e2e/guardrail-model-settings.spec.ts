@@ -80,7 +80,6 @@ test.describe('Guardrail model settings (super_user)', () => {
     await page.getByRole('button', { name: '연결 테스트' }).click()
     await expect(probe).toContainText('서비스에 연결할 수 없습니다', { timeout: 15_000 })
 
-    // The fake detector: connected, with its model name.
     await url.fill(detectorUrl)
     await page.getByRole('button', { name: '연결 테스트' }).click()
     await expect(probe).toContainText('연결되었습니다', { timeout: 15_000 })

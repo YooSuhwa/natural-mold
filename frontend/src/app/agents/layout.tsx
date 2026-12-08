@@ -13,7 +13,6 @@ const AGENT_MESSAGE_NAMESPACES = [
   'shared',
   // The agent guardrail card shares rule, action and stage names with company settings.
   'guardrails',
-  // The emergency stop button of the agent settings (plan 17.4).
   'emergencyStop',
   // Workflow chat tools: the chat card, its approval and the settings panel (workflow-tool-plan).
   'workflows',

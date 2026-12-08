@@ -83,9 +83,6 @@ def _now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
-# --- who and when ------------------------------------------------------------------
-
-
 async def enabled_axes(
     db: AsyncSession, context: OrgContext, agent_id: uuid.UUID | None
 ) -> dict[str, str] | None:
@@ -197,9 +194,6 @@ def _scope_filter(agent_id: uuid.UUID | None) -> Any:
     if agent_id is None:
         return MemoryRecord.scope == "user"
     return (MemoryRecord.scope == "agent") & (MemoryRecord.agent_id == agent_id)
-
-
-# --- input --------------------------------------------------------------------------
 
 
 @dataclass(slots=True)
@@ -333,9 +327,6 @@ def parse_reply(text: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError("the reply is not an object")
     return value
-
-
-# --- checking actions -----------------------------------------------------------------
 
 
 @dataclass(slots=True)
@@ -519,9 +510,6 @@ def grounded_line(text: str, sources: Sequence[str]) -> bool:
     return all(name in pool for name in _LATIN_NAME.findall(text))
 
 
-# --- writing proposals and applying them ------------------------------------------------
-
-
 def _strictest(values: Iterable[str], order: Sequence[str]) -> str:
     return max(values, key=list(order).index, default=order[0])
 
@@ -703,9 +691,6 @@ async def apply_proposal(db: AsyncSession, context: OrgContext, proposal: Memory
     proposal.status, proposal.resolved_at = "approved", now
 
 
-# --- one run ------------------------------------------------------------------------
-
-
 @dataclass(slots=True)
 class Outcome:
     outcome: str
@@ -833,9 +818,6 @@ async def _notify_stopped(
         payload={"agent_id": str(agent_id) if agent_id else None},
         link="/settings/memory",
     )
-
-
-# --- the model call and the job ---------------------------------------------------------
 
 
 async def system_model_call(context: OrgContext) -> ModelCall:
@@ -975,9 +957,6 @@ __all__ = [
     "stopped",
     "system_model_call",
 ]
-
-
-# --- the approval queue -----------------------------------------------------------------
 
 
 Provenance = Literal["confirmed", "agent", "outside", "legacy"]

@@ -30,9 +30,7 @@ export async function pendingJobRequest(
       pending.delete(key)
       try {
         sessionStorage.removeItem(key)
-      } catch {
-        // The in-memory receipt has already been cleared.
-      }
+      } catch {}
     },
   }
 }

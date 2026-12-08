@@ -144,7 +144,7 @@ async def create_agent(
     await validate_agent_capabilities(db, context.tenant_id, data.runtime_policy)
     await _validate_agent_binding_ids(db, data, context)
     fallback_ids = data.model_fallback_ids or []
-    actor = context.user_id  # F-02: delegator of every link created here
+    actor = context.user_id
     reject_unknown_types(mc.type for mc in data.middleware_configs)
     reject_newly_disabled(mc.type for mc in data.middleware_configs)
     reject_invalid_params((mc.type, mc.params) for mc in data.middleware_configs)
@@ -177,13 +177,11 @@ async def create_agent(
     if data.template_id:
         template = await db.get(Template, data.template_id)
 
-    # Collect tools to link
     tool_ids_to_link: list[uuid.UUID] = []
 
     if data.tool_ids:
         tool_ids_to_link.extend(data.tool_ids)
     elif template and template.recommended_tools:
-        # Auto-link from template recommended tools (by name)
         lower_names = [n.lower() for n in template.recommended_tools]
         result = await db.execute(
             resource_candidates(
@@ -207,8 +205,6 @@ async def create_agent(
             AgentSkillLink(skill_id=sid, delegated_by=actor) for sid in data.skill_ids
         ]
     elif template and template.recommended_skill_slugs:
-        # Auto-install system marketplace skills referenced by the template,
-        # then attach them (mirrors the recommended_tools auto-link above).
         auto_skill_ids = await _install_template_skills(
             db,
             [str(s) for s in template.recommended_skill_slugs],
@@ -235,7 +231,7 @@ async def create_agent(
     await lock_delegations(db, context)  # E-02 order: org row before the agent/link writes
     db.add(agent)
     await db.flush()
-    await sync_agent_delegations(db, context, agent.id, added=added)  # F-02 (10.6)
+    await sync_agent_delegations(db, context, agent.id, added=added)
     await db.refresh(
         agent,
         ["model", "tool_links", "mcp_tool_links", "skill_links", "sub_agent_links"],

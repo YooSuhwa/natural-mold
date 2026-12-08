@@ -173,7 +173,6 @@ class MCPToolWithRetry(BaseTool):
             )
 
         if await self._server_stopped():
-            # 17.4: an emergency-stopped MCP server takes no call.
             await decided("denied", "emergency_stop", 0)
             message = f"[MCP Tool Error] {self.name}: this MCP server is emergency-stopped"
             return (message, None) if self.response_format == "content_and_artifact" else message

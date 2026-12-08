@@ -115,7 +115,7 @@ _RUNS = (
 _RUN_OF = "(SELECT r.{col} FROM conversation_runs r WHERE r.id = token_usages.run_id)"
 _CONV_OF = "(SELECT c.{col} FROM conversations c WHERE c.id = token_usages.conversation_id)"
 _CALLER = f"COALESCE({_RUN_OF.format(col='user_id')}, {_CONV_OF.format(col='user_id')})"
-_USAGE = (  # one pass over token_usages
+_USAGE = (
     "UPDATE token_usages SET "
     + ", ".join(
         f"{col} = COALESCE({_RUN_OF.format(col=col)}, {_CONV_OF.format(col=col)})"

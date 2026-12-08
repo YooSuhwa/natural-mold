@@ -89,8 +89,6 @@ export function useCredentialAuditLogs(id: string | null | undefined, limit = 50
   })
 }
 
-// -- System credentials (operator-managed) ----------------------------------
-
 export function useSystemCredentials() {
   return useQuery({
     queryKey: credentialQueryKeys.systemAll,

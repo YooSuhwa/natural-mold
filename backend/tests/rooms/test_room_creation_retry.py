@@ -150,7 +150,6 @@ async def test_postcommit_tuple_failure_and_recovery_use_same_room(
     path = f"{ROOMS}/{room.id}"
     assert (await raw_client.get(path)).status_code == 404
     if keyed:
-        # Fixture-only writes stand in for room content after the initial creation.
         room.name = "Private fixture title"
         room.purpose = "Private fixture purpose"
         room.response_mode = "suggest"

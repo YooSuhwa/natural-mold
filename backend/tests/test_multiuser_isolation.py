@@ -31,10 +31,6 @@ from tests.authz.g03_support import ag_ui_run_input
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, AuthSession, TestSession, register_session
 
-# ---------------------------------------------------------------------------
-# Test infrastructure
-# ---------------------------------------------------------------------------
-
 
 async def _seed_default_model() -> str:
     """Insert a default Model row directly (POST /api/models is super-only)."""
@@ -76,11 +72,6 @@ def _apply(client: AsyncClient, sess: AuthSession) -> None:
     """Replace the client's cookies with this session's. Idempotent."""
 
     sess.apply(client)
-
-
-# ---------------------------------------------------------------------------
-# 1. Cross-user agent access
-# ---------------------------------------------------------------------------
 
 
 async def _make_agent(
@@ -197,11 +188,6 @@ async def test_agent_list_is_per_user(raw_client: AsyncClient):
     assert resp.json() == []
 
 
-# ---------------------------------------------------------------------------
-# 2. Cross-user trigger access
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_user_b_cannot_modify_user_a_trigger(raw_client: AsyncClient):
     model_id = await _seed_default_model()
@@ -209,7 +195,6 @@ async def test_user_b_cannot_modify_user_a_trigger(raw_client: AsyncClient):
     b = await _register(raw_client, email="b@test.com")
     agent_id = await _make_agent(raw_client, a, model_id, identity_mode="fixed")
 
-    # User A creates an interval trigger via the agent-scoped path.
     _apply(raw_client, a)
     create = await raw_client.post(
         f"/api/agents/{agent_id}/triggers",
@@ -256,11 +241,6 @@ async def test_user_b_cannot_modify_user_a_trigger(raw_client: AsyncClient):
     assert delete.status_code == 404
 
 
-# ---------------------------------------------------------------------------
-# 3. System credentials — super_user gating
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_regular_user_cannot_list_system_credentials(raw_client: AsyncClient):
     a = await _register(raw_client, email="a@test.com")
@@ -295,11 +275,6 @@ async def test_super_user_can_list_system_credentials(raw_client: AsyncClient):
     assert resp.status_code == 200, resp.text
 
 
-# ---------------------------------------------------------------------------
-# 4. Models / templates — super_user mutation gates
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_regular_user_cannot_create_model(raw_client: AsyncClient):
     a = await _register(raw_client, email="a@test.com")
@@ -316,11 +291,6 @@ async def test_regular_user_cannot_create_model(raw_client: AsyncClient):
     assert resp.status_code == 403
 
 
-# ---------------------------------------------------------------------------
-# 5. Cross-user usage / spend visibility
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_user_b_cannot_read_user_a_agent_usage(raw_client: AsyncClient):
     model_id = await _seed_default_model()
@@ -334,16 +304,10 @@ async def test_user_b_cannot_read_user_a_agent_usage(raw_client: AsyncClient):
     # that we never expose A's totals to B.
     if resp.status_code == 200:
         body = resp.json()
-        # Must be empty / zeroed, not A's actual numbers.
         assert body.get("total_tokens", 0) == 0
         assert body.get("total_cost", 0) == 0
     else:
         assert resp.status_code == 404
-
-
-# ---------------------------------------------------------------------------
-# 6. Cross-user conversation access
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -422,11 +386,9 @@ async def test_user_b_cannot_touch_user_a_conversation_surfaces(
 
     _apply(raw_client, a)
     owner_resp = await raw_client.get(f"/api/conversations/{conv_id}/runs/active")
-    assert owner_resp.status_code == 200  # sanity: gate passes for the owner
+    assert owner_resp.status_code == 200
 
     _apply(raw_client, b)
-    # Exercise every registered ownership dependency, including future endpoints.
-    # Missing CSRF takes precedence even if the body is absent and the caller is foreign.
     for route in raw_test_app.routes:
         if not isinstance(route, APIRoute) or not route.path.startswith("/api/conversations/"):
             continue
@@ -499,8 +461,6 @@ async def test_user_b_cannot_touch_user_a_conversation_surfaces(
     assert artifact_delete.json()["error"]["code"] == "CONVERSATION_NOT_FOUND"
 
 
-# These handlers authorize inside their service/transaction. Stream cursors, scoped
-# child rows and atomic queue mutations have their own loading and error contracts.
 _INLINE_CONVERSATION_ACCESS = {
     "get_conversation_detail",
     "delete_conversation",
@@ -550,5 +510,4 @@ def test_conversation_routes_declare_an_ownership_gate_or_reviewed_inline_scope(
         and not any(dep.call is owned_conversation for dep in route.dependant.dependencies)
     ]
     assert {route.endpoint.__name__ for route in inline} == _INLINE_CONVERSATION_ACCESS
-    # An existing inline exception cannot silently cover an additional route.
     assert len(inline) == len(_INLINE_CONVERSATION_ACCESS)

@@ -64,7 +64,7 @@ Mode = Literal["dry_run", "fill", "repair"]
 Sessions = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 Progress = Callable[[int, int], Awaitable[None]]  # (partitions done, total); H-04 S27
 SAMPLE = 20
-REPAIR_LOCK_ID = 0x4D4F4C4459524543  # pg advisory key for repair runs
+REPAIR_LOCK_ID = 0x4D4F4C4459524543
 
 
 class TupleStore(Protocol):

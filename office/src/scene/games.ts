@@ -30,7 +30,6 @@ export function pingPong(k: ModelKit, g: Group) {
   const steel = "#41494b",
     graphite = "#303a3e",
     edge = "#e9e4d0";
-  // Two leaves of the folding table meet below the net.
   for (const sign of [-1, 1]) {
     const x = sign * 0.837;
     k.box(g, steel, 1.665, 0.105, 1.83, x, 0.96, 0, 0.026);

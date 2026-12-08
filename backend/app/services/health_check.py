@@ -43,11 +43,6 @@ logger = logging.getLogger(__name__)
 HealthStatus = Literal["healthy", "unhealthy", "degraded"]
 
 
-# ---------------------------------------------------------------------------
-# Public entry points
-# ---------------------------------------------------------------------------
-
-
 async def check_model(
     db: AsyncSession,
     *,
@@ -312,11 +307,6 @@ async def prune_history(db: AsyncSession, *, retention_days: int) -> int:
     )
     await db.commit()
     return int(getattr(result, "rowcount", 0) or 0)
-
-
-# ---------------------------------------------------------------------------
-# Internals
-# ---------------------------------------------------------------------------
 
 
 async def _record(

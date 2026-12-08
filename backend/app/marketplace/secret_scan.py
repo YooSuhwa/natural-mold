@@ -25,11 +25,6 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-# ---------------------------------------------------------------------------
-# Patterns
-# ---------------------------------------------------------------------------
-
-
 # Filename patterns are matched against the **basename**, case-insensitive.
 # Use raw strings + explicit anchors so ``.env.local`` matches but
 # ``hidden-environments.md`` doesn't.
@@ -59,7 +54,6 @@ SECRET_CONTENT_PATTERNS: tuple[re.Pattern[bytes], ...] = (
     re.compile(rb"AWS_SECRET_ACCESS_KEY\s*[:=]"),
     # Google ADC.
     re.compile(rb"GOOGLE_APPLICATION_CREDENTIALS\s*[:=]"),
-    # GitHub fine-grained / classic.
     re.compile(rb"\bghp_[A-Za-z0-9]{30,}\b"),
     # Stripe live keys.
     re.compile(rb"\bsk_live_[A-Za-z0-9]{20,}\b"),
@@ -132,11 +126,6 @@ _BINARY_EXTENSIONS: frozenset[str] = frozenset(
 )
 
 
-# ---------------------------------------------------------------------------
-# Result type
-# ---------------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class SecretFinding:
     """One reason a file was flagged.
@@ -164,15 +153,6 @@ class SecretFinding:
 # policy so the MCP payload builder and the agent-spec MCP dependency check
 # stay in sync.
 
-# Headers whose *name* means "this carries auth material". A literal
-# (non-placeholder) value under any of these is always a secret.
-#
-# Earlier this matched bare ``key`` / ``token`` / ``auth`` segments, which
-# false-positived on benign idempotency / cache / partition headers
-# (``Idempotency-Key``, ``X-Cache-Key``, ``X-Request-Key`` …). The match
-# is now an *enumerated allowlist of true credential-carrying header
-# names* — a header only trips when its name is unambiguously about
-# credentials, not merely because it ends in ``-key``.
 _AUTH_HEADER_NAMES: frozenset[str] = frozenset(
     {
         "authorization",
@@ -234,9 +214,6 @@ _HEX_RUN_RE = re.compile(r"^[0-9a-fA-F]+$")
 
 
 def _looks_like_credential_placeholder(value: str) -> bool:
-    # Local import keeps ``secret_scan`` import-light for the package walker
-    # callers; ``publish_common`` already depends on ``secret_scan``-free
-    # helpers so this avoids a cycle.
     return "{{" in value and "$credentials." in value
 
 
@@ -279,7 +256,6 @@ def _is_opaque_secret_run(value: str) -> bool:
 
     separators = sum(1 for ch in value if ch in _VALUE_SEPARATORS)
     if separators >= 2:
-        # Two or more delimiters → structured identifier, not a blob.
         return False
     if len(value) < _OPAQUE_VALUE_MIN_LEN:
         return False
@@ -293,7 +269,6 @@ def _is_opaque_secret_run(value: str) -> bool:
             break
     core = core.strip()
     if len(core) < _OPAQUE_VALUE_MIN_LEN:
-        # The opaque part alone is too short (rare ``a:bc`` config).
         return (
             len(value) >= _OPAQUE_VALUE_MIN_LEN and _shannon_entropy(value) >= _OPAQUE_ENTROPY_MIN
         )
@@ -371,11 +346,6 @@ def is_suspicious_secret_value(value: object, *, header_name: str | None = None)
     return opaque
 
 
-# ---------------------------------------------------------------------------
-# Scan entry points
-# ---------------------------------------------------------------------------
-
-
 def _iter_files(extracted_dir: Path) -> Iterable[Path]:
     """Yield every regular file under ``extracted_dir``. Skips
     directories + symlinks (the packager already strips symlinks; this
@@ -431,7 +401,7 @@ def scan_package(extracted_dir: Path) -> list[SecretFinding]:
     """
 
     root = extracted_dir.resolve()
-    seen: set[tuple[str, str]] = set()  # (path, pattern)
+    seen: set[tuple[str, str]] = set()
     findings: list[SecretFinding] = []
 
     for entry in _iter_files(root):

@@ -80,7 +80,6 @@ function drawFace(ctx, expr, { blink, t = 0, gazeX = 0, gazeY = 0 }) {
   const oMouth = (r = 0.028) => { ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); stroke(0.02); };
 
   const EY = 0.6, EX = 0.17, MY = mouthHeight;
-  // 볼터치
   const blushA = expr === 'happy' || expr === 'wink' ? .40 : .26;
   for (const s of [-1, 1]) at(s * 0.3, 0.52, () => {
     ctx.scale(1,.56);
@@ -118,7 +117,6 @@ function drawFace(ctx, expr, { blink, t = 0, gazeX = 0, gazeY = 0 }) {
   }
 }
 
-// ── 소품 빌더
 
 export function paintFace(canvas, base, blink = false, expression = 'neutral', elapsed = 0) {
   if (canvas.width !== TEX_W) canvas.width = TEX_W;

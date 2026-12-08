@@ -25,7 +25,6 @@ const base = (tenantId: string, rest = '') => tenantPath(tenantId, `/guardrails$
 const templatePath = (tenantId: string, id: string, rest = '') =>
   base(tenantId, `/templates/${encodeURIComponent(id)}${rest}`)
 
-/** Company guardrail policy and templates (guardrail-minimum-plan.md §3.4). */
 export const guardrailsApi = {
   getConversationGate: (tenantId: string) =>
     apiFetch<ConversationGateSettings>(base(tenantId, '/conversation-gate')),
@@ -84,7 +83,6 @@ export const guardrailsApi = {
 const toolPolicyPath = (tenantId: string, key: string, rest = '') =>
   base(tenantId, `/tool-policies/${encodeURIComponent(key)}${rest}`)
 
-/** Company policy per tool or MCP server (tool-governance-plan 3.4). */
 export const toolPoliciesApi = {
   list: (tenantId: string) =>
     apiFetch<{ policies: ToolPolicy[] }>(base(tenantId, '/tool-policies')),

@@ -49,7 +49,7 @@ async def _chain(db: AsyncSession, depth: int) -> list[Agent]:
     agents = [await add_agent(db) for _ in range(depth)]
     for parent, sub in zip(agents, agents[1:], strict=False):
         db.add(AgentSubAgentLink(parent_agent_id=parent.id, sub_agent_id=sub.id))
-    db.add(AgentSubAgentLink(parent_agent_id=agents[-1].id, sub_agent_id=agents[0].id))  # cycle
+    db.add(AgentSubAgentLink(parent_agent_id=agents[-1].id, sub_agent_id=agents[0].id))
     await db.commit()
     return agents
 

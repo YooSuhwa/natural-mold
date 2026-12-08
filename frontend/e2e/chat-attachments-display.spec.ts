@@ -2,15 +2,6 @@ import { test, expect } from './fixtures'
 import type { APIRequestContext, Browser } from '@playwright/test'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
-// Chat attachments DISPLAY (Phase 0 + P1). Proves the end-to-end flow a unit
-// test can't: a real run backfills message_attachments.message_id, the read
-// path echoes the attachment, it renders inline on the user bubble, survives a
-// reload, and is gated out of the public share. The file-panel badge / preview
-// dialog / jump-to-message UI is covered deterministically by vitest component
-// tests (message-attachments, artifact-panel-content, jump-to-message); the
-// rail only opens from a generated-artifact card, so an attachment-only
-// conversation can't surface that panel — hence the list contract is asserted
-// here via GET /files instead.
 
 const API =
   process.env.E2E_API_BASE_URL ?? `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8001'}`
@@ -113,7 +104,6 @@ test.describe('Chat attachments display', () => {
     const composer = page.getByPlaceholder('메시지 입력...')
     await expect(composer).toBeVisible({ timeout: 60_000 })
 
-    // Attach an image via the paperclip → native file chooser.
     const [chooser] = await Promise.all([
       page.waitForEvent('filechooser'),
       page.getByRole('button', { name: '파일 첨부' }).click(),
@@ -121,7 +111,6 @@ test.describe('Chat attachments display', () => {
     await chooser.setFiles({ name: imageName, mimeType: 'image/png', buffer: PNG })
     await expect(page.getByText(imageName).first()).toBeVisible()
 
-    // Send — the upload fires during send, then the scripted model replies.
     const uploadResponse = page.waitForResponse(
       (r) => r.url().includes('/api/uploads') && r.request().method() === 'POST',
     )
@@ -153,7 +142,6 @@ test.describe('Chat attachments display', () => {
     await expect(page.getByText('내가 보낸 파일').first()).toBeVisible({ timeout: 10_000 })
     await expect(page.getByText('첨부').first()).toBeVisible()
 
-    // 1. Read path echoes the attachment on the user message (M1 backfill).
     const envelope = (await (
       await request.get(`${API}/api/conversations/${conversationId}/messages`)
     ).json()) as { messages: MessageRow[] }
@@ -169,7 +157,6 @@ test.describe('Chat attachments display', () => {
     await expect(reloadedUserMsg.getByRole('img', { name: imageName })).toBeVisible({
       timeout: 30_000,
     })
-    // ...and the stored content is still clean after reload.
     await expect(reloadedUserMsg).not.toContainText('[attachment:')
     await expect(reloadedUserMsg.getByText('첨부 이미지 설명', { exact: true })).toHaveCount(0)
     await reloadedUserMsg.getByRole('button', { name: `${imageName} 파일 열기` }).click()
@@ -179,7 +166,6 @@ test.describe('Chat attachments display', () => {
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
 
-    // 4. Unified /files lists it as a read-only attachment linked to a message (M3).
     const files = (await (
       await request.get(`${API}/api/conversations/${conversationId}/files`)
     ).json()) as FileRow[]
@@ -191,7 +177,6 @@ test.describe('Chat attachments display', () => {
     expect(attached?.message_id, 'attachment should be linked to a message').toBeTruthy()
     expect(attached?.download_url).toContain(`/api/uploads/${uploadId}`)
 
-    // 5. The owner can fetch the bytes (Phase 0 auth — same authed context).
     expect((await request.get(`${API}/api/uploads/${uploadId}`)).status()).toBe(200)
   })
 
@@ -210,7 +195,6 @@ test.describe('Chat attachments display', () => {
     const shareToken = ((await shareRes.json()) as { share_token: string }).share_token
     expect(shareToken).toBeTruthy()
 
-    // Anonymous (no cookies) context for the public surfaces.
     const anon = await browser.newContext({ storageState: { cookies: [], origins: [] } })
     try {
       const sharedPage = await anon.newPage()
@@ -228,7 +212,6 @@ test.describe('Chat attachments display', () => {
       await expect(reply).toBeVisible()
       expect(privateRequests).toEqual([])
 
-      // D11/M2 — the public share snapshot shows NO attachments on any message.
       const shared = (await (
         await anon.request.get(`${API}/api/shares/${shareToken}/messages`)
       ).json()) as { messages: MessageRow[] }
@@ -236,12 +219,10 @@ test.describe('Chat attachments display', () => {
         expect(msg.attachments ?? [], 'share view must not expose attachments').toHaveLength(0)
       }
 
-      // The unified files endpoint is auth-gated (no public/anon access).
       const anonFiles = await anon.request.get(`${API}/api/conversations/${conversationId}/files`)
       expect(anonFiles.status(), 'files endpoint must reject anon').toBeGreaterThanOrEqual(401)
       expect(anonFiles.ok()).toBeFalsy()
 
-      // The raw upload is not retrievable without auth (Phase 0).
       const anonUpload = await anon.request.get(`${API}/api/uploads/${uploadId}`)
       expect(anonUpload.ok(), 'upload must reject anon').toBeFalsy()
     } finally {

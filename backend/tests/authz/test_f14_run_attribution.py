@@ -259,7 +259,7 @@ async def test_shared_caller_pays_and_identity_follows_the_agent_mode(
     monkeypatch.setattr(runtime, "_current", AuthzService(FakeAuthz(allowed), mode="enforce"))
     run, parts = await _accept(db, "chat", conversation, CALLER)
     expected = owner if acting == "owner" else CALLER
-    assert run.user_id == CALLER  # the shared caller is billed (Q8)
+    assert run.user_id == CALLER
     assert _identity(run) == ("user", owner, expected, expected)
     assert _identity(parts["subagent"]) == ("subagent", child.user_id, expected, expected)
     await persist_run_metrics_and_usage(db, run=run, snapshot=_snapshot(), model_name="m")

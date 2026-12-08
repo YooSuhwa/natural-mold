@@ -76,7 +76,7 @@ def close_unused_owned(aclose: Callable[[], Awaitable[None]]) -> None:
     """
 
     def run() -> None:
-        with contextlib.suppress(Exception):  # best effort; the original error propagates
+        with contextlib.suppress(Exception):
             asyncio.run(_await(aclose))
 
     worker = threading.Thread(target=run, name="lease-owned-client-close")

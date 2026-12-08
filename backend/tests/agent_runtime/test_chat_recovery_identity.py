@@ -168,9 +168,9 @@ def test_unpinned_resources_are_not_reconstructed() -> None:
 def test_stored_middleware_that_never_runs_keeps_the_run_recoverable() -> None:
     cfg = _config()
     never = [
-        {"type": "shell_tool", "params": {}},  # disabled
+        {"type": "shell_tool", "params": {}},
         {"type": "model_fallback", "params": {}},  # disabled; the fallback list runs instead
-        {"type": "retired_type", "params": {}},  # unknown
+        {"type": "retired_type", "params": {}},
     ]
     pinned = recovery_runtime_digest(replace(cfg, middleware_configs=never))
     assert pinned is not None and pinned != recovery_runtime_digest(cfg)

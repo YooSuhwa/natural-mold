@@ -11,7 +11,7 @@ from alembic import context
 from app.config import settings
 from app.database import Base
 from app.migrations.sqlite_batch import apply_sqlite_migrations
-from app.models import *  # noqa: F401, F403 — ensure all models are imported
+from app.models import *  # noqa: F403 — ensure all models are imported
 
 config = context.config
 # I-06: migrations run as the table-owning migration role when it is configured.

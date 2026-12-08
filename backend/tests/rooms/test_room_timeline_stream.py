@@ -281,7 +281,6 @@ async def test_shared_reader_drops_caller_context_and_fails_closed_on_missing_au
                 await asyncio.wait_for(sub.next_candidates(), 1)
             assert fixture.checks and sub.member in fixture.checks[0]
             assert len(sub.outbound) == 0 and fixture.hub.stats().subscribers == 0
-        # A subsequent subscription gets a fresh registered listener immediately.
         async with fixture.hub.subscribe(key, user_id=uuid4()):
             assert len(fixture.listeners) == 1
         assert fixture.hub.active_keys() == ()

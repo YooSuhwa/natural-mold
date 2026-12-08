@@ -24,7 +24,7 @@ from tests.authz.matrix_support import (
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, TestSession
 
-__all__ = ["matrix"]  # fixture re-export
+__all__ = ["matrix"]
 RUN = RES("agent", "can_run", param="agent_id", min_visible="can_run")
 VIEW_CONFIG = RES("agent", "can_view_config", param="agent_id", min_visible="can_run")
 

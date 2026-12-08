@@ -23,8 +23,6 @@ async def test_saved_preference_is_used_when_cookie_is_absent(
     db: AsyncSession,
     org_fixture: OrgFixture,
 ) -> None:
-    # Given: a valid last-active organization preference.
-    # When: a request has no current-organization cookie.
     context = await resolve_org_context(db, org_fixture.user, cookie=None)
     # Then: the preference supplies both company and organization.
     assert context.org_id == org_fixture.first and context.tenant_id == org_fixture.tenant
@@ -38,10 +36,8 @@ async def test_explicit_invalid_cookie_is_denied_instead_of_silently_falling_bac
 ) -> None:
     # Given: an invalid explicit selection despite another valid membership.
     selected = str(org_fixture.foreign) if cookie == "foreign" else cookie
-    # When: the explicit cookie is resolved.
     with pytest.raises(AppError) as error:
         await resolve_org_context(db, org_fixture.user, cookie=selected)
-    # Then: the user cannot turn a forged cookie into a usable context.
     assert error.value.status == 403 and error.value.code == "forbidden"
 
 
@@ -55,7 +51,6 @@ async def test_membership_removal_is_visible_on_the_next_resolution(
     assert member is not None
     member.status = "removed"
     await db.commit()
-    # When: the same cookie is reused on the next request.
     with pytest.raises(AppError) as error:
         await resolve_org_context(db, org_fixture.user, cookie=str(org_fixture.first))
     # Then: a prior successful context does not cache authorization for the removed member.
@@ -71,7 +66,6 @@ async def test_stale_saved_preference_falls_back_to_an_active_membership(
     assert member is not None
     member.status = "removed"
     await db.commit()
-    # When: no explicit cookie is supplied.
     context = await resolve_org_context(db, org_fixture.user, cookie=None)
     # Then: only an existing active membership can replace the stale preference.
     assert context.org_id == org_fixture.second
@@ -86,7 +80,6 @@ async def test_company_removal_blocks_context_even_when_org_member_remains_activ
     assert member is not None
     member.status = "removed"
     await db.commit()
-    # When: the organization's cookie is resolved.
     with pytest.raises(AppError) as error:
         await resolve_org_context(db, org_fixture.user, cookie=str(org_fixture.first))
     # Then: organization membership alone cannot bypass the company boundary.
@@ -97,12 +90,10 @@ async def test_company_suspension_uses_the_specific_suspension_error(
     db: AsyncSession,
     org_fixture: OrgFixture,
 ) -> None:
-    # Given: a member's current company is suspended.
     tenant = await db.get(Tenant, org_fixture.tenant)
     assert tenant is not None
     tenant.status = "suspended"
     await db.commit()
-    # When: the current context is resolved.
     with pytest.raises(AppError) as error:
         await resolve_org_context(db, org_fixture.user, cookie=str(org_fixture.first))
     # Then: the product can render its S02 recovery state without changing companies.
@@ -133,9 +124,7 @@ async def test_platform_operator_cannot_select_a_foreign_organization(
     db: AsyncSession,
     org_fixture: OrgFixture,
 ) -> None:
-    # Given: an operator principal without membership in the selected organization.
     operator = replace(org_fixture.user, is_super_user=True)
-    # When: the explicit foreign organization cookie is resolved.
     with pytest.raises(AppError) as error:
         await resolve_org_context(db, operator, cookie=str(org_fixture.foreign))
     # Then: platform authority does not grant access to another company's content.
@@ -146,7 +135,6 @@ async def test_no_remaining_membership_returns_no_organization_conflict(
     db: AsyncSession,
     org_fixture: OrgFixture,
 ) -> None:
-    # Given: all organization memberships are removed.
     for org in (org_fixture.first, org_fixture.second):
         member = await db.get(OrganizationMember, (org, org_fixture.user.id))
         assert member is not None
@@ -155,7 +143,6 @@ async def test_no_remaining_membership_returns_no_organization_conflict(
     assert user is not None
     user.last_active_org_id = None
     await db.commit()
-    # When: a request asks for a context without an explicit cookie.
     with pytest.raises(AppError) as error:
         await resolve_org_context(db, org_fixture.user, cookie=None)
     # Then: absence of usable membership is distinct from a forged selection.

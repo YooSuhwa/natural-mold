@@ -41,11 +41,6 @@ def _seen_interrupt_ids(events: list[StoredProtocolEvent]) -> set[str]:
 
 
 def _namespace_from_interrupt(interrupt: Any) -> list[str]:
-    # ``langgraph.types.Interrupt`` defines ``__slots__ == ("value", "id")`` (verified
-    # against LangGraph 1.2.5), so it carries NO ``ns``/``namespace`` attribute and this
-    # returns ``[]`` for every real interrupt — whether read from ``state.tasks`` or
-    # recovered from checkpointer pending_writes. We keep this defensive lookup only in
-    # case a future LangGraph release exposes a namespace attribute on the object itself.
     for attr in ("ns", "namespace"):
         value = getattr(interrupt, attr, None)
         if isinstance(value, Sequence) and not isinstance(value, str | bytes):
@@ -141,17 +136,6 @@ def _append_unique_payloads(
 def _interrupt_payloads_from_pending_writes(
     pending_writes: Any,
 ) -> list[PendingInputPayload]:
-    # Checkpointer-recovered interrupts always carry an EMPTY namespace here, and that
-    # is correct and intentional:
-    #   * The ``Interrupt`` object has no ``ns``/``namespace`` attr (slots: value, id),
-    #     so ``_namespace_from_interrupt`` returns ``[]``.
-    #   * pending_writes only carry ``(task_id, channel, value)`` — there is no real
-    #     ``node:task_id`` path segment to rebuild a subgraph namespace from (an earlier
-    #     "recover namespace from ``PregelTask.path``" attempt was a verified no-op:
-    #     real paths look like ``('__pregel_pull', 'tools')`` with no ``:`` segment).
-    #   * The empty namespace is validated by the resume round-trip (root-level resume
-    #     default), and the hydration caller in ``conversation_pending_interrupts``
-    #     does NOT pass any task namespaces — so empty is the only honest value.
     if not isinstance(pending_writes, Sequence) or isinstance(pending_writes, str | bytes):
         return []
 

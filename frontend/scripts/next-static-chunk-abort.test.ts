@@ -28,7 +28,6 @@ function mainFrameRequest(isNavigationRequest: boolean, mainFrame: object): Requ
 
 describe('Next static chunk abort provenance', () => {
   it('accepts a delayed previous-document chunk after a later reload and cleans up its identity', () => {
-    // Given: initial navigation -> old chunk -> reload navigation.
     const mainFrame = {}
     const requestGenerations = new WeakMap<RequestStartAccess, number>()
     let generation = 0
@@ -62,17 +61,14 @@ describe('Next static chunk abort provenance', () => {
     if (reload === undefined) return
     generation = reload.navigationGeneration
 
-    // When: the old chunk fails long after the reload began.
     const provenance = consumeMainFrameRequestFailure(requestGenerations, oldChunk, generation)
     const actual = isExpectedNextStaticChunkAbort({ ...validAbort, ...provenance })
 
-    // Then: only the previous-generation identity is accepted and removed.
     expect(actual).toBe(true)
     expect(requestGenerations.has(oldChunk)).toBe(false)
   })
 
   it('rejects current-generation and equal-shaped unobserved identities', () => {
-    // Given: a current chunk tracked after navigation and a different untracked request.
     const mainFrame = {}
     const requestGenerations = new WeakMap<RequestStartAccess, number>()
     const navigation = mainFrameRequest(true, mainFrame)
@@ -89,7 +85,6 @@ describe('Next static chunk abort provenance', () => {
     const generation = startedNavigation.navigationGeneration
     observeAndRecordMainFrameRequestAtStart(requestGenerations, currentChunk, mainFrame, generation)
 
-    // When: each identity is consumed at failure time.
     const current = consumeMainFrameRequestFailure(requestGenerations, currentChunk, generation)
     const unobserved = consumeMainFrameRequestFailure(
       requestGenerations,
@@ -97,14 +92,12 @@ describe('Next static chunk abort provenance', () => {
       generation,
     )
 
-    // Then: neither identity has prior-generation provenance.
     expect(isExpectedNextStaticChunkAbort({ ...validAbort, ...current })).toBe(false)
     expect(isExpectedNextStaticChunkAbort({ ...validAbort, ...unobserved })).toBe(false)
     expect(requestGenerations.has(currentChunk)).toBe(false)
   })
 
   it('does not change the map or generation when request-start access is unsafe', () => {
-    // Given: service-worker, frame, and navigation accessors that are unsafe or not page-main-frame.
     const mainFrame = {}
     const requestGenerations = new WeakMap<RequestStartAccess, number>()
     const generation = 7
@@ -144,7 +137,6 @@ describe('Next static chunk abort provenance', () => {
       frame: () => ({}),
     }
 
-    // When: the shared fixture helper observes each request start.
     for (const request of [
       serviceWorkerThrow,
       serviceWorkerRequest,
@@ -158,7 +150,6 @@ describe('Next static chunk abort provenance', () => {
       expect(requestGenerations.has(request)).toBe(false)
     }
 
-    // Then: no unsafe request can mutate provenance or the caller's generation.
     expect(generation).toBe(7)
     expect(serviceWorkerFrameCalls).toBe(0)
   })
@@ -187,13 +178,10 @@ describe('Next static chunk abort provenance', () => {
     ['a malformed request URL', { requestUrl: 'not-a-url' }],
     ['a malformed page URL', { currentPageUrl: 'not-a-url' }],
   ])('rejects %s', (_label, overrides: Partial<NextStaticChunkAbortInput>) => {
-    // Given: one exact abort invariant is violated.
     const input: NextStaticChunkAbortInput = { ...validAbort, ...overrides }
 
-    // When: the failure is classified.
     const actual = isExpectedNextStaticChunkAbort(input)
 
-    // Then: it remains visible to the error collector.
     expect(actual).toBe(false)
   })
 })

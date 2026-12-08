@@ -99,7 +99,6 @@ async def test_delete_requires_current_actor_and_matching_side_child(
     ):
         patches.setattr("app.agent_runtime.runtime_config._DATA_DIR", Path(root))
         patches.setattr("app.agent_runtime.checkpointer.delete_thread", checkpoint_delete)
-        # When a caller attempts direct service deletion after the scope changed.
         if deletion_scenario.denied:
             with pytest.raises(AppError) as rejected:
                 await delete_conversation(db, row, deletion_scenario.context)

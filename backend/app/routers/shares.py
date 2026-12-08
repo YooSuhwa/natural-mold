@@ -65,11 +65,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["shares"])
 
 
-# ---------------------------------------------------------------------------
-# Owner endpoints
-# ---------------------------------------------------------------------------
-
-
 @router.get(
     "/api/conversations/{conversation_id}/share",
     response_model=ShareLinkResponse | None,

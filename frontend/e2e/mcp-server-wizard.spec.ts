@@ -1,6 +1,5 @@
 import { test, expect } from './fixtures'
 
-// E2E: MCP server wizard happy path with mocked backend.
 
 test.describe('MCP server wizard', () => {
   test('user can step through the wizard and import tools', async ({ page }) => {
@@ -83,16 +82,13 @@ test.describe('MCP server wizard', () => {
       .first()
       .click()
 
-    // Step 1: basics
     await page.getByLabel('이름').fill('Local MCP')
     await page.getByRole('textbox', { name: 'URL *' }).fill('https://example.com/mcp')
     await page.getByRole('button', { name: '인증으로 계속 →' }).click()
 
-    // Step 2: auth — skip
     await expect(page.getByText('자격증명 보간')).toBeVisible()
     await page.getByRole('button', { name: '도구로 계속 →' }).click()
 
-    // Step 3: discover + save
     await expect(page.getByText('1개 도구 발견됨')).toBeVisible()
     await expect(page.getByRole('checkbox')).toHaveCount(0)
     await page.getByRole('button', { name: '서버 저장' }).click()

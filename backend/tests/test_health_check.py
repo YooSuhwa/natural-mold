@@ -28,10 +28,6 @@ from tests.authz.unit_scope_fixture import (
 )
 from tests.conftest import TEST_USER_ID, TestSession
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 
 async def _seed_user_and_model() -> Model:
     async with TestSession() as db:
@@ -115,11 +111,6 @@ def _stub_model_test(success: bool, *, kind: ErrorKind = "auth") -> ModelTestRes
         latency_ms=88,
         error=ModelTestError(kind=kind, message="invalid api key", raw=None),
     )
-
-
-# ---------------------------------------------------------------------------
-# Service-layer scenarios
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -359,11 +350,6 @@ async def test_prune_history_deletes_only_rows_past_retention() -> None:
 
     assert deleted == 2
     assert sorted((now - at).days for at in left) == [1, 89]
-
-
-# ---------------------------------------------------------------------------
-# Router scenarios
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

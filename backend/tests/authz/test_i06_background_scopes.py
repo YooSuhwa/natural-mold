@@ -144,7 +144,7 @@ async def test_queue_rows_resolve_their_company_and_launch_in_it(
 
     monkeypatch.setattr(queue, "_input_company", missing)
     assert await queue.launch_claimed_input(uuid.uuid4()) is None
-    assert len(opened) == 2  # no session without a company
+    assert len(opened) == 2
 
 
 async def test_run_heartbeat_uses_the_run_company_session(

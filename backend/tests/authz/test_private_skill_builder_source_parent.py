@@ -26,7 +26,6 @@ async def test_foreign_improvement_source_denied_before_validation_write(
     private_scopes: PrivateScopes,
     skill_case: SkillCase,
 ) -> None:
-    # Given an actual owned improvement session and an owned malformed-draft control.
     own = private_scopes.first
     session = await skill_builder_service.create_session(
         db,
@@ -58,7 +57,6 @@ async def test_foreign_improvement_source_denied_before_validation_write(
         select(SkillBuilderSession.source_skill_id).where(SkillBuilderSession.id == session_id)
     )
     assert persisted_parent == foreign_skill_id
-    # When confirmation receives the valid owner/context after persisted parent corruption.
     denied = False
     validation_reached = False
     try:

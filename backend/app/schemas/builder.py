@@ -11,10 +11,6 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.agent_runtime.identity import AGENT_IDENTITY_PER_USER, validate_identity_mode
 
-# ---------------------------------------------------------------------------
-# BuilderStatus StrEnum
-# ---------------------------------------------------------------------------
-
 
 class BuilderStatus(enum.StrEnum):
     """빌드 세션 상태."""
@@ -25,11 +21,6 @@ class BuilderStatus(enum.StrEnum):
     CONFIRMING = "confirming"
     COMPLETED = "completed"
     FAILED = "failed"
-
-
-# ---------------------------------------------------------------------------
-# Builder 요청/응답
-# ---------------------------------------------------------------------------
 
 
 class BuilderRoomOrigin(BaseModel):
@@ -86,11 +77,6 @@ class BuilderConversationResponse(_BuilderSessionDetails):
     conversation_agent_id: uuid.UUID
 
 
-# ---------------------------------------------------------------------------
-# AgentCreationIntent (Phase 2 출력)
-# ---------------------------------------------------------------------------
-
-
 class AgentCreationIntent(BaseModel):
     """의도 분석 서브에이전트의 구조화된 출력."""
 
@@ -119,11 +105,6 @@ class AgentCreationIntent(BaseModel):
         return validate_identity_mode(v)
 
 
-# ---------------------------------------------------------------------------
-# Tool Recommendation (Phase 3 출력)
-# ---------------------------------------------------------------------------
-
-
 class ToolRecommendation(BaseModel):
     """도구 추천 서브에이전트의 개별 추천 항목.
 
@@ -139,22 +120,12 @@ class ToolRecommendation(BaseModel):
     kind: Literal["tool", "mcp", "skill"] = "tool"
 
 
-# ---------------------------------------------------------------------------
-# Middleware Recommendation (Phase 4 출력)
-# ---------------------------------------------------------------------------
-
-
 class MiddlewareRecommendation(BaseModel):
     """미들웨어 추천 서브에이전트의 개별 추천 항목."""
 
     middleware_name: str
     description: str
     reason: str
-
-
-# ---------------------------------------------------------------------------
-# DraftAgentConfig (Phase 6-7 출력, confirm 입력)
-# ---------------------------------------------------------------------------
 
 
 class DraftAgentConfig(BaseModel):
@@ -175,11 +146,6 @@ class DraftAgentConfig(BaseModel):
     @classmethod
     def _validate_identity_mode(cls, v: str) -> str:
         return validate_identity_mode(v)
-
-
-# ---------------------------------------------------------------------------
-# Builder SSE 이벤트 데이터
-# ---------------------------------------------------------------------------
 
 
 class PhaseProgressEvent(BaseModel):

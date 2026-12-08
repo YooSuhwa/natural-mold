@@ -155,7 +155,7 @@ def auth_interrupt_of(message: ToolMessage) -> dict[str, Any] | None:
 
 _NOTIFIED: OrderedDict[tuple[str, str], None] = OrderedDict()
 _NOTIFIED_LIMIT = 4096
-OWNER_NOTIFY_TIMEOUT = 2.0  # seconds
+OWNER_NOTIFY_TIMEOUT = 2.0
 
 
 async def notify_owner(

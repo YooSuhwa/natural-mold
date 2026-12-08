@@ -54,7 +54,6 @@ export function SettingsPanel({
   }
 
   function handleRemove() {
-    // 이미지 제거 API는 다음 PR — placeholder
     toast.info(tc('comingSoon.default'))
   }
 

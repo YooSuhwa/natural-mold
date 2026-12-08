@@ -25,7 +25,7 @@ from i05_stats import Target, evaluate, overall_failed, percentile  # noqa: E402
 
 
 def test_percentile_interpolates_linearly_like_numpy() -> None:
-    samples = [float(v) for v in range(1, 101)]  # 1..100
+    samples = [float(v) for v in range(1, 101)]
     assert percentile(samples, 50) == pytest.approx(50.5)
     assert percentile(samples, 95) == pytest.approx(95.05)
     assert percentile(samples, 99) == pytest.approx(99.01)

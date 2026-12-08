@@ -479,7 +479,6 @@ async def test_mcp_import_writes_audit_with_error_metadata(client, db: AsyncSess
     assert partial_row.event_metadata["error_count"] == 1
     assert partial_row.event_metadata["entry_count"] == 2
     assert partial_row.event_metadata["overwrite"] is False
-    # 전량 실패면 failure
     assert all_fail_row.outcome == "failure"
     assert all_fail_row.reason_code == "mcp_import_errors"
 
@@ -1370,7 +1369,7 @@ async def test_memory_policy_route_and_mode_limits(client, db: AsyncSession) -> 
     body = policy.json()
     assert (body["tenant_kind"], body["effective_mode"]) == ("company", "approve_all")
     assert set(body["axes"]) == {"records", "profile", "consolidation"}
-    assert body["tenant_consolidation_enabled"] is False  # company default (Q3)
+    assert body["tenant_consolidation_enabled"] is False
     saved = await client.patch("/api/me/memory-settings", json={"approval_mode": "partial_auto"})
     assert saved.status_code == 200 and saved.json()["memory_write_policy"] == "auto"
     assert (await client.get("/api/me/memory-policy")).json()["effective_mode"] == "partial_auto"

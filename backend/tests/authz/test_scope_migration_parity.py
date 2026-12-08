@@ -55,7 +55,6 @@ def assert_json_parity(source: JsonValue, target: JsonValue, path: str) -> None:
 
 
 def test_promoted_schema_and_v2_backfill_match_frozen_review_contract() -> None:
-    # Given: identical legacy schemas and seed identities in independent databases.
     results: list[tuple[dict[str, object], JsonValue, dict[str, object]]] = []
     for promoted in (False, True):
         engine = sa.create_engine("sqlite://")
@@ -74,7 +73,6 @@ def test_promoted_schema_and_v2_backfill_match_frozen_review_contract() -> None:
                     execute_draft(connection, draft_m82.upgrade)
                 snapshot = load(migration_context(connection))
                 assert snapshot is not None
-                # When: the same source records are scoped by each implementation.
                 normalized = without_generated_dates(snapshot.model_dump(mode="json"))
                 if promoted:
                     execute(connection, "m83_org_scope_not_null")

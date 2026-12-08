@@ -608,7 +608,6 @@ async def test_rejoining_can_reply_to_public_history_without_reusing_an_old_priv
         payload=revision,
         member_period_id=current.member_period_id,
     )
-    # The persistence layer also rejects a new-period receipt presented directly.
     with pytest.raises(NotFoundError):
         await append_message_version(
             db,

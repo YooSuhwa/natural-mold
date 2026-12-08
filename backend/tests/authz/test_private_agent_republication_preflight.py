@@ -43,7 +43,6 @@ async def test_private_agent_metadata_never_serializes_foreign_linked_content(
     surface: Literal["detail", "list"],
     kind: Literal["skill", "subagent"],
 ) -> None:
-    # Given an authorized Agent with a persisted child in the same user's other company.
     own, foreign = private_scopes.first, private_scopes.second
     parent = await agent_service.get_agent(db, api_case.first.agent_id, own)
     assert parent is not None
@@ -71,7 +70,6 @@ async def test_private_agent_metadata_never_serializes_foreign_linked_content(
     await db.commit()
     db.expunge_all()
     api_case.client.cookies.set(ACTIVE_ORG_COOKIE, str(own.org_id))
-    # When the actual public HTTP metadata reader is called with company A context.
     endpoint = f"/api/agents/{api_case.first.agent_id}" if surface == "detail" else "/api/agents"
     response = await api_case.client.get(endpoint)
     # Then metadata from company B cannot be included in a successful company A response.
@@ -90,7 +88,6 @@ async def test_republication_denial_keeps_pending_sql_unflushed(
     fallback: bool,
     missing: bool,
 ) -> None:
-    # Given a valid owned Agent with optional catalog fallback and a foreign item target.
     own, foreign = private_scopes.first, private_scopes.second
     parent = await db.get(Agent, api_case.first.agent_id)
     pending = await db.get(Agent, api_case.second.agent_id)
@@ -115,7 +112,6 @@ async def test_republication_denial_keeps_pending_sql_unflushed(
     flush = Mock()
     event.listen(db.sync_session, "before_flush", flush)
     denied = False
-    # When the actual re-publication service receives a missing/foreign item ID.
     try:
         await agent_spec.publish_agent(
             db,

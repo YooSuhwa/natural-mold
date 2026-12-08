@@ -104,7 +104,6 @@ test.describe('Wave 2 memory lifecycle captures', () => {
     await clearMemories(request, csrfHeaders)
 
     try {
-      // ── 1막: 자동 저장 (write_policy=auto) — 묻지 않고 바로 기록 ────────
       await setWritePolicy(request, csrfHeaders, 'auto')
       const autoConversationId = await createConversation(
         request,
@@ -118,14 +117,12 @@ test.describe('Wave 2 memory lifecycle captures', () => {
 
       const memoryCard = page.getByTestId('memory-tool-card').last()
       await expect(memoryCard.getByText('저장됨')).toBeVisible({ timeout: 30_000 })
-      // 접힌 pill에도 내용 미리보기(meta)가 보인다 — 펼쳐서 전문 확인.
       await memoryCard.getByText('저장됨').click()
       // 내용은 접힘 meta(truncate span)와 펼침 본문(p) 두 곳에 나온다 — first로 고정.
       await expect(memoryCard.getByText(SAVE_CONTENT).first()).toBeVisible({ timeout: 10_000 })
       await settle(page)
       await capture(page, WAVE, '00-memory-auto-saved-pill.png')
 
-      // ── 2막: 저장 제안 (write_policy=ask) — 승인 전엔 기록하지 않는다 ────
       await setWritePolicy(request, csrfHeaders, 'ask')
       const proposeConversationId = await createConversation(
         request,
@@ -147,13 +144,11 @@ test.describe('Wave 2 memory lifecycle captures', () => {
       await settle(page)
       await capture(page, WAVE, '01-memory-proposal-card.png')
 
-      // ── 3막: 저장 승인 — 카드가 "저장됨"으로 전이 ───────────────────────
       await proposalCard.getByTestId('memory-proposal-approve').click()
       await expect(proposalCard.getByText('저장됨')).toBeVisible({ timeout: 30_000 })
       await settle(page)
       await capture(page, WAVE, '02-memory-proposal-approved.png')
 
-      // ── 4막: 저장 거절 — 카드가 "저장 안 함"으로 전이 ───────────────────
       const rejectConversationId = await createConversation(
         request,
         csrfHeaders,
@@ -172,7 +167,6 @@ test.describe('Wave 2 memory lifecycle captures', () => {
       await settle(page)
       await capture(page, WAVE, '03-memory-proposal-rejected.png')
 
-      // ── 5막: 수정 후 저장 — 제안 내용을 고쳐서 승인 ─────────────────────
       const editConversationId = await createConversation(
         request,
         csrfHeaders,
@@ -216,8 +210,6 @@ test.describe('Wave 2 memory lifecycle captures', () => {
       await settle(page)
       await capture(page, WAVE, '06-memory-recall-full-circle.png')
 
-      // 리로드 — 영속 이벤트는 기억 내용이 <redacted>로 마스킹되고(공유 안전
-      // 계약), 소유자 화면은 메모리 API 조인으로 내용을 복원해야 한다.
       await gotoChat(page, setup.parentAgentId, recallConversationId)
       await expect(recallChip).toBeVisible({ timeout: 60_000 })
       await recallChip.getByText('기억 참고').click()

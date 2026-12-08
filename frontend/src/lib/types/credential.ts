@@ -1,6 +1,3 @@
-// Credential domain types — mirrors backend `app/schemas/credential.py`.
-// Field, definition, instance, audit log, OAuth2 helpers.
-
 export type FieldKind =
   | 'string'
   | 'password'

@@ -96,7 +96,6 @@ async def generate_system_prompt(
     if result is not None and _has_required_sections(result):
         return result
 
-    # fallback — 새 8+1 섹션 구조에 맞춘 기본 프롬프트
     tool_guidelines = ""
     for t in tools:
         tool_guidelines += (

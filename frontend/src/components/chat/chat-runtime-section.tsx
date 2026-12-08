@@ -38,7 +38,6 @@ export interface ChatRuntimeSectionProps {
   readonly latestRun: ConversationRun | null
   readonly messages: Message[]
   readonly modelName?: string
-  /** 메인 v3 채팅 컴포저에 컨텍스트 창 사용량 게이지 표시. */
   readonly showContextGauge?: boolean
   /** 컨텍스트 게이지 한도(agent.model.context_window). null이면 비활성. */
   readonly contextWindow?: number | null

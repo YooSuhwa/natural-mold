@@ -63,7 +63,6 @@ def test_runtime_only_query_is_exposed_on_args_schema() -> None:
 
     assert model_cls is not None
     assert "query" in model_cls.model_fields
-    # Required-with-no-default → field is required on the schema.
     assert model_cls.model_fields["query"].is_required()
 
 
@@ -123,7 +122,6 @@ async def test_runtime_arg_overrides_stored_query_at_invocation() -> None:
     with patch.object(definition, "runner", fake_runner):
         tool = create_tool_for_runtime(_naver_news_config(stored_params={"query": "pinned"}))
         assert tool is not None
-        # AsyncClient creation is not mocked but our fake runner never uses it.
         with patch("app.agent_runtime.tool_factory.httpx.AsyncClient") as client_cls:
             client_cls.return_value.__aenter__ = AsyncMock(return_value=object())
             client_cls.return_value.__aexit__ = AsyncMock(return_value=False)

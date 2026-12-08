@@ -1,4 +1,3 @@
-/** Mirrors `backend/app/schemas/feature_settings.py`. */
 export type SettingLayer = 'operator' | 'company' | 'organization' | 'user'
 export type SettingValue = boolean | string
 

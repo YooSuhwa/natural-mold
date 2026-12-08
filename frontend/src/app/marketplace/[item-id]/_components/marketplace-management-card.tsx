@@ -31,7 +31,6 @@ interface Props {
 
 const VISIBILITIES = ['private', 'restricted', 'public', 'unlisted'] as const
 
-/** Owner/manager and operator controls of an item (moved out of the detail page). */
 export function MarketplaceManagementCard({ item, canManage, isSuperUser, onManageAcl }: Props) {
   const t = useTranslations('marketplace.detail')
   const errorMessage = useApiErrorMessage()

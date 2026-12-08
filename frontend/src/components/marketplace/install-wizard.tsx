@@ -156,7 +156,6 @@ function InstallWizardInner({ item, versionDetail, open, onOpenChange }: Install
     ? ['review', 'credentials', 'confirm', 'done']
     : ['review', 'confirm', 'done']
 
-  // Derive initial step from props: needs_setup → credentials (or confirm).
   const initialStep: Step =
     item.installation.status === 'needs_setup'
       ? hasAnyRequirement

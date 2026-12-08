@@ -79,7 +79,7 @@ def _assert_runner_body(response: Any, agent: Any, denied: Any) -> None:
     assert str(denied.id) not in response.text and "secret" not in response.text
     details = error["details"]
     assert details["overall"] == "blocked" and details["identity_mode"] == "per_user"
-    assert "agent_id" not in details  # G-04: a runner never sees the agent id here
+    assert "agent_id" not in details
     assert {
         "kind": "tool",
         "count": 1,
@@ -129,7 +129,7 @@ async def test_my_agent_with_a_disabled_required_tool_is_blocked_with_ids(
     tool = await add_tool(db, owner=CALLER, name="web")
     tool.enabled = False
     await link_tool(db, agent, tool, required=True)
-    install(*runnable(agent, account=CALLER))  # the model is the only other item: ready
+    install(*runnable(agent, account=CALLER))
     cid = await add_conversation(db, agent, user=CALLER, last_activity=datetime.now(UTC))
     response = await client.post(f"/api/conversations/{cid}/ag-ui/runs", json=ag_ui_run_input(cid))
     assert response.status_code == 409, response.text
@@ -138,7 +138,7 @@ async def test_my_agent_with_a_disabled_required_tool_is_blocked_with_ids(
     details = response.json()["error"]["details"]
     items = details["items"]
     assert item in items and [i["result"] for i in items].count("ready") == 1
-    assert details["agent_id"] == str(agent.id)  # G-04: the chat gate matches its agent
+    assert details["agent_id"] == str(agent.id)
     await _assert_no_turn(cid)
 
 
@@ -147,10 +147,10 @@ async def test_needs_connection_and_limited_are_not_refused(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch, required: bool
 ) -> None:
     agent = await shared_agent(db, mode="per_user")
-    tool = await per_user_tool(db, agent)  # the caller has no binding: connect_by_me
+    tool = await per_user_tool(db, agent)
     use = (AS_CALLER, "can_use", f"tool:{tool.id}")
     if not required:
-        await link_tool(db, agent, await add_tool(db, owner=THIRD_USER_ID))  # optional denied
+        await link_tool(db, agent, await add_tool(db, owner=THIRD_USER_ID))
     service = enforce(monkeypatch, *runnable(agent), use)
     context = unit_context(CALLER)
     readiness = await readiness_service.assess_agent(db, service, context, agent.id)

@@ -1,13 +1,3 @@
-/**
- * Builder phase narration 파서.
- *
- * 봇 텍스트에 dump되는 phase 전환 문구(`[Phase N 완료]`, `이제 Phase N: <단계명>을
- * 시작합니다` 등)를 SystemEvent 이벤트로 추출하고, 남은 평문은 그대로 반환한다.
- *
- * 정석은 backend에서 `phase_transition` 이벤트를 분리 emit하는 것이지만, 당장
- * 백엔드를 못 건드릴 때 프론트엔드에서 정규식 split로 fallback.
- */
-
 export type PhaseTransition = 'started' | 'completed'
 
 export type PhaseSegment =

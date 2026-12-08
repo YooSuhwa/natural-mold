@@ -25,7 +25,6 @@ async def test_native_direct_worker_claim_rechecks_membership(
 ) -> None:
     monkeypatch.setattr(settings, "registration_policy", "default_org")
     async with signup_app(monkeypatch) as stack:
-        # Given a queued run on the actual m83 schema with a captured execution scope.
         registered = await stack.client.post(
             "/api/auth/register",
             json={
@@ -84,7 +83,6 @@ async def test_native_direct_worker_claim_rechecks_membership(
             await db.commit()
         monkeypatch.setattr(worker, "async_session", stack.sessions)
 
-        # When a detached worker attempts the actual running transition.
         loaded, started = await worker._transition_to_running(target, worker_instance_id="native")
 
         # Then only still-authorized work becomes running, without a provider call.

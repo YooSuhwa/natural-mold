@@ -20,12 +20,8 @@ class Settings(AuthzSettings):
     # Default ``dev`` only warns so the local workflow stays frictionless.
     app_env: Literal["dev", "production"] = "dev"
 
-    # Database
     database_url: str = "postgresql+asyncpg://moldy:moldy@localhost:5432/moldy"
     database_url_sync: str = "postgresql://moldy:moldy@localhost:5432/moldy"
-    # LangGraph checkpointer pool (psycopg AsyncConnectionPool) is shared by
-    # every stream write AND read poll — max 10 serialized unrelated requests
-    # under concurrent slow runs, so warm 2 / cap 20.
     checkpointer_pool_min_size: int = 2
     checkpointer_pool_max_size: int = 20
     # SQLAlchemy engine pool (BE-P7). Library defaults were 5+10 with no
@@ -36,7 +32,6 @@ class Settings(AuthzSettings):
     db_pool_timeout: int = 30
     db_pool_recycle: int = 1800
 
-    # LLM API Keys
     openai_api_key: str = ""
     openai_prompt_cache_org_ids: frozenset[UUID] = frozenset()
     anthropic_api_key: str = ""
@@ -47,17 +42,14 @@ class Settings(AuthzSettings):
         default_factory=dict
     )
 
-    # Naver Open API
     naver_client_id: str = ""
     naver_client_secret: str = ""
 
-    # Google Custom Search
     google_cse_id: str = ""
 
     # Tavily Search (hosted backend key for Deep Research)
     tavily_api_key: str = ""
 
-    # Google Chat Webhook
     google_chat_webhook_url: str = ""
 
     # Google Workspace OAuth2 (Gmail, Calendar)
@@ -72,13 +64,11 @@ class Settings(AuthzSettings):
     # Boot fails if empty (see app/security/key_provider.py).
     encryption_keys: str = ""
 
-    # External Secrets (Vault)
     external_secrets_enabled: bool = False
     vault_url: str = ""
     vault_token: str = ""
     vault_kv_mount: str = "secret"
 
-    # Credential rotation cron (APScheduler crontab format; default: weekly Sun 03:00)
     credential_rotation_cron: str = "0 3 * * 0"
     # Retry/fencing cadence for the PostgreSQL scheduler leader lease.
     scheduler_leadership_poll_seconds: float = 5.0
@@ -113,12 +103,6 @@ class Settings(AuthzSettings):
     tenant_purge_cron: str = "40 3 * * *"
     tenant_export_stale_minutes: int = 120
     tenant_export_gc_cron: str = "55 * * * *"
-    # Skill draft workspace GC (APScheduler crontab; default: hourly :45).
-    # ``data/skill-drafts/<session_id>/`` dirs are deleted by SESSION STATE,
-    # not mtime (spec AD-2): active/confirming sessions are preserved
-    # indefinitely (resumable after browser close); only completed/abandoned
-    # sessions past the retention window are swept. Orphan dirs without a
-    # session row (crashed start flows) fall back to mtime.
     skill_draft_gc_cron: str = "45 * * * *"
     skill_draft_gc_retention_hours: int = 24
     # 비완료 v2 빌더 세션(워크스페이스 보유)이 이 일수 동안 미활동이면 abandoned로
@@ -132,13 +116,11 @@ class Settings(AuthzSettings):
     # and never cleaned up. This job deletes the row and its on-disk blob.
     orphan_attachment_gc_cron: str = "30 * * * *"
     orphan_attachment_gc_retention_hours: int = 24
-    # Model catalog refresh (APScheduler crontab format; default: every 6 hours)
     catalog_update_cron: str = "0 */6 * * *"
     # Retention window for ``health_check_history`` rows; the daily health check
     # sweep deletes older rows after probing.
     health_check_history_retention_days: int = 90
 
-    # MCP
     mcp_connection_timeout: int = 10
     mcp_read_only_trusted_origins: frozenset[HttpOrigin] = frozenset()
     tool_call_timeout: int = 30
@@ -232,7 +214,6 @@ class Settings(AuthzSettings):
     k_skill_sync_dir: str = "./data/upstreams/k-skill"
     k_skill_builtin_storage_dir: str = "./data/marketplace/k-skill"
 
-    # Conversation outputs
     conversation_output_dir: str = "./data/conversations"
 
     # Chat message uploads (P1-7 attachments). Files served via
@@ -240,9 +221,6 @@ class Settings(AuthzSettings):
     upload_dir: str = "./data/uploads"
     upload_max_bytes: int = 20 * 1024 * 1024
 
-    # Agent/runtime generated artifacts. The first integrated release uses
-    # local disk; S3/MinIO can be added behind the storage backend without
-    # changing API URLs.
     artifact_storage_backend: Literal["local", "s3"] = "local"
     artifact_storage_dir: str = "./data/artifacts"
     artifact_max_bytes: int = 100 * 1024 * 1024
@@ -338,16 +316,12 @@ class Settings(AuthzSettings):
     # 비어있으면 DB의 is_default 모델 → 첫 번째 모델 순서로 fallback
     default_agent_model: str = ""
 
-    # Agent image generation (OpenRouter + Gemini Flash Image)
     openrouter_api_key: str = ""
     image_gen_base_url: str = "https://openrouter.ai/api/v1"
     image_gen_model: str = "google/gemini-3.1-flash-image-preview"
     agent_image_dir: str = "./data/agents"
     user_avatar_dir: str = "./data/users"
 
-    # Rate limiting (slowapi). Public endpoints (/api/shares/{token}*) are
-    # auth-free + walk LangGraph state, so cap per-IP throughput. Disable in
-    # tests to avoid coupling timing to assertions.
     weekly_limit_writes_enabled: bool = False
     rate_limit_enabled: bool = True
     share_public_rate_limit: str = "60/minute"

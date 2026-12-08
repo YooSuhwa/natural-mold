@@ -32,12 +32,12 @@ DIRECT_TENANT: Final = frozenset(
         "agent_api_runs",  # I-07 tenant_id: runs outlive their deployment
         "agent_blueprints",
         "agent_deployments",
-        "agent_guardrail_bindings",  # an agent's guardrail choice
+        "agent_guardrail_bindings",
         "agent_purge_receipts",
         "agent_trigger_runs",  # I-07 tenant_id: runs outlive their trigger
         "agent_triggers",
         "agents",
-        "approval_requests",  # approval inbox (app/approvals)
+        "approval_requests",
         "audit_events",
         "authz_revocations",
         "builder_sessions",
@@ -53,28 +53,28 @@ DIRECT_TENANT: Final = frozenset(
         "daily_spend_agent",
         "daily_spend_model",
         "daily_spend_user",
-        "emergency_stops",  # 순번 13 emergency stop (app/approvals/emergency.py)
+        "emergency_stops",
         "goal_sandboxes",
         "group_members",
         "groups",
-        "guardrail_events",  # guardrail detection records (company rows)
+        "guardrail_events",
         "guardrail_pseudonyms",  # conversation pseudonym maps (encrypted values)
         "guardrail_template_versions",  # published company templates (immutable)
-        "guardrail_templates",  # company guardrail templates (drafts)
+        "guardrail_templates",
         "independent_chat_jobs",
-        "jobs",  # generic background jobs (app/jobs)
+        "jobs",
         "marketplace_installations",
         "marketplace_items",
         "mcp_servers",
-        "memory_consolidation_runs",  # consolidation run counts (plan 15, 5.6)
-        "memory_embeddings",  # memory vectors per model (plan 15, 5.5)
+        "memory_consolidation_runs",
+        "memory_embeddings",
         "memory_erasures",  # deleted memory digests (plan 15, 5.7)
         "memory_profile_docs",  # profile and work memo documents (plan 15, 5.12)
         "memory_proposals",
         "memory_recall_runs",  # what recall did per run chain (plan 15, 5.4)
         "memory_recalls",  # memories put in front of a run (plan 15, 5.4)
         "memory_records",
-        "memory_revisions",  # memory change history (plan 15, 5.7)
+        "memory_revisions",
         "memory_sources",  # derived memory evidence (plan 15, 5.1)
         "message_attachments",
         "models",
@@ -133,12 +133,12 @@ DIRECT_TENANT: Final = frozenset(
         "tenant_role_grants",
         "token_usages",
         "tools",
-        "workflow_runs",  # workflow runs (순번 23, workflow-plan 3.4)
-        "workflow_schedules",  # scheduled workflow runs (workflow-starts-sharing-plan 3.1)
+        "workflow_runs",
+        "workflow_schedules",
         "workflow_step_runs",  # workflow steps and agent step envelopes (workflow-plan 3.4)
-        "workflow_versions",  # published workflow definitions (순번 23, workflow-plan 3.1)
-        "workflow_webhooks",  # webhook starts (workflow-starts-sharing-plan 3.2)
-        "workflows",  # workflow drafts (순번 23, workflow-plan 3.1)
+        "workflow_versions",
+        "workflow_webhooks",
+        "workflows",
     }
 )
 PLATFORM_CATALOG: Final = frozenset(
@@ -158,7 +158,7 @@ PLATFORM_ONLY: Final = frozenset(
         "authz_outbox",
         "authz_reconcile_runs",
         "authz_shadow_diffs",
-        "guardrail_model_settings",  # operator's guardrail model service choice
+        "guardrail_model_settings",
         "job_workers",  # running background worker processes and their heartbeats
         # Historical migration artefacts that may still exist physically.
         "_m11_dedup_connection_snapshot",

@@ -106,7 +106,7 @@ async def test_model_credential_grant_follows_llm_credential_id(db: AsyncSession
     agent.llm_credential_id = second.id
     await sync_agent_delegations(db, CTX, agent.id, added={("credential", second.id)})
     await db.commit()
-    assert await _objects(agent.id) == {("credential", second.id)}  # first one revoked
+    assert await _objects(agent.id) == {("credential", second.id)}
     agent.llm_credential_id = None
     await sync_agent_delegations(db, CTX, agent.id)
     await db.commit()
@@ -175,7 +175,7 @@ async def test_commit_and_apply_hands_queued_rows_to_the_writer(db: AsyncSession
         await commit_and_apply(db, object(), extra)  # type: ignore[arg-type]
         await commit_and_apply(db, object())  # type: ignore[arg-type]
     assert applied[0].outbox_ids == (*extra.outbox_ids, *change.outbox_ids)
-    assert applied[1].outbox_ids == ()  # the queue is cleared once handed over
+    assert applied[1].outbox_ids == ()
 
 
 async def test_d17_list_reads_grants_batched_and_lists_the_model_credential_once(

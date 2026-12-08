@@ -3,11 +3,9 @@
 # requires-python = ">=3.12"
 # dependencies = ["anyio>=4", "httpx>=0.27", "pydantic>=2"]
 # ///
-# ─── How to run ───
 # 1. Install uv: curl -LsSf https://astral.sh/uv/install.sh | sh
 # 2. Run: OPENFGA_URL=http://127.0.0.1:18095 uv run scripts/p0/fga_bench.py
 # 3. Optional FGA_BENCH_OUTPUT_DIR overrides the unique ignored output directory.
-# ──────────────────
 """A-12 artificial workload benchmark; exit 1 when CURRENT fails its contract.
 
 Tenants 10, organizations 50, users 5,000, agents 20,000; baseline/current tuples

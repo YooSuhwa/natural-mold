@@ -206,7 +206,6 @@ async def test_room_share_confirmation_bounds_lock_wait_and_opens_the_first_memb
             checker = (
                 AuthzService(Unavailable(), mode="enforce") if condition == "fga-down" else authz
             )
-            # Keep the competing transaction open throughout the acknowledgement.
             async with asyncio.timeout(1):
                 assert not await confirm_share(0.1, checker)
             assert await member_periods(holder, target.resource_id) == []

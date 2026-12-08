@@ -31,7 +31,6 @@ export interface SkillValidationSnapshot {
   readonly validation_result: Readonly<Record<string, unknown>>
 }
 
-/** conversationId → 최신 드래프트 요약 (run마다 최신으로 교체). */
 export const chatSkillDraftBriefAtom = atom<Record<string, SkillDraftBrief>>({})
 
 export const setConversationSkillDraftBriefAtom = atom(
@@ -42,7 +41,6 @@ export const setConversationSkillDraftBriefAtom = atom(
   },
 )
 
-/** conversationId → 최신 검증 결과 projection (validate/finalize 도구 결과). */
 export const chatSkillValidationAtom = atom<Record<string, SkillValidationSnapshot>>({})
 
 export const setConversationSkillValidationAtom = atom(

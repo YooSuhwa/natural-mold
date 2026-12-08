@@ -32,7 +32,7 @@ pytest_plugins = ["tests.authz.org_context_fixture"]
 
 @pytest.fixture
 def store(raw_test_app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> Iterator[OwnerStore]:
-    monkeypatch.setattr("app.database.async_session", TestSession)  # outbox apply sessions
+    monkeypatch.setattr("app.database.async_session", TestSession)
     fake = OwnerStore()
     service = AuthzService(fake, mode="enforce")
 
@@ -63,19 +63,16 @@ async def _seed(db: AsyncSession, fixture: OrgFixture) -> Catalog:
 async def test_enforced_put_turns_can_use_off_and_back_on(
     db: AsyncSession, raw_client: AsyncClient, org_fixture: OrgFixture, store: OwnerStore
 ) -> None:
-    # Given: an organization whose catalog was backfilled into OpenFGA.
     catalog = await _seed(db, org_fixture)
     await backfill_catalog_fanout(TestSession, org_fixture.user.id, org_id=org_fixture.first)
     await process_outbox(TestSession, store)
     tool, model = f"tool:{catalog.tool}", f"llm_model:{catalog.model}"
     assert can_use(store, org_fixture.first, tool) and can_use(store, org_fixture.first, model)
-    # When: the organization admin turns the tool and the model off.
     off = [
         {"type": "tool", "id": str(catalog.tool), "enabled": False},
         {"type": "model", "id": str(catalog.model), "enabled": False},
     ]
     changed = await _put(raw_client, org_fixture, off)
-    # Then: the deletes landed before the response; no member keeps can_use.
     assert changed.status_code == 200, changed.text
     assert not can_use(store, org_fixture.first, tool)
     assert not can_use(store, org_fixture.first, model)

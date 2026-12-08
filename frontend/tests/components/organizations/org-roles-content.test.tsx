@@ -86,13 +86,11 @@ describe('OrgRolesContent', () => {
     unfilteredPage = page([grant(G1, 'builder')], 'next-page')
     render(<OrgRolesContent />)
 
-    // When: the admin adds "admin" for g1 and saves.
     const row = await groupFor(/g1 \(그룹\) 권한/)
     await waitFor(() => expect(within(row).getByRole('checkbox', { name: '감사자' })).toBeChecked())
     await userEvent.click(within(row).getByRole('checkbox', { name: '관리자' }))
     await userEvent.click(within(row).getByRole('button', { name: 'g1 저장' }))
 
-    // Then: the replace payload still carries the page-2 auditor grant.
     await waitFor(() =>
       expect(orgAdminApi.replaceRoles).toHaveBeenCalledWith(
         'org-1',

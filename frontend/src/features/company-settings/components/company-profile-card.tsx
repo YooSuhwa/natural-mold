@@ -14,7 +14,6 @@ import { useRenameTenant, useTenantLimits } from '@/lib/hooks/use-tenant-admin'
 import { formatDisplayNumber } from '@/lib/utils/display-format'
 import { CompanyAdminGate, type CompanyScope } from './company-admin-gate'
 
-/** S05 company overview: profile, counts and (company admin) rename. */
 export function CompanyProfileContent() {
   const t = useTranslations('orgAdmin.companySettings.profile')
   return (

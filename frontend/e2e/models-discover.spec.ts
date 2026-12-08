@@ -166,22 +166,18 @@ test.describe('Models page', () => {
       .click()
     await expect(page.getByRole('heading', { name: '모델 추가' })).toBeVisible()
 
-    // Discover tab is the default. Open the credential picker.
     await page.getByRole('combobox').first().click()
     await page.getByRole('option', { name: /My OpenRouter/i }).click()
 
     await page.getByRole('button', { name: '탐색' }).click()
 
-    // Both discovered models render.
     await expect(page.getByText('Claude 3.5 Sonnet').first()).toBeVisible()
     await expect(page.getByText('GPT-4o', { exact: true })).toBeVisible()
 
-    // Tick both via the toggle-all helper.
     await page.getByRole('button', { name: '전체 전환' }).click()
 
     await page.getByRole('button', { name: '선택 항목 저장' }).click()
 
-    // After save, dialog closes and table shows the new rows.
     await expect(page.getByRole('heading', { name: '모델 추가' })).toBeHidden()
     await expect(page.getByText('Claude 3.5 Sonnet').first()).toBeVisible()
     await expect(page.getByRole('row', { name: /GPT-4o/ })).toBeVisible()

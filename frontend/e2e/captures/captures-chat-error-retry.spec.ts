@@ -14,12 +14,6 @@ import {
   warmUpChatRoute,
 } from './_capture-helpers'
 
-/**
- * Wave — chat error + retry (G2). Drives the scripted-model ``E2E_ERROR`` marker
- * so a run genuinely fails (run.status="failed"), then screenshots the resulting
- * error bubble + "다시 시도" retry button, and the state after clicking retry.
- * Gated by E2E_CAPTURE_TOUR=1.
- */
 
 const WAVE = 'wave-chat-error-retry'
 

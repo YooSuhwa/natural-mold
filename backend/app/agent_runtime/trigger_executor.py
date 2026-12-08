@@ -149,12 +149,6 @@ async def _resolve_fallback_chain(db, fallback_list):
     return chain or None
 
 
-# ``_resolve_llm_api_key`` was inlined here; the shared resolver in
-# ``app.agent_runtime.credential_resolution.resolve_llm_api_key_for_agent``
-# now owns the policy (agent.llm_credential → model.default_credential_id →
-# None).
-
-
 async def _trigger_tenant(trigger_uuid: uuid.UUID) -> SessionTenant | None:
     """8.9: the scheduler resolves the trigger row's company, then runs in it."""
     async with platform_session("scheduler.trigger_dispatch", maker=async_session) as db:
@@ -182,7 +176,7 @@ async def execute_trigger(
             db, trigger_id, trigger_uuid, force=force, firing_id=firing_id
         )
         if claim is None or isinstance(claim, AgentTriggerRun):
-            return claim  # skipped, or BLOCKED at dispatch (F-08)
+            return claim
         materialized = await materialize_trigger_run(db, trigger_id, claim, force=force)
         if isinstance(materialized, TriggerOutcome):
             return materialized.run

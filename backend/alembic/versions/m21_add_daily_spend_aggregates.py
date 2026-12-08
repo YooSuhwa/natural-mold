@@ -27,11 +27,6 @@ branch_labels = None
 depends_on = None
 
 
-# ---------------------------------------------------------------------------
-# Helpers — dialect-aware UUID column type and timestamp default.
-# ---------------------------------------------------------------------------
-
-
 def _uuid_col() -> sa.types.TypeEngine:
     bind = op.get_bind()
     if bind.dialect.name == "postgresql":
@@ -62,11 +57,6 @@ def _has_index(table: str, name: str) -> bool:
     return any(ix["name"] == name for ix in inspector.get_indexes(table))
 
 
-# ---------------------------------------------------------------------------
-# Table specs — same shape, three different FK targets.
-# ---------------------------------------------------------------------------
-
-
 _TABLES: tuple[tuple[str, str, str, str, str, str], ...] = (
     # (table_name, target_col, target_fk, unique_name, ix_date_name, ix_target_date_name)
     (
@@ -94,11 +84,6 @@ _TABLES: tuple[tuple[str, str, str, str, str, str], ...] = (
         "ix_daily_spend_model_model_date",
     ),
 )
-
-
-# ---------------------------------------------------------------------------
-# upgrade / downgrade
-# ---------------------------------------------------------------------------
 
 
 def upgrade() -> None:

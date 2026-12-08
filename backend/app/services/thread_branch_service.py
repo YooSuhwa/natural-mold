@@ -114,8 +114,6 @@ class MessageTreeNode:
 
     message: BaseMessage
     parent_id: str | None
-    # checkpoint that introduced this message — used by `setMessages` callback
-    # on the frontend to flip the active branch.
     introduced_by_checkpoint_id: str
     # 0-based index of *this* (active) message within its sibling list, when
     # there are siblings. ``None`` for messages with no siblings. Frontend uses
@@ -163,7 +161,6 @@ async def _collect_checkpoints(
 
     raw = await _collect_checkpoint_headers(checkpointer, thread_id)
 
-    # Phase 2: materialize DeltaChannel messages for checkpoints that need it.
     out: list[_CheckpointSlim] = []
     for header in raw:
         msgs = await _messages_for_header(checkpointer, thread_id, header)
@@ -378,7 +375,6 @@ def _resolve_active_leaf(
     """
 
     if active_checkpoint_id:
-        # Direct hit on a leaf.
         for leaf in leaves:
             if leaf.checkpoint_id == active_checkpoint_id:
                 return leaf
@@ -479,16 +475,11 @@ def _build_tree_from_checkpoints(
 
     active = _resolve_active_leaf(checkpoints, leaves, active_checkpoint_id)
 
-    # P0-D: pre-build root→leaf chain for every leaf once. Both the active-chain
-    # walk and the per-message sibling discovery hit these chains, so caching
-    # cuts the worst case from O(L × D × M) ancestor walks down to O(L × D)
-    # build + O(M × L) lookups.
     chains_by_leaf: dict[str, list[_CheckpointSlim]] = {
         leaf.checkpoint_id: _build_leaf_chain(leaf, by_id) for leaf in leaves
     }
     active_chain = chains_by_leaf[active.checkpoint_id]
 
-    # ---------- Active chain → nodes ----------
     nodes: list[MessageTreeNode] = []
     active_msg_ids: list[str] = []
     prev_id: str | None = None
@@ -505,13 +496,6 @@ def _build_tree_from_checkpoints(
         active_msg_ids.append(mid)
         prev_id = mid
 
-    # ---------- Sibling discovery across other leaves ----------
-    # For each idx in active_msg_ids, gather alternative messages from sibling
-    # leaves. Two messages are siblings iff:
-    #   - they sit at the same idx
-    #   - they share the same parent message id (active_msg_ids[idx-1] for
-    #     idx>0, or None for idx=0)
-    #   - they have different ids
     branches_by_message: dict[str, list[BranchSibling]] = {}
 
     expected_parent_key: tuple[str, str] | None = None
@@ -538,7 +522,6 @@ def _build_tree_from_checkpoints(
             if idx >= len(msgs):
                 continue
             this_mid = _message_id(msgs[idx], idx)
-            # Verify same parent — pair-compared (msg_id, introducing_ck).
             this_parent_key: tuple[str, str] | None = None
             if idx > 0:
                 parent_mid = _message_id(msgs[idx - 1], idx - 1)
@@ -811,7 +794,6 @@ async def rewind_to_checkpoint_before_message(
 
     by_id = {c.checkpoint_id: c for c in checkpoints}
 
-    # Find a checkpoint that contains target_message_id and locate its parent.
     for ck in checkpoints:
         for idx, msg in enumerate(ck.messages):
             if _message_id(msg, idx) == target_message_id:

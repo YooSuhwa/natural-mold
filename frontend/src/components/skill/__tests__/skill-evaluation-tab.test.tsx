@@ -45,7 +45,6 @@ vi.mock('@/lib/hooks/use-skill-evaluations', () => ({
     mutate: mockCancelRun,
     isPending: false,
   }),
-  // Phase 3 hooks — the tab now also renders version stats + case feedback.
   useSkillEvaluationVersionStats: () => ({ data: [], isLoading: false }),
   useSkillEvaluationCaseFeedback: () => ({ data: [], isLoading: false }),
   useUpsertSkillCaseFeedback: () => ({ mutate: vi.fn(), isPending: false }),
@@ -182,7 +181,6 @@ describe('SkillEvaluationTab', () => {
     await user.click(screen.getByRole('button', { name: '품질 평가 평가 다시 실행' }))
 
     expect(mockEstimateRun).toHaveBeenCalledOnce()
-    // The default run keeps baseline comparison on.
     expect(mockEstimateRun).toHaveBeenLastCalledWith(true, expect.anything())
     expect(mockCreateRun).not.toHaveBeenCalled()
     expect(screen.getByRole('alertdialog', { name: '평가 실행 확인' })).toBeInTheDocument()
@@ -276,12 +274,10 @@ describe('SkillEvaluationTab', () => {
 
     render(<SkillEvaluationTab skillId="skill-1" />)
 
-    // Open (#0, baseline on) and resolve it so the dialog appears.
     await user.click(screen.getByRole('button', { name: '품질 평가 평가 다시 실행' }))
     await act(async () => calls[0].onSuccess?.(withBaseline))
     expect(screen.getByTestId('estimate-cost')).toHaveTextContent('$0.0231')
 
-    // Toggle off (#1) but leave it unresolved; cancel, reopen (#2), resolve #2.
     await user.click(screen.getByTestId('estimate-baseline-toggle'))
     await user.click(screen.getByRole('button', { name: '취소' }))
     await user.click(screen.getByRole('button', { name: '품질 평가 평가 다시 실행' }))

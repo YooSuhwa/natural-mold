@@ -43,9 +43,6 @@ def _enforce(*allowed: tuple[str, str, str], types: frozenset[str]) -> AuthzServ
     return AuthzService(fake, mode="enforce", enforce_types=types)
 
 
-# --- chat resource context: skill#can_view ------------------------------------------
-
-
 async def _linked_skill(*, owner: uuid.UUID, grant_to_me: bool = False) -> tuple[str, Skill]:
     agent_id = await seed_agent(owner=TEST_USER_ID)
     async with TestSession() as db:
@@ -104,9 +101,6 @@ async def test_context_skill_enforce_decides_shared_and_denied(monkeypatch):
     with pytest.raises(AppError) as raised:
         await _decide(agent_id, skill, owned=False)
     assert raised.value.status == 503
-
-
-# --- MCP App commands: mcp_tool#can_invoke ------------------------------------------
 
 
 async def _list(case: McpAppCase):

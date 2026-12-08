@@ -22,7 +22,6 @@ from tests.integration.test_conversation_run_delete_races import pg_factory as p
 async def test_archive_first_serializes_settings_read_and_retains_configuration(
     pg_factory: async_sessionmaker[AsyncSession], graph: SeededGraph
 ) -> None:
-    # Given: archive has reached the agent row before lazy settings creation.
     async with pg_factory() as archive_db, pg_factory() as settings_db:
         agent = await archive_db.get(Agent, graph.agent_id)
         assert agent is not None
@@ -44,7 +43,6 @@ async def test_archive_first_serializes_settings_read_and_retains_configuration(
             finally:
                 finished.set()
 
-        # When: GET overlaps the uncommitted archive, then archive commits.
         async with anyio.create_task_group() as tasks:
             try:
                 tasks.start_soon(read_settings)
@@ -59,7 +57,6 @@ async def test_archive_first_serializes_settings_read_and_retains_configuration(
                 if not finished.is_set():
                     tasks.cancel_scope.cancel()
 
-    # Then: archive retains history and exactly one initialized settings row.
     assert len(results) == 1
     returned = results[0]
     assert returned is not None
@@ -94,7 +91,6 @@ async def test_settings_read_first_fences_delete_until_settings_commit(
     graph: SeededGraph,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given: a first GET is paused immediately before its durable commit.
     async with pg_factory() as settings_db, pg_factory() as delete_db:
         before_commit, release_commit, read_finished = anyio.Event(), anyio.Event(), anyio.Event()
         delete_finished = anyio.Event()
@@ -124,7 +120,6 @@ async def test_settings_read_first_fences_delete_until_settings_commit(
             await delete_db.commit()
             delete_finished.set()
 
-        # When: deletion races the settings creation transaction.
         async with anyio.create_task_group() as tasks:
             tasks.start_soon(read_settings)
             with anyio.fail_after(5):
@@ -137,7 +132,6 @@ async def test_settings_read_first_fences_delete_until_settings_commit(
                 await read_finished.wait()
                 await delete_finished.wait()
 
-        # Then: GET returns initialized defaults and DELETE succeeds afterward.
         assert len(results) == 1
         settings = results[0]
         assert settings is not None

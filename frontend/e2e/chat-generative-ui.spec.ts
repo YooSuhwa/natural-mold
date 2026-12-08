@@ -40,7 +40,6 @@ test.describe('Chat generative UI (ui_data demo)', () => {
       // The run streams to completion (the demo tool is READ_ONLY, no HITL).
       await expect(page.getByText(FINAL_TEXT).last()).toBeVisible({ timeout: 60_000 })
 
-      // The demo_note data part renders as the typed component with its props.
       await expect(demoNote).toHaveCount(1, { timeout: 15_000 })
       await expect(demoNote).toContainText(DEMO_TEXT)
       await expect(userBubbles).toHaveCount(1)
@@ -52,7 +51,6 @@ test.describe('Chat generative UI (ui_data demo)', () => {
       await expect(demoNote).toHaveCount(1, { timeout: 15_000 })
       await expect(demoNote).toContainText(DEMO_TEXT)
 
-      // No page JS exceptions during the run or reload.
       expect(errors.console, 'console errors during generative UI demo').toEqual([])
     } finally {
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.parentAgentId}`, setup.csrfHeaders)
@@ -68,8 +66,6 @@ test.describe('Chat generative UI (ui_data demo)', () => {
     test.setTimeout(180_000)
     const setup = await setupLangGraphV3Agent(request)
 
-    // Backend E2E_UI_DATA_TABLE → e2e_ui_data_demo(kind=data_table) → a
-    // {"ui_type":"data_table", columns, rows} payload → DataTableCard.
     const FINAL_TEXT = 'E2E generative UI demo rendered.'
     const table = page.locator('[data-testid="data-ui-data-table"]')
 
@@ -81,12 +77,10 @@ test.describe('Chat generative UI (ui_data demo)', () => {
 
       await expect(page.getByText(FINAL_TEXT).last()).toBeVisible({ timeout: 60_000 })
       await expect(table).toHaveCount(1, { timeout: 15_000 })
-      // Headers + a cell value from the scripted fixture.
       await expect(table.getByText('이름')).toBeVisible()
       await expect(table.getByText('Alice')).toBeVisible()
       await expect(table.getByText('95')).toBeVisible()
 
-      // Reload → re-renders from the replayed ui_data event.
       await page.reload({ waitUntil: 'domcontentloaded' })
       await expect(page.getByText(FINAL_TEXT).last()).toBeVisible({ timeout: 60_000 })
       await expect(table).toHaveCount(1, { timeout: 15_000 })
@@ -121,7 +115,6 @@ test.describe('Chat generative UI (ui_data demo)', () => {
       await expect(page.getByText(FINAL_TEXT).last()).toBeVisible({ timeout: 60_000 })
       await expect(chart).toHaveCount(1, { timeout: 15_000 })
       await expect(chart).toHaveAttribute('data-chart-type', 'bar')
-      // X-axis labels from the scripted fixture.
       await expect(chart.getByText('Mon')).toBeVisible()
       await expect(chart.getByText('Fri')).toBeVisible()
 
@@ -209,7 +202,6 @@ test.describe('Chat generative UI (ui_data demo)', () => {
     const FINAL_TEXT = 'E2E generative UI demo rendered.'
     const table = page.locator('[data-testid="data-ui-data-table"]')
     const chart = page.locator('[data-testid="data-ui-chart"]')
-    // The assistant bubble that contains the table.
     const tableBubble = page.locator('[data-moldy-message-id]').filter({ has: table })
 
     try {
@@ -217,7 +209,6 @@ test.describe('Chat generative UI (ui_data demo)', () => {
         waitUntil: 'domcontentloaded',
       })
 
-      // Turn 1 → data_table. Wait for the run to settle before turn 2.
       await sendMessage(page, 'E2E_UI_DATA_TABLE 첫 번째 턴')
       await expect(table).toHaveCount(1, { timeout: 60_000 })
       await expect(page.getByText(FINAL_TEXT)).toHaveCount(1, { timeout: 30_000 })

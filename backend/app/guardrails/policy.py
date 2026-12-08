@@ -67,7 +67,6 @@ class CompanyPolicy:
     locked_rules: frozenset[str] = frozenset()
     # Risk level → allow / approval / approval_relaxable / block (tool_risk.py); every level.
     tool_risk: Mapping[str, str] = field(default_factory=lambda: dict(DEFAULT_ACTIONS))
-    # Tools a person always approves (approval-modes-plan Q2).
     always_ask_tools: frozenset[str] = frozenset()
 
 

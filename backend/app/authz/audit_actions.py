@@ -51,8 +51,8 @@ GRANT_CREATE: Final = "grant.create"
 GRANT_REVOKE: Final = "grant.revoke"
 DELEGATION_CREATE: Final = "delegation.create"
 DELEGATION_REVOKE: Final = "delegation.revoke"
-DELEGATION_BROKEN: Final = "delegation.broken"  # F-03 validator (10.6)
-DELEGATION_REATTACH: Final = "delegation.reattach"  # F-03: editor re-attaches (10.6)
+DELEGATION_BROKEN: Final = "delegation.broken"
+DELEGATION_REATTACH: Final = "delegation.reattach"
 # F-08 (14.1 "실행"): a non-interactive run refused at dispatch (reason_code = 11.6 reason).
 RUN_BLOCKED: Final = "run.blocked"
 GRANT_UPDATE: Final = "grant.update"
@@ -126,11 +126,9 @@ ROOM_MEMBER_ROLE_CHANGE: Final = "room.member_role_change"
 ROOM_MEMBER_EXPIRE: Final = "room.member_expire"
 ROOM_MEMBER_EXPIRY_CHANGE: Final = "room.member_expiry_change"
 ROOM_OWNERSHIP_TRANSFER: Final = "room.ownership_transfer"
-# 순번 23 workflows (workflow-plan 3.6): created, a version published, archived.
 WORKFLOW_CREATE: Final = "workflow.create"
 WORKFLOW_PUBLISH: Final = "workflow.publish"
 WORKFLOW_ARCHIVE: Final = "workflow.archive"
-# W2a runs: started by the runner, finished (outcome and reason), canceled.
 WORKFLOW_RUN_START: Final = "workflow.run_start"
 WORKFLOW_RUN_FINISH: Final = "workflow.run_finish"
 WORKFLOW_RUN_CANCEL: Final = "workflow.run_cancel"
@@ -171,13 +169,10 @@ APPROVAL_AUTO_ALLOWED: Final = "approval.auto_allowed"
 APPROVAL_GRANT_CREATED: Final = "approval.grant_created"
 APPROVAL_GRANT_REVOKED: Final = "approval.grant_revoked"
 AGENT_TOOL_APPROVAL_UPDATED: Final = "agent.tool_approval_updated"
-# Tool governance (tool-governance-plan 3.3): a tool's or MCP server's own default changed.
 TOOL_APPROVAL_DEFAULT_UPDATED: Final = "tool.approval_default_updated"
-# The company's policy for one tool or MCP server changed (plan 3.4, 3.10).
 RESOURCE_POLICY_UPDATED: Final = "resource_policy.updated"
 # Who may register tools, MCP servers, skills and agents changed (plan 3.6, 3.10).
 REGISTRATION_SETTINGS_UPDATED: Final = "registration.settings_updated"
-# Registration review (plan 3.7, 3.10): sent to an administrator, decided, sent back.
 REGISTRATION_REQUESTED: Final = "registration.requested"
 REGISTRATION_APPROVED: Final = "registration.approved"
 REGISTRATION_REJECTED: Final = "registration.rejected"

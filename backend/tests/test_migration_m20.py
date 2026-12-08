@@ -71,7 +71,7 @@ async def test_upgrade_downgrade_roundtrip() -> None:
     from sqlalchemy import create_engine
 
     mod = _load_module()
-    engine = create_engine("sqlite://")  # in-memory, sync
+    engine = create_engine("sqlite://")
     try:
         with engine.connect() as conn:
             ctx = MigrationContext.configure(conn)

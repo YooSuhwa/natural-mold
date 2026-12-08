@@ -51,9 +51,6 @@ from app.storage.paths import (
 _SLUG_RE = re.compile(r"[^a-z0-9-]+")
 
 
-# -- helpers -----------------------------------------------------------------
-
-
 def slugify(value: str) -> str:
     """Lowercase, dash-separated, ASCII-only identifier."""
 
@@ -74,9 +71,6 @@ def _skill_root(skill_id: uuid.UUID, context: OrgContext) -> tuple[str, Path]:
 
 def _now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
-
-
-# -- queries -----------------------------------------------------------------
 
 
 async def list_skills(
@@ -106,9 +100,6 @@ async def get_skill(db: AsyncSession, skill_id: uuid.UUID, context: OrgContext) 
         private_scoped(select(Skill).where(Skill.id == skill_id), Skill, context)
     )
     return result.scalar_one_or_none()
-
-
-# -- mutations ---------------------------------------------------------------
 
 
 async def create_text_skill(
@@ -177,7 +168,6 @@ async def create_package_skill(
     try:
         info = await asyncio.to_thread(extract_package, zip_bytes, root)
     except PackageError:
-        # Cleanup partial directory on failure.
         await asyncio.to_thread(shutil.rmtree, root, ignore_errors=True)
         raise
 
@@ -257,7 +247,7 @@ async def update_text_content(
         raise ValueError("text skill missing storage_path")
     parse_skill_md(content, require_metadata=True)
     body_bytes = content.encode("utf-8")
-    path = resolve_company_data_path(skill.storage_path, skill.tenant_id)  # I-08 fail closed
+    path = resolve_company_data_path(skill.storage_path, skill.tenant_id)
     await asyncio.to_thread(path.write_bytes, body_bytes)
     skill.content_hash = hashlib.sha256(body_bytes).hexdigest()
     skill.size_bytes = len(body_bytes)

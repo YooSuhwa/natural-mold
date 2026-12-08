@@ -171,7 +171,6 @@ export function useWorkflowsUsingAgent(agentId: string) {
   })
 }
 
-/** Schedules and webhooks of one workflow (workflow-starts-sharing-plan 3.1-3.2). */
 export function useWorkflowSchedules(workflowId: string) {
   return useQuery({
     queryKey: workflowQueryKeys.schedules(workflowId),

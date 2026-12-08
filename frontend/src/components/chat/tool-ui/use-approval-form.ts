@@ -18,9 +18,7 @@ export interface BuilderApprovalTarget {
 export interface UseApprovalFormOptions {
   /** revision 입력이 비어있을 때 사용할 메시지 */
   revisionFallback?: string
-  /** 승인 시 디스플레이 텍스트 */
   approveDisplay?: string
-  /** status.type 'complete' 여부 */
   isComplete: boolean
   target?: BuilderApprovalTarget
 }

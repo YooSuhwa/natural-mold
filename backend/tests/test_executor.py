@@ -138,11 +138,6 @@ def _capture_runtime_tool_configs(captured: list[dict[str, object]]):
     return _factory
 
 
-# ---------------------------------------------------------------------------
-# build_agent
-# ---------------------------------------------------------------------------
-
-
 @patch("app.agent_runtime.runtime_component_builder.create_deep_agent")
 def test_build_agent_calls_deep_agent(mock_create: MagicMock):
     from deepagents.backends import StateBackend
@@ -796,11 +791,6 @@ async def test_prepare_agent_skips_memory_tools_when_trigger_writes_are_off(
     assert "Long-term Memory Tool Rules" not in build_args[2]
 
 
-# ---------------------------------------------------------------------------
-# middleware model credential boundary
-# ---------------------------------------------------------------------------
-
-
 def test_resolve_middleware_model_requires_user_key():
     from app.agent_runtime.runtime_component_builder import (
         MiddlewareModelCredentialRequiredError,
@@ -845,11 +835,6 @@ def test_resolve_middleware_model_uses_user_key_without_env_fallback(
         allow_env_fallback=False,
     )
     assert result[0]["params"]["model"] is sentinel
-
-
-# ---------------------------------------------------------------------------
-# execute_agent_stream
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -1291,9 +1276,7 @@ async def test_execute_stream_skips_custom_without_api_url(
 
     mock_stream.return_value = fake_stream()
 
-    tools_config = [
-        {"type": "custom", "name": "No URL Tool"}  # missing api_url
-    ]
+    tools_config = [{"type": "custom", "name": "No URL Tool"}]
 
     async for _ in execute_agent_stream(_cfg(tools_config=tools_config), []):
         pass
@@ -1708,7 +1691,6 @@ async def test_execute_stream_passes_skills_and_memory(
     assert build_kwargs["memory"] == ["/agents/agent-123/AGENTS.md"]
     assert isinstance(build_kwargs["backend"], ScopedOffloadBackend)
 
-    # Verify agent directory was created
     assert (mock_data_dir / "agents" / "agent-123").exists()
 
 
@@ -1942,11 +1924,6 @@ async def test_execute_stream_no_skills_no_memory_when_not_provided(
     build_kwargs = mock_build.call_args[1]
     assert build_kwargs["skills"] is None
     assert build_kwargs["memory"] is None
-
-
-# ---------------------------------------------------------------------------
-# interrupt_on extraction
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

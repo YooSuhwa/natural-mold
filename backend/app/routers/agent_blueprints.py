@@ -81,7 +81,7 @@ async def create_agent_from_blueprint(
         request=request,
         metadata={"blueprint_id": str(blueprint_id)},
     )
-    if agent.llm_credential_id is not None:  # F-02: the blueprint's bound model credential
+    if agent.llm_credential_id is not None:
         agent.llm_credential_delegated_by = context.user_id
         added = {("credential", agent.llm_credential_id)}
         await sync_agent_delegations(db, context, agent.id, added=added)

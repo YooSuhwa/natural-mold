@@ -70,7 +70,7 @@ async def test_a_paused_schedule_run_waits_for_the_inbox(monkeypatch: pytest.Mon
     trigger, run, conversation_run, approvals = await _rows(trigger_id)
     assert (run.status, run.output_preview, run.finished_at) == ("waiting", "승인 대기 중", None)
     assert trigger.last_status == "waiting"
-    assert trigger.failure_count == 0 and trigger.run_count == 0  # neither, yet
+    assert trigger.failure_count == 0 and trigger.run_count == 0
     # The run released its slot: interrupted, only the checkpoint remains.
     assert (conversation_run.status, conversation_run.is_active) == ("interrupted", False)
     assert conversation_run.interrupt_id == "intr-t"
@@ -136,7 +136,7 @@ async def test_the_resumed_run_ends_the_schedule_run(monkeypatch: pytest.MonkeyP
     *_, [row] = await _rows(trigger_id)
     child = await _resume(row, "approve", "approve")
 
-    await triggers.settle(child, "interrupted", CONTEXT)  # waiting again: no change
+    await triggers.settle(child, "interrupted", CONTEXT)
     assert (await _rows(trigger_id))[1].status == "waiting"
     await triggers.settle(child, "completed", CONTEXT)
 

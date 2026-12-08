@@ -63,7 +63,6 @@ test.describe('Agent API deployment & keys', () => {
   })
 
   test.afterAll(async ({ request }) => {
-    // Best-effort: revoke any leftover active key, then delete the agent.
     for (const key of await listKeys(request)) {
       if (key.name === keyName && !key.revoked_at) {
         await request.post(`${API}/api/agent-api/keys/${key.id}/revoke`, { headers: csrf })
@@ -79,21 +78,15 @@ test.describe('Agent API deployment & keys', () => {
     test.setTimeout(60_000)
     await page.goto('/settings/agent-api')
 
-    // 1. The fixed-identity agent shows as a ready candidate; deploy it.
-    //    Generous timeout: under parallel load the backend's fixed 4-conn
-    //    checkpointer pool serializes, slowing unrelated list queries.
     const candidate = page.locator('.moldy-card').filter({ hasText: agentName })
     await expect(candidate).toBeVisible({ timeout: 20_000 })
     await candidate.getByRole('button', { name: '배포' }).click()
     await expect(candidate.getByText('배포됨')).toBeVisible({ timeout: 15_000 })
 
-    // 2. With a deployment present, the create-key action enables.
     const createKeyBtn = page.getByRole('button', { name: 'API 키', exact: true })
     await expect(createKeyBtn).toBeEnabled({ timeout: 15_000 })
     await createKeyBtn.click()
 
-    // 3. Fill the create dialog (default scopes invoke+stream), scope to all
-    //    deployments, and create.
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
     await dialog.locator('input').first().fill(keyName)
@@ -104,14 +97,12 @@ test.describe('Agent API deployment & keys', () => {
       .click()
     await dialog.getByRole('button', { name: '만들기' }).click()
 
-    // 4. The one-time secret is revealed; capture it and acknowledge.
     const created = page.getByRole('dialog').filter({ hasText: 'API 키가 생성되었습니다' })
     await expect(created).toBeVisible({ timeout: 15_000 })
     const secret = (await created.locator('code').innerText()).trim()
     expect(secret.length).toBeGreaterThan(10)
     await created.getByRole('button', { name: '완료' }).click()
 
-    // 5. The new key renders as active and persists via the API.
     const keyRow = page.locator('.moldy-card').filter({ hasText: keyName })
     await expect(keyRow.getByText('활성')).toBeVisible({ timeout: 15_000 })
     await expect
@@ -124,7 +115,6 @@ test.describe('Agent API deployment & keys', () => {
       )
       .toBe('active')
 
-    // 6. Revoke it through the UI; the badge flips and the API reflects it.
     await keyRow.getByRole('button', { name: 'API 키 폐기' }).click()
     await expect(keyRow.getByText('폐기됨')).toBeVisible({ timeout: 15_000 })
     await expect

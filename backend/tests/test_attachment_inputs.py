@@ -155,7 +155,7 @@ def test_tag_input_marks_last_human_and_drops_client_refs() -> None:
     assert ATTACHMENT_REFS_KEY not in first
     assert last["additional_kwargs"][ATTACHMENT_REFS_KEY] == [ref]
     assert tagged["other"] == 1
-    assert payload["messages"][0][ATTACHMENT_REFS_KEY] == forged  # input not mutated
+    assert payload["messages"][0][ATTACHMENT_REFS_KEY] == forged
     assert tag_input_with_attachments(payload, [])["messages"][2]["additional_kwargs"] == {}
 
 

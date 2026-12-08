@@ -36,7 +36,6 @@ from tests.authz.unit_scope_fixture import TEST_ORG_ID, unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.feature_setting_helpers import enable_company_work_notifications
 
-# The company default of chat.goals.max_followups.
 DEFAULT_FOLLOWUPS = 3
 
 CONDITION = {"kind": "nonempty_file", "logical_path": "comparison.csv"}
@@ -798,5 +797,5 @@ async def test_the_agent_editor_can_keep_goals_off_for_its_conversations(
     assert agent is not None
     agent.runtime_policy = {"version": 1, "goals": {"enabled": False}}
     await db.commit()
-    assert conversation.runtime_policy_snapshot is None  # nothing pinned yet
+    assert conversation.runtime_policy_snapshot is None
     assert (await client.get(_url(conversation))).json()["enabled"] is False

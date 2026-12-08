@@ -53,7 +53,7 @@ async def test_transfer_now_follows_the_callers_can_govern(
     counting = CountingAuthz(allow(("can_govern", f"agent:{agent.id}")))
     authz.use(client=counting)  # type: ignore[arg-type]
     assert await _flags(client) == {str(agent.id): True, str(tool.id): False}
-    assert len(counting.batches) == 1  # one BatchCheck for every owned resource
+    assert len(counting.batches) == 1
     assert counting.batches[0] >= 2
 
 

@@ -22,7 +22,6 @@ pytestmark = pytest.mark.integration
 async def test_m83_resource_scope_survives_same_owner_company_switch(
     monkeypatch: pytest.MonkeyPatch, kind: Literal["credential", "tool", "mcp"]
 ) -> None:
-    # Given: a real registered account creates a private credential in its current org.
     monkeypatch.setattr(settings, "registration_policy", "default_org")
     async with signup_app(monkeypatch) as stack:
         registered = await stack.client.post(
@@ -99,7 +98,6 @@ async def test_m83_resource_scope_survives_same_owner_company_switch(
             "/api/me/active-org", json={"org_id": str(second_id)}, headers=headers
         )
         assert switched.status_code == 200, switched.text
-        # When: that same owner requests the first company's credential in the second.
         response = await stack.client.get(f"{endpoint}/{credential_id}")
         # Then: the physical scope and real request guard deny the foreign-company ID.
         assert response.status_code == 404, response.text

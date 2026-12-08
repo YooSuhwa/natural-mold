@@ -24,12 +24,10 @@ async def test_authenticated_user_without_memberships_sees_empty_org_list(
     raw_client: AsyncClient,
     db: AsyncSession,
 ) -> None:
-    # Given: an authenticated user without an organization membership.
     session = await register_session(raw_client, email="no-org@example.com", name="No organization")
     from uuid import UUID
 
     await clear_default_membership(db, UUID(session.body["user"]["id"]))
-    # When: the user's organization list is requested.
     response = await raw_client.get("/api/me/organizations")
     # Then: the self endpoint responds with an empty list, without creating membership.
     assert response.status_code == 200
@@ -64,7 +62,6 @@ async def test_list_marks_exactly_the_org_the_cookie_resolves_to(
     raw_client: AsyncClient,
     org_fixture: OrgFixture,
 ) -> None:
-    # Given: the member switches to the second organization.
     switched = await raw_client.post(
         "/api/me/active-org",
         json={"org_id": str(org_fixture.second)},
@@ -72,9 +69,7 @@ async def test_list_marks_exactly_the_org_the_cookie_resolves_to(
     )
     assert switched.status_code == 200
     raw_client.cookies.set(ACTIVE_ORG_COOKIE, str(org_fixture.second))
-    # When: the self navigation list is read with that cookie.
     rows = (await raw_client.get("/api/me/organizations")).json()
-    # Then: only the selected organization is flagged active.
     assert {row["id"]: row["is_active"] for row in rows} == {
         str(org_fixture.first): False,
         str(org_fixture.second): True,
@@ -97,8 +92,6 @@ async def test_switch_requires_csrf_before_target_lookup(
     raw_client: AsyncClient,
     org_fixture: OrgFixture,
 ) -> None:
-    # Given: an authenticated member without a CSRF request header.
-    # When: a nonexistent organization is selected.
     response = await raw_client.post("/api/me/active-org", json={"org_id": str(uuid4())})
     # Then: CSRF fails before lookup can reveal whether the target exists.
     assert response.status_code == 403
@@ -109,8 +102,6 @@ async def test_foreign_and_missing_switch_targets_have_identical_responses(
     raw_client: AsyncClient,
     org_fixture: OrgFixture,
 ) -> None:
-    # Given: a foreign organization and an unknown ID, neither usable by this user.
-    # When: the authenticated switch endpoint receives each target.
     responses = [
         await raw_client.post(
             "/api/me/active-org",
@@ -130,8 +121,6 @@ async def test_valid_switch_persists_preference_and_sets_http_only_cookie(
     db: AsyncSession,
     org_fixture: OrgFixture,
 ) -> None:
-    # Given: a valid member selecting a different company/organization.
-    # When: the CSRF-authenticated switch commits.
     response = await raw_client.post(
         "/api/me/active-org",
         json={"org_id": str(org_fixture.second)},
@@ -154,9 +143,7 @@ async def test_logout_expires_current_organization_cookie(
     raw_client: AsyncClient,
     org_fixture: OrgFixture,
 ) -> None:
-    # Given: a browser retaining a previously selected current organization.
     raw_client.cookies.set(ACTIVE_ORG_COOKIE, str(org_fixture.first))
-    # When: the authenticated user logs out.
     response = await raw_client.post("/api/auth/logout", headers=org_fixture.session.headers())
     # Then: the server clears the organization context along with auth cookies.
     cookie = next(

@@ -30,7 +30,6 @@ interface TransferOwnershipDialogProps {
   onTransferred?: () => void
 }
 
-/** S17 ownership transfer over the E-01 `POST …/transfer` API. */
 export function TransferOwnershipDialog(props: TransferOwnershipDialogProps) {
   const t = useTranslations('sharing.transferDialog')
   return (

@@ -1,8 +1,3 @@
-/**
- * The output schema as a table (workflow-plan 3.7): one row per top-level field. The table
- * covers what most steps need (text, numbers, yes/no, a choice, a list of text); a schema
- * the table cannot show (nested objects) is kept as is and edited as JSON later.
- */
 export type FieldType = 'string' | 'number' | 'integer' | 'boolean' | 'enum' | 'string_list'
 
 export interface FieldRow {
@@ -10,7 +5,7 @@ export interface FieldRow {
   type: FieldType
   required: boolean
   description: string
-  options: string[] // enum values
+  options: string[]
 }
 
 type Property = {

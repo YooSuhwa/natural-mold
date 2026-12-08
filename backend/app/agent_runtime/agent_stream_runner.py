@@ -49,7 +49,6 @@ __all__ += ["execute_agent_invoke", "execute_agent_invoke_structured", "hooks", 
 __all__ += ["project_offload_egress_data"]
 __all__ += ["redact_protocol_data", "reset_run_secrets", "set_run_secrets"]
 __all__ += ["stream_agent_response", "time", "_uuid"]
-# Opt-in prepared-lease (Task 10 I20) entry points used by I16-I19.
 __all__ += ["_run_prepared_agent_stream", "execute_prepared_agent_invoke"]
 
 

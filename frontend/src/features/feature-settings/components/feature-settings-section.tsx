@@ -152,7 +152,6 @@ function FeatureSection({
   )
 }
 
-/** What a row needs to say why its control is unavailable to this viewer. */
 interface RowAccess {
   layer: Layer
   canEdit: boolean

@@ -100,7 +100,6 @@ export function ModelConnectionTest(props: Props) {
       setResult(data)
       onComplete?.(data)
     } catch (e) {
-      // Mutation errors (network/HTTP) → render synthetic error card.
       const synthetic: ModelTestResponse = {
         success: false,
         response: null,
@@ -203,8 +202,6 @@ export function ModelConnectionTest(props: Props) {
     </div>
   )
 }
-
-// -- Subcomponents ----------------------------------------------------------
 
 function SuccessCard({ result, modelLabel }: { result: ModelTestResponse; modelLabel?: string }) {
   const t = useTranslations('model.connectionTest')
@@ -342,8 +339,6 @@ function CodeBlock({ code }: { code: string }) {
     </pre>
   )
 }
-
-// -- Helpers ----------------------------------------------------------------
 
 function formatUsd(value: number | null | undefined): string | null {
   if (value === null || value === undefined) return null

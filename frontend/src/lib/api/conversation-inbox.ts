@@ -1,7 +1,6 @@
 import { z } from 'zod'
 import { apiFetch } from './client'
 
-/** Mirrors `backend/app/schemas/conversation_inbox.py`. */
 const inboxItemSchema = z.object({
   id: z.string(),
   // `steer`: given to the working run; `input`: starts a later run.

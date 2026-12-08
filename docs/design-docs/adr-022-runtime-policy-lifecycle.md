@@ -103,6 +103,10 @@ Blueprint imports canonicalize the portable policy and reject reserved keys
 such as `effective`, `source`, `hash`, `snapshot`, and the `runtime_policy_*`
 provenance fields.
 
+Saving or copying the displayed effective policy would turn an inherited default into
+an explicit override. Agent settings, marketplace packages and deployment payloads
+therefore carry only the agent's stored policy.
+
 The agent creation and settings UI exposes filesystem, Todo, and summarization
 choices and blocks a preset incompatible with the selected model context
 window. `NEXT_PUBLIC_CHAT_RUNTIME` chooses the legacy or LangGraph v3/Deep

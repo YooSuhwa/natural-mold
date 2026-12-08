@@ -26,7 +26,7 @@ async def test_cancel_waits_for_the_step_in_flight_then_propagates() -> None:
     await started.wait()
     task.cancel()
     await asyncio.sleep(0.01)
-    assert not task.done()  # the cancel is held while the step runs
+    assert not task.done()
     release.set()
     with pytest.raises(asyncio.CancelledError):
         await task

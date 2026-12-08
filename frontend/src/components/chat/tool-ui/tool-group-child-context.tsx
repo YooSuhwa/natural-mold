@@ -12,7 +12,6 @@ export function ToolGroupChildProvider({ children }: { children: ReactNode }) {
   return <ToolGroupChildContext.Provider value={true}>{children}</ToolGroupChildContext.Provider>
 }
 
-/** 현재 렌더가 tool 그룹 컨테이너의 자식인지. */
 export function useIsToolGroupChild(): boolean {
   return useContext(ToolGroupChildContext)
 }

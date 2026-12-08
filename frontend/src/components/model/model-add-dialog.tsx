@@ -125,7 +125,6 @@ function CustomIdForm({
   const canSubmit =
     provider.trim() !== '' && modelName.trim() !== '' && modelKindValid(kind, dimensions)
 
-  // Filter to LLM credentials so the test panel only offers API keys.
   const llmCredentials = useMemo(() => {
     if (!credentials || !definitions) return []
     const llmKeys = new Set(definitions.filter((d) => d.category === 'llm').map((d) => d.key))

@@ -84,7 +84,6 @@ def collect_production_warnings(settings: Settings) -> list[str]:
             "`python -c 'import secrets; print(secrets.token_hex(32))'`."
         )
 
-    # I-09 (plan 15.2.1): internal hops (Postgres, OpenFGA, OpenBao) need verified TLS.
     issues.extend(collect_internal_tls_issues(settings))
 
     return issues

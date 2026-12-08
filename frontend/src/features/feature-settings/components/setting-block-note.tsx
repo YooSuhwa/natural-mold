@@ -51,7 +51,6 @@ export function useMySettingBlock(key: string, screen: 'user' | 'agent'): Settin
   return setting ? settingBlock(setting, screen) : null
 }
 
-/** The one sentence that says why a control is unavailable and what to do about it. */
 function useSettingBlockText() {
   const t = useTranslations('featureSettings')
   const nav = useTranslations('appSettings.nav')

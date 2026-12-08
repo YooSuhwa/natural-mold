@@ -8,7 +8,6 @@ import type { DelegatedAccount } from '@/lib/types/grant'
 
 const KNOWN_TYPES = new Set(['credential', 'tool', 'mcp_server', 'agent', 'skill'])
 
-/** One line per lent account: the resource, its type, and whose account it is (D17). */
 export function DelegationList({ delegations }: { delegations: DelegatedAccount[] }) {
   const t = useTranslations('sharing.delegation')
   if (delegations.length === 0) return null

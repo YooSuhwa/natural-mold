@@ -98,7 +98,6 @@ describe('DataTable', () => {
     expect(filterFn).toHaveBeenCalledTimes(callsAfterSearch)
   })
 
-  // R5 회귀 3종 — rowSelection prune/pageIndex clamp effect의 자기 파괴 방지.
 
   it('loading 플리커(쿼리 키 변경으로 data가 잠시 []) 동안 선택을 지우지 않는다', () => {
     const rows = [
@@ -114,7 +113,6 @@ describe('DataTable', () => {
     }
     const { rerender } = render(<DataTable {...controlled} data={rows} />)
 
-    // 검색 키 입력/kind 탭 전환을 흉내: data가 빈 배열 + loading=true.
     rerender(<DataTable {...controlled} data={[]} loading />)
     expect(onStateChange).not.toHaveBeenCalled()
 
@@ -225,7 +223,6 @@ describe('DataTable', () => {
       />,
     )
 
-    // 3페이지(C행)로 이동 후 필터로 2행(x)만 남긴다.
     await userEvent.click(screen.getByRole('button', { name: /다음/ }))
     await userEvent.click(screen.getByRole('button', { name: /다음/ }))
     expect(screen.getByText('C행')).toBeInTheDocument()

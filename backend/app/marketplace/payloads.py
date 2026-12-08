@@ -82,7 +82,7 @@ def _scan_string(*, path: str, key: str | None, value: str) -> list[PayloadSecre
 
     if (
         key is not None
-        and value.strip()  # empty values carry no secret
+        and value.strip()
         and key.strip().lower() not in _SAFE_KEY_ALLOWLIST
         and _SECRET_KEY_RE.search(key)
     ):

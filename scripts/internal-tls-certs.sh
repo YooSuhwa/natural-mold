@@ -1,16 +1,13 @@
 #!/usr/bin/env bash
 # Generate a private CA and one internal server certificate for the
 # docker-compose.tls.yml overlay (org-authz plan 15.2.1, I-09).
-#
 #   bash scripts/internal-tls-certs.sh [out_dir] [ca_dir]
 #     out_dir  ca.crt, server.crt, server.key — mounted into containers (default certs/internal)
 #     ca_dir   ca.key — never mounted; keep it offline (default <out_dir parent>/internal-ca)
-#
 # server.key is 0640 and the directory 0750, owned by your user and primary
 # group. The non-root OpenFGA container reads the key through
 # `group_add: [MOLDY_TLS_KEY_GID]` (docker-compose.tls.yml); set
 # MOLDY_TLS_KEY_GID to the group printed at the end.
-#
 # For evaluation and the integration lane. Production installs should use
 # certificates issued by the company CA (docs/operator-setup.md section 7).
 set -euo pipefail

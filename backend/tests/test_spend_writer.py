@@ -129,7 +129,6 @@ async def test_loop_flushes_after_interval(queue: DailySpendUpdateQueue) -> None
     await queue.start()
     try:
         queue.add(_entry(user_id))
-        # Wait up to 1.5s for the loop to flush (interval is 0.1s).
         for _ in range(15):
             async with TestSession() as db:
                 rows = (await db.execute(select(DailySpendUser))).scalars().all()
@@ -153,7 +152,6 @@ async def test_stop_drains_remaining_entries(queue: DailySpendUpdateQueue) -> No
     try:
         for _ in range(5):
             queue.add(_entry(user_id, tokens_in=1, tokens_out=1, cost="0.0001"))
-        # Give the loop a beat to pick up the first entry.
         await asyncio.sleep(0.05)
     finally:
         await queue.stop()
@@ -229,7 +227,6 @@ async def test_distinct_dates_create_separate_rows(queue: DailySpendUpdateQueue)
 @pytest.mark.asyncio
 async def test_decimal_cost_precision_preserved(queue: DailySpendUpdateQueue) -> None:
     user_id = uuid.uuid4()
-    # Sub-cent precision (Anthropic Haiku territory).
     await queue._flush_batch(
         [
             _entry(user_id, cost="0.00000037"),
@@ -239,7 +236,6 @@ async def test_decimal_cost_precision_preserved(queue: DailySpendUpdateQueue) ->
     async with TestSession() as db:
         rows = (await db.execute(select(DailySpendUser))).scalars().all()
         assert len(rows) == 1
-        # 0.00000037 + 0.00000063 = 0.00000100
         assert rows[0].total_cost_usd == Decimal("0.00000100")
 
 

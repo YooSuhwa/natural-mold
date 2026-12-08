@@ -50,11 +50,8 @@ async def mcp_case(raw_client: AsyncClient, org_fixture: OrgFixture, db: AsyncSe
 async def test_mcp_writer_persists_exact_company_and_org(
     db: AsyncSession, mcp_case: McpCase, private_scopes: PrivateScopes
 ) -> None:
-    # Given: an authenticated server creation in A, with a child MCP tool.
-    # When: the persisted parent is loaded independently.
     server = await db.get(McpServer, mcp_case.server_id)
     assert server is not None
-    # Then: owner and company/org are explicitly recorded.
     assert (server.user_id, server.tenant_id, server.org_id) == (
         private_scopes.first.user_id,
         private_scopes.first.tenant_id,
@@ -87,13 +84,11 @@ async def test_private_http_writer_cannot_choose_platform_system_scope(mcp_case:
 async def test_mcp_server_and_children_are_hidden_in_another_company(
     mcp_case: McpCase, operation: Literal["list", "get", "tools", "patch", "delete", "export"]
 ) -> None:
-    # Given: the same owner selects B after registering the server in A.
     client, org = mcp_case.client, mcp_case.organization
     switched = await client.post(
         "/api/me/active-org", json={"org_id": str(org.second)}, headers=org.session.headers()
     )
     assert switched.status_code == 200
-    # When: a parent, child list or mutation is requested from the other company.
     match operation:
         case "list":
             response = await client.get("/api/mcp-servers")

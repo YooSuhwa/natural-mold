@@ -82,11 +82,6 @@ async def get_identity_db(db: AsyncSession = Depends(get_db)) -> AsyncSession:
     return db
 
 
-# ---------------------------------------------------------------------------
-# Token extraction
-# ---------------------------------------------------------------------------
-
-
 def _extract_access_token(request: Request) -> str | None:
     """Pull the access token from the cookie first, Bearer header second.
 
@@ -102,11 +97,6 @@ def _extract_access_token(request: Request) -> str | None:
     if auth and auth.lower().startswith("bearer "):
         return auth[7:].strip() or None
     return None
-
-
-# ---------------------------------------------------------------------------
-# Current user
-# ---------------------------------------------------------------------------
 
 
 async def _resolve_user(token: str, db: AsyncSession) -> CurrentUser | None:
@@ -270,8 +260,6 @@ async def owned_conversation(
     ``dependencies=[Depends(owned_conversation)]`` for a pure ownership gate.
     """
 
-    # Function-local: chat_service pulls in the runtime/model graph, importing
-    # it at module load would cycle back through dependencies.
     from app.authz.conversation_scope import load_private_conversation
     from app.error_codes import conversation_not_found
 
@@ -296,11 +284,6 @@ async def _chat_submission_conversation(
 ChatSubmissionConversation = Annotated[
     Conversation, Depends(_chat_submission_conversation, scope="request")
 ]
-
-
-# ---------------------------------------------------------------------------
-# CSRF
-# ---------------------------------------------------------------------------
 
 
 _CSRF_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})

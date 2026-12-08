@@ -141,7 +141,6 @@ async def test_resolver_id_matches_read_path_and_echoes_on_last_user_bubble(
     assert str(last_user.id) == resolved
     assert last_user.attachments is not None
     assert [a.id for a in last_user.attachments] == [att.id]
-    # The earlier user bubble carries no attachment.
     assert user_msgs[0].attachments is None
 
 
@@ -158,7 +157,6 @@ async def test_share_view_excludes_attachments(db: AsyncSession) -> None:
     db.add(_attachment(conv, message_id=msg_id))
     await db.flush()
 
-    # Authed view echoes it...
     authed = await list_messages_from_checkpointer(
         db, conv, user_id=TEST_USER_ID, tree=tree, context=unit_context(TEST_USER_ID)
     )

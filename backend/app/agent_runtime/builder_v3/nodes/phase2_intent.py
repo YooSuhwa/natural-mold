@@ -200,11 +200,6 @@ def _format_intent_summary(intent: dict[str, Any]) -> str:
     return f"- 에이전트 이름: {name}\n- 설명: {desc}"
 
 
-# ---------------------------------------------------------------------------
-# Node: phase2_analyze_intent
-# ---------------------------------------------------------------------------
-
-
 async def phase2_analyze_intent(state: BuilderState) -> dict:
     """LLM 분석 + ask_user pending 카드 emit. intent_confirmed=True면 완료 메시지만.
 
@@ -266,16 +261,10 @@ async def phase2_analyze_intent(state: BuilderState) -> dict:
 
     return {
         "messages": msgs,
-        # intent는 임시 저장 (intent_confirmed=False 상태)
         "intent": intent_obj.model_dump(mode="json"),
         "phase2_name_options": name_options,
         "pending_tool_call_id": tool_call_id,
     }
-
-
-# ---------------------------------------------------------------------------
-# Node: phase2_intent_wait
-# ---------------------------------------------------------------------------
 
 
 async def phase2_intent_wait(state: BuilderState) -> dict:
@@ -341,6 +330,6 @@ async def phase2_intent_wait(state: BuilderState) -> dict:
         "intent": intent_dict,
         "intent_confirmed": True,
         "messages": [*close_msgs, HumanMessage(content=receipt_text)],
-        "last_revision_message": None,  # router로 들어왔던 revision 소비 완료
+        "last_revision_message": None,
         "pending_tool_call_id": None,
     }

@@ -82,9 +82,6 @@ router = APIRouter(prefix="/api/mcp-servers", tags=["mcp"])
 catalog_router = APIRouter(prefix="/api/mcp-server-types", tags=["mcp"])
 
 
-# -- Helpers -----------------------------------------------------------------
-
-
 def _server_to_response(server: McpServer, readable: bool = True) -> McpServerResponse:
     """``readable=False`` keeps header/env keys but masks their values (non-editors)."""
     return McpServerResponse(
@@ -137,9 +134,6 @@ def _tool_to_response(tool: McpTool, server_url: str | None = None) -> McpToolRe
         created_at=tool.created_at,
         updated_at=tool.updated_at,
     )
-
-
-# -- CRUD --------------------------------------------------------------------
 
 
 @router.get("", response_model=list[McpServerResponse])
@@ -537,9 +531,6 @@ async def delete_server(
     await mcp_service.invalidate_runtime_mcp_cache()
 
 
-# -- Connectivity probes ------------------------------------------------------
-
-
 @router.post("/{server_id}/test", response_model=McpTestResponse)
 @authz_policy(RES("mcp_server", "can_edit", param="server_id", min_visible="can_use"))
 async def test_server(
@@ -653,9 +644,6 @@ async def review_server_tool(
     return _tool_to_response(tool, server.url)
 
 
-# -- Registration review (tool-governance-plan 3.7) ---------------------------
-
-
 @router.get("/{server_id}/registration", response_model=RegistrationStatus)
 @authz_policy(RES("mcp_server", "can_edit", param="server_id", min_visible="can_use"))
 async def get_server_registration(
@@ -689,9 +677,6 @@ async def request_server_registration(
     await db.refresh(server)
     await mcp_service.invalidate_runtime_mcp_cache()
     return RegistrationStatus.model_validate(await registrations.status(db, server))
-
-
-# -- Approval defaults (tool-governance-plan 3.3) -----------------------------
 
 
 @router.put("/{server_id}/approval-default", response_model=McpServerResponse)
@@ -763,9 +748,6 @@ async def set_server_tool_approval_default(
     return _tool_to_response(tool, server.url)
 
 
-# -- Registry catalog --------------------------------------------------------
-
-
 @catalog_router.get("", response_model=list[McpRegistryEntry])
 @authz_policy(CATALOG)
 async def list_registry_entries() -> list[McpRegistryEntry]:
@@ -781,9 +763,6 @@ async def get_registry_entry(key: str) -> McpRegistryEntry:
     if entry is None:
         raise unknown_registry_entry(key)
     return McpRegistryEntry(**entry)
-
-
-# -- Blocking a tool for people or teams (tool-governance-plan 3.6) -----------
 
 
 def _block_view(block: tool_blocks.Block) -> McpToolBlockView:

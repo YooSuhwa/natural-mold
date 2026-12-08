@@ -83,9 +83,6 @@ def _decide(
     return found.kind, found.layer
 
 
-# --- the decision table -------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("tools", "kwargs", "expected"),
     [
@@ -347,7 +344,7 @@ async def test_a_resume_keeps_the_pinned_policy_but_a_tool_switched_off_since_is
             select(ResourcePolicy).where(ResourcePolicy.resource_key == "mcp:kept")
         )
         assert kept is not None
-        kept.allowed_modes, kept.default_mode = None, "never"  # relaxed after the run began
+        kept.allowed_modes, kept.default_mode = None, "never"
         session.add(
             ResourcePolicy(
                 tenant_id=TEST_TENANT_ID, org_id=None, resource_key="mcp:off", enabled=False
@@ -365,9 +362,6 @@ async def test_a_resume_keeps_the_pinned_policy_but_a_tool_switched_off_since_is
     assert resumed is not None and resumed.tools == {"mcp:kept": locked, "mcp:off": off}
     assert next_turn is not None
     assert next_turn.tools == {"mcp:kept": ToolPolicy(None, "never", None, None), "mcp:off": off}
-
-
-# --- the company API ----------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -432,7 +426,7 @@ async def test_an_admin_saves_changes_and_removes_a_policy_and_each_step_is_audi
     assert (await client.get(POLICIES)).json() == {"policies": []}
 
     events = [e for e in await actions(key) if e.action == "resource_policy.updated"]
-    assert again.status_code == 200 and len(events) == 3  # the unchanged save wrote nothing
+    assert again.status_code == 200 and len(events) == 3
     create, update, delete = (e.event_metadata or {} for e in events)
     locked = {"enabled": None, "default_mode": "always", "allowed_modes": ["always"], "rule": None}
     assert (create["before"], create["after"]) == (None, {**locked, "warnings": []})
@@ -475,11 +469,11 @@ async def test_a_saved_policy_is_what_the_next_run_reads(
 @pytest.mark.parametrize(
     "body",
     [
-        {"allowed_modes": ["always", "never"]},  # several modes and no default
+        {"allowed_modes": ["always", "never"]},
         {"allowed_modes": ["always"], "default_mode": "never"},
         {"allowed_modes": []},
         {"allowed_modes": ["sometimes"]},
-        {"default_mode": "when"},  # a when without its rule
+        {"default_mode": "when"},
         {"default_mode": "always", "rule": RULE},
         {
             "default_mode": "when",
@@ -702,7 +696,7 @@ async def test_the_impact_preview_lists_the_agent_settings_that_stop_applying(
         ("B keyed", "Mail-tool"),
     ]
     assert harmless.json()["agents"] == [] and harmless.json()["total"] == 0
-    assert await _stored(key) is None  # a preview saves nothing
+    assert await _stored(key) is None
     assert str(plain.id) not in narrowed.text
 
 

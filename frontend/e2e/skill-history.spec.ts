@@ -113,7 +113,6 @@ const revisionDetails = {
   },
 }
 
-// M4 — 리비전 스냅샷 파일 API(diff/read-only 소스) 픽스처.
 const revisionSkillMd: Record<string, string> = {
   'rev-1': '---\nname: weather\n---\n\n요약 규칙 v1\n',
   'rev-2': '---\nname: weather\n---\n\n요약 규칙 v2\n',
@@ -205,13 +204,11 @@ test.describe('Skill history tab', () => {
     // 스튜디오 컨텍스트 바의 "통과율 N%"와 substring 충돌 — exact 매칭.
     await expect(page.getByText('통과', { exact: true })).toBeVisible()
 
-    // ── M4: SKILL.md diff (rev-2 vs parent rev-1) ──────────────────────
     const diffCard = page.getByTestId('revision-diff-card')
     await expect(diffCard).toBeVisible()
     await expect(diffCard).toContainText('- 요약 규칙 v1')
     await expect(diffCard).toContainText('+ 요약 규칙 v2')
 
-    // ── M4: 이 버전 소스 보기 → read-only 리비전 뷰어 ──────────────────
     await diffCard.getByRole('link', { name: '이 버전 소스 보기' }).click()
     await page.waitForURL(/\/skills\/skill-history\/source\?revision=rev-2/)
     await expect(page.getByText('리비전 2 소스')).toBeVisible()

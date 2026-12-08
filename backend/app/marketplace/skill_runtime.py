@@ -62,11 +62,6 @@ if TYPE_CHECKING:
     from app.agent_runtime.runtime_config import AgentConfig
 
 
-# ---------------------------------------------------------------------------
-# Dataclasses
-# ---------------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class ResolvedCredential:
     """A decrypted credential ready for env-var injection.
@@ -141,11 +136,6 @@ class SkillToolContext:
     goal_sandbox_run_id: str | None = field(default=None, kw_only=True)
     requires_sandbox: bool = field(default=False, kw_only=True)
     tenant_id: uuid.UUID = field(kw_only=True)  # derived audit/usage writes open this company
-
-
-# ---------------------------------------------------------------------------
-# Builder
-# ---------------------------------------------------------------------------
 
 
 def _per_thread_runtime_root(
@@ -364,8 +354,6 @@ async def resolve_runtime_credentials(
     ):
         raise skill_not_found()
     pins: list[RoomSkillConnection] = []
-    # Build a slug → raw-config map so we can pair descriptors with
-    # their ``agent_skills.config`` overrides (Spec §3.8).
     raw_by_slug: dict[str, dict[str, Any]] = {
         str(r.get("slug") or ""): r for r in cfg.agent_skills if isinstance(r, dict)
     }
@@ -418,11 +406,6 @@ async def resolve_runtime_credentials(
 
     if room:
         cfg.room_skill_connections = tuple(pins)
-
-
-# ---------------------------------------------------------------------------
-# Cleanup (Spec §9.3 — stale runtime root retention)
-# ---------------------------------------------------------------------------
 
 
 def cleanup_stale_runtime_roots(data_dir: Path, *, retention_seconds: int = 3600) -> int:

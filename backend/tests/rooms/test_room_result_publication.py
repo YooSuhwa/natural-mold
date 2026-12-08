@@ -482,7 +482,6 @@ async def test_committed_root_edit_invalidates_inflight_publication_proof(
             nonlocal changed
             if scoped is command_session:
                 assert not changed and not scoped.in_transaction()
-                # A separate authenticated command commits revision 2 in the precise gap.
                 await _publish(actor, authz, room_id, edit)
                 changed = True
             return await lock(scoped, actor, room_id)

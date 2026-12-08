@@ -23,7 +23,6 @@ def _codes(raw: dict[str, Any]) -> list[str]:
 def test_the_inquiry_workflow_is_clean() -> None:
     definition = WorkflowDefinition.model_validate(inquiry_workflow(AGENT))
     assert graph_issues(definition) == []
-    # The stored form round-trips (``from`` keys, segment lists).
     assert WorkflowDefinition.model_validate(definition.dump()) == definition
     assert definition.dump()["edges"][0] == {"from": "start", "to": "classify", "when": None}
 
@@ -114,9 +113,9 @@ def test_decision_conditions_check_their_references() -> None:
 @pytest.mark.parametrize(
     "change",
     [
-        lambda raw: raw["nodes"].append({"id": "input", "type": "fail"}),  # reserved id
-        lambda raw: raw["nodes"].append({"id": "start", "type": "fail"}),  # duplicate id
-        lambda raw: raw["nodes"].append({"id": "x", "type": "loop"}),  # unknown kind
+        lambda raw: raw["nodes"].append({"id": "input", "type": "fail"}),
+        lambda raw: raw["nodes"].append({"id": "start", "type": "fail"}),
+        lambda raw: raw["nodes"].append({"id": "x", "type": "loop"}),
         lambda raw: node(raw, "classify").update(output_schema={"type": "string"}),
         lambda raw: node(raw, "classify").update(extra=1),
         lambda raw: node(raw, "classify").update(agent_id="not-a-uuid"),
@@ -130,7 +129,7 @@ def test_decision_conditions_check_their_references() -> None:
         ),
         lambda raw: node(raw, "draft").update(template=[{"text": "x", "ref": {"node": "a"}}]),
         lambda raw: node(raw, "draft").update(template="{{classify.category}}"),
-        lambda raw: raw["edges"].append({"from": "start", "to": "classify"}),  # duplicate edge
+        lambda raw: raw["edges"].append({"from": "start", "to": "classify"}),
         lambda raw: raw["edges"].append({"from": "a", "to": "b", "when": "may be"}),
         lambda raw: raw["inputs"].append({"name": "n", "type": "integer", "max_length": 3}),
         lambda raw: raw.update(schema_version="moldy.workflow.v2"),

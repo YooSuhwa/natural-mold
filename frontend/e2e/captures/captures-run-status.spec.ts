@@ -57,7 +57,6 @@ test.describe('Wave 9 — background run status captures', () => {
       const other = await createConversation(request, csrf, agent.id, '다른 대화')
 
       await gotoCommit(page, `/agents/${agent.id}/conversations/${running}`)
-      // A long (~22s) streaming run that keeps going after we navigate away.
       await sendMessage(page, 'E2E_VISUAL_SLOW_STREAM')
       const runId = await waitForActiveRun(request, running)
 
@@ -69,7 +68,6 @@ test.describe('Wave 9 — background run status captures', () => {
       await page.waitForTimeout(400)
       await capture(page, WAVE, '01-session-running-spinner.png')
 
-      // Wait for the run to finish in the background.
       await expect_poll_complete(request, running, runId)
       await spinner.waitFor({ state: 'hidden', timeout: 30_000 }).catch(() => {})
       await page.waitForTimeout(1_200)

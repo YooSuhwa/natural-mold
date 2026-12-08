@@ -197,7 +197,7 @@ async def test_a_resume_chain_keeps_its_origin_path(db: AsyncSession, origin: st
 async def test_a_broken_chain_reads_as_no_personal_memory(db: AsyncSession) -> None:
     agent_id, conversation_id = await _seed_agent(db)
     orphan = _run(conversation_id, agent_id, "CHAT")
-    orphan.parent_run_id = uuid.uuid4()  # the parent is gone
+    orphan.parent_run_id = uuid.uuid4()
     assert await origin_run_path(db, orphan) == "channel"
 
 

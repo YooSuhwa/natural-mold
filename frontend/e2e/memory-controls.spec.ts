@@ -49,7 +49,6 @@ test.describe('Memory controls', () => {
     await expect(page.getByTestId('memory-settings-page')).toBeVisible()
     await page.getByRole('tab', { name: '기억' }).click()
 
-    // 1. Create a user-scope memory (scope defaults to "user").
     await page.getByTestId('memory-content-input').fill(content)
     await page.getByTestId('memory-create-submit').click()
 
@@ -66,7 +65,6 @@ test.describe('Memory controls', () => {
     const item = page.getByTestId(`memory-item-${memoryId}`)
     await expect(item).toBeVisible()
 
-    // 2. Edit the content inline and save.
     await item.getByTestId('memory-edit-button').click()
     await item.getByTestId('memory-edit-content').fill(editedContent)
     await item.getByTestId('memory-save-edit').click()
@@ -76,7 +74,6 @@ test.describe('Memory controls', () => {
       })
       .toBe(editedContent)
 
-    // 3. Delete it (confirm dialog) — the API drops the record.
     await item.getByTestId('memory-delete-button').click()
     await page.getByRole('alertdialog').getByRole('button', { name: '삭제' }).click()
     await expect

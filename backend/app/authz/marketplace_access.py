@@ -182,7 +182,7 @@ class ItemGate:
         return loaded
 
     async def _enforce(self, item_id: UUID) -> Item:
-        await require_private_actor(self.db, self.ctx)  # active member of the current org
+        await require_private_actor(self.db, self.ctx)
         if self.moderation is not None:
             record = self.permission == "can_manage"
             moderated = await super_moderation(

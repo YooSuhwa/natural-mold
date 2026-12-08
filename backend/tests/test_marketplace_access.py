@@ -48,7 +48,6 @@ from app.models.marketplace import (
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, ensure_unit_scope
 from tests.conftest import TestSession, override_get_db
 
-# Stable user identities for the matrix.
 OWNER_ID = uuid.UUID("11111111-1111-1111-1111-111111111111")
 ACL_USER_ID = uuid.UUID("22222222-2222-2222-2222-222222222222")
 UNRELATED_ID = uuid.UUID("33333333-3333-3333-3333-333333333333")
@@ -101,11 +100,6 @@ def _build_item(
     return item
 
 
-# ===========================================================================
-# Predicate matrix — pure-function unit tests
-# ===========================================================================
-
-
 class TestCanViewItem:
     """View visibility matrix per Spec §12."""
 
@@ -139,7 +133,6 @@ class TestCanViewItem:
 
         item = _build_item(visibility="public", status="draft")
         assert can_view_item(item, _user(UNRELATED_ID)) is False
-        # Owner can still see their own draft.
         assert can_view_item(item, _user(OWNER_ID)) is True
 
     def test_unlisted_published_visible_to_anyone_with_link(self) -> None:
@@ -155,7 +148,6 @@ class TestCanViewItem:
         assert can_view_item(item, _user(UNRELATED_ID)) is False
         # super_user keeps view rights (admin moderation flow).
         assert can_view_item(item, _user(SUPER_ID, is_super=True)) is True
-        # Owner can still see their own disabled item.
         assert can_view_item(item, _user(OWNER_ID)) is True
 
 
@@ -233,11 +225,6 @@ class TestIsOwner:
         # Even when the caller passes the OWNER_ID, ownership predicate
         # must be False (system items have no owner row).
         assert is_owner(item, _user(OWNER_ID)) is False
-
-
-# ===========================================================================
-# Router-level enumeration-oracle test (CRITICAL — Phase 1 출시 게이트)
-# ===========================================================================
 
 
 async def _client_for_user(user: CurrentUser) -> AsyncClient:
@@ -336,7 +323,6 @@ class TestEnumerationOracleSafety:
 
         assert r_hidden.status_code == 404
         assert r_missing.status_code == 404
-        # Same envelope structure.
         assert r_hidden.json() == r_missing.json()
 
     @pytest.mark.asyncio

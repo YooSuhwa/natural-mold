@@ -42,8 +42,6 @@ export function isReadOnlyAgUiInterrupt(interrupt: AgUiInterrupt): boolean {
 export function moldyAgUiInterruptPayloads(
   interrupts: readonly AgUiInterrupt[],
 ): StandardInterruptPayload[] {
-  // The standard resume must cover every pending slot in a single request.
-  // A retained read-only slot therefore also withholds its siblings' controls.
   if (interrupts.some(isReadOnlyAgUiInterrupt)) return []
   const current = new Map<string, StandardInterruptPayload>()
   for (const interrupt of interrupts) {
@@ -197,8 +195,6 @@ export function useAgUiHitlActions({
     [respond],
   )
   const actions = useHitlDecisionController({
-    // A new verified checkpoint cancels votes buffered for the previous checkpoint,
-    // including when the reloaded tool IDs and all visible choices are identical.
     conversationId: JSON.stringify([conversationId, agentId, readyBatchKey]),
     stream,
     interruptPayloads: payloads,

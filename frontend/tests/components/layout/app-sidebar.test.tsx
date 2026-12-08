@@ -59,7 +59,6 @@ vi.mock('jotai', async (importOriginal) => {
   }
 })
 
-// Mock the sidebar UI components to avoid base-ui complexity
 vi.mock('@/components/ui/sidebar', () => ({
   Sidebar: ({ children, ...props }: { children: React.ReactNode }) => (
     <aside data-testid="sidebar" {...props}>

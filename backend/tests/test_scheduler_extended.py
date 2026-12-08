@@ -51,7 +51,7 @@ from tests.conftest import TEST_USER_ID, TestSession
 
 
 @pytest.fixture
-async def running_scheduler():  # type: ignore[misc]
+async def running_scheduler():
     """Create a scheduler with MemoryJobStore that is running (async context)."""
     sched = AsyncIOScheduler(jobstores={"default": MemoryJobStore()})
     sched.start(paused=True)  # needs an event loop; async fixture provides one
@@ -64,11 +64,6 @@ async def _patch_scheduler(running_scheduler: AsyncIOScheduler):
     """Patch get_scheduler to return our test scheduler."""
     with patch("app.scheduler.get_scheduler", return_value=running_scheduler):
         yield
-
-
-# ---------------------------------------------------------------------------
-# add_trigger_job
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -123,28 +118,15 @@ async def test_add_trigger_replaces_existing(running_scheduler: AsyncIOScheduler
     assert job.trigger.interval.total_seconds() == 15 * 60
 
 
-# ---------------------------------------------------------------------------
-# add_trigger_job when scheduler not running
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_add_trigger_scheduler_not_running():
     """When scheduler is not running, add_trigger_job should return without error."""
     stopped_sched = AsyncIOScheduler(jobstores={"default": MemoryJobStore()})
-    # Do NOT start it — running property is False
 
     with patch("app.scheduler.get_scheduler", return_value=stopped_sched):
-        # Should not raise
         add_trigger_job(uuid.uuid4(), "interval", {"interval_minutes": 5})
 
-    # No jobs should be registered
     assert stopped_sched.get_jobs() == []
-
-
-# ---------------------------------------------------------------------------
-# remove_trigger_job
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -160,12 +142,7 @@ async def test_remove_existing_job(running_scheduler: AsyncIOScheduler):
 @pytest.mark.asyncio
 async def test_remove_nonexistent_job_no_error(running_scheduler: AsyncIOScheduler):
     """Removing a non-existent job should not raise."""
-    remove_trigger_job(uuid.uuid4())  # Should be silent
-
-
-# ---------------------------------------------------------------------------
-# pause_trigger_job
-# ---------------------------------------------------------------------------
+    remove_trigger_job(uuid.uuid4())
 
 
 @pytest.mark.asyncio
@@ -177,18 +154,13 @@ async def test_pause_job(running_scheduler: AsyncIOScheduler):
 
     job = running_scheduler.get_job(f"trigger_{trigger_id}")
     assert job is not None
-    assert job.next_run_time is None  # paused jobs have no next_run_time
+    assert job.next_run_time is None
 
 
 @pytest.mark.asyncio
 async def test_pause_nonexistent_job_no_error():
     """Pausing a non-existent job should not raise."""
     pause_trigger_job(uuid.uuid4())
-
-
-# ---------------------------------------------------------------------------
-# resume_trigger_job
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -211,11 +183,6 @@ async def test_resume_job(running_scheduler: AsyncIOScheduler):
 async def test_resume_nonexistent_job_no_error():
     """Resuming a non-existent job should not raise."""
     resume_trigger_job(uuid.uuid4())
-
-
-# ---------------------------------------------------------------------------
-# W3-out M4 — EventBroker eviction job
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -243,7 +210,7 @@ async def test_register_broker_eviction_job_replaces_existing(
 async def test_register_broker_eviction_job_skips_when_scheduler_stopped() -> None:
     stopped = AsyncIOScheduler(jobstores={"default": MemoryJobStore()})
     with patch("app.scheduler.get_scheduler", return_value=stopped):
-        register_broker_eviction_job()  # must not raise
+        register_broker_eviction_job()
     assert stopped.get_jobs() == []
 
 
@@ -273,7 +240,7 @@ def test_evict_expired_brokers_swallows_exceptions() -> None:
             raise RuntimeError("boom")
 
     with patch("app.agent_runtime.event_broker.registry", Boom()):
-        evict_expired_brokers()  # must not raise
+        evict_expired_brokers()
 
 
 @pytest.mark.asyncio
@@ -397,11 +364,6 @@ async def test_stale_sweep_marks_prior_worker_runs_stale(
         reset_run_task_registry_for_tests()
 
 
-# ---------------------------------------------------------------------------
-# Model catalog update jobs
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.anyio
 async def test_register_catalog_update_job_bootstraps_when_catalog_missing(
     running_scheduler: AsyncIOScheduler,
@@ -439,17 +401,11 @@ async def test_register_catalog_update_job_skips_bootstrap_when_catalog_exists(
     assert running_scheduler.get_job(CATALOG_BOOTSTRAP_JOB_ID) is None
 
 
-# ---------------------------------------------------------------------------
-# get_scheduler singleton
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_get_scheduler_returns_singleton():
     """get_scheduler should return the same instance on repeated calls."""
     import app.scheduler as sched_mod
 
-    # Reset the global
     original = sched_mod._scheduler
     try:
         sched_mod._scheduler = None

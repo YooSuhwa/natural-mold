@@ -6,10 +6,6 @@ import { CheckCircle2Icon, CircleDotIcon, CircleIcon } from 'lucide-react'
 import { CollapsiblePill, pillStatusFromAssistantUi } from './collapsible-pill'
 import { cn } from '@/lib/utils'
 
-// ──────────────────────────────────────────────
-// Types
-// ──────────────────────────────────────────────
-
 interface TodoItem {
   content: string
   status?: 'completed' | 'in_progress' | 'pending'
@@ -17,12 +13,8 @@ interface TodoItem {
 
 interface WriteTodosArgs {
   todos?: TodoItem[]
-  items?: TodoItem[] // fallback
+  items?: TodoItem[]
 }
-
-// ──────────────────────────────────────────────
-// Status 설정
-// ──────────────────────────────────────────────
 
 const STATUS_MAP = {
   completed: {
@@ -44,10 +36,6 @@ const STATUS_MAP = {
     labelKey: 'pending',
   },
 } as const
-
-// ──────────────────────────────────────────────
-// PlanToolUI — write_todos 도구
-// ──────────────────────────────────────────────
 
 export function PlanToolUI({ args, status }: ToolCallMessagePartProps<WriteTodosArgs, string>) {
   return <PlanToolView args={args} statusType={status.type} />

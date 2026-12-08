@@ -21,7 +21,6 @@ const WAVE = 'wave3-dialogs'
 type DialogCase = {
   readonly url: string
   readonly file: string
-  /** Button label candidates (first visible one is clicked to open the dialog). */
   readonly open: ReadonlyArray<string | RegExp>
 }
 

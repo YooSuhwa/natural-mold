@@ -944,7 +944,6 @@ def test_e2e_scripted_model_acknowledges_rejection_instead_of_completion() -> No
 
 
 def test_e2e_scripted_model_still_reports_completion_on_successful_tool_result() -> None:
-    # A successful (approved) tool result keeps the completion message.
     model = E2EScriptedChatModel(model="document-artifact-scripted").bind_tools(
         [{"name": "execute_in_skill"}]
     )

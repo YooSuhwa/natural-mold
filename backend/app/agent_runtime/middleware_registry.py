@@ -13,12 +13,8 @@ from typing import Any, Literal
 
 logger = logging.getLogger(__name__)
 
-# ---------------------------------------------------------------------------
-# Registry: 22 middleware definitions
-# ---------------------------------------------------------------------------
 
 MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
-    # ---- context (3) ----
     "summarization": {
         "name": "SummarizationMiddleware",
         "display_name": "대화 자동 요약",
@@ -65,7 +61,6 @@ MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
         "config_schema": {},
         "provider_specific": None,
     },
-    # ---- planning (2) ----
     "todo_list": {
         "name": "TodoListMiddleware",
         "display_name": "작업 계획 및 추적",
@@ -82,7 +77,6 @@ MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
         "config_schema": {},
         "provider_specific": None,
     },
-    # ---- safety (3) ----
     "human_in_the_loop": {
         "name": "HumanInTheLoopMiddleware",
         "display_name": "사용자 승인 게이트",
@@ -136,7 +130,6 @@ MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
         "config_schema": {},
         "provider_specific": None,
     },
-    # ---- reliability (7) ----
     "llm_tool_selector": {
         "name": "LLMToolSelectorMiddleware",
         "display_name": "도구 자동 선택",
@@ -346,7 +339,6 @@ MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
         "config_schema": {},
         "provider_specific": None,
     },
-    # ---- provider-specific (6) ----
     "anthropic_prompt_caching": {
         "name": "AnthropicPromptCachingMiddleware",
         "display_name": "Anthropic 프롬프트 캐싱",
@@ -417,7 +409,6 @@ MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
     },
 }
 
-# Map middleware type key → class name for dynamic import
 _CLASS_MAP: dict[str, str] = {k: v["name"] for k, v in MIDDLEWARE_REGISTRY.items()}
 
 _MODULE_MAP: dict[str, str] = {
@@ -454,7 +445,6 @@ def _patched_llm_tool_selector_class() -> type | None:
             request: Any,
             **kwargs: Any,
         ) -> list[Any]:
-            # Normalize {"const": "name"} objects to plain "name" strings
             if "tools" in response:
                 normalized = []
                 for item in response["tools"]:
@@ -477,7 +467,6 @@ def _resolve_middleware_class(middleware_type: str) -> type | None:
 
     Returns None if the package is not installed or the class is unavailable.
     """
-    # Use patched version for llm_tool_selector
     if middleware_type == "llm_tool_selector":
         return _patched_llm_tool_selector_class()
 
@@ -890,7 +879,7 @@ def _param_value_error(spec: dict[str, Any], value: Any, *, resolved: bool) -> s
         if "pattern" in spec and not re.fullmatch(spec["pattern"], value):
             return "형식이 올바르지 않습니다"
         if kind == "regex":
-            re.compile(value)  # an invalid pattern raises re.error (a ValueError)
+            re.compile(value)
         if kind == "violation_template":
             return _violation_template_error(value)
         return None
@@ -968,7 +957,7 @@ def middleware_param_errors(
             continue
         try:
             problem = _param_value_error(spec, value, resolved=resolved)
-        except (TypeError, ValueError):  # unhashable or malformed nested values
+        except (TypeError, ValueError):
             problem = "형식이 올바르지 않습니다"
         if problem is not None:
             errors[str(key)] = problem

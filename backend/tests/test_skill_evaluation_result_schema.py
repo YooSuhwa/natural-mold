@@ -5,7 +5,6 @@ from app.services.skill_evaluation_result_schema import normalize_skill_evaluati
 
 
 def test_summary_v2_keeps_legacy_fields_and_adds_kpis() -> None:
-    # Given: one passed case and legacy grader summary metadata.
     evals: list[JsonValue] = [{"input": "Extract action items.", "expected": "Action item table."}]
     raw_case_results = [
         {
@@ -31,7 +30,6 @@ def test_summary_v2_keeps_legacy_fields_and_adds_kpis() -> None:
         "pass_rate_delta": 1.0,
     }
 
-    # When: the result is normalized to the v2 contract.
     summary, _benchmark, _case_results = normalize_skill_evaluation_result(
         evals=evals,
         raw_case_results=raw_case_results,
@@ -66,7 +64,6 @@ def test_summary_v2_keeps_legacy_fields_and_adds_kpis() -> None:
 
 
 def test_benchmark_v2_keeps_legacy_fields_and_adds_comparison() -> None:
-    # Given: legacy benchmark fields and per-case duration/token metrics.
     evals: list[JsonValue] = [{"input": "Summarize.", "expected": "Short summary."}]
     raw_case_results = [
         {
@@ -89,14 +86,12 @@ def test_benchmark_v2_keeps_legacy_fields_and_adds_comparison() -> None:
         "with_skill_mean_score": 1.0,
     }
 
-    # When: the benchmark is normalized to the v2 contract.
     _summary, benchmark, _case_results = normalize_skill_evaluation_result(
         evals=evals,
         raw_case_results=raw_case_results,
         raw_benchmark=raw_benchmark,
     )
 
-    # Then: existing fields remain and nested comparison is computed.
     assert benchmark["case_count"] == 1
     assert benchmark["with_skill_mean_score"] == 1.0
     assert benchmark["with_skill_pass_rate"] == 1.0
@@ -128,11 +123,9 @@ def test_benchmark_v2_keeps_legacy_fields_and_adds_comparison() -> None:
 
 
 def test_case_results_v2_adds_review_and_metric_defaults() -> None:
-    # Given: a minimal legacy case result.
     evals: list[JsonValue] = [{"input": "Find facts.", "expected": "Cited facts."}]
     raw_case_results = [{"case_index": 0, "status": "failed", "score": 0.3}]
 
-    # When: case results are normalized.
     _summary, _benchmark, case_results = normalize_skill_evaluation_result(
         evals=evals,
         raw_case_results=raw_case_results,
@@ -166,7 +159,6 @@ def test_case_results_v2_adds_review_and_metric_defaults() -> None:
 
 
 def test_case_results_v2_preserves_execution_compatibility_fields() -> None:
-    # Given: a deterministic script-backed case result with legacy execution data.
     evals: list[JsonValue] = [{"input": "Run the probe.", "expected": "A redacted preview."}]
     raw_case_results = [
         {
@@ -181,7 +173,6 @@ def test_case_results_v2_preserves_execution_compatibility_fields() -> None:
         }
     ]
 
-    # When: the case result is normalized.
     _summary, _benchmark, case_results = normalize_skill_evaluation_result(
         evals=evals,
         raw_case_results=raw_case_results,
@@ -196,11 +187,9 @@ def test_case_results_v2_preserves_execution_compatibility_fields() -> None:
 
 
 def test_result_schema_accepts_missing_duration_and_token_metrics() -> None:
-    # Given: a passed result without runtime metrics.
     evals: list[JsonValue] = [{"input": "Classify.", "expected": "A label."}]
     raw_case_results = [{"case_index": 0, "status": "passed", "score": 0.8}]
 
-    # When: the result is normalized.
     summary, benchmark, _case_results = normalize_skill_evaluation_result(
         evals=evals,
         raw_case_results=raw_case_results,
@@ -229,7 +218,6 @@ def test_result_schema_accepts_missing_duration_and_token_metrics() -> None:
 
 
 def test_result_schema_clamps_scores_and_normalizes_statuses() -> None:
-    # Given: invalid scores and unknown status values from a grader.
     evals: list[JsonValue] = [{"input": "Parse.", "expected": "JSON."}]
     raw_case_results = [
         {
@@ -241,13 +229,11 @@ def test_result_schema_clamps_scores_and_normalizes_statuses() -> None:
         }
     ]
 
-    # When: the case is normalized.
     _summary, _benchmark, case_results = normalize_skill_evaluation_result(
         evals=evals,
         raw_case_results=raw_case_results,
     )
 
-    # Then: scores are clamped and unknown statuses become errors.
     assert case_results[0]["score"] == 1.0
     assert case_results[0]["baseline_score"] == 0.0
     assert case_results[0]["status"] == "error"

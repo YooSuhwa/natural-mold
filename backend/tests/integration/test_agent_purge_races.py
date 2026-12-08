@@ -94,10 +94,8 @@ async def test_native_pending_remote_ack_blocks_purge_without_receipt(
         # Given: archive has signaled every owner, but no remote terminal ACK has persisted.
         await _archive(fixture)
 
-        # When: an authorized admin requests purge based only on elapsed time.
         blocked = await _purge(fixture)
 
-        # Then: durable execution state wins and transaction A writes nothing.
         assert blocked.status_code == 409, blocked.text
         assert blocked.json()["error"]["code"] == "AGENT_LIFECYCLE_EXECUTION_PENDING"
         async with fixture.sessions() as db:
@@ -137,7 +135,6 @@ async def test_native_legacy_unlinked_envelope_blocks_purge(
         # When: every owned run is terminal but a legacy envelope remains active and unlinked.
         blocked = await _purge(fixture)
 
-        # Then: the compatibility barrier refuses preparation.
         assert blocked.status_code == 409, blocked.text
         async with fixture.sessions() as db:
             assert (
@@ -231,7 +228,6 @@ async def test_native_terminal_commit_barrier_and_cleanup_retry_are_truthful(
             assert UUID(completed.json()["receipt_id"]) == receipt_id
             assert completed.json()["state"] == "completed"
 
-        # Replay performs no second audit or relational delete and preserves history bytes.
         async with fixture.sessions() as db:
             assert (
                 await db.scalar(

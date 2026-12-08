@@ -68,7 +68,6 @@ async def finalize_draft_session(
     if session is None:
         return _error("SESSION_NOT_FOUND", "builder session not found")
 
-    # 멱등: 이미 확정된 세션이면 기존 skill 정보를 그대로 반환.
     if (
         session.status == SkillBuilderStatus.COMPLETED.value
         and session.finalized_skill_id is not None
@@ -216,7 +215,6 @@ def _success(session: SkillBuilderSession, skill: Any) -> dict[str, Any]:
         "content_hash": skill.content_hash,
         "version": skill.version,
         "mode": session.mode,
-        # 완료 카드 딥링크 (스펙 5.1 — Phase 2에서 스튜디오 라우트로 승격).
         "deeplink": SKILL_DETAIL_DEEPLINK.format(skill_id=skill.id),
         "validation_result": session.validation_result,
     }

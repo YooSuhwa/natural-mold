@@ -28,10 +28,6 @@ from app.database import Base
 
 class Model(Base):
     __tablename__ = "models"
-    # m81 owns ``tenant_id`` and the per-company / platform default partial indexes
-    # (``uq_models_tenant_default``, ``uq_models_platform_default``). The indexes are not
-    # redeclared here because unit fixtures seed several platform defaults; the company
-    # model service keeps one default per company itself (E-07).
     __table_args__ = (
         ForeignKeyConstraint(
             ["tenant_id"], ["tenants.id"], name="fk_models_tenant", ondelete="RESTRICT"

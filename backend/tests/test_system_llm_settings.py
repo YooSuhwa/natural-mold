@@ -38,11 +38,6 @@ async def _make_system_credential(
     return cred.id
 
 
-# --------------------------------------------------------------------------- #
-# M4 router — GET
-# --------------------------------------------------------------------------- #
-
-
 async def test_get_returns_three_unconfigured_roles(client: AsyncClient) -> None:
     resp = await client.get(BASE)
     assert resp.status_code == 200, resp.text
@@ -54,11 +49,6 @@ async def test_get_returns_three_unconfigured_roles(client: AsyncClient) -> None
         assert row["credential_id"] is None
         assert row["provider"] is None
         assert row["model_name"] is None
-
-
-# --------------------------------------------------------------------------- #
-# M4 router — PUT happy paths
-# --------------------------------------------------------------------------- #
 
 
 async def test_put_selects_llm_credential(client: AsyncClient, db: AsyncSession) -> None:
@@ -116,11 +106,6 @@ async def test_put_clear_resets_slot(client: AsyncClient, db: AsyncSession) -> N
     assert body["credential_id"] is None
 
 
-# --------------------------------------------------------------------------- #
-# M4 router — validation / error paths (enumeration oracle unified message)
-# --------------------------------------------------------------------------- #
-
-
 async def test_put_unknown_role_404(client: AsyncClient) -> None:
     resp = await client.put(f"{BASE}/bogus", json={"credential_id": None, "model_name": None})
     assert resp.status_code == 404
@@ -168,11 +153,6 @@ async def test_put_user_credential_rejected(client: AsyncClient, db: AsyncSessio
     assert resp.status_code == 404
 
 
-# --------------------------------------------------------------------------- #
-# M2 resolver
-# --------------------------------------------------------------------------- #
-
-
 async def test_resolve_raises_when_unconfigured(db: AsyncSession) -> None:
     with pytest.raises(SystemModelNotConfiguredError) as exc:
         await resolve_system_model(db, "text_primary")
@@ -211,11 +191,6 @@ async def test_resolve_raises_when_model_name_missing(db: AsyncSession) -> None:
         await resolve_system_model(db, "image")
 
 
-# --------------------------------------------------------------------------- #
-# S3 wiring — image base_url resolution (ADR-019 image role)
-# --------------------------------------------------------------------------- #
-
-
 async def test_image_base_url_prefers_payload() -> None:
     from app.services.image_service import (
         ResolvedSystemModel,
@@ -228,7 +203,6 @@ async def test_image_base_url_prefers_payload() -> None:
         api_key="k",
         base_url="https://litellm.local/v1/",
     )
-    # trailing slash trimmed
     assert resolve_image_base_url(resolved) == "https://litellm.local/v1"
 
 
@@ -259,11 +233,6 @@ async def test_image_base_url_raises_for_unknown_provider_without_base_url() -> 
         resolve_image_base_url(resolved)
 
 
-# --------------------------------------------------------------------------- #
-# Assistant reports an unconfigured model through AG-UI admission.
-# --------------------------------------------------------------------------- #
-
-
 async def test_assistant_ag_ui_surfaces_unconfigured(
     db: AsyncSession, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -286,11 +255,6 @@ async def test_assistant_ag_ui_surfaces_unconfigured(
     response = await client.post(f"/api/conversations/{cid}/ag-ui/runs", json=ag_ui_run_input(cid))
     assert response.status_code == 409, response.text
     assert response.json()["error"]["code"] == "SYSTEM_LLM_NOT_CONFIGURED"
-
-
-# --------------------------------------------------------------------------- #
-# S2 hardening (bezos review) — super_user guard + enumeration oracle parity
-# --------------------------------------------------------------------------- #
 
 
 @pytest.fixture
@@ -435,7 +399,6 @@ async def test_credential_delete_sets_slot_null() -> None:
                     select(SystemLlmSetting).where(SystemLlmSetting.role == "text_primary")
                 )
             ).scalar_one()
-            # Slot still exists, but credential reference is cleared.
             assert setting.credential_id is None
     finally:
         await eng.dispose()

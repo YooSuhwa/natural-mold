@@ -135,7 +135,6 @@ async function retryTurn(ctx, fault, policyVersion, evidence) {
   assert.ok(completed.jobs.every(j => j.type === 'conversation.run@v3' && j.attempts === 1 && j.state === 'succeeded'))
   assert.equal(await page.evaluate(() => window.strictOriginalVisible), false)
 
-  // Repeat the exact accepted envelope to check receipt replay, without another UI click.
   const duplicate = await request(ctx, 'POST', endpoint, retryWire, {Accept:'text/event-stream'})
   assert.equal(duplicate.status(), 200)
   assert.equal(duplicate.headers()['x-moldy-input-id'], retryInput)

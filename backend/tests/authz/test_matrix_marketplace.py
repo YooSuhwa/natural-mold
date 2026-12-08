@@ -22,7 +22,7 @@ from tests.authz.matrix_support import (
 )
 from tests.conftest import TEST_USER_ID, TestSession
 
-__all__ = ["matrix"]  # fixture re-export
+__all__ = ["matrix"]
 BASE = "/api/marketplace"
 
 

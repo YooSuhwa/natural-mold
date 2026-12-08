@@ -113,7 +113,7 @@ async def test_api_key_binds_the_key_company_before_the_secret_check(
             _request(authorization=f"Bearer {generated.cleartext}"), db
         )
         assert principal.context.tenant_id == second.tenant_id
-        assert _scope(db) == {"app.tenant_id": str(second.tenant_id)}  # company only
+        assert _scope(db) == {"app.tenant_id": str(second.tenant_id)}
     wrong = f"moldy_sk_{generated.key_id}_{'x' * 32}"
     async with TestSession() as db:  # a wrong secret never lends the owner's identity
         with pytest.raises(AppError):

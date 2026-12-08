@@ -14,7 +14,6 @@ RUNNER = REPO_ROOT / "scripts" / "run-isolated-command.sh"
 
 
 def test_backend_run_has_prepared_lane_tree_under_system_temp(tmp_path: Path) -> None:
-    # Given: a child that observes only documented lane directories.
     receipt = tmp_path / "prepared.json"
     code = (
         "import json,os,pathlib; root=pathlib.Path(os.environ['MOLDY_TEST_RUN_ROOT']); "
@@ -29,7 +28,6 @@ def test_backend_run_has_prepared_lane_tree_under_system_temp(tmp_path: Path) ->
         "'legacy_next':(root/'frontend/next').exists()}))"
     )
 
-    # When: the wrapper prepares and runs the backend child.
     result = subprocess.run(
         ["/bin/bash", str(RUNNER), "--cwd", "backend", "--", sys.executable, "-c", code],
         cwd=REPO_ROOT,
@@ -50,7 +48,6 @@ def test_backend_run_has_prepared_lane_tree_under_system_temp(tmp_path: Path) ->
 
 
 def test_frontend_child_runs_from_disposable_source_mirror(tmp_path: Path) -> None:
-    # Given: a frontend child that records cwd and representative source/dependency boundaries.
     receipt = tmp_path / "frontend.json"
     code = (
         "import json,os,pathlib; cwd=pathlib.Path.cwd(); "
@@ -60,7 +57,6 @@ def test_frontend_child_runs_from_disposable_source_mirror(tmp_path: Path) -> No
         "'source':(cwd/'src').is_dir(),'modules':(cwd/'node_modules').is_symlink()}))"
     )
 
-    # When: the wrapper starts a frontend command.
     result = subprocess.run(
         ["/bin/bash", str(RUNNER), "--cwd", "frontend", "--", sys.executable, "-c", code],
         cwd=REPO_ROOT,
@@ -80,7 +76,6 @@ def test_frontend_child_runs_from_disposable_source_mirror(tmp_path: Path) -> No
 
 
 def test_preparation_ignores_stale_playwright_artifacts_from_source_tree(tmp_path: Path) -> None:
-    # Given: a source frontend containing stale Playwright output and a wrapper-owned run root.
     source_root = tmp_path / "source"
     source_frontend = source_root / "frontend"
     source_frontend.mkdir(parents=True)
@@ -92,7 +87,6 @@ def test_preparation_ignores_stale_playwright_artifacts_from_source_tree(tmp_pat
     run_root = tmp_path / ".moldy-test-run.artifact-isolation"
     run_root.mkdir()
 
-    # When: the isolated-run preparer copies the source tree.
     result = subprocess.run(
         [
             sys.executable,
@@ -114,7 +108,6 @@ def test_preparation_ignores_stale_playwright_artifacts_from_source_tree(tmp_pat
 
 
 def test_real_next_type_setup_writes_only_inside_frontend_mirror(tmp_path: Path) -> None:
-    # Given: source metadata digests before invoking the installed Next boundary.
     frontend = REPO_ROOT / "frontend"
     watched = [frontend / "tsconfig.json", frontend / "next-env.d.ts"]
     before = {
@@ -131,7 +124,6 @@ def test_real_next_type_setup_writes_only_inside_frontend_mirror(tmp_path: Path)
         "process.exit(run.status??70)"
     )
 
-    # When: the wrapper runs real Next TypeScript setup for the disposable mirror.
     result = subprocess.run(
         ["/bin/bash", str(RUNNER), "--cwd", "frontend", "--", "node", "-e", node_code],
         cwd=REPO_ROOT,

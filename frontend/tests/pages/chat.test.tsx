@@ -15,7 +15,6 @@ import { http, HttpResponse } from 'msw'
 import { server } from '../setup'
 import { mockAgent, mockConversation, mockMessageList } from '../mocks/fixtures'
 
-// Mock scrollIntoView for jsdom
 Element.prototype.scrollIntoView = vi.fn()
 
 const mockPush = vi.fn()
@@ -44,7 +43,6 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/agents/agent-1/conversations/conv-1',
 }))
 
-// Mock React.use() for params Promise
 vi.mock('react', async () => {
   const actual = await vi.importActual('react')
   return {

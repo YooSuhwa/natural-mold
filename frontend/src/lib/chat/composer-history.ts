@@ -15,7 +15,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** assistant-ui ThreadMessage content(문자열 | 파트 배열)에서 평문 텍스트 추출. */
 export function extractMessageText(content: unknown): string {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return ''

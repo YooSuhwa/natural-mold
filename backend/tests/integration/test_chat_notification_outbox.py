@@ -275,7 +275,7 @@ async def test_the_installation_stop_queues_nothing_new_and_delivers_what_was_qu
             await producer.commit()
 
     await complete(queued_job)
-    await complete(queued_job)  # the same transition again is the same notice
+    await complete(queued_job)
     monkeypatch.setattr(settings, "chat_work_notifications_enabled", False)
     # Work that ends while the stop is on leaves no notice, whenever it was accepted.
     await complete(later_job)
@@ -822,7 +822,6 @@ async def test_persisted_chat_input_sends_one_goal_notice_and_no_approval(
         await block_goal(db, goal, "approval_pending", attempt=attempt, interrupt_id=interrupt_id)
         await db.commit()
 
-    # A new worker may encounter the same committed terminal run again.
     async with tenant_session(ctx, maker=sessions) as restarted:
         restored_goal = await restarted.get(ConversationGoal, goal_id)
         restored_attempt = await restarted.get(GoalAttempt, attempt_id)

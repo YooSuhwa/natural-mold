@@ -40,7 +40,6 @@ async def test_company_member_roles_suspension_and_exit_track_expected_tuples(
     session = await fixture.login(fixture.admin)
     base = f"/api/tenants/{tenant.id}"
     company = f"tenant:{tenant.id}"
-    # Join the company, then gain and swap a company role.
     added = await fixture.client.post(
         f"{base}/members",
         json={"user_id": str(fixture.target.id)},
@@ -94,7 +93,7 @@ async def test_company_exit_deletes_every_organization_tuple_behind_markers(
             principal_id=user.id,
         )
     )
-    shares = {org.id: uuid4() for org in orgs}  # a direct share in each organization
+    shares = {org.id: uuid4() for org in orgs}
     db.add_all(
         ResourceGrant(
             org_id=org,

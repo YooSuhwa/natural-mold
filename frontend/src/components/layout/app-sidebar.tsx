@@ -55,7 +55,6 @@ export function AppSidebar() {
     { label: t('nav.templates'), href: '/agents/new/template', icon: LayoutTemplateIcon, badge: 0 },
     { label: t('nav.marketplace'), href: '/marketplace', icon: StoreIcon, badge: 0 },
     { label: t('nav.workflows'), href: '/workflows', icon: WorkflowIcon, badge: 0 },
-    // 승인함 (plan 17.2): requests waiting for my decision from every run.
     { label: t('nav.approvals'), href: '/approvals', icon: InboxIcon, badge: pendingApprovals },
   ]
 
@@ -84,7 +83,6 @@ export function AppSidebar() {
       <SidebarContent className="min-h-0 px-1">
         <OrganizationSwitcher />
 
-        {/* New Agent Button */}
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
@@ -108,7 +106,6 @@ export function AppSidebar() {
 
         <SidebarSeparator />
 
-        {/* Build group — Templates, Marketplace, Approvals */}
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu className="gap-1">
@@ -138,7 +135,6 @@ export function AppSidebar() {
 
         <SidebarSeparator />
 
-        {/* Features group — Tools, MCP servers, Skills */}
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu className="gap-1">

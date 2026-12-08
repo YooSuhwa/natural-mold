@@ -147,7 +147,7 @@ describe('RunDetailClient nodes plan', () => {
     expect(children.querySelectorAll('li')).toHaveLength(2)
     expect(screen.getByText('항목 1')).toBeInTheDocument()
     expect(screen.getByText('항목 2')).toBeInTheDocument()
-    expect(screen.getByText('news')).toBeInTheDocument() // a switch case keeps its own name
+    expect(screen.getByText('news')).toBeInTheDocument()
   })
 
   it('answers an ask step with written text', async () => {

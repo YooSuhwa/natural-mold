@@ -89,7 +89,7 @@ def schedule(config: AuthzSettings) -> list[tuple[JobId, BaseTrigger]]:
     ]
     daily = (
         (JobId.AUTHZ_RECONCILE, "authz_reconcile_cron"),
-        (JobId.AUTHZ_DELEGATION_VALIDATE, "authz_delegation_cron"),  # F-03 (10.6)
+        (JobId.AUTHZ_DELEGATION_VALIDATE, "authz_delegation_cron"),
     )
     for job, name in daily:
         cron = getattr(config, name)
@@ -282,7 +282,7 @@ async def _with_store(job: JobId, store: TupleStore) -> None:
     if job is JobId.AUTHZ_OUTBOX_DRAIN:
         await drain_outbox(platform_sessions("authz.outbox_drain"), store, authz=runtime_authz())
     elif job is JobId.AUTHZ_RECONCILE:
-        await scheduled_reconcile(reconcile_sessions(), store)  # H-04: recorded run
+        await scheduled_reconcile(reconcile_sessions(), store)
     else:
         sessions = platform_sessions("authz.expiry_cleanup")
         await expire_grants(sessions, store, authz=runtime_authz())

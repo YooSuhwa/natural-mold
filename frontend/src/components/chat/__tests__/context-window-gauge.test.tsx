@@ -70,13 +70,12 @@ describe('ContextWindowGauge', () => {
       />,
     )
     const trigger = screen.getByRole('button')
-    expect(trigger).toBeInTheDocument() // 숨기지 않음
+    expect(trigger).toBeInTheDocument()
     expect(trigger.textContent).toContain('미설정')
     expect(trigger).toHaveAttribute(
       'aria-label',
       '컨텍스트와 사용 한도 열기 · 컨텍스트 크기 미설정',
     )
-    // 점유율(%) 텍스트는 없다.
     expect(trigger.textContent).not.toContain('%')
   })
 

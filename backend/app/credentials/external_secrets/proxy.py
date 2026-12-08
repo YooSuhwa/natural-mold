@@ -51,7 +51,6 @@ class ExternalSecretsProxy:
         self._providers.clear()
 
 
-# Process singleton.
 proxy = ExternalSecretsProxy()
 
 

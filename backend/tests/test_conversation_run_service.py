@@ -72,11 +72,9 @@ async def _seed_agent_and_conversation(
 async def test_first_run_snapshots_current_agent_policy_and_copies_provenance(
     db: AsyncSession,
 ) -> None:
-    # Given a never-executed conversation whose agent has an explicit false policy.
     agent, conversation = await _seed_agent_and_conversation(db)
     agent.runtime_policy = {"version": 1, "todo": {"enabled": False}}
 
-    # When its first durable run is accepted.
     run = await conversation_run_service.create_run(
         db,
         conversation_id=conversation.id,
@@ -105,7 +103,6 @@ async def test_first_run_snapshots_current_agent_policy_and_copies_provenance(
 async def test_existing_conversation_snapshot_survives_agent_policy_edit(
     db: AsyncSession,
 ) -> None:
-    # Given a completed run that fixed a conversation's legacy policy.
     agent, conversation = await _seed_agent_and_conversation(db)
     first = await conversation_run_service.create_run(
         db,
@@ -123,7 +120,6 @@ async def test_existing_conversation_snapshot_survives_agent_policy_edit(
     )
     agent.runtime_policy = {"version": 1, "todo": {"enabled": False}}
 
-    # When a follow-up run is accepted after the agent edit.
     follow_up = await conversation_run_service.create_run(
         db,
         conversation_id=conversation.id,
@@ -155,7 +151,6 @@ async def test_resume_rejects_parent_policy_tuple_mismatch_before_new_run(
     field_name: str,
     corrupted_value: int | str,
 ) -> None:
-    # Given an interrupted parent whose source was corrupted after creation.
     agent, conversation = await _seed_agent_and_conversation(db)
     parent = await conversation_run_service.create_run(
         db,
@@ -169,7 +164,6 @@ async def test_resume_rejects_parent_policy_tuple_mismatch_before_new_run(
     await conversation_run_service.transition_run(db, parent, "interrupted", interrupt_id="i-1")
     setattr(parent, field_name, corrupted_value)
 
-    # When resume attempts to target the corrupted parent.
     with pytest.raises(ConflictError) as exc:
         await conversation_run_service.create_run(
             db,

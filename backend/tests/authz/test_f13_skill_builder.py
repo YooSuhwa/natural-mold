@@ -95,14 +95,14 @@ async def test_skill_builder_run_refuses_after_can_edit_is_revoked(
     monkeypatch.setattr(system_models, "resolve_system_model", model)
     monkeypatch.setattr(skill_draft_workspace, "create_workspace", workspace)
 
-    with pytest.raises(ReachedModel):  # legacy: the private session lookup decides
+    with pytest.raises(ReachedModel):
         await _resolve(db, collector_case, private_scopes)
     _enforce(monkeypatch, (me, "can_use", improve_session), (me, "can_edit", improve_session))
     with pytest.raises(ReachedModel):
         await _resolve(db, collector_case, private_scopes)
     assert model.await_count == 2
 
-    _enforce(monkeypatch, (me, "can_use", improve_session))  # can_edit revoked
+    _enforce(monkeypatch, (me, "can_use", improve_session))
     with pytest.raises(AppError) as denied:
         await _resolve(db, collector_case, private_scopes)
     assert (denied.value.status, denied.value.code) == (403, "permission_required")
@@ -208,5 +208,5 @@ async def test_a_target_changed_before_the_lock_is_decided_again(
     events = _trace(db, monkeypatch, before_lock=retarget)
     with pytest.raises(AppError) as denied:
         await _resolve(db, collector_case, private_scopes)
-    assert denied.value.code == "SKILL_NOT_FOUND"  # nothing granted on the new target
+    assert denied.value.code == "SKILL_NOT_FOUND"
     assert events == [f"decide:{skill_case.first.id}", "lock", f"decide:{other.id}"]

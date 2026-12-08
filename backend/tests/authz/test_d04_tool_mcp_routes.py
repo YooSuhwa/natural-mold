@@ -22,7 +22,7 @@ from tests.authz.d04_support import (
 )
 from tests.authz.unit_scope_fixture import TEST_ORG_ID
 
-__all__ = ["authz"]  # fixture re-export
+__all__ = ["authz"]
 D04_MODULES = {
     "app.routers.tools",
     "app.routers.mcp",
@@ -46,9 +46,6 @@ def test_every_d04_route_declares_a_reviewed_non_legacy_policy() -> None:
         if isinstance(route, APIRoute) and route.endpoint.__module__ in D04_MODULES
     ]
     kinds = {policy_kind(route.endpoint) for route in routes}
-    # +1 SELF: GET /api/credentials/company-shared (P2-3); +1 RES: tool review (D11);
-    # +3 RES: approval defaults of a tool, an MCP server and an MCP tool (tool governance T2)
-    # +7 RES: registration state/re-request of a tool and a server, blocks of an MCP tool (T5)
     assert len(routes) == 66
     assert kinds == {"CATALOG", "CANDIDATES", "CAP", "RES", "SELF", "SUPER", "PUBLIC"}
 
@@ -116,7 +113,7 @@ async def test_enforce_tool_list_confirms_grant_candidates(
     authz.use(
         allow(
             ("can_use", f"tool:{shared.id}"),
-            ("can_use", f"tool:{unshared.id}"),  # no grant row: never a candidate
+            ("can_use", f"tool:{unshared.id}"),
         )
     )
     ids = {row["id"] for row in (await client.get("/api/tools")).json()}

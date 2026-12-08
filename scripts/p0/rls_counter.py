@@ -4,11 +4,9 @@
 # dependencies = ["anyio>=4,<5", "asyncpg>=0.29,<1", "sqlalchemy[asyncio]>=2,<3"]
 # ///
 
-# ─── How to run ───
 # 1. Install uv: curl -LsSf https://astral.sh/uv/install.sh | sh
 # 2. Set RLS_DATABASE_URL to a seeded disposable PostgreSQL database.
 # 3. Run: uv run scripts/p0/rls_counter.py
-# ──────────────────
 
 from __future__ import annotations
 

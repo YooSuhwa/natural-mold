@@ -1,4 +1,3 @@
-/** Tool approval API shapes (approval-modes-plan 3.5). */
 import type { ToolApprovalPath, ToolApprovalPolicyV1, ToolApprovalRule } from './runtime-policy'
 
 export type ToolApprovalKind = 'ask' | 'auto' | 'when' | 'hidden'

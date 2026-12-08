@@ -6,9 +6,6 @@ import type { SkillDetailTabSlots } from '../skill-detail-tab-shell'
 import { TextSkillEditor } from '../skill-detail-text-editor'
 import { PackageSkillEditor } from '../skill-detail-package-editor'
 
-// 소스 탭 편집·저장 루프 회귀 가드 — 구 다이얼로그 테스트 삭제로 생긴
-// 커버리지 공백을 메운다 (리뷰 R / B3).
-
 function renderTestSlots(slots: SkillDetailTabSlots) {
   return (
     <>
@@ -88,7 +85,6 @@ describe('TextSkillEditor (소스 탭)', () => {
     )
     expect(screen.getByRole('textbox')).toHaveValue('# 원본 본문')
 
-    // 버전 탭 롤백 → content 쿼리 refetch가 새 본문으로 착지.
     textContentHolder.content = '# 롤백된 본문'
     rerender(<TextSkillEditor skillId="skill-1">{renderTestSlots}</TextSkillEditor>)
 
@@ -153,7 +149,6 @@ describe('PackageSkillEditor (소스 탭)', () => {
     const user = userEvent.setup()
     render(<PackageSkillEditor skillId="skill-1">{renderTestSlots}</PackageSkillEditor>)
 
-    // SKILL.md가 기본 선택 — 원본 내용 렌더.
     const textarea = screen.getByRole('textbox')
     expect(textarea).toHaveValue('# SKILL.md 원본')
     const save = screen.getByRole('button', { name: '파일 저장' })

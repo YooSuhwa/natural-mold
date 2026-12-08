@@ -24,7 +24,6 @@ async def test_workflow_edit_replay(model_name: str, case: run.Case) -> None:
         if row["model"] == model_name and row["case"] == case.name
     )
     assert (recorded["ok"], recorded["notes"]) == (passed, notes)
-    # Preserve individually reviewed misses. A different failure in either case is a regression.
     known = {
         ("gpt-5.4-mini", "ambiguous"): ["kind proposal (expected question)"],
         ("gpt-5.4-mini", "llm_judge"): [f"agents {sorted([run.CLASSIFY, run.WRITE])}"],

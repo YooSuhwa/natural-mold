@@ -1,7 +1,3 @@
-/**
- * Comparing two workflow definitions (W3b-2, plan 3.7 "버전 기록 색 diff"): which nodes and
- * connections were added, removed or changed, drawn on one canvas.
- */
 import type { WorkflowDefinition, WorkflowEdge } from '@/lib/types/workflow'
 
 export type DiffStatus = 'added' | 'removed' | 'changed' | 'same'

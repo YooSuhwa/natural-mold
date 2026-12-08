@@ -74,7 +74,6 @@ RRF_K: Final = 60
 WEIGHTS: Final = (0.7, 0.15, 0.15)  # search, recency, importance
 EXPERIENCE_HALF_LIFE_DAYS: Final = 30.0
 FACT_HALF_LIFE_DAYS: Final = 180.0
-# Earlier messages of the query count a little less than the latest one.
 EARLIER_MESSAGE_WEIGHT: Final = 0.8
 KEYWORD_FLOOR: Final = 0.3
 # Cosine floor per ``model@dimensions``. A model without a measured floor is not used for
@@ -575,8 +574,6 @@ async def _ask_for_backfill(
         logger.info("memory backfill enqueue failed")
 
 
-# --- rendering ---------------------------------------------------------------------------
-
 _KIND_LABELS: Final = {
     "fact": "사실",
     "preference": "선호",
@@ -711,9 +708,6 @@ def select_within_budget(
     if chosen.items:
         chosen.tokens += fixed
     return chosen
-
-
-# --- run-level automatic recall -------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
@@ -1230,9 +1224,6 @@ async def _record_fallback(
         logger.info("memory recall fallback record failed", exc_info=True)
 
 
-# --- search_memory -------------------------------------------------------------------
-
-
 @dataclass(frozen=True, slots=True)
 class SearchHit:
     record: MemoryRecord
@@ -1343,9 +1334,6 @@ __all__ = [
     "term_share",
     "timed_recall_for_run",
 ]
-
-
-# --- preview (the memory screen's "회상 미리 보기", 5.9) ---------------------------------
 
 
 @dataclass(frozen=True, slots=True)

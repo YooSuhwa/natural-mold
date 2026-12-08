@@ -52,9 +52,7 @@ export const LANDING_TIMEOUT_MS = 5_000
 
 type SwitchPhase =
   | { readonly kind: 'idle' }
-  /** Org subtree unmounted; purging state and navigating. */
   | { readonly kind: 'purging' }
-  /** Purged; waiting for the router to reach the landing path. */
   | { readonly kind: 'landing'; readonly path: string }
 
 /**

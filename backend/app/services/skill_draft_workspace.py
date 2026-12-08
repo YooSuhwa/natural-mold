@@ -93,7 +93,7 @@ def seed_workspace_from_skill(skill: Skill, session_id: uuid.UUID) -> str:
         target.mkdir(parents=True, exist_ok=True)
         return storage_path
 
-    src = resolve_company_data_path(skill.storage_path, skill.tenant_id)  # I-08 fail closed
+    src = resolve_company_data_path(skill.storage_path, skill.tenant_id)
     if not src.exists():
         logger.warning(
             "skill draft seed skipped — source missing: skill=%s path=%s",
@@ -167,7 +167,7 @@ def copy_attachments_to_inputs(
     inputs_dir.mkdir(parents=True, exist_ok=True)
     copied: list[str] = []
     for attachment in attachments:
-        src = upload_data_path(attachment.storage_path, attachment.tenant_id)  # I-08
+        src = upload_data_path(attachment.storage_path, attachment.tenant_id)
         if not src.is_file():
             logger.warning(
                 "attachment copy skipped — blob missing: attachment=%s path=%s",
@@ -175,7 +175,6 @@ def copy_attachments_to_inputs(
                 src,
             )
             continue
-        # 파일명 새니타이즈: 경로 성분 제거(traversal 차단) + 빈 이름 방어.
         safe_name = Path(attachment.filename).name or f"attachment-{attachment.id}"
         destination = inputs_dir / safe_name
         counter = 1
@@ -520,7 +519,6 @@ def build_skill_draft_brief(session: SkillBuilderSession) -> dict[str, object]:
         except SkillMetadataError:
             slug = None
 
-    # 검증 레일 상태 카드용 요약 (M7 — 목업 "Credential 필요 여부" 행).
     from app.skills.moldy_metadata import (
         credential_requirements_from_metadata,
         load_moldy_metadata,

@@ -89,7 +89,6 @@ async def test_scoped_role_history_survives_upgrade_and_role_revocation(
             other = await seed_admin_race(sessions)
             # Seed with the current ORM before exercising the historical audit schema.
             await asyncio.to_thread(command.downgrade, config, "i68_conversation_gate")
-            # Both actors in the other company's PUT also belonged to a third company.
             async with maker.begin() as db:
                 db.add_all(
                     TenantMember(tenant_id=lab.tenant_b, user_id=user.id) for user in other.actors

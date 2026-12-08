@@ -24,10 +24,6 @@ from app.services.model_discovery import DiscoveredModel
 from tests.authz.unit_scope_fixture import create_test_credential, unit_context
 from tests.conftest import TEST_USER_ID
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 
 @pytest.fixture(autouse=True)
 async def _ensure_test_user(db: AsyncSession):
@@ -63,11 +59,6 @@ def _patch_async_client(handler: Callable[[httpx.Request], httpx.Response]):
     return patch.object(httpx.AsyncClient, "__init__", _init)
 
 
-# ---------------------------------------------------------------------------
-# OpenAI discovery
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_discover_openai_filters_and_enriches(db: AsyncSession) -> None:
     """OpenAI discovery filters non-chat models and adds catalog pricing."""
@@ -80,8 +71,8 @@ async def test_discover_openai_filters_and_enriches(db: AsyncSession) -> None:
                 "data": [
                     {"id": "gpt-4o"},
                     {"id": "gpt-4o-mini"},
-                    {"id": "text-embedding-3-large"},  # filtered
-                    {"id": "tts-1"},  # filtered
+                    {"id": "text-embedding-3-large"},
+                    {"id": "tts-1"},
                 ]
             },
         )
@@ -121,11 +112,6 @@ async def test_discover_openai_marks_already_registered(
     assert by_name["gpt-4o-mini"].already_registered is False
 
 
-# ---------------------------------------------------------------------------
-# Anthropic discovery
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_discover_anthropic_uses_static_catalog(db: AsyncSession) -> None:
     """Anthropic has no /models endpoint — discovery is offline."""
@@ -139,11 +125,6 @@ async def test_discover_anthropic_uses_static_catalog(db: AsyncSession) -> None:
     # Pricing should come from LiteLLM enrichment.
     assert any(m.cost_per_input_token is not None for m in results)
     assert all(m.source in {"litellm", "manual"} for m in results)
-
-
-# ---------------------------------------------------------------------------
-# OpenRouter discovery
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -201,11 +182,6 @@ async def test_discover_openrouter_uses_inline_pricing(
     assert free.source in {"litellm", "manual"}
 
 
-# ---------------------------------------------------------------------------
-# Google GenAI discovery
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_discover_google_filters_to_generate_content(
     db: AsyncSession,
@@ -224,7 +200,7 @@ async def test_discover_google_filters_to_generate_content(
                     },
                     {
                         "name": "models/embedding-001",
-                        "supportedGenerationMethods": ["embedContent"],  # filtered
+                        "supportedGenerationMethods": ["embedContent"],
                     },
                 ]
             },
@@ -243,11 +219,6 @@ async def test_discover_google_filters_to_generate_content(
     # the raw 1_048_576 token figure; the curated value rounds to 1M.
     assert results[0].context_window in {1_048_576, 1_000_000}
     assert results[0].max_output_tokens == 8192
-
-
-# ---------------------------------------------------------------------------
-# OpenAI Compatible discovery
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -293,11 +264,6 @@ async def test_discover_openai_compatible_requires_base_url(
         await model_discovery.discover_from_credential(db, cred)
 
 
-# ---------------------------------------------------------------------------
-# Dispatch errors
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_unknown_definition_raises(db: AsyncSession) -> None:
     cred = await _make_credential(
@@ -305,11 +271,6 @@ async def test_unknown_definition_raises(db: AsyncSession) -> None:
     )
     with pytest.raises(ValueError, match="discoverable"):
         await model_discovery.discover_from_credential(db, cred)
-
-
-# ---------------------------------------------------------------------------
-# DiscoveredModel.to_dict
-# ---------------------------------------------------------------------------
 
 
 def test_discovered_model_to_dict_serializes_decimal() -> None:

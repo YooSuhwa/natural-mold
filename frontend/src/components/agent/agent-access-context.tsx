@@ -4,7 +4,6 @@ import { createContext, useContext, type ReactNode } from 'react'
 
 import { agentCan } from '@/lib/authz/permissions'
 
-/** What the caller may do on the agent a settings screen edits (plan 13.9 row 2). */
 export interface AgentAccess {
   canEdit: boolean
   canShare: boolean

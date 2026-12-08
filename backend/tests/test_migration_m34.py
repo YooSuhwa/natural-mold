@@ -85,7 +85,6 @@ async def test_upgrade_downgrade_roundtrip_sqlite() -> None:
 
             alembic_op._proxy = op  # type: ignore[attr-defined]
 
-            # 1) upgrade — status + updated_at + index 추가
             mod.upgrade()
             inspector = inspect(conn)
             cols = {c["name"] for c in inspector.get_columns("message_events")}
@@ -104,7 +103,6 @@ async def test_upgrade_downgrade_roundtrip_sqlite() -> None:
             indexes = {ix["name"] for ix in inspector.get_indexes("message_events")}
             assert "idx_message_events_status" not in indexes
 
-            # 3) re-upgrade — m34 가 멱등하게 다시 적용되는지
             mod.upgrade()
             inspector = inspect(conn)
             cols = {c["name"] for c in inspector.get_columns("message_events")}
@@ -141,7 +139,6 @@ async def test_upgrade_preserves_existing_rows_with_default_status() -> None:
                 "  completed_at TIMESTAMP"
                 ")"
             )
-            # m33 시점 row 1건 시드
             conn.exec_driver_sql(
                 "INSERT INTO message_events "
                 "(id, conversation_id, assistant_msg_id, events) "
@@ -161,7 +158,7 @@ async def test_upgrade_preserves_existing_rows_with_default_status() -> None:
                 text("SELECT status, updated_at FROM message_events WHERE id='e1'")
             ).first()
             assert row is not None
-            assert row[0] == "completed"  # DEFAULT backfill
+            assert row[0] == "completed"
             assert row[1] is not None  # updated_at server_default(now)
     finally:
         engine.dispose()
@@ -199,13 +196,11 @@ async def test_check_constraint_rejects_invalid_status() -> None:
 
             mod.upgrade()
 
-            # 유효한 status 는 OK
             conn.exec_driver_sql(
                 "INSERT INTO message_events "
                 "(id, conversation_id, assistant_msg_id, events, status) "
                 "VALUES ('e1', 'c1', 'msg-1', '[]', 'streaming')"
             )
-            # 유효하지 않은 status 는 거부
             with pytest.raises(IntegrityError):
                 conn.exec_driver_sql(
                     "INSERT INTO message_events "

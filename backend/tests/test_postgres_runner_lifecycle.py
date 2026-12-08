@@ -34,12 +34,10 @@ from postgres_test_runner import _run_scenario  # noqa: E402
 
 
 def test_lane_dsns_round_trip_when_generated_for_loopback() -> None:
-    # Given one generated lane database target.
     raw = build_lane_dsns(
         user="runner", password="dummy-value", port=49152, database="moldy_pg_lane_a1"
     )
 
-    # When all three URLs cross the parser boundary.
     parsed = parse_lane_dsns(raw)
 
     # Then their non-driver target identity is exactly the same.
@@ -80,11 +78,9 @@ def test_lane_dsn_rejects_unsafe_or_mismatched_input_without_url(
     replacement: str,
     reason: str,
 ) -> None:
-    # Given valid generated URLs with one untrusted field replaced.
     raw = build_lane_dsns(user="runner", password="x", port=49152, database="moldy_pg_lane_a1")
     broken = raw._replace(**{field: replacement})
 
-    # When the boundary parser rejects the input.
     with pytest.raises(DsnContractError) as caught:
         parse_lane_dsns(broken)
 
@@ -94,11 +90,9 @@ def test_lane_dsn_rejects_unsafe_or_mismatched_input_without_url(
 
 
 def test_lane_env_does_not_inherit_provider_credentials(tmp_path: Path, monkeypatch) -> None:
-    # Given a provider credential in the parent environment.
     monkeypatch.setenv("OPENAI_API_KEY", "canary-must-not-cross")
     dsns = build_lane_dsns(user="runner", password="dummy", port=49152, database="moldy_pg_lane_a1")
 
-    # When the child environment is built.
     child = lane_env(dsns, tmp_path, tmp_path / "receipt.json")
 
     # Then the canary is absent while internally generated DSNs remain.
@@ -107,11 +101,9 @@ def test_lane_env_does_not_inherit_provider_credentials(tmp_path: Path, monkeypa
 
 
 def test_docker_argv_uses_environment_reference_not_password_value() -> None:
-    # Given an owned container identity and a real password canary.
     owner = OwnedContainer("private-owner", "public-run", "owned-name")
     password = "database-password-canary"
 
-    # When Docker receives its argv and narrowly scoped environment.
     argv = build_docker_run_argv(owner)
     environment = build_docker_env(password)
 
@@ -123,13 +115,11 @@ def test_docker_argv_uses_environment_reference_not_password_value() -> None:
 
 
 def test_docker_env_does_not_inherit_provider_key(monkeypatch) -> None:
-    # Given an unrelated provider key in the parent environment.
     monkeypatch.setenv("ANTHROPIC_API_KEY", "provider-canary")
     monkeypatch.setenv("DOCKER_HOST", "tcp://127.0.0.1:65535")
     monkeypatch.setenv("DOCKER_CONFIG", "/tmp/attacker-docker-config")
     monkeypatch.setenv("DOCKER_CONTEXT", "attacker-context")
 
-    # When the Docker client environment is built.
     child = build_docker_env("database-dummy")
 
     # Then only the database bootstrap secret crosses this boundary.
@@ -137,7 +127,6 @@ def test_docker_env_does_not_inherit_provider_key(monkeypatch) -> None:
 
 
 def test_runner_selects_all_marked_integration_nodes_not_only_directory(monkeypatch) -> None:
-    # Given a PostgreSQL lane environment and a process adapter that records its argv.
     dsns = build_lane_dsns(user="runner", password="dummy", port=49152, database="moldy_pg_lane_a1")
     environment = {
         "DATABASE_URL": dsns.async_url,
@@ -154,7 +143,6 @@ def test_runner_selects_all_marked_integration_nodes_not_only_directory(monkeypa
 
     monkeypatch.setattr("postgres_runner_runtime.run_command", record_command)
 
-    # When the canonical all scenario builds the pytest invocation.
     exit_code, _output = run_test_child(environment, "all")
 
     # Then it selects all repository integration markers, including nodes outside tests/integration.
@@ -200,7 +188,6 @@ def test_child_timeout_budgets_cover_full_sharded_and_focused_lanes(monkeypatch)
 def test_parent_signal_after_container_create_emits_progressive_cleanup_receipt(
     monkeypatch,
 ) -> None:
-    # Given a no-Docker runner whose parent signal lands after Docker returns an owned identity.
     container_id = "a" * 64
     captured_owner: list[OwnedContainer] = []
     monkeypatch.setattr(postgres_test_runner, "start_process_scope", lambda: None)
@@ -242,7 +229,6 @@ def test_parent_signal_after_container_create_emits_progressive_cleanup_receipt(
     previous = signal.getsignal(signal.SIGINT)
     signal.signal(signal.SIGINT, on_signal)
     try:
-        # When the runner handles a real parent SIGINT at that lifecycle boundary.
         outcome = _run_scenario("all", process_id=999999, process_identity="d" * 64)
     finally:
         signal.signal(signal.SIGINT, previous)
@@ -268,7 +254,6 @@ def test_parent_signal_after_container_create_emits_progressive_cleanup_receipt(
 
 
 def test_cleanup_failure_overrides_child_success(monkeypatch, tmp_path: Path) -> None:
-    # Given a successful child receipt with a captured before-snapshot.
     def isolated_mkdtemp(*, prefix: str) -> str:
         run_root = tmp_path / f"{prefix}fixture"
         run_root.mkdir()
@@ -306,7 +291,6 @@ def test_cleanup_failure_overrides_child_success(monkeypatch, tmp_path: Path) ->
         },
     )
 
-    # When the scenario records its cleanup receipt.
     outcome = _run_scenario("success", process_id=999999, process_identity="d" * 64)
 
     # Then cleanup failure cannot be represented as a passed scenario.
@@ -316,7 +300,6 @@ def test_cleanup_failure_overrides_child_success(monkeypatch, tmp_path: Path) ->
 
 
 def test_second_signal_during_cleanup_is_deferred_until_all_cleanup_finishes(monkeypatch) -> None:
-    # Given an interrupted scenario that receives SIGTERM while removing its container.
     cleanup_steps: list[str] = []
     monkeypatch.setattr(postgres_test_runner, "start_process_scope", lambda: None)
     monkeypatch.setattr(postgres_test_runner, "docker_ids", lambda: {"foreign"})
@@ -357,7 +340,6 @@ def test_second_signal_during_cleanup_is_deferred_until_all_cleanup_finishes(mon
     signal.signal(signal.SIGINT, on_signal)
     signal.signal(signal.SIGTERM, on_signal)
     try:
-        # When both signals cross the scenario and cleanup boundaries.
         outcome = _run_scenario("all", process_id=999999, process_identity="d" * 64)
     finally:
         signal.signal(signal.SIGINT, previous_int)

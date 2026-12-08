@@ -63,11 +63,6 @@ async def _make_session(
     return session
 
 
-# ---------------------------------------------------------------------------
-# 생성 / 시드
-# ---------------------------------------------------------------------------
-
-
 async def test_create_workspace_is_idempotent_and_relative(tmp_path: Path) -> None:
     session_id = uuid.uuid4()
 
@@ -132,11 +127,6 @@ async def test_seed_with_missing_source_yields_empty_workspace(
     assert list(seeded.iterdir()) == []
 
 
-# ---------------------------------------------------------------------------
-# 첨부 → inputs/ 복사
-# ---------------------------------------------------------------------------
-
-
 def _attachment(tmp_path: Path, *, filename: str, body: bytes = b"data") -> SimpleNamespace:
     blob = tmp_path / "uploads" / f"{uuid.uuid4()}.bin"
     blob.parent.mkdir(parents=True, exist_ok=True)
@@ -181,11 +171,6 @@ async def test_copy_attachments_skips_missing_blob(tmp_path: Path) -> None:
     assert copied == []
 
 
-# ---------------------------------------------------------------------------
-# 디렉토리 → SkillDraftFile 어댑터
-# ---------------------------------------------------------------------------
-
-
 async def test_load_draft_files_roles_and_exclusions(tmp_path: Path) -> None:
     session_id = uuid.uuid4()
     path = workspace.create_workspace(session_id)
@@ -194,8 +179,8 @@ async def test_load_draft_files_roles_and_exclusions(tmp_path: Path) -> None:
     (root / "inputs").mkdir()
     (root / "SKILL.md").write_text("# draft\n")
     (root / "references" / "guide.md").write_text("guide\n")
-    (root / "inputs" / "sample.csv").write_text("a,b\n")  # 시험 입력 — 제외
-    (root / "logo.png").write_bytes(b"\x89PNG\x00\x00binary")  # 바이너리 — skip
+    (root / "inputs" / "sample.csv").write_text("a,b\n")
+    (root / "logo.png").write_bytes(b"\x89PNG\x00\x00binary")
 
     files = workspace.load_draft_files(path)
 
@@ -207,11 +192,6 @@ async def test_load_draft_files_roles_and_exclusions(tmp_path: Path) -> None:
 
 async def test_load_draft_files_missing_dir_returns_empty() -> None:
     assert workspace.load_draft_files(f"skill-drafts/{uuid.uuid4()}") == []
-
-
-# ---------------------------------------------------------------------------
-# GC — 세션 상태 기준
-# ---------------------------------------------------------------------------
 
 
 async def test_gc_preserves_active_and_recent_sessions(db: AsyncSession, tmp_path: Path) -> None:

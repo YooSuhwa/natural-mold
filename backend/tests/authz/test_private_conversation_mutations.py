@@ -112,7 +112,6 @@ async def _mutate(db: AsyncSession, scenario: MutationScenario, operation: Opera
 async def test_conversation_mutation_requires_own_active_company(
     db: AsyncSession, mutation_conversation: MutationScenario, operation: Operation
 ) -> None:
-    # Given an explicitly scoped cached conversation and current membership state.
     row = mutation_conversation.row
     before_activity = row.last_activity_at.replace(tzinfo=None)
     before = (
@@ -122,7 +121,6 @@ async def test_conversation_mutation_requires_own_active_company(
         row.active_branch_checkpoint_id,
         row.source,
     )
-    # When a direct service call attempts the private mutation.
     if mutation_conversation.denied:
         with pytest.raises(AppError) as rejected:
             await _mutate(db, mutation_conversation, operation)
@@ -163,11 +161,9 @@ async def test_conversation_mutation_requires_own_active_company(
 async def test_side_chat_promotion_requires_current_private_scope(
     db: AsyncSession, mutation_conversation: MutationScenario
 ) -> None:
-    # Given a cached side conversation and an own, foreign or revoked actor.
     row = mutation_conversation.row
     row.source = "side_chat"
     await db.commit()
-    # When the service attempts to make it visible in ordinary history.
     if mutation_conversation.denied:
         with pytest.raises(AppError) as rejected:
             await conversation_side_chat_service.promote_side_chat(

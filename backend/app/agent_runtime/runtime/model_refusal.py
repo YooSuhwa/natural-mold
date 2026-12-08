@@ -44,7 +44,6 @@ MODEL_REFUSAL = "moldy_model_refusal"
 RETRY_SETTING = "model_refusal_retry"  # ``tenants.settings`` key
 RUN_ERROR_CODE = "model_refused"
 _MAX_CHAIN = 8
-# Finish reasons a provider reports on a response it filtered instead of answering.
 _FILTERED_FINISH = frozenset(
     {"content_filter", "refusal", "safety", "prohibited_content", "blocklist", "spii"}
 )

@@ -34,11 +34,6 @@ def _evaluation_set(evals: list) -> SkillEvaluationSet:
     )
 
 
-# ---------------------------------------------------------------------------
-# estimate_run — token heuristic
-# ---------------------------------------------------------------------------
-
-
 async def test_estimate_run_computes_token_heuristic() -> None:
     # 400 chars of case text → 100 case tokens.
     evals = [{"input": "a" * 300, "expected": "b" * 100}]
@@ -71,7 +66,6 @@ async def test_run_timeout_scales_with_case_count() -> None:
     floor = settings.skill_evaluation_run_timeout_seconds
     ceiling = settings.skill_evaluation_run_timeout_max_seconds
 
-    # 1 case × 3 arms × 60s = 180s == floor.
     assert effective_run_timeout_seconds(1, uses_baseline_comparison=True) == max(
         floor, 3 * case_timeout
     )
@@ -79,7 +73,6 @@ async def test_run_timeout_scales_with_case_count() -> None:
     assert effective_run_timeout_seconds(10, uses_baseline_comparison=True) == min(
         ceiling, 10 * 3 * case_timeout
     )
-    # A max-size set is capped by the ceiling, not left unbounded.
     assert effective_run_timeout_seconds(50, uses_baseline_comparison=True) == ceiling
     # baseline off → 2 arms/case, smaller budget.
     assert effective_run_timeout_seconds(5, uses_baseline_comparison=False) == min(
@@ -108,7 +101,6 @@ async def test_estimate_timeout_seconds_reflects_scaled_run_timeout() -> None:
     estimate = estimate_run(_evaluation_set([{"input": "x"}] * 10))
     from app.config import settings
 
-    # 10 cases → scaled timeout, not the fixed 180s floor.
     assert estimate.timeout_seconds == min(
         settings.skill_evaluation_run_timeout_max_seconds,
         10 * 3 * settings.skill_evaluation_case_timeout_seconds,
@@ -157,12 +149,7 @@ async def test_create_run_threads_baseline_into_persisted_estimate(
     )
     assert run.estimate is not None
     assert run.estimate["uses_baseline_comparison"] is False
-    assert run.estimate["model_call_count"] == 4  # 2 cases × 2 calls, not ×3
-
-
-# ---------------------------------------------------------------------------
-# estimate_run_priced — real pricing via system LLM model
-# ---------------------------------------------------------------------------
+    assert run.estimate["model_call_count"] == 4
 
 
 async def _seed_priced_system_model(db: AsyncSession, model_name: str = "priced-model") -> None:
@@ -181,7 +168,7 @@ async def _seed_priced_system_model(db: AsyncSession, model_name: str = "priced-
 
 async def test_estimate_run_priced_fills_cost(db: AsyncSession) -> None:
     await _seed_priced_system_model(db)
-    evals = [{"input": "a" * 400}]  # 100 case tokens
+    evals = [{"input": "a" * 400}]
 
     estimate = await estimate_run_priced(db, _evaluation_set(evals))
 
@@ -207,11 +194,6 @@ async def test_estimate_run_priced_degrades_without_pricing(db: AsyncSession) ->
     assert estimate.runner_model == "unpriced-model"
     assert estimate.pricing_available is False
     assert estimate.estimated_cost_usd == 0
-
-
-# ---------------------------------------------------------------------------
-# resolve_model_pricing / LlmUsageCollector
-# ---------------------------------------------------------------------------
 
 
 async def test_resolve_model_pricing_prefers_priced_row(db: AsyncSession) -> None:
@@ -242,7 +224,7 @@ async def test_usage_collector_rollup_with_pricing() -> None:
     collector.add_response(
         SimpleNamespace(usage_metadata={"input_tokens": 100, "output_tokens": 40})
     )
-    collector.add_response(SimpleNamespace(usage_metadata=None))  # scripted model — no usage
+    collector.add_response(SimpleNamespace(usage_metadata=None))
 
     pricing = ModelPricing(
         cost_per_input_token=Decimal("0.000001"),

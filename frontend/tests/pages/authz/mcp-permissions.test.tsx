@@ -308,7 +308,6 @@ describe('MCP server detail by permission level', () => {
     expect(await screen.findByRole('button', { name: /테스트/ })).toBeInTheDocument()
     expect(screen.getByLabelText('자격 증명')).toBeEnabled()
     expect(screen.queryByRole('button', { name: '삭제' })).not.toBeInTheDocument()
-    // Server editors set the server's approval default.
     await userEvent.selectOptions(screen.getByLabelText('이 서버 도구의 승인 기본값'), 'never')
     expect(state.approvalDefault).toHaveBeenCalledWith({
       toolId: undefined,

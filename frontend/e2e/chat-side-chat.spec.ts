@@ -23,7 +23,6 @@ async function capture(page: Page, name: string) {
 
 async function selectBody(page: Page, body: Locator) {
   await body.scrollIntoViewIfNeeded()
-  // Use the browser Selection API to select rendered DOM text, then exercise the real toolbar.
   await body.evaluate((element) => {
     const range = document.createRange()
     range.selectNodeContents(element)

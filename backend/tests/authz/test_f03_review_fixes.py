@@ -66,7 +66,7 @@ async def test_undelivered_outbox_defers_and_checks_use_higher_consistency(
     authz = enforce(monkeypatch, fake)
     agent, tool, _ = await _shared(db, authz)
     fake.tuples.clear()
-    request = GrantRequest("viewer", "user", TEST_USER_ID)  # queued, not yet in OpenFGA
+    request = GrantRequest("viewer", "user", TEST_USER_ID)
     await GrantService().grant(
         db, unit_context(OTHER_USER_ID), GrantTarget("tool", tool.id), request
     )
@@ -148,7 +148,7 @@ async def test_finalized_markers_are_revalidated_with_retry_on_outage(
     agent, tool, grant = await _shared(db, authz)
     change = await GrantService().revoke(db, unit_context(TEST_USER_ID), grant.id)
     await db.commit()
-    await apply_lifecycle(LifecycleChange(change.outbox_ids), authz)  # marker finalized
+    await apply_lifecycle(LifecycleChange(change.outbox_ids), authz)
     fake.unavailable = 1
     assert await revalidate_finalized(authz, maker=TestSession) == {TEST_ORG_ID: False}
     assert await link_state(agent.id, tool.id) == ("active", None)

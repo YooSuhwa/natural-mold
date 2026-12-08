@@ -69,7 +69,7 @@ async def test_legacy_runs_bind_every_link_with_the_same_statements(db: AsyncSes
         new = await prepare_authorized_runtime(
             tree, path="chat", context=ctx, db=db, identity=run, authz=legacy_service()
         )
-    assert new.tools_config == old and len(new.plan.tool_links) == 2  # nothing excluded
+    assert new.tools_config == old and len(new.plan.tool_links) == 2
     assert new.excluded_capabilities == [] and after == before
 
 

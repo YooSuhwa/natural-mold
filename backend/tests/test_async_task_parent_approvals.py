@@ -253,7 +253,6 @@ async def test_an_approval_given_while_three_tasks_work_is_kept_until_a_turn_is_
     await _finish(db, jobs[1].child_run_id)
     assert resumed in await _working(db, parent)
     assert len(await _working(db, parent)) == 3
-    # Nothing starts it a second time.
     await slots.recover_waiting()
     runs = await db.scalars(
         select(ConversationRun.id).where(
@@ -337,7 +336,6 @@ async def test_work_notices_switched_off_stop_the_notices_and_nothing_else(
     await end_as_worker(jobs[1], jobs[1].child_run_id)
     assert await notices() == [jobs[1].id]
 
-    # The company's administrator turns the notices off while four tasks are unfinished.
     setting = REGISTRY[CHAT_WORK_NOTIFICATIONS]
     monkeypatch.setitem(
         cast("dict[str, Setting]", REGISTRY),
@@ -372,5 +370,4 @@ async def test_work_notices_switched_off_stop_the_notices_and_nothing_else(
     inputs, steers = await _inbox(db, parent.scope.conversation_id)
     given = [entry.sender_task_id for entry in [*inputs, *steers]]
     assert sorted(given, key=str) == sorted((job.id for job in jobs), key=str)
-    # Only the notice from before the switch exists; none was added for the five after.
     assert await notices() == [jobs[1].id]

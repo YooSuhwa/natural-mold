@@ -27,7 +27,6 @@ async def test_initial_drafts_upgrade_downgrade_and_repeat_on_sqlite() -> None:
         async with engine.begin() as conn:
             await conn.run_sync(baseline_metadata().create_all)
             for _ in range(2):
-                # When: staged Alembic draft upgrades run in their declared order.
                 for operation in (m78.upgrade, m79.upgrade, m80.upgrade, m81.upgrade):
                     await conn.run_sync(execute, operation)
                 tables = await conn.run_sync(

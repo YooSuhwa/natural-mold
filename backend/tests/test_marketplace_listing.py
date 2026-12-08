@@ -166,11 +166,6 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
         yield session
 
 
-# ===========================================================================
-# Default listing (no ?is_listed param) — Spec §10.1 catalog gate
-# ===========================================================================
-
-
 class TestDefaultListing:
     @pytest.mark.asyncio
     async def test_default_listing_excludes_unlisted_public_items(
@@ -195,8 +190,8 @@ class TestDefaultListing:
         # Allowed: listed public + system + regular user's own items.
         assert "public-listed" in slugs
         assert "system-item" in slugs
-        assert "regular-private" in slugs  # owner sees own draft
-        assert "regular-unlisted" in slugs  # owner sees own unlisted
+        assert "regular-private" in slugs
+        assert "regular-unlisted" in slugs
 
         # MUST be excluded — non-owner cannot see these in default list.
         assert "public-unlisted" not in slugs, (
@@ -293,11 +288,6 @@ async def test_items_page_returns_envelope_before_uuid_detail_route(
     assert len(body["items"]) == 2
 
 
-# ===========================================================================
-# Explicit ?is_listed=true|false
-# ===========================================================================
-
-
 class TestIsListedFilter:
     @pytest.mark.asyncio
     async def test_is_listed_true_filter_narrows_to_explicitly_listed_items(
@@ -316,7 +306,6 @@ class TestIsListedFilter:
             resp = await client.get("/api/marketplace/items?is_listed=true")
         assert resp.status_code == 200
         slugs = {row["slug"] for row in resp.json()}
-        # Only public-listed has is_listed=True in the seed set.
         assert slugs == {"public-listed"}, (
             f"?is_listed=true must intersect with the visibility scope; got {slugs}"
         )
@@ -342,7 +331,6 @@ class TestIsListedFilter:
             "Moderation view missing public+is_listed=False candidate — "
             "super_user cannot approve listings"
         )
-        # Listed items excluded (the toggle is False).
         assert "public-listed" not in slugs
 
     @pytest.mark.asyncio
@@ -362,11 +350,6 @@ class TestIsListedFilter:
         assert "regular-unlisted" in slugs
 
 
-# ===========================================================================
-# visibility filter
-# ===========================================================================
-
-
 class TestVisibilityFilter:
     @pytest.mark.asyncio
     async def test_visibility_unlisted_excluded_from_lists_but_reachable_by_id(
@@ -378,7 +361,7 @@ class TestVisibilityFilter:
         """
 
         target = seeded["unlisted_vis"]
-        assert isinstance(target, MarketplaceItem)  # type narrow
+        assert isinstance(target, MarketplaceItem)
 
         async with await _client_for_user(_user(REGULAR_ID)) as client:
             list_resp = await client.get("/api/marketplace/items?visibility=unlisted")
@@ -407,11 +390,6 @@ class TestVisibilityFilter:
         # filter narrows AFTER the base visibility gate.
         assert "public-listed" not in slugs
         assert "public-unlisted" not in slugs
-
-
-# ===========================================================================
-# Combined: visibility + is_listed (frontend catalog default)
-# ===========================================================================
 
 
 class TestCatalogDefaultView:

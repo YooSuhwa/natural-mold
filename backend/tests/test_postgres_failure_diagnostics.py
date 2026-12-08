@@ -19,7 +19,6 @@ from tests.postgres_failure_diagnostics_support import (
 def test_failed_lifecycle_retains_redacted_traceback_after_owned_root_cleanup(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    # Given an early traceback, sensitive dummy values, and a long final summary.
     child_output = "\n".join(
         [
             "_____ test_archive_first _____",
@@ -34,7 +33,6 @@ def test_failed_lifecycle_retains_redacted_traceback_after_owned_root_cleanup(
     )
     _configure_failed_lifecycle_scenario(monkeypatch, tmp_path, child_output)
 
-    # When the failed child outcome survives owned-root cleanup.
     outcome = postgres_test_runner._run_scenario(
         "agent-lifecycle", process_id=999999, process_identity="d" * 64
     )
@@ -59,7 +57,6 @@ def test_failed_lifecycle_retains_redacted_traceback_after_owned_root_cleanup(
 def test_failed_all_retains_redacted_traceback_after_owned_root_cleanup(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    # Given the same bounded child failure evidence in the canonical all-mode runner.
     child_output = "\n".join(
         [
             "_____ test_all_mode_failure _____",
@@ -72,7 +69,6 @@ def test_failed_all_retains_redacted_traceback_after_owned_root_cleanup(
     )
     _configure_failed_lifecycle_scenario(monkeypatch, tmp_path, child_output)
 
-    # When the failed all-mode child outcome survives owned-root cleanup.
     outcome = postgres_test_runner._run_scenario(
         "all", process_id=999999, process_identity="d" * 64
     )
@@ -89,12 +85,10 @@ def test_failed_all_retains_redacted_traceback_after_owned_root_cleanup(
 
 
 def test_failure_diagnostics_reports_record_and_text_truncation_without_values() -> None:
-    # Given more structural records than the manifest bound and one oversized path.
     long_path = f"tests/{'a' * 600}.py:1: in test_long_path"
     locations = [f"tests/example_{index}.py:2: in test_failure" for index in range(69)]
     output = "\n".join([long_path, *locations, "Authorization: Bearer never-retain-this-value"])
 
-    # When structural diagnostics are built from the full child output.
     diagnostics = build_child_failure_diagnostics(output)
 
     # Then both bounds and omission truth remain explicit without raw values.
@@ -107,7 +101,6 @@ def test_failure_diagnostics_reports_record_and_text_truncation_without_values()
 
 
 def test_failure_diagnostics_accepts_only_safe_pipe_indented_exception_group_lines() -> None:
-    # Given pytest ExceptionGroup formatting around safe frames and unsafe arbitrary body lines.
     output = "\n".join(
         [
             "  | tests/integration/test_agent_lifecycle_chat_races.py:91: in test_archive_first",
@@ -119,7 +112,6 @@ def test_failure_diagnostics_accepts_only_safe_pipe_indented_exception_group_lin
         ]
     )
 
-    # When the structural parser receives pipe-indented group output.
     diagnostics = build_child_failure_diagnostics(output)
 
     # Then only the same strict safe frame and terminal exception records survive.

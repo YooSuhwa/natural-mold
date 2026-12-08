@@ -12,7 +12,6 @@ export function formatTokenPrice(perToken: number | null | undefined): string {
   if (perToken === null || perToken === undefined) return '—'
   const perMillion = Number(perToken) * PER_MILLION
   if (!Number.isFinite(perMillion)) return '—'
-  // 6 decimals max, strip trailing zeros for tidy display
   const rounded = perMillion.toFixed(6).replace(/\.?0+$/, '')
   return `$${rounded} / 1M`
 }

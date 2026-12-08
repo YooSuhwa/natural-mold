@@ -68,9 +68,6 @@ def _clear_env_fallback() -> None:
         model_factory._ENV_DEFAULTS[key] = ""
 
 
-# -- Helper: get_provider_keys -----------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_get_provider_keys_decrypts_anthropic(db: AsyncSession) -> None:
     """``get_provider_keys`` decrypts the api_key from a user credential and
@@ -154,9 +151,6 @@ async def test_is_llm_definition_membership() -> None:
     assert not credential_service.is_llm_definition("http_bearer")
 
 
-# -- sync_env_fallback_from_credentials --------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_sync_writes_credential_when_env_empty(
     db: AsyncSession,
@@ -187,7 +181,6 @@ async def test_env_key_takes_priority_over_credential(
 ) -> None:
     """Backward compat — ``.env`` value (captured in ``_ENV_DEFAULTS``) wins."""
 
-    # Simulate a deployment with ANTHROPIC_API_KEY=env-override in .env.
     model_factory._ENV_DEFAULTS["anthropic"] = "env-override"
     model_factory._ENV_FALLBACK["anthropic"] = "env-override"
 
@@ -231,9 +224,6 @@ async def test_sync_is_idempotent_after_credential_delete(
 
     await model_factory.sync_env_fallback_from_credentials(db)
     assert model_factory._ENV_FALLBACK["anthropic"] == ""
-
-
-# -- Lifespan + CRUD invalidate hooks ----------------------------------------
 
 
 @pytest.mark.asyncio
@@ -331,7 +321,6 @@ async def test_non_llm_credential_does_not_touch_env_fallback(
     )
     assert resp.status_code == 201
 
-    # Anthropic slot untouched — proves the hook short-circuited.
     assert model_factory._ENV_FALLBACK["anthropic"] == "preserve-me"
 
 
@@ -354,13 +343,9 @@ async def test_lifespan_syncs_credentials_to_env_fallback(
     )
     await db.commit()
 
-    # Simulate the lifespan-time call.
     await model_factory.sync_env_fallback_from_credentials(db)
 
     assert model_factory._ENV_FALLBACK["openai"] == "sk-startup"
-
-
-# -- Defensive: openai_compatible skip + bad cipher resilience ---------------
 
 
 @pytest.mark.asyncio
@@ -384,7 +369,6 @@ async def test_openai_compatible_credential_skipped(db: AsyncSession) -> None:
     keys = await credential_service.get_provider_keys(db)
 
     assert "openai_compatible" not in keys
-    # All standard slots remain absent.
     assert keys == {}
 
 
@@ -411,11 +395,9 @@ async def test_sync_swallows_decrypt_failure(
     # Must not raise — sync logs and continues.
     await model_factory.sync_env_fallback_from_credentials(db)
 
-    # Slot stays at the .env default (empty).
     assert model_factory._ENV_FALLBACK.get("anthropic", "") == ""
 
 
-# Sanity: ensure new symbols are exported.
 def test_module_exports_new_symbols() -> None:
     assert hasattr(credential_service, "LLM_DEFINITION_TO_ENV_KEY")
     assert hasattr(credential_service, "get_provider_keys")

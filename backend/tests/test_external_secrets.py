@@ -13,8 +13,6 @@ from app.credentials.external_secrets import (
     resolve_external_refs,
 )
 
-# -- EnvSecretsProvider ------------------------------------------------------
-
 
 @pytest.fixture
 def env_provider(monkeypatch: pytest.MonkeyPatch) -> EnvSecretsProvider:
@@ -54,9 +52,6 @@ async def test_env_provider_custom_prefix(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setenv("CUSTOM_FOO", "value")
     provider = EnvSecretsProvider(prefix="CUSTOM_")
     assert await provider.get_secret("FOO") == "value"
-
-
-# -- VaultSecretsProvider ----------------------------------------------------
 
 
 @pytest.fixture
@@ -127,9 +122,6 @@ async def test_vault_provider_missing_token_raises(
     provider.init(_S())
     with pytest.raises(RuntimeError):
         await provider.connect()
-
-
-# -- ExternalSecretsProxy + resolve_external_refs ----------------------------
 
 
 @pytest.mark.asyncio

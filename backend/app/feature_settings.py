@@ -48,7 +48,7 @@ class Setting:
     layers: tuple[Layer, ...]  # where a value may be stored, top first
     defaults: Mapping[TenantKind, Value]
     choices: tuple[Value, ...] = _SWITCH
-    requires: tuple[str, ...] = ()  # switches that must be on for this one to be on
+    requires: tuple[str, ...] = ()
     stop_flag: str | None = None  # ``config.settings`` flag: false stops it everywhere
     prerequisite_flag: str | None = None
     is_limit: bool = False  # numeric choices the organization may only narrow

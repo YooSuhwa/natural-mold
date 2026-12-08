@@ -85,10 +85,8 @@ async def policy_scenario(
 async def test_policy_initialization_requires_current_private_root_and_agent(
     db: AsyncSession, policy_scenario: PolicyScenario
 ) -> None:
-    # Given an uninitialized private conversation and explicit actor scope.
     row = policy_scenario.conversation
     assert row.runtime_policy_snapshot is None
-    # When policy initialization attempts to modify the persisted conversation.
     if policy_scenario.denied:
         with pytest.raises(AppError) as rejected:
             await ensure_conversation_runtime_policy(
@@ -152,7 +150,6 @@ async def test_side_chat_reuse_rejects_mismatched_existing_child(
     )
     db.add(child)
     await db.commit()
-    # When side-chat reuse attempts to traverse that invalid parent/child link.
     with pytest.raises(AppError) as rejected:
         await get_or_create_side_chat(db, parent.id, own)
     # Then the child remains foreign and is neither returned nor replaced.

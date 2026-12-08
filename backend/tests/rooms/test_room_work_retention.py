@@ -38,7 +38,6 @@ async def test_preview_and_sweep_preserve_bound_work(
     rows.conversation.updated_at = rows.run.created_at = rows.run.updated_at = old.replace(
         tzinfo=None
     )
-    # The requester transferred ownership before leaving the organization.
     rows.room.user_id = TEST_USER_ID
     if state == "archived":
         rows.room.archived_at = old

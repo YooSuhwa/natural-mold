@@ -58,7 +58,6 @@ async def test_shadow_evaluation_reports_openfga_verdict():
     assert verdict is Verdict.FORBIDDEN
 
 
-# 8.5: legacy mode never consults OpenFGA.
 async def test_legacy_mode_applies_legacy_verdict_without_hook_or_client():
     samples: list[ShadowSample] = []
     client = RecordingClient(grants("can_run", "can_edit"))

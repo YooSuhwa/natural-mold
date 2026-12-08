@@ -157,7 +157,6 @@ function Send({
   )
 }
 
-/** Picks files the way the attach button does, and lists what the composer holds. */
 function Attachments() {
   const aui = useAui()
   const names = useAuiState((state) =>

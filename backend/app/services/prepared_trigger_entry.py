@@ -231,7 +231,7 @@ async def _owned_prepared(request: RuntimeOwnershipRequest, digest: str) -> Asyn
     owner = OwnedRuntime(request, get_run_task_registry().worker_instance_id)
 
     async def failed(runtime: OwnedRuntime, error: BaseException) -> None:
-        await fail_owned_run(runtime, error, digest)  # shared error-code table (M2)
+        await fail_owned_run(runtime, error, digest)
 
     # Cancel poll + heartbeat so another worker's stale sweep spares us (M4).
     async with supervise_owned_run(owner, heartbeat=True, on_failure=failed):

@@ -284,7 +284,6 @@ export interface MemoryProposalSource {
   status: string
   kind: string
   /** Server read-time origin label (e.g. "사람이 확인함"). */
-  /** Read-time origin of the memory (plan 15, 5.4-8). */
   provenance: 'confirmed' | 'agent' | 'outside' | 'legacy'
 }
 
@@ -298,7 +297,6 @@ export interface MemoryProfileChange {
   agent_id: string | null
   line_id?: string | null
   text?: string
-  /** Source memory ids. */
   sources?: string[]
   trigger_id?: string
   /** `replace_section`: the new "recent" lines and the tips it adds. */
@@ -384,7 +382,6 @@ export interface MemoryProfileLine {
   id: string
   text: string
   origin: MemoryProfileLineOrigin
-  /** Source memory ids. */
   sources: string[]
   /** `false`: a source memory was revoked or deleted, so runs skip the line. */
   readable: boolean

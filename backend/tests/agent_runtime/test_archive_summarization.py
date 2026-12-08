@@ -259,7 +259,6 @@ async def test_a_refused_request_is_archived_as_its_placeholder(tmp_path: Path) 
     archived = b"".join(backend.iter_archive_bytes(state["_summarization_event"]["file_path"]))
     assert "원문-1".encode() not in archived
     assert REFUSED_INPUT_TEXT.encode() in archived
-    # The checkpoint keeps what the user wrote.
     assert state["messages"][0].content.startswith("원문-1")
 
 

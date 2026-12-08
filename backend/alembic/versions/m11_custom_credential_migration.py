@@ -337,7 +337,6 @@ def upgrade() -> None:
         ")"
     )
 
-    # 2) CUSTOM tool credential → connection 이관.
     _migrate_custom_credentials(bind)
 
     # 3) CREATE UNIQUE INDEX 전에 기존 duplicate 제거 — 그렇지 않으면
@@ -447,7 +446,6 @@ def downgrade() -> None:
         {"m": marker_like},
     )
 
-    # 6) Provenance 테이블 drop (upgrade step 1 역).
     op.execute("DROP TABLE IF EXISTS _m11_dedup_tool_remap")
     op.execute("DROP TABLE IF EXISTS _m11_dedup_connection_snapshot")
     op.execute("DROP TABLE IF EXISTS _m11_tool_backfill_provenance")

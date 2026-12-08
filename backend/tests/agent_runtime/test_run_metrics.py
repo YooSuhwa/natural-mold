@@ -58,12 +58,10 @@ def _tool_event(
 
 
 def test_accumulates_cumulative_model_usage_without_replay_inflation() -> None:
-    # Given: two real messages events, including a repeated cumulative model snapshot.
     clock = FakeMonotonicClock(12.0)
     accumulator = RunMetricsAccumulator(started_at=10.0, monotonic=clock)
     accumulator.start_model_generation()
 
-    # When: the stored protocol stream is replayed through the accumulator.
     accumulator.observe(
         _message_event(
             seq=1,
@@ -115,11 +113,9 @@ def test_accumulates_cumulative_model_usage_without_replay_inflation() -> None:
 
 
 def test_measures_active_model_generation_without_counting_tool_waits() -> None:
-    # Given: two model intervals separated by a long tool wait.
     clock = FakeMonotonicClock(1.0)
     accumulator = RunMetricsAccumulator(started_at=0.0, monotonic=clock)
 
-    # When: the lifecycle integration marks actual model start/finish boundaries.
     accumulator.start_model_generation()
     clock.now = 2.0
     accumulator.observe(
@@ -158,7 +154,6 @@ def test_measures_active_model_generation_without_counting_tool_waits() -> None:
 
 
 def test_preserves_known_usage_when_later_model_message_is_canceled_without_usage() -> None:
-    # Given: one model response has provider usage before a second response starts.
     clock = FakeMonotonicClock(1.0)
     accumulator = RunMetricsAccumulator(started_at=0.0, monotonic=clock)
     accumulator.observe(
@@ -177,7 +172,6 @@ def test_preserves_known_usage_when_later_model_message_is_canceled_without_usag
         )
     )
 
-    # When: the run is canceled before the second provider usage snapshot arrives.
     snapshot = accumulator.finalize("canceled")
 
     # Then: known usage survives, while its incomplete coverage is explicit.
@@ -187,14 +181,12 @@ def test_preserves_known_usage_when_later_model_message_is_canceled_without_usag
 
 
 def test_preserves_generation_duration_when_failure_precedes_first_token() -> None:
-    # Given: a provider call begins but fails before producing output content.
     clock = FakeMonotonicClock(1.0)
     accumulator = RunMetricsAccumulator(started_at=0.0, monotonic=clock)
     accumulator.start_model_generation("failed-model")
     clock.now = 3.0
     accumulator.finish_model_generation("failed-model")
 
-    # When: failure metrics are finalized.
     snapshot = accumulator.finalize("failed")
 
     # Then: model time is known, while first-token and throughput remain unknown.
@@ -205,7 +197,6 @@ def test_preserves_generation_duration_when_failure_precedes_first_token() -> No
 
 
 def test_empty_provider_usage_remains_unknown_and_incomplete() -> None:
-    # Given: a model invocation emits content but only an empty provider usage mapping.
     clock = FakeMonotonicClock(1.0)
     accumulator = RunMetricsAccumulator(started_at=0.0, monotonic=clock)
     accumulator.start_model_generation("model-empty-usage")
@@ -220,7 +211,6 @@ def test_empty_provider_usage_remains_unknown_and_incomplete() -> None:
     clock.now = 2.0
     accumulator.finish_model_generation("model-empty-usage")
 
-    # When: the run finalizes without a real token report.
     snapshot = accumulator.finalize("completed")
 
     # Then: no token zero is invented and coverage is explicitly incomplete.
@@ -233,7 +223,6 @@ def test_empty_provider_usage_remains_unknown_and_incomplete() -> None:
 
 
 def test_freezes_terminal_snapshot_and_ignores_late_protocol_events() -> None:
-    # Given: a run with measured usage reaches a terminal state.
     clock = FakeMonotonicClock(1.0)
     accumulator = RunMetricsAccumulator(started_at=0.0, monotonic=clock)
     accumulator.observe(
@@ -246,7 +235,6 @@ def test_freezes_terminal_snapshot_and_ignores_late_protocol_events() -> None:
     clock.now = 5.0
     frozen = accumulator.finalize("completed")
 
-    # When: time advances and both a late replay and additional apparent usage arrive.
     clock.now = 30.0
     accumulator.observe(
         _message_event(
@@ -270,7 +258,6 @@ def test_freezes_terminal_snapshot_and_ignores_late_protocol_events() -> None:
 
 
 def test_excludes_baseline_checkpoint_messages_but_keeps_current_final_only_usage() -> None:
-    # Given: a values snapshot contains a checkpoint message and this run's final-only message.
     event = stored_protocol_event(
         run_id="run-1",
         thread_id="thread-1",
@@ -297,7 +284,6 @@ def test_excludes_baseline_checkpoint_messages_but_keeps_current_final_only_usag
         baseline_message_identities={((), "before-run")},
     )
 
-    # When: the full checkpoint values event is consumed.
     accumulator.observe(event)
     snapshot = accumulator.finalize("completed")
 
@@ -307,14 +293,12 @@ def test_excludes_baseline_checkpoint_messages_but_keeps_current_final_only_usag
 
 
 def test_compacts_activity_to_one_model_entry_per_message_and_a_bounded_tail() -> None:
-    # Given: repeated cumulative model snapshots plus more activity than the retention cap.
     accumulator = RunMetricsAccumulator(
         started_at=0.0,
         monotonic=FakeMonotonicClock(1.0),
         activity_limit=2,
     )
 
-    # When: actual events are consumed.
     accumulator.observe(
         _message_event(
             seq=1,
@@ -343,7 +327,6 @@ def test_tracks_tool_and_subagent_calls_by_namespace_and_call_id() -> None:
     clock = FakeMonotonicClock(1.0)
     accumulator = RunMetricsAccumulator(started_at=0.0, monotonic=clock)
 
-    # When: synthesized protocol tool/task events arrive, including replayed starts.
     accumulator.observe(_tool_event(seq=1, call_id="shared", name="search"))
     accumulator.observe(_tool_event(seq=2, call_id="shared", name="search"))
     accumulator.observe(
@@ -393,7 +376,6 @@ def test_reads_usage_nested_in_v3_messages_stream_metadata() -> None:
     )
     accumulator = RunMetricsAccumulator(started_at=0.0, monotonic=FakeMonotonicClock(1.0))
 
-    # When: that adapted event reaches the collector.
     accumulator.observe(event)
     snapshot = accumulator.finalize("completed")
 
@@ -403,11 +385,9 @@ def test_reads_usage_nested_in_v3_messages_stream_metadata() -> None:
 
 
 def test_records_canceled_partial_run_without_inventing_first_token_or_usage() -> None:
-    # Given: a run is canceled before any model event or first content token.
     clock = FakeMonotonicClock(9.0)
     accumulator = RunMetricsAccumulator(started_at=5.0, monotonic=clock)
 
-    # When: its terminal state is recorded.
     snapshot = accumulator.finalize("canceled")
 
     # Then: known event counts remain zero, while provider/timing measurements remain unavailable.
@@ -424,14 +404,12 @@ def test_records_canceled_partial_run_without_inventing_first_token_or_usage() -
 
 
 def test_keeps_historical_metrics_unknown_when_complete_event_capture_is_unavailable() -> None:
-    # Given: an older run has terminal status but never had a complete protocol capture.
     accumulator = RunMetricsAccumulator(
         started_at=None,
         monotonic=FakeMonotonicClock(50.0),
         complete_event_capture=False,
     )
 
-    # When: the historical terminal state is represented for persistence.
     snapshot = accumulator.finalize("failed")
 
     # Then: no absent measurement is represented as a zero.

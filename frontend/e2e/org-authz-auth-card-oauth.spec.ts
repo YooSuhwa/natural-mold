@@ -71,20 +71,17 @@ test.describe('Auth card → OAuth popup → retry (G-05)', () => {
       const url = `/agents/${agent.id}/conversations/${conversation.id}`
       await page.goto(url)
       await expect(page.getByText('연결이 필요합니다')).toBeVisible({ timeout: 20_000 })
-      // 1. A reload restores the same pending card (latest attempt → "still not connected").
       await page.reload()
       await expect(page.getByText('연결이 필요합니다')).toBeVisible({ timeout: 20_000 })
       await expect(page.getByText('아직 연결되지 않았어요', { exact: false })).toBeVisible()
 
       expect(submissions).toHaveLength(0)
 
-      // 2. 연결하기 opens the OAuth popup at the provider.
       const popupPromise = page.waitForEvent('popup')
       await page.getByRole('button', { name: 'Slack 연결하기' }).click()
       const popup = await popupPromise
       await expect(page.getByText('팝업에서 연결을 마치면 다시 시도해요')).toBeVisible()
 
-      // 3. The callback page posts the completion; the card answers retry for attempt 2.
       await page.evaluate((credentialId) => {
         window.postMessage({ type: 'moldy.oauth.completed', credentialId }, window.location.origin)
       }, CREDENTIAL_ID)

@@ -31,3 +31,6 @@
 | ADR-024 | [Common execution contract for new features](adr-024-common-execution-contract.md) | Accepted (2026-11-01) |
 | ADR-025 | [Memory in three tiers, governed by the run path](adr-025-memory-tiers-and-run-paths.md) | Accepted (2026-11-07) |
 | ADR-026 | [Workflow execution on step rows, in the job worker](adr-026-workflow-execution.md) | Accepted (2026-11-09) |
+| ADR-029 | [룸과 Office에서 열람 권한이 바뀔 때의 표시 기준](adr-029-room-visibility-on-refresh.md) | 적용됨 |
+| ADR-030 | [채팅 URL을 바꿀 때 사이드바 선택 유지](adr-030-chat-navigator-route.md) | 적용됨 |
+| ADR-031 | [기능을 삭제할 때 의존성이 남았는지 확인하는 범위](adr-031-removed-feature-dependencies.md) | 적용됨 |

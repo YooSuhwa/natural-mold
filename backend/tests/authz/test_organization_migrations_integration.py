@@ -18,7 +18,6 @@ pytestmark = pytest.mark.integration
 
 
 def test_live_upgrade_downgrade_repeats_and_preserves_reviewed_constraints() -> None:
-    # Given: actual m77 history upgraded through the deployable m80 head.
     with organization_lab() as lab:
         expected = {table.name: table for table in schema_contract().tables}
         for _ in range(2):
@@ -57,7 +56,6 @@ def test_live_upgrade_downgrade_repeats_and_preserves_reviewed_constraints() -> 
                     (unique["name"], tuple(unique["column_names"]))
                     for unique in inspector.get_unique_constraints(name)
                 } == {(unique.name, unique.columns) for unique in expected[name].unique_constraints}
-            # Then: downgrade returns to m77 and the same live upgrade works again.
             command.downgrade(lab.config, "m77_side_chat_link")
             assert CORE_TABLES.isdisjoint(sa.inspect(lab.engine).get_table_names())
             assert "last_active_org_id" not in {
@@ -67,7 +65,6 @@ def test_live_upgrade_downgrade_repeats_and_preserves_reviewed_constraints() -> 
 
 
 def test_mapped_models_reject_cross_org_membership_and_clear_deleted_active_org() -> None:
-    # Given: the current head schema, two companies, one member in A, and a group in A.
     with organization_lab(at_head=True) as lab, Session(lab.engine) as session, session.begin():
         user = User(email="org-model@example.test", name="Organization user")
         tenants = [Tenant(name=name, slug=name, secrets_namespace=name) for name in ("a", "b")]
@@ -80,7 +77,6 @@ def test_mapped_models_reject_cross_org_membership_and_clear_deleted_active_org(
         group = Group(org_id=orgs[0].id, tenant_id=tenants[0].id, name="A group")
         session.add(group)
         session.flush()
-        # When: a group membership tries to substitute another organization's scope.
         with pytest.raises(IntegrityError), session.begin_nested():
             session.execute(
                 sa.insert(GroupMember).values(
@@ -194,5 +190,4 @@ def test_head_template_clone_matches_a_real_empty_head_upgrade() -> None:
     # Given: one empty database really upgraded to head, and one cloned from the lane template.
     with organization_lab() as real, organization_lab(at_head=True) as cloned:
         command.upgrade(real.config, "head")
-        # Then: schema, RLS state, policies, triggers, functions, seeded rows and revision match.
         assert _schema_and_rows(cloned.engine) == _schema_and_rows(real.engine)

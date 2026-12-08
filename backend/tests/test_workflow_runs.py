@@ -218,7 +218,7 @@ async def test_an_approved_request_continues_the_run(
     decided = await _decide(client, request, "approve")
     assert decided.status_code == 200, decided.text
     assert decided.json()["status"] == "approved"
-    assert (await _decide(client, request, "reject")).status_code == 409  # decided once
+    assert (await _decide(client, request, "reject")).status_code == 409
     assert (await client.get(f"/api/workflow-runs/{run['id']}")).json()["status"] == "running"
     assert await _job(run["id"]) == {"outcome": "completed"}
     detail = (await client.get(f"/api/workflow-runs/{run['id']}")).json()
@@ -312,7 +312,7 @@ async def test_a_step_cut_off_mid_run_is_unknown_and_never_runs_again(
     detail = (await client.get(f"/api/workflow-runs/{run['id']}")).json()
     assert (detail["status"], detail["current_node"]) == ("unknown", "classify")
     assert detail["steps"][-1]["status"] == "unknown"
-    assert await _job(run["id"]) == {"outcome": "unknown"}  # a reclaim changes nothing
+    assert await _job(run["id"]) == {"outcome": "unknown"}
     # Not finished: the runner is asked once, and the audit says which step and why.
     (request,) = (await client.get("/api/approvals")).json()["items"]
     assert (request["kind"], request["workflow_run_id"]) == ("business", run["id"])
@@ -619,9 +619,6 @@ async def test_a_request_of_another_organization_is_not_found(
     assert (await _decide(client, request, "approve")).status_code == 404
 
 
-# --- W4: the unknown-step check, agents rechecked at each step -----------------------
-
-
 async def _unknown(
     client: AsyncClient, db: AsyncSession, fake: FakeAgent, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[Any, Any]:
@@ -651,7 +648,7 @@ async def test_approving_an_unknown_step_runs_it_again_in_a_new_conversation(
     assert before is not None
     first_conversation, first_run = before.conversation_id, before.conversation_run_id
     assert (await _decide(client, request, "approve")).json()["status"] == "approved"
-    assert (await _decide(client, request, "approve")).status_code == 409  # once
+    assert (await _decide(client, request, "approve")).status_code == 409
     assert (await client.get(f"/api/workflow-runs/{run['id']}")).json()["status"] == "running"
     fake.answers.append({"category": "bug", "urgent": False})
     assert await _job(run["id"]) == {"outcome": "completed"}
@@ -687,7 +684,7 @@ async def test_rejecting_or_not_answering_an_unknown_step_fails_the_run(
     assert (await _decide(client, request, "reject")).json()["status"] == "rejected"
     detail = (await client.get(f"/api/workflow-runs/{run['id']}")).json()
     assert (detail["status"], detail["error_code"]) == ("failed", "step_outcome_unknown")
-    assert detail["steps"][-1]["status"] == "unknown"  # what happened stays on record
+    assert detail["steps"][-1]["status"] == "unknown"
     assert await _job(run["id"]) == {"outcome": "failed"}
     assert fake.calls == []
     (event,) = (
@@ -780,7 +777,7 @@ async def test_an_agent_no_longer_runnable_during_an_approval_wait_is_not_run(
     (request,) = (await client.get("/api/approvals")).json()["items"]
     assert (await _decide(client, request, "approve")).status_code == 200
     assert await _job(run["id"]) == {"outcome": "failed"}
-    assert len(fake.calls) == 1  # only the first step ran
+    assert len(fake.calls) == 1
     detail = (await client.get(f"/api/workflow-runs/{run['id']}")).json()
     assert (detail["error_code"], detail["steps"][-1]["node_id"]) == ("agent_missing", "answer")
 
@@ -808,8 +805,8 @@ async def test_a_worker_dying_after_a_stored_step_resumes_at_the_next_node(
         ("classify", "completed"),
     ]
     monkeypatch.setattr(runner, "_decision_branch", real_decision)
-    assert await _job(run["id"]) == {"outcome": "completed"}  # the next worker
-    assert len(fake.calls) == 1  # the agent step ran once
+    assert await _job(run["id"]) == {"outcome": "completed"}
+    assert len(fake.calls) == 1
     detail = (await client.get(f"/api/workflow-runs/{run['id']}")).json()
     assert [s["node_id"] for s in detail["steps"]] == [
         "start",

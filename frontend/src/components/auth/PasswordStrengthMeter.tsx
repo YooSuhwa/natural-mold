@@ -13,7 +13,6 @@ interface Score {
   segments: number
   /** Translation key under `auth.register.strength.*`, or 'tooShort'. */
   labelKey: 'tooShort' | 'weak' | 'medium' | 'strong' | 'veryStrong'
-  /** Tailwind class for active segments + label color. */
   tone: 'destructive' | 'warn' | 'success'
 }
 
@@ -24,7 +23,6 @@ function score(password: string): Score {
   if (length < 10) return { segments: 1, labelKey: 'weak', tone: 'warn' }
   if (length < 14) return { segments: 2, labelKey: 'medium', tone: 'warn' }
   if (length < 18) return { segments: 3, labelKey: 'strong', tone: 'success' }
-  // very strong: 18+ or mixed alphanum + symbol
   const hasLetter = /[a-zA-Z]/.test(password)
   const hasDigit = /\d/.test(password)
   const hasSymbol = /[^a-zA-Z0-9]/.test(password)

@@ -201,5 +201,4 @@ async def test_spec_preferred_model_id_ignores_hidden_model(db: AsyncSession) ->
         body=CreateAgentFromBlueprintIn(),
     )
 
-    # Fell back to the visible row, not the hidden ``preferred_model_id``.
     assert agent.model_id == visible.id

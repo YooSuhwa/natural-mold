@@ -66,7 +66,6 @@ function publishedBinder(kit: ModelKit, group: T.Group, file: boolean) {
   kit.box(group, "#e9d5a3", 0.224, 0.106, 0.012, 0, 0.1, 0.186, 0.005);
   kit.box(group, ink, 0.128, 0.012, 0.008, 0, 0.103, 0.196, 0);
   if (file) {
-    // Brass finger pull and index tab distinguish file binders from result folios.
     const pull = kit.shape(
       group,
       "review-binder-pull",

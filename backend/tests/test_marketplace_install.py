@@ -89,7 +89,6 @@ async def _make_published_skill_item(
 ) -> tuple[MarketplaceItem, MarketplaceVersion]:
     """Build a published skill item + version with snapshot bytes on disk."""
 
-    # Snapshot is a directory containing a SKILL.md file (package kind).
     import asyncio
 
     await asyncio.to_thread(_seed_snapshot, storage_path)
@@ -136,11 +135,6 @@ async def _make_published_skill_item(
     return item, version
 
 
-# ---------------------------------------------------------------------------
-# Tests
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_install_creates_skill_and_installation(
     client: AsyncClient, db: AsyncSession, tmp_path: Path
@@ -166,7 +160,6 @@ async def test_install_creates_skill_and_installation(
         assert body["installed_skill_id"] is not None
         assert body["is_dirty"] is False
 
-        # Installed skill row exists and filesystem snapshot was copied.
         skill = await db.get(Skill, uuid.UUID(body["installed_skill_id"]))
         assert skill is not None
         assert skill.user_id == TEST_USER_ID
@@ -181,7 +174,7 @@ async def test_install_creates_skill_and_installation(
         exists, has_skill_md = await asyncio.to_thread(
             _check_skill_files, resolve_data_path(skill.storage_path)
         )
-        assert exists  # package storage_path is dir
+        assert exists
         assert has_skill_md
 
 
@@ -366,7 +359,6 @@ async def test_delete_installation_soft_then_hard(
         )
     assert r3.status_code == 204
 
-    # Re-query — both gone.
     rows = (
         await db.execute(
             select(MarketplaceInstallation).where(

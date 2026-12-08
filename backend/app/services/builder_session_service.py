@@ -27,11 +27,6 @@ from app.schemas.builder import BuilderStatus
 logger = logging.getLogger("app.services.builder_service")
 
 
-# ---------------------------------------------------------------------------
-# 세션 CRUD
-# ---------------------------------------------------------------------------
-
-
 async def create_session(
     db: AsyncSession,
     context: OrgContext,
@@ -97,11 +92,6 @@ async def get_session(
     return result.scalar_one_or_none()
 
 
-# ---------------------------------------------------------------------------
-# 원자적 상태 전환 (재진입 방지)
-# ---------------------------------------------------------------------------
-
-
 async def claim_for_confirming(
     db: AsyncSession, session_id: uuid.UUID, context: OrgContext
 ) -> bool:
@@ -140,11 +130,6 @@ async def get_agent_by_id(
     return result.scalar_one_or_none()
 
 
-# ---------------------------------------------------------------------------
-# 카탈로그 조회 (서브에이전트 동적 주입용, AD-7)
-# ---------------------------------------------------------------------------
-
-
 def _get_middlewares_catalog() -> list[dict[str, Any]]:
     """사용 가능한 미들웨어 카탈로그를 조회한다.
 
@@ -159,11 +144,6 @@ def _get_middlewares_catalog() -> list[dict[str, Any]]:
     ]
 
 
-# ---------------------------------------------------------------------------
-# 모델 조회 (v3 노드 동적 주입용)
-# ---------------------------------------------------------------------------
-
-
 async def _get_default_model_name(db: AsyncSession) -> str:
     """에이전트에 할당할 기본 모델의 provider:model_name을 조회한다.
 
@@ -176,7 +156,6 @@ async def _get_default_model_name(db: AsyncSession) -> str:
     from app.config import settings
     from app.models.model import Model
 
-    # 1. 환경변수
     if settings.default_agent_model:
         return settings.default_agent_model
 

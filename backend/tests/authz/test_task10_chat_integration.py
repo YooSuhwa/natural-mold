@@ -93,7 +93,7 @@ async def test_native_chat_lease_first_archive_commits_during_parked_leaf_then_f
 
     run = _start(harness)
     await gate.wait_entered()
-    response = await finish(task10_lane.lifecycle(admin, "archive"))  # never waits on the leaf
+    response = await finish(task10_lane.lifecycle(admin, "archive"))
     assert not run.done()
     gate.release.set()
     row = await finish(run)
@@ -109,11 +109,10 @@ async def test_native_chat_archive_first_terminalizes_without_dispatch(
 ) -> None:
     harness = await _chat(task10_lane, tmp_path, [AIMessage("never")])
     admin = await task10_lane.admin(harness.seeded.graph.context)
-    cfg = await ekit.entry_cfg(harness)  # accepted before the archive commits
+    cfg = await ekit.entry_cfg(harness)
     assert (await task10_lane.lifecycle(admin, "archive")).status_code == 200
 
     seeded = harness.seeded
-    # The worker's entry gateway refuses the archived organization before any task.
     with pytest.raises(NotFoundError):
         await conversation_run_worker.start_conversation_run(
             run_id=seeded.run_id,
@@ -343,7 +342,6 @@ async def test_native_chat_mcp_timeout_cleans_up_before_marker(
 
     row = await finish(_start(harness))
 
-    # The shared pre-marker code table (run_error_codes) surfaces the cause's machine code.
     assert (row.status, row.error_code) == ("failed", "mcp_preparation_failed")
     assert row.runtime_materialized_at is None and harness.leases == []
     assert server.discoveries == 1 and server.open_sessions == 0 and kit.SENDS == []

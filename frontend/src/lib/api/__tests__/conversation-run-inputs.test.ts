@@ -31,26 +31,21 @@ describe('conversationRunInputsApi', () => {
   })
 
   it('parses the authoritative queue list when the response is valid', async () => {
-    // Given a valid server queue envelope.
     apiFetch.mockResolvedValue({ queue_paused: false, items: [pendingInput] })
 
-    // When the conversation queue is loaded.
     const result = await conversationRunInputsApi.list('conversation/one')
 
-    // Then the encoded owner-scoped endpoint and parsed server item are returned.
     expect(apiFetch).toHaveBeenCalledWith('/api/conversations/conversation%2Fone/run-inputs')
     expect(result.items[0]?.attachment_ids).toEqual(['attachment-1'])
   })
 
   it('sends revisioned edit, delete, reorder, and promotion mutations', async () => {
-    // Given successful server mutation responses.
     apiFetch
       .mockResolvedValueOnce(pendingInput)
       .mockResolvedValueOnce({ ...pendingInput, status: 'canceled' })
       .mockResolvedValueOnce([pendingInput])
       .mockResolvedValueOnce({ ...pendingInput, priority: 100 })
 
-    // When every pending-item mutation is issued.
     await conversationRunInputsApi.edit('conversation/one', 'input/one', {
       expectedRevision: 3,
       input: { messages: [{ role: 'user', content: 'edited' }] },
@@ -62,7 +57,6 @@ describe('conversationRunInputsApi', () => {
     ])
     await conversationRunInputsApi.promote('conversation/one', 'input/one', 5)
 
-    // Then each request carries the exact current revision without reusing a run request id.
     expect(apiFetch.mock.calls).toEqual([
       [
         '/api/conversations/conversation%2Fone/run-inputs/input%2Fone',
@@ -96,13 +90,10 @@ describe('conversationRunInputsApi', () => {
   })
 
   it('rejects malformed queue responses at the API boundary', async () => {
-    // Given a response whose revision cannot be used for safe mutation.
     apiFetch.mockResolvedValue({ queue_paused: false, items: [{ ...pendingInput, revision: 0 }] })
 
-    // When the response crosses the client boundary.
     const result = conversationRunInputsApi.list('conversation/one')
 
-    // Then parsing fails instead of admitting an unusable queue item.
     await expect(result).rejects.toMatchObject({ name: 'ZodError' })
   })
 
@@ -148,13 +139,10 @@ describe('conversationRunInputsApi', () => {
   })
 
   it('resumes the durable queue through its explicit owner-scoped endpoint', async () => {
-    // Given a paused queue response that becomes active.
     apiFetch.mockResolvedValue({ queue_paused: false, items: [pendingInput] })
 
-    // When the queue is explicitly resumed.
     const result = await conversationRunInputsApi.resume('conversation/one')
 
-    // Then the server result is parsed and the mutation endpoint is used.
     expect(apiFetch).toHaveBeenCalledWith(
       '/api/conversations/conversation%2Fone/run-inputs/resume',
       { method: 'POST' },

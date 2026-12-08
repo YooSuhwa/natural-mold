@@ -73,7 +73,7 @@ async def test_trigger_writes_require_agent_can_run(client: AsyncClient, test_ap
         assert run_now.status_code == 404 and _code(run_now) == "AGENT_NOT_FOUND"
         listed = await client.get("/api/triggers")  # PRIVATE reads need no agent decision
         assert [row["id"] for row in listed.json()] == [trigger_id]
-        assert listed.json()[0]["status"] == "active"  # denied updates never wrote
+        assert listed.json()[0]["status"] == "active"
         _install(test_app, _service("enforce", {(USER, "can_run", f"agent:{agent_id}")}))
         assert (await client.post(f"/api/agents/{agent_id}/triggers", json=TRIGGER)).status_code
         ok = await client.patch(f"/api/triggers/{trigger_id}", json={"status": "paused"})
@@ -109,10 +109,10 @@ async def test_fire_time_requires_owner_can_run(client: AsyncClient, monkeypatch
             await require_trigger_actor(db, trigger)
         assert denied.value.code == "AGENT_NOT_FOUND"
         blocked = await claim_trigger_run(db, trigger_id, trigger_uuid, force=True)
-        assert isinstance(blocked, AgentTriggerRun)  # F-08: BLOCKED, not a silent skip
+        assert isinstance(blocked, AgentTriggerRun)
         assert (blocked.status, blocked.reason_code) == ("failed", "permission_revoked")
         runs = await db.scalar(select(func.count()).select_from(AgentTriggerRun))
-        assert runs == 1  # only the blocked record; nothing was executed
+        assert runs == 1
     allowed = _service("enforce", {(USER, "can_run", f"agent:{agent_id}")})
     monkeypatch.setattr(runtime, "_current", allowed)
     async with TestSession() as db:

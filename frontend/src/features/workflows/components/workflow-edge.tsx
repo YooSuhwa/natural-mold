@@ -22,7 +22,6 @@ export type WorkflowEdgeData = {
 
 export type WorkflowFlowEdge = Edge<WorkflowEdgeData, 'workflow'>
 
-/** A connection with a "+" in the middle that inserts a node on it. */
 export function WorkflowEdgeLine(props: EdgeProps<WorkflowFlowEdge>) {
   const t = useTranslations('workflows')
   // Turn just above the target, not halfway: a line that skips rows (a "no" branch joining

@@ -145,7 +145,7 @@ def observe(
             continue
         if live in (tool.approved_fingerprint, tool.rejected_fingerprint):
             if live == tool.approved_fingerprint and tool.pending_definition is not None:
-                tool.pending_definition = None  # the server went back to the approved one
+                tool.pending_definition = None
                 tool.pending_fingerprint = None
             continue
         if live != tool.pending_fingerprint:

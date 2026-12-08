@@ -89,10 +89,8 @@ def test_server_timezone_matches_the_utc_browser(
 def test_isolated_next_build_directory_uses_dot_next_component(
     tmp_path: Path, project: Project
 ) -> None:
-    # Given: every supported isolated project.
     environment = _environment(tmp_path, project)
 
-    # When: the runner derives its Next output directory.
     build_directory = Path(environment["E2E_NEXT_BUILD_DIR"])
 
     # Then: Next sees its standard ignored build component and never the watched legacy path.

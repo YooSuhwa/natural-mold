@@ -31,7 +31,6 @@ IN_30_DAYS = GRANTED + timedelta(days=30)
 EXPIRY = {"grant_time": "2026-10-01T00:00:00Z", "grant_duration": "2592000s"}
 CHAT_ONLY: dict[str, JsonValue] = {"allowed_sources": ["CHAT"]}
 CASES: list[tuple[str, rows.Row, set[RelationTuple]]] = [
-    # resource_grants state=active -> principal relation resource
     ("user_viewer", grant("skill", "viewer", "user", U), specs("user:U viewer skill:R")),
     ("group_editor", grant("tool", "editor", "group", G), specs("group:G#member editor tool:R")),
     ("user_manager", grant("agent", "manager", "user", U), specs("user:U manager agent:R")),
@@ -78,7 +77,6 @@ CASES: list[tuple[str, rows.Row, set[RelationTuple]]] = [
         ),
         {spec("agent:A consumer mcp_server:R", "allowed_run_source", **CHAT_ONLY)},
     ),
-    # system tool/skill/MCP x allowed org -> allowed_org + organization#member consumer
     *[
         (
             f"system_{kind}_allowed_org",
@@ -91,13 +89,11 @@ CASES: list[tuple[str, rows.Row, set[RelationTuple]]] = [
         (f"system_{kind}_fanout", fanout(kind), specs(f"organization:O#member consumer {kind}:R"))
         for kind in ("tool", "skill", "mcp_server")
     ],
-    # visible model x company x org -> organization#member consumer llm_model
     (
         "visible_model_fanout",
         fanout("llm_model", resource_id=M),
         specs("organization:O#member consumer llm_model:M"),
     ),
-    # company credential (scope=tenant) x allowed org -> allowed_org + consumer
     (
         "tenant_credential_allowed_org",
         grant("credential", "allowed_org", "organization", ORG),

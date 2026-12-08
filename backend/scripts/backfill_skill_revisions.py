@@ -1,7 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
 # ///
-# --- How to run ---
 # Dry run:
 #   uv run python scripts/backfill_skill_revisions.py --dry-run
 # Apply:

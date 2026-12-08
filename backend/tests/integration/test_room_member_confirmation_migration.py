@@ -38,7 +38,6 @@ def _seed_i70(db: Connection, tenant: UUID) -> set[UUID]:
             ),
             {**scope, "archive_time": archive_time, "delete_time": delete_time},
         )
-        # The same human had a past interval and then rejoined the room.
         db.execute(
             sa.text(
                 "INSERT INTO room_member_periods "

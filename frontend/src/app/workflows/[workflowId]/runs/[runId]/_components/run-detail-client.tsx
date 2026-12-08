@@ -22,7 +22,6 @@ import { cn } from '@/lib/utils'
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
 import { RUN_TERMINAL, type WorkflowRunDetail, type WorkflowStepRun } from '@/lib/types/workflow'
 
-/** 실행 상세 (appendix D): summary, step timeline, the selected step, the approval card. */
 export function RunDetailClient({ workflowId, runId }: { workflowId: string; runId: string }) {
   const t = useTranslations('workflows.runs')
   const run = useWorkflowRun(runId)

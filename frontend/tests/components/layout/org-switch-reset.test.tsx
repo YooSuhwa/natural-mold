@@ -297,7 +297,6 @@ describe('organization switch reset (B-09)', () => {
     queryClient.setQueryData(['artifacts', 'artifact-prev-1'], { id: 'artifact-prev-1' })
     queryClient.setQueryData(organizationQueryKeys.org(PREV_ORG), { id: PREV_ORG })
 
-    // Sanity: the previous org's ids really are present on every surface first.
     expect(capturedStore).not.toBeNull()
     expect(view.container.innerHTML).toContain('conv-prev-1')
     expect(snapshotQueryCache(queryClient)).toContain('agent-prev-1')
@@ -323,7 +322,6 @@ describe('organization switch reset (B-09)', () => {
     expect(nav.replace).toHaveBeenCalledWith('/')
     expect(signalDuringSwitch?.aborted).toBe(true)
     expect(screenMountedDuringSwitch).toBe(false)
-    // After the switch, requests run again under the new generation.
     expect(withOrgScopeSignal('/api/agents')?.aborted).toBe(false)
     // Atoms backed by web storage re-read it in the new store: empty.
     expect(capturedStore?.get(chatNavigatorStore.expandedAgentIdsAtom)).toEqual([])
@@ -406,7 +404,6 @@ describe('org-scoped request signal', () => {
     expect(withOrgScopeSignal('/api/agents')?.aborted).toBe(true)
     act(() => finishOrgSwitch())
     expect(withOrgScopeSignal('/api/agents')?.aborted).toBe(false)
-    // A token from the previous generation stays aborted.
     expect(signalForOrgScope(token, '/api/agents')?.aborted).toBe(true)
   })
 

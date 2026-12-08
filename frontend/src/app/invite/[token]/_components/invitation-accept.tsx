@@ -15,7 +15,6 @@ import { useLogout } from '@/lib/hooks/useAuth'
 import type { User } from '@/lib/types/user'
 import { inviteFailure } from '@/features/organizations/lib/invite-error'
 
-/** S12 초대 수락 (`/invite/[token]`, public route): sign up, log in, or join. */
 export function InvitationAccept({ token }: { token: string }) {
   const t = useTranslations('auth.invite')
   // Raw session read: a 401 here means "logged out", not an expired-session storm.

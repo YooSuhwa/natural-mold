@@ -18,11 +18,9 @@ interface ContextWindowGaugeProps {
   readonly usage: TokenUsageBreakdown | null
   /** 모델 컨텍스트 창 한도(토큰). null이면 비활성. */
   readonly contextWindow: number | null | undefined
-  /** 게이지 옆에 함께 표시할 모델명. */
   readonly modelName?: string
 }
 
-// 14px ring. r=6 → circumference 2π·6 ≈ 37.699.
 const RING_RADIUS = 6
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
 

@@ -45,11 +45,6 @@ logger = logging.getLogger(__name__)
 _DUMMY_PASSWORD_HASH = hash_password("__timing_pad__")
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
 def client_ip(request: Request) -> str | None:
     """Best-effort IP extraction (X-Forwarded-For first, then peer)."""
 
@@ -63,21 +58,11 @@ def user_agent(request: Request) -> str | None:
     return request.headers.get("user-agent")
 
 
-# ---------------------------------------------------------------------------
-# Register
-# ---------------------------------------------------------------------------
-
-
 async def register(
     db: AsyncSession, payload: RegisterRequest, request: Request
 ) -> registration_service.Registration:
     """Apply registration policy and atomically prepare account/scope membership."""
     return await registration_service.register(db, payload, request)
-
-
-# ---------------------------------------------------------------------------
-# Authenticate (login)
-# ---------------------------------------------------------------------------
 
 
 async def authenticate(db: AsyncSession, *, email: str, password: str) -> User:
@@ -123,11 +108,6 @@ async def authenticate(db: AsyncSession, *, email: str, password: str) -> User:
             status=401,
         )
     return user
-
-
-# ---------------------------------------------------------------------------
-# Token issuance + refresh rotation
-# ---------------------------------------------------------------------------
 
 
 async def issue_tokens(
@@ -260,7 +240,7 @@ async def _perform_rotation(
     (see :func:`rotate_refresh` chain-walk loop).
     """
 
-    await refresh_session_gate(db, user, old_row.auth_method)  # H-08 SSO required
+    await refresh_session_gate(db, user, old_row.auth_method)
     access, new_row, new_refresh, csrf = await _issue_tokens_with_row(
         db, user, request, old_row.auth_method
     )

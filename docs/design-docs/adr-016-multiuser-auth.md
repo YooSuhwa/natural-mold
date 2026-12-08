@@ -296,6 +296,10 @@ async def verify_csrf(request: Request) -> None:
 
 ### 6.2 라우터 적용 규칙
 
+대화 소유권 의존성을 쓰는 변경 요청은 본문 검증과 소유권 조회에 앞서 CSRF를 검사한다. 따라서 다른 사용자의 대화라도 CSRF 토큰이 빠지면 403이고, 유효한 토큰을 보낸 뒤에야 대화의 존재를 감추는 404를 반환한다.
+
+스트림 커서, 대화에 속한 하위 리소스, 큐의 원자적 변경처럼 권한 확인이 조회나 변경과 한 트랜잭션을 이뤄야 하는 경로는 서비스에서 확인한다. `test_multiuser_isolation.py`는 이렇게 검토한 예외를 라우트 단위로 고정한다. 같은 핸들러에 경로를 하나 더 등록해도 별도 검토가 필요하다.
+
 - 모든 도메인 라우터: `Depends(get_current_user)` + `Depends(verify_csrf)`(mutation에 한함).
 - `templates`, `models`의 create/update/delete: `Depends(require_super_user)`로 교체.
 - `health`, `/api/auth/login|register|refresh`, `shares/{token}/...`: 인증 의존성 없음.

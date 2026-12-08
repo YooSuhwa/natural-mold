@@ -129,10 +129,8 @@ test.describe('Health check', () => {
     await expect(page.getByRole('heading', { name: '모델' })).toBeVisible()
     await expect(page.getByText('GPT-4o mini')).toBeVisible()
 
-    // Initial healthy chip
     await expect(page.getByText('정상', { exact: true }).first()).toBeVisible()
 
-    // Click "상태 확인" action — request fires, list refetches, chip swaps to 주의.
     await page.getByTestId('check-now-model-1').click()
     await expect(page.getByText('주의', { exact: true }).first()).toBeVisible()
   })
@@ -143,20 +141,15 @@ test.describe('Health check', () => {
 
     await page.goto('/models')
 
-    // Open the edit dialog by clicking the row
     await page.getByText('GPT-4o mini').click()
 
-    // Switch to the Health tab
     await page.getByTestId('health-tab').click()
 
-    // The chart container should be visible
     await expect(page.getByTestId('health-history-chart')).toBeVisible()
-    // 30 timeline cells (status strip)
     const timeline = page.getByTestId('status-timeline')
     await expect(timeline).toBeVisible()
     await expect(timeline.locator('[data-status]')).toHaveCount(30)
 
-    // Latest probe metadata is surfaced in the panel header
     await expect(page.getByText(/최근 프로브/)).toBeVisible()
   })
 })

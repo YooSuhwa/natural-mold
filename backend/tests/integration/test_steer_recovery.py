@@ -46,7 +46,7 @@ from tests.test_chat_steer_routes import steer_receipt
 
 pytestmark = pytest.mark.integration
 
-__all__ = ["active_chat"]  # share the authorized PG/HTTP fixture
+__all__ = ["active_chat"]
 
 
 async def wait_until(proc: asyncio.subprocess.Process, boundary: str) -> None:

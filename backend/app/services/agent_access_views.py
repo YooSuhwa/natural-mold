@@ -140,7 +140,7 @@ async def present_agent(
     row = await require_agent(
         db, authz, ctx, agent_id, "can_run", legacy=legacy, not_found=agent_not_found()
     )
-    if presentation is None:  # shared agent allowed by OpenFGA (enforce mode)
+    if presentation is None:
         presentation = await _shared_presentation(db, ctx, row)
     base = _base(to_response, presentation)
     if authz.mode == "legacy":

@@ -19,7 +19,6 @@ def project_demo(result: str, *, tool_call_id: str | None) -> list[dict[str, Any
 
 
 def test_operational_tool_names_are_empty() -> None:
-    # Phase 1 regression-zero guarantee: no real tool projects ui_data.
     assert not UI_DATA_TOOL_NAMES
 
 
@@ -155,11 +154,6 @@ def test_unknown_ui_type_fails_safe() -> None:
 
 def test_non_dict_json_returns_empty() -> None:
     assert project_demo(json.dumps([1, 2]), tool_call_id=None) == []
-
-
-# ---------------------------------------------------------------------------
-# W2-4 — transformer producers (execute_in_skill → terminal)
-# ---------------------------------------------------------------------------
 
 
 def test_execute_in_skill_projects_terminal_card() -> None:

@@ -5,14 +5,6 @@ import { makeAssistantDataUI, type DataMessagePartProps } from '@assistant-ui/re
 import { ReasoningDataUI } from '@/components/chat/tool-ui/reasoning-ui'
 import { MOLDY_UI_DATA_PART_NAME, resolveDataUI } from './data-ui-registry'
 
-/**
- * Generative UI render path (chat-generative-ui-dev-plan §5.2, path A). The
- * producer injects a single ``moldy_ui`` data part carrying ``{type, props}``;
- * this dispatcher resolves it through the allowlist registry (Zod + fail-safe)
- * and renders the matching component. Reuses the existing ``case 'data'`` /
- * ``dataUI`` machinery in ``assistant-thread.tsx``.
- */
-
 interface MoldyUIData {
   readonly type?: unknown
   readonly props?: unknown

@@ -133,7 +133,6 @@ async def test_put_delete_hidden_agent_return_404(client: AsyncClient, db: Async
     assert missing.status_code == 404
     assert missing.json() == put.json()
 
-    # 히든 row는 그대로 살아 있고, 표준 에이전트는 정상 변조 가능.
     survivor = await db.get(Agent, hidden.id)
     assert survivor is not None and survivor.name == "Hidden Builder"
     ok = await client.put(f"/api/agents/{standard.id}", json={"name": "renamed"})
@@ -312,7 +311,6 @@ async def test_hidden_agent_excluded_from_blueprint_name_resolution(
             context=unit_context(TEST_USER_ID),
         )
 
-    # 같은 이름의 표준 에이전트가 있으면 그쪽이 선택된다.
     twin = Agent(
         user_id=TEST_USER_ID,
         name=hidden.name,

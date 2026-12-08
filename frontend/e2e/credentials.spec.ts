@@ -67,25 +67,19 @@ test.describe('Credentials page', () => {
 
     await page.goto('/credentials')
 
-    // Header CTA is present
     await expect(page.getByRole('button', { name: '새 자격증명' })).toBeVisible()
 
-    // Open the modal
     await page.getByRole('button', { name: '새 자격증명' }).click()
 
-    // Step 1: pick a definition (OpenAI)
     await expect(page.getByText('카탈로그에서 자격증명 종류를 선택하세요.')).toBeVisible()
     await page.getByText('OpenAI').click()
 
-    // Step 2: form
     await expect(page.getByRole('heading', { name: '새 OpenAI 자격증명' })).toBeVisible()
     await page.getByLabel('이름').fill('Prod OpenAI')
     await page.getByLabel(/api key/i).fill('sk-test-1234')
 
-    // Submit
     await page.getByRole('button', { name: '자격증명 저장' }).click()
 
-    // Toast and updated table
     await expect(page.getByText('자격증명이 저장되었습니다')).toBeVisible()
     await expect(page.getByText('Prod OpenAI')).toBeVisible()
   })

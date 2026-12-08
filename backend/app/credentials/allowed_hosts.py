@@ -44,7 +44,7 @@ async def remember_server_host(
         return
     try:
         host = validate_host_pattern(host)
-    except ValueError:  # malformed: nothing to remember
+    except ValueError:
         return
     current = list(credential.allowed_hosts or [])
     if host not in current:

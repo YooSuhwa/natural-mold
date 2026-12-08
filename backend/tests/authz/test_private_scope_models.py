@@ -8,7 +8,7 @@ from app.database import Base
 from app.migrations.org_authz_v1.contracts import M81_SCOPED, SHARED, TENANT_ONLY
 from tests.authz.scope_migration_fixture import execute, prepare_m80
 
-_F04_MODES = {"credential_mode": False, "credential_definition_key": True}  # m87 (F-04)
+_F04_MODES = {"credential_mode": False, "credential_definition_key": True}
 _MEMORY_SHAPE = {
     "kind": False,
     "subject": False,
@@ -27,7 +27,7 @@ _B08_ADDED_COLUMN_NULLABILITY = {
         "agent_archived_at_snapshot": True,
         "agent_lifecycle_state": False,
         "agent_purged_at": True,
-        "memory_external_content_at": True,  # 순번 15 (i21, memory plan 5.3-1)
+        "memory_external_content_at": True,
         "assistant_target_id": True,
         "assistant_panel": True,
         "assistant_initial_text": True,
@@ -43,17 +43,16 @@ _B08_ADDED_COLUMN_NULLABILITY = {
         "registration_state": False,
         "registration_fingerprint": True,
     },
-    "skills": {"approval_default": True},  # i39 (plan 3.8): the skill's own default
+    "skills": {"approval_default": True},
     "message_attachments": {"content_sha256": True},  # i44: existing attachments have no digest
     "credentials": {"allowed_hosts": True},
     "agents": {
-        "llm_credential_delegated_by": True,  # F-01 (m86)
+        "llm_credential_delegated_by": True,
         "office_appearance": True,  # i100: an uncustomized agent uses its default appearance.
         "office_appearance_version": False,
     },
-    "agent_triggers": {"approval_policy": False},  # 순번 13 (i18, plan 17.3)
-    "agent_deployments": {"approval_policy": False},  # 순번 21 (i20, plan 17.3)
-    # 순번 15 (i21, memory plan 5.1): what a memory is, its origin and approval.
+    "agent_triggers": {"approval_policy": False},
+    "agent_deployments": {"approval_policy": False},
     "memory_records": {
         **_MEMORY_SHAPE,
         "title": True,
@@ -79,7 +78,7 @@ _B08_ADDED_COLUMN_NULLABILITY = {
         "target_record_id": True,
         "record_id": True,
         "source_ids": True,
-        "profile_change": True,  # 순번 15 (i24, memory plan 5.12)
+        "profile_change": True,
     },
 }
 _B08_ADDED_COLUMNS = {name: set(columns) for name, columns in _B08_ADDED_COLUMN_NULLABILITY.items()}
@@ -101,8 +100,7 @@ _B08_ADDED_FOREIGN_KEYS = {
         (("workflow_edit_target_id",), ("workflows.id",), "SET NULL"),
     },
     "conversation_artifacts": {(("agent_id",), ("agents.id",), "SET NULL")},
-    "agents": {(("llm_credential_delegated_by",), ("users.id",), "SET NULL")},  # F-01
-    # 순번 15 (i21): supersession, approver and revoker.
+    "agents": {(("llm_credential_delegated_by",), ("users.id",), "SET NULL")},
     "memory_records": {
         (("superseded_by_id",), ("memory_records.id",), "SET NULL"),
         (("approved_by",), ("users.id",), "SET NULL"),
@@ -141,7 +139,6 @@ def _scope_checks(table: sa.Table) -> set[tuple[str, str]]:
 
 
 def test_exact_twenty_private_models_match_frozen_m83_columns_scope_and_foreign_keys() -> None:
-    # Given the independently executed, frozen deployable scope migration chain.
     engine = sa.create_engine("sqlite://")
     try:
         with engine.begin() as connection:
@@ -154,7 +151,6 @@ def test_exact_twenty_private_models_match_frozen_m83_columns_scope_and_foreign_
                 execute(connection, revision)
             expected = sa.MetaData()
             expected.reflect(connection, only=M81_SCOPED)
-        # When each of the exact twenty deployed scoped tables is compared with live ORM.
         assert len(set(M81_SCOPED)) == 20
         assert len(set(SHARED)) == 6
         assert len(set(TENANT_ONLY)) == 3
@@ -162,7 +158,6 @@ def test_exact_twenty_private_models_match_frozen_m83_columns_scope_and_foreign_
             source, live = expected.tables[name], Base.metadata.tables[name]
             source_columns = set(source.c.keys())
             live_columns = set(live.c.keys())
-            # Then only the exact reviewed B08 forward columns differ from frozen m83.
             added_columns = live_columns - source_columns
             assert added_columns == _B08_ADDED_COLUMNS.get(name, set()), name
             assert {

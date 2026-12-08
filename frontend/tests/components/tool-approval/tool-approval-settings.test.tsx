@@ -72,7 +72,6 @@ describe('ToolApprovalSettings', () => {
     expect(onChange.mock.calls[1][0].tool_approval.tools).toEqual({
       'tool:t1': { mode: 'never' },
     })
-    // The effective table and the company lock.
     expect(screen.getByRole('list', { name: 'send_mail 실제 적용' })).toHaveTextContent(
       '채팅 · 묻기',
     )
@@ -274,7 +273,6 @@ describe('ConversationGrantButton', () => {
     expect(screen.queryByRole('button')).toBeNull()
     rerender(<ConversationGrantButton tool="send_mail" />)
     await userEvent.click(screen.getByRole('button', { name: '이 대화 동안 이 도구는 묻지 않기' }))
-    // The grant is made under the tool's key, and found there afterwards.
     expect(state.grant.mock.calls[0][0]).toBe('tool:t1')
     state.grants = [{ id: 'g1', tool_name: 'tool:t1', created_at: '' }]
     rerender(<ConversationGrantButton tool="send_mail" />)

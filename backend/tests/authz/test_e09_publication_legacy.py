@@ -88,8 +88,8 @@ async def test_default_policy_is_approval_and_hides_from_other_orgs(
     response = await client.post(_path(item.id))
     assert response.json()["tenant_publication"] == "pending"
     assert await _outsider_sees(client, test_app, item.id) == (404, False)
-    assert (await client.get(f"{BASE}/items/{item.id}")).status_code == 200  # own org
-    again = await client.post(_path(item.id))  # duplicate request: same state
+    assert (await client.get(f"{BASE}/items/{item.id}")).status_code == 200
+    again = await client.post(_path(item.id))
     assert again.status_code == 200 and again.json()["tenant_publication"] == "pending"
     assert len(await actions(item.id)) == 1
 
@@ -124,7 +124,7 @@ async def test_approval_queue_list_and_approve(
     assert approved.json()["tenant_publication"] == "approved"
     assert (await client.get(REQUESTS)).json()["items"] == []
     assert await _outsider_sees(client, test_app, item.id) == (200, True)
-    assert (await client.post(f"{REQUESTS}/{item.id}/approve")).status_code == 404  # not pending
+    assert (await client.post(f"{REQUESTS}/{item.id}/approve")).status_code == 404
     assert [e.action for e in await actions(item.id)] == [
         "marketplace.tenant_publish_request",
         "marketplace.tenant_publish_approve",
@@ -150,7 +150,7 @@ async def test_reject_needs_a_note_and_keeps_the_item_org_public(
     events = await actions(item.id)
     assert events[-1].action == "marketplace.tenant_publish_reject"
     assert events[-1].reason_message == "보안 검토 필요"
-    retry = await client.post(_path(item.id))  # a rejected item may ask again
+    retry = await client.post(_path(item.id))
     assert retry.json()["tenant_publication"] == "pending"
     assert retry.json()["note"] is None
 
@@ -161,7 +161,7 @@ async def test_withdraw_returns_to_none_with_audit(client: AsyncClient, db: Asyn
     response = await client.delete(_path(item.id))
     assert response.status_code == 200
     assert response.json()["tenant_publication"] == "none"
-    assert (await client.delete(_path(item.id))).status_code == 200  # idempotent
+    assert (await client.delete(_path(item.id))).status_code == 200
     assert [e.action for e in await actions(item.id)] == [
         "marketplace.tenant_publish_request",
         "marketplace.tenant_publish_cancel",
@@ -176,7 +176,7 @@ async def test_only_published_public_org_items_and_only_managers(
         response = await client.post(_path(item.id))
         assert response.status_code == 409, kwargs
         assert response.json()["error"]["code"] == "tenant_publication_invalid"
-    foreign = await add_item(db, visibility="public")  # another member's item (legacy: owner)
+    foreign = await add_item(db, visibility="public")
     assert (await client.post(_path(foreign.id))).status_code == 404
     assert (await client.post(_path(uuid4()))).status_code == 404
     assert await _state(foreign.id) == "none"

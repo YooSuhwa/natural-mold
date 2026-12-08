@@ -44,7 +44,6 @@ async def test_http_denied_when_late_payload_invalid(
     status: int,
     code: str,
 ) -> None:
-    # Given: real authenticated actor and first Tool requiring creation.
     root = blueprint(private_scopes.first, {"tools": new_tool()})
     body: dict[str, JsonValue] = {
         "model_id": str(agent_case.model_id),
@@ -78,7 +77,6 @@ async def test_http_denied_when_late_payload_invalid(
     await db.commit()
     csrf = agent_case.client.cookies.get("moldy_csrf")
     assert csrf is not None
-    # When: actual JWT/active-org/CSRF HTTP action handles invalid late input.
     with materialization_sql(db) as dml:
         response = await agent_case.client.post(
             f"/api/agent-blueprints/{root.id}/create-agent",
@@ -96,7 +94,6 @@ async def test_http_control_when_complete_payload_is_accepted(
     private_scopes: PrivateScopes,
     agent_case: AgentCase,
 ) -> None:
-    # Given: real authentication with scoped graph, credentials and portable settings.
     own = private_scopes.first
     skill = Skill(
         user_id=own.user_id,
@@ -158,7 +155,6 @@ async def test_http_control_when_complete_payload_is_accepted(
     fallback_order = [str(fallback.id), str(hidden.id), str(fallback.id)]
     csrf = agent_case.client.cookies.get("moldy_csrf")
     assert csrf is not None
-    # When: full real route accepts graph and all final Agent settings.
     with materialization_sql(db) as dml:
         response = await agent_case.client.post(
             f"/api/agent-blueprints/{root.id}/create-agent",

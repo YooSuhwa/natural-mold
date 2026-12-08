@@ -295,7 +295,6 @@ async def test_three_failures_stop_the_scope_and_notify_once(db: AsyncSession) -
         )
     )
     assert len(notes) == 1 and notes[0].user_id == TEST_USER_ID
-    # Saving more memories does not queue a stopped scope again.
     for i in range(6):
         await memory_service.create_memory_record(
             db,
@@ -418,7 +417,7 @@ async def test_the_company_memory_policy_needs_an_admin(
     assert shown.status_code == 200, shown.text
     body = shown.json()
     assert body["tenant_kind"] == "company" and body["can_manage"] is False
-    assert body["values"]["consolidation_enabled"] is False  # company default (Q3)
+    assert body["values"]["consolidation_enabled"] is False
     assert body["defaults"]["default_mode"] == "approve_all"
     change = {**body["values"], "consolidation_enabled": True}
     assert (await client.put("/api/me/memory-tenant-policy", json=change)).status_code == 403
@@ -441,7 +440,7 @@ async def test_person_confirmed_memories_are_never_merged_alone_or_with_agent_on
     db: AsyncSession,
 ) -> None:
     await _seed_agent(db)
-    await _enable(db)  # partial_auto
+    await _enable(db)
     human = {"origin": "user_stated", "approval_channel": "direct"}
     a, b, c = await _add(
         db,
@@ -483,7 +482,7 @@ async def test_scheduling_never_commits_or_loses_the_memory_being_saved(
     db.add(record)
     await db.flush()
     await mc.maybe_schedule(db, context, record)
-    assert await db.get(UserMemorySettings, TEST_USER_ID) is None  # read, not inserted
+    assert await db.get(UserMemorySettings, TEST_USER_ID) is None
 
     async def broken(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("scheduling down")

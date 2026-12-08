@@ -30,9 +30,6 @@ async def _ensure_test_user(db: AsyncSession):
         await db.commit()
 
 
-# -- Catalog -----------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_credential_types_catalog(client: AsyncClient) -> None:
     response = await client.get("/api/credential-types")
@@ -58,9 +55,6 @@ async def test_credential_type_unknown(client: AsyncClient) -> None:
     assert response.status_code == 404
 
 
-# -- CRUD --------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_create_credential_round_trip(client: AsyncClient, db: AsyncSession) -> None:
     response = await client.post(
@@ -80,7 +74,6 @@ async def test_create_credential_round_trip(client: AsyncClient, db: AsyncSessio
     assert body["key_id"] == get_active_key_id()
     assert body["status"] == "active"
 
-    # Decrypt and verify the original payload survives the round-trip.
     row = (await db.execute(select(Credential).where(Credential.id == cred_id))).scalar_one()
     decrypted = credential_service.decrypt_data(row.data_encrypted)
     assert decrypted == {"client_id": "id-123", "client_secret": "secret-xyz"}
@@ -219,9 +212,6 @@ async def test_delete_credential(client: AsyncClient, db: AsyncSession) -> None:
     assert row is None
 
 
-# -- Audit log ---------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_audit_log_records_create_and_update(
     client: AsyncClient,
@@ -243,12 +233,8 @@ async def test_audit_log_records_create_and_update(
     logs = await client.get(f"/api/credentials/{cred_id}/audit-logs")
     assert logs.status_code == 200
     actions = [log["action"] for log in logs.json()]
-    # Newest-first ordering — update precedes create.
     assert actions[0] == "update"
     assert actions[-1] == "create"
-
-
-# -- Per-user isolation ------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -270,9 +256,6 @@ async def test_other_user_cannot_access(client: AsyncClient, db: AsyncSession) -
     assert all(item["user_id"] != str(other_id) for item in body)
 
 
-# -- Reserved marker ---------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_reserved_marker_rejected(client: AsyncClient) -> None:
     response = await client.post(
@@ -284,9 +267,6 @@ async def test_reserved_marker_rejected(client: AsyncClient) -> None:
         },
     )
     assert response.status_code in (400, 422)
-
-
-# -- Registry sanity ---------------------------------------------------------
 
 
 def test_registry_lookup() -> None:

@@ -80,7 +80,6 @@ describe('GuardrailToolPoliciesCard (회사 도구별 정책)', () => {
     await pick('mcp:t1')
     expect(editor().getByText('Mail · send')).toBeInTheDocument()
     expect(editor().getByText('외부 변경')).toBeInTheDocument()
-    // Nothing chosen yet: there is nothing to save.
     expect(editor().getByRole('button', { name: '저장' })).toBeDisabled()
 
     await userEvent.click(editor().getByRole('checkbox', { name: '묻지 않기' }))
@@ -209,7 +208,6 @@ describe('GuardrailToolPoliciesCard (회사 도구별 정책)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'send 정책 편집' }))
     expect(editor().getByRole('checkbox', { name: '묻지 않기' })).not.toBeChecked()
     expect(editor().getByLabelText('기본 단계')).toHaveValue('always')
-    // Unchanged: nothing to save.
     expect(editor().getByRole('button', { name: '저장' })).toBeDisabled()
     await userEvent.click(editor().getByRole('button', { name: '정책 삭제' }))
 

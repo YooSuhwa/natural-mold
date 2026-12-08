@@ -100,7 +100,7 @@ async def test_native_revocation_commits_during_parked_leaf_and_wins_next_dispat
     archived = await finish(task10_lane.lifecycle(admin, "archive"))
     await finish(_mutate(task10_lane, harness, mutation))
     assert archived.status_code == 200
-    assert not run.done()  # the parked send holds no lock and is still in flight
+    assert not run.done()
     gate.release.set()
     row = await finish(run)
 

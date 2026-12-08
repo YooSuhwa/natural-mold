@@ -38,7 +38,6 @@ logger = logging.getLogger(__name__)
 # generous enough for first-call provider warm-ups.
 _TIMEOUT = 15.0
 
-# Provider source labels (kept loose to ease future provider additions).
 PricingSource = Literal["openrouter", "litellm", "manual"]
 
 _ANTHROPIC_DISCOVERY_FALLBACKS: tuple[dict[str, Any], ...] = (
@@ -123,13 +122,6 @@ class _DispatchEntry:
     fields: tuple[str, ...] = field(default_factory=tuple)
 
 
-# Map ``credential.definition_key`` → discovery handler + provider label.
-# Handlers are looked up below after their function definitions.
-
-
-# -- Public API --------------------------------------------------------------
-
-
 def is_embedding_name(model_id: str) -> bool:
     """Embedding models by name (``text-embedding-3-large``, ``bge-m3-embed``...)."""
     return "embed" in model_id.lower()
@@ -171,9 +163,6 @@ async def discover_from_credential(
     ]
     await _mark_already_registered(db, provider, discovered)
     return discovered
-
-
-# -- Per-provider handlers ---------------------------------------------------
 
 
 async def _discover_openai(
@@ -257,7 +246,6 @@ async def _discover_google(data: dict[str, Any]) -> list[DiscoveredModel]:
         if not model_id:
             continue
         enriched = enrich_model(model_id)
-        # Display name from the Google response wins if the catalog is silent.
         display = enriched.get("display_name") or item.get("displayName") or model_id
         context = enriched.get("context_window") or item.get("inputTokenLimit")
         max_output = enriched.get("max_output_tokens") or item.get("outputTokenLimit")
@@ -413,9 +401,6 @@ async def _discover_openai_compatible(data: dict[str, Any]) -> list[DiscoveredMo
     return out
 
 
-# -- Helpers -----------------------------------------------------------------
-
-
 def _to_decimal(value: Any) -> Decimal | None:
     """Coerce numbers/strings to ``Decimal`` while accepting None/empty."""
 
@@ -478,10 +463,6 @@ async def _mark_already_registered(
             model.already_registered = True
 
 
-# -- Dispatch table ----------------------------------------------------------
-
-
-# Providers whose ``POST /embeddings`` memory recall can call (OpenAI's request shape).
 _EMBEDDING_PROVIDERS = frozenset({"openai", "openai_compatible"})
 
 _DISPATCH: dict[str, tuple[Any, str]] = {

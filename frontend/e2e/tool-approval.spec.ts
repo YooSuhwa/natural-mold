@@ -173,7 +173,6 @@ test.describe('tool approval modes', () => {
       await expect(send).toBeEnabled(SLOW)
       await composer.press('Enter')
 
-      // The default still asks; the card offers the grant.
       await expect(grant).toBeVisible(SLOW)
     } catch (error) {
       await observer.attachOnFailure(test.info()).catch(() => undefined)
@@ -189,7 +188,6 @@ test.describe('tool approval modes', () => {
     await expect.poll(() => toolResults(request, conversation.id), SLOW).toBe(1)
     await activeRunIdle(request, conversation.id)
 
-    // The next call in this conversation runs without a card and without a pending request.
     await composer.fill(ASK)
     await expect(send).toBeEnabled(SLOW)
     await composer.press('Enter')
@@ -202,7 +200,6 @@ test.describe('tool approval modes', () => {
     expect(pending.items.filter((item) => item.conversation_id === conversation.id)).toEqual([])
     await expect(page.getByTestId('approval-approve-button')).toHaveCount(0)
 
-    // Revoking puts the card back.
     await chips.getByRole('button', { name: 'execute_in_skill 허용 철회' }).click()
     await expect(chips).toHaveCount(0, SLOW)
   })

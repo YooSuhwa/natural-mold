@@ -41,17 +41,14 @@ def _routes(
 
 @pytest.mark.parametrize("route_index", [0, 1], ids=["history", "spill"])
 def test_hashed_route_bulk_search_is_denied(route_index: int, tmp_path: Path) -> None:
-    # Given
     backend = _backend(tmp_path)
     route, logical_path = _routes(backend)[route_index]
     assert route.write(logical_path, "private secret").error is None
 
-    # When
     listing = route.ls("/")
     globbed = route.glob("**/*", path="/")
     searched = route.grep("private secret", path=logical_path)
 
-    # Then
     assert listing.error and listing.entries is None
     assert globbed.error and globbed.matches is None
     assert searched.error and searched.matches is None
@@ -62,16 +59,13 @@ def test_hashed_route_bulk_search_is_denied(route_index: int, tmp_path: Path) ->
 def test_hashed_route_exact_reference_read_and_download_remain_available(
     route_index: int, tmp_path: Path
 ) -> None:
-    # Given
     backend = _backend(tmp_path)
     route, logical_path = _routes(backend)[route_index]
     assert route.write(logical_path, "private exact content").error is None
 
-    # When
     read = route.read(logical_path)
     downloaded = route.download_files([logical_path])[0]
 
-    # Then
     assert read.file_data == {"content": "private exact content", "encoding": "utf-8"}
     assert downloaded.content == b"private exact content"
 
@@ -80,7 +74,6 @@ def test_hashed_route_exact_reference_read_and_download_remain_available(
 def test_hashed_route_bulk_search_rejects_root_symlink_swap(
     route_index: int, tmp_path: Path
 ) -> None:
-    # Given
     backend = _backend(tmp_path)
     route, logical_path = _routes(backend)[route_index]
     physical = route._resolve_path(logical_path)  # noqa: SLF001
@@ -91,11 +84,9 @@ def test_hashed_route_bulk_search_rejects_root_symlink_swap(
     (outside / physical.name).write_text("sibling secret")
     route.cwd.symlink_to(outside, target_is_directory=True)
 
-    # When
     globbed = route.glob("*", path="/")
     searched = route.grep("sibling secret", path=logical_path)
 
-    # Then
     assert globbed.error and globbed.matches is None
     assert searched.error and searched.matches is None
     assert "sibling secret" not in f"{globbed.error}{searched.error}"
@@ -105,7 +96,6 @@ def test_hashed_route_bulk_search_rejects_root_symlink_swap(
 def test_hashed_route_bulk_search_rejects_directory_rename_swap(
     route_index: int, tmp_path: Path
 ) -> None:
-    # Given
     backend = _backend(tmp_path)
     route, logical_path = _routes(backend)[route_index]
     physical = route._resolve_path(logical_path)  # noqa: SLF001
@@ -116,11 +106,9 @@ def test_hashed_route_bulk_search_rejects_directory_rename_swap(
     (sibling / physical.name).write_text("renamed sibling secret")
     sibling.rename(route.cwd)
 
-    # When
     globbed = route.glob("*", path="/")
     searched = route.grep("renamed sibling secret", path=logical_path)
 
-    # Then
     assert globbed.error and globbed.matches is None
     assert searched.error and searched.matches is None
     assert "renamed sibling secret" not in f"{globbed.error}{searched.error}"

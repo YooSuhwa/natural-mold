@@ -30,7 +30,6 @@ const SIMPLE_CODES = new Set([
   'personal_account_shared',
 ])
 
-/** One user-facing sentence for a sharing API failure (plan 13.12.1 action column). */
 export function shareErrorMessage(error: unknown, t: Translate): string {
   if (!(error instanceof ApiError)) return t('errors.generic')
   if (error.code === 'grant_invalid') {

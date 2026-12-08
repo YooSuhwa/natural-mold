@@ -97,7 +97,7 @@ async def test_a_fixed_shared_agent_decides_links_as_the_agent(db: AsyncSession)
     ]
     assert runtime.plan.excluded_counts == {"tool": 2}
     asked = {(q.user, q.object) for q in client.queries if q.relation == "can_use"}
-    assert (f"agent:{agent.id}", f"tool:{own.id}") not in asked  # owner fast path
+    assert (f"agent:{agent.id}", f"tool:{own.id}") not in asked
     assert (f"agent:{agent.id}", f"tool:{denied.id}") in asked
     assert {entry["tool_id"] for entry in runtime.tools_config} == {str(own.id), str(lent.id)}
 

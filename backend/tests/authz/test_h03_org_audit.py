@@ -114,7 +114,7 @@ async def test_company_audit_lists_company_rows_with_org_filter(
         "org.unattributed",
     }
     assert _actions(sibling) == ["org.sibling"]
-    assert _actions(far.json()) == []  # another company's org never leaks
+    assert _actions(far.json()) == []
 
 
 async def test_company_audit_403_for_members_404_for_outsiders(
@@ -223,9 +223,9 @@ async def test_company_summary_drops_invalid_policy_metadata(
 async def test_org_route_admits_non_member_auditors_and_hides_others(
     client: AsyncClient, test_app: FastAPI, db: AsyncSession
 ) -> None:
-    with acting_as(test_app, FOREIGN, OTHER_ORG_ID):  # sibling-org member, no role here
+    with acting_as(test_app, FOREIGN, OTHER_ORG_ID):
         hidden = await client.get(ORG_ROUTE)
-    await grant_org_role(db, FOREIGN.id, "auditor")  # granted without membership
+    await grant_org_role(db, FOREIGN.id, "auditor")
     with acting_as(test_app, FOREIGN, OTHER_ORG_ID):
         allowed = await client.get(f"{ORG_ROUTE}?action=org.mine")
     with acting_as(test_app, OTHER, TEST_ORG_ID):

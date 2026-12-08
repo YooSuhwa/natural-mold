@@ -106,9 +106,9 @@ async def test_two_arm_run_measures_real_baseline(db: AsyncSession, tmp_path: Pa
 
     model = FakeUsageChatModel(
         responses=[
-            "with-arm answer: 담당자/마감일 표",  # 1. with-arm
-            "without-arm answer: 일반 상식 답변",  # 2. without-arm
-            _grader_json(),  # 3. grader
+            "with-arm answer: 담당자/마감일 표",
+            "without-arm answer: 일반 상식 답변",
+            _grader_json(),
         ]
     )
     evaluator = LlmSkillEvaluationEvaluator.for_model(model, model_name="fake-ab-model")
@@ -122,7 +122,6 @@ async def test_two_arm_run_measures_real_baseline(db: AsyncSession, tmp_path: Pa
     assert result.usage["tokens_out"] == 60
 
     row = result.case_results[0]
-    # Real measured per-case metrics — arms actually ran.
     assert row["status"] == "passed"
     assert row["baseline_status"] == "failed"
     assert row["with_answer_preview"] == "with-arm answer: 담당자/마감일 표"
@@ -151,7 +150,7 @@ async def test_baseline_comparison_off_skips_without_arm(db: AsyncSession, tmp_p
 
     model = FakeUsageChatModel(
         responses=[
-            "with-arm answer",  # 1. with-arm
+            "with-arm answer",
             _grader_json(),  # 2. grader (no without-arm call)
         ]
     )
@@ -251,23 +250,21 @@ async def test_malformed_grader_answer_isolates_to_one_case(
     with patch.object(skill_service.settings, "data_root", str(tmp_path)):
         context = await build_context(db, run)
 
-    # case 0: with-arm + valid grader (pass). case 1: with-arm + GARBAGE grader.
     model = FakeUsageChatModel(
         responses=[
             "with-arm 0",
             _grader_json(),
             "with-arm 1",
-            "I'm sorry, I can't grade this.",  # non-JSON grader → error, isolated
+            "I'm sorry, I can't grade this.",
         ]
     )
     evaluator = LlmSkillEvaluationEvaluator.for_model(model, model_name="fake-ab-model")
 
-    result = await evaluator.evaluate(db, context)  # must NOT raise
+    result = await evaluator.evaluate(db, context)
 
     assert len(result.case_results) == 2
     assert result.case_results[0]["status"] == "passed"
     assert result.case_results[1]["status"] == "failed"  # error coerced to failed
-    # Benchmark and summary agree: 1/2 passed (no self-contradiction).
     assert result.summary["pass_rate"] == 0.5
     assert result.benchmark["with_skill_pass_rate"] == 0.5
 
@@ -280,7 +277,7 @@ async def test_non_pass_status_with_high_score_is_consistent(
     leaf coercion (score>=0.5 → passed) makes both normalizers agree.
     """
 
-    run = await _create_run(db, tmp_path)  # baseline ON (default)
+    run = await _create_run(db, tmp_path)
     with patch.object(skill_service.settings, "data_root", str(tmp_path)):
         context = await build_context(db, run)
 
@@ -291,7 +288,7 @@ async def test_non_pass_status_with_high_score_is_consistent(
             "case_index": 0,
             "status": "inconclusive",
             "score": 0.9,
-            "baseline_score": 0.1,  # no baseline_status key
+            "baseline_score": 0.1,
             "grader_feedback": "unusual",
             "evidence": "e",
         }

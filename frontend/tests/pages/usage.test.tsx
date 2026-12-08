@@ -143,7 +143,6 @@ describe('UsagePage', () => {
       isPending: false,
     })
     render(<UsagePage />)
-    // 차트 컴포넌트 stub이 렌더되는지 확인 — 빈 상태 EmptyState가 노출되지 않음.
     expect(screen.queryByText('아직 사용 내역이 없습니다.')).not.toBeInTheDocument()
   })
 })

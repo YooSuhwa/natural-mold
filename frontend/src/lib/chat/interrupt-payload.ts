@@ -67,7 +67,6 @@ function parseReviewConfig(value: unknown): ReviewConfig | null {
     .map((item) => decisionType(item))
     .filter((item): item is DecisionType => item !== null)
   if (allowed.length === 0) return null
-  // 스킬 빌더 AD-4 — 백엔드 wire가 주입한 세션 동의 플래그를 보존한다.
   const sessionConsent = value.session_consent_eligible === true
   return sessionConsent
     ? { action_name: actionName, allowed_decisions: allowed, session_consent_eligible: true }

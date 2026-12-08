@@ -76,7 +76,7 @@ def test_the_block_goes_before_the_latest_user_message() -> None:
     assert [m.content for m in human] == ["first", BLOCK, "latest"]
     assert next(m for m in reversed(out) if isinstance(m, HumanMessage)).content == "latest"
     assert human[1].name == RECALL_MESSAGE_NAME
-    assert len(messages) == 4  # the request's own list is untouched
+    assert len(messages) == 4
 
 
 def test_a_lease_accepts_the_recall_middleware() -> None:
@@ -265,6 +265,6 @@ async def test_a_saved_memory_gets_terms_now_and_a_vector_from_the_job(
         ("fake-embed", memory_embedder.text_hash(record.content))
     ]
     again = await memory_index._run(context)
-    assert again["embedded"] == 0  # same text, same vector
+    assert again["embedded"] == 0
     edited = await db.get(MemoryRecord, record.id)
     assert edited is not None

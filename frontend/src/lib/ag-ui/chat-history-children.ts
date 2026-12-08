@@ -293,7 +293,6 @@ export function nestAgUiHistoryChildren(
           ? [{ ...message, content: publicChildParts(message) }]
           : []
       })
-      // Resolve the next generation before folding this child's wire messages into its SDK wrapper.
       const descendants = attach(converted, child.subagentRunId, depth + 1)
       const subagent = fromThreadMessageLike(
         {

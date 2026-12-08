@@ -10,14 +10,12 @@ __pycache__
 .ruff_cache
 .mypy_cache
 
-# Secrets & local env
 .env
 .env.*
 
 # Runtime data — must never enter the build context/image
 data
 
-# Tests, scripts, docs — not part of the runtime image
 tests
 scripts
 README.md

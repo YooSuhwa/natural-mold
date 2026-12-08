@@ -67,7 +67,6 @@ async def test_text_skill_storage_path_is_relative(
     assert not Path(skill.storage_path).is_absolute(), (
         f"text skill stored absolute path: {skill.storage_path}"
     )
-    # I-08: new skills live in the company folder ``tenants/<tenant_id>/skills/<id>``.
     assert skill.storage_path.startswith(f"tenants/{skill.tenant_id}/skills/")
     assert skill.storage_path.endswith("/SKILL.md")
 

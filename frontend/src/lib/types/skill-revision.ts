@@ -38,7 +38,6 @@ export type SkillRollbackResponse = {
   readonly revision: SkillRevisionSummary
 }
 
-/** 리비전 스냅샷 파일 목록 (Phase 2 — 버전 diff/소스 보기). */
 export type SkillRevisionFileEntry = {
   readonly path: string
   readonly size: number

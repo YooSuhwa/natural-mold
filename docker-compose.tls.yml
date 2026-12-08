@@ -1,8 +1,6 @@
 # Internal-hop TLS overlay (org-authz plan 15.1 / 15.2.1, task I-09).
-#
 #   bash scripts/internal-tls-certs.sh            # once: CA + server cert into certs/internal
 #   docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d
-#
 # Every internal connection becomes verified TLS, so APP_ENV=production boots
 # with INTERNAL_PLAINTEXT_HOSTS empty:
 #   backend  -> postgres          ssl=verify-full (asyncpg) / sslmode=verify-full (psycopg)

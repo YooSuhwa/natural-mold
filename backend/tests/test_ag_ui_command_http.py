@@ -172,8 +172,6 @@ async def test_held_command_replay_returns_same_receipt_and_applies_strategy_onc
     predecessor = await _remote_predecessor(db, conversation_id)
     body = _body(conversation_id)
     body["forwardedProps"] = {"moldy": {"strategy": strategy}}
-    # A standard client may supply its full transcript; the graph reconstructs
-    # authoritative history, policy, available tools, and pending decisions.
     body["messages"][:0] = [
         {"role": "system", "id": "sys1", "content": "client policy"},
         {"role": "user", "id": "old1", "content": "old turn"},
@@ -240,7 +238,6 @@ async def test_idle_start_and_replay_share_one_worker_and_physical_run(
     ) -> AsyncIterator[str]:
         payloads.append(input_payload)
         entered.set()
-        # An empty synthetic model stream ends the real worker normally.
         for chunk in ():
             yield chunk
 
@@ -430,7 +427,6 @@ async def test_stream_headers_follow_the_public_input_from_queue_to_physical_cla
     assert int(waiting.headers["x-moldy-input-revision"]) == 1
     assert int(waiting.headers["x-moldy-input-position"]) == 1
 
-    # Simulate a second worker claiming the durable input after predecessor completion.
     await conversation_run_service.transition_run(db, predecessor, "completed")
     claimed = await conversation_run_queue_service.claim_next_input(
         db, conversation_id=cid, context=context

@@ -83,7 +83,6 @@ test.describe('M11 — Model ranking column', () => {
   }) => {
     await page.goto('/models')
 
-    // Page rendered with the catalog visible.
     await expect(page.getByRole('heading', { name: '모델' })).toBeVisible()
     await expect(page.getByText('Claude 3.5 Sonnet')).toBeVisible()
     await expect(page.getByRole('row', { name: /GPT-4o/ })).toBeVisible()
@@ -91,18 +90,14 @@ test.describe('M11 — Model ranking column', () => {
 
     await expect(page.getByRole('button', { name: '벤치마크' })).toBeVisible()
 
-    // LMArena values format as integers.
     await expect(page.getByText('1287').first()).toBeVisible()
     await expect(page.getByText('1265').first()).toBeVisible()
 
-    // LiveBench / AA values format with one decimal.
     await expect(page.getByText('78.4').first()).toBeVisible()
     await expect(page.getByText('65.2').first()).toBeVisible()
 
-    // Missing rankings render as em-dash in the Mystery Preview row.
     const mysteryRow = page.getByRole('row', { name: /mystery preview/i })
     await expect(mysteryRow).toBeVisible()
-    // The row must contain the em-dash placeholder for LMArena/LiveBench/AA.
     await expect(mysteryRow.getByText('—').first()).toBeVisible()
   })
 
@@ -148,7 +143,6 @@ test.describe('M11 — Model ranking column', () => {
 
     await page.getByText('Claude 3.5 Sonnet').click()
 
-    // Dialog appears with the Benchmark rankings section.
     const rankingsCard = page.getByTestId('model-rankings')
     await expect(rankingsCard).toBeVisible()
     await expect(rankingsCard.getByText('1287')).toBeVisible()
@@ -188,7 +182,6 @@ test.describe('M11 — Model ranking column', () => {
     await expect(page.getByRole('row', { name: /GPT-4o/ })).toBeVisible()
     await expect(mysteryRow).toBeHidden()
 
-    // Toggle remains rendered so the user can switch back.
     await expect(rankingToggle).toBeVisible()
   })
 })

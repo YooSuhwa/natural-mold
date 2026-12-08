@@ -38,12 +38,8 @@ def _load_migration() -> ModuleType:
 
 
 def test_m71_revision_chain_is_linear_after_m70() -> None:
-    # Given the checked-in migration module.
     migration = _load_migration()
 
-    # When its literal Alembic metadata is inspected.
-
-    # Then M71 has exactly the current M70 head as its parent.
     assert migration.revision == "m71_runtime_policy"
     assert migration.down_revision == "m70_skill_usage_and_feedback"
     assert callable(migration.upgrade)
@@ -54,7 +50,6 @@ def test_m71_revision_chain_is_linear_after_m70() -> None:
 async def test_m71_nullable_json_column_roundtrips_without_backfill(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given a legacy agents table with an existing row.
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
     from sqlalchemy import create_engine
@@ -70,7 +65,6 @@ async def test_m71_nullable_json_column_roundtrips_without_backfill(
             context = MigrationContext.configure(connection)
             monkeypatch.setattr(alembic_op, "_proxy", Operations(context), raising=False)
 
-            # When M71 upgrades the legacy schema.
             migration.upgrade()
 
             # Then the additive JSON column exists, legacy data stays NULL, and old writes work.
@@ -92,10 +86,8 @@ async def test_m71_nullable_json_column_roundtrips_without_backfill(
                 is None
             )
 
-            # When the migration is downgraded in the disposable test database.
             migration.downgrade()
 
-            # Then only the additive column is removed.
             assert "runtime_policy" not in {
                 column["name"] for column in inspect(connection).get_columns("agents")
             }
@@ -106,7 +98,6 @@ async def test_m71_nullable_json_column_roundtrips_without_backfill(
 def test_postgres_roundtrip_downgrades_one_revision_then_restores_exact_schema(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given a migrated isolated lane and a deterministic schema fingerprint.
     dsns = build_lane_dsns(
         user="runner",
         password="dummy",
@@ -130,7 +121,6 @@ def test_postgres_roundtrip_downgrades_one_revision_then_restores_exact_schema(
     monkeypatch.setattr("postgres_runner_runtime.run_command", record_command)
     monkeypatch.setattr("postgres_runner_runtime._fingerprint", lambda _dsn: "after")
 
-    # When the dedicated migration scenario performs a one-step rollback and restore.
     result = alembic_migration_roundtrip(environment, "m71_runtime_policy", "after")
 
     # Then it uses only the disposable lane and proves the restored schema is exact.
@@ -144,7 +134,6 @@ def test_postgres_roundtrip_downgrades_one_revision_then_restores_exact_schema(
 
 
 def test_postgres_manifest_accepts_completed_migration_roundtrip() -> None:
-    # Given a completed isolated M71 downgrade/upgrade receipt.
     scenario = {
         "scenario": "migration-roundtrip",
         "status": "passed",
@@ -189,17 +178,13 @@ def test_postgres_manifest_accepts_completed_migration_roundtrip() -> None:
         "scenarios": [scenario],
     }
 
-    # When the public cleanup checker validates the receipt.
     validate_payload(payload)
-
-    # Then no exception is raised.
 
 
 def test_postgres_cli_dispatches_migration_roundtrip_as_one_owned_scenario(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    # Given a manifest adapter and the new public runner mode.
     captured: list[dict[str, object]] = []
     calls: list[ScenarioKind] = []
     dummy = postgres_manifest_io.EvidenceDirectory(tmp_path, -1, 1, 1)
@@ -234,13 +219,11 @@ def test_postgres_cli_dispatches_migration_roundtrip_as_one_owned_scenario(
         calls.append(kind)
         return {"scenario": kind, "status": "passed"}
 
-    # When the canonical CLI dispatches the mode.
     exit_code = postgres_manifest_io.run_cli(
         run_scenario,
         postgres_test_runner._early_interrupt_outcome,
     )
 
-    # Then it owns one serialized scenario and preserves the mode in evidence.
     assert exit_code == 1  # incomplete fake cleanup is correctly not reported as success
     assert calls == ["migration-roundtrip"]
     assert captured[0]["mode"] == "migration-roundtrip"

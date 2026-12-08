@@ -12,7 +12,6 @@ from app.authz.tuples import RelationTuple
 NOW = datetime(2026, 10, 17, 12, 0, tzinfo=UTC)
 GRANTED = datetime(2026, 10, 1, 0, 0, tzinfo=UTC)
 
-# Short keys used in tuple specs ("user:U member tenant:T"); values are fixed UUIDs.
 ID = {
     key: UUID(int=value)
     for key, value in {

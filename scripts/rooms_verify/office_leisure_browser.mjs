@@ -1,4 +1,3 @@
-/** Drive the studio's public leisure controls with two persisted room employees. */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";

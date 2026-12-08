@@ -37,11 +37,6 @@ async def _seed(db: AsyncSession, *, with_model: bool = True) -> None:
     await db.commit()
 
 
-# ---------------------------------------------------------------------------
-# POST /api/builder — start_build
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_start_build(client: AsyncClient, db: AsyncSession):
     await _seed(db)
@@ -113,11 +108,6 @@ async def test_bind_existing_builder_once_and_keep_it_out_of_general_chat(
         f"/api/builder/{session_id}/messages", json={"content": "A second request"}
     )
     assert old_write.status_code == 404
-
-
-# ---------------------------------------------------------------------------
-# GET /api/builder/{id} — get_build_session
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

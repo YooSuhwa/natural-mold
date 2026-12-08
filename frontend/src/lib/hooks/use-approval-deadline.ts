@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
  * - 만료 시 onExpire 1회 호출 (자동 reject 등)
  */
 
-const DEFAULT_TIMEOUT_S = 300 // 5분
+const DEFAULT_TIMEOUT_S = 300
 const EXTEND_AMOUNT_S = 60
 const EXTEND_COOLDOWN_MS = 30_000
 const URGENT_THRESHOLD_S = 60
@@ -25,7 +25,6 @@ export interface UseApprovalDeadlineOptions {
 }
 
 export interface UseApprovalDeadlineReturn {
-  /** 잔여 초 (0 ~ initialTimeout) */
   remaining: number
   /** 60초 이하 + 활성 상태 */
   isUrgent: boolean
@@ -89,7 +88,6 @@ export function useApprovalDeadline({
     const now = Date.now()
     if (now - lastExtendRef.current < EXTEND_COOLDOWN_MS) return
     lastExtendRef.current = now
-    // 이미 만료됐다면 now를 기준으로 다시 시작
     const current = deadlineRef.current ?? now
     const base = Math.max(current, now)
     deadlineRef.current = base + EXTEND_AMOUNT_S * 1000

@@ -73,7 +73,6 @@ export function LoginForm({
 
       <fieldset disabled={isLoading} className="contents">
         <div className="grid gap-3.5">
-          {/* Email */}
           <div>
             <label htmlFor="login-email" className="mb-1.5 block text-sm font-medium">
               {t('auth.login.email')}
@@ -102,7 +101,6 @@ export function LoginForm({
             ) : null}
           </div>
 
-          {/* Password */}
           <div>
             <div className="mb-1.5 flex items-baseline justify-between">
               <label htmlFor="login-password" className="text-sm font-medium">
@@ -153,7 +151,6 @@ export function LoginForm({
             ) : null}
           </div>
 
-          {/* Remember me */}
           <Tooltip>
             <TooltipTrigger
               render={
@@ -166,7 +163,6 @@ export function LoginForm({
             <TooltipContent>{t('auth.login.rememberMeTooltip')}</TooltipContent>
           </Tooltip>
 
-          {/* Submit */}
           <Button type="submit" className="mt-0.5 w-full gap-2" disabled={isLoading}>
             {isLoading ? (
               <>

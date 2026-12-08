@@ -32,11 +32,6 @@ from tests.conftest import TEST_USER_ID
 OTHER_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000099")
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
 def _zip_with(files: dict[str, str | bytes], prefix: str = "") -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
@@ -59,11 +54,6 @@ def _skill_md(name: str = "demo", description: str = "demo skill") -> str:
     )
 
 
-# ===========================================================================
-# Inspector — SKILL.md frontmatter
-# ===========================================================================
-
-
 class TestInspector:
     def test_parse_skill_md_requires_name_and_description(self) -> None:
         valid = parse_skill_md(_skill_md("frontmatter"), require_metadata=True)
@@ -83,16 +73,11 @@ class TestInspector:
 
         for broken in (
             "---\non: pushed\nname: x\ndescription: y\n---\nbody\n",  # bool 키 → TypeError
-            "---\n2020-01-01: x\nname: n\ndescription: d\n---\nbody\n",  # date 키
-            "---\nname: [unclosed\n---\nbody\n",  # YAML 파서 오류
+            "---\n2020-01-01: x\nname: n\ndescription: d\n---\nbody\n",
+            "---\nname: [unclosed\n---\nbody\n",
         ):
             with pytest.raises(SkillMetadataError, match="frontmatter"):
                 parse_skill_md(broken, require_metadata=True)
-
-
-# ===========================================================================
-# Service — text skills
-# ===========================================================================
 
 
 class TestTextSkill:
@@ -113,7 +98,7 @@ class TestTextSkill:
             assert skill.size_bytes == len(content.encode("utf-8"))
             assert skill.content_hash and len(skill.content_hash) == 64
             assert skill.storage_path
-            assert resolve_data_path(skill.storage_path).read_text() == content  # noqa: ASYNC240
+            assert resolve_data_path(skill.storage_path).read_text() == content
 
     @pytest.mark.asyncio
     async def test_update_text_content_rehashes(self, db: AsyncSession, tmp_path: Path) -> None:
@@ -136,7 +121,7 @@ class TestTextSkill:
             assert skill.content_hash != old_hash
             assert skill.size_bytes == len(v2.encode("utf-8"))
             assert skill.storage_path is not None
-            assert resolve_data_path(skill.storage_path).read_text() == v2  # noqa: ASYNC240
+            assert resolve_data_path(skill.storage_path).read_text() == v2
 
     @pytest.mark.asyncio
     async def test_delete_removes_disk(self, db: AsyncSession, tmp_path: Path) -> None:
@@ -205,11 +190,6 @@ class TestTextSkill:
             )
 
 
-# ===========================================================================
-# Packager — zip slip + symlink defenses
-# ===========================================================================
-
-
 class TestPackager:
     def test_extract_basic(self, tmp_path: Path) -> None:
         zb = _zip_with(
@@ -272,11 +252,6 @@ class TestPackager:
             extract_package(b"not a zip", tmp_path)
 
 
-# ===========================================================================
-# Service — package skills
-# ===========================================================================
-
-
 class TestPackageSkill:
     @pytest.mark.asyncio
     async def test_create_package(self, db: AsyncSession, tmp_path: Path) -> None:
@@ -315,11 +290,6 @@ class TestPackageSkill:
 
             with pytest.raises(ValueError, match="escapes skill root"):
                 skill_service.get_file_bytes(skill, "../etc/passwd")
-
-
-# ===========================================================================
-# Router — text + package CRUD + file serving
-# ===========================================================================
 
 
 class TestRouter:
@@ -487,11 +457,6 @@ class TestRouter:
             )
             assert resp.status_code == 422
             assert resp.json()["error"]["code"] == "INVALID_SKILL_PACKAGE"
-
-
-# ===========================================================================
-# Isolation — list returns only own skills
-# ===========================================================================
 
 
 class TestIsolation:

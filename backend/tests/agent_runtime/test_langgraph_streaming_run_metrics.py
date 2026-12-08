@@ -52,7 +52,6 @@ class ScriptedErrorCallbackAgent:
 
 @pytest.mark.asyncio
 async def test_stream_observes_original_usage_and_synthesized_tool_events() -> None:
-    # Given: v3 values snapshots contain current model usage and a tool call.
     clock = FakeMonotonicClock(1.0)
     metrics = RunMetricsAccumulator(started_at=0.0, monotonic=clock)
     metrics.start_model_generation("model-1")
@@ -84,7 +83,6 @@ async def test_stream_observes_original_usage_and_synthesized_tool_events() -> N
         ]
     )
 
-    # When: the real protocol streaming adapter emits the run.
     _chunks = [
         chunk
         async for chunk in stream_agent_response_langgraph(
@@ -111,7 +109,6 @@ async def test_stream_observes_original_usage_and_synthesized_tool_events() -> N
 async def test_runner_callback_preserves_partial_metrics_when_producer_is_canceled(
     monkeypatch,
 ) -> None:
-    # Given: a scripted LLM producer emits partial usage before cancellation.
     from app.agent_runtime import langgraph_agent_stream_runner
     from app.agent_runtime.runtime_config import AgentConfig
 
@@ -135,7 +132,6 @@ async def test_runner_callback_preserves_partial_metrics_when_producer_is_cancel
 
     monkeypatch.setattr(langgraph_agent_stream_runner, "_prepare_agent", fake_prepare_agent)
 
-    # When: cancellation escapes the real runner/stream boundary.
     with pytest.raises(canceled_type):
         async for _chunk in langgraph_agent_stream_runner.execute_agent_stream_langgraph(
             cfg,
@@ -157,7 +153,6 @@ async def test_runner_callback_preserves_partial_metrics_when_producer_is_cancel
 async def test_runner_callback_preserves_partial_metrics_when_producer_fails(
     monkeypatch,
 ) -> None:
-    # Given: a scripted LLM producer emits partial usage before a provider failure.
     from app.agent_runtime import langgraph_agent_stream_runner
     from app.agent_runtime.runtime_config import AgentConfig
 
@@ -180,7 +175,6 @@ async def test_runner_callback_preserves_partial_metrics_when_producer_fails(
 
     monkeypatch.setattr(langgraph_agent_stream_runner, "_prepare_agent", fake_prepare_agent)
 
-    # When: the real stream boundary converts the provider exception to failure events.
     chunks = [
         chunk
         async for chunk in langgraph_agent_stream_runner.execute_agent_stream_langgraph(
@@ -202,7 +196,6 @@ async def test_runner_callback_preserves_partial_metrics_when_producer_fails(
 
 @pytest.mark.asyncio
 async def test_empty_usage_message_does_not_claim_first_token_timing() -> None:
-    # Given: a provider final usage message has no output content.
     agent = ProtocolAgent(
         [
             {
@@ -223,7 +216,6 @@ async def test_empty_usage_message_does_not_claim_first_token_timing() -> None:
         ]
     )
 
-    # When: usage is emitted through the real protocol stream.
     chunks = [
         chunk
         async for chunk in stream_agent_response_langgraph(

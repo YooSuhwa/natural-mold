@@ -33,7 +33,7 @@ from tests.authz.grant_testkit import Clock, seed_world, service
 from tests.authz.unit_scope_fixture import TEST_ORG_ID
 from tests.conftest import TEST_USER_ID, TestSession
 
-__all__ = ["authz"]  # fixture re-exports
+__all__ = ["authz"]
 
 
 class Recording(GrantService):
@@ -67,15 +67,15 @@ async def test_sync_locks_every_touched_object_in_sorted_order_before_any_change
     real = catalog_fanout.lock_object
 
     async def recording_lock(db, resource_type, resource_id, *, org_id=None):
-        assert org_id == world.ctx.org_id  # fanout keys are per organization
+        assert org_id == world.ctx.org_id
         log.append(f"lock {resource_type}:{resource_id}")
         await real(db, resource_type, resource_id, org_id=org_id)
 
     monkeypatch.setattr(catalog_fanout, "lock_object", recording_lock)
     await _sync(db, world.ctx, Recording(log, service(store, clock)))
     locks = [entry for entry in log if entry.startswith("lock")]
-    assert locks == sorted(locks) and len(locks) == 4  # tool, server, two visible models
-    assert log[: len(locks)] == locks  # every lock precedes the first grant/revoke
+    assert locks == sorted(locks) and len(locks) == 4
+    assert log[: len(locks)] == locks
 
 
 async def test_one_org_revoking_keeps_the_other_orgs_fanout_tuples(db: AsyncSession) -> None:
@@ -124,7 +124,6 @@ async def _model_state(db: AsyncSession, model: UUID) -> set[str]:
 async def test_hiding_or_deleting_a_model_revokes_its_fanout_and_showing_follows_policy(
     db: AsyncSession, client: AsyncClient, test_app: FastAPI, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given: two organizations fanned out; the sibling organization turned the model off.
     monkeypatch.setattr("app.database.async_session", TestSession)
     store = OwnerStore()
     monkeypatch.setattr(test_app.state, "authz", AuthzService(store, mode="enforce"), False)
@@ -141,14 +140,11 @@ async def test_hiding_or_deleting_a_model_revokes_its_fanout_and_showing_follows
     model = f"llm_model:{catalog.model}"
     assert can_use(store, TEST_ORG_ID, model) and not can_use(store, OTHER_ORG_ID, model)
     path = f"/api/models/{catalog.model}"
-    # When/Then: hiding revokes everywhere before the response.
     assert (await client.patch(path, json={"is_visible": False})).status_code == 200
     assert not can_use(store, TEST_ORG_ID, model)
     assert "active" not in await _model_state(db, catalog.model)
-    # Showing again re-grants only where the policies allow it.
     assert (await client.patch(path, json={"is_visible": True})).status_code == 200
     assert can_use(store, TEST_ORG_ID, model) and not can_use(store, OTHER_ORG_ID, model)
-    # Deleting retires the fanout as well.
     assert (await client.delete(path)).status_code == 204
     assert not can_use(store, TEST_ORG_ID, model)
     assert "active" not in await _model_state(db, catalog.model)

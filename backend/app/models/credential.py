@@ -45,9 +45,7 @@ class Credential(NullableOrgScope, Base):
     definition_key: Mapped[str] = mapped_column(String(80), nullable=False)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
 
-    # Cipher V2 base64 blob (``[version 1B][salt 32B][authTag 16B][ciphertext]``).
     data_encrypted: Mapped[str] = mapped_column(Text, nullable=False)
-    # 8-char identifier of the active key when this row was last (re)encrypted.
     key_id: Mapped[str] = mapped_column(String(16), nullable=False)
     # Cached list of field names present in ``data`` so list views avoid decrypt.
     field_keys: Mapped[list[str] | None] = mapped_column(JSON, nullable=True, default=list)

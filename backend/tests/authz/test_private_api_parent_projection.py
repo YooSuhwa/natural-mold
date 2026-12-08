@@ -79,7 +79,6 @@ async def test_http_api_children_keep_private_scope(
 async def test_revoke_denies_key_with_foreign_deployment_before_effect(
     db: AsyncSession, api_case: ApiCase, private_scopes: PrivateScopes
 ) -> None:
-    # Given an owned key whose persisted link points into another company.
     own = private_scopes.first
     key, _ = await service.create_api_key(
         db,
@@ -92,7 +91,6 @@ async def test_revoke_denies_key_with_foreign_deployment_before_effect(
         .values(deployment_id=api_case.second.id)
     )
     await db.commit()
-    # When the captured owner tries to revoke and serialize that key.
     with pytest.raises(AppError) as captured:
         await service.revoke_api_key(db, own, key.id)
     # Then the operation is hidden before changing the key.

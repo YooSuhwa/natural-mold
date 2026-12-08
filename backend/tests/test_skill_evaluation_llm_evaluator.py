@@ -164,7 +164,6 @@ async def test_llm_evaluator_sanitizes_non_finite_scores(
     assert result.case_results[0]["baseline_status"] == "failed"
     assert result.case_results[0]["status"] == "failed"
     assert result.benchmark is not None
-    # No self-contradiction: both read the case as failed (0% with-skill).
     assert result.summary["pass_rate"] == 0.0
     assert result.benchmark["with_skill_pass_rate"] == 0.0
     json.dumps(result.summary, allow_nan=False)

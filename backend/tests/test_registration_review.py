@@ -133,9 +133,6 @@ async def _approved_server(db: AsyncSession) -> tuple[McpServer, McpTool]:
     return server, tool
 
 
-# --- a registration waits ----------------------------------------------------------------
-
-
 @pytest.mark.usefixtures("_member")
 async def test_a_members_server_waits_and_the_administrators_are_asked(
     client: AsyncClient, db: AsyncSession
@@ -164,7 +161,7 @@ async def test_a_members_server_waits_and_the_administrators_are_asked(
     }
     (note,) = await _notes(OTHER_USER_ID, "approval.requested")
     assert (note.target_id, note.actor_id) == (row.id, TEST_USER_ID)
-    assert await _notes(TEST_USER_ID, "approval.requested") == []  # the registrant is not asked
+    assert await _notes(TEST_USER_ID, "approval.requested") == []
 
 
 @pytest.mark.usefixtures("_member")
@@ -199,9 +196,6 @@ async def test_with_review_off_nothing_waits(
         created = await client.post("/api/mcp-servers", json=SERVER)
     assert created.json()["registration_state"] == "approved"
     assert await _requests(created.json()["id"]) == []
-
-
-# --- nobody uses it meanwhile --------------------------------------------------------------
 
 
 @pytest.mark.usefixtures("_member")
@@ -278,9 +272,6 @@ async def test_a_server_changed_after_approval_is_not_registered(db: AsyncSessio
     assert registered(server)
     server.name = "renamed"
     assert registered(server)
-
-
-# --- who decides -------------------------------------------------------------------------
 
 
 @pytest.mark.usefixtures("_member")
@@ -397,7 +388,7 @@ async def test_an_administrator_asking_again_is_the_decision(
 ) -> None:
     tool_id = (await client.post("/api/tools", json=TOOL)).json()["id"]
     row = await _pending(tool_id)
-    await make_admin(db, TEST_USER_ID)  # the registrant becomes a company administrator
+    await make_admin(db, TEST_USER_ID)
 
     again = await client.post(f"/api/tools/{tool_id}/registration")
 
@@ -436,7 +427,7 @@ async def test_a_card_that_went_stale_is_refreshed_not_approved(
     row = await _pending(server_id)
     server = await db.get(McpServer, UUID(server_id))
     assert server is not None
-    server.url = "https://swapped.example.com"  # changed behind the card's back
+    server.url = "https://swapped.example.com"
     await db.commit()
 
     stale = await _decide(client, test_app, row.id, APPROVE)
@@ -449,9 +440,6 @@ async def test_a_card_that_went_stale_is_refreshed_not_approved(
     assert shown.actions[0]["args"]["url"] == "https://swapped.example.com"
     assert (await _decide(client, test_app, row.id, APPROVE)).status_code == 200
     assert (await _server(server_id)).registration_state == "approved"
-
-
-# --- a changed connection waits again ------------------------------------------------------
 
 
 @pytest.mark.usefixtures("_member")
@@ -502,9 +490,6 @@ async def test_a_capability_holders_change_stays_registered(
     assert registered(stored) and stored.url == "https://moved.example.com"
     assert await _requests(server.id) == []
     assert await _events(server.id, "registration.reset") == []
-
-
-# --- tool definitions go to the administrators -----------------------------------------------
 
 
 def _changed(tool: McpTool, server: McpServer) -> str:
@@ -576,7 +561,7 @@ async def test_administrators_decide_a_changed_tool_and_the_server_stays_registe
         (str(tool.id), pending, "changed", "now it also deletes")
     ]
     assert len(await _notes(OTHER_USER_ID, "approval.requested")) == 1
-    assert await _notes(TEST_USER_ID, discovery.REVIEW_NEEDED_KIND) == []  # not the manager's
+    assert await _notes(TEST_USER_ID, discovery.REVIEW_NEEDED_KIND) == []
 
     answered = await _decide(client, test_app, row.id, {"decisions": [{"type": decision}]})
 
@@ -611,9 +596,6 @@ async def test_without_review_a_changed_tool_goes_to_the_servers_managers(
     assert len(await _notes(TEST_USER_ID, discovery.REVIEW_NEEDED_KIND)) == 1
 
 
-# --- nobody answered -----------------------------------------------------------------------
-
-
 @pytest.mark.usefixtures("_member")
 async def test_an_unanswered_request_expires_and_the_registrant_hears(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
@@ -635,9 +617,6 @@ async def test_an_unanswered_request_expires_and_the_registrant_hears(
     assert (note.payload["status"], note.actor_id) == ("expired", None)
     status = (await client.get(f"/api/mcp-servers/{server_id}/registration")).json()
     assert (status["state"], status["can_request"]) == ("pending", True)
-
-
-# --- blocks: one tool, named people or teams -------------------------------------------------
 
 
 def _blocks(server: McpServer, tool: McpTool) -> str:
@@ -749,7 +728,7 @@ async def test_only_the_servers_manager_reads_and_writes_blocks(
         url, json={"principal_type": "user", "principal_id": str(OTHER_USER_ID)}
     )
 
-    with acting_as(test_app, ADMIN, TEST_ORG_ID):  # not this server's manager
+    with acting_as(test_app, ADMIN, TEST_ORG_ID):
         assert (await client.get(url)).status_code == 404
         assert (await client.post(url, json=body)).status_code == 404
         lift = await client.delete(f"{url}/{standing.json()['grant_id']}")
@@ -793,9 +772,6 @@ async def test_a_blocked_persons_run_is_not_given_the_tool(
     assert await given() == []
     await client.delete(f"{url}/{block.json()['grant_id']}")
     assert await given() == [tool.name]
-
-
-# --- the call itself is refused --------------------------------------------------------------
 
 
 async def test_why_a_call_is_refused(db: AsyncSession) -> None:
@@ -936,9 +912,6 @@ async def test_a_call_is_refused_when_the_check_itself_fails(
     assert calls == []
     assert "not available to you now" in str(refused)
     assert ("denied", "availability_unknown") in await _call_decisions(tool.id)
-
-
-# --- the company catalog switch holds at run time ---------------------------------------------
 
 
 def _catalog(*items: tuple[str, UUID]) -> dict[str, Any]:

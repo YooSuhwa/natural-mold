@@ -1,7 +1,6 @@
 import { test, expect } from './fixtures'
 import { mockOwnerResourcePermissions } from './helpers/resource-permissions-mock'
 
-// E2E: Skills page — create text skill.
 
 test.describe('Skills page', () => {
   test.beforeEach(async ({ page }) => {
@@ -135,7 +134,6 @@ test.describe('Skills page', () => {
     await expect.poll(() => deleted.length, { timeout: 15_000 }).toBe(2)
     await expect(page.getByText('스킬 2개를 삭제했습니다')).toBeVisible()
     await expect(page.getByText('Bulk Target A')).toBeHidden()
-    // 삭제 후 선택 상태가 리셋된다 (key remount 계약).
     await expect(page.getByTestId('skill-bulk-bar')).toBeHidden()
   })
 })

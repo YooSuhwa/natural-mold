@@ -111,7 +111,7 @@ async def ensure_conversation_runtime_policy_from_locked_proof(
     if row is None:
         raise agent_not_found()
     agent, runtime_profile, agent_policy = row
-    await require_shared_run_agent(agent, target.context)  # F-06: memoized can_run
+    await require_shared_run_agent(agent, target.context)
     existing = snapshot_from_conversation(conversation)
     if existing is not None:
         return conversation, agent, existing

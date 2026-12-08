@@ -71,13 +71,11 @@ const AGENT: Agent = {
   ],
 }
 const SAVED_TYPES = ['tool_retry', 'summarization']
-// An agent whose only saved middleware is one the catalog does not list.
 const ONLY_UNLISTED: Agent = {
   ...AGENT,
   middleware_configs: [{ type: 'summarization', params: { trigger: ['tokens', 4000] } }],
 }
 const NOTE = /미들웨어 목록에 없는 항목이라/
-// What the canvas node and the settings form box say when no middleware is selected.
 const NONE_CONNECTED = '연결된 미들웨어 없음'
 const LOAD_FAILED = '미들웨어 목록을 불러오지 못했습니다.'
 
@@ -138,7 +136,6 @@ function Canvas({ middlewares }: { middlewares?: MiddlewareRegistryItem[] }) {
   )
 }
 
-/** The settings form's middleware box over the draft the settings page saves. */
 function SettingsForm({
   agent = AGENT,
   onSave,
@@ -166,7 +163,6 @@ function SettingsForm({
   )
 }
 
-/** The node or form row whose name is ``text``. */
 function rowOf(text: string): HTMLElement {
   const row = screen.getByText(text).closest('div')
   if (!row) throw new Error(`no row is named ${text}`)
@@ -380,7 +376,6 @@ describe('the middleware catalog while it loads, after it failed, and once loade
     await user.click(within(alert).getByRole('button', { name: '다시 시도' }))
     expect(catalog.refetch).toHaveBeenCalledTimes(1)
 
-    // The page passes the catalog down once its query has it.
     catalog.data = CATALOG
     catalog.isError = false
     rerender(<Node provided={CATALOG} />)

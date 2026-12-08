@@ -121,7 +121,6 @@ def can_view_item(
         # Any ACL membership grants *visibility*; install needs the install
         # bit, manage needs the manage bit.
         return bool(perms) and item.status == "published"
-    # visibility == "private"
     return False
 
 

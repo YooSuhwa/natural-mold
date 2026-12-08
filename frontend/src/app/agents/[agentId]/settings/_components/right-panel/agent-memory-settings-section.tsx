@@ -72,7 +72,6 @@ function AgentMemorySettingsForm({
   const update = useUpdateAgentMemorySettings(agentId)
   const [draft, setDraft] = useState<AgentMemorySettings>(settings)
   const dirty = JSON.stringify(draft) !== JSON.stringify(settings)
-  // A server or mock without the field predates D3-b, which allowed every override.
   const ceiling: CompanyRecordsCeiling = settings.company_records_ceiling ?? 'auto'
   const writeNoteId = useId()
   const writeOptions = (['inherit', 'off', 'ask', 'auto'] as const).map((value) => ({
@@ -88,8 +87,6 @@ function AgentMemorySettingsForm({
       : null
 
   async function handleSave() {
-    // Send only what changed: an untouched stored override the company has since narrowed
-    // would otherwise be refused along with the change the person did make.
     const changes: AgentMemorySettingsUpdate = {}
     for (const key of EDITABLE_KEYS) {
       if (draft[key] !== settings[key]) Object.assign(changes, { [key]: draft[key] })

@@ -7,7 +7,6 @@ import { useResourcePermissions } from '@/lib/hooks/use-resource-permissions'
 export interface MarketplaceItemAccess {
   /** Owner or manager grant: visibility, unpublish, ACL (plan 13.9 `can_manage`). */
   canManage: boolean
-  /** `can_install` (plan 13.9). */
   canInstall: boolean
 }
 

@@ -46,7 +46,7 @@ async def backfill_catalog_fanout(
             organization = await db.scalar(
                 select(Organization).where(Organization.id == target).with_for_update()
             )
-            if organization is None:  # deleted meanwhile
+            if organization is None:
                 continue
             ctx = OrgContext(org_id=target, tenant_id=organization.tenant_id, user_id=actor_id)
             change = await sync_fanout(db, ctx, await organization_fanout(db, organization))

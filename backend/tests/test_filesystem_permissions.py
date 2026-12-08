@@ -443,14 +443,12 @@ def test_draft_workspace_mount_allows_session_and_denies_siblings() -> None:
         draft_workspace_path="skill-drafts/session-1",
     )
 
-    # 자기 세션 워크스페이스는 read+write 가능 (write_file/edit_file 편집 표면).
     assert _check_fs_permission(permissions, "read", "/skill-drafts/session-1/SKILL.md") == "allow"
     assert _check_fs_permission(permissions, "write", "/skill-drafts/session-1/SKILL.md") == "allow"
     assert (
         _check_fs_permission(permissions, "write", "/skill-drafts/session-1/references/a.md")
         == "allow"
     )
-    # 타 세션 워크스페이스는 완전 차단 (sibling deny).
     assert _check_fs_permission(permissions, "read", "/skill-drafts/session-2/SKILL.md") == "deny"
     assert _check_fs_permission(permissions, "write", "/skill-drafts/session-2/SKILL.md") == "deny"
     assert _check_fs_permission(permissions, "read", "/skill-drafts") == "deny"
@@ -1665,7 +1663,6 @@ async def test_a_host_skill_scripts_home_stays_out_of_the_runs_file_tools(
         assert [
             result.content for result in [*refused, *searched] if token in result.content
         ] == [], name
-        # Nothing at the copy's top that starts with a dot is listed or matched.
         assert [r.content for r in searched if f"{skill}/." in r.content] == [], name
         assert f"{skill}/SKILL.md" in searched[0].content, name
         assert f"{skill}/scripts/.helper" in searched[2].content, name

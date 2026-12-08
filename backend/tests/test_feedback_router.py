@@ -69,7 +69,6 @@ async def test_feedback_upsert_then_toggle(client: AsyncClient):
 
 
 async def _rate_toggle_and_clear(client: AsyncClient, conv_id: uuid.UUID, msg_id: str) -> None:
-    # POST → up
     resp = await client.post(
         f"/api/messages/{msg_id}/feedback",
         json={"rating": "up", "conversation_id": str(conv_id)},
@@ -79,7 +78,6 @@ async def _rate_toggle_and_clear(client: AsyncClient, conv_id: uuid.UUID, msg_id
     assert body["rating"] == "up"
     assert body["message_id"] == msg_id
 
-    # POST → down (replace, same row)
     resp = await client.post(
         f"/api/messages/{msg_id}/feedback",
         json={"rating": "down", "conversation_id": str(conv_id)},
@@ -87,14 +85,12 @@ async def _rate_toggle_and_clear(client: AsyncClient, conv_id: uuid.UUID, msg_id
     assert resp.status_code == 200
     assert resp.json()["rating"] == "down"
 
-    # GET conversation feedback list returns the single rating
     resp = await client.get(f"/api/conversations/{conv_id}/feedback")
     assert resp.status_code == 200
     rows = resp.json()
     assert len(rows) == 1
     assert rows[0]["rating"] == "down"
 
-    # DELETE clears it
     resp = await client.delete(f"/api/messages/{msg_id}/feedback")
     assert resp.status_code == 204
 

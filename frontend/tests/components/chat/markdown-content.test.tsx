@@ -118,9 +118,7 @@ describe('MarkdownContent', () => {
   })
 
   it('renders KaTeX math via remark-math + rehype-katex', () => {
-    // inline 수식 — $E=mc^2$
     const { container } = render(<MarkdownContent content={'$E=mc^2$'} />)
-    // rehype-katex가 .katex 클래스를 가진 span을 만든다.
     expect(container.querySelector('.katex')).toBeInTheDocument()
   })
 

@@ -63,7 +63,6 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   )
 }
 
-/** The right-hand step settings (workflow-plan 3.7, appendix D): one form per node kind. */
 export function NodeSettingsPanel({
   workflowId,
   canShare = false,

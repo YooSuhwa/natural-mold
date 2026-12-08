@@ -36,7 +36,6 @@ export type SkillStudioContext = {
   readonly activeTab: SkillStudioTab
   /** 스킬 스코프 라우트의 skillId (빌더/목록에서는 null). */
   readonly skillId: string | null
-  /** 빌더 세션 라우트의 sessionId. */
   readonly sessionId: string | null
 }
 

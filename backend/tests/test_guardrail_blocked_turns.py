@@ -48,7 +48,6 @@ async def test_the_block_notice_is_not_sent_to_the_model() -> None:
     await _next_turn(agent, config, "안녕")
 
     assert "해당 내용을 빼고 다시 요청해 주세요" not in _text(model.seen[0])
-    # The user still sees the notice in the stored history.
     stored = await _stored(agent, config)
     assert any("해당 내용을 빼고 다시 요청해 주세요" in str(m.content) for m in stored)
 
@@ -157,7 +156,6 @@ async def test_blocked_tool_arguments_do_not_block_the_next_model_call() -> None
     assert len(model.seen) == 2
     second = model.seen[1]
     assert SECRET not in _text(second)
-    # The tool call and its result stay paired in the request.
     ai = next(m for m in second if isinstance(m, AIMessage) and m.tool_calls)
     result = next(m for m in second if isinstance(m, ToolMessage))
     assert ai.tool_calls[0]["id"] == result.tool_call_id == "c1"

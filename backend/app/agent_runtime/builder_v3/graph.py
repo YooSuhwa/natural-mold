@@ -63,10 +63,6 @@ from app.agent_runtime.builder_v3.nodes.phase8_build import phase8_build_wait, p
 from app.agent_runtime.builder_v3.nodes.router import router
 from app.agent_runtime.builder_v3.state import BuilderState
 
-# ---------------------------------------------------------------------------
-# Routing functions (conditional_edges) — named for readability
-# ---------------------------------------------------------------------------
-
 
 def _route_after_phase2_analyze(state: BuilderState) -> str:
     """intent_confirmed=True면 phase3로, 아니면 ask_user wait로."""
@@ -115,7 +111,6 @@ def build_graph() -> StateGraph:
     """8-phase StateGraph (uncompiled). 테스트용."""
     g: StateGraph = StateGraph(BuilderState)
 
-    # 모든 노드 dict-only (Command 사용 X). 라우팅은 conditional_edges가 결정.
     g.add_node("phase1_init", phase1_init)
     g.add_node("phase2_analyze_intent", phase2_analyze_intent)
     g.add_node("phase2_intent_wait", phase2_intent_wait)
@@ -145,11 +140,9 @@ def build_graph() -> StateGraph:
         ),
     )
 
-    # Fixed edges
     g.add_edge(START, "phase1_init")
     g.add_edge("phase1_init", "phase2_analyze_intent")
 
-    # Phase 2
     g.add_conditional_edges(
         "phase2_analyze_intent",
         _route_after_phase2_analyze,
@@ -179,7 +172,6 @@ def build_graph() -> StateGraph:
         ["phase5_generate_prompt", "phase6_choice_propose"],
     )
 
-    # Phase 6
     g.add_conditional_edges(
         "phase6_choice_propose",
         _route_after_phase6_choice_propose,
@@ -199,7 +191,6 @@ def build_graph() -> StateGraph:
 
     g.add_edge("phase7_save", "phase8_propose")
     g.add_edge("phase8_propose", "phase8_build_wait")
-    # Phase 8: completed=True or error → END, 수정 요청 → router
     g.add_conditional_edges(
         "phase8_build_wait",
         _route_after_phase8_build_wait,

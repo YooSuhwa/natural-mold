@@ -2,7 +2,6 @@ import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '../../test-utils'
 import userEvent from '@testing-library/user-event'
 
-// useAuiState mock — 테스트별로 mockReturnValue로 교체.
 const mockUseAssistantState = vi.fn()
 
 vi.mock('@assistant-ui/react', () => ({
@@ -44,7 +43,6 @@ describe('TokenUsagePopover', () => {
       cache_read_tokens: 0,
     })
     render(<TokenUsagePopover />)
-    // 1200 + 300 = 1,500
     expect(screen.getByText('1,500')).toBeInTheDocument()
   })
 
@@ -59,15 +57,13 @@ describe('TokenUsagePopover', () => {
     const user = userEvent.setup()
     render(<TokenUsagePopover />)
 
-    // hover로 popover 열기 — click은 onMouseEnter가 먼저 open(true)을 셋한 뒤
-    // button onClick이 다시 toggle해서 닫혀버린다. 실 사용에서도 hover가 주 진입.
     await user.hover(screen.getByRole('button', { name: '토큰 사용량 보기' }))
 
     expect(screen.getByText('토큰 사용량')).toBeInTheDocument()
-    expect(screen.getByText('1,200')).toBeInTheDocument() // input
-    expect(screen.getByText('300')).toBeInTheDocument() // output
-    expect(screen.getByText('800')).toBeInTheDocument() // cache_creation
-    expect(screen.getByText('200')).toBeInTheDocument() // cache_read
+    expect(screen.getByText('1,200')).toBeInTheDocument()
+    expect(screen.getByText('300')).toBeInTheDocument()
+    expect(screen.getByText('800')).toBeInTheDocument()
+    expect(screen.getByText('200')).toBeInTheDocument()
     expect(screen.getByText('$0.0123')).toBeInTheDocument()
   })
 

@@ -42,7 +42,7 @@ def sync_repo() -> ModuleType:
     ],
 )
 def test_valid_repo_urls_pass(sync_repo: ModuleType, url: str) -> None:
-    sync_repo._validate_repo_url(url)  # does not raise
+    sync_repo._validate_repo_url(url)
 
 
 @pytest.mark.parametrize(
@@ -66,7 +66,7 @@ def test_dangerous_repo_urls_rejected(sync_repo: ModuleType, url: str) -> None:
 
 @pytest.mark.parametrize("ref", [None, "main", "feature/x", "v1.2.3", "release_2026.07"])
 def test_valid_refs_pass(sync_repo: ModuleType, ref: str | None) -> None:
-    sync_repo._validate_ref(ref)  # does not raise
+    sync_repo._validate_ref(ref)
 
 
 @pytest.mark.parametrize(

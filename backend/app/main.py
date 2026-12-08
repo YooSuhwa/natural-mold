@@ -100,10 +100,8 @@ async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
     # I-06: with DB_RLS_ENABLED the app role must not own tables or bypass RLS.
     await enforce_rls_role_safety(settings)
 
-    # Startup: seed default data.
     async with platform_session("seed.startup") as db:
         await _lock_seed_catalog(db)
-        # Seed default models (insert if table empty).
         result = await db.execute(select(Model).limit(1))
         if not result.scalar_one_or_none():
             for model_data in DEFAULT_MODELS:
@@ -121,7 +119,6 @@ async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
             # operator-customised windows are never overwritten.
             await backfill_default_model_context_windows(db)
 
-        # Seed default templates (upsert by name).
         existing_tmpl = await db.execute(select(Template.name))
         existing_tmpl_names = {r[0] for r in existing_tmpl.all()}
         for tmpl_data in DEFAULT_TEMPLATES:
@@ -220,7 +217,7 @@ async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
     # One backend owns shared jobs at a time. Every process keeps checking the
     # PostgreSQL advisory lock so leadership fails over and DB-authored trigger
     # changes are reconciled even when they came through a non-leader worktree.
-    await close_stale_at_startup()  # H-04: free reconcile runs a dead process left live
+    await close_stale_at_startup()
     async with scheduler_leadership_runtime():
         yield
 

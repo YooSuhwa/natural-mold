@@ -64,7 +64,7 @@ def _mask(value: str, entity: str) -> str:
         local, _, domain = value.partition("@")
         return f"{local[:1]}{'*' * max(len(local) - 1, 1)}@{domain}"
     digits = [i for i, ch in enumerate(value) if ch.isdigit()]
-    if len(digits) > 4:  # keep the last four digits, keep separators
+    if len(digits) > 4:
         hidden = set(digits[:-4])
         return "".join("*" if i in hidden else ch for i, ch in enumerate(value))
     return value[:1] + "*" * max(len(value) - 1, 1)

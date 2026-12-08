@@ -13,7 +13,6 @@ export interface PlatformTenantLimits {
   allow_system_models: boolean
 }
 
-/** Backend `AdminTenantDetail`. */
 export interface PlatformTenant {
   id: string
   name: string

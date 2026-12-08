@@ -377,7 +377,6 @@ test.describe('Agent settings — edit & attach', () => {
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
     await dialog.getByPlaceholder('에이전트 검색...').fill(childName)
-    // Add the child from the "available" column (per-row add action).
     await dialog
       .getByRole('button', { name: new RegExp(`(추가|${childName})`) })
       .first()

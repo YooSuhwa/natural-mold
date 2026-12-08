@@ -86,7 +86,7 @@ async def wait_for_pg_block(
     probe: AsyncConnection, waiter: int, blocker: int, second_finished: Callable[[], bool]
 ) -> None:
     async with asyncio.timeout(10):
-        while not await probe.scalar(  # noqa: ASYNC110 - wait for a real PostgreSQL lock
+        while not await probe.scalar(
             text("SELECT :blocker = ANY(pg_blocking_pids(:waiter))"),
             {"blocker": blocker, "waiter": waiter},
         ):

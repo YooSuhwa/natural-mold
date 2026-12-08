@@ -28,7 +28,7 @@ class AuthzSettings(BaseSettings):
     vault_ca_cert: str = ""
     credential_http_allowed_hosts: str = ""  # 11.9: http allowed for credentialed calls
     outbound_private_allowed_hosts: str = ""  # 11.9: exempt from the SSRF private-IP block
-    credential_empty_hosts_policy: Literal["warn", "enforce"] = "warn"  # D18/Q14 rollout
+    credential_empty_hosts_policy: Literal["warn", "enforce"] = "warn"
     internal_plaintext_hosts: str = ""  # 15.2.1: hosts exempt from the production TLS check
     openfga_store_name: str = "moldy"
     openfga_store_id: str = ""
@@ -36,7 +36,7 @@ class AuthzSettings(BaseSettings):
     openfga_timeout_ms: int = Field(default=800, gt=0)
     authz_outbox_poll_seconds: float = Field(default=2, gt=0)
     authz_reconcile_cron: str = "0 3 * * *"
-    authz_delegation_cron: str = "30 3 * * *"  # F-03 daily delegation validator (10.6)
+    authz_delegation_cron: str = "30 3 * * *"
     authz_shadow_max_rps: int = Field(default=50, ge=0)
     # personal_tenant: an uninvited signup gets its own company and organization.
     registration_policy: Literal["default_org", "personal_tenant", "invite_only", "closed"] = (

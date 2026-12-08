@@ -98,8 +98,6 @@ export async function installCompletedAgUiResponseObserver(page: Page, apiBase: 
       const key = commandKey(threadId, runId)
       const previous = commands.get(key)
       if (previous) {
-        // Idempotent retries can receive identical receipts. Neither request can
-        // inherit an EOF reported for the other response.
         previous.invalid = true
         completed.delete(previous.request)
         return

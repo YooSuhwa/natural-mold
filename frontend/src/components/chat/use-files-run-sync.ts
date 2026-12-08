@@ -29,9 +29,6 @@ export function useInvalidateFilesOnRunComplete(conversationId: string | null): 
       void queryClient.invalidateQueries({
         queryKey: conversationKeys.files(conversationId),
       })
-    // Invalidate immediately, then once more shortly after: the stream ends on
-    // the client a beat before the worker finally-block commits the message_id
-    // backfill, so a single refetch can race ahead of it.
     invalidate()
     const timer = setTimeout(invalidate, 2000)
     return () => clearTimeout(timer)

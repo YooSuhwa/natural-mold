@@ -17,7 +17,6 @@ export type StatusChipVariant =
   | 'healthy'
   | 'degraded'
   | 'unhealthy'
-  // org-authz (plan 13.12.4): readiness overall/results and resource states.
   | 'needs_connection'
   | 'limited'
   | 'blocked'

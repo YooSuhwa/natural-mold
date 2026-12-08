@@ -34,7 +34,6 @@ export default (function (global) {
     loading:   [4, 4, 1.00, 0, 3, 0]
   };
 
-  // 에이전트 상태 → 표정·움직임
   var STATES = {
     idle:  { expr: 'neutral', motion: 'breathe' },
     think: { expr: 'think',   motion: 'tilt' },
@@ -1372,7 +1371,6 @@ export default (function (global) {
     return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
   }
 
-  // 감쇠 스프링 한 축
   function Spring(v, k, c) { this.x = v; this.v = 0; this.t = v; this.k = k; this.c = c; }
   Spring.prototype.step = function (dt) {
     var a = -this.k * (this.x - this.t) - this.c * this.v;
@@ -2558,7 +2556,6 @@ export default (function (global) {
     s.squash.t -= 0.16 * Math.abs(drive);
     s.armL.t = aL; s.armR.t = aR; s.hold.t = holding ? 1 : 0;
 
-    // 눈 깜빡임
     var stillNursery = this.reduced && (this.nursery != null || !!office || heartStill);
     if (stillNursery) { this.blink = 0; this.blinkAt = 0; }
     else this.nextBlink -= dt;

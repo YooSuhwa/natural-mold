@@ -107,3 +107,7 @@ NEXT_PUBLIC_CHAT_RUNTIME=langgraph_v3 E2E_TEST_HELPERS_ENABLED=true RATE_LIMIT_E
 - 단위 테스트는 `useMoldyLangGraphStream`이 한 stream만 만들고 assistant-ui로 bridge하며, `stream.respond` 후 lifecycle subscription refresh를 수행하는지 확인한다.
 - 백엔드 테스트는 lifecycle/input thread stream이 broker rotation을 넘어 같은 subscription으로 다음 run 이벤트를 받는지, idle DB replay polling이 과도하지 않은지 확인한다.
 - E2E는 `frontend/e2e/chat-langgraph-v3.spec.ts`에서 live state, HITL approve, subagent output, artifacts, usage tooltip, reload/replay, history, public share를 한 흐름으로 검증한다.
+
+## 작성기에서 전송한 첨부
+
+작성 중 취소한 파일이 서버에 남지 않도록 첨부 업로드는 전송 시점까지 미룬다. 작성기 안에서는 임시 ID로 첨부를 구별하고, 업로드가 끝나면 서버가 돌려준 ID로 메시지와 연결한다. 첨부를 메시지 본문에도 넣으면 말풍선에 파일 칩과 링크가 함께 표시되므로 어댑터는 본문용 콘텐츠를 비워 둔다. [첨부 어댑터](../../frontend/src/lib/chat/attachment-adapter.ts)

@@ -87,7 +87,6 @@ async def list_agents(db: AsyncSession, context: OrgContext) -> list[Agent]:
     rows = result.all()
     agents: list[Agent] = []
     for agent, last_used, unread_count in rows:
-        # Stash on the ORM instance — picked up by ``_agent_to_response``.
         agent._last_used_at = last_used  # noqa: SLF001 — deliberate stash, read by _agent_to_response
         agent._unread_count = int(unread_count or 0)  # noqa: SLF001
         agents.append(agent)

@@ -4,14 +4,12 @@
 # dependencies = []
 # ///
 
-# ─── How to run ───
 # 1. Install uv (if not installed):
 #      curl -LsSf https://astral.sh/uv/install.sh | sh
 # 2. Run directly (no venv, no pip install needed):
 #      uv run append-operation.py --help
 # 3. Or make executable and run:
 #      chmod +x append-operation.py && ./append-operation.py --help
-# ──────────────────
 
 """Create and append a bounded, hash-chained operations ledger."""
 

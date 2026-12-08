@@ -197,9 +197,6 @@ async def _run_all(worker: Worker) -> None:
     await worker.drain()
 
 
-# --- queue ----------------------------------------------------------------------------
-
-
 @pytest.mark.usefixtures("_scope")
 async def test_the_same_key_returns_the_same_job() -> None:
     first = await _enqueue(PROBE, idempotency_key="doc-1")
@@ -235,9 +232,9 @@ async def test_a_failure_is_retried_later_then_fails_after_the_last_attempt() ->
     queued = await _job(job_id)
     assert (queued.state, queued.attempts, queued.error_code) == ("queued", 1, "handler_error")
     due = service._aware(queued.run_after)  # noqa: SLF001
-    assert due is not None and due > service.now()  # backoff
+    assert due is not None and due > service.now()
     await _run_all(worker)
-    assert CALLS == ["try 1"]  # not due yet
+    assert CALLS == ["try 1"]
 
     async with TestSession() as db:
         row = await db.get(Job, job_id)
@@ -376,9 +373,6 @@ async def test_the_worker_records_and_clears_its_heartbeat() -> None:
         await service.forget_worker(db, "beat")
     async with TestSession() as db:
         assert await db.get(JobWorker, "beat") is None
-
-
-# --- API ------------------------------------------------------------------------------
 
 
 @pytest.mark.usefixtures("_scope")

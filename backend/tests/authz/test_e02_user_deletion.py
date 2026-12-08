@@ -61,7 +61,7 @@ async def test_account_deletion_counts_every_restricting_agent_owner(
         await delete_user(db, OTHER_USER_ID)
     assert (captured.value.code, captured.value.status) == ("resource_transfer_required", 409)
     assert captured.value.details == {"resources": {"agent": [str(agent.id)]}}
-    assert [g.state for g in await grants(tool_id)] == ["active"]  # refused before revoking
+    assert [g.state for g in await grants(tool_id)] == ["active"]
 
 
 async def test_deletion_revokes_the_accounts_grants_then_deletes(db: AsyncSession) -> None:

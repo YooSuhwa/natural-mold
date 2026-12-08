@@ -150,7 +150,7 @@ async def test_the_worker_resumes_with_the_configuration_the_accepting_process_u
     starts, not only where the decision was recorded."""
     seen = _executors(monkeypatch)
     _raw_actions(monkeypatch)
-    conversation, row = await _inbox_request(db)  # asked by a scheduled run
+    conversation, row = await _inbox_request(db)
     parent = await db.get(ConversationRun, row.run_id)
     assert parent is not None
     adapted: list[uuid.UUID] = []
@@ -179,7 +179,7 @@ async def test_the_worker_resumes_with_the_configuration_the_accepting_process_u
     [resumed] = await resume_runs(db, conversation)
     assert (resumed.status, resumed.error_code) == ("completed", None)
     [cfg] = seen["cfg"]
-    assert cfg.run_path == "trigger"  # not the default chat path
+    assert cfg.run_path == "trigger"
     assert adapted == [parent.id]
     assert resolved[-1]["checkpoint_id"] is None and "include_subagents" not in resolved[-1]
     # A goal follow-up's resume runs without child agents, as the follow-up itself did.

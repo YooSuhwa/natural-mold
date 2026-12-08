@@ -87,11 +87,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------------------
-# Install
-# ---------------------------------------------------------------------------
-
-
 async def install_item(
     db: AsyncSession,
     *,
@@ -126,7 +121,7 @@ async def install_item(
     # pre-loaded memory. Version payloads are loaded only by the item-bound
     # query in ``_resolve_version`` after the item permission check.
     if authorize is not None and authorize.enforced:
-        item = await authorize(item_id, None)  # D-05: OpenFGA can_install
+        item = await authorize(item_id, None)
     else:
         item = await load_install_source_item(db, item_id, context)
         if authorize is not None:
@@ -163,12 +158,10 @@ async def install_item(
             context=context,
         )
 
-    # Resource_type guard: known marketplace resource types are handled above.
     if item.resource_type != "skill":
         logger.info("marketplace_install_unsupported_resource_type %s", item.resource_type)
         raise marketplace_item_not_found()
 
-    # install_mode dispatch (Spec §10.8 / desc 단계 3)
     existing = await _existing_installation(db, item=item, user=user, context=context)
     if existing is not None:
         if body.install_mode == "reuse_or_update":
@@ -190,7 +183,6 @@ async def install_item(
                 context=context,
             )
         if body.install_mode == "overwrite_existing":
-            # Delete the existing skill + installation, then re-install.
             await _remove_install_artifacts(db, existing, context)
             await db.flush()
         # ``new_copy`` falls through to create a fresh row.
@@ -203,11 +195,6 @@ async def install_item(
         body=body,
         context=context,
     )
-
-
-# ---------------------------------------------------------------------------
-# Update (Spec §10.3)
-# ---------------------------------------------------------------------------
 
 
 async def update_installation(
@@ -271,8 +258,6 @@ async def update_installation(
         installation.is_dirty or (skill and skill.is_dirty) or (blueprint and blueprint.is_dirty)
     )
     if dirty and body.strategy == "overwrite":
-        # ``overwrite`` is allowed but the operator must confirm by sending
-        # the strategy — we keep this branch reachable. No-op block here.
         pass
     if dirty and body.strategy not in ("overwrite", "install_new_copy", "keep_current"):
         raise marketplace_dirty_installation()
@@ -284,7 +269,6 @@ async def update_installation(
         return installation
 
     if body.strategy == "install_new_copy":
-        # Re-enter the install path with ``new_copy`` semantics.
         return await install_item(
             db,
             item_id=item.id,
@@ -334,11 +318,6 @@ async def update_installation(
     )
 
 
-# ---------------------------------------------------------------------------
-# Delete (Spec §3.11)
-# ---------------------------------------------------------------------------
-
-
 async def delete_installation(
     db: AsyncSession,
     *,
@@ -379,11 +358,6 @@ async def delete_installation(
         if blueprint is not None:
             blueprint.install_status = "uninstalled"
             blueprint.updated_at = _now()
-
-
-# ---------------------------------------------------------------------------
-# Cleanup helpers
-# ---------------------------------------------------------------------------
 
 
 async def _remove_install_artifacts(
@@ -466,5 +440,4 @@ __all__: list[str] = [
 ]
 
 
-# Silence Any-unused lint when generics aren't referenced.
 _ANY_HINT: Any = None

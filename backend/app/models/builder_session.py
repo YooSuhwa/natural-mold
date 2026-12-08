@@ -26,7 +26,6 @@ class BuilderSession(RequiredOrgScope, Base):
     current_phase: Mapped[int] = mapped_column(default=0, nullable=False)
     project_path: Mapped[str] = mapped_column(String(500), default="", nullable=False)
 
-    # Phase별 중간 결과 (JSON 컬럼)
     intent: Mapped[dict | None] = mapped_column(JSON)  # type: ignore[type-arg]
     tools_result: Mapped[list | None] = mapped_column(JSON)  # type: ignore[type-arg]
     middlewares_result: Mapped[list | None] = mapped_column(JSON)  # type: ignore[type-arg]

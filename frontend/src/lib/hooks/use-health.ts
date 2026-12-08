@@ -61,8 +61,6 @@ export function useRunHealthCheck() {
     onSuccess: (data, input) => {
       const listKey =
         input.targetKind === 'model' ? healthQueryKeys.models : healthQueryKeys.mcpServers
-      // Optimistic write: replace this target's row with the fresh probe so
-      // the UI reflects the new status immediately, before the refetch lands.
       qc.setQueryData<HealthCheckEntry[] | undefined>(listKey, (prev) => {
         if (!prev) return prev
         const idx = prev.findIndex((row) => row.target_id === data.target_id)

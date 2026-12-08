@@ -61,7 +61,6 @@ describe('static i18n text scanner', () => {
     expect(shouldScanPath('src/lib/types/index.ts')).toBe(false)
     // global-error renders outside the next-intl provider (crashed root layout).
     expect(shouldScanPath('src/app/global-error.tsx')).toBe(false)
-    // The exemption is exact — sibling error boundaries stay scanned.
     expect(shouldScanPath('src/app/error.tsx')).toBe(true)
     expect(shouldScanPath('src/app/agents/error.tsx')).toBe(true)
   })

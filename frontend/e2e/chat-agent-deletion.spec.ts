@@ -11,14 +11,11 @@ test('archives an agent deleted during a durable run and cancels the run', async
   test.setTimeout(120_000)
   const setup = await setupLangGraphV3Agent(request)
   try {
-    // Given: a real browser starts the scripted streaming runtime.
     await page.goto(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`)
     const runId = await sendMessageForRun(page, setup.conversationId, 'E2E_VISUAL_SLOW_STREAM')
-    // When: the owner deletes the agent before the run finishes.
     const archived = await request.delete(`${API_BASE}/api/agents/${setup.parentAgentId}`, {
       headers: setup.csrfHeaders,
     })
-    // Then: the agent is archived, the run is kept and settles as canceled.
     expect(archived.status()).toBe(204)
     await expect
       .poll(

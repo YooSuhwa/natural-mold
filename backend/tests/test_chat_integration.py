@@ -43,10 +43,6 @@ from tests.authz.unit_scope_fixture import (
 )
 from tests.conftest import TEST_USER_ID, TestSession
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 
 async def _seed_user_and_model(db: AsyncSession) -> Model:
     db.add(User(id=TEST_USER_ID, email="ci@test", name="ci"))
@@ -55,12 +51,6 @@ async def _seed_user_and_model(db: AsyncSession) -> Model:
     await db.flush()
     await ensure_unit_scope(db, CurrentUser(id=TEST_USER_ID, email="ci@test", name="ci"))
     return model
-
-
-# ---------------------------------------------------------------------------
-# Scenario 1: agent + llm_credential + tool credential → tools_config has
-# decrypted credential payload.
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -493,12 +483,6 @@ async def test_owned_conv_with_agent_saves_one_roundtrip() -> None:
         f"old={select_count_old}, new={select_count_new} — "
         "단일 join 으로 정확히 1 query 절감 invariant 위반"
     )
-
-
-# ---------------------------------------------------------------------------
-# Scenario 3: MCP probe pulls credential fields through the unified
-# interpolation path (no shadow `env_var_resolver` module).
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

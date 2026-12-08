@@ -100,7 +100,7 @@ async def test_broken_delegation_notifies_agent_managers_without_the_resource(
         "resource_type": "tool",
     }
     assert str(tool.id) not in str(row.payload) and await rows(OTHER_USER_ID) == []
-    assert lookups.await_count == 1  # managers cached for the validator run
+    assert lookups.await_count == 1
 
 
 async def test_owner_needed_goes_to_the_credential_owner_once_per_run(
@@ -119,9 +119,9 @@ async def test_owner_needed_goes_to_the_credential_owner_once_per_run(
     tenants = {str(credential.id): str(TEST_TENANT_ID)}
     await items.notify_owner([item, item], run="h02-run-1", tenants=tenants)
     await items.notify_owner([item], run="h02-run-1", tenants=tenants)
-    await items.notify_owner([item], run="h02-run-2", tenants=tenants)  # merged for 24 hours
+    await items.notify_owner([item], run="h02-run-2", tenants=tenants)
     await items.notify_owner([{"credential_id": "not-a-uuid"}], run="h02-run-3")
-    await items.notify_owner([item], run="h02-run-4")  # company unknown: skipped
+    await items.notify_owner([item], run="h02-run-4")
     [row] = await rows(OTHER_USER_ID)
     assert (row.kind, row.target_type, row.target_id, row.actor_id) == (
         "connection.owner_needed",
@@ -129,7 +129,7 @@ async def test_owner_needed_goes_to_the_credential_owner_once_per_run(
         credential.id,
         None,
     )
-    assert row.payload == {"target_name": "Slack"}  # no runner, agent or tool names
+    assert row.payload == {"target_name": "Slack"}
 
 
 async def test_org_less_credential_resolves_the_owners_only_org(db: AsyncSession) -> None:
@@ -139,7 +139,7 @@ async def test_org_less_credential_resolves_the_owners_only_org(db: AsyncSession
     loose = Credential(user_id=OTHER_USER_ID, tenant_id=TEST_TENANT_ID, org_id=None)
     assert await events._personal_org(db, loose) == TEST_ORG_ID  # noqa: SLF001
     await join_other_org(db, OTHER_USER_ID)
-    assert await events._personal_org(db, loose) is None  # ambiguous: skipped, logged
+    assert await events._personal_org(db, loose) is None
 
 
 async def test_owner_notice_is_retried_after_a_failed_or_slow_write(monkeypatch) -> None:
@@ -148,9 +148,9 @@ async def test_owner_notice_is_retried_after_a_failed_or_slow_write(monkeypatch)
     item = {"credential_id": "c-retry", "resource_name": "Slack"}
     sent = AsyncMock(side_effect=[False, True, True])
     monkeypatch.setattr(items, "owner_needed", sent)
-    await items.notify_owner([item], run="h02-retry")  # write failed: not marked
     await items.notify_owner([item], run="h02-retry")
-    await items.notify_owner([item], run="h02-retry")  # marked: skipped
+    await items.notify_owner([item], run="h02-retry")
+    await items.notify_owner([item], run="h02-retry")
     assert sent.await_count == 2
 
     async def slow(*_: object) -> bool:
@@ -159,5 +159,5 @@ async def test_owner_notice_is_retried_after_a_failed_or_slow_write(monkeypatch)
 
     monkeypatch.setattr(items, "owner_needed", slow)
     monkeypatch.setattr(items, "OWNER_NOTIFY_TIMEOUT", 0.05)
-    await items.notify_owner([item], run="h02-slow")  # returns quickly, not marked
+    await items.notify_owner([item], run="h02-slow")
     assert ("h02-slow", "c-retry") not in items._NOTIFIED  # noqa: SLF001

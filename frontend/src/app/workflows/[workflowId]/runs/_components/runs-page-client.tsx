@@ -15,7 +15,6 @@ import {
 import { useWorkflow, useWorkflowRuns } from '@/lib/hooks/use-workflows'
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
 
-/** 실행 기록: the workflow's recent runs, newest first. */
 export function RunsPageClient({ workflowId }: { workflowId: string }) {
   const t = useTranslations('workflows.runs')
   const workflow = useWorkflow(workflowId)

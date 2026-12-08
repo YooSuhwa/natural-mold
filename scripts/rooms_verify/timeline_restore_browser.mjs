@@ -25,7 +25,6 @@ try {
   const target = state.ids[middle]
   for (const width of [1280,390]) {
     await page.setViewportSize({width,height:900})
-    // Enter with an explicit link, then return to the same tab without the message override.
     await page.goto(roomPath(state.room)+'?msg='+target)
     const view = roomRegion(page)
     const anchor = roomRow(page,target)

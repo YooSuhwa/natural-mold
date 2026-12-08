@@ -48,7 +48,6 @@ class WorkflowSummary(BaseModel):
 
 class WorkflowDetail(WorkflowSummary):
     draft_definition: dict[str, Any]
-    # Sharing (starts plan 3.3): what the caller may do here, and whether it owns it.
     my_permissions: list[str] = Field(default_factory=list)
     is_owner: bool = True
 
@@ -200,9 +199,6 @@ class AgentWorkflowTool(BaseModel):
     published_version_no: int | None = None
     usable: bool
     broken_reason: str | None = None
-
-
-# --- schedules and webhooks (workflow-starts-sharing-plan 3.1-3.2) ---------------------
 
 
 class WorkflowScheduleIn(BaseModel):

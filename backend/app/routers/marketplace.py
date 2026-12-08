@@ -196,11 +196,6 @@ async def _grant_changes(
     return merge(created, await sync_item_grants(db, context, item, mode=authz.mode))
 
 
-# ---------------------------------------------------------------------------
-# Catalog
-# ---------------------------------------------------------------------------
-
-
 @router.get("/items", response_model=list[MarketplaceItemOut])
 @authz_policy(LIST)
 async def list_items(
@@ -367,11 +362,6 @@ async def get_version(
     return version
 
 
-# ---------------------------------------------------------------------------
-# Install / update / uninstall (Slice B — Spec §10.3)
-# ---------------------------------------------------------------------------
-
-
 @router.post(
     "/items/{item_id}/install",
     response_model=MarketplaceInstallationOut,
@@ -512,11 +502,6 @@ async def delete_installation(
     if deleted is not None:
         await apply_lifecycle(deleted, authz)
     return Response(status_code=204)
-
-
-# ---------------------------------------------------------------------------
-# Publish / manage (Slice C — Spec §10.4)
-# ---------------------------------------------------------------------------
 
 
 @router.post(
@@ -1104,11 +1089,6 @@ async def enable_item(
     )
 
 
-# ---------------------------------------------------------------------------
-# Admin (super_user) — listing approval (Spec §10.5)
-# ---------------------------------------------------------------------------
-
-
 @router.post(
     "/admin/items/{item_id}/listed",
     response_model=MarketplaceItemOut,
@@ -1158,11 +1138,6 @@ async def admin_set_item_listed(
     return await catalog_service.project_item(
         db, item=loaded, user=user, context=context, authorize=view
     )
-
-
-# ---------------------------------------------------------------------------
-# Admin (super_user) — k-skill sync status (Spec §10.4 admin)
-# ---------------------------------------------------------------------------
 
 
 @router.post("/admin/k-skill/sync")

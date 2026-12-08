@@ -32,14 +32,6 @@ interface ClarifyingResult {
   options: string[]
 }
 
-/**
- * Fix 에이전트 `ask_clarifying_question` 도구 UI.
- * Backend는 일반 LLM tool로 옵션 3개 + "직접 입력"을 반환.
- * 사용자가 옵션 클릭 시 setText + send로 새 사용자 메시지를 보낸다.
- *
- * HITL이 아니라 backend pause가 없으므로 만료 시 별도 액션 없이
- * 옵션 버튼만 disabled 처리하여 시각적 urgency만 표현.
- */
 export function ClarifyingQuestionUI({
   args,
   result,
@@ -62,12 +54,10 @@ export function ClarifyingQuestionUI({
   }, [result])
 
   const question = parsed?.question ?? args?.question ?? ''
-  // parsed는 도구 결과 JSON — options가 배열이 아닌 shape도 방어한다.
   const options =
     (Array.isArray(parsed?.options) ? parsed.options : undefined) ??
     ([args?.option_1, args?.option_2, args?.option_3, directInputLabel].filter(Boolean) as string[])
 
-  // 카드 인스턴스별 안정 키 — args.approval_id 우선, 없으면 마운트 시 생성
   const fallbackId = useId()
   const approvalId = args?.approval_id ?? `clarifying-${fallbackId}`
 
@@ -84,7 +74,6 @@ export function ClarifyingQuestionUI({
   })
 
   if (status.type === 'running' && !args?.question) {
-    // tool 호출 중 args 아직 없음 — 빈 상태
     return null
   }
 
@@ -100,13 +89,12 @@ export function ClarifyingQuestionUI({
       return
     }
     try {
-      // SuggestionTrigger와 동일한 패턴 — thread에 직접 user message append
       aui.thread.append({
         content: [{ type: 'text', text: opt }],
       })
     } catch (err) {
       reportClientWarning('clarifying', 'thread append error:', err)
-      setPicked(null) // 실패 시 다시 클릭 가능하게
+      setPicked(null)
     }
   }
 

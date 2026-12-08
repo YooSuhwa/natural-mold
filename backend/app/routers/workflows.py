@@ -44,7 +44,7 @@ from app.workflows import runner, service
 router = APIRouter(prefix="/api/workflows", tags=["workflows"])
 runs_router = APIRouter(prefix="/api/workflow-runs", tags=["workflows"])
 
-WORKFLOWS = PRIVATE("workflows")  # creating one: the caller's own row
+WORKFLOWS = PRIVATE("workflows")
 # Sharing (starts plan 3.3): the list is candidates confirmed by ``can_run``; a workflow's
 # routes need ``can_run`` (see, run), ``can_edit`` (draft, publish) or ``can_delete``.
 LIST = CANDIDATES("workflow", "can_run")

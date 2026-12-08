@@ -43,7 +43,6 @@ function groupKeysFor(parts: PartState[]): (string | null)[] {
   })
 }
 
-/** group-tool 노드 합성 — count(=indices 길이)와 running 상태를 받아 render fn에 넘긴다. */
 function renderGroupNode(toolName: string, count: number, running: boolean, children: ReactNode) {
   const node = {
     type: `group-tool:${toolName}` as `group-${string}`,
@@ -87,7 +86,6 @@ describe('groupAssistantParts (groupBy)', () => {
   })
 
   it('intra-message: 같은 도구는 같은 key, 다른 도구는 다른 key로 분리된다', () => {
-    // tavily ×3 + read_file ×1 (실측 데이터 패턴) → 2개의 서로 다른 그룹 key
     const parts = [
       toolCallPart('tavily_search'),
       toolCallPart('tavily_search'),
@@ -146,7 +144,6 @@ describe('renderGroupedAssistantPart (group-tool node)', () => {
     expect(screen.getByText('모두 승인')).toBeInTheDocument()
     // 승인 카드는 접히지 않고 항상 렌더된다(사용자가 결정해야 하므로).
     expect(screen.getByTestId('approval-leaf')).toBeInTheDocument()
-    // generic 그룹 라벨/개수 배지는 뜨지 않는다.
     expect(screen.queryByText('2회')).not.toBeInTheDocument()
   })
 

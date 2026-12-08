@@ -28,6 +28,8 @@ M1에서 `create_deep_agent`로 전환했으므로, LangGraph `AsyncPostgresSave
 
 모듈-레벨 싱글턴으로 관리. `main.py` lifespan에서 초기화/정리.
 
+스트림 기록과 읽기 폴링은 같은 psycopg 풀을 쓴다. 느린 실행이 겹칠 때 다른 대화까지 연결을 기다렸으므로, 현재 기본값은 시작 시 2개, 최대 20개 연결이다.
+
 ```python
 # backend/app/agent_runtime/checkpointer.py
 
@@ -577,3 +579,7 @@ DELETE /api/conversations/{id}
 ├─ 1. delete_thread(thread_id)                       [checkpointer.py → SQL]
 └─ 2. delete_conversation(conv)                      [chat_service → DB cascade]
 ```
+
+## 스트리밍 시간 측정
+
+동시 실행 수가 달라지면 공유 체크포인터 풀의 대기 시간도 달라진다. 스트리밍 성능을 재확인할 때는 Playwright의 `--workers=1`로 경합을 줄이고 첫 조각이 마지막 조각보다 일찍 화면에 나타나는지 확인한다. [스트리밍 성능 테스트](../../frontend/e2e/chat-stream-perf.spec.ts)

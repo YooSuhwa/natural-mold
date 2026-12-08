@@ -21,17 +21,9 @@ function buildBranchMeta(message: Message): Record<string, unknown> | null {
   }
 }
 
-/**
- * Message (backend) → ThreadMessageLike (assistant-ui) 변환 콜백.
- * useExternalMessageConverter에 전달하여 사용한다.
- *
- * - user/assistant → ThreadMessageLike (텍스트 + 도구 호출)
- * - tool → { role: 'tool', toolCallId, result } (자동으로 tool-call에 병합됨)
- */
 export const convertMessage: useExternalMessageConverter.Callback<MessageForRender> = (
   message,
 ): ConvertedMessage => {
-  // tool 메시지 → 도구 결과 (assistant-ui가 tool-call에 자동 병합)
   if (message.role === 'tool') {
     return {
       role: 'tool' as const,
@@ -40,7 +32,6 @@ export const convertMessage: useExternalMessageConverter.Callback<MessageForRend
     }
   }
 
-  // user 메시지 → 텍스트 (+ 첨부)
   if (message.role === 'user') {
     const userMsg: ConvertedMessage = {
       role: 'user' as const,
@@ -64,7 +55,6 @@ export const convertMessage: useExternalMessageConverter.Callback<MessageForRend
     return userMsg
   }
 
-  // assistant 메시지 → 텍스트 + tool-call 파트 배열
   type ContentPart =
     | { type: 'text'; text: string }
     | { type: 'tool-call'; toolCallId: string; toolName: string; args: Record<string, unknown> }

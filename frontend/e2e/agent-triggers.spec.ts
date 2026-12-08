@@ -1,8 +1,6 @@
 import { test, expect } from './fixtures'
 import type { APIRequestContext } from '@playwright/test'
 
-// Schedule triggers: create an interval trigger via the API, then verify the
-// settings → triggers tab renders it (name + "매 N분" schedule summary).
 const API =
   process.env.E2E_API_BASE_URL ?? `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8001'}`
 const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'
@@ -67,7 +65,6 @@ test.describe('Agent schedule triggers', () => {
     await page.goto(`/agents/${agentId}/settings`)
     await page.getByRole('tab', { name: '스케줄' }).click()
 
-    // The interval trigger renders with its "매 N분" schedule summary.
     await expect(page.getByText('매 30분').first()).toBeVisible()
   })
 })

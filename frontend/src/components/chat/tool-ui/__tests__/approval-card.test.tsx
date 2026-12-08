@@ -532,12 +532,10 @@ describe('ApprovalCard', () => {
 
     fireEvent.click(screen.getByText('args'))
 
-    // Each arg name is a label; scalar values render plainly (no JSON quotes).
     expect(screen.getByText('file_path')).toBeInTheDocument()
     expect(screen.getByText('report.md')).toBeInTheDocument()
     expect(screen.getByText('overwrite')).toBeInTheDocument()
     expect(screen.getByText('true')).toBeInTheDocument()
-    // Not the old raw `JSON.stringify(args, null, 2)` dump.
     expect(document.body.textContent).not.toContain('"file_path"')
     expect(document.body.textContent).not.toContain('{\n')
   })
@@ -590,7 +588,6 @@ describe('ApprovalCard', () => {
       </HiTLContext.Provider>,
     )
 
-    // Headline names the actual skill; the generic mechanism name is gone.
     expect(screen.getByText('docx-document')).toBeInTheDocument()
     expect(document.body.textContent).not.toContain('execute_in_skill')
   })
@@ -631,13 +628,11 @@ describe('ApprovalCard', () => {
 
     fireEvent.click(screen.getByText('edit'))
 
-    // Secret field is locked: disabled and masked as <redacted> — not editable.
     const secretField = screen.getByLabelText('api_key') as HTMLInputElement
     expect(secretField).toBeDisabled()
     expect(secretField).toHaveValue('<redacted>')
     expect(screen.getByLabelText('destination')).toBeDisabled()
 
-    // Only the non-secret field is editable; no raw JSON textarea.
     fireEvent.change(screen.getByLabelText('file_path'), {
       target: { value: '/runtime/updated.md' },
     })
@@ -705,7 +700,6 @@ describe('ApprovalCard', () => {
     expect(screen.queryByText('invalidJson')).toBeNull()
   })
 
-  // ── allowed_decisions 버튼 게이팅 ──────────────────────────────────
   function renderCard(args: Record<string, unknown>, hitl?: Record<string, unknown>) {
     function ApprovalUnderTest() {
       return renderApproval({
@@ -804,7 +798,6 @@ describe('ApprovalCard', () => {
     })
   })
 
-  // ── 세션 동의 옵션 (스킬 빌더 AD-4) ─────────────────────────────────
   it('세션 동의 옵션은 review_configs 플래그가 있을 때만 렌더된다', () => {
     renderCard({
       approval_id: 'consent-0',
@@ -872,7 +865,6 @@ describe('ApprovalCard', () => {
     })
   })
 
-  // ── 멀티액션 그룹 카드 (모두 승인) ──────────────────────────────────
   it('shows one approval at a time and flushes the existing decision batch on the last step', async () => {
     const registerDecision = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
     function Card({ index }: { index: number }) {
@@ -1126,9 +1118,7 @@ describe('ApprovalCard', () => {
       </HiTLContext.Provider>,
     )
 
-    // Card 0: enter reject mode (reason input open, not yet confirmed).
     fireEvent.click(screen.getAllByText('reject')[0])
-    // Approve all.
     fireEvent.click(screen.getByTestId('approval-approve-all-button'))
 
     await waitFor(() =>
@@ -1138,7 +1128,6 @@ describe('ApprovalCard', () => {
       ),
     )
     expect(registerDecision).not.toHaveBeenCalled()
-    // Card 0 (mid-reject) must NOT have been silently approved.
     expect(registerDecision).not.toHaveBeenCalledWith(
       0,
       { type: 'approve' },

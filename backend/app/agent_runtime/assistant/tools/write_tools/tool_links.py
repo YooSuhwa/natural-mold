@@ -23,8 +23,6 @@ from app.models.tool import AgentToolLink, Tool
 def build_tool_link_tools(ctx: WriteToolContext) -> list[StructuredTool]:
     """도구/MCP 도구 연결 도구 4개를 생성한다."""
 
-    # ------ 1. add_tool_to_agent ------
-
     async def add_tool_to_agent(tool_names: list[str]) -> str:
         """에이전트에 도구를 추가합니다 (배치 지원).
 
@@ -61,8 +59,6 @@ def build_tool_link_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             added = [t.name for t in found_tools]
             return f"도구 추가 완료: {', '.join(added)}"
 
-    # ------ 2. remove_tool_from_agent ------
-
     async def remove_tool_from_agent(tool_names: list[str]) -> str:
         """에이전트에서 도구를 제거합니다 (배치 지원).
 
@@ -85,8 +81,6 @@ def build_tool_link_tools(ctx: WriteToolContext) -> list[StructuredTool]:
 
             await commit_relinked(session, ctx.org_context, agent.id)
             return f"도구 제거 완료: {', '.join(removed)}"
-
-    # ------ 2-1. add_mcp_tool_to_agent ------
 
     async def add_mcp_tool_to_agent(mcp_tool_names: list[str]) -> str:
         """에이전트에 MCP 도구를 추가합니다 (배치 지원).
@@ -125,8 +119,6 @@ def build_tool_link_tools(ctx: WriteToolContext) -> list[StructuredTool]:
 
             added = [mt.name for mt in found]
             return f"MCP 도구 추가 완료: {', '.join(added)}"
-
-    # ------ 2-2. remove_mcp_tool_from_agent ------
 
     async def remove_mcp_tool_from_agent(mcp_tool_names: list[str]) -> str:
         """에이전트에서 MCP 도구를 제거합니다 (배치 지원).

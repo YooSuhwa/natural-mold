@@ -72,7 +72,7 @@ async def update_company_catalog(
         entry = known.get((item.type, item.id))
         if entry is None:
             raise authorization_error("not_found")
-        if item.enabled and not entry.available:  # the platform hid or disabled it
+        if item.enabled and not entry.available:
             raise authorization_error("catalog_policy_locked")
     canonical, previous = _sorted(payload), _sorted(stored_policy(tenant.settings))
     if canonical == previous:

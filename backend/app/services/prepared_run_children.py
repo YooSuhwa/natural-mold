@@ -69,7 +69,7 @@ async def resolve_prepared_children(
     out = PreparedChildren()
     if cfg.room_text_only:
         return out
-    parent_plan = cfg.access_plan  # F-06: the links the parent's run may bind
+    parent_plan = cfg.access_plan
     links = parent_plan.sub_agent_links if parent_plan is not None else agent.sub_agent_links
     if not links:
         return out

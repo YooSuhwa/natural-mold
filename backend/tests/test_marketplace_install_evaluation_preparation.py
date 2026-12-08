@@ -27,13 +27,11 @@ async def test_marketplace_install_with_embedded_evals_creates_evaluation_set(
     db: AsyncSession,
     tmp_path: Path,
 ) -> None:
-    # Given: a published marketplace skill version with embedded evals.
     await _ensure_test_user(db)
     with patch.object(skill_service.settings, "data_root", str(tmp_path)):
         item = await _published_skill_item(db, tmp_path)
         await db.commit()
 
-        # When: the user installs the marketplace skill.
         response = await client.post(
             f"/api/marketplace/items/{item.id}/install",
             json={"install_mode": "reuse_or_update"},
@@ -63,13 +61,11 @@ async def test_marketplace_install_without_evals_succeeds_without_run(
     db: AsyncSession,
     tmp_path: Path,
 ) -> None:
-    # Given: a marketplace skill version without evals and without system LLM setup.
     await _ensure_test_user(db)
     with patch.object(skill_service.settings, "data_root", str(tmp_path)):
         item = await _published_skill_item(db, tmp_path, include_evals=False)
         await db.commit()
 
-        # When: the user installs the marketplace skill.
         response = await client.post(
             f"/api/marketplace/items/{item.id}/install",
             json={"install_mode": "reuse_or_update"},
@@ -85,13 +81,11 @@ async def test_marketplace_install_succeeds_when_auto_prepare_fails(
     db: AsyncSession,
     tmp_path: Path,
 ) -> None:
-    # Given: a marketplace skill without evals and an LLM preparation failure.
     await _ensure_test_user(db)
     with patch.object(skill_service.settings, "data_root", str(tmp_path)):
         item = await _published_skill_item(db, tmp_path, include_evals=False)
         await db.commit()
 
-        # When: the user installs the marketplace skill.
         with patch(
             "app.services.skill_evaluation_set_preparation.generate_skill_smoke_eval_payload",
             side_effect=RuntimeError("provider timeout"),

@@ -17,7 +17,6 @@ import { OptionListCard } from './option-list-card'
 interface AskUserArgs {
   mode?: 'question_flow' | 'option_list'
   title?: string
-  /** 복수 질문 */
   questions?: UserInputQuestion[]
   /** 단일 질문 폴백 */
   question?: string
@@ -198,7 +197,6 @@ function normalizeOptions(options?: Array<string | UserInputOption>): UserInputQ
   )
 }
 
-/** args에서 질문 배열 정규화 */
 function normalizeQuestions(args: AskUserArgs): UserInputQuestion[] {
   if (Array.isArray(args.questions) && args.questions.length > 0) {
     return args.questions
@@ -218,7 +216,6 @@ function normalizeQuestions(args: AskUserArgs): UserInputQuestion[] {
       {
         question: args.question,
         label: args.question,
-        // options가 있으면 자동으로 single_select
         type: args.type ?? (opts?.length ? 'single_select' : 'text'),
         options: opts,
         required: true,
@@ -317,11 +314,9 @@ function UserInputFormBody({
     [submitDecision],
   )
 
-  // 입력 인스턴스별 안정 키 — args.approval_id 우선, 없으면 마운트 시 생성
   const fallbackId = useId()
   const approvalId = args?.approval_id ?? `ask-user-${fallbackId}`
 
-  // requires-action 상태일 때만 timer 활성
   const isPending =
     submitState === 'idle' &&
     result === undefined &&
@@ -329,7 +324,6 @@ function UserInputFormBody({
     status.type !== 'running'
 
   const handleSubmit = useCallback(async () => {
-    // 응답 직렬화
     const response: Record<string, unknown> = {}
     questions.forEach((q, i) => {
       const key = q.question ?? q.label ?? q.id ?? `question_${i + 1}`
@@ -344,7 +338,6 @@ function UserInputFormBody({
     // 질문이 1개면 값만 전송, 복수면 객체 전송
     const payload = questions.length === 1 ? Object.values(response)[0] : response
 
-    // 화면 표시용 텍스트
     const displayText = questions
       .map((_, i) => {
         const val = answers[i]
@@ -359,8 +352,6 @@ function UserInputFormBody({
 
   const expireMessage = t('autoSkipped')
   const handleExpire = useCallback(() => {
-    // An AG-UI viewer may have only reopened a conversation. The server owns
-    // expiration; a local countdown must never start a run on that user's behalf.
     if (hitl?.canRespond !== undefined || hitl?.canRespondTo || submitState !== 'idle') return
     void submitResponse(expireMessage, expireMessage)
   }, [hitl, submitResponse, submitState, expireMessage])
@@ -391,12 +382,10 @@ function UserInputFormBody({
     [extend],
   )
 
-  // ── 완료 상태 ──
   if (status.type === 'complete' || result !== undefined || submitState === 'submitted') {
     return <CompletedBadge result={submittedDisplay ?? result ?? answers[0]} />
   }
 
-  // ── 로딩 상태 ──
   if (status.type === 'running') {
     return (
       <div className="moldy-chat-card flex items-center gap-2 px-3 py-2 text-xs">
@@ -406,7 +395,6 @@ function UserInputFormBody({
     )
   }
 
-  // ── requires-action: 입력 UI ──
   const allAnswered =
     questions.length > 0 &&
     questions.every((_, i) => {
@@ -417,7 +405,6 @@ function UserInputFormBody({
 
   return (
     <div className="moldy-chat-card moldy-status-warn w-full overflow-hidden border border-border bg-card text-foreground">
-      {/* Header */}
       <div className="flex items-center gap-2 border-b border-border/60 px-4 py-3">
         <MessageSquareQuoteIcon className="moldy-status-icon size-4" />
         <span className="text-sm font-medium">{t('inputRequired')}</span>
@@ -444,7 +431,6 @@ function UserInputFormBody({
           </p>
         )}
 
-        {/* Questions */}
         {args?.mode === 'question_flow' || questions.length > 1 ? (
           <QuestionFlowCard
             id={approvalId}
@@ -507,7 +493,6 @@ function UserInputFormBody({
               })}
             </div>
 
-            {/* Submit */}
             <div className="mt-4 flex justify-end">
               <button
                 type="button"

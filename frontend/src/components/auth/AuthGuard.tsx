@@ -11,11 +11,6 @@ interface Props {
   fallback?: ReactNode
 }
 
-/**
- * Client-side complement to `middleware.ts` — used for routes that need
- * fresh session data (e.g. branching on `is_super_user`). The middleware
- * still handles cookie-only redirects for the initial request.
- */
 export function AuthGuard({ children, fallback }: Props) {
   const { data, isLoading, isFetched } = useSession()
   const router = useRouter()

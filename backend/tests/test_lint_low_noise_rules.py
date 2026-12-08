@@ -38,7 +38,6 @@ pytestmark = pytest.mark.skipif(
     RUFF is None, reason="ruff binary not on PATH (install the dev extra)"
 )
 
-# Probes — each triggers exactly the rule named in the comment.
 DATE_TODAY = "import datetime\n\nWINDOW = datetime.date.today()\n"  # DTZ011
 PRIVATE_ACCESS = "def f(obj):\n    return obj._secret\n"  # SLF001
 NEEDLESS_ASSIGN = "def f():\n    x = 1\n    return x\n"  # RET504

@@ -313,7 +313,6 @@ async def test_i77_downgrade_preserves_committed_transitions_and_skips_legacy_ba
         with database.admin.begin() as connection:
             ids = insert_work_graph(connection, database.tenant_a)
             _anchor(connection, ids, "room")
-        # Upgrade the original i77 membership before exercising the current projector.
         await asyncio.to_thread(command.upgrade, config, "head")
         with pytest.raises(RuntimeError, match="outstanding Room status"):
             await asyncio.to_thread(command.downgrade, config, "i76_room_results")
@@ -430,7 +429,6 @@ async def test_real_leader_handoff_projects_hot_room_without_processing_closed_p
     try:
         scheduler.register_room_publication_jobs()
         store.remove_job(LeaderSchedulerJobId.ROOM_RESULT_PROJECTION)
-        # A second replica's physical connection currently owns the advisory lock.
         async with engine.connect() as old_leader:
             lock = {"id": scheduler._SCHEDULER_ADVISORY_LOCK_ID}  # noqa: SLF001
             assert await old_leader.scalar(text("SELECT pg_try_advisory_lock(:id)"), lock)

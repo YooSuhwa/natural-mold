@@ -62,7 +62,6 @@ const SEARCH_TOOLS: ReadonlySet<string> = new Set([
   'google_news_search',
 ])
 
-/** 해당 도구가 검색류(그룹 헤더에 출처 집계를 띄울 수 있는 도구)인지. */
 export function isSearchTool(toolName: string): boolean {
   return SEARCH_TOOLS.has(toolName)
 }
@@ -75,7 +74,6 @@ export function isSearchTool(toolName: string): boolean {
  */
 const NON_GROUPABLE_TOOLS: ReadonlySet<string> = new Set(['ask_user', 'ask_clarifying_question'])
 
-/** 해당 도구를 그룹 컨테이너로 묶어도 되는지. */
 export function isGroupableTool(toolName: string): boolean {
   return !NON_GROUPABLE_TOOLS.has(toolName)
 }
@@ -129,9 +127,7 @@ function resultPreview(result: unknown): string | null {
     try {
       const scalar = firstScalar(JSON.parse(text))
       if (scalar) return shortenLabel(scalar)
-    } catch {
-      // JSON 파싱 실패 → 아래 첫 줄 폴백.
-    }
+    } catch {}
   }
   const firstLine = text.split('\n').find((line) => line.trim().length > 0)
   return firstLine ? shortenLabel(firstLine) : null

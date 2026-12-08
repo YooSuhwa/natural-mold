@@ -22,7 +22,7 @@ class SettingState(BaseModel):
 
 class MySetting(SettingState):
     choices: tuple[SettingValue, ...]
-    editable: bool  # the user may store a value of their own
+    editable: bool
     # The user's own saved value; ``None`` follows the layers above. It stays as saved while
     # a layer above keeps the setting from applying, so the screen can show the choice.
     stored: SettingValue | None = None
@@ -32,7 +32,6 @@ class MySettings(BaseModel):
     model_config = ConfigDict(frozen=True)
     settings: tuple[MySetting, ...]
     inbox_agent_sources_enabled: bool
-    # Whether an instruction for the working run may carry attachments and references.
     steer_attachments_enabled: bool = False
 
 

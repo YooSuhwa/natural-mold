@@ -96,10 +96,8 @@ async def test_native_foreign_installed_child_is_absent_and_cannot_be_removed(
             await db.flush()
             own = await origin_service.derive_installation_summary(db, item=item, context=context)
             assert own.installed is True and own.installed_resource_id == skill.id
-            # Given a malformed persisted cross-company child reference.
             skill.org_id, skill.tenant_id = other.id, tenant.id
             await db.commit()
-            # When metadata, reuse and resource deletion target the original installation.
             foreign = await origin_service.derive_installation_summary(
                 db, item=item, context=context
             )

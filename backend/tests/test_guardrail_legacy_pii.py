@@ -70,7 +70,7 @@ async def test_a_guarded_run_drops_the_covered_middleware_and_keeps_the_rest() -
         guardrail_resolved=True,
     )
 
-    assert names.count("PIIMiddleware") == 1  # mac_address only
+    assert names.count("PIIMiddleware") == 1
 
 
 async def test_without_guardrails_the_old_middleware_runs_as_configured() -> None:

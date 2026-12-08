@@ -92,7 +92,6 @@ async def test_real_http_add_serializes_with_company_exit(
     native_b04_sessions: NativeB04Sessions,
     winner: Winner,
 ) -> None:
-    # Given: a target belongs to the company and one org, while a second org is unaffected.
     case: NativeB04Case | None = None
     async with native_b04_client(native_b04_sessions) as client:
         case = await seed_native_b04(native_b04_sessions, client)
@@ -135,7 +134,6 @@ async def test_real_http_add_serializes_with_company_exit(
         finally:
             await gate.close()
 
-        # Then: both finish without deadlock and the queued winner determines the bounded outcome.
         assert len(responses) == 1
         if winner == "add":
             assert responses[0].status_code == 201

@@ -57,8 +57,6 @@ def credential_case(
 async def test_create_persists_explicit_current_org_and_company(
     db: AsyncSession, private_credential: UUID, private_scopes: PrivateScopes
 ) -> None:
-    # Given: a credential created through the authenticated request in organization A.
-    # When: its persisted scope is loaded independently of the router response.
     credential = await db.get(Credential, private_credential)
     assert credential is not None
     # Then: the caller and exact company/org are stored, with no default-org substitution.
@@ -73,7 +71,6 @@ async def test_create_persists_explicit_current_org_and_company(
 async def test_other_org_is_invisible_for_same_owner(
     credential_case: ScopedCredentialCase, operation: Literal["list", "get", "delete"]
 ) -> None:
-    # Given: the same owner selects organization B after creating a credential in A.
     raw_client, org_fixture = credential_case.client, credential_case.organization
     private_credential = credential_case.credential_id
     switched = await raw_client.post(
@@ -82,11 +79,9 @@ async def test_other_org_is_invisible_for_same_owner(
         headers=org_fixture.session.headers(),
     )
     assert switched.status_code == 200
-    # When: B's credential surface is queried or used to delete A's credential.
     match operation:
         case "list":
             response = await raw_client.get("/api/credentials")
-            # Then: the other org contributes zero rows.
             assert response.status_code == 200
             assert response.json() == []
         case "get":

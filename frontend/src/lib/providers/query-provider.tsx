@@ -22,14 +22,11 @@ export function QueryProvider({ children }: { children: ReactNode }) {
       }),
   )
 
-  // Wire the API client's 401-after-refresh hook to our toast + redirect.
   useEffect(() => {
     const handler = () => {
       try {
         queryClient.clear()
-      } catch {
-        // ignore
-      }
+      } catch {}
       showSessionExpiredToast({
         title: t('sessionExpired'),
         description: t('sessionExpiredDesc'),

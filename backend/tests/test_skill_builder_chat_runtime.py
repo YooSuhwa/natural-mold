@@ -78,11 +78,6 @@ async def _make_active_session(db: AsyncSession, *, seed_skill_md: bool = True):
     return session
 
 
-# ---------------------------------------------------------------------------
-# 런타임 분기 (_prepare_runtime_components)
-# ---------------------------------------------------------------------------
-
-
 async def test_prepare_branch_swaps_prompt_tools_and_mounts_draft() -> None:
     from deepagents.middleware.filesystem import _check_fs_permission
 
@@ -115,13 +110,11 @@ async def test_prepare_branch_swaps_prompt_tools_and_mounts_draft() -> None:
 
     tool_names = {t.name for t in components.tools}
     assert {"validate_skill", "generate_evals", "ask_user"} <= tool_names
-    # 표준 경로 전용 표면은 전부 생략된다.
     assert "execute_in_skill" not in tool_names
     assert "propose_memory" not in tool_names
     assert components.skills_sources is None
     assert components.memory_sources is None
 
-    # 코드 정의 프롬프트로 교체 + 워크스페이스 가상 경로 주입.
     assert "placeholder — must be replaced" not in components.system_prompt
     assert f"/skill-drafts/{session_id}" in components.system_prompt
 
@@ -136,11 +129,6 @@ async def test_prepare_branch_swaps_prompt_tools_and_mounts_draft() -> None:
         _check_fs_permission(components.permissions, "read", "/skill-drafts/other/SKILL.md")
         == "deny"
     )
-
-
-# ---------------------------------------------------------------------------
-# resolve_agent_context 분기
-# ---------------------------------------------------------------------------
 
 
 async def test_resolve_agent_context_builder_branch(client, db: AsyncSession) -> None:
@@ -177,11 +165,6 @@ async def test_resolve_agent_context_builder_branch(client, db: AsyncSession) ->
     assert brief is not None
     assert brief["session_id"] == body["id"]
     assert brief["mode"] == "create"
-
-
-# ---------------------------------------------------------------------------
-# 도구: validate_skill / generate_evals
-# ---------------------------------------------------------------------------
 
 
 def _tool(tools, name):
@@ -248,11 +231,6 @@ async def test_generate_evals_defaults_intent_to_session_request(db: AsyncSessio
     output = json.loads(await _tool(tools, "generate_evals").ainvoke({}))
 
     assert output["case_count"] >= 1
-
-
-# ---------------------------------------------------------------------------
-# moldy.skill_draft — stream-head stable-id
-# ---------------------------------------------------------------------------
 
 
 async def test_streaming_emits_skill_draft_at_head_with_stable_id() -> None:
@@ -324,11 +302,6 @@ async def test_streaming_omits_skill_draft_when_absent() -> None:
         for payload in payloads
         if payload["method"] == "custom"
     )
-
-
-# ---------------------------------------------------------------------------
-# moldy.skill_validation — 도구 결과 projection
-# ---------------------------------------------------------------------------
 
 
 def _validation_result_json() -> str:
@@ -403,11 +376,6 @@ async def test_streaming_projects_validate_skill_result_to_custom_event() -> Non
     )
 
 
-# ---------------------------------------------------------------------------
-# redaction 등록 (영속 경로 pass-through)
-# ---------------------------------------------------------------------------
-
-
 async def test_persistence_keeps_skill_builder_event_payloads() -> None:
     draft_event = {
         "name": "moldy.skill_draft",
@@ -419,11 +387,6 @@ async def test_persistence_keeps_skill_builder_event_payloads() -> None:
     }
     assert redact_protocol_data("custom", draft_event) == draft_event
     assert redact_protocol_data("custom", validation_event) == validation_event
-
-
-# ---------------------------------------------------------------------------
-# 첨부 → inputs/ 복사 (run.start 트리거용 DB 헬퍼)
-# ---------------------------------------------------------------------------
 
 
 async def test_copy_conversation_attachments_filters_ownership(

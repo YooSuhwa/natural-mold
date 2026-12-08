@@ -60,16 +60,13 @@ async def assert_scopes_preserved(connection: AsyncConnection) -> None:
 async def test_new_event_blocks_rollback_before_parent_scope_is_cleared(
     migrated_connection: AsyncConnection,
 ) -> None:
-    # Given: a post-m82 event only references an existing scoped conversation.
     connection = migrated_connection
     table = schema_metadata().tables["conversations"]
     conversation = await connection.scalar(sa.select(table.c.id))
     assert conversation is not None
     key = await add_event(connection, conversation)
-    # When: rollback checks newly created FK-only children.
     with pytest.raises(ValueError, match="m82.*message_events"):
         await connection.run_sync(execute, m82.downgrade)
-    # Then: both event identity and every original parent scope remain intact.
     await assert_scopes_preserved(connection)
     assert (
         await connection.scalar(sa.select(schema_metadata().tables["message_events"].c.id)) == key
@@ -79,7 +76,6 @@ async def test_new_event_blocks_rollback_before_parent_scope_is_cleared(
 async def test_new_chunk_under_existing_event_blocks_rollback(
     prepared_connection: AsyncConnection,
 ) -> None:
-    # Given: an event exists before m82 and a chunk is appended after m82.
     connection = prepared_connection
     conversation = await connection.scalar(
         sa.select(schema_metadata().tables["conversations"].c.id)
@@ -88,10 +84,8 @@ async def test_new_chunk_under_existing_event_blocks_rollback(
     event = await add_event(connection, conversation)
     await connection.run_sync(execute, m82.upgrade)
     key = await add_chunk(connection, conversation, event)
-    # When: rollback verifies descendants beyond the root table.
     with pytest.raises(ValueError, match="m82.*message_event_chunks"):
         await connection.run_sync(execute, m82.downgrade)
-    # Then: the appended chunk and original scope are preserved.
     await assert_scopes_preserved(connection)
     assert (
         await connection.scalar(sa.select(schema_metadata().tables["message_event_chunks"].c.id))
@@ -102,7 +96,6 @@ async def test_new_chunk_under_existing_event_blocks_rollback(
 async def test_new_agent_tool_link_blocks_rollback(
     prepared_connection: AsyncConnection,
 ) -> None:
-    # Given: a post-m82 link attaches two existing scoped resources.
     connection = prepared_connection
     metadata = schema_metadata(scope_columns=True)
     tool_id = uuid4()
@@ -120,10 +113,8 @@ async def test_new_agent_tool_link_blocks_rollback(
     await connection.execute(
         sa.insert(metadata.tables["agent_tools"]).values(agent_id=agent, tool_id=tool_id)
     )
-    # When: rollback inventories non-conversation dependency identities.
     with pytest.raises(ValueError, match="m82.*agent_tools"):
         await connection.run_sync(execute, m82.downgrade)
-    # Then: the link and parent scope are retained.
     await assert_scopes_preserved(connection)
     assert (
         await connection.scalar(
@@ -138,7 +129,6 @@ async def test_reparented_original_dependent_blocks_rollback(
     prepared_connection: AsyncConnection,
     child: str,
 ) -> None:
-    # Given: both event/chunk identities predate m82, then one parent reference changes.
     connection = prepared_connection
     metadata = schema_metadata()
     conversations = (
@@ -163,5 +153,4 @@ async def test_reparented_original_dependent_blocks_rollback(
     # When: rollback compares reference values rather than only row counts.
     with pytest.raises(ValueError, match=f"m82.*{child}"):
         await connection.run_sync(execute, m82.downgrade)
-    # Then: it does not reclassify any original parent as unscoped data.
     await assert_scopes_preserved(connection)

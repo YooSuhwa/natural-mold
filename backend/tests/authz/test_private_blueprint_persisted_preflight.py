@@ -136,7 +136,6 @@ async def test_control_when_cached_candidate_spec_is_outdated(
     await db.commit()
     await db.execute(statement.execution_options(synchronize_session=False))
     await db.commit()
-    # When: actual accepted materialization performs structural matching.
     await create_agent_from_blueprint(
         db, blueprint_id=root.id, context=own, body=CreateAgentFromBlueprintIn(model_id=model.id)
     )

@@ -241,7 +241,6 @@ class _Reader:
                 continuation_cache=self.continuation_cache,
             )
             if after is not None:
-                # Validate the old scope before reading its first source row.
                 try:
                     self.start_position = parse_cursor(after, target.scope)
                 except InvalidReadCursor as exc:

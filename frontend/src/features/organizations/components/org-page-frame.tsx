@@ -14,7 +14,6 @@ interface OrgPageFrameProps {
   children: (organization: OrganizationSummary) => ReactNode
 }
 
-/** Settings page frame scoped to the active organization. */
 export function OrgPageFrame({ title, description, children }: OrgPageFrameProps) {
   const t = useTranslations('orgAdmin.common')
   const { activeOrganization, isLoading } = useActiveOrganization()

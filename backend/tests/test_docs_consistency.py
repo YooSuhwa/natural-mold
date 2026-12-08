@@ -100,19 +100,15 @@ def _write_repository(repository: Path) -> None:
 
 @pytest.fixture
 def fixture_repository(tmp_path: Path) -> Path:
-    # Given a complete tracked documentation repository.
     _write_repository(tmp_path)
     return tmp_path
 
 
 def test_actual_repository_is_consistent() -> None:
-    # Given the actual repository documentation and inventory.
     checker = _load_checker()
 
-    # When the repository is inspected.
     summary = checker.inspect_documentation(SCRIPT_PATH.parents[1])
 
-    # Then every tracked document is classified.
     tracked = (
         subprocess.run(
             ["/usr/bin/git", "ls-files", "-z", "--", "*.md", "*.mdx"],
@@ -148,7 +144,6 @@ def test_complete_fixture_accepts_external_mailto_and_code_links(
         encoding="utf-8",
     )
 
-    # When the repository is inspected.
     summary = checker.inspect_documentation(fixture_repository)
 
     # Then only tracked documentation participates in the summary.
@@ -198,7 +193,6 @@ def test_four_character_fence_does_not_close_on_inner_three_character_fence(
         encoding="utf-8",
     )
 
-    # When the repository is inspected.
     summary = checker.inspect_documentation(fixture_repository)
 
     # Then the nested example remains code and its link is ignored.
@@ -227,7 +221,6 @@ def test_four_character_fence_does_not_close_on_inner_three_character_fence(
 def test_inventory_boundary_rejects_invalid_entries(
     fixture_repository: Path, mutate: str, expected: str
 ) -> None:
-    # Given one malformed or incomplete inventory boundary case.
     checker = _load_checker()
     inventory = fixture_repository / "docs/document-inventory.yaml"
     entries = _base_entries()
@@ -274,7 +267,6 @@ def test_inventory_boundary_rejects_invalid_entries(
     if mutate not in {"unknown_key", "bad_schema"}:
         inventory.write_text(_inventory(entries), encoding="utf-8")
 
-    # When the checker crosses that boundary, it rejects the invalid state.
     with pytest.raises(checker.DocsConsistencyError, match=expected):
         checker.inspect_documentation(fixture_repository)
 
@@ -356,18 +348,15 @@ def test_inventory_boundary_rejects_invalid_entries(
 def test_content_contract_rejects_broken_links_and_indexes(
     fixture_repository: Path, path: str, replacement: str, expected: str
 ) -> None:
-    # Given a broken internal link, fragment, or navigation index.
     checker = _load_checker()
     (fixture_repository / path).write_text(replacement, encoding="utf-8")
 
-    # When checked, the broken navigation contract is rejected.
     with pytest.raises(checker.DocsConsistencyError, match=expected):
         checker.inspect_documentation(fixture_repository)
 
 
 @pytest.mark.parametrize("kind", ["directory", "symlink", "invalid_utf8"])
 def test_tracked_document_must_be_regular_utf8_file(fixture_repository: Path, kind: str) -> None:
-    # Given a tracked document replaced by a directory, symlink, or invalid UTF-8.
     checker = _load_checker()
     target = fixture_repository / "docs/guide.md"
     target.unlink()
@@ -378,7 +367,6 @@ def test_tracked_document_must_be_regular_utf8_file(fixture_repository: Path, ki
     else:
         target.write_bytes(b"\xff")
 
-    # When checked, the filesystem trust-boundary violation is rejected.
     with pytest.raises(checker.DocsConsistencyError, match="regular UTF-8 file"):
         checker.inspect_documentation(fixture_repository)
 
@@ -386,10 +374,8 @@ def test_tracked_document_must_be_regular_utf8_file(fixture_repository: Path, ki
 def test_cli_reports_bounded_relative_failure_without_traceback(
     fixture_repository: Path,
 ) -> None:
-    # Given a fixture with a broken relative link.
     (fixture_repository / "README.md").write_text("[Missing](missing.md)\n", encoding="utf-8")
 
-    # When the CLI checks that repository.
     result = subprocess.run(
         [sys.executable, str(SCRIPT_PATH), "--root", str(fixture_repository)],
         check=False,
@@ -406,9 +392,7 @@ def test_cli_reports_bounded_relative_failure_without_traceback(
 
 
 def test_cli_reports_concise_success(fixture_repository: Path) -> None:
-    # Given a complete fixture repository.
 
-    # When the CLI checks that repository.
     result = subprocess.run(
         [sys.executable, str(SCRIPT_PATH), "--root", str(fixture_repository)],
         check=False,
@@ -416,7 +400,6 @@ def test_cli_reports_concise_success(fixture_repository: Path) -> None:
         text=True,
     )
 
-    # Then it reports the exact classified document count.
     assert result.returncode == 0
     assert result.stdout == "documentation inventory OK: 12 documents, 2 ADRs\n"
     assert result.stderr == ""

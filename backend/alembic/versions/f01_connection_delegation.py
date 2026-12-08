@@ -35,7 +35,7 @@ branch_labels = None
 depends_on = None
 
 LINK_TABLES = ("agent_tools", "agent_mcp_tools", "agent_skills", "agent_subagents")
-RUN_SOURCES = ["CHAT", "TRIGGER", "CHANNEL", "SUBAGENT", "API"]  # tuple_types.RUN_SOURCES
+RUN_SOURCES = ["CHAT", "TRIGGER", "CHANNEL", "SUBAGENT", "API"]
 
 _grants = sa.table(
     "resource_grants",

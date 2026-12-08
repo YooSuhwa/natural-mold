@@ -14,7 +14,6 @@ interface OrgMultiSelectProps {
   allowAll?: boolean
 }
 
-/** "허용 조직" picker for company models and shared credentials (S07, 7.2). */
 export function OrgMultiSelect({
   tenantId,
   legend,

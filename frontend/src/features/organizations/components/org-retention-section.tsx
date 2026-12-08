@@ -33,7 +33,6 @@ const BOUNDS = {
 
 type DayField = keyof typeof BOUNDS
 type InputField = Exclude<DayField, 'experience_memory_days'>
-/** How the experience-memory period is set: tenant default, unlimited or a day count. */
 type ExperienceMode = 'default' | 'unlimited' | 'days'
 const EXPERIENCE_MODES: readonly ExperienceMode[] = ['default', 'unlimited', 'days']
 

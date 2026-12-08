@@ -145,7 +145,6 @@ export function loopTargets(definition: WorkflowDefinition, decisionId: string):
     .map((node) => node.id)
 }
 
-/** The loop a step belongs to, if any. */
 export function loopContaining(definition: WorkflowDefinition, nodeId: string): Loop | undefined {
   return loopsOf(definition).find((loop) => loop.body.has(nodeId))
 }

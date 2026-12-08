@@ -55,9 +55,7 @@ export function clearRoomLocations() {
     try {
       window[storage].removeItem(ROOM_LOCATION_STORAGE)
       if (storage === 'sessionStorage') window[storage].removeItem(panelKey)
-    } catch {
-      // Browser storage may be disabled.
-    }
+    } catch {}
   }
 }
 

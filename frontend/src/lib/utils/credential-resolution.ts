@@ -1,19 +1,3 @@
-/**
- * Single source of truth for "which credential should this model use" picks
- * on the frontend. Mirrors the backend's
- * ``app.services.credential_resolver.resolve_credential_for_model`` and lives
- * here so every UI surface (models list row [Check], single-row [Test]
- * dialog, model detail Health panel) returns identical results.
- *
- * Tiered policy:
- *   1) ``model.default_credential_id`` — captured at Add-model time, the
- *      user's explicit intent. Wins as long as the credential still exists.
- *   2) Provider definition_key match — surfaces a sensible default when no
- *      explicit binding exists.
- *   3) First available LLM credential — last resort so a freshly-set-up
- *      account still has a valid pick.
- */
-
 import type { Credential } from '@/lib/types/credential'
 import type { Model } from '@/lib/types/model'
 

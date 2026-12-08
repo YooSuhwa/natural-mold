@@ -37,7 +37,6 @@ vi.mock('@/lib/api/conversations', () => ({
   },
 }))
 
-// Mock React.use() for params Promise
 vi.mock('react', async () => {
   const actual = await vi.importActual('react')
   return {

@@ -44,10 +44,6 @@ from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
 from tests.tool_helpers import tool_coroutine
 
-# ---------------------------------------------------------------------------
-# Pure-function: redact_credential_values
-# ---------------------------------------------------------------------------
-
 
 class TestRedactCredentialValues:
     def test_redact_credential_values_replaces_mapped_var_value(self) -> None:
@@ -59,7 +55,6 @@ class TestRedactCredentialValues:
         out = redact_credential_values(text, {"KSKILL_SRT_ID": "supersecret-id-12345"})
         assert "supersecret-id-12345" not in out
         assert "<redacted:KSKILL_SRT_ID>" in out
-        # Surrounding text preserved.
         assert "User logged in with srt_id=" in out
         assert "OK" in out
 
@@ -71,7 +66,6 @@ class TestRedactCredentialValues:
 
         text = "id=A and id=A and code=A all are legit literals"
         out = redact_credential_values(text, {"TINY_ENV": "A"})
-        # Untouched — short value below threshold.
         assert out == text
 
         # Length exactly equal to threshold (5) → DOES replace.
@@ -97,13 +91,10 @@ class TestRedactCredentialValues:
             text,
             {"LONG": long_value, "SHORT": short_value},
         )
-        # Neither raw value remains.
         assert long_value not in out
         assert short_value not in out
-        # Both redaction markers appear.
         assert "<redacted:LONG>" in out
         assert "<redacted:SHORT>" in out
-        # No stray fragment leaked.
         assert "-bravo-87654" not in out
 
     def test_empty_inputs_are_noop(self) -> None:
@@ -112,11 +103,6 @@ class TestRedactCredentialValues:
         assert redact_credential_values("", {"X": "long-value"}) == ""
         assert redact_credential_values("hello", None) == "hello"
         assert redact_credential_values("hello", {}) == "hello"
-
-
-# ---------------------------------------------------------------------------
-# Pure-function: redact_keys
-# ---------------------------------------------------------------------------
 
 
 class TestRedactKeys:
@@ -143,7 +129,7 @@ class TestRedactKeys:
             "tokens": [{"value": "should-be-replaced-as-whole-list"}],
         }
         out = redact_keys(payload)
-        assert out["username"] == "kim"  # non-sensitive preserved
+        assert out["username"] == "kim"
         assert out["password"] == "<redacted>"
         assert out["config"]["API_KEY"] == "<redacted>"
         assert out["config"]["child"]["refresh_token"] == "<redacted>"
@@ -206,11 +192,6 @@ class TestRedactKeys:
         assert out[1]["name"] == "n1"
 
 
-# ---------------------------------------------------------------------------
-# is_sensitive_key alignment
-# ---------------------------------------------------------------------------
-
-
 class TestIsSensitiveKey:
     def test_matches_documented_sensitive_names(self) -> None:
         for name in (
@@ -231,11 +212,6 @@ class TestIsSensitiveKey:
     def test_does_not_match_common_non_sensitive_names(self) -> None:
         for name in ("name", "email", "id", "count", "message", "is_active"):
             assert not is_sensitive_key(name), f"is_sensitive_key({name!r}) → True; expected False"
-
-
-# ---------------------------------------------------------------------------
-# Channel integration: subprocess stdout
-# ---------------------------------------------------------------------------
 
 
 def _seed_skill(root: Path, slug: str) -> Path:
@@ -376,11 +352,6 @@ class TestSubprocessRedaction:
         assert "<redacted:KSKILL_SRT_PASSWORD>" in result
 
 
-# ---------------------------------------------------------------------------
-# Channel integration: SSE TOOL_CALL_START.parameters
-# ---------------------------------------------------------------------------
-
-
 class TestStreamingToolResultRedacted:
     """streaming.py:352 — every TOOL_CALL_START event runs args through
     ``redact_keys``. This guards MCP/general tools that may carry auth
@@ -452,11 +423,6 @@ class TestStreamingToolResultRedacted:
         )
 
 
-# ---------------------------------------------------------------------------
-# Exception detail redaction
-# ---------------------------------------------------------------------------
-
-
 class TestExceptionDetailRedaction:
     def test_exception_detail_redacted(self) -> None:
         """Exception messages that surface credential values can be run
@@ -475,12 +441,7 @@ class TestExceptionDetailRedaction:
             redacted = redact_credential_values(str(exc), {"SOME_TOKEN": secret})
         assert secret not in redacted
         assert "<redacted:SOME_TOKEN>" in redacted
-        assert "401 unauthorized" in redacted  # surrounding context preserved
-
-
-# ---------------------------------------------------------------------------
-# Smoke — module surface
-# ---------------------------------------------------------------------------
+        assert "401 unauthorized" in redacted
 
 
 class TestRedactionHelpersAvailable:
@@ -492,11 +453,6 @@ class TestRedactionHelpersAvailable:
         assert callable(mod.redact_credential_values)
         assert callable(mod.redact_keys)
         assert callable(mod.is_sensitive_key)
-
-
-# ---------------------------------------------------------------------------
-# Local consistency helpers (kept from skeleton — used by tests above)
-# ---------------------------------------------------------------------------
 
 
 def _ensure_event_loop() -> None:

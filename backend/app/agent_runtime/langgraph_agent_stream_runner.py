@@ -42,7 +42,6 @@ __all__ += ["_prepare_agent", "_stream_langgraph_with_secrets", "asyncio", "time
 __all__ += ["build_langfuse_run_context", "configure_run_metrics_callback", "hooks"]
 __all__ += ["nullcontext", "reset_run_secrets", "set_run_secrets"]
 __all__ += ["stream_agent_response_langgraph"]
-# Opt-in prepared-lease (Task 10 I19) entry point.
 __all__ += ["_run_prepared_langgraph_stream"]
 
 

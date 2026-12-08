@@ -86,9 +86,6 @@ def _ids(rules: Any) -> set[str]:
     return {rule.id for rule in rules.rules} if rules else set()
 
 
-# --- resolution ---------------------------------------------------------------------------
-
-
 async def test_without_a_company_policy_the_installation_default_applies(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -181,9 +178,6 @@ async def test_hidden_agents_are_not_guarded(db: AsyncSession) -> None:
     await _set_policy(mode="enforced", default_template="builtin:kr-default")
     async with TestSession() as check:
         assert await policy.resolve(check, TEST_TENANT_ID, agent, "builder") is None
-
-
-# --- company API ------------------------------------------------------------------------
 
 
 async def test_members_read_and_only_admins_change_the_policy(
@@ -305,9 +299,6 @@ async def test_members_cannot_create_templates(client: AsyncClient) -> None:
     assert response.status_code == 403
 
 
-# --- agent API ----------------------------------------------------------------------------
-
-
 async def test_an_agent_chooses_a_template_and_sees_what_its_next_run_gets(
     client: AsyncClient, db: AsyncSession
 ) -> None:
@@ -365,9 +356,6 @@ async def test_another_users_agent_is_not_found(client: AsyncClient, db: AsyncSe
     response = await client.get(f"/api/agents/{agent.id}/guardrails")
 
     assert response.status_code == 404
-
-
-# --- pinning ------------------------------------------------------------------------------
 
 
 async def _run(db: AsyncSession, agent_id: uuid.UUID) -> tuple[uuid.UUID, uuid.UUID]:

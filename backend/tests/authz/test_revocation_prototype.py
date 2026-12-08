@@ -23,7 +23,6 @@ async def test_committed_marker_blocks_stale_allow_until_finalized(scope: str) -
                 )
             )
             assert await check_with_overlay(db, fga, query, "org:o")
-            # Given: source revocation is committed but FGA still returns allow.
             await db.execute(
                 text(
                     "INSERT INTO revocation_prototype "

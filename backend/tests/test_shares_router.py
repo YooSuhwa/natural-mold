@@ -78,11 +78,6 @@ def _shared_assistant_message(conversation_id: uuid.UUID, message_id: uuid.UUID)
     )
 
 
-# ---------------------------------------------------------------------------
-# Owner endpoints
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_get_active_share_returns_null_when_unshared(client: AsyncClient):
     conv_id = await _seed_conversation()
@@ -140,11 +135,6 @@ async def test_share_other_users_conversation_returns_404(client: AsyncClient):
     # Existence is hidden — returning 404 (not 403) so the caller can't
     # enumerate conversation ids.
     assert create.status_code == 404
-
-
-# ---------------------------------------------------------------------------
-# Public visitor endpoints
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

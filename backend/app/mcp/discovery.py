@@ -89,8 +89,6 @@ async def test_server(db: AsyncSession, server: McpServer) -> dict[str, Any]:
         await db.flush()
         await notify_review_needed(db, server, list(observed.flagged))
     else:
-        # If the error mentions auth/401/403, mark auth_needed; otherwise
-        # mark unreachable.
         err = (probe.get("error") or "").lower()
         if probe.get("status") == "auth_needed" or any(
             token in err for token in ("401", "403", "unauthorized", "forbidden")

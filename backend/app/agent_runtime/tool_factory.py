@@ -137,11 +137,6 @@ def reset_tool_http_client_for_tests() -> None:
     _TOOL_HTTP_CLIENT = None
 
 
-# ---------------------------------------------------------------------------
-# Built-in helpers (no API key required)
-# ---------------------------------------------------------------------------
-
-
 def _build_web_search_tool() -> BaseTool:
     from langchain_community.tools import DuckDuckGoSearchResults
 
@@ -419,7 +414,6 @@ def _build_e2e_scripted_search_tool() -> BaseTool:
         """Deterministic E2E search: returns scripted multi-domain results."""
 
         stripped = query.strip()
-        # ``shop:`` prefix → Naver shopping ``items`` shape (W2-2 rich-card fixture).
         if stripped.startswith("shop:"):
             return json.dumps(
                 {
@@ -538,11 +532,6 @@ def create_builtin_tool(definition_key: str) -> BaseTool | None:
         return None
     tool = attach_tool_risk(builder(), builtin_tool_risk(definition_key))
     return attach_tool_ref(tool, ToolRef(builtin_key(tool.name), tool.name))
-
-
-# ---------------------------------------------------------------------------
-# Registry-backed tools
-# ---------------------------------------------------------------------------
 
 
 def _safe_tool_name(raw_name: str, *, fallback: str = "tool") -> str:

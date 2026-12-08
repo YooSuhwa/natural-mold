@@ -345,10 +345,8 @@ async def test_stored_summarization_projects_two_runs_without_offload_path_leaks
     assert isinstance(first_done.get("cutoff_index"), int)
     assert first_done["cutoff_index"] > 0
 
-    # Leak guard — summarization tokens never reach the wire.
     assert _summary_token_events(first_events) == []
     assert _summary_token_events(second_events) == []
-    # ★ Regression guard — the real answer content must survive the suppress.
     assert _ANSWER in _answer_text(first_events)
     assert _ANSWER in _answer_text(second_events)
 

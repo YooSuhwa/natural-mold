@@ -43,7 +43,6 @@ async function serve(responses: readonly { status: number; body: unknown }[]) {
 
 describe('agent E2E cleanup', () => {
   it('waits for every active run to finish before returning to the delete caller', async () => {
-    // Given: the server advances through the durable active states.
     const fixture = await serve([
       ...['queued', 'running', 'canceling'].map((status) => ({
         status: 200,
@@ -51,7 +50,6 @@ describe('agent E2E cleanup', () => {
       })),
       { status: 200, body: [{ active_run: null }] },
     ])
-    // When: cleanup waits before its DELETE.
     await waitForAgentRunsBeforeDelete(fixture.api, fixture.agentUrl)
     // Then: accepting a run or rendering text cannot satisfy the barrier.
     expect(fixture.paths).toEqual(Array(4).fill('/api/agents/test-agent/conversations'))

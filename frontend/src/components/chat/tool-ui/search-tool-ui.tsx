@@ -16,18 +16,10 @@ import {
 } from './search-tool-data'
 import { formatDisplayDate, formatDisplayNumber } from '@/lib/utils/display-format'
 
-// ──────────────────────────────────────────────
-// Types
-// ──────────────────────────────────────────────
-
 interface SearchArgs {
   query?: string
   [key: string]: unknown
 }
-
-// ──────────────────────────────────────────────
-// SearchResultCard
-// ──────────────────────────────────────────────
 
 function SearchResultCard({ item }: { item: SearchResultItem }) {
   const t = useTranslations('chat.toolCall.search')
@@ -38,7 +30,6 @@ function SearchResultCard({ item }: { item: SearchResultItem }) {
   const locale = useLocale()
   const date = formatDisplayDate(item.published_date, { locale, fallback: '' })
 
-  // 구조 없이 텍스트만 있는 경우
   if (!title && !url) {
     return (
       <div className="rounded-lg border border-border/40 bg-background p-2">
@@ -111,10 +102,6 @@ function SearchResultCard({ item }: { item: SearchResultItem }) {
     </div>
   )
 }
-
-// ──────────────────────────────────────────────
-// 공유 render 함수 — GenericToolFallback의 shape 라우팅에서도 재사용된다.
-// ──────────────────────────────────────────────
 
 export function SearchRender({
   args,
@@ -203,17 +190,14 @@ export function SearchRender({
 // ──────────────────────────────────────────────
 
 export const SEARCH_TOOL_UI_NAMES = [
-  // builtin + 스킬 의존성(tavily_search) + E2E scripted
   'research_search',
   'tavily_search',
   'web_search',
-  // registry definition_key (Naver 5종)
   'naver_search_blog',
   'naver_search_news',
   'naver_search_image',
   'naver_search_shop',
   'naver_search_local',
-  // registry definition_key (Google 3종)
   'google_search_web',
   'google_search_image',
   'google_search_news',

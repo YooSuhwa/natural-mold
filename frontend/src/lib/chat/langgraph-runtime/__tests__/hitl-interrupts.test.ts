@@ -388,7 +388,6 @@ describe('appendInterruptToolCallMessages', () => {
       ],
     )
 
-    // No duplicate card appended; both persisted slots hydrate distinctly.
     expect(projected).toHaveLength(3)
     expect(AIMessage.isInstance(projected[1]) ? projected[1].tool_calls : []).toEqual([
       expect.objectContaining({
@@ -429,7 +428,6 @@ describe('appendInterruptToolCallMessages', () => {
       },
     ])
 
-    // 원본 배열과 그 요소 참조는 그대로, 반환 배열만 새 메시지로 교체된다.
     expect(input).toEqual(inputSnapshot)
     expect(input[1]).toBe(existing)
     expect(projected[1]).not.toBe(existing)
@@ -585,7 +583,6 @@ describe('stripInterruptedRawToolCalls', () => {
       new ToolMessage({ id: 't1', content: 'OUTPUT', tool_call_id: 'call_x' }),
     ]
 
-    // The empty AIMessage (only the interrupted call) and its result are removed.
     expect(stripInterruptedRawToolCalls(messages, [payload], [])).toHaveLength(0)
   })
 
@@ -660,7 +657,6 @@ describe('stripInterruptedRawToolCalls', () => {
         id: 'm1',
         content: '',
         tool_calls: [
-          // same args as `payload`, keys in the opposite order
           {
             id: 'call_x',
             name: 'execute_in_skill',
@@ -696,7 +692,6 @@ describe('stripInterruptedRawToolCalls', () => {
     ]
 
     const out = stripInterruptedRawToolCalls(messages, [payload], [])
-    // m1 (only tool_use) dropped; m2 kept (has a text block) with its tool call stripped.
     expect(out).toHaveLength(1)
     const ai = out[0] as AIMessage
     expect(ai.id).toBe('m2')
@@ -717,7 +712,6 @@ describe('order-insensitive arg matching', () => {
       new AIMessage({
         id: 'm',
         content: '',
-        // same args, keys reversed
         tool_calls: [{ id: 'call', name: 'send_email', args: { subject: 'hi', to: 'x@y' } }],
       }),
       new ToolMessage({ id: 't', content: 'sent', tool_call_id: 'call' }),

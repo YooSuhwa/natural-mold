@@ -9,10 +9,8 @@ from app.authz.tenant_org_write_locks import (
 
 
 def test_membership_writer_inventory_covers_current_and_future_seams() -> None:
-    # Given: current writers and the Task 7/8/9 consumer contracts.
     repository = Path(__file__).parents[3]
 
-    # When: the checked inventory is evaluated.
     current = set(CURRENT_MEMBERSHIP_WRITERS)
     future = set(FUTURE_MEMBERSHIP_WRITER_CONTRACTS)
 

@@ -141,7 +141,6 @@ test.describe('skill builder chat', () => {
       timeout: 45_000,
     })
 
-    // 2) 검증 — 다음 런 stream head의 moldy.skill_draft가 레일 파일 목록을 채운다.
     await sendMessage('E2E_SKILL_BUILDER_VALIDATE')
     await expect(page.getByText('드래프트 검증을 실행했습니다').last()).toBeVisible({
       timeout: 45_000,
@@ -149,11 +148,9 @@ test.describe('skill builder chat', () => {
     const rail = page.getByTestId('skill-builder-rail')
     await expect(rail.getByTestId('builder-draft-files')).toBeVisible({ timeout: 30_000 })
     await expect(rail.getByText('SKILL.md').first()).toBeVisible()
-    // M7 상태 카드 — 검증 이벤트가 행 톤 + 런타임 호환 칩을 채운다.
     await expect(rail.getByTestId('builder-status-rows')).toBeVisible({ timeout: 15_000 })
     await expect(rail.getByTestId('builder-runtime-chips')).toBeVisible({ timeout: 15_000 })
 
-    // 2b) 소스 보기 — 파일 API 기반 읽기 전용 뷰어 (M7).
     await page.getByTestId('builder-open-source').click()
     await expect(rail.getByTestId('builder-source-pane')).toBeVisible({ timeout: 15_000 })
     await expect(rail.getByTestId('builder-source-viewer')).toContainText('e2e-notes', {
@@ -162,7 +159,6 @@ test.describe('skill builder chat', () => {
     await page.getByTestId('builder-open-source').click()
     await expect(rail.getByTestId('builder-status-rows')).toBeVisible({ timeout: 15_000 })
 
-    // 3) 드래프트 시험 — CODE_EXECUTION 승인 카드 + 세션 동의 체크.
     await sendMessage('E2E_SKILL_BUILDER_TEST run=1')
     await expect(page.getByText('승인이 필요합니다').last()).toBeVisible({ timeout: 45_000 })
     const consent = page.getByTestId('approval-session-consent').last()
@@ -191,7 +187,6 @@ test.describe('skill builder chat', () => {
     await expect(page.getByText('스킬을 저장했습니다').last()).toBeVisible({ timeout: 60_000 })
     await expect(page.getByTestId('builder-completed-banner')).toBeVisible({ timeout: 30_000 })
 
-    // 6) 진짜 skills row + 세션 completed (스펙 §2-3).
     const skills = (await (await request.get(`${API}/api/skills`)).json()) as {
       slug: string
       kind: string
@@ -204,7 +199,6 @@ test.describe('skill builder chat', () => {
     expect(session.status).toBe('completed')
     expect(session.finalized_skill_id).toBeTruthy()
 
-    // 7) 리로드 replay — 레일 복원(파일 목록) + <redacted> 부재 (스펙 §2-4/§7).
     await page.reload({ waitUntil: 'domcontentloaded' })
     await expect(page.getByTestId('skill-builder-rail')).toBeVisible({ timeout: 60_000 })
     await expect(page.getByTestId('builder-draft-files')).toBeVisible({ timeout: 30_000 })
@@ -294,7 +288,6 @@ test.describe('skill builder chat', () => {
       timeout: 60_000,
     })
 
-    // 3) 세션은 완료되지 않고, 원본 스킬도 세션이 덮어쓰지 않았다.
     const after = (await (
       await request.get(`${API}/api/skill-builder/${improveSession.id}`)
     ).json()) as { status: string; finalized_skill_id: string | null }

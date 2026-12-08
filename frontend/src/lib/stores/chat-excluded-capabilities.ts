@@ -77,7 +77,7 @@ export const setExcludedCapabilitiesAtom = atom(
     let entry = current[scope] ?? EMPTY
     const latest = entry.runs.at(-1)
     const runId = payload.runId ?? latest ?? 'unknown-run'
-    if (entry.runs.includes(runId) && runId !== latest) return // older run's replay
+    if (entry.runs.includes(runId) && runId !== latest) return
     if (!entry.runs.includes(runId)) entry = withRun(entry, runId)
     const previous = entry.notice
     const dismissed = previous?.runKey === runId ? previous.dismissed : false

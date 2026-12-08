@@ -55,7 +55,6 @@ import { reportClientWarning } from '@/lib/logging/client-logger'
 
 const MASCOT_SRC = '/moldy-mascot.webp'
 
-/** User 메시지 — 아바타 없음 + mint bubble. */
 export function BuilderUserMessage({ metaRow }: { metaRow: React.ReactNode }) {
   return (
     <div className="group relative flex justify-end">
@@ -103,7 +102,6 @@ export function BuilderUserEditComposer() {
 const MARKDOWN_COMPONENTS_STREAMING = buildMarkdownComponents({ isStreaming: true })
 const MARKDOWN_COMPONENTS_FINAL = buildMarkdownComponents({ isStreaming: false })
 
-/** Builder 전용 text part — phase narration을 SystemEventChip으로 변환. */
 function BuilderAssistantTextPart() {
   const tPhase = useTranslations('chat.phaseTimeline')
   const part = useMessagePartText()
@@ -186,7 +184,6 @@ function BuilderToolFallback(props: {
 export function renderBuilderGroupedPart({ part, children }: GroupedRenderInfo): ReactNode {
   if (isGroupToolNode(part)) {
     const running = part.status?.type === 'running'
-    // N=1은 컨테이너 없이 그룹 내부(단일 tool-call leaf)를 그대로 통과.
     if (part.indices.length < 2) {
       return children
     }
@@ -235,8 +232,6 @@ export function renderBuilderGroupedPart({ part, children }: GroupedRenderInfo):
   }
 }
 
-/** Builder Assistant 메시지 본문 — parts 사이에 12px gap stack. 연속 같은 도구는
- * 메인 v3와 동일하게 1개 그룹 컨테이너로 묶는다(GroupedParts). */
 export function BuilderAssistantMessageParts() {
   return (
     <div className="flex flex-col gap-3">
@@ -247,7 +242,6 @@ export function BuilderAssistantMessageParts() {
   )
 }
 
-/** Assistant 메시지 — 38×38 bare mascot + 이름줄. */
 export function BuilderAssistantMessage({
   children,
   metaRow,
@@ -281,7 +275,6 @@ export function BuilderAssistantMessage({
   )
 }
 
-/** 좌측 툴바 IconBtn — 파일첨부 / 템플릿 (시각 stub, 클릭 시 title 표시만). */
 function IconBtn({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <BuilderIconButton aria-label={label} title={label}>
@@ -318,7 +311,6 @@ function BuilderStopButton() {
   )
 }
 
-/** Send 버튼 — 32×32 민트 square. */
 function BuilderSendButton() {
   const t = useTranslations('chat.input')
   return (
@@ -331,14 +323,6 @@ function BuilderSendButton() {
   )
 }
 
-/** Builder 전용 Composer.
- *
- * Spec:
- *  - Outer padding 12/28/18, gradient bg (transparent → #fafafa)
- *  - Card: white, 16 radius, mint focus-within 4px box-shadow ring
- *  - ImeSafeComposerInput submitMode="enter" — Chrome/IME 조합 입력을 composer 상태에 즉시 동기화
- *  - Toolbar: 파일/템플릿 IconBtn(시각만) + 1×16 divider + 모델 메타 + Send/Stop 토글
- */
 export function BuilderComposer({ modelLabel }: { modelLabel?: string }) {
   const t = useTranslations('chat.input')
   return (

@@ -135,12 +135,10 @@ test.describe('workflow Q3 — customer inquiry reply draft', () => {
     await expect(page).toHaveURL(/\/workflows\/[0-9a-f-]{36}$/, SLOW)
     workflowId = page.url().split('/').pop() ?? ''
 
-    // All seven node kinds are on the canvas and nothing blocks publishing.
     const canvasNodes = page.locator('.react-flow__node')
     await expect(canvasNodes).toHaveCount(8, SLOW)
     await expect(page.getByText('게시할 수 있어요').first()).toBeVisible(SLOW)
 
-    // A design change in the screen: the manager gets two hours to answer.
     await canvasNodes.filter({ hasText: '담당자 승인' }).click()
     const timeout = page.getByLabel('응답 기한(분)')
     await timeout.fill('120')
@@ -254,7 +252,6 @@ test.describe('workflow Q3 — customer inquiry reply draft', () => {
     expect(await auditOf(request, 'workflow.run_cancel', canceled)).toMatchObject({
       outcome: 'success',
     })
-    // The canceled run's approval left the inbox.
     await expect
       .poll(async () => {
         const inbox = await getJson<{ items: Approval[] }>(

@@ -70,7 +70,6 @@ def _normalize_provider_name(name: str) -> str:
 
 
 def upgrade() -> None:
-    # 1) tools.connection_id 컬럼 + FK
     op.add_column(
         "tools",
         sa.Column("connection_id", sa.Uuid(), nullable=True),
@@ -98,7 +97,6 @@ def upgrade() -> None:
         ),
     )
 
-    # 3) mcp_servers → connections 이관
     bind = op.get_bind()
 
     servers = bind.execute(
@@ -213,7 +211,6 @@ def upgrade() -> None:
             env_vars_out = {}
 
         if not credential_auth_recoverable:
-            # scope taken에서 provider_name 반납 (이 server는 connection 미생성)
             taken.discard((str(user_id), provider_name))
             continue
 
@@ -257,7 +254,6 @@ def upgrade() -> None:
             {"id": connection_id},
         )
 
-    # 4) tools.mcp_server_id → tools.connection_id 매핑
     for server_id, connection_id in server_to_connection.items():
         bind.execute(
             sa.text("UPDATE tools SET connection_id = :cid WHERE mcp_server_id = :sid"),

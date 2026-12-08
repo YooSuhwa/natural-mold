@@ -30,10 +30,6 @@ from app.marketplace.secret_scan import (
     scan_package,
 )
 
-# ===========================================================================
-# Helpers
-# ===========================================================================
-
 
 def _layout(root: Path, files: dict[str, bytes | str]) -> None:
     """Materialize ``files`` (POSIX relative paths) under ``root``."""
@@ -49,11 +45,6 @@ def _layout(root: Path, files: dict[str, bytes | str]) -> None:
 
 def _findings_for(root: Path) -> list[SecretFinding]:
     return scan_package(root)
-
-
-# ===========================================================================
-# Pattern tables sanity — pin the count + key names
-# ===========================================================================
 
 
 class TestPatternRegistry:
@@ -78,11 +69,6 @@ class TestPatternRegistry:
         assert len(SECRET_CONTENT_PATTERNS) == 13
 
 
-# ===========================================================================
-# Filename patterns
-# ===========================================================================
-
-
 class TestFilenamePatterns:
     """Every documented filename pattern must trigger via the integration
     surface (``scan_package``) — not just the raw regex. Keeps the test
@@ -102,7 +88,7 @@ class TestFilenamePatterns:
             "cookies.txt",
             "cookies-jar.json",
             "token.json",
-            "tokens",  # bare prefix match
+            "tokens",
             "credentials.json",
             "my-app-credentials.json",
         ],
@@ -121,7 +107,7 @@ class TestFilenamePatterns:
             "README.md",
             "SKILL.md",
             "config.yaml",
-            "settings.json",  # not credentials.json
+            "settings.json",
             "environments.md",  # contains "env" but doesn't match ^\.env...
             "tokenizer.py",  # starts with "token" — DOES match ``^token.*``
         ],
@@ -143,11 +129,6 @@ class TestFilenamePatterns:
             assert flagged
         else:
             assert not flagged, f"legitimate filename {filename!r} blocked — over-broad regex"
-
-
-# ===========================================================================
-# Content patterns (esp. OI-4 sk- boundary)
-# ===========================================================================
 
 
 class TestContentPatterns:
@@ -299,11 +280,6 @@ class TestContentPatterns:
         assert findings == [], f"placeholder/benign config flagged: {findings}"
 
 
-# ===========================================================================
-# Performance / safety guards
-# ===========================================================================
-
-
 class TestGuards:
     def test_binary_file_skipped_for_content_scan(self, tmp_path: Path) -> None:
         """Binary extensions skip the content scan. Filename pattern can
@@ -331,7 +307,7 @@ class TestGuards:
         """
 
         cap = 256 * 1024
-        filler = b"A" * (cap + 5_000)  # 256 KB + 5 KB before the secret
+        filler = b"A" * (cap + 5_000)
         secret = b"\nGOOGLE_APPLICATION_CREDENTIALS=/leak\n"
         _layout(tmp_path, {"scripts/big.py": filler + secret})
         findings = _findings_for(tmp_path)
@@ -340,8 +316,6 @@ class TestGuards:
             "scanner read past 256 KB cap — performance guard broken"
         )
 
-        # Secret in the head → still detected (sanity check the cap
-        # didn't break legitimate scanning).
         _layout(tmp_path, {"scripts/small.py": secret + filler})
         findings2 = _findings_for(tmp_path)
         assert any(
@@ -353,21 +327,17 @@ class TestGuards:
         """``_iter_files`` filters symlinks — defense in depth on top of
         the packager's symlink rejection."""
 
-        # Real file with a secret.
         real_dir = tmp_path / "real"
         real_dir.mkdir()
         secret_real = real_dir / "secret.env"
         secret_real.write_text("OPENAI_API_KEY=sk-realrealrealrealrealreal\n")
 
-        # Package directory linking to the real file.
         pkg = tmp_path / "pkg"
         pkg.mkdir()
-        # Skip the test if the platform can't symlink.
         try:
             (pkg / "linked.env").symlink_to(secret_real)
         except (OSError, NotImplementedError):
             pytest.skip("platform doesn't support symlinks")
-        # Also drop a legitimate file so the scan walks something real.
         (pkg / "SKILL.md").write_text("# ok\n")
 
         findings = _findings_for(pkg)
@@ -375,11 +345,6 @@ class TestGuards:
         assert not any(f.path == "linked.env" for f in findings), (
             "symlink walked despite _iter_files skip — secret leak vector"
         )
-
-
-# ===========================================================================
-# Walk + dedup contract
-# ===========================================================================
 
 
 class TestScanPackageWalk:
@@ -422,7 +387,6 @@ class TestScanPackageWalk:
         )
         _layout(tmp_path, {"key.txt": body})
         findings = _findings_for(tmp_path)
-        # Exactly one finding for the PEM pattern on key.txt — not two.
         pem_hits = [f for f in findings if f.kind == "content" and "PRIVATE KEY" in f.pattern]
         assert len(pem_hits) == 1, (
             f"PEM dedup failed — {len(pem_hits)} hits for same (path, pattern)"
@@ -454,15 +418,9 @@ class TestScanPackageWalk:
         assert findings == [], f"clean package flagged: {findings}"
 
     def test_empty_directory_returns_empty(self, tmp_path: Path) -> None:
-        # No files seeded — scan should return [] without crashing.
         empty = tmp_path / "empty-pkg"
         empty.mkdir()
         assert _findings_for(empty) == []
-
-
-# ===========================================================================
-# SecretFinding shape
-# ===========================================================================
 
 
 class TestSecretFindingShape:
@@ -487,13 +445,7 @@ class TestSecretFindingShape:
         _layout(tmp_path, {".env": "x"})
         findings = _findings_for(tmp_path)
         env_hit = next(f for f in findings if f.path == ".env")
-        # Pattern source includes ``\.env`` token.
         assert r"\.env" in env_hit.pattern
-
-
-# ===========================================================================
-# Integration smoke — module is importable from the publish path
-# ===========================================================================
 
 
 class TestSecretScanModuleSurface:
@@ -525,11 +477,6 @@ class TestSecretScanModuleSurface:
         assert all(not Path(f.path).is_absolute() for f in findings)
 
 
-# ===========================================================================
-# is_suspicious_secret_value — structure + entropy allowlist regression guard
-# ===========================================================================
-
-
 class TestSuspiciousValueStructureGuard:
     """Adversarial-review regression table for the env_vars/headers/args
     allowlist. The policy is structure + entropy based:
@@ -545,7 +492,6 @@ class TestSuspiciousValueStructureGuard:
     * known token shapes (``sk-`` etc.) block regardless of structure.
     """
 
-    # FALSE-POSITIVE GUARD — benign structured/short config must pass.
     @pytest.mark.parametrize(
         ("value", "header"),
         [
@@ -576,22 +522,21 @@ class TestSuspiciousValueStructureGuard:
             header,
         )
 
-    # SECURITY GUARD — opaque/disguised/known secrets must be blocked.
     @pytest.mark.parametrize(
         ("value", "header"),
         [
-            ("aB3kLm9Qp5Rs7Tv1Wx4Yz6Cd0Ef2Gh", None),  # 30-char entropy run
-            ("deadbeefdeadbeefdeadbeefdeadbeef", None),  # 32 hex digest
+            ("aB3kLm9Qp5Rs7Tv1Wx4Yz6Cd0Ef2Gh", None),
+            ("deadbeefdeadbeefdeadbeefdeadbeef", None),
             ("Bearer aB3kLm9Qp5Rs7Tv1Wx", "Authorization"),
             ("aB3kLm9Qp5Rs7Tv1Wx4Yz6Cd", "X-Api-Key"),
             ("session=aB3kLm9Qp5Rs7Tv1Wx4", "Cookie"),
-            ("https://h/x?sig=aB3kLm9Qp5Rs7Tv1Wx4Yz", None),  # signed URL
-            ("https://u:aB3kLm9Qp5Rs7@h", None),  # URL userinfo
-            ("application/x-realsecrettoken12345", None),  # opaque MIME subtype
-            ("sk-abc1234567890ABCDEFghij", None),  # content token
-            ("xoxb-" + "1234567890-ABCDEFGHIJKLMNOP", None),  # Slack token (split)
-            ("ghp_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", None),  # GitHub PAT
-            ("aB3kLm9Qp5Rs7Tv1Wx4Yz6", None),  # opaque arg value
+            ("https://h/x?sig=aB3kLm9Qp5Rs7Tv1Wx4Yz", None),
+            ("https://u:aB3kLm9Qp5Rs7@h", None),
+            ("application/x-realsecrettoken12345", None),
+            ("sk-abc1234567890ABCDEFghij", None),
+            ("xoxb-" + "1234567890-ABCDEFGHIJKLMNOP", None),
+            ("ghp_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", None),
+            ("aB3kLm9Qp5Rs7Tv1Wx4Yz6", None),
         ],
     )
     def test_secret_values_flagged(self, value: str, header: str | None) -> None:

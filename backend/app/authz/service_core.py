@@ -206,7 +206,7 @@ class AuthzDecisions:
     async def shadow_decide(self, sample: ShadowSample) -> ShadowDecision:
         """C-06 recorder: the overlaid OpenFGA verdict, flagging revocation-only vetoes."""
         p, obj, visible = sample.principal, sample.obj, sample.min_visible
-        if sample.resource_org_id != p.org_id:  # missing (None) or foreign
+        if sample.resource_org_id != p.org_id:
             return ShadowDecision(Verdict.NOT_FOUND)
         items = [(visible, obj)] if visible else []
         raw = await self._fga_batch(p, [*items, (sample.permission, obj)])

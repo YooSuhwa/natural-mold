@@ -131,7 +131,6 @@ describe('SkillsPage', () => {
     expect(screen.getByRole('columnheader', { name: /에이전트/ })).toBeInTheDocument()
     expect(screen.getByText('Korea Weather')).toBeInTheDocument()
     expect(screen.getByText(/korea-weather · v0\.1\.0/)).toBeInTheDocument()
-    // 연결 카운트 실데이터 (M1)
     expect(screen.getByText('2개 에이전트')).toBeInTheDocument()
   })
 
@@ -181,7 +180,6 @@ describe('SkillsPage', () => {
     const dialog = screen.getByRole('alertdialog')
     expect(dialog).toHaveTextContent('Korea Weather')
     expect(dialog).toHaveTextContent('연결된 에이전트 2개')
-    // AD-4.1 — 영향받는 에이전트 이름 역도출 표시.
     expect(dialog).toHaveTextContent('영향받는 에이전트: 회의 비서')
 
     await user.click(within(dialog).getByRole('button', { name: '삭제' }))
@@ -194,7 +192,6 @@ describe('SkillsPage', () => {
     const user = userEvent.setup()
     mockToastSuccess.mockClear()
     mockToastError.mockClear()
-    // 다른 탭에서 이미 삭제된 대상 — 백엔드는 404를 돌려준다.
     mockDeleteSkill.mockRejectedValue(new ApiError(404, 'SKILL_NOT_FOUND', 'not found'))
     render(<SkillsPageClient />)
 

@@ -166,8 +166,6 @@ function FeedbackTextarea({
         onCompositionEnd={() => {
           composingRef.current = false
         }}
-        // Korean IME composition guard — Enter는 줄바꿈만, submit은 항상 버튼 클릭으로.
-        // 그래도 Enter→submit 단축키를 미래에 붙일 때를 대비해 composingRef를 노출.
         onKeyDown={(e) => {
           if (e.key === 'Enter' && composingRef.current) {
             e.stopPropagation()

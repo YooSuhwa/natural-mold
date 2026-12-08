@@ -137,7 +137,7 @@ def test_pending_writes_idless_interrupts_get_distinct_synthetic_ids() -> None:
     # entries must get DISTINCT synthetic ids (monotonic across the whole scan).
     # A per-write enumerate gave both ``interrupt-1`` → id-based dedup downstream
     # dropped one interrupt on checkpointer recovery.
-    idless_a = SimpleNamespace(value=dict(_APPROVAL_VALUE))  # no id attr → fallback fires
+    idless_a = SimpleNamespace(value=dict(_APPROVAL_VALUE))
     idless_b = SimpleNamespace(value=dict(_APPROVAL_VALUE))
     payloads = _interrupt_payloads_from_pending_writes(
         [
@@ -148,7 +148,7 @@ def test_pending_writes_idless_interrupts_get_distinct_synthetic_ids() -> None:
 
     ids = [p["interrupt_id"] for p in payloads]
     assert len(payloads) == 2
-    assert len(set(ids)) == 2  # no collision
+    assert len(set(ids)) == 2
     assert ids == ["interrupt-1", "interrupt-2"]
 
 

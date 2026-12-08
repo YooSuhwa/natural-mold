@@ -29,11 +29,6 @@ from app.models.user import User
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID
 
-# ---------------------------------------------------------------------------
-# Fixture helpers
-# ---------------------------------------------------------------------------
-
-
 _SRT_REQUIREMENT = {
     "key": "srt_login",
     "definition_key": "srt_account",
@@ -132,11 +127,6 @@ async def _make_credential(
     return cred
 
 
-# ---------------------------------------------------------------------------
-# GET credential-requirements
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_requirements_empty_when_skill_has_none(
     client: AsyncClient, db: AsyncSession
@@ -168,11 +158,6 @@ async def test_requirements_lists_skill_entries(client: AsyncClient, db: AsyncSe
     assert "env_map" not in body[0]
 
 
-# ---------------------------------------------------------------------------
-# GET credential-bindings — initially empty
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_bindings_empty_for_new_skill(client: AsyncClient, db: AsyncSession) -> None:
     await _make_test_user(db)
@@ -182,11 +167,6 @@ async def test_bindings_empty_for_new_skill(client: AsyncClient, db: AsyncSessio
     r = await client.get(f"/api/skills/{skill.id}/credential-bindings")
     assert r.status_code == 200
     assert r.json() == []
-
-
-# ---------------------------------------------------------------------------
-# PUT — happy path + idempotent update
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -202,7 +182,6 @@ async def test_binding_create_and_update_idempotent(client: AsyncClient, db: Asy
     )
     await db.commit()
 
-    # First write — create.
     r1 = await client.put(
         f"/api/skills/{skill.id}/credential-bindings/srt_login",
         json={"credential_id": str(cred1.id)},
@@ -212,7 +191,6 @@ async def test_binding_create_and_update_idempotent(client: AsyncClient, db: Asy
     assert body1["requirement_key"] == "srt_login"
     assert body1["credential_id"] == str(cred1.id)
 
-    # Second write — same key, different credential → update.
     r2 = await client.put(
         f"/api/skills/{skill.id}/credential-bindings/srt_login",
         json={"credential_id": str(cred2.id)},
@@ -221,17 +199,11 @@ async def test_binding_create_and_update_idempotent(client: AsyncClient, db: Asy
     assert r2.json()["id"] == body1["id"]
     assert r2.json()["credential_id"] == str(cred2.id)
 
-    # List shows exactly one binding.
     rl = await client.get(f"/api/skills/{skill.id}/credential-bindings")
     assert rl.status_code == 200
     rows = rl.json()
     assert len(rows) == 1
     assert rows[0]["credential_id"] == str(cred2.id)
-
-
-# ---------------------------------------------------------------------------
-# PUT — rejection rules
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -265,7 +237,6 @@ async def test_binding_rejects_definition_key_mismatch(
         f"/api/skills/{skill.id}/credential-bindings/srt_login",
         json={"credential_id": str(wrong.id)},
     )
-    # ValidationError → 422 (see app/exceptions.py).
     assert r.status_code == 422, r.text
     assert r.json()["error"]["code"] == "MARKETPLACE_CREDENTIAL_MISMATCH"
 
@@ -310,11 +281,6 @@ async def test_binding_unknown_requirement_key_returns_400(
     assert r.json()["error"]["code"] == "MARKETPLACE_CREDENTIAL_MISMATCH"
 
 
-# ---------------------------------------------------------------------------
-# DELETE — idempotent
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_delete_binding_idempotent(client: AsyncClient, db: AsyncSession) -> None:
     await _make_test_user(db)
@@ -322,14 +288,12 @@ async def test_delete_binding_idempotent(client: AsyncClient, db: AsyncSession) 
     cred = await _make_credential(db, user_id=TEST_USER_ID, definition_key="srt_account")
     await db.commit()
 
-    # Create binding.
     r1 = await client.put(
         f"/api/skills/{skill.id}/credential-bindings/srt_login",
         json={"credential_id": str(cred.id)},
     )
     assert r1.status_code == 200
 
-    # First delete — wipes the row.
     r2 = await client.delete(f"/api/skills/{skill.id}/credential-bindings/srt_login")
     assert r2.status_code == 204
 

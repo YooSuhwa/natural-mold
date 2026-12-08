@@ -16,7 +16,6 @@ const COOKIE_NAME = 'moldy_csrf'
 let inMemoryToken: string | null = null
 
 function readCookie(name: string): string | null {
-  // Single split + find — cookie strings are short enough that O(n) is fine.
   const cookies = document.cookie ? document.cookie.split('; ') : []
   for (const part of cookies) {
     const eq = part.indexOf('=')

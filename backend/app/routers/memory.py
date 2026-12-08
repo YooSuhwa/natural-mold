@@ -574,9 +574,6 @@ async def reject_memory_proposal(
     return MemoryProposalOut.model_validate(proposal)
 
 
-# Plan 15 (PR-B2, 5.12): "내 프로필" and "작업 메모"; 5.9: the recall preview.
-
-
 def _profile_out(view: memory_profile.ProfileView) -> MemoryProfileOut:
     return MemoryProfileOut(
         kind=view.kind,

@@ -40,14 +40,12 @@ def _claims(token: str) -> set[str]:
 
 
 def test_token_claim_sets_are_pinned() -> None:
-    # Given: one token of every kind for the same user.
     user_id = uuid4()
     tokens = {
         "access": app_jwt.create_access_token(user_id, is_super_user=True),
         "refresh": app_jwt.create_refresh_token(user_id)[0],
         "csrf": app_jwt.create_csrf_token(user_id),
     }
-    # Then: no org/tenant/role claim is baked in and the decoded model matches.
     assert {kind: _claims(token) for kind, token in tokens.items()} == EXPECTED_CLAIMS
     assert set(app_jwt.TokenPayload.model_fields) == EXPECTED_CLAIMS["access"]
 

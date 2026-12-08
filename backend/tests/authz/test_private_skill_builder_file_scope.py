@@ -50,7 +50,6 @@ async def test_owned_session_foreign_workspace_denied_before_http_file_read(
     assert foreign_response.status_code == 404
     own.draft_workspace_path = foreign.draft_workspace_path
     await db.commit()
-    # When a real authenticated HTTP request uses the A session ID.
     response = await raw_client.get(
         f"/api/skill-builder/{own.id}/{surface}", headers=org_fixture.session.headers()
     )

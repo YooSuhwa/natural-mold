@@ -146,7 +146,7 @@ def _wire(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
 
 async def _sent(model: Any, seen: list[Any]) -> tuple[str, str]:
     """Where one call of ``model`` went, and the key it carried."""
-    with contextlib.suppress(Exception):  # the wire refuses every call
+    with contextlib.suppress(Exception):
         await model.ainvoke("which tools?")
     [request] = seen
     key = request.headers.get("x-api-key") or request.headers["authorization"].removeprefix(
@@ -456,7 +456,7 @@ async def test_an_evicted_moderation_pair_lasts_until_its_run_ends(
     assert len(pools) == 6  # the run's pair was evicted: a new run on its key gets new clients
     assert await run.abefore_model(STATE, None) is None
     assert await _closed(pools[:2]) == [False, False]
-    del run  # the run ends
+    del run
     assert await _closed(pools[:2]) == [True, True]
 
 

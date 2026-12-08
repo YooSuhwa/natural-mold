@@ -184,7 +184,6 @@ async function published(reader, message) {
   assert.equal(shared.id, versions.approvedId)
   assert.notEqual(shared.id, versions.v1.id)
   assert.equal(shared.sha256, versions.v1.sha256)
-  // Keep the same shelf open through the copy failure and successful publication.
   const sharedRow = row(reader.page, shared.id)
   await expect(sharedRow).toBeVisible(timing)
   const copies = (await currentShelf(reader)).filter((item) => item.name === versions.filename)

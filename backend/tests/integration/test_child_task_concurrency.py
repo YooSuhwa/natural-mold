@@ -190,7 +190,6 @@ async def test_cancel_and_checkpoint_serialize_without_changing_sibling(
     async def cancel(db: AsyncSession) -> None:
         await api.cancel_child(db, children.conversation_id, children.first, children.context)
 
-    # Hold one side of the race open until PostgreSQL reports the other session is waiting.
     async with children.sessions() as holder, children.sessions() as contender:
         contender_pid = int((await contender.execute(text("SELECT pg_backend_pid()"))).scalar_one())
         if cancel_first:

@@ -59,7 +59,6 @@ async def _configure_legacy_children(db: AsyncSession, agent: Agent, cfg: AgentC
 @dataclass(frozen=True, slots=True)
 class TriggerInvoked:
     output: Any
-    # The conversation run whose request a guardrail or the provider refused, if any.
     refused_run_id: uuid.UUID | None = None
 
 
@@ -105,7 +104,6 @@ async def invoke_trigger_run(
             approval_policy=trigger.approval_policy,
         )
     )
-    # The company guardrail policy at the trigger run's start (guardrails/policy.py).
     cfg.guardrail_rules = await resolve_guardrails(
         db, context.tenant_id, agent.id, agent.runtime_profile
     )
@@ -146,7 +144,7 @@ async def invoke_trigger_run(
             ),
         )
     except AppError as exc:
-        if exc.code == STOPPED_CODE:  # 17.4: emergency-stopped since the claim
+        if exc.code == STOPPED_CODE:
             await trigger_service.finish_trigger_run(
                 db,
                 trigger=trigger,
@@ -193,7 +191,6 @@ async def invoke_trigger_run(
         return await invoke()
 
     try:
-        # A guardrail block or provider refusal of the scheduled request is noted here (A1, A2).
         with watch_refused_input() as refused:
             if prepared:
                 # Task 10 I18: lock, revalidate, materialize and dispatch the lease;
@@ -232,9 +229,7 @@ async def invoke_trigger_run(
                 error_message=str(exc),
                 thread_id=str(conversation.id),
             )
-        elif (
-            reason := trigger_service.dispatch_reason(exc)
-        ) is not None:  # F-08: denied before the lease
+        elif (reason := trigger_service.dispatch_reason(exc)) is not None:
             await trigger_service.finish_blocked_trigger_run(
                 db, trigger=trigger, run=run, reason=reason, error=exc, conversation=conversation
             )
@@ -247,7 +242,7 @@ async def invoke_trigger_run(
         # A mid-run lease denial records its shared code, like the run (M2).
         message = denial_error_code(exc) or str(exc)
         reason = trigger_service.dispatch_failure_reason(exc)
-        if reason is not None:  # F-08: a prepared pre-activation or lease denial
+        if reason is not None:
             await trigger_service.finish_blocked_trigger_run(
                 db,
                 trigger=trigger,

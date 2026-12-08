@@ -28,7 +28,6 @@ import { parseSearchResults, sourceSummariesFromResults } from '@/lib/chat/searc
 interface ToolGroupContainerProps {
   /** 그룹된 도구명. 라벨 매핑이 없으면 toolName 자체를 라벨로 쓴다. */
   readonly toolName: string
-  /** 그룹 안의 호출 횟수(N). */
   readonly count: number
   /** 그룹 내 호출이 하나라도 진행 중인지. true면 펼친 상태로 표시. */
   readonly running: boolean

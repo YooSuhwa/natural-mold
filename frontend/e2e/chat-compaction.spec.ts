@@ -44,7 +44,6 @@ const CONTEXT_PADDING = '이것은 컨텍스트를 채우기 위한 아주 긴 �
 //  - chat.compaction.summary   → permanent marker on the compacted turn
 const COMPACTION_RUNNING_TEXT = '이전 대화를 압축하는 중'
 const COMPACTION_SUMMARY_TEXT = '이전 대화를 요약해 컨텍스트를 정리했어요'
-// The scripted model's generic reply (app/agent_runtime/e2e_scripted_model.py).
 const SCRIPTED_GENERIC_REPLY = 'E2E scripted document model is ready.'
 const SCRIPTED_SLOW_REPLY = 'E2E slow stream completed after detached navigation.'
 const RUNTIME_POLICY_CAPTURE_VIEWPORTS = [375, 768, 1280] as const
@@ -240,7 +239,6 @@ test.describe('Auto-compaction marker', () => {
     try {
       await page.goto(`/agents/${setup.agentId}/conversations/${setup.conversationId}`)
 
-      // Warm up the thread so the history crosses the compaction trigger.
       await sendAndAwaitReply(page, `${CONTEXT_PADDING} [warmup 1]`, 1)
       await sendAndAwaitReply(page, `${CONTEXT_PADDING} [warmup 2]`, 2)
 
@@ -265,7 +263,6 @@ test.describe('Auto-compaction marker', () => {
         timeout: 30_000,
       })
 
-      // A subsequent long turn must compact again and retain both Korean markers.
       const secondRunId = await sendMessageForRun(
         page,
         setup.conversationId,

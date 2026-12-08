@@ -58,7 +58,6 @@ interface ActionButtonProps {
   icon?: ReactNode
 }
 
-/** 민트 primary 버튼 — 승인/생성/확정 등 메인 액션. */
 export function MintActionButton({ onClick, disabled, label, icon }: ActionButtonProps) {
   return (
     <BuilderButton tone="primary" onClick={onClick} disabled={disabled} className="px-4">
@@ -68,7 +67,6 @@ export function MintActionButton({ onClick, disabled, label, icon }: ActionButto
   )
 }
 
-/** 흰 outline 버튼 — 수정 요청/넘어가기/재생성 등 보조 액션. */
 export function OutlineActionButton({ onClick, disabled, label, icon }: ActionButtonProps) {
   return (
     <BuilderButton tone="secondary" onClick={onClick} disabled={disabled}>

@@ -13,7 +13,6 @@ from tests.authz.scope_migration_fixture import execute, prepare_m80, relational
 
 
 def test_live_scope_chain_round_trips_twice_without_content_or_timestamp_changes() -> None:
-    # Given: the live first three organization revisions over a frozen m77 schema.
     engine = sa.create_engine("sqlite://")
     try:
         with engine.begin() as connection:
@@ -26,7 +25,6 @@ def test_live_scope_chain_round_trips_twice_without_content_or_timestamp_changes
                 before = connection.execute(
                     sa.select(metadata.tables["users"]).order_by(metadata.tables["users"].c.id)
                 ).all()
-                # When: the deployable m82 and m83 revisions are executed.
                 execute(connection, "m82_default_org_backfill")
                 execute(connection, "m83_org_scope_not_null")
                 reflected = reflect_metadata(connection)

@@ -1,4 +1,3 @@
-# Python
 __pycache__/
 *.py[cod]
 *$py.class
@@ -9,61 +8,48 @@ dist/
 .venv/
 venv/
 
-# Python tools
 .ruff_cache/
 .mypy_cache/
 
-# uv
 .uv/
 
-# Node
 node_modules/
 .next/
 out/
 package-lock.json
 
-# Environment
 .env
 backend/.env.bak-*
 .env.local
 .env.*.local
 
-# Credentials/Secrets
 token.json
 credentials.json
 *.key
 *.pem
 
-# IDE
 .vscode/
 .idea/
 *.swp
 *.swo
 
-# OS
 .DS_Store
 Thumbs.db
 
-# Docker
 docker-compose.override.yml
 
-# Testing
 .coverage
 htmlcov/
 .pytest_cache/
 coverage/
 
-# Build
 build/
 
-# Alembic
 *.pyc
 
-# Logs
 *.log
 logs/
 
-# Editor backups
 *~
 
 # Runtime data (conversations, skills, uploads)
@@ -72,7 +58,6 @@ backend/data.bak*/
 # worktree에서 backend가 root cwd로 실행될 때 생기는 동일 데이터 경로
 /data/
 
-# DeepAgent / Codex / Playwright workspaces
 workspace/
 .codex/
 .omo/
@@ -86,16 +71,13 @@ frontend/playwright.demo.config.ts
 frontend/scripts/render-demo-videos.mjs
 backend/app/seed/system_skill_packages/*/data/
 
-# Redis dump (M-MCP2)
 dump.rdb
 
-# Redesign drafts (디자인 시안용 로컬 폴더)
 redesign/
 
 # Pixel Office drafts and renderer spike (local-only for now)
 /docs/design-docs/pixel-office-spike/
 
-# Claude local state
 .claude/
 
 # Model catalog — 6시간마다 cron으로 자동 갱신되는 산출물 + 외부 소스 raw 스냅샷.

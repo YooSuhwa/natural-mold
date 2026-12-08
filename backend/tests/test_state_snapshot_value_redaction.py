@@ -146,7 +146,6 @@ async def _seed_conversation(db: AsyncSession) -> Conversation:
 
 
 def _leaky_checkpoint() -> _CheckpointSlim:
-    # An assistant turn that echoed a tool credential in plain prose.
     return _CheckpointSlim(
         checkpoint_id="ck-leaf",
         parent_checkpoint_id=None,
@@ -194,9 +193,7 @@ async def test_state_snapshot_leaks_without_secret_values(monkeypatch, db: Async
         lambda: _FakeCheckpointer([_leaky_checkpoint()]),
     )
 
-    snapshot = await load_thread_state_snapshot(
-        conversation, unit_context(TEST_USER_ID), db=db
-    )  # no secret_values
+    snapshot = await load_thread_state_snapshot(conversation, unit_context(TEST_USER_ID), db=db)
 
     assert OPAQUE_SECRET in json.dumps(snapshot.values), (
         "without secret_values the opaque value must survive (heuristics can't "

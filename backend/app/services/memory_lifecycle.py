@@ -201,7 +201,7 @@ async def purge_records(
         )
     ):
         if memory_digest(proposal.tenant_id, proposal.content) in digests:
-            proposals.append(proposal)  # a pending copy of the same text
+            proposals.append(proposal)
     cleared = 0
     for proposal in {id(p): p for p in proposals}.values():
         proposal.content, proposal.reason = "", None
@@ -231,7 +231,6 @@ async def purge_records(
         )
         or 0
     )
-    # Explicit deletes: SQLite test databases do not enforce ON DELETE CASCADE.
     await db.execute(delete(MemoryRevision).where(MemoryRevision.record_id.in_(ids)))
     await db.execute(delete(MemoryEmbedding).where(MemoryEmbedding.record_id.in_(ids)))
     await db.execute(delete(MemoryRecall).where(MemoryRecall.record_id.in_(ids)))

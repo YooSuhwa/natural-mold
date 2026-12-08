@@ -209,7 +209,7 @@ async def test_runtime_authz_serves_the_lifespan_service_then_falls_back(monkeyp
         FastAPI(), config, opener=recording_opener([], RecordingClient())
     ) as svc:
         assert runtime_authz() is svc
-    assert runtime_authz().mode == "legacy"  # settings default; nothing running
+    assert runtime_authz().mode == "legacy"
     monkeypatch.setattr(runtime.settings, "authz_mode", "shadow")
     with pytest.raises(RuntimeError, match="not running"):
         runtime_authz()
@@ -230,7 +230,7 @@ async def test_process_open_close_stops_recorder_then_closes_client(monkeypatch)
     svc = await open_authz_runtime(app, config, opener=recording_opener(events, RecordingClient()))
     assert runtime_authz() is svc and app.state.authz is svc and events == ["open"]
     await close_authz_runtime()
-    await close_authz_runtime()  # idempotent shutdown step
+    await close_authz_runtime()
     assert events == ["open", "stop", "close"]
     assert shadow._recorder is None
 

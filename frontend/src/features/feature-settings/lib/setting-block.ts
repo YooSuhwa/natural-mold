@@ -2,7 +2,6 @@ import type { SettingLayer, SettingState } from '@/lib/types/feature-settings'
 
 /** Where a setting is shown. The agent editor sits below every layer that stores a feature. */
 export type SettingScreen = 'company' | 'organization' | 'user' | 'agent'
-/** The layers an administrator changes on a screen of their own. */
 export type AdminLayer = 'company' | 'organization'
 
 /** Why a control cannot be used on this screen, and where that can be changed. */

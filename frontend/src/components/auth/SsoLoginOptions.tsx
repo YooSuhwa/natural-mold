@@ -18,7 +18,6 @@ interface Props {
   ldapError: boolean
 }
 
-/** "Continue with the company account" step of the email-first login (S30). */
 export function SsoLoginOptions({ discovery, onLdapLogin, ldapPending, ldapError }: Props) {
   const t = useTranslations('auth.sso')
   if (discovery.method !== 'sso') return null

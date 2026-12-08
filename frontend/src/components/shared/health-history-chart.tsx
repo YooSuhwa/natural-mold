@@ -100,8 +100,6 @@ export function HealthHistoryChart({
   )
 }
 
-// -- Latency line chart -----------------------------------------------------
-
 function LatencyLineChart({ entries }: { entries: HealthCheckEntry[] }) {
   const t = useTranslations('shared.healthHistory')
   // viewBox-based geometry so the chart scales to its container width.
@@ -172,7 +170,6 @@ function LatencyLineChart({ entries }: { entries: HealthCheckEntry[] }) {
         role="img"
         aria-label={t('chartLabel')}
       >
-        {/* Y-axis baseline */}
         <line
           x1={PAD_X}
           y1={H - PAD_Y}
@@ -182,7 +179,6 @@ function LatencyLineChart({ entries }: { entries: HealthCheckEntry[] }) {
           strokeOpacity="0.1"
           strokeWidth="1"
         />
-        {/* Latency line(s) */}
         {pathSegments.map((d, i) => (
           <path
             key={i}
@@ -194,7 +190,6 @@ function LatencyLineChart({ entries }: { entries: HealthCheckEntry[] }) {
             strokeLinejoin="round"
           />
         ))}
-        {/* Status-coloured points */}
         {entries.map((e, i) => {
           if (typeof e.latency_ms !== 'number') return null
           const x = PAD_X + xStep * i
@@ -223,8 +218,6 @@ function LatencyLineChart({ entries }: { entries: HealthCheckEntry[] }) {
     </div>
   )
 }
-
-// -- Status timeline strip --------------------------------------------------
 
 function StatusTimelineStrip({ entries }: { entries: HealthCheckEntry[] }) {
   const t = useTranslations('shared.healthHistory')
@@ -276,8 +269,6 @@ function StatusTimelineStrip({ entries }: { entries: HealthCheckEntry[] }) {
   )
 }
 
-// -- Legend -----------------------------------------------------------------
-
 function Legend() {
   const t = useTranslations('shared.healthHistory')
   const items: { status: HealthStatus; labelKey: string }[] = [
@@ -297,8 +288,6 @@ function Legend() {
     </div>
   )
 }
-
-// -- Helpers ----------------------------------------------------------------
 
 function formatRelativeTime(
   iso: string,

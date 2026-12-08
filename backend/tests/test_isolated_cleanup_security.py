@@ -41,7 +41,6 @@ def _load_manifest_helper(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
 def test_cleanup_reports_root_recreated_after_expected_inode_removal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given: the owned root is valid and the original basename is recreated after quarantine.
     helper = _load_cleanup_helper()
     root = tmp_path / ".moldy-test-run.fixture"
     root.mkdir()
@@ -55,7 +54,6 @@ def test_cleanup_reports_root_recreated_after_expected_inode_removal(
 
     monkeypatch.setattr(helper.os, "rmdir", recreate_after_remove)
 
-    # When: cleanup removes the expected quarantined inode.
     result = helper.cleanup_owned_root(root, expected)
     monkeypatch.setattr(helper.os, "rmdir", original_rmdir)
 
@@ -72,7 +70,6 @@ def test_cleanup_reports_root_recreated_after_expected_inode_removal(
 def test_manifest_unsafe_initial_path_fails_before_child_and_preserves_bytes(
     tmp_path: Path, kind: str
 ) -> None:
-    # Given: the explicit manifest path already exists or is a symlink.
     manifest = tmp_path / "manifest.json"
     target = tmp_path / "target.json"
     target.write_text("preserve-me")
@@ -82,7 +79,6 @@ def test_manifest_unsafe_initial_path_fails_before_child_and_preserves_bytes(
         manifest.symlink_to(target)
     marker = tmp_path / "child-ran"
 
-    # When: the wrapper validates the manifest before child launch.
     result = subprocess.run(
         [
             "/bin/bash",
@@ -112,7 +108,6 @@ def test_manifest_unsafe_initial_path_fails_before_child_and_preserves_bytes(
 
 
 def test_manifest_replacement_during_child_is_preserved_and_finalize_fails(tmp_path: Path) -> None:
-    # Given: the wrapper will securely create a new manifest before the child starts.
     manifest = tmp_path / "manifest.json"
     replacement = "replacement-must-survive"
     code = (
@@ -120,7 +115,6 @@ def test_manifest_replacement_during_child_is_preserved_and_finalize_fails(tmp_p
         f"path.unlink(); path.write_text({replacement!r})"
     )
 
-    # When: the child replaces the manifest pathname before finalization.
     result = subprocess.run(
         ["/bin/bash", str(RUNNER), "--cwd", "backend", "--", sys.executable, "-c", code],
         cwd=REPO_ROOT,
@@ -171,10 +165,8 @@ def test_manifest_verify_rejects_ctime_change_when_device_and_inode_match(
 
 
 def test_manifest_success_is_private_regular_json(tmp_path: Path) -> None:
-    # Given: a fresh trusted absolute manifest path.
     manifest = tmp_path / "manifest.json"
 
-    # When: a successful child completes.
     result = subprocess.run(
         ["/bin/bash", str(RUNNER), "--cwd", "backend", "--", "true"],
         cwd=REPO_ROOT,
@@ -192,14 +184,12 @@ def test_manifest_success_is_private_regular_json(tmp_path: Path) -> None:
 
 
 def test_manifest_untrusted_parent_fails_before_child(tmp_path: Path) -> None:
-    # Given: an absolute manifest parent writable by other local users.
     parent = tmp_path / "untrusted"
     parent.mkdir()
     parent.chmod(0o777)
     manifest = parent / "manifest.json"
     marker = tmp_path / "child-ran"
 
-    # When: the wrapper validates the destination before child launch.
     result = subprocess.run(
         [
             "/bin/bash",

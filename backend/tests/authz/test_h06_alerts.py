@@ -74,7 +74,7 @@ async def test_company_limit_warns_company_admins_once_per_threshold(
     await _admit(db, agent)
     assert await _warnings() == []
 
-    await spend(db, "0.1", agent_id=agent)  # 8 of 10 = 80%
+    await spend(db, "0.1", agent_id=agent)
     await _admit(db, agent)
     await _admit(db, agent)
     limit_alerts.reset_sent()  # another process: the stored row still dedupes
@@ -86,7 +86,7 @@ async def test_company_limit_warns_company_admins_once_per_threshold(
     ]
     assert warnings[0][2]["scope"] == "tenant" and warnings[0][2]["limit"] == "10"
 
-    await spend(db, "2", agent_id=agent)  # 100%: blocked and warned
+    await spend(db, "2", agent_id=agent)
     await _admit(db, agent)
     assert [payload["threshold"] for _, _, payload in await _warnings()] == [80, 100]
 
@@ -97,7 +97,7 @@ async def test_user_limit_warns_the_user_and_org_admins_agent_limit_only_admins(
     await grant_org_role(db, OTHER.id, "admin")
     await set_member_limit(db, TEST_USER_ID, "10")
     await set_agent_limit(db, agent, "20")
-    await spend(db, "16", agent_id=agent)  # user 160% (straight to 100), agent 80%
+    await spend(db, "16", agent_id=agent)
     await _admit(db, agent)
     found = {
         (payload["scope"], payload["threshold"], user, org)

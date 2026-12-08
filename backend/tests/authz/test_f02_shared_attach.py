@@ -62,7 +62,7 @@ async def test_enforced_shared_tool_attaches_with_can_use(
     await grant_to_me(db, "tool", tool.id)
     path, body = f"/api/agents/{agent.id}", {"tool_ids": [str(tool.id)]}
     try:
-        _enforce(monkeypatch, test_app)  # no can_use: still refused
+        _enforce(monkeypatch, test_app)
         assert (await client.put(path, json=body)).status_code == 400
         _enforce(monkeypatch, test_app, ("can_use", f"tool:{tool.id}"))
         response = await client.put(path, json=body)
@@ -84,7 +84,7 @@ async def test_enforced_shared_tool_attaches_with_can_use(
 async def test_unshared_foreign_rows_are_never_candidates(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    tool = await add_tool(db, owner=OTHER_USER_ID)  # no grant row: not a candidate
+    tool = await add_tool(db, owner=OTHER_USER_ID)
     _enforce(monkeypatch, None, ("can_use", f"tool:{tool.id}"))
     assert await shared_attachable(db, CTX, "tool", [tool.id]) == set()
 

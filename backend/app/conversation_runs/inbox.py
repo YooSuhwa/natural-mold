@@ -151,7 +151,7 @@ class AgentInput:
     text: str  # the sender's own words; the label is added here
     delivery_key: str
     sender: InputSender
-    details: Mapping[str, str] = field(default_factory=dict)  # see ``labels.render``
+    details: Mapping[str, str] = field(default_factory=dict)
 
 
 type InboxPost = UserMessage | UserSteer | StartedInput | AgentInput

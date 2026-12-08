@@ -16,7 +16,6 @@ function decision(id: string, action: 'approve' | 'deny' | 'cancel', body: objec
   })
 }
 
-/** Access request API (plan 9.7 "접근 요청", S18; H-01). */
 export const accessRequestsApi = {
   /**
    * `undefined` is the 202 answer: the server never says whether the resource exists or

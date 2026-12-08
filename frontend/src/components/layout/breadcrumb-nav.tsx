@@ -47,7 +47,6 @@ const ROUTE_LABELS: Record<string, string> = {
   'guardrail-model': 'nav.guardrailModel',
   'system-status': 'nav.systemStatus',
   skills: 'nav.skills',
-  // 스킬 스튜디오 탭 세그먼트 (Phase 2) — settings는 기존 라벨 재사용.
   evaluation: 'nav.skillEvaluation',
   versions: 'nav.skillVersions',
   source: 'nav.skillSource',
@@ -79,7 +78,6 @@ const SCOPED_LABELS: Record<string, string> = {
 // Segments that never have their own page — always skip
 // `admin` only groups operator pages (/settings/admin/authz); it has no page itself.
 const SKIP_SEGMENTS = new Set(['agents', 'conversations', 'admin'])
-// (no conditional skip — "new" always shown for context)
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
@@ -208,8 +206,6 @@ export function BreadcrumbNav() {
 
   if (segments.length === 0) return null
 
-  // Build crumbs, skipping segments that have no page; remember the agent id for
-  // resolving conversation titles.
   let agentId: string | null = null
   const crumbs: Crumb[] = []
 

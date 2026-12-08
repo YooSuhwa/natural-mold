@@ -27,7 +27,6 @@ interface ShareDialogFrameProps {
   children: ReactNode
 }
 
-/** DialogShell chrome shared by every sharing surface (plan 13.3, 13.12.3). */
 export function ShareDialogFrame({
   open,
   onOpenChange,
@@ -58,7 +57,6 @@ interface ShareDialogContentProps {
   onClose: () => void
 }
 
-/** Picker + level form, current access list and ownership transfer over any backend. */
 export function ShareDialogContent({
   backend,
   resourceName,

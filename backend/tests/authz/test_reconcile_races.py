@@ -48,7 +48,7 @@ async def test_revoke_during_the_run_is_not_rewritten(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch, aged: bool
 ):
     fx = await _bootstrapped(db)
-    fx.store.tuples.pop((fx.share.user, fx.share.relation, fx.share.object))  # looks missing
+    fx.store.tuples.pop((fx.share.user, fx.share.relation, fx.share.object))
 
     async def revoke() -> None:
         async with TestSession() as other:

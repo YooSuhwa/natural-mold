@@ -76,7 +76,7 @@ async def test_a_prepared_chat_run_decides_before_the_locks(
         harness, harness.seeded.run_id, cfg, payload, execute_agent_stream
     )
     assert len(harness.leases) == 1
-    assert client.events and not any(client.events)  # decided, and never under the locks
+    assert client.events and not any(client.events)
 
 
 async def test_a_sealed_memo_answers_misses_with_no_and_no_call() -> None:

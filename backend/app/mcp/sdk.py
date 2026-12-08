@@ -108,9 +108,6 @@ class CallResult:
     is_error: bool
 
 
-# --- httpx2 -> httpx bridge -----------------------------------------------------------
-
-
 class _Stream(httpx2.AsyncByteStream):
     def __init__(self, response: httpx.Response) -> None:
         self._response = response
@@ -373,9 +370,6 @@ async def read_resource(
 ) -> list[Any]:
     async with session(transport, request_timeout=request_timeout) as client:
         return list(await client.read_resource(AnyUrl(uri)))
-
-
-# --- LangChain tools ------------------------------------------------------------------
 
 
 def _content_block(content: Any) -> Any:

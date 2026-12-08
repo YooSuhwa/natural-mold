@@ -26,8 +26,6 @@ from app.models.skill import AgentSkillLink, Skill
 def build_composition_tools(ctx: WriteToolContext) -> list[StructuredTool]:
     """미들웨어/서브에이전트/스킬 구성 도구 6개를 생성한다."""
 
-    # ------ 3. add_middleware_to_agent ------
-
     async def add_middleware_to_agent(middleware_names: list[str]) -> str:
         """에이전트에 미들웨어를 추가합니다 (배치 지원).
 
@@ -60,8 +58,6 @@ def build_composition_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             await session.commit()
             return f"미들웨어 추가 완료: {', '.join(added)}"
 
-    # ------ 4. remove_middleware_from_agent ------
-
     async def remove_middleware_from_agent(middleware_names: list[str]) -> str:
         """에이전트에서 미들웨어를 제거합니다 (배치 지원).
 
@@ -90,8 +86,6 @@ def build_composition_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             await session.commit()
             return f"미들웨어 제거 완료: {', '.join(removed)}"
 
-    # ------ 5. add_subagent_to_agent ------
-
     async def add_subagent_to_agent(agent_ids: list[str]) -> str:
         """에이전트에 서브에이전트를 추가합니다 (배치 지원).
 
@@ -107,8 +101,7 @@ def build_composition_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             added: list[str] = []
             skipped: list[str] = []
 
-            # 1차 파싱: UUID 변환 + 자기참조/중복 즉시 분류
-            candidates: dict[uuid.UUID, str] = {}  # uuid → raw_id (검증 대상)
+            candidates: dict[uuid.UUID, str] = {}
             for raw_id in agent_ids:
                 try:
                     sid = uuid.UUID(raw_id)
@@ -130,7 +123,6 @@ def build_composition_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                     select(Agent.id, Agent.name).where(
                         Agent.id.in_(candidates.keys()),
                         private_scope_predicate(Agent, ctx.org_context),
-                        # 히든 런타임 에이전트는 서브에이전트 결선 불가.
                         Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
                     )
                 )
@@ -139,7 +131,6 @@ def build_composition_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                 for sub_agent_id in sorted(name_by_id, key=lambda item: item.bytes):
                     await require_executable_agent(ctx, session, sub_agent_id)
 
-            # 3차 append (검증 통과한 것만)
             next_pos = max((link.position for link in agent.sub_agent_links), default=-1) + 1
             for sid, raw_id in candidates.items():
                 if sid not in name_by_id:
@@ -162,8 +153,6 @@ def build_composition_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             if skipped:
                 parts.append(f"건너뜀: {', '.join(skipped)}")
             return " | ".join(parts)
-
-    # ------ 6. remove_subagent_from_agent ------
 
     async def remove_subagent_from_agent(agent_ids: list[str]) -> str:
         """에이전트에서 서브에이전트를 제거합니다 (배치 지원).
@@ -201,8 +190,6 @@ def build_composition_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             if invalid:
                 result_msg += f" | 유효하지 않은 ID 건너뜀: {', '.join(invalid)}"
             return result_msg
-
-    # ------ 6-2. add_skill_to_agent ------
 
     async def add_skill_to_agent(skill_names: list[str]) -> str:
         """에이전트에 스킬을 추가합니다 (배치 지원).
@@ -251,8 +238,6 @@ def build_composition_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             if missing:
                 msg += f" | 미존재 건너뜀: {', '.join(missing)}"
             return msg
-
-    # ------ 6-3. remove_skill_from_agent ------
 
     async def remove_skill_from_agent(skill_names: list[str]) -> str:
         """에이전트에서 스킬을 제거합니다 (배치 지원).

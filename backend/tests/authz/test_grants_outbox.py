@@ -77,7 +77,7 @@ async def test_rows_apply_in_insert_order_even_when_the_clock_runs_backwards(db:
     await db.commit()
     run = await process_outbox(TestSession, store, now=late.tick(60))
     assert run.processed == (*change.outbox_ids, *revoke.outbox_ids)
-    assert store.stored() == set()  # the delete, inserted last, applied last
+    assert store.stored() == set()
 
 
 async def test_partial_batch_failure_only_holds_back_the_failing_rows(db: AsyncSession):
@@ -133,7 +133,7 @@ async def test_completion_failure_keeps_the_applied_rows(
     assert (await grants.apply(revoke)).processed == revoke.outbox_ids
     assert all(row.processed_at is not None for row in await outbox_rows(db))
     grant = await db.get(ResourceGrant, change.grant.id, populate_existing=True)
-    assert grant is not None and grant.state == "revoking"  # the marker keeps denying
+    assert grant is not None and grant.state == "revoking"
 
 
 async def test_immediate_apply_never_raises(db: AsyncSession, monkeypatch: pytest.MonkeyPatch):
@@ -160,4 +160,4 @@ def test_failure_alert_fires_at_ten_and_every_ten_after(caplog: pytest.LogCaptur
         if any(record.message == "authz_outbox_failed" for record in caplog.records):
             alerts.append(row.attempts)
     assert alerts == [10, 20]
-    assert row.next_attempt_at == stamp + timedelta(minutes=5)  # capped backoff
+    assert row.next_attempt_at == stamp + timedelta(minutes=5)

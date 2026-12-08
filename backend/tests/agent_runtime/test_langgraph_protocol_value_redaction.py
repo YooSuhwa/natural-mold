@@ -134,7 +134,6 @@ async def test_protocol_stream_masks_opaque_tool_secret_in_sse_and_persist(monke
         )
     ]
 
-    # SSE wire output: the opaque secret must be gone, replaced by <redacted>.
     sse_blob = "".join(chunks)
     assert OPAQUE_SECRET not in sse_blob, "opaque tool secret leaked into SSE egress"
     messages_payloads = [
@@ -145,7 +144,6 @@ async def test_protocol_stream_masks_opaque_tool_secret_in_sse_and_persist(monke
     assert OPAQUE_SECRET not in masked_content
     assert "<redacted>" in masked_content
 
-    # Persistence buffer (message_events): also masked.
     persist_blob = json.dumps(persisted)
     assert OPAQUE_SECRET not in persist_blob, "opaque tool secret leaked into persistence"
     assert "<redacted>" in persist_blob
@@ -182,7 +180,6 @@ async def test_protocol_stream_contextvar_resets_after_run(monkeypatch) -> None:
         )
     ]
 
-    # After the generator is fully consumed the ContextVar is back to unset.
     assert get_run_secrets() is None
 
     # Run 2: a cfg WITHOUT the secret. The same opaque string in the output is

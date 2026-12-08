@@ -12,7 +12,6 @@ export type ModelKind = 'chat' | 'embedding'
 /** `GET /api/models?kind=` — chat by default; the operator catalog asks for `all`. */
 export type ModelListKind = ModelKind | 'all'
 
-/** Default vector width offered when registering an embedding model. */
 export const DEFAULT_EMBEDDING_DIMENSIONS = 1024
 export const MAX_EMBEDDING_DIMENSIONS = 4096
 
@@ -143,8 +142,6 @@ export interface ModelUpdate {
 export type ModelPick =
   | { mode: 'list'; model_id: string }
   | { mode: 'custom'; provider: string; model_name: string }
-
-// -- M8: Model connection test ----------------------------------------------
 
 export type ModelTestErrorKind = 'auth' | 'not_found' | 'rate_limit' | 'timeout' | 'other'
 

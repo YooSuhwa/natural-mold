@@ -128,8 +128,6 @@ export function useAllMcpTools() {
   })
 }
 
-// -- M8: Registry -----------------------------------------------------------
-
 /** One-click MCP server templates. Cached for 5 min — registry rarely changes. */
 export function useMcpRegistry() {
   return useQuery({
@@ -146,8 +144,6 @@ export function useCreateFromRegistry() {
     onSuccess: () => qc.invalidateQueries({ queryKey: mcpServerQueryKeys.all }),
   })
 }
-
-// -- Import / Export --------------------------------------------------------
 
 /** Bulk-import MCP servers from a Claude Desktop config. Invalidates the
  *  list so newly-created rows appear immediately. */

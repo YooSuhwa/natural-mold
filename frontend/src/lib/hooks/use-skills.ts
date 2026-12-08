@@ -13,7 +13,6 @@ import type {
   SkillMetadataUpdateRequest,
 } from '@/lib/types/skill'
 
-/** Feature-level export adapter for route components. */
 export function getSkillExportUrl(skillId: string): string {
   return skillsApi.exportUrl(skillId)
 }

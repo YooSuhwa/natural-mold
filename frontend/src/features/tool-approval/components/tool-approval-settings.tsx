@@ -199,7 +199,6 @@ export function ToolApprovalSettings({
   )
 }
 
-/** One tool, skill or sub-agent: its setting and how each run path decides it. */
 function ApprovalRow({
   row: tool,
   current,

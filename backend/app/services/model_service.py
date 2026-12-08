@@ -180,9 +180,6 @@ def serialize_model(model: Model, *, agent_count: int = 0) -> dict:
     return payload
 
 
-# -- Operator CRUD (BE-S2) -------------------------------------------------------
-
-
 async def create_model(db: AsyncSession, *, data: ModelCreate) -> Model:
     """Register a new model row.
 
@@ -291,9 +288,6 @@ async def ensure_model_unused(db: AsyncSession, model_id: uuid.UUID) -> None:
 async def delete_model(db: AsyncSession, *, model: Model) -> None:
     await db.delete(model)
     await db.flush()
-
-
-# -- Side effects ----------------------------------------------------------------
 
 
 def model_metadata(model: Model) -> dict[str, object]:

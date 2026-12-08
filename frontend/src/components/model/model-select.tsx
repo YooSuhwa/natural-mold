@@ -29,7 +29,6 @@ interface ModelSelectProps {
    * shapes themselves.
    */
   onChange?: (pick: ModelPick) => void
-  /** Enables the Custom-ID toggle. */
   allowCustomId?: boolean
   className?: string
   placeholder?: string

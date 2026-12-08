@@ -95,7 +95,6 @@ def upgrade() -> None:
 
     bind = op.get_bind()
 
-    # 2) 기존 PREBUILT tools 백필 — name 패턴 → provider_name
     _backfill_provider_name(bind)
 
     # env → credential → connection 시드는 app.seed.prebuilt_connections가 lifespan에서

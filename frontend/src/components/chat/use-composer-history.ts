@@ -17,10 +17,6 @@ import {
 } from '@/lib/ag-ui/chat-message-identity'
 import { focusTextareaAtEnd } from './composer-focus'
 
-// useAuiState(useSyncExternalStore, Object.is)는 selector가 매 snapshot 새
-// 배열을 돌려주면 무한 리렌더가 난다(tool-group-container.tsx의 확립된 함정).
-// 히스토리는 구분자로 join한 시그니처 문자열로 안정화하고 useMemo로 되살린다.
-// U+0000은 채팅 입력에 나타날 수 없는 제어문자다.
 const HISTORY_SEP = '\u0000'
 
 /**
@@ -58,7 +54,6 @@ export function useComposerHistory(conversationId: string | null): {
   const draftRef = useRef('')
   const lastAppliedRef = useRef<string | null>(null)
 
-  // 대화 전환 시 탐색 상태 초기화.
   useEffect(() => {
     indexRef.current = -1
     draftRef.current = ''
@@ -101,7 +96,6 @@ export function useComposerHistory(conversationId: string | null): {
 
       event.preventDefault()
       if (indexRef.current === -1) {
-        // 탐색 진입 — 작성 중이던 내용을 보관.
         draftRef.current = textarea.value
       }
       indexRef.current = nextIndex

@@ -85,9 +85,6 @@ async def _end_as_worker(db: AsyncSession, run_id: uuid.UUID, status: str = "com
     await db.commit()
 
 
-# --- the settings themselves -------------------------------------------------------------
-
-
 def test_the_installation_offers_the_features_unless_it_is_told_to_stop() -> None:
     fields = Settings.model_fields
     for flag in (
@@ -96,7 +93,6 @@ def test_the_installation_offers_the_features_unless_it_is_told_to_stop() -> Non
         "inbox_agent_sources_enabled",
     ):
         assert fields[flag].default is True, flag
-    # Not part of this switch-over.
     assert fields["child_tasks_enabled"].default is False
 
 
@@ -232,9 +228,6 @@ def test_a_limit_names_the_feature_it_belongs_to_and_whether_it_is_in_use() -> N
     }
 
 
-# --- accepting work ----------------------------------------------------------------------
-
-
 async def test_tasks_are_accepted_and_reported_to_the_parent_with_the_notices_off(
     db: AsyncSession,
     parent: Parent,
@@ -263,7 +256,6 @@ async def test_tasks_are_accepted_and_reported_to_the_parent_with_the_notices_of
     inputs, steers = await _inbox(db, parent.scope.conversation_id)
     given = sorted((entry.sender_task_id for entry in [*inputs, *steers]), key=str)
     assert given == sorted((job.id for job in jobs), key=str)
-    # Ten results in the conversation, nothing for the notification inbox.
     assert await _notices(db) == []
     assert (
         list(await db.scalars(select(Notification.id).where(Notification.kind.like("chat_%"))))
@@ -292,7 +284,7 @@ async def test_a_cancelled_and_a_timed_out_task_still_settle_with_the_notices_of
 
     inputs, steers = await _inbox(db, parent.scope.conversation_id)
     by_task = {entry.sender_task_id: entry.text for entry in [*inputs, *steers]}
-    assert set(by_task) == {overdue.id, done.id}  # a cancelled task reports nothing
+    assert set(by_task) == {overdue.id, done.id}
     assert "<status>timeout</status>" in by_task[overdue.id]
     assert await _notices(db) == []
 
@@ -360,7 +352,7 @@ async def test_giving_the_parent_a_result_is_not_a_notice_to_the_user(
     from app.async_tasks import results
 
     job = await _start(db, parent)
-    await _finish(db, job.child_run_id)  # the turn and the parent's result, no notice step
+    await _finish(db, job.child_run_id)
     await results.deliver_job_result(job.id, OWNER)
 
     inputs, steers = await _inbox(db, parent.scope.conversation_id)
@@ -476,9 +468,6 @@ async def test_an_organizations_change_applies_from_the_next_request(
     assert (await _start(db, parent, call="organization-follows")).id != first.id
 
 
-# --- i59: which existing companies keep the work ------------------------------------------
-
-
 def _i59() -> Any:
     path = Path(__file__).parents[1] / "alembic/versions/i59_async_subagent_tasks.py"
     spec = importlib.util.spec_from_file_location("i59_async_subagent_tasks", path)
@@ -491,11 +480,11 @@ def _i59() -> Any:
 @pytest.mark.parametrize(
     ("jobs", "notices", "scope"),
     [
-        (True, True, "all"),  # an installation that used the work names both on
+        (True, True, "all"),
         (None, None, "used"),  # nothing named: today's default says nothing about the past
         (True, None, "used"),
         (None, True, "used"),
-        (False, True, "none"),  # a named stop
+        (False, True, "none"),
         (True, False, "none"),
         (False, None, "none"),
         (None, False, "none"),
@@ -526,7 +515,7 @@ def test_i59_reads_a_switch_as_named_only_when_the_environment_names_it(
 async def test_i59_keeps_what_a_company_stored_and_adds_only_what_is_missing(
     db: AsyncSession, parent: Parent, only_used: bool
 ) -> None:
-    await _start(db, parent)  # the test company has such work stored
+    await _start(db, parent)
     used = await db.get(Tenant, OWNER.tenant_id)
     assert used is not None
     used.settings = {"unrelated": 4, "features": {NOTICES: False}}

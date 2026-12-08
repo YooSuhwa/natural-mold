@@ -68,7 +68,6 @@ test.describe('Public share link', () => {
     const reqCsrf = await login(request)
     const message = `E2E shared message ${Date.now()}`
 
-    // 1. Put a real message into the conversation (scripted model).
     await page.goto(`/agents/${agentId}/conversations/${conversationId}`)
     await page.getByPlaceholder('메시지 입력...').fill(message)
     await page.getByRole('button', { name: /전송/ }).click()
@@ -86,7 +85,6 @@ test.describe('Public share link', () => {
       )
       .toBeGreaterThan(0)
 
-    // 2. Publish the conversation.
     const shareRes = await request.post(`${API}/api/conversations/${conversationId}/share`, {
       headers: reqCsrf,
     })
@@ -115,7 +113,6 @@ test.describe('Public share link', () => {
       await anon.close()
     }
 
-    // 4. Revoking the link makes it inaccessible.
     const revoke = await request.delete(`${API}/api/conversations/${conversationId}/share`, {
       headers: reqCsrf,
     })

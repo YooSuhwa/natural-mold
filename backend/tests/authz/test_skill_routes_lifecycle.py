@@ -80,7 +80,7 @@ async def test_enforce_create_then_get_reads_its_own_write(
 async def test_lifecycle_tuples_are_queued_not_written_before_apply():
     store = OwnerModelStore()
     context = unit_context(TEST_USER_ID)
-    await _skill(name="seed")  # caller membership
+    await _skill(name="seed")
     async with TestSession() as db:
         skill = await create_test_text_skill(
             db,

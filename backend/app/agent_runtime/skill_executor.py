@@ -340,11 +340,9 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
                 tenant_id=ctx.tenant_id,
             )
 
-        # IMAGE: 절대경로 → API URL 자동 변환
         if _path_re and str(output_dir) in result:
             result = _path_re.sub(lambda m: api_file_prefix + m.group(1), result)
 
-        # 출력 파일 수집
         def _collect_outputs() -> list[str]:
             if output_dir is not None and output_dir.exists():
                 return [f.name for f in output_dir.iterdir() if f.is_file()]

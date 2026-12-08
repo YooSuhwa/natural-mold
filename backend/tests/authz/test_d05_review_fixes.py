@@ -38,7 +38,7 @@ CAPS = allow(("cap_create_skill", ORG), ("cap_publish_marketplace", ORG), ("cap_
 
 @pytest.fixture(autouse=True)
 async def _scope(db: AsyncSession, monkeypatch) -> None:
-    monkeypatch.setattr("app.database.async_session", TestSession)  # outbox apply sessions
+    monkeypatch.setattr("app.database.async_session", TestSession)
     await seed_scope(db)
 
 
@@ -93,7 +93,7 @@ async def test_enforced_member_matrix_all_21_routes(
     authz.use(CAPS)
     method, path, body, expected = _routes(item.id, uuid4())[index]
     if "/admin/" in path:
-        expected = {403}  # SUPER routes
+        expected = {403}
     response = await client.request(method, path, json=body)
     assert response.status_code in expected, (path, response.text)
 
@@ -114,8 +114,8 @@ async def test_enforced_viewer_gets_403_on_every_manage_route(
 async def test_install_cap_never_distinguishes_hidden_from_missing(
     client: AsyncClient, db: AsyncSession, authz: AuthzSwitch, regular_user: None
 ) -> None:
-    hidden = await add_item(db, visibility="public", org=OTHER_ORG_ID)  # same tenant, other org
-    authz.use()  # no capability, no tuples
+    hidden = await add_item(db, visibility="public", org=OTHER_ORG_ID)
+    authz.use()
     for target in (hidden.id, uuid4()):
         response = await client.post(f"{BASE}/items/{target}/install", json={})
         assert response.status_code == 404
@@ -201,12 +201,12 @@ async def test_enforced_install_applies_tuples_and_the_copy_is_usable(
 ) -> None:
     skill_id = await _skill(db, tmp_path)
     with patch.object(skill_service.settings, "data_root", str(tmp_path)):
-        published = await client.post(  # legacy mode publish (owner)
+        published = await client.post(
             f"{BASE}/items/from-skill/{skill_id}", json={"visibility": "public", "name": "inst"}
         )
         assert published.status_code == 201, published.text
         item_id = published.json()["id"]
-        source = await db.get(Skill, skill_id)  # the owner reinstalls after deleting the source
+        source = await db.get(Skill, skill_id)
         await db.delete(source)
         await db.commit()
         store = InstallStore(item_obj(UUID(item_id)))

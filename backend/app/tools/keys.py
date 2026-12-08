@@ -28,7 +28,6 @@ KEY_METADATA: Final = "moldy_resource"
 PARTS_METADATA: Final = "moldy_parts"
 SKILL_TOOL: Final = "execute_in_skill"
 DELEGATION_TOOL: Final = "task"
-# Starting, redirecting and stopping a child agent's background work (``app.async_tasks``).
 START_BACKGROUND_TOOL: Final = "start_async_task"
 BACKGROUND_DELEGATION_TOOLS: Final = frozenset(
     {START_BACKGROUND_TOOL, "update_async_task", "cancel_async_task"}

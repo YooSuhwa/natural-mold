@@ -31,12 +31,7 @@ from app.services.system_credential_resolver import (
 
 logger = logging.getLogger(__name__)
 
-# ---------------------------------------------------------------------------
-# 프롬프트 파일 로더
-# ---------------------------------------------------------------------------
 
-# __file__ = backend/app/agent_runtime/builder/sub_agents/helpers.py
-# .parent = sub_agents/, .parent.parent = builder/ (prompts/ 디렉토리가 여기에 위치)
 _PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 
 
@@ -54,7 +49,6 @@ def load_prompt(filename: str) -> str | None:
         return None
 
 
-# API 에러 중 재시도 가능한 상태 코드
 _RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 529}
 _API_MAX_RETRIES = 2
 _API_RETRY_DELAY = 2.0  # seconds
@@ -86,7 +80,6 @@ async def _resolve_cached_model(role: str) -> BaseChatModel:
 
     Raises ``SystemModelNotConfiguredError`` when the role is unconfigured.
     """
-    # TODO(8.9): filter tenant_id IS NULL once per-company system LLM overrides land.
     async with platform_session("system_llm.resolve", maker=async_session) as db:
         resolved = await resolve_system_model(db, role)
     cached = _MODEL_CACHE.get(role)
@@ -154,7 +147,6 @@ async def _invoke_with_api_retry(
             if attempt < _API_MAX_RETRIES - 1:
                 await asyncio.sleep(_API_RETRY_DELAY * (attempt + 1))
 
-    # 재시도 소진 → 폴백 모델 시도
     if fallback:
         logger.info("Falling back to system text_fallback model")
         try:

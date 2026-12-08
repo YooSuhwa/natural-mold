@@ -274,17 +274,6 @@ async def test_fetch_observations_hides_upstream_http_errors(monkeypatch) -> Non
     assert "/api/public/v2/observations" not in error
 
 
-# ADR-021 M3 — Langfuse capture-time mask integrates run-scoped value masking.
-#
-# Capture-context finding: the SDK applies the ``mask`` callback synchronously
-# when span attributes are set (observation create/update/end in
-# ``langfuse/_client/span.py``), NOT in a deferred flush thread. The LangChain
-# CallbackHandler fires those in the run's async task while
-# ``_run_agent_stream`` holds the run-scoped secret ContextVar (set at
-# agent_stream_runner.py:119, reset in the outer finally after flush at :237).
-# So ``redact_payload`` reads ``get_run_secrets()`` directly — no snapshot.
-
-
 _INJECTED_SECRET = "tok-live-9f3c2b1a7e6d5c4b3a2f1e0d"
 
 
@@ -321,7 +310,6 @@ def test_redact_payload_masks_run_secret_in_nested_payload(monkeypatch) -> None:
         "tool_calls": [
             {"args": {"note": f"calls api with {_INJECTED_SECRET}"}},
         ],
-        # Sensitive key still wins via the existing heuristic.
         "api_key": _INJECTED_SECRET,
     }
 
@@ -342,8 +330,6 @@ def test_redact_payload_keeps_existing_heuristics_alongside_value_mask(monkeypat
 
     _enable_redaction(monkeypatch)
 
-    # ``sk-...`` token is NOT in the run secret set — the heuristic must still
-    # catch it, while the injected value is masked by the value path.
     text = f"used {_INJECTED_SECRET} then sk-ABCDEFGHIJKL01234567"
 
     token = set_run_secrets({_INJECTED_SECRET})
@@ -366,8 +352,6 @@ def test_redact_payload_noop_without_run_secrets(monkeypatch) -> None:
 
     plain = "harmless conversation text with no secrets"
     assert redact_payload(plain) == plain
-    # The injected value is unknown without a run set, so it survives the
-    # value path — and (being opaque, no sk-/hex shape) survives heuristics too.
     assert redact_payload(_INJECTED_SECRET) == _INJECTED_SECRET
 
 
@@ -400,8 +384,6 @@ def test_redact_payload_capture_disabled_path_unchanged(monkeypatch) -> None:
 
     token = set_run_secrets({_INJECTED_SECRET})
     try:
-        # Strings are blanket-redacted on this path; the secret cannot leak and
-        # the behaviour matches the pre-M3 contract.
         assert redact_payload(f"text {_INJECTED_SECRET}") == "[redacted]"
         out = redact_payload({"input": _INJECTED_SECRET, "other": _INJECTED_SECRET})
         assert out == {"input": "[redacted]", "other": "[redacted]"}

@@ -56,9 +56,6 @@ catalog_router = APIRouter(prefix="/api/tool-types", tags=["tools"])
 crud_router = APIRouter(prefix="/api/tools", tags=["tools"])
 
 
-# -- Helpers -----------------------------------------------------------------
-
-
 def _to_response(tool: Tool) -> ToolInstanceResponse:
     return ToolInstanceResponse(
         id=tool.id,
@@ -79,9 +76,6 @@ def _to_response(tool: Tool) -> ToolInstanceResponse:
     )
 
 
-# -- Catalog -----------------------------------------------------------------
-
-
 @catalog_router.get("", response_model=list[ToolDefinitionSchema])
 @authz_policy(CATALOG)
 async def list_tool_types() -> list[ToolDefinitionSchema]:
@@ -95,9 +89,6 @@ async def get_tool_type(key: str) -> ToolDefinitionSchema:
     if definition is None:
         raise unknown_tool_definition(key)
     return ToolDefinitionSchema(**definition.serialize())
-
-
-# -- CRUD --------------------------------------------------------------------
 
 
 @crud_router.get("", response_model=list[ToolInstanceResponse])
@@ -173,7 +164,7 @@ async def update_tool(
     tool = await tool_service.load_owned(db, tool_id, context, authz=authz, permission="can_edit")
     await tool_service.update_tool(db, tool=tool, context=context, data=payload, authz=authz)
     if payload.credential_id is not None:
-        await require_unshared_for_personal(db, context, tool)  # 10.4, E-05
+        await require_unshared_for_personal(db, context, tool)
     await db.commit()
     await db.refresh(tool)
     await tool_service.record_tool_audit(
@@ -274,9 +265,6 @@ async def delete_tool(
     await apply_lifecycle(change, authz)
 
 
-# -- Run ---------------------------------------------------------------------
-
-
 @crud_router.post("/{tool_id}/run", response_model=ToolRunResponse)
 @authz_policy(RES("tool", "can_edit", param="tool_id", min_visible="can_use"))
 async def run_tool_endpoint(
@@ -312,8 +300,6 @@ async def run_tool_endpoint(
     await db.commit()
     return ToolRunResponse(**result.to_dict())
 
-
-# -- Composition -------------------------------------------------------------
 
 router.include_router(catalog_router)
 router.include_router(crud_router)

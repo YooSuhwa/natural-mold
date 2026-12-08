@@ -85,9 +85,6 @@ def _refused(response: Response, capability: str) -> None:
     assert error["details"] == {"capability": capability}
 
 
-# --- the rule table --------------------------------------------------------------------
-
-
 def test_nothing_saved_is_the_default_for_every_kind() -> None:
     for settings in (None, {}, {"guardrails": {}}):
         assert rules_from_settings(settings) == {
@@ -130,9 +127,6 @@ def test_review_never_applies_to_a_kind_without_a_registration_state() -> None:
 def test_a_value_that_cannot_be_read_is_the_strict_rule(raw: Any) -> None:
     assert Rule("granted", "on", "private") == STRICT
     assert rules_from_settings({"registration": raw})["tool"] == Rule("granted", "on", "private")
-
-
-# --- who may create --------------------------------------------------------------------
 
 
 async def _model(db: AsyncSession) -> Model:
@@ -347,11 +341,7 @@ def test_every_module_that_makes_a_governed_row_asks_the_registration_rule() -> 
         rows = len(_MAKES_A_ROW.findall(source))
         asked = source.count("registration.admit(")
         assert asked >= 1, name
-        # One question per row a module makes.
         assert asked >= rows, (name, rows, asked)
-
-
-# --- member sharing --------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -405,9 +395,6 @@ async def test_shareable_is_the_sharing_everyone_has_today(
 
     shared = await client.post(f"{base('tool', tool.id)}/grants", json=SHARE)
     assert shared.status_code == 201, shared.text
-
-
-# --- the settings API ------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -486,7 +473,6 @@ async def test_a_later_save_changes_one_kind_and_keeps_the_others(
     changed = next(e for e in events if _meta(e)["before"]["tool"] == GRANTED)
     assert _meta(changed)["after"]["tool"] == OPEN
     assert _meta(changed)["after"]["agent"] == PRIVATE
-    # ... and the saved rule is what the next creation reads.
     assert (await client.post("/api/tools", json=TOOL)).status_code == 201
 
 

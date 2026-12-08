@@ -121,7 +121,7 @@ async def test_withdraw_needs_manage_but_not_the_publish_capability(
     item.tenant_publication = "approved"
     await db.commit()
     obj = item_obj(item.id)
-    authz.use(frozenset({(ME, "can_view", obj), (ME, "can_manage", obj)}))  # no cap
+    authz.use(frozenset({(ME, "can_view", obj), (ME, "can_manage", obj)}))
     path = f"{BASE}/items/{item.id}/tenant-publication"
     denied = await client.post(path)
     assert denied.json()["error"]["code"] == "capability_required"
@@ -129,5 +129,5 @@ async def test_withdraw_needs_manage_but_not_the_publish_capability(
     assert withdrawn.status_code == 200, withdrawn.text
     assert withdrawn.json()["tenant_publication"] == "none"
     authz.use(frozenset({(ME, "can_view", obj)}))
-    assert (await client.delete(path)).status_code == 403  # can_manage still required
+    assert (await client.delete(path)).status_code == 403
     assert (await client.delete(f"{BASE}/items/{uuid4()}/tenant-publication")).status_code == 404

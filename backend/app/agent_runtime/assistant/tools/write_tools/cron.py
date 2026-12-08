@@ -82,8 +82,6 @@ async def _resolve_trigger_for_write(
 def build_cron_tools(ctx: WriteToolContext) -> list[StructuredTool]:
     """크론 스케줄 도구 5개를 생성한다."""
 
-    # ------ 14. create_cron_schedule ------
-
     async def create_cron_schedule(
         schedule_type: str,
         message: str,
@@ -172,8 +170,6 @@ def build_cron_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                 f"스케줄 생성 완료 (ID: {trigger.id}, 다음 실행: {trigger.next_run_at or '미정'})"
             )
 
-    # ------ 15. update_cron_schedule ------
-
     async def update_cron_schedule(
         schedule_id: str | None = None,
         schedule_name: str | None = None,
@@ -257,8 +253,6 @@ def build_cron_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                 return f"스케줄 설정이 올바르지 않습니다: {exc}"
             return "스케줄 수정 완료."
 
-    # ------ 16. delete_cron_schedule ------
-
     async def delete_cron_schedule(
         schedule_id: str | None = None,
         schedule_name: str | None = None,
@@ -277,8 +271,6 @@ def build_cron_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                 return error or "스케줄을 찾을 수 없습니다."
             await trigger_service.delete_trigger(session, trigger, ctx.org_context)
             return "스케줄 삭제 완료."
-
-    # ------ 17. enable_cron_schedule ------
 
     async def enable_cron_schedule(
         schedule_id: str | None = None,
@@ -308,8 +300,6 @@ def build_cron_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             except ValueError as exc:
                 return f"스케줄 설정이 올바르지 않습니다: {exc}"
             return "스케줄 활성화 완료."
-
-    # ------ 18. disable_cron_schedule ------
 
     async def disable_cron_schedule(
         schedule_id: str | None = None,

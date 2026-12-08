@@ -1,8 +1,6 @@
 import { test, expect } from './fixtures'
 import { mockOwnerResourcePermissions } from './helpers/resource-permissions-mock'
 
-// Phase 3 — 평가 탭 실측 지표: A/B 벤치마크, usage/비용, 버전별 통과율,
-// 휴먼 피드백(스킬/케이스) 상호작용, 히스토리 배지, 실단가 estimate.
 
 const now = '2026-07-12T00:00:00.000Z'
 const SKILL_ID = 'skill-alpha'
@@ -203,7 +201,6 @@ async function mockPhase3Apis(page: import('@playwright/test').Page) {
     const method = route.request().method()
     const pathName = url.pathname
 
-    // --- 스킬 피드백 (GET/PUT) ---
     if (pathName === `/api/skills/${SKILL_ID}/feedback`) {
       if (method === 'PUT') {
         const body = route.request().postDataJSON() as { rating: string; comment?: string | null }
@@ -227,7 +224,6 @@ async function mockPhase3Apis(page: import('@playwright/test').Page) {
       })
     }
 
-    // --- 케이스 피드백 ---
     if (pathName.endsWith(`/runs/${RUN_ID}/case-feedback`)) {
       if (method === 'PUT') {
         const body = route.request().postDataJSON() as {
@@ -252,7 +248,6 @@ async function mockPhase3Apis(page: import('@playwright/test').Page) {
       return route.fulfill({ json: state.caseFeedback })
     }
 
-    // --- 평가/집계/usage ---
     if (pathName === `/api/skills/${SKILL_ID}/evaluations/version-stats`) {
       return route.fulfill({ json: versionStats })
     }
@@ -322,27 +317,23 @@ test.describe('Skill studio phase 3 — measured evaluation surfaces', () => {
     await mockPhase3Apis(page)
     await page.goto(`/skills/${SKILL_ID}/evaluation`)
 
-    // usage 카드 — 실측 토큰/비용/실행 카운트.
     const usageCard = page.getByTestId('skill-usage-summary-card')
     await expect(usageCard).toBeVisible()
     await expect(usageCard).toContainText('4,240')
     await expect(usageCard).toContainText('$0.0184')
 
-    // 버전별 통과율 — 두 버전 바.
     const versionPanel = page.getByTestId('skill-version-pass-rate-panel')
     await expect(versionPanel).toContainText('1.0.0')
     await expect(versionPanel).toContainText('50%')
     await expect(versionPanel).toContainText('1.1.0')
     await expect(versionPanel).toContainText('95%')
 
-    // A/B 벤치마크 — 실측 배지 + with/without 바.
     const benchmark = page.getByTestId('skill-benchmark-panel')
     await expect(benchmark.getByTestId('benchmark-measured')).toBeVisible()
     await expect(benchmark).toContainText('스킬 사용')
     await expect(benchmark).toContainText('스킬 없이')
     await expect(benchmark).toContainText('30%')
 
-    // 런 실측 usage 라인.
     await expect(page.getByTestId('run-usage-line')).toContainText('모델 콜 6회')
   })
 

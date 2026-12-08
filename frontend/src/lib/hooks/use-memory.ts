@@ -342,7 +342,6 @@ export function useMemoryVectorStatus() {
     queryKey: memoryKeys.vector,
     queryFn: memoryApi.getVectorStatus,
     staleTime: 10_000,
-    // Poll while a re-embedding job is waiting or running.
     refetchInterval: (query) => {
       const state = query.state.data?.job_state
       return state === 'queued' || state === 'running' ? 5_000 : false

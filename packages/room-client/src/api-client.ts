@@ -44,7 +44,6 @@ interface RefreshBody {
   csrf_token?: string
 }
 
-// ------------------------------ refresh dedup ------------------------------
 
 type AuthRecoveryState = 'refreshing' | 'recovered' | 'denied'
 type RecoveryHandler = (state: AuthRecoveryState) => void
@@ -68,10 +67,6 @@ function notifyRecovery(state: AuthRecoveryState): void {
   }
 }
 
-// After a refresh failure (401/429/network), refuse new attempts for this
-// window so dozens of concurrent useQuery hooks don't pound /refresh and
-// trip the rate limiter — each fresh attempt would just keep returning 401
-// since the refresh cookie itself is stale. Cleared on a successful login.
 const REFRESH_FAIL_BACKOFF_MS = 5_000
 let lastRefreshFailureAt = 0
 
@@ -113,7 +108,6 @@ async function tryRefresh(): Promise<boolean> {
   return flight
 }
 
-// ------------------------------ session-expired hook ----------------------
 
 type SessionExpiredHandler = () => void
 
@@ -132,7 +126,6 @@ export function resetSessionExpiredFlag(): void {
   authGate.reset()
 }
 
-// ------------------------------ core fetch ---------------------------------
 
 function matchesEndpoint(path: string, list: readonly string[]): boolean {
   return list.some((p) => path === p || path.startsWith(`${p}?`))

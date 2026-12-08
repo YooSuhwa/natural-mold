@@ -68,7 +68,6 @@ def test_lane_path_preserves_case_insensitive_explicit_override(
             for index, character in enumerate(environment_name)
         )
 
-    # When: the real module-level settings boundary loads the lane.
     result = _probe({"MOLDY_TEST_RUN_ROOT": str(run_root), environment_name: str(explicit)})
 
     # Then: the parsed explicit value survives lane-default derivation.
@@ -80,7 +79,6 @@ def test_lane_path_defaults_remain_contained_and_outside_override_fails(tmp_path
     # Given: an absent override and one explicit value outside the lane root.
     run_root = tmp_path / "run"
 
-    # When: defaults and an escaping lowercase override are loaded independently.
     defaults = _probe({"MOLDY_TEST_RUN_ROOT": str(run_root)})
     escaped = _probe(
         {

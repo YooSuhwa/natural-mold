@@ -77,7 +77,6 @@ export function ModelDialog({
   const handleAdd = () => {
     if (!onFallbackIdsChange) return
     if (fallbackIds.length >= MAX_FALLBACKS) return
-    // Pick the first model that is not already used in the chain.
     const next = candidateModels.find((m) => !usedSet.has(m.id))
     if (!next) return
     onFallbackIdsChange([...fallbackIds, next.id])
@@ -122,7 +121,6 @@ export function ModelDialog({
     <DialogShell open={open} onOpenChange={onOpenChange} size="md" height="fixed">
       <DialogShell.Header title={t('modelDialogTitle')} />
       <DialogShell.Body>
-        {/* Model Select */}
         <div className="space-y-2">
           <label className="text-sm font-medium">{t('model')}</label>
           <ModelSelect
@@ -133,11 +131,9 @@ export function ModelDialog({
           />
         </div>
 
-        {/* Model Parameters */}
         <div className="space-y-5 rounded-lg border p-4">
           <label className="text-sm font-medium">{t('modelParams')}</label>
 
-          {/* Temperature */}
           <div className="space-y-3">
             <div className="flex items-center justify-between text-sm">
               <span className="text-muted-foreground">{t('temperatureLabel')}</span>
@@ -158,7 +154,6 @@ export function ModelDialog({
             </div>
           </div>
 
-          {/* Top P */}
           <div className="space-y-3">
             <div className="flex items-center justify-between text-sm">
               <span className="text-muted-foreground">{t('topPLabel')}</span>
@@ -173,7 +168,6 @@ export function ModelDialog({
             />
           </div>
 
-          {/* Max Tokens */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-sm">
               <span className="text-muted-foreground">{t('maxTokensLabel')}</span>

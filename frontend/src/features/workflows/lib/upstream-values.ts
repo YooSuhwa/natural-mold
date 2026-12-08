@@ -8,7 +8,7 @@ import type { WorkflowDefinition, WorkflowNode } from '@/lib/types/workflow'
 import { dominatorsOf, forwardOf, loopContaining } from './loops'
 
 export interface UpstreamValue {
-  node: string // node id, or "input"
+  node: string
   path: string // JSON pointer
   type: string
   /** In a loop: the last round's value of a later step (empty in the first round). */

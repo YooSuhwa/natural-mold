@@ -27,7 +27,6 @@ def test_normalize_litellm_drops_sample_spec_and_keeps_known_models() -> None:
     }
     out = normalize.normalize_litellm(raw)
 
-    # sample_spec dropped, two real entries remain.
     keys = sorted(out.keys())
     assert ("anthropic", "claude-haiku-4-5") in keys
     assert ("openai", "gpt-4o") in keys
@@ -69,8 +68,8 @@ def test_normalize_openrouter_extracts_pricing_and_modalities() -> None:
     assert entry.max_output_tokens == 64000
     assert entry.cost_per_input_token == Decimal("0.000001")
     assert entry.cost_per_output_token == Decimal("0.000005")
-    assert entry.supports_vision is True  # image in input modalities
-    assert entry.supports_function_calling is True  # tools in supported
+    assert entry.supports_vision is True
+    assert entry.supports_function_calling is True
     assert entry.supports_reasoning is True
     assert entry.sources == ["openrouter"]
 
@@ -91,7 +90,6 @@ def test_normalize_llm_prices_converts_per_million_to_per_token() -> None:
     out = normalize.normalize_llm_prices(raw)
     assert ("anthropic", "claude-3-haiku") in out
     entry = out[("anthropic", "claude-3-haiku")]
-    # 0.25 / 1_000_000 = 2.5e-07
     assert entry.cost_per_input_token == Decimal("0.25") / Decimal("1000000")
     assert entry.cost_per_output_token == Decimal("1.25") / Decimal("1000000")
     assert entry.sources == ["llm_prices"]
@@ -138,7 +136,6 @@ def test_normalize_pydantic_genai_handles_dict_and_list_prices() -> None:
     assert haiku.context_window == 200000
 
     opus = out[("anthropic", "claude-opus-4-6")]
-    # base = 5 / 1M
     assert opus.cost_per_input_token == Decimal("5") / Decimal("1000000")
     assert opus.cost_per_output_token == Decimal("25") / Decimal("1000000")
 

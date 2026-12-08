@@ -105,7 +105,7 @@ describe('ApprovalsPageClient', () => {
     await userEvent.clear(editor)
     await userEvent.type(editor, '{{"to":"b@example.com"}')
     const skill = screen.getByRole('group', { name: 'execute_in_skill 결정' })
-    expect(within(skill).queryByRole('button', { name: '수정' })).toBeNull() // not allowed
+    expect(within(skill).queryByRole('button', { name: '수정' })).toBeNull()
     await userEvent.click(within(skill).getByRole('button', { name: '거절' }))
     await userEvent.click(screen.getByRole('button', { name: '결정 보내기' }))
 
@@ -271,7 +271,7 @@ describe('ApprovalsPageClient', () => {
     await userEvent.click(screen.getByRole('button', { name: '해제' }))
     const dialog = await screen.findByRole('dialog')
     const confirm = within(dialog).getByRole('button', { name: '해제' })
-    expect(confirm).toBeDisabled() // a reason is required
+    expect(confirm).toBeDisabled()
     await userEvent.type(within(dialog).getByLabelText('중지 사유'), '확인 완료')
     await userEvent.click(confirm)
 
@@ -372,7 +372,6 @@ describe('registration requests in the approval inbox', () => {
     // Text from the remote server: characters only, nothing clickable or loadable.
     expect(screen.getByText(/\[여기\]\(javascript:alert\(1\)\)를 <img src=x/)).toBeInTheDocument()
     expect(container.querySelector('img, a[href^="javascript"], a[href^="https://mcp"]')).toBeNull()
-    // No per-action tool card for a registration.
     expect(screen.queryByRole('group', { name: 'registration_review 결정' })).toBeNull()
 
     await userEvent.type(screen.getByLabelText('등록한 사람에게 남길 말'), '  사내 프록시로  ')

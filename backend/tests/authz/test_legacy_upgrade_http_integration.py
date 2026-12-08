@@ -122,7 +122,6 @@ def test_legacy_user_keeps_agent_credential_and_conversation_after_upgrade(
         rows = seed_legacy_rows(lab.engine)
         asyncio.run(_seed_history(lab.url, rows.conversation_id))
 
-        # When: the current chain upgrades the database and the current app starts on it.
         command.upgrade(lab.config, "head")
         with (
             live_backend(lab.url, tmp_path) as base,
@@ -132,7 +131,6 @@ def test_legacy_user_keeps_agent_credential_and_conversation_after_upgrade(
             assert login.status_code == 200, login.text
             csrf = login.json()["csrf_token"]
 
-            # Then: the user lands in the single default company/organization.
             orgs = client.get("/api/me/organizations")
             assert orgs.status_code == 200, orgs.text
             assert len(orgs.json()) == 1, orgs.text
@@ -140,7 +138,6 @@ def test_legacy_user_keeps_agent_credential_and_conversation_after_upgrade(
             assert org["is_active"] is True
             _assert_scoped_to_default_org(lab.engine, rows, org["id"])
 
-            # Then: the agent, the credential and the conversation are all visible.
             agents = client.get("/api/agents")
             assert agents.status_code == 200, agents.text
             assert str(rows.agent_id) in {agent["id"] for agent in agents.json()}
@@ -155,7 +152,6 @@ def test_legacy_user_keeps_agent_credential_and_conversation_after_upgrade(
             assert history.status_code == 200, history.text
             assert HISTORY_TEXT in _texts(history.json()["messages"])
 
-            # Then: the agent still runs in the old conversation (scripted model).
             run = _run_agent(client, rows.conversation_id, csrf)
             log = (tmp_path / "backend.log").read_text()[-6000:]
             assert run["status"] == "completed", f"{run}\n--- backend log ---\n{log}"

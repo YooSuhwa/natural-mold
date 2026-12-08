@@ -93,7 +93,6 @@ async def _store_conversation_todo_policy(
 
 
 def test_todo_policy_projection_rejects_invalid_conversation_snapshot() -> None:
-    # Given an incomplete persisted policy tuple.
     conversation = Conversation(
         agent_id=uuid.uuid4(),
         title="Invalid policy",
@@ -108,7 +107,6 @@ def test_todo_policy_projection_rejects_invalid_conversation_snapshot() -> None:
     conversation.runtime_policy_hash = "not-a-runtime-policy-hash"
     conversation.runtime_policy_source = "stored"
 
-    # When state egress resolves the immutable conversation snapshot.
     with pytest.raises(RuntimePolicySnapshotError):
         project_todo_policy_values(conversation, {"todos": [{"id": "stale"}]})
 
@@ -131,10 +129,8 @@ def test_todo_policy_projection_preserves_server_owned_snapshot() -> None:
     conversation.runtime_policy_source = "server_owned"
     values = {"todos": [{"id": "server-todo"}]}
 
-    # When protocol state is projected.
     projected = project_todo_policy_values(conversation, values)
 
-    # Then server-owned Todo state remains available.
     assert projected == values
 
 

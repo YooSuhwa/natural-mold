@@ -99,7 +99,6 @@ describe('채팅 입력 설정', () => {
       '조직 설정 → 기능에서 ‘진행 중인 작업에 지시 추가’ 기능을 먼저 켜야 합니다. 조직 관리자에게 요청해 주세요.'
     expect(screen.getByTestId('running-enter-steer-reason')).toHaveTextContent(reason)
     expect(steer).toHaveAccessibleDescription(reason)
-    // The other choice still works, and nothing was written to get here.
     expect(screen.getByTestId('running-enter-queue')).toBeEnabled()
     expect(api.patchMine).not.toHaveBeenCalled()
   })

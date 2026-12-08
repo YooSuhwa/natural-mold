@@ -16,7 +16,6 @@ async def test_scheduler_leadership_is_exclusive_and_released_for_takeover(
     monkeypatch: pytest.MonkeyPatch,
     failed_check: bool,
 ) -> None:
-    # Given two backend engines connected to one disposable PostgreSQL database.
     raw_url = os.environ.get("INTEGRATION_DATABASE_URL")
     if raw_url is None:
         pytest.skip("INTEGRATION_DATABASE_URL is required")
@@ -33,7 +32,6 @@ async def test_scheduler_leadership_is_exclusive_and_released_for_takeover(
     monkeypatch.setattr(scheduler, "_scheduler_leader_connection", None)
 
     try:
-        # When the first backend acquires leadership.
         assert await scheduler.try_acquire_scheduler_leader() is True
         assert await scheduler.scheduler_leader_is_healthy() is True
 
@@ -48,7 +46,6 @@ async def test_scheduler_leadership_is_exclusive_and_released_for_takeover(
             )
             await contender.commit()
 
-            # Then the second backend is fenced until the first releases the lock.
             assert blocked is False
             if failed_check:
                 # A statement error leaves a live backend holding its session lock.

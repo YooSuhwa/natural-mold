@@ -226,7 +226,6 @@ async def test_recovery_competing_workers_claim_once_and_reject_old_fence(
         if not inbox_at_admission:
             company_default_on(monkeypatch)
         if scheduler_jobs:
-            # Both registered jobs run with separate transactions against the same owner.
             monkeypatch.setattr(
                 conversation_run_recovery,
                 "recover_stale_chat_runs",

@@ -65,7 +65,7 @@ async def test_required_needs_connection_domain_and_break_glass_admin(
         saved = await client.put(POLICY, json=body)
         assert saved.status_code == 200, saved.text
         assert saved.json()["mode"] == "required"
-        assert saved.json()["password_members"] == 1  # other@test.com
+        assert saved.json()["password_members"] == 1
         assert [e.action for e in await audit_actions("tenant.sso_policy_update")] == [
             "tenant.sso_policy_update"
         ]
@@ -116,9 +116,9 @@ async def test_email_first_discovery_routes_only_verified_domains(
     unknown = await raw_client.post("/api/auth/sso/discover", json={"email": f"a@{DOMAIN}"})
     assert unknown.json()["method"] == "password" and unknown.json()["login_csrf"]
     connection = await seed_connection(db)
-    await seed_connection(db, status="tested")  # not offered until activated
+    await seed_connection(db, status="tested")
     pending = await raw_client.post("/api/auth/sso/discover", json={"email": f"a@{DOMAIN}"})
-    assert pending.json()["method"] == "password"  # domain not verified yet
+    assert pending.json()["method"] == "password"
     await verified_domain(db)
     await _require_sso(db, (TEST_USER_ID,))
     routed = await raw_client.post("/api/auth/sso/discover", json={"email": f"A@{DOMAIN.upper()}"})

@@ -39,7 +39,7 @@ async def test_owner_sees_the_inbox_approves_and_the_requester_gets_the_grant(
 ) -> None:
     skill = await add_skill(db, owner=OTHER_USER_ID, slug="report")
     request_id = await _request(client, authz, "skill", skill.id)
-    authz.use(mode="legacy")  # the owner decides with the legacy answer
+    authz.use(mode="legacy")
     with acting_as(test_app, OTHER_USER_ID):
         inbox = (await client.get(PATH, params={"box": "inbox"})).json()
         assert [item["id"] for item in inbox["items"]] == [request_id]
@@ -101,12 +101,12 @@ async def test_requester_and_strangers_cannot_decide_or_see_the_inbox(
 ) -> None:
     tool = await add_tool(db, owner=OTHER_USER_ID)
     request_id = await _request(client, authz, "tool", tool.id)
-    for action in ("approve", "deny"):  # the requester only holds can_use
+    for action in ("approve", "deny"):
         assert (await client.post(f"{PATH}/{request_id}/{action}", json={})).status_code == 404
     assert (await client.post(f"{PATH}/{OTHER_USER_ID}/approve", json={})).status_code == 404
     assert (await client.get(PATH, params={"box": "inbox"})).json()["items"] == []
     authz.use(mode="legacy")
-    with acting_as(test_app, FOREIGN_USER_ID):  # a non-owner: legacy hides the resource
+    with acting_as(test_app, FOREIGN_USER_ID):
         assert (await client.post(f"{PATH}/{request_id}/deny", json={})).status_code == 404
     assert await grants(tool.id) == []
 

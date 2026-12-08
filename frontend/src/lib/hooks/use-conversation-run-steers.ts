@@ -154,7 +154,6 @@ type AttachmentReadiness = 'none' | 'ready' | 'not-ready'
 export interface RunSteerSubmissionOptions {
   /** Uploads a selected file that is not uploaded yet, as the queued send does. */
   readonly attachmentAdapter?: AttachmentAdapter
-  /** Clears the selected references once they reached the run. */
   readonly clearReferences?: () => void
 }
 

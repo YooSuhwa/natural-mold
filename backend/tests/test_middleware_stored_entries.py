@@ -80,7 +80,7 @@ async def test_builder_finalization_keeps_only_offered_types(db: AsyncSession) -
             "todo_list",
             "made_up_middleware",  # a name the builder model wrote
             "Tool_Retry",
-            "shell_tool",  # disabled
+            "shell_tool",
             "pii",  # superseded by guardrails
             "human_in_the_loop",
         ],
@@ -158,7 +158,7 @@ def test_publishing_leaves_out_every_type_that_never_runs() -> None:
             {"type": "retired_type", "params": {"knob": 1}},  # left the catalog
             {"type": "tool_retry", "params": {"max_retries": 2}},
             {"type": "Tool_Retry", "params": {}},  # a spelling the builder once stored
-            {"type": "shell_tool", "params": {}},  # disabled
+            {"type": "shell_tool", "params": {}},
         ],
     )
     for links in ("tool_links", "skill_links", "mcp_tool_links", "sub_agent_links"):

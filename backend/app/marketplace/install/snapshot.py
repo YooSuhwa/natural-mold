@@ -79,7 +79,6 @@ async def _copy_snapshot(
         else:
             await asyncio.to_thread(shutil.copytree, src, target)
     except (OSError, shutil.Error) as exc:
-        # Cleanup partial dir then translate to a 400 the user can act on.
         await asyncio.to_thread(shutil.rmtree, target, ignore_errors=True)
         raise marketplace_invalid_package(f"copy failed: {exc}") from exc
 

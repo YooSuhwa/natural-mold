@@ -8,7 +8,6 @@ export const feedbackApi = {
       method: 'POST',
       body: JSON.stringify({ rating, conversation_id: conversationId }),
     }),
-  /** Toggle off — clear the current user's rating for a message. */
   clear: (messageId: string) =>
     apiFetch<void>(`/api/messages/${messageId}/feedback`, {
       method: 'DELETE',

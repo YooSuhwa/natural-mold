@@ -1,5 +1,3 @@
-// Middleware catalog (read-only). Backend exposes `/api/middlewares`.
-
 import { apiFetch } from './client'
 
 export interface MiddlewareRegistryItem {

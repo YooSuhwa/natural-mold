@@ -177,7 +177,6 @@ async def test_a_run_waiting_for_a_decision_keeps_the_input_for_its_resume(
         run.id,
         ["A"],
     )
-    # No run was started beside the approval, and nothing waits in the queue.
     assert not list(
         await db.scalars(
             select(ConversationRunInput.id).where(ConversationRunInput.conversation_id == target)
@@ -212,7 +211,6 @@ async def test_input_a_run_never_took_becomes_the_next_run_with_its_sender(
     assert queued is not None
     # It is the next-run input it would have been had the conversation been idle.
     assert (queued.source, queued.sender_conversation_id) == ("conversation_message", sender)
-    # Still one delivery: sending it again finds the original.
     again = await admit_inbox_post(db, _message(target, sender))
     assert (again.created, again.placement) == (False, "next_run")
     (item,) = await list_inbox(db, target, OWNER)

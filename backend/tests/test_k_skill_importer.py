@@ -33,10 +33,6 @@ from app.marketplace.k_skill_importer import (
 )
 from app.models.marketplace import MarketplaceItem, MarketplaceVersion
 
-# ---------------------------------------------------------------------------
-# Fixture helpers
-# ---------------------------------------------------------------------------
-
 
 def _write_skill(
     root: Path,
@@ -65,11 +61,6 @@ def _write_skill(
         (skill_dir / rel).parent.mkdir(parents=True, exist_ok=True)
         (skill_dir / rel).write_text(content)
     return skill_dir
-
-
-# ---------------------------------------------------------------------------
-# Pure helpers (no DB)
-# ---------------------------------------------------------------------------
 
 
 def test_discover_excludes_meta_dirs(tmp_path: Path) -> None:
@@ -127,7 +118,7 @@ def test_content_hash_changes_when_body_changes(tmp_path: Path) -> None:
 
 
 def test_execution_profile_detects_python(tmp_path: Path) -> None:
-    skill = _write_skill(tmp_path, "py-skill")  # writes requirements.txt
+    skill = _write_skill(tmp_path, "py-skill")
     profile = infer_execution_profile(skill)
     assert profile["support_level"] == "ready_python"
     assert profile["requires_python"] is True
@@ -146,11 +137,6 @@ def test_execution_profile_falls_back_to_ready_python(tmp_path: Path) -> None:
     assert profile["support_level"] == "ready_python"
     assert profile["runners"] == []
     assert profile["requires_python"] is False
-
-
-# ---------------------------------------------------------------------------
-# Full sync — DB integration
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -187,7 +173,6 @@ async def test_run_sync_creates_then_idempotent(db: AsyncSession, tmp_path: Path
     assert report2.created == 0
     assert report2.updated == 0
 
-    # Two MarketplaceItems exist tagged as k-skill.
     rows = (
         (await db.execute(select(MarketplaceItem).where(MarketplaceItem.source_kind == "k-skill")))
         .scalars()
@@ -197,7 +182,6 @@ async def test_run_sync_creates_then_idempotent(db: AsyncSession, tmp_path: Path
         "korean-spell-check",
         "srt-booking",
     }
-    # Each item has exactly 1 version.
     for item in rows:
         versions = (
             (
@@ -228,7 +212,6 @@ async def test_run_sync_new_version_when_content_changes(db: AsyncSession, tmp_p
     await db.commit()
     assert r1.created == 1
 
-    # Mutate the skill content — should produce a new version.
     (skill / "SKILL.md").write_text(
         "---\nname: korean-spell-check\ndescription: synthetic\nversion: 0.2.0\n---\n\nupdated\n"
     )
@@ -288,7 +271,6 @@ async def test_secret_scan_failure_isolates_to_one_skill(db: AsyncSession, tmp_p
         .scalars()
         .all()
     )
-    # Only the clean skill produced a row.
     assert {r.source_external_id for r in rows} == {"korean-spell-check"}
 
 
@@ -312,7 +294,6 @@ async def test_dry_run_does_not_write(db: AsyncSession, tmp_path: Path) -> None:
     # sees the would-be effect.
     assert report.created == 1
 
-    # No row landed in the DB.
     rows = (
         (await db.execute(select(MarketplaceItem).where(MarketplaceItem.source_kind == "k-skill")))
         .scalars()

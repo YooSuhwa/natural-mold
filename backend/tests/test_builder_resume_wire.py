@@ -137,7 +137,6 @@ class TestPhase6JsonStringFallback:
             parse_choice_response,
         )
 
-        # dict 직접 입력
         c1, p1 = parse_choice_response({"choice": "SKIP", "prompt": "x"})
         assert c1 == "skip"
         assert p1 == "x"
@@ -169,7 +168,6 @@ class TestPhase6JsonStringFallback:
         """
         from app.agent_runtime.builder_v3.nodes import phase6_image
 
-        # interrupt 가 JSON 객체 string 을 반환하도록 monkeypatch
         def _fake_interrupt(_payload):
             return '{"choice":"skip","prompt":"unused"}'
 

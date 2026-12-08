@@ -90,7 +90,7 @@ async def test_call_401_is_not_retried_and_asks_for_auth(monkeypatch, marked) ->
 
     payload = _auth_payload(await tool.ainvoke(CALL))
 
-    assert server.calls("tools/call") == 1  # the bounded retry never re-sends a 401
+    assert server.calls("tools/call") == 1
     assert payload["kind"] == "auth_required" and payload["status_code"] == 401
     assert payload["interrupt"] == {
         "type": "auth_required",
@@ -239,4 +239,4 @@ async def test_direct_invoke_without_call_id_returns_text(marked) -> None:
     result = await wrapped.ainvoke({})
 
     assert result.startswith("[MCP Auth Error] t: auth_required (HTTP 401)")
-    assert marked == []  # no context: nothing to mark
+    assert marked == []

@@ -484,7 +484,6 @@ try {
     async ({ page, state, noScene }) => {
       await page.goto(directory);
       await expect(roomLink(page, active)).toBeVisible();
-      // Emulate returning to a hidden tab after another authenticated tab switched org.
       await setTabHidden(page, true);
       await expect(roomLink(page, active)).toHaveCount(0);
       state.org = uuid(8003);

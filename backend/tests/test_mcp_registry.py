@@ -25,11 +25,6 @@ async def _ensure_test_user(db: AsyncSession):
         await db.commit()
 
 
-# ---------------------------------------------------------------------------
-# Registry service
-# ---------------------------------------------------------------------------
-
-
 def test_list_registry_exposes_all_curated_entries() -> None:
     entries = mcp_registry.list_registry()
     keys = {e["key"] for e in entries}
@@ -74,11 +69,6 @@ def test_stdio_entries_carry_command_and_args() -> None:
     assert any("${credential." in v for v in slack["env_vars"].values())
 
 
-# ---------------------------------------------------------------------------
-# Catalog router: GET /api/mcp-server-types
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_router_lists_registry_entries(client: AsyncClient) -> None:
     response = await client.get("/api/mcp-server-types")
@@ -104,11 +94,6 @@ async def test_router_unknown_registry_entry_returns_404(
 ) -> None:
     response = await client.get("/api/mcp-server-types/nope")
     assert response.status_code == 404
-
-
-# ---------------------------------------------------------------------------
-# Router: POST /api/mcp-servers/from-registry
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

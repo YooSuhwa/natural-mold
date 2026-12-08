@@ -75,7 +75,7 @@ async def test_https_only_refuses_http_unless_the_operator_allows_the_host(
     monkeypatch.setattr(settings, "app_env", "production")
     async with _client(wire, https_only=True) as client:
         with pytest.raises(OutboundBlockedError, match="https"):
-            await client.get("http://localhost:8080/api")  # dev default off in production
+            await client.get("http://localhost:8080/api")
         with pytest.raises(OutboundBlockedError, match="https"):
             await client.get("http://intranet.corp/api")
         monkeypatch.setattr(settings, "credential_http_allowed_hosts", "intranet.corp")
@@ -105,7 +105,7 @@ async def test_a_bound_destination_blocks_hosts_outside_allowed_hosts() -> None:
             await client.get("https://eu.cdn.example.com/b")
             with pytest.raises(OutboundBlockedError, match="allowed hosts"):
                 await client.get("https://evil.example.net/steal")
-        await client.get("https://evil.example.net/no-credential")  # unbound again
+        await client.get("https://evil.example.net/no-credential")
     assert [r.url.host for r in wire.requests] == [
         "api.example.com",
         "eu.cdn.example.com",
@@ -127,7 +127,7 @@ async def test_a_bound_destination_blocks_redirects_off_the_allowed_hosts() -> N
         with bind_destination(destination):
             with pytest.raises(OutboundBlockedError, match="allowed hosts"):
                 await client.get("https://api.example.com/a")
-            with pytest.raises(OutboundBlockedError, match="https"):  # https -> http
+            with pytest.raises(OutboundBlockedError, match="https"):
                 await client.get("https://api.example.com/b")
     assert [r.url.path for r in wire.requests] == ["/a", "/b"]
 
@@ -182,6 +182,6 @@ def test_dev_defaults_allow_local_http_and_private_hosts(monkeypatch: pytest.Mon
         assert plaintext_allowed(host) and private_allowed(host)
     monkeypatch.setattr(settings, "credential_http_allowed_hosts", "intranet.corp")
     assert plaintext_allowed("intranet.corp") and not plaintext_allowed("localhost")
-    assert private_allowed("localhost")  # the two settings are independent
+    assert private_allowed("localhost")
     monkeypatch.setattr(settings, "app_env", "production")
     assert not private_allowed("localhost")

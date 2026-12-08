@@ -44,7 +44,6 @@ vi.mock('@/lib/hooks/use-providers', () => ({
   useDeleteProvider: () => ({ mutate: vi.fn(), isPending: false }),
 }))
 
-// Mock complex sub-components
 vi.mock('@/components/model/provider-card', () => ({
   ProviderCard: () => <div data-testid="provider-card" />,
 }))
@@ -61,7 +60,6 @@ vi.mock('@/components/model/model-detail-modal', () => ({
   ModelDetailModal: () => null,
 }))
 
-// Mock Dialog components from base-ui which are complex
 vi.mock('@/components/ui/dialog', () => ({
   Dialog: ({ children, open }: { children: React.ReactNode; open?: boolean }) => (
     <div data-testid="dialog" data-open={open}>
@@ -109,7 +107,6 @@ vi.mock('@/components/ui/select', () => ({
   ),
 }))
 
-// Extend mockModelList with new required fields
 const modelsWithNewFields = mockModelList.map((m) => ({
   ...m,
   provider_id: `provider-${m.provider}`,
@@ -124,12 +121,6 @@ const modelsWithNewFields = mockModelList.map((m) => ({
   agent_count: 0,
 }))
 
-/**
- * 페이지 구조 (M10 이후): PageHeader(영문 "Models" 제목 + New model 버튼) +
- * DataTable + EmptyState. 옛 테스트는 한국어 i18n + Tabs 구조를 가정했지만
- * 현재 페이지는 i18n 미적용 영문 + 탭 없음. provider/모델 detail은
- * model-detail-modal 컴포넌트 단위 테스트로 분리.
- */
 describe('ModelsPage', () => {
   beforeEach(() => {
     mockUseModels.mockReturnValue({ data: undefined, isLoading: false })

@@ -42,12 +42,6 @@ function matchRangesInElement(element: Element, needle: string): Range[] {
   return ranges
 }
 
-/**
- * 메시지 앵커 내부에서 query가 등장하는 각 위치의 Range를 messageId별로 수집한다
- * (대소문자 무시, 텍스트 노드 단위 — 마크다운 렌더로 분할된 노드에 걸친 구문은 놓침).
- * ``root``를 넘겨 해당 thread viewport로 스코프한다(설정 페이지의 이중 마운트 대비).
- * 반환 map의 key 집합 = 매치 메시지 id(DOM 순서).
- */
 export function collectMatchRanges(
   query: string,
   root: ParentNode = document,

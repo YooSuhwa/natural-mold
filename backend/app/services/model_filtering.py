@@ -95,7 +95,6 @@ def should_include_model(
         return True
 
     if provider_norm == "openai_compatible":
-        # Same logic as the custom-API short-circuit above, kept explicit.
         return True
 
     # Unknown providers default to inclusive — better to over-list than to

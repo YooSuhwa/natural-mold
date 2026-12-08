@@ -162,7 +162,6 @@ async def test_runs_ending_at_once_hand_out_each_free_turn_once(family: Family) 
             await transition_run(db, run, "completed")
         await db.commit()
 
-    # Three workers finish three runs and look for free turns in separate sessions.
     async with asyncio.timeout(30):
         started = await asyncio.gather(
             *(slots.release_parent(family.scope.conversation_id, ctx) for _ in range(3))
@@ -380,7 +379,7 @@ async def test_cancel_parent_with_children_while_a_completed_child_delivers(fami
         async with asyncio.timeout(20), asyncio.TaskGroup() as group:
             cancel = group.create_task(stop_parent())
             pid = await backend_pid
-            while not await courier.scalar(  # noqa: ASYNC110 - observe the database lock wait
+            while not await courier.scalar(
                 text("SELECT pg_backend_pid() = ANY(pg_blocking_pids(:pid))"), {"pid": pid}
             ):
                 assert not cancel.done()

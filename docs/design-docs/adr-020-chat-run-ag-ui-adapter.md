@@ -88,6 +88,10 @@ NEXT_PUBLIC_CHAT_STREAM_PROTOCOL=ag_ui
 
 P6의 범위는 durable attach/resume stream이다. Primary POST stream 자체의 AG-UI request/response 전환은 별도 phase에서 진행한다.
 
+## 후속 결정 · 표준 클라이언트의 새 메시지 접수
+
+표준 AG-UI 클라이언트는 발송할 때 이전 대화 전체를 포함할 수 있다. 새 메시지 접수 경로는 마지막 사용자 메시지만 현재 입력으로 받는다. 이전 발화, 사용 가능한 도구, 실행 정책과 미결 승인은 서버가 저장한 상태에서 다시 구성한다. 그래야 재접속한 탭이 이전 화면을 전송해도 이미 끝난 승인이나 바뀐 도구 권한을 되살릴 수 없다. `test_ag_ui_command_http.py`는 이전 발화와 도구를 함께 보낸 경우에도 같은 접수 기록으로 재시도되는지 확인한다.
+
 ## Consequences
 
 Positive:
@@ -104,6 +108,8 @@ Tradeoffs:
 - source event마저 buffer 밖이면 `stale(reason="broker_gap")` 마커를 먼저 emit하고 buffer 잔여분 전체를 replay한다 (Moldy `/stream`과 동일한 degrade). 이때 buffer에서 `message_start`까지 evict된 긴 turn은 replay에 `TEXT_MESSAGE_START`가 없을 수 있다 — Moldy 클라이언트는 `content_delta`를 무조건 누적하므로 영향이 없지만, 표준 AG-UI 클라이언트는 START 없는 CONTENT를 버릴 수 있다. AG-UI flag를 표준 클라이언트에 노출하기 전에 gap 시 합성 `TEXT_MESSAGE_START` 주입을 검토한다.
 
 ## Verification
+
+브라우저 검증에서는 AG-UI 종료 이벤트를 받은 뒤 SDK가 같은 HTTP 응답을 정상적으로 끝까지 읽어야 전송 완료로 인정한다. 같은 명령을 재시도하면 서버가 동일한 실행 접수 정보를 반환할 수 있다. 따라서 재시도 응답에서 관찰한 EOF를 앞선 요청이 완료됐다는 근거로 쓸 수 없다. [응답 스트림 판독](../../frontend/e2e/helpers/ag-ui-complete-response-reader.ts) · [요청별 완료 판정](../../frontend/e2e/helpers/ag-ui-complete-response.ts)
 
 P6 gate:
 

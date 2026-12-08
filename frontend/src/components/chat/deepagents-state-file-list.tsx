@@ -42,9 +42,7 @@ async function downloadFile(file: DeepAgentFile): Promise<void> {
   }
   try {
     await downloadApiFile(apiUrl, file.name)
-  } catch {
-    // The file list has no error surface; a failed download is a no-op.
-  }
+  } catch {}
 }
 
 const FILE_ACTION_CLASS =

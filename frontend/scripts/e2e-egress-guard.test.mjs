@@ -62,7 +62,6 @@ afterEach(async () => {
 
 describe('live E2E egress guard', () => {
   it('pauses and resumes an upstream response for a slow downstream consumer', async () => {
-    // Given: an upstream stream and a client that stops consuming after proxy response headers.
     const backpressure = []
     const upstream = await listen((_request, response) => {
       response.writeHead(200, { 'content-type': 'application/octet-stream' })
@@ -85,7 +84,6 @@ describe('live E2E egress guard', () => {
       },
     })
 
-    // When: the downstream HTTP response is deliberately paused during a large upstream stream.
     const proxied = requestHttp(`${guard.proxyBaseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
@@ -115,14 +113,12 @@ describe('live E2E egress guard', () => {
     ])
     await once(response, 'end')
 
-    // Then: the proxy applies true reverse-direction flow control before resuming the upstream read.
     expect(backpressure).toContain('response_paused')
     expect(backpressure).toContain('response_resumed')
     expect(forwardedBytes).toBe(4_194_304)
   })
 
   it('pauses and resumes the client request for a slow upstream consumer', async () => {
-    // Given: an upstream that does not consume its request body until the proxy has filled its write buffer.
     let receivedBytes = 0
     let resumeUpstream
     let resolveUpstreamReady
@@ -156,7 +152,6 @@ describe('live E2E egress guard', () => {
       },
     })
 
-    // When: a large client body is forwarded to the deliberately slow upstream reader.
     const proxied = guardedFetch(guard, '/v1/chat/completions', {
       body: JSON.stringify({ prompt: 'x'.repeat(262_144) }),
     })
@@ -176,14 +171,12 @@ describe('live E2E egress guard', () => {
     ])
     await (await proxied).text()
 
-    // Then: ingress is paused until the upstream socket drains, then forwarding completes.
     expect(backpressure).toContain('request_paused')
     expect(backpressure).toContain('request_resumed')
     expect(receivedBytes).toBeGreaterThan(262_144)
   })
 
   it('enforces an absolute request deadline when an upstream slow-drips bytes', async () => {
-    // Given: an upstream that keeps its socket active while exceeding the configured total request duration.
     const upstream = await listen((_request, response) => {
       response.writeHead(200, { 'content-type': 'text/event-stream' })
       let count = 0
@@ -198,16 +191,13 @@ describe('live E2E egress guard', () => {
     })
     const guard = await startGuard(upstream, { limits: { timeoutMs: 75 } })
 
-    // When: the upstream continuously sends bytes for longer than the absolute deadline.
     const response = await guardedFetch(guard, '/v1/chat/completions')
 
-    // Then: the downstream stream is terminated despite regular upstream socket activity.
     expect(response.status).toBe(200)
     await expect(response.text()).rejects.toThrow()
   })
 
   it('streams and forwards non-streaming inference only to the exact joined path', async () => {
-    // Given: an owned fake upstream that records only test-observable request metadata.
     const observations = []
     const upstream = await listen((request, response) => {
       // prettier-ignore
@@ -223,13 +213,11 @@ describe('live E2E egress guard', () => {
     })
     const guard = await startGuard(upstream)
 
-    // When: streaming and ordinary JSON-shaped calls traverse the run-owned proxy.
     const streamed = await guardedFetch(guard, '/v1/chat/completions', {
       headers: { 'x-external-key': 'must-not-propagate' },
     })
     const ordinary = await guardedFetch(guard, '/v1/chat/completions')
 
-    // Then: both use the exact /v1 route, receive streamed bytes, and only the proxy-owned key reaches upstream.
     expect(await streamed.text()).toBe('data: first\n\ndata: done\n\n')
     expect(await ordinary.json()).toEqual({ mode: 'ordinary' })
     // prettier-ignore
@@ -251,7 +239,6 @@ describe('live E2E egress guard', () => {
     ['PUT', '/v1/chat/completions'],
     ['POST', '/v1/chat/completions', { origin: 'https://other-origin.test' }],
   ])('denies %s %s without contacting upstream', async (method, suffix, extraHeaders = {}) => {
-    // Given: a fake upstream with a contact counter.
     let contacts = 0
     const upstream = await listen((_request, response) => {
       contacts += 1
@@ -259,7 +246,6 @@ describe('live E2E egress guard', () => {
     })
     const guard = await startGuard(upstream)
 
-    // When: a non-allowlisted method or path reaches the proxy.
     const response = await fetch(`${guard.proxyBaseUrl.slice(0, -3)}${suffix}`, {
       method,
       body: ['GET', 'HEAD'].includes(method) ? undefined : '{}',
@@ -268,13 +254,11 @@ describe('live E2E egress guard', () => {
       redirect: 'manual',
     })
 
-    // Then: it is denied locally and the external key is never used.
     expect(response.status).toBe(403)
     expect(contacts).toBe(0)
   })
 
   it('denies redirects instead of following a cross-host Location', async () => {
-    // Given: an upstream redirect and a second server that must remain untouched.
     let pivotContacts = 0
     const pivot = await listen((_request, response) => {
       pivotContacts += 1
@@ -286,10 +270,8 @@ describe('live E2E egress guard', () => {
     })
     const guard = await startGuard(upstream)
 
-    // When: the allowed inference endpoint returns a redirect.
     const response = await guardedFetch(guard, '/v1/chat/completions')
 
-    // Then: the proxy converts it to a local failure without contacting the pivot.
     expect(response.status).toBe(502)
     expect(response.headers.get('location')).toBeNull()
     expect(pivotContacts).toBe(0)
@@ -310,15 +292,12 @@ describe('live E2E egress guard', () => {
     'https://api.example.test/v1?query=1',
     'https://api.example.test/v1%2fadmin',
   ])('rejects unsafe or ambiguous configured upstream %s', (configuredBaseUrl) => {
-    // Given / When / Then: unsafe configuration fails before any network connection.
     expect(() => validateConfiguredBaseUrl(configuredBaseUrl)).toThrow('egress policy rejected')
   })
 
   it('rejects a DNS answer that pivots an external origin to a private address', async () => {
-    // Given: a canonical external HTTPS origin whose resolver returns metadata space.
     const dnsLookup = async () => [{ address: '169.254.169.254', family: 4 }]
 
-    // When / Then: startup fails closed before creating a listener.
     // prettier-ignore
     await expect(startE2EEgressGuard({
       configuredBaseUrl: 'https://api.example.test/v1', upstreamApiKey: 'upstream-only-key',
@@ -327,7 +306,6 @@ describe('live E2E egress guard', () => {
   })
 
   it('bounds bodies and produces a stable secret-free aggregate receipt', async () => {
-    // Given: an upstream that emits a secret-looking header and response body.
     const upstream = await listen((_request, response) => {
       response.writeHead(200, {
         'content-type': 'application/json',
@@ -337,7 +315,6 @@ describe('live E2E egress guard', () => {
     })
     const guard = await startGuard(upstream, { limits: { requestBytes: 64 } })
 
-    // When: one valid request and one oversized request are handled.
     const accepted = await guardedFetch(guard, '/v1/chat/completions', {
       body: '{"prompt":"request-body-secret"}',
     })
@@ -347,7 +324,6 @@ describe('live E2E egress guard', () => {
     })
     const firstReceipt = guard.receipt()
 
-    // Then: headers are not relayed, limits fail locally, and recordings contain no body/header/key/token/path URL material.
     expect(accepted.headers.get('x-upstream-secret')).toBeNull()
     expect(oversized.status).toBe(413)
     expect(guard.receipt()).toEqual(firstReceipt)
@@ -362,20 +338,16 @@ describe('live E2E egress guard', () => {
   })
 
   it('terminates an upstream response that exceeds the configured response body cap', async () => {
-    // Given: an upstream response larger than the guard's explicit response limit.
     const upstream = await listen((_request, response) => {
       response.writeHead(200, { 'content-type': 'application/json' })
       response.end('x'.repeat(128))
     })
     const guard = await startGuard(upstream, { limits: { responseBytes: 64 } })
 
-    // When: the allowed inference route receives the oversized response.
-    // Then: downstream cannot consume the over-limit body.
     await expect(guardedFetch(guard, '/v1/chat/completions')).rejects.toThrow()
   })
 
   it('rejects concurrent requests beyond the configured per-guard limit', async () => {
-    // Given: an upstream that keeps the first accepted request active.
     let releaseFirst
     let resolveFirstStarted
     const firstStarted = new Promise((resolve) => {
@@ -390,19 +362,16 @@ describe('live E2E egress guard', () => {
     })
     const guard = await startGuard(upstream, { limits: { concurrency: 1 } })
 
-    // When: a second request arrives while the first request remains active.
     const first = guardedFetch(guard, '/v1/chat/completions')
     await firstStarted
     const rejected = await guardedFetch(guard, '/v1/chat/completions')
     releaseFirst()
     await (await first).text()
 
-    // Then: only the first request is admitted and the excess request is denied locally.
     expect(rejected.status).toBe(429)
   })
 
   it('closes held upstream requests when downstream clients disconnect before response headers', async () => {
-    // Given: an upstream that holds each request open without emitting response headers.
     let activeUpstreams = 0
     let closedUpstreams = 0
     let maximumActiveUpstreams = 0
@@ -421,7 +390,6 @@ describe('live E2E egress guard', () => {
     })
     const guard = await startGuard(upstream, { limits: { concurrency: 2 } })
 
-    // When: downstream clients abandon more held requests than the guard's concurrency limit.
     for (let index = 0; index < 5; index += 1) {
       const opened = new Promise((resolve) => {
         resolveOpened = resolve
@@ -443,7 +411,6 @@ describe('live E2E egress guard', () => {
       await closed
     }
 
-    // Then: every abandoned outbound connection closes and cannot accumulate past the concurrency cap.
     expect(closedUpstreams).toBe(5)
     expect(activeUpstreams).toBe(0)
     expect(maximumActiveUpstreams).toBeLessThanOrEqual(2)
@@ -453,7 +420,6 @@ describe('live E2E egress guard', () => {
     ['SIGTERM', 143],
     ['SIGINT', 130],
   ])('runs as a silent CLI and handles %s without secrets', async (signal, expectedExitCode) => {
-    // Given: a run-owned output directory and the documented CLI environment.
     const upstream = await listen((_request, response) => response.end('{}'))
     const runRoot = mkdtempSync(path.join(tmpdir(), 'moldy-egress-'))
     const readyFile = path.join(runRoot, 'ready.json')
@@ -481,7 +447,6 @@ describe('live E2E egress guard', () => {
       stdio: 'ignore',
     })
 
-    // When: the CLI becomes ready, serves one request, and receives the termination signal.
     await Promise.race([
       readyCreated,
       new Promise((_, reject) => setTimeout(() => reject(new Error('ready timeout')), 5_000)),
@@ -499,7 +464,6 @@ describe('live E2E egress guard', () => {
     child.kill(signal)
     const [exitCode, exitSignal] = await once(child, 'exit')
 
-    // Then: the signal is handled, stdout is unused, and both artifacts remain secret-free.
     expect({ exitCode, signal: exitSignal }).toEqual({ exitCode: expectedExitCode, signal: null })
     expect(Object.keys(ready).sort()).toEqual(['pid', 'proxyBaseUrl', 'ready'])
     const receipt = JSON.parse(readFileSync(receiptFile, 'utf8'))

@@ -36,7 +36,6 @@ export function useResourceAccess(type: ShareResourceType, id: string, enabled =
   const viewId = useId()
   const key = grantQueryKeys.access(type, id)
   return useQuery({
-    // A newly opened Room needs its own server decision even if an earlier read is in flight.
     queryKey: type === 'room' ? [...key, viewId] : key,
     queryFn: () => grantsApi.access(type, id),
     enabled: enabled && !!id,

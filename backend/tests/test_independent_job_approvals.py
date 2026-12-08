@@ -99,7 +99,6 @@ async def test_delegated_approval_requires_the_bound_run_and_parent(
     elif fault == "unbound_conversation":
         await db.delete(job)
     elif fault == "wrong_parent":
-        # Point at a different private parent, retaining a valid child.
         alternate = Conversation(
             agent_id=parent.agent_id,
             user_id=parent.user_id,

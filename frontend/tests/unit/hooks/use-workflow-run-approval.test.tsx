@@ -39,7 +39,6 @@ describe('useWorkflowRunApproval', () => {
     await act(() => vi.advanceTimersByTimeAsync(3_000))
     await waitFor(() => expect(result.current.data).toEqual(request))
 
-    // Found: no more polling.
     await act(() => vi.advanceTimersByTimeAsync(9_000))
     expect(list).toHaveBeenCalledTimes(2)
   })

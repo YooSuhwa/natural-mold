@@ -198,11 +198,6 @@ def create_chat_model_for_test(
     return cls(**kwargs)
 
 
-# ---------------------------------------------------------------------------
-# Provider quirk helpers (ADR-014)
-# ---------------------------------------------------------------------------
-
-
 def _apply_anthropic_quirks(provider: str, kwargs: dict[str, Any]) -> None:
     """Anthropic API 가 ``temperature`` 와 ``top_p`` 동시 지정을 거부 — top_p drop."""
 

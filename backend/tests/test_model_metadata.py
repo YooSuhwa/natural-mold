@@ -60,7 +60,6 @@ def test_get_anthropic_models_returns_known_ids(generated_catalog: Path) -> None
     models = model_metadata.get_anthropic_models()
     assert isinstance(models, list)
     assert models, "expected at least one Anthropic model in the catalog"
-    # Every entry must round-trip through enrich_model.
     for model_id in models[:5]:
         assert isinstance(model_id, str)
 
@@ -94,7 +93,6 @@ def test_enrich_model_unknown_returns_safe_defaults(generated_catalog: Path) -> 
 
     enriched = model_metadata.enrich_model("totally-fake-model-xyz")
     assert enriched["display_name"] == "totally-fake-model-xyz"
-    # No pricing data leaks for unknown ids.
     assert "cost_per_input_token" not in enriched
     assert "context_window" not in enriched
 

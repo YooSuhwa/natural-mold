@@ -10,10 +10,6 @@ import pytest
 
 from app.services.model_catalog import loaders
 
-# --------------------------------------------------------------------------
-# fetch_source
-# --------------------------------------------------------------------------
-
 
 @pytest.mark.asyncio
 async def test_fetch_source_unknown_name_raises() -> None:
@@ -54,11 +50,6 @@ async def test_fetch_source_handles_invalid_json() -> None:
     assert "json decode" in result["error"]
 
 
-# --------------------------------------------------------------------------
-# fetch_all + atomic write
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_fetch_all_writes_payloads_and_metadata(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -75,7 +66,6 @@ async def test_fetch_all_writes_payloads_and_metadata(
         lambda: tmp_path / "fetch_metadata.json",
     )
 
-    # Patch httpx.AsyncClient so the fetcher sees our mock transport.
     transport = httpx.MockTransport(handler)
     real_init = httpx.AsyncClient.__init__
 
@@ -107,7 +97,6 @@ async def test_fetch_all_keeps_previous_snapshot_on_failure(
 
     sources_dir = tmp_path / "sources"
     sources_dir.mkdir()
-    # Pre-seed a "previous" litellm snapshot.
     prior = {"prior": True}
     (sources_dir / loaders._FILENAMES["litellm"]).write_text(json.dumps(prior))
 

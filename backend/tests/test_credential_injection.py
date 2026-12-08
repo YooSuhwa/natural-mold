@@ -53,10 +53,6 @@ from tests.authz.unit_scope_fixture import (
 )
 from tests.conftest import TEST_USER_ID, TestSession
 
-# ---------------------------------------------------------------------------
-# Fixtures
-# ---------------------------------------------------------------------------
-
 
 @pytest.fixture
 async def db_session() -> AsyncGenerator[AsyncSession, None]:
@@ -164,11 +160,6 @@ def _persist_credential(
     return cred
 
 
-# ===========================================================================
-# Fail-fast on missing required credential
-# ===========================================================================
-
-
 class TestMissingRequiredCredential:
     @pytest.mark.asyncio
     async def test_missing_required_credential_fails_fast(
@@ -234,11 +225,6 @@ class TestMissingRequiredCredential:
         assert env == {}, "optional credential leaked into runtime env"
 
 
-# ===========================================================================
-# Env scope — mapped vars only, no host env bleed
-# ===========================================================================
-
-
 class TestEnvInjectionScope:
     @pytest.mark.asyncio
     async def test_only_mapped_env_var_injected(
@@ -300,7 +286,6 @@ class TestEnvInjectionScope:
             "KSKILL_SRT_ID": "srt-id-A",
             "KSKILL_SRT_PASSWORD": "srt-pw-A",
         }, f"unexpected env: {env}"
-        # Defense in depth — KTX values are absent.
         assert all(not k.startswith("KSKILL_KTX") for k in env)
 
     @pytest.mark.asyncio
@@ -431,8 +416,6 @@ class TestOverridePrecedence:
         assert missing == []
         assert resolved["srt_account"].credential_id == cred_default.id
 
-        # Empty override dict ≠ "no override" — make sure an empty dict
-        # also falls through to the SkillCredentialBinding.
         resolved2, missing2 = await resolve_credential_bindings(
             db_session,
             skill=skill,
@@ -441,11 +424,6 @@ class TestOverridePrecedence:
         )
         assert missing2 == []
         assert resolved2["srt_account"].credential_id == cred_default.id
-
-
-# ===========================================================================
-# Value confinement
-# ===========================================================================
 
 
 class TestValueConfinement:
@@ -467,7 +445,6 @@ class TestValueConfinement:
         )
         await db_session.commit()
 
-        # The persisted row stores only the ciphertext.
         row = await db_session.get(Credential, cred.id)
         assert row is not None
         assert plaintext_marker not in row.data_encrypted, (
@@ -476,11 +453,6 @@ class TestValueConfinement:
         # field_keys is a list of field NAMES, never the values.
         assert plaintext_marker not in (row.field_keys or [])
         assert plaintext_marker not in row.name
-
-
-# ===========================================================================
-# Ownership drift — silent missing
-# ===========================================================================
 
 
 class TestOwnershipMismatchSilentMissing:
@@ -493,7 +465,6 @@ class TestOwnershipMismatchSilentMissing:
         in ``missing`` so the runtime can fail fast — the OTHER user's
         secret is never decrypted."""
 
-        # Seed a second user + their credential.
         other_user_id = uuid.uuid4()
         db_session.add(User(id=other_user_id, email="other@test.com", name="Other"))
         other_cred = _persist_credential(
@@ -528,11 +499,6 @@ class TestOwnershipMismatchSilentMissing:
         )
         assert resolved == {}, "ownership mismatch leaked decrypted credential into resolution"
         assert missing == ["srt_account"]
-
-
-# ===========================================================================
-# Smoke (always runs) — Slice D contract preserved
-# ===========================================================================
 
 
 class TestCredentialPipelineSurface:

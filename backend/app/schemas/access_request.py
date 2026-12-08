@@ -26,7 +26,7 @@ class AccessRequestApprove(BaseModel):
 
     level: RequestLevel | None = None  # lower than requested only; default: as requested
     expires_at: datetime | None = None  # agent ``consumer`` only (10.2)
-    confirm_delegation: bool = False  # D17, as on a share
+    confirm_delegation: bool = False
     note: str | None = Field(default=None, max_length=500)
 
 

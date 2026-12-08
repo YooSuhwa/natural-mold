@@ -11,5 +11,4 @@ export function isSoloWorkspace(
   return organization?.tenant_kind === 'personal' && overview?.active_member_count === 1
 }
 
-/** Company members screen with the invitation dialog open. */
 export const MAKE_TEAM_HREF = '/settings/company/members?invite=1'

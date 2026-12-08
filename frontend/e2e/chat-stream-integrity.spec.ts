@@ -38,7 +38,6 @@ test.describe('Chat streaming render integrity', () => {
       const prompt = 'E2E_SLOW_STREAM 렌더 무결성 확인'
       await sendMessage(page, prompt)
 
-      // Optimistic user bubble appears exactly once (no duplicate optimistic+real).
       await expect(userBubbles).toHaveCount(1, { timeout: 15_000 })
 
       // Witty loading is shown while the text streams (no tool/activity/state here,
@@ -46,19 +45,14 @@ test.describe('Chat streaming render integrity', () => {
       // — the witty TEXT is intentionally random (Math.random) and must not be asserted.
       await expect(wittyLoading).toBeVisible({ timeout: 15_000 })
 
-      // Observe the user prompt stays visible (no flicker/disappearance) for the
-      // whole ~4.5s slow stream until the final text settles.
       await installUserTextStabilityObserver(page, [prompt])
       await expect(page.getByText(FINAL_TEXT)).toBeVisible({ timeout: 30_000 })
       await expectNoUserTextFlicker(page, 1500)
 
-      // Still exactly one user bubble after the run settles.
       await expect(userBubbles).toHaveCount(1)
 
-      // Witty loading clears once the run completes (no lingering placeholder).
       await expect(wittyLoading).toHaveCount(0, { timeout: 15_000 })
 
-      // errors fixture auto-asserts: no page JS exceptions during the stream.
       expect(errors.console, 'console errors during stream').toEqual([])
     } finally {
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.parentAgentId}`, setup.csrfHeaders)
@@ -81,19 +75,15 @@ test.describe('Chat streaming render integrity', () => {
       const prompt = 'E2E_HITL_APPROVAL 승인 카드 무결성'
       await sendMessage(page, prompt)
 
-      // The execute_in_skill tool pauses on an approval card (the "called X" box).
       await expect(page.getByText('승인이 필요합니다').last()).toBeVisible({ timeout: 30_000 })
       // The card headline names the SKILL being approved (resolveApprovalToolName
       // rewrites the generic execute_in_skill to the skill_directory basename).
       await expect(page.getByText('docx-document').last()).toBeVisible({ timeout: 15_000 })
-      // Exactly ONE approval card — no duplicate / stacked cards.
       await expect(approveButton).toHaveCount(1)
 
-      // The user prompt stays stable while the approval card renders.
       await installUserTextStabilityObserver(page, [prompt])
       await expectNoUserTextFlicker(page, 1000)
 
-      // Approve → the card resolves cleanly (approve button removed, no leftover).
       await approveExecuteInSkill(page)
       await expect(approveButton).toHaveCount(0, { timeout: 30_000 })
       await expect(userBubbles).toHaveCount(1)
@@ -128,7 +118,6 @@ test.describe('Chat streaming render integrity', () => {
     const COUNT_META = `${GROUPED_COUNT}회`
 
     const userBubbles = page.locator('[data-moldy-message-role="user"]')
-    // The group container is the CollapsiblePill whose meta shows "{N}회".
     const groupContainer = page.locator('.moldy-tool-pill').filter({ hasText: COUNT_META })
     const separatePill = page
       .locator('.moldy-tool-pill')
@@ -151,25 +140,15 @@ test.describe('Chat streaming render integrity', () => {
       // each label/count appears exactly once — making the counts unambiguous.
       await expect(page.getByText(FINAL_TEXT).last()).toBeVisible({ timeout: 60_000 })
 
-      // Exactly ONE group container, showing the grouped tool name + "{N}회".
-      // NOT N separate boxes for the repeated tool.
       await expect(groupContainer).toHaveCount(1, { timeout: 15_000 })
       await expect(groupContainer).toContainText(GROUPED_TOOL)
       await expect(groupContainer).toContainText(COUNT_META)
-      // The count meta string appears exactly once across the whole transcript
-      // (only the single group container carries it).
       await expect(page.getByText(COUNT_META)).toHaveCount(1)
 
-      // The different tool renders as its OWN pill, separate from the group —
-      // not collapsed inside the container.
       await expect(separatePill).toHaveCount(1, { timeout: 15_000 })
       await expect(separatePill).toContainText(SEPARATE_TOOL)
-      // The separate pill is a top-level sibling, NOT a descendant of the group
-      // container (no nesting of the different tool inside the group).
       await expect(groupContainer.locator('.moldy-tool-pill')).toHaveCount(0)
 
-      // Settled state is collapsed: the group container's toggle reads "Expand"
-      // (aria-expanded=false). This proves the done→collapsed behavior.
       const groupToggle = groupContainer.getByRole('button', { name: 'Expand' })
       await expect(groupToggle).toHaveCount(1)
       await expect(groupToggle).toHaveAttribute('aria-expanded', 'false')
@@ -213,10 +192,10 @@ test.describe('Chat streaming render integrity', () => {
     // ("웹 검색") and carries no HITL interrupt, so the run streams to completion.
     const GROUPED_COUNT = 3
     const SOURCE_COUNT = 9
-    const SEARCH_LABEL = '웹 검색' // chat.toolGroup.labels.webSearch (ko)
+    const SEARCH_LABEL = '웹 검색'
     const FINAL_TEXT = 'E2E search group rendering complete.'
     const COUNT_META = `${GROUPED_COUNT}회`
-    const SOURCE_META = `출처 ${SOURCE_COUNT}개` // chat.toolGroup.sourceCount (ko)
+    const SOURCE_META = `출처 ${SOURCE_COUNT}개`
     // SourceBadges renders at most 3 domain chips (domains.slice(0, 3)). All five
     // scripted domains are candidates; the exact three shown depend on a stable
     // frequency sort, so assert the COUNT (3) and that the rank-1 domain
@@ -232,7 +211,6 @@ test.describe('Chat streaming render integrity', () => {
     ]
 
     const userBubbles = page.locator('[data-moldy-message-role="user"]')
-    // The group container is the CollapsiblePill whose meta shows "{N}회".
     const groupContainer = page.locator('.moldy-tool-pill').filter({ hasText: COUNT_META })
 
     try {
@@ -251,16 +229,11 @@ test.describe('Chat streaming render integrity', () => {
       // in the collapsed header.
       await expect(page.getByText(FINAL_TEXT).last()).toBeVisible({ timeout: 60_000 })
 
-      // Exactly ONE search group container — NOT 3 separate boxes. It shows the
-      // "웹 검색" label and "{N}회".
       await expect(groupContainer).toHaveCount(1, { timeout: 15_000 })
       await expect(groupContainer).toContainText(SEARCH_LABEL)
       await expect(groupContainer).toContainText(COUNT_META)
-      // The count meta string appears exactly once across the whole transcript.
       await expect(page.getByText(COUNT_META)).toHaveCount(1)
 
-      // The LITE source aggregate row is present in the collapsed group header:
-      // the exact source count and domain badges.
       await expect(groupContainer).toContainText(SOURCE_META)
       await expect(page.getByText(SOURCE_META)).toHaveCount(1)
       // Domain badges: SourceBadges renders an avatar chip per domain with a
@@ -343,7 +316,6 @@ test.describe('Chat streaming render integrity', () => {
       await expect(page.getByTestId('approval-action-0')).toBeVisible()
       await expect(page.getByTestId('approval-action-1')).toBeHidden()
 
-      // Each card is scoped to its action index and advertises the total action count.
       await expect(page.getByTestId('approval-action-0')).toHaveAttribute(
         'data-hitl-total-actions',
         '2',
@@ -362,7 +334,6 @@ test.describe('Chat streaming render integrity', () => {
       ).toBeHidden()
       await expect(userBubbles).toHaveCount(1, { timeout: 15_000 })
 
-      // User prompt stays stable while both cards render (no flicker/disappearance).
       await installUserTextStabilityObserver(page, [prompt])
       await expectNoUserTextFlicker(page, 1000)
 

@@ -9,7 +9,6 @@ export const SYSTEM_LLM_ROLES = ['text_primary', 'text_fallback', 'image'] as co
 
 export type SystemLlmRole = (typeof SYSTEM_LLM_ROLES)[number]
 
-/** Credential definition_keys allowed for a System LLM slot. */
 export const SYSTEM_LLM_CREDENTIAL_KEYS = [
   'openai',
   'anthropic',

@@ -14,10 +14,8 @@ vi.mock('../renderer', () => ({
 
 describe('MCP Apps Tools resource', () => {
   it('binds the main chat renderer to its mounted conversation', () => {
-    // Given a main thread with backend-authorized conversation provenance.
     createMoldyChatTools(ALL_TOOLKIT, 'conversation-1')
 
-    // Then only that thread receives an MCP Apps renderer resource.
     expect(createMoldyMcpAppRenderer).toHaveBeenCalledWith({ conversationId: 'conversation-1' })
     expect(Tools).toHaveBeenCalledWith(
       expect.objectContaining({ toolkit: ALL_TOOLKIT, mcpApp: expect.any(Object) }),
@@ -30,7 +28,6 @@ describe('MCP Apps Tools resource', () => {
     vi.mocked(createMoldyMcpAppRenderer).mockClear()
     createMoldyChatTools(ALL_TOOLKIT)
 
-    // Then ordinary tool rendering remains active without invented provenance.
     expect(createMoldyMcpAppRenderer).not.toHaveBeenCalled()
     expect(Tools).toHaveBeenCalledWith({ toolkit: ALL_TOOLKIT })
   })

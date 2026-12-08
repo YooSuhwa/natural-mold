@@ -30,7 +30,6 @@ interface DeleteConfirmDialogProps {
    * exact text (a group name, an organization name, a company slug) is typed.
    */
   confirmText?: string
-  /** Label of the confirmation input, shown with `confirmText`. */
   confirmTextLabel?: string
   /** Inline error (e.g. a failed request), under the confirmation input when present. */
   error?: string | null

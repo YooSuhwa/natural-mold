@@ -22,7 +22,6 @@ import type { PrincipalSearchType } from '@/lib/types/organization'
 /** Marketplace items use a separate ACL adapter. */
 export type ShareSurface = ShareResourceType | 'marketplace_item'
 
-/** A recipient picked in the dialog. */
 export interface ShareSubject {
   type: GrantPrincipalType
   id: string

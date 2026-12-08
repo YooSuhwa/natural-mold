@@ -1,8 +1,3 @@
-/**
- * Workflow editing as commands (workflow-plan 3.7): every change to the draft is a pure
- * function from one definition to the next, so undo/redo, autosave, the issue list and
- * (later) AI edit proposals all work on the same values. Nothing here talks to the server.
- */
 import type {
   EdgeWhen,
   WorkflowDefinition,
@@ -137,7 +132,6 @@ export function insertOnEdge(
   return { ...definition, nodes: [...definition.nodes, node], edges }
 }
 
-/** Hang ``node`` off one free exit of ``fromId``. */
 export function appendAfter(
   definition: WorkflowDefinition,
   fromId: string,
@@ -162,7 +156,6 @@ export function exitsOf(definition: WorkflowDefinition, nodeId: string): (EdgeWh
   return exits
 }
 
-/** The exits of a node that nothing is connected to yet. */
 export function freeExits(definition: WorkflowDefinition, nodeId: string): (EdgeWhen | null)[] {
   const used = new Set(
     definition.edges.filter((edge) => edge.from === nodeId).map((edge) => edge.when ?? null),
@@ -214,10 +207,6 @@ function reachableFrom(definition: WorkflowDefinition, from: string): Set<string
   return seen
 }
 
-/**
- * Where an exit of ``nodeId`` may lead: any node but the start, itself, and a node that
- * already leads back here (no loops in the first version, plan 3.2).
- */
 export function nextCandidates(definition: WorkflowDefinition, nodeId: string): WorkflowNode[] {
   // On the forward graph: a loop's own back-edge must not make every step in it "lead back".
   const forward = forwardOf(definition)

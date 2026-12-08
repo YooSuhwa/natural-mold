@@ -123,7 +123,7 @@ async def test_provider_leaf_holds_no_session_and_writer_wins_next_boundary(
         await _commit_writer(graph.context, revoke=revoke)
         return "sent"
 
-    assert await guard.send(attempt) == "sent"  # in-flight leaf completes
+    assert await guard.send(attempt) == "sent"
     assert seen["open"] == 0 and sessions.open == 0
     if revoke:
         with pytest.raises(DispatchDeniedError) as denied:

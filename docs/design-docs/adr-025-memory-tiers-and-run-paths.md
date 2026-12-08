@@ -53,6 +53,11 @@ The person's settings and the agent's override can only narrow this.
 
 Memories are never listed in the system prompt.
 
+Stored recall events keep memory IDs and mask the text because a conversation may later be
+shared. On reload, the owner's recall chip uses those IDs to retrieve the text through the
+owner's memory API. A shared snapshot therefore does not carry the owner's private text.
+[Recall chip](../../frontend/src/components/chat/memory-recall-chip.tsx)
+
 ### 3. One write path, and the server decides the origin
 
 Every memory write goes through `memory_writes.write_memory`: checks (high-risk personal
@@ -61,6 +66,10 @@ text marked), erased-text refusal, exact duplicates, then the decision of
 `memory_policy.decide_record_write` (approval mode × run path × origin). Only text a
 person typed on the memory screens is `user_stated`. A model tool call is
 `agent_inferred`, or `tool_derived` once outside content reached the conversation.
+
+Calling an ORM constructor or a SQLAlchemy bulk write directly skips admission.
+The write-boundary test checks both forms at their call sites, including paths
+that do not pass through an HTTP handler.
 
 ### 4. Consolidation writes no new memory sentence
 
@@ -123,6 +132,11 @@ widen it. `auto` needs a company mode that saves automatically; `ask` needs one 
 least asks. The settings API returns `company_records_ceiling` so the screen can offer
 only what is allowed. A stored override the company has since narrowed is still
 clamped at run time by the user's effective mode.
+
+The settings screen treats a missing ceiling as `auto` for older API responses. It sends
+only the fields the person changed. This lets someone edit another setting even when an
+untouched override has fallen outside the company's new ceiling.
+[Agent memory settings](../../frontend/src/app/agents/%5BagentId%5D/settings/_components/right-panel/agent-memory-settings-section.tsx)
 
 ## Consequences
 

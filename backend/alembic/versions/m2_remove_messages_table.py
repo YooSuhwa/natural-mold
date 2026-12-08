@@ -16,7 +16,6 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # 1. token_usages에 conversation_id 컬럼 추가 (nullable)
     op.add_column("token_usages", sa.Column("conversation_id", sa.Uuid(), nullable=True))
     op.create_foreign_key(
         "fk_token_usages_conversation_id",
@@ -27,7 +26,6 @@ def upgrade() -> None:
         ondelete="CASCADE",
     )
 
-    # 2. 기존 데이터 마이그레이션: message_id → conversation_id (JOIN으로 채움)
     op.execute(
         """
         UPDATE token_usages
@@ -37,14 +35,11 @@ def upgrade() -> None:
         """
     )
 
-    # 3. message_id FK 제거 + 컬럼 삭제
     op.drop_constraint("token_usages_message_id_fkey", "token_usages", type_="foreignkey")
     op.drop_column("token_usages", "message_id")
 
-    # 4. messages 테이블 DROP
     op.drop_table("messages")
 
-    # 5. conversation_id를 NOT NULL로 변경
     op.alter_column("token_usages", "conversation_id", nullable=False)
 
 
@@ -63,7 +58,6 @@ def downgrade() -> None:
         sa.ForeignKeyConstraint(["conversation_id"], ["conversations.id"]),
     )
 
-    # token_usages: conversation_id → message_id 복원
     op.add_column("token_usages", sa.Column("message_id", sa.Uuid(), nullable=True))
     op.create_foreign_key(
         "token_usages_message_id_fkey",

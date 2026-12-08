@@ -87,7 +87,6 @@ test.describe('Chat interactions', () => {
     if (agentId) await request.delete(`${API}/api/agents/${agentId}`, { headers: csrf })
   })
 
-  /** Fresh conversation + one completed scripted turn; returns the conversation id. */
   async function startTurn(page: Page, request: APIRequestContext, text: string): Promise<string> {
     const csrf = await login(request)
     const conv = (await (
@@ -124,7 +123,6 @@ test.describe('Chat interactions', () => {
       await expect(page.getByText('2/2').first()).toBeVisible()
       branch.reached(branchStage.latestBranchVisible)
 
-      // Navigate to the earlier sibling.
       await page.getByRole('button', { name: '이전 분기' }).click()
       branch.reached(branchStage.previousClicked)
       await expect(page.getByText('1/2').first()).toBeVisible()
@@ -144,7 +142,6 @@ test.describe('Chat interactions', () => {
     await page.getByRole('button', { name: '저장', exact: true }).click()
     branch.reached(branchStage.saveClicked)
 
-    // The edited message forks a sibling branch (picker on the user message).
     await expect(page.getByRole('button', { name: '이전 분기' })).toBeVisible({ timeout: 60_000 })
     branch.reached(branchStage.pickerVisible)
     await expect(page.getByText('2/2').first()).toBeVisible()

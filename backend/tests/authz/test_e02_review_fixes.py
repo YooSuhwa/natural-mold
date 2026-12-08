@@ -74,7 +74,7 @@ async def test_share_to_a_user_holds_the_member_row_for_share(db: AsyncSession) 
     tool = await add_tool(db)
     with row_locks() as seen:
         await _share(db, tool.id)
-    assert seen[0] == ("organization_members", "share")  # before the grant objects
+    assert seen[0] == ("organization_members", "share")
 
 
 async def test_transfer_locks_the_org_row_before_the_new_owners_member_row(

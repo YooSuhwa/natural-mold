@@ -171,9 +171,6 @@ async def evaluate(data: dict, configs: list[Config], split: str) -> tuple[dict,
     return results, skipped_all
 
 
-# --- metrics --------------------------------------------------------------------------
-
-
 def score(question: dict, result: dict) -> dict:
     inserted, gold = result["inserted"][:10], set(question["gold"])
     if not gold:
@@ -249,9 +246,6 @@ def bootstrap(questions: list[dict], all_results: dict, reference: str) -> dict:
     return out
 
 
-# --- tuning ---------------------------------------------------------------------------
-
-
 def _objective(summary: dict) -> float | None:
     cats = summary["categories"]
     if cats["unrelated"]["nothing"] < 0.9:
@@ -290,8 +284,6 @@ async def tune(data: dict, tune_questions: list[dict]) -> dict:
         grids[model] = {str(k): v for k, v in grid.items()}
     return {"keyword_floor": kw, "cosine_floors": floors, "grids": grids}
 
-
-# --- verdicts -------------------------------------------------------------------------
 
 CRITERIA = [
     ("embeddings", "rrf", "same_word", 0.85),

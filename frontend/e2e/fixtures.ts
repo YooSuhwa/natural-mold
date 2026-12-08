@@ -451,7 +451,6 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
 
     completedResponses?.dispose()
 
-    // Auto-verify: no JS exceptions after each test
     expect(errors.page, 'JS exceptions detected').toEqual([])
   },
 })

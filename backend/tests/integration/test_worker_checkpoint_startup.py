@@ -30,7 +30,6 @@ def _start_service(dsn: str, barrier: Barrier) -> None:
         result = await probe(pool)
         if first:
             first = False
-            # All processes observe the empty schema before any creates it.
             await asyncio.to_thread(barrier.wait, 60)
         return result
 

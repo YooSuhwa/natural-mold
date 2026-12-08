@@ -64,7 +64,7 @@ async def test_role_and_capability_grants_carry_principal_names(
     roles = (await raw_client.get(f"{org}/roles")).json()["items"]
     names = {row["principal"]["id"]: row["principal_name"] for row in roles}
     assert names[str(org_fixture.user.id)] == "김지원"
-    assert all(names.values())  # seeded groups are named too
+    assert all(names.values())
     capabilities = (await raw_client.get(f"{org}/capabilities")).json()["items"]
     named = {row["principal"]["id"]: row["principal_name"] for row in capabilities}
     assert named[str(group.id)] == "플랫폼팀"

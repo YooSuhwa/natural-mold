@@ -134,9 +134,6 @@ def _policy(**actions_by_level: str) -> ToolRiskPolicy:
     return policy
 
 
-# --- the policy -----------------------------------------------------------------------
-
-
 def test_defaults_keep_todays_behaviour_and_unknown_names_are_refused() -> None:
     assert DEFAULT_ACTIONS["read_only"] == "allow"
     assert {DEFAULT_ACTIONS[level] for level in DEFAULT_ACTIONS if level != "read_only"} == {
@@ -166,9 +163,6 @@ def test_allow_drops_only_the_default_approval() -> None:
         "write_file": custom,
         "execute": {"allowed_decisions": ["approve", "reject"]},
     }
-
-
-# --- a real agent ---------------------------------------------------------------------
 
 
 async def test_a_blocked_level_is_never_offered_and_a_call_is_refused() -> None:
@@ -266,9 +260,6 @@ def test_a_company_blocked_tool_no_longer_stops_a_scheduled_run() -> None:
 
     assert _unsafe(None, configs, has_agent_skills=True)
     assert _unsafe(policy, configs, has_agent_skills=True) == []
-
-
-# --- company API and resolution -------------------------------------------------------
 
 
 @pytest.fixture

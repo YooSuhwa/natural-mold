@@ -104,10 +104,6 @@ class Skill(NullableOrgScope, Base):
     # Frontmatter / package metadata cache (e.g. ``{"name", "version", "files"}``).
     package_metadata: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
 
-    # Legacy column — no write path keeps it in sync (always 0 on disk).
-    # API responses override it at serialization time with a live
-    # agent_skills aggregate (skill_response_enrichment.agent_link_counts_by_skill).
-    # Dropping the column requires a migration; deferred.
     used_by_count: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
@@ -163,7 +159,6 @@ class Skill(NullableOrgScope, Base):
         Boolean, nullable=False, default=False, server_default="false"
     )
 
-    # ---- timestamps ------------------------------------------------------
     last_modified_at: Mapped[datetime] = mapped_column(
         default=lambda: datetime.now(UTC).replace(tzinfo=None),
         nullable=False,

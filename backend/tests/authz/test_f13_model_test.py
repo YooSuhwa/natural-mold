@@ -13,7 +13,7 @@ from tests.authz.d04_support import AuthzSwitch, allow, authz, seed_scope
 from tests.authz.unit_scope_fixture import create_test_credential, unit_context
 from tests.conftest import TEST_USER_ID
 
-__all__ = ["authz"]  # fixture re-export
+__all__ = ["authz"]
 
 PROBE = "app.services.model_test_run.run_model_test"
 
@@ -47,14 +47,14 @@ async def test_model_test_refuses_after_the_default_credential_is_revoked(
         assert (await client.post(f"/api/models/{model.id}/test")).status_code == 200
     probe.assert_awaited_once()
 
-    authz.use(allow(("can_use", model_obj)))  # credential can_use revoked
+    authz.use(allow(("can_use", model_obj)))
     with patch(PROBE, probe):
         response = await client.post(f"/api/models/{model.id}/test")
     assert (response.status_code, response.json()["error"]["code"]) == (
         404,
         "CREDENTIAL_NOT_FOUND",
     )
-    probe.assert_awaited_once()  # not sent again
+    probe.assert_awaited_once()
 
 
 async def test_model_test_refuses_after_the_model_is_revoked(
@@ -62,7 +62,7 @@ async def test_model_test_refuses_after_the_model_is_revoked(
 ) -> None:
     model, _, credential_obj = await _model_with_default(db)
     probe = _probe()
-    authz.use(allow(("can_use", credential_obj)))  # model can_use revoked
+    authz.use(allow(("can_use", credential_obj)))
     with patch(PROBE, probe):
         response = await client.post(f"/api/models/{model.id}/test")
     assert (response.status_code, response.json()["error"]["code"]) == (404, "MODEL_NOT_FOUND")

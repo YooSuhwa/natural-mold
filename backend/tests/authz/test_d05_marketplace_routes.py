@@ -19,7 +19,7 @@ from tests.authz.d05_support import (
     regular_user,
 )
 
-__all__ = ["authz", "regular_user"]  # fixture re-exports
+__all__ = ["authz", "regular_user"]
 
 CAPS = allow(("cap_create_skill", f"organization:{TEST_ORG_ID}"))
 

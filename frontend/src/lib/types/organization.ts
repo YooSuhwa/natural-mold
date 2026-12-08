@@ -47,8 +47,6 @@ export interface ActiveOrganizationResponse {
   tenant_id: string
 }
 
-// ----------------------------- company administration -----------------------------
-
 export type OrganizationStatus = 'active' | 'suspended' | 'archived'
 export type DefaultMemberRole = 'member' | 'builder'
 
@@ -144,9 +142,6 @@ export function isTenantOrganizationAdminPage(
   return page.view === 'admin'
 }
 
-// ----------------------------- organization administration -----------------------------
-
-/** Backend `OrgControlPermission`. */
 export type OrgControlPermission = 'can_manage_members' | 'can_manage_policy'
 export type RegistrationPolicy = 'default_org' | 'invite_only' | 'closed'
 
@@ -191,7 +186,6 @@ export interface DirectoryQuery {
   limit?: number
 }
 
-/** Backend `DirectoryPage[...]`; `updated_at` is the current org version. */
 /** Role/capability list query; `principal` narrows to one principal's full grant set. */
 export interface GrantDirectoryQuery extends DirectoryQuery {
   principal?: Principal | null

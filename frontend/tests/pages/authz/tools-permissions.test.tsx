@@ -107,7 +107,6 @@ describe('tool detail by permission level', () => {
     expect(await screen.findByRole('button', { name: '실행' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '삭제' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /공유 설정 열기/ })).not.toBeInTheDocument()
-    // Tool editors set the tool's own approval default.
     await userEvent.selectOptions(screen.getByLabelText('승인 기본값'), 'always')
     expect(state.approvalDefault).toHaveBeenCalledWith({ id: 'tool-1', value: { mode: 'always' } })
   })

@@ -55,11 +55,6 @@ async def _create_skill(db: AsyncSession, tmp_path: Path, *, user_id=TEST_USER_I
         return skill
 
 
-# ---------------------------------------------------------------------------
-# Service — recording + aggregation
-# ---------------------------------------------------------------------------
-
-
 async def test_summary_aggregates_sources_and_pricing(db: AsyncSession, tmp_path: Path) -> None:
     skill = await _create_skill(db, tmp_path)
 
@@ -343,12 +338,7 @@ async def test_executor_does_not_record_failed_execution(
         }
     )
 
-    assert recorded == []  # failed script → no usage event
-
-
-# ---------------------------------------------------------------------------
-# API — GET /api/skills/{id}/usage
-# ---------------------------------------------------------------------------
+    assert recorded == []
 
 
 async def test_usage_api_returns_summary(

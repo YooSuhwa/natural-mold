@@ -80,7 +80,6 @@ def staged_catalog_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (sources_dir / loaders._FILENAMES["llm_prices"]).write_text(json.dumps(_FIXTURE_LLM_PRICES))
     (sources_dir / loaders._FILENAMES["pydantic_genai"]).write_text(json.dumps(_FIXTURE_PYDANTIC))
 
-    # Minimal providers + curated layer.
     providers = {
         "openai": {"display_name": "OpenAI", "api_type": "openai"},
         "anthropic": {"display_name": "Anthropic", "api_type": "anthropic"},
@@ -110,7 +109,6 @@ def test_build_from_disk_produces_validated_catalog(staged_catalog_dir: Path) ->
     assert "claude-haiku-4-5" in catalog["models"]
     assert "anthropic/claude-haiku-4-5" in catalog["provider_models"]
 
-    # Sources accumulated from all four normalizers.
     pm = catalog["provider_models"]["anthropic/claude-haiku-4-5"]
     assert set(pm["sources"]) == {"openrouter", "litellm", "pydantic_genai", "llm_prices"}
 
@@ -187,7 +185,6 @@ async def test_update_catalog_keeps_old_artifact_when_validation_fails(
     }
     (staged_catalog_dir / "catalog.json").write_text(json.dumps(good))
 
-    # Force the merge step to emit something the schema rejects.
     def fake_build(*args, **kwargs):  # type: ignore[no-untyped-def]
         return {"version": 99, "providers": {}, "models": {}, "provider_models": {}}
 
@@ -196,6 +193,5 @@ async def test_update_catalog_keeps_old_artifact_when_validation_fails(
     with pytest.raises(RuntimeError):
         await model_catalog_updater.update_catalog(fetch=False)
 
-    # Untouched.
     on_disk = json.loads((staged_catalog_dir / "catalog.json").read_text())
     assert on_disk == good

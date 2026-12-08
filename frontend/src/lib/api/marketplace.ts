@@ -58,7 +58,6 @@ function buildSearch(filters?: MarketplaceListFilters): string {
 }
 
 export const marketplaceApi = {
-  // ---- Catalog ----
   list: (filters?: MarketplaceListFilters) =>
     apiFetch<MarketplaceItem[]>(`/api/marketplace/items${buildSearch(filters)}`),
 
@@ -73,7 +72,6 @@ export const marketplaceApi = {
   getVersion: (versionId: string) =>
     apiFetch<MarketplaceVersionDetail>(`/api/marketplace/versions/${versionId}`),
 
-  // ---- Install / update / uninstall ----
   install: (itemId: string, body: InstallMarketplaceItemBody) =>
     apiFetch<MarketplaceInstallation>(`/api/marketplace/items/${itemId}/install`, {
       method: 'POST',
@@ -92,7 +90,6 @@ export const marketplaceApi = {
       { method: 'DELETE' },
     ),
 
-  // ---- Publish / manage ----
   publishFromSkill: (skillId: string, body: PublishSkillBody) =>
     apiFetch<MarketplaceItem>(`/api/marketplace/items/from-skill/${skillId}`, {
       method: 'POST',
@@ -186,10 +183,6 @@ export const agentBlueprintApi = {
       body: JSON.stringify(body),
     }),
 }
-
-// ---------------------------------------------------------------------------
-// Skill credential bindings (per-skill — ADR-017 Slice D, lives under /api/skills)
-// ---------------------------------------------------------------------------
 
 export const skillCredentialApi = {
   listRequirements: (skillId: string) =>

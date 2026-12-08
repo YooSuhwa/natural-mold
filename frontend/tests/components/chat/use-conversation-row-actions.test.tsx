@@ -102,7 +102,6 @@ describe('useConversationRowActions', () => {
     const globalPages =
       queryClient.getQueryData<InfiniteData<ConversationWithAgentListEnvelope>>(globalKey)
     expect(globalPages?.pages[0]?.items.find((item) => item.id === 'conv-1')?.is_pinned).toBe(true)
-    // 같은 페이지의 다른 대화는 건드리지 않는다
     expect(globalPages?.pages[0]?.items.find((item) => item.id === 'conv-2')?.is_pinned).toBe(false)
 
     // settle 후 내비게이터 캐시는 invalidate되어 서버 정렬 순서와 다시 동기화된다
@@ -128,7 +127,6 @@ describe('useConversationRowActions', () => {
 
     act(() => result.current.togglePin(mockConversation))
 
-    // 낙관 패치가 먼저 적용된 것을 확인한 뒤 실패시킨다
     await waitFor(() => expect(pinnedInList(queryClient, 'conv-1')).toBe(true))
     act(() => rejectUpdate(new Error('network down')))
 

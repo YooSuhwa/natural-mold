@@ -34,8 +34,6 @@ export function isStaleVersionError(error: unknown): boolean {
   return error instanceof ApiError && error.code === 'stale_version'
 }
 
-// ----------------------------- self navigation -----------------------------
-
 export function useMyOrganizations() {
   return useQuery({
     queryKey: organizationQueryKeys.mine,
@@ -64,8 +62,6 @@ export function useSwitchActiveOrganization() {
     mutationFn: (orgId: string) => meOrganizationsApi.setActive(orgId),
   })
 }
-
-// ----------------------------- company directory -----------------------------
 
 export function useTenantOverview(tenantId: string | null | undefined) {
   return useQuery({
@@ -167,8 +163,6 @@ export function useRestoreTenantOrganization(tenantId: string) {
     onSettled: () => invalidate(tenantId),
   })
 }
-
-// ----------------------------- organization administration -----------------------------
 
 export function useOrganizationInfo(orgId: string | null | undefined) {
   return useQuery({

@@ -28,7 +28,6 @@ vi.mock('@assistant-ui/react', async () => {
 
 const { renderBuilderGroupedPart } = await import('../builder-overrides')
 
-/** group-tool 노드 합성 — count(=indices 길이)와 running 상태를 render fn에 넘긴다. */
 function renderGroupNode(toolName: string, count: number, running: boolean, children: ReactNode) {
   const node = {
     type: `group-tool:${toolName}` as `group-${string}`,

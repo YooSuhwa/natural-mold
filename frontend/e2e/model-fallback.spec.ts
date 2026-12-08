@@ -154,10 +154,8 @@ test.describe('Model Fallback', () => {
     const nameInput = page.locator('input[placeholder]').first()
     await expect(nameInput).toHaveValue('Research Assistant')
 
-    // Open the Model dialog (configure button next to the model row).
     await page.getByRole('button', { name: /model configuration|모델 설정/i }).click()
 
-    // Fallback section is part of the dialog body.
     const fallbackSection = page.getByTestId('fallback-section')
     await expect(fallbackSection).toBeVisible()
 
@@ -178,19 +176,16 @@ test.describe('Model Fallback', () => {
     await expect(addButton).toBeEnabled()
     await addButton.click()
 
-    // A row appears.
     await expect(page.getByTestId('fallback-row-0')).toBeVisible()
     await expect(page.getByTestId('fallback-select-0')).toBeVisible()
 
     // Close the dialog so the Save button at the page header is reachable.
     await page.getByRole('button', { name: /^done$|^완료$/i }).click()
 
-    // Save the agent.
     const saveButton = page.getByRole('button', { name: /^save$|^저장$/i })
     await expect(saveButton).toBeEnabled()
     await saveButton.click()
 
-    // Saved toast confirms the PATCH cycle.
     await expect(page.getByText(/저장되었습니다|saved/i).first()).toBeVisible()
 
     expect(lastPatchBody, 'PATCH body should have been captured').not.toBeNull()

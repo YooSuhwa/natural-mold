@@ -33,7 +33,7 @@ export function AgentCard({ agent, onPublish, onShare }: AgentCardProps) {
   const router = useRouter()
   const { mutate: toggleFavorite } = useToggleFavorite()
   const t = useTranslations('agent.card')
-  const { data: readiness } = useReadinessSummary(agent.id) // S21 badge, batched (S20)
+  const { data: readiness } = useReadinessSummary(agent.id)
 
   const dot =
     agent.status === 'active'

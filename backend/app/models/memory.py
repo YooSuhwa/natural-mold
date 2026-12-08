@@ -67,7 +67,6 @@ MEMORY_AXIS_VALUES = ("auto", "approve", "off")
 MEMORY_PROPOSAL_STATUSES = ("pending", "approved", "rejected", "expired")
 # Plan 15 (5.12): the person's profile (every agent) and their work memo for one agent.
 MEMORY_PROFILE_KINDS = ("user_profile", "work_memo", "trigger_memo")
-# Q13: a trigger memo's three fixed sections (5.12).
 TRIGGER_MEMO_SECTIONS = ("recent", "basics", "tips")
 # Plan 15 (5.4-10): profile document, automatic recall, ``search_memory``.
 MEMORY_RECALL_PATHS = ("profile", "auto", "tool")
@@ -219,7 +218,6 @@ class MemoryRecord(RequiredOrgScope, Base):
         nullable=False,
     )
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    # Plan 15 (5.1): what the memory is, where it came from and who approved it.
     kind: Mapped[str] = mapped_column(
         String(20), nullable=False, server_default="fact", default="fact"
     )
@@ -306,7 +304,6 @@ class MemoryProposal(RequiredOrgScope, Base):
     )
     created_at: Mapped[datetime] = mapped_column(default=_now_naive, nullable=False)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    # Plan 15 (5.1): the proposed memory's shape and what it would change.
     kind: Mapped[str] = mapped_column(
         String(20), nullable=False, server_default="fact", default="fact"
     )

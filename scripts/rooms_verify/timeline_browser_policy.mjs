@@ -332,7 +332,6 @@ try {
   })
   await afterSignal(stage = 'tighten', async () => {
     for (const [i, actor] of actors.entries()) {
-      // No navigation or reload. Each open replica must clear the old rendering itself.
       await expect.poll(() => actor.page.evaluate((text) => document.body.innerText.includes(text), legacy), ui).toBe(false)
       await actor.page.evaluate((text) => window.forbidRoomPolicyMarker(text), legacy)
       const recovery = await actor.context.request.get(actor.base + base + '/ag-ui', {

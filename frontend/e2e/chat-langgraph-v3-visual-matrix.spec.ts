@@ -67,8 +67,6 @@ async function waitForCapturePaint(page: Page): Promise<void> {
 }
 
 async function captureAssistantThreadViewportMatrix(page: Page): Promise<void> {
-  // This matrix is behavior-neutral parity evidence; the pre-existing 375px document-width
-  // blocker belongs to Todo 22, while the older 390px overflow assertion below remains unchanged.
   for (const viewport of ASSISTANT_THREAD_VIEWPORTS) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height })
     const inlineRail = page.locator('[data-slot="chat-right-rail"]')
@@ -261,8 +259,6 @@ test.describe('LangGraph v3 visual scenario matrix', () => {
       await waitForArtifact(request, setup.conversationId, REPORT_FILE)
       await waitForArtifact(request, setup.conversationId, NOTES_FILE)
       await expectFinalTextVisible(page)
-      // G10: the live/replayed thread received the `moldy.subagent_names` map, so
-      // the subagent pill now shows the human-readable child agent name.
       await expect(page.getByText(setup.childName).first()).toBeVisible()
       await capture(page, '03-completed-thread-with-subagent.png')
 

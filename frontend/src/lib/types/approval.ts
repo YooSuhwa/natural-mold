@@ -1,5 +1,3 @@
-/** Approval inbox, run status and emergency stop (feature plan v2 순번 13, chapter 17). */
-
 export type ApprovalStatus = 'pending' | 'approved' | 'edited' | 'rejected' | 'expired' | 'canceled'
 export type ApprovalSource =
   | 'chat'

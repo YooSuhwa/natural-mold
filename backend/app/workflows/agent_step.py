@@ -163,7 +163,6 @@ async def prepare(
             runtime_policy=runtime_policy,
         )
         cfg.output_schema = node.output_schema
-        # A tool call that needs approval waits for the runner in the inbox (W2c).
         cfg.unattended_approval = node.unattended
         attachment_ids = await _attach_files(db, context, step, conversation.id, node.files)
         accepted = await accept_owned_execution(
@@ -288,7 +287,6 @@ async def execute(
             run_id=str(prepared.run_id),
             moldy_source="workflow",
         )
-        # The graph paused before a tool that needs a person: the step waits (W2c).
         waiting = await recording.waiting_interrupts(prepared.conversation_id)
         if waiting and await recording.pause(
             run_id=prepared.run_id,

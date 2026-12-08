@@ -66,7 +66,6 @@ test.describe('Message attachments', () => {
     const composer = page.getByPlaceholder('메시지 입력...')
     await expect(composer).toBeVisible()
 
-    // 1. Attach a text file via the paperclip → native file chooser.
     const [chooser] = await Promise.all([
       page.waitForEvent('filechooser'),
       page.getByRole('button', { name: '파일 첨부' }).click(),
@@ -76,18 +75,14 @@ test.describe('Message attachments', () => {
       mimeType: 'text/plain',
       buffer: Buffer.from('hello from an E2E attachment'),
     })
-    // The staged-attachment chip surfaces the filename before sending.
     await expect(page.getByText(filename).first()).toBeVisible()
 
-    // 2. Send the turn; the upload fires during send, then the keyless scripted
-    //    model replies deterministically.
     const uploadResponse = page.waitForResponse(
       (r) => r.url().includes('/api/uploads') && r.request().method() === 'POST',
     )
     await composer.fill('Here is a file.')
     await page.getByRole('button', { name: /전송/ }).click()
 
-    // 3. The upload is a real backend write (201) carrying the filename.
     const upload = await uploadResponse
     expect(upload.status()).toBe(201)
     const uploaded = (await upload.json()) as { id: string; filename: string; url: string }
@@ -97,7 +92,6 @@ test.describe('Message attachments', () => {
       timeout: 60_000,
     })
 
-    // 4. The stored file is persisted and retrievable.
     const fetched = await request.get(`${API}/api/uploads/${uploaded.id}`)
     expect(fetched.ok()).toBeTruthy()
   })

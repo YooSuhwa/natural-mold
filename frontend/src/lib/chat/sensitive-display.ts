@@ -2,7 +2,7 @@ const SAFE_DISPLAY_KEYS = new Set([
   'cache_creation_tokens',
   'cache_read_tokens',
   'completion_tokens',
-  'credential_id', // Public resource id used to start the OAuth connection.
+  'credential_id',
   'estimated_cost',
   'input_token_details',
   'input_tokens',

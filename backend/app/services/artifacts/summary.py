@@ -37,8 +37,6 @@ async def get_conversation_artifact_summary(
     conversation_id: uuid.UUID,
     artifact_id: uuid.UUID | str,
 ) -> ArtifactSummary:
-    # Deferred import: library imports this module at top level (summaries for
-    # list endpoints), so the reverse edge must stay function-local.
     from app.services.artifacts.library import _get_owned_artifact
 
     artifact = await _get_owned_artifact(
@@ -56,7 +54,6 @@ async def get_artifact_summary(
     context: OrgContext,
     artifact_id: uuid.UUID | str,
 ) -> ArtifactSummary:
-    # Deferred import: see get_conversation_artifact_summary.
     from app.services.artifacts.library import _get_owned_artifact
 
     artifact = await _get_owned_artifact(db, context=context, artifact_id=artifact_id)

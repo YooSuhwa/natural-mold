@@ -62,7 +62,7 @@ async def test_evaluation_run_refuses_after_can_edit_is_revoked(
     context = await build_context(db, queued)
     assert context.skill_id == queued.skill_id
 
-    _enforce(monkeypatch, (creator, "can_use", obj))  # can_edit revoked after queueing
+    _enforce(monkeypatch, (creator, "can_use", obj))
     completed = await SkillEvaluationWorker(evaluator=NeverEvaluate()).run_once(db, queued.id)
     assert completed is not None and completed.status == "failed"
     assert "permission_required" in (completed.error_message or "")

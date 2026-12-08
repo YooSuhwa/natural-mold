@@ -30,7 +30,6 @@ async def test_best_effort_prepare_recovers_from_flush_integrity_error(
     db: AsyncSession,
     tmp_path: Path,
 ) -> None:
-    # Given: auto-prepare will hit a real DB constraint failure during flush.
     with patch.object(skill_service.settings, "data_root", str(tmp_path)):
         skill = await create_test_package_skill(
             db,

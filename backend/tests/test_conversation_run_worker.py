@@ -328,8 +328,6 @@ async def test_chat_run_does_not_persist_latest_branch_leaf(
 
 
 def test_redact_run_error_message_masks_injected_secret() -> None:
-    # 예외 텍스트에 run credential 값이 echo되면 값 기반 마스킹으로 가려야 한다
-    # (블록리스트가 놓치는 bare token/URL-embedded 케이스 방어).
     secret = "sk-injected-secret-abcdef123456"
     masked = conversation_run_worker._redact_run_error_message(
         f"model call failed: token {secret} at https://gw/v1", {secret}
@@ -518,7 +516,7 @@ async def _run_once(
 
     async def stream(*_args: Any, **_kwargs: Any) -> AsyncGenerator[str, None]:
         seen = history._refused_input.get()
-        assert seen is not None  # the worker watches every run
+        assert seen is not None
         if refused:
             seen.append(prompt[:500])
         if False:  # pragma: no cover - async generator 형태 유지

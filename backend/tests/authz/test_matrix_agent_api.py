@@ -25,7 +25,7 @@ from tests.authz.matrix_support import (
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.test_agent_runtime_public_api import _seed_deployed_agent_with_key
 
-__all__ = ["matrix"]  # fixture re-export
+__all__ = ["matrix"]
 DEPLOY = RES("agent", "can_deploy", param="agent_id", min_visible="can_run")
 TRIGGER = {
     "trigger_type": "interval",

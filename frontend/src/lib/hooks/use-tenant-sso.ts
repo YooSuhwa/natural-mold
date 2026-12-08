@@ -5,7 +5,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { tenantSsoApi } from '@/lib/api/sso'
 import type { LdapConnectionInput, OidcConnectionInput, SsoMode } from '@/lib/types/sso'
 
-/** S30 company SSO settings (plan 9.7; H-08). */
 export const tenantSsoKeys = {
   all: (tenantId: string) => ['tenant-sso', tenantId] as const,
   domains: (tenantId: string) => ['tenant-sso', tenantId, 'domains'] as const,

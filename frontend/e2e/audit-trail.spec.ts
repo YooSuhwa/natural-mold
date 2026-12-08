@@ -52,12 +52,9 @@ test.describe('Audit trail', () => {
     test.setTimeout(60_000)
     await page.goto('/settings/audit')
 
-    // Filter the feed to agent.create, then locate this agent's event row.
     await page.getByLabel('기능', { exact: true }).fill('agent.create')
     await page.getByRole('button', { name: '필터 적용' }).click()
 
-    // Generous timeout: under parallel load the backend's fixed 4-conn
-    // checkpointer pool serializes, slowing the audit-events query.
     const row = page.getByRole('button').filter({ hasText: agentName })
     await expect(row).toBeVisible({ timeout: 20_000 })
     await expect(row).toContainText('agent.create')

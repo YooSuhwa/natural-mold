@@ -9,7 +9,7 @@ from app.models.user import User
 from tests.authz.d04_support import AuthzSwitch, authz, seed_scope
 from tests.authz.d05_support import BASE, OTHER_USER_ID, TEST_USER_ID, add_item, regular_user
 
-__all__ = ["authz", "regular_user"]  # fixture re-exports
+__all__ = ["authz", "regular_user"]
 
 
 @pytest.fixture(autouse=True)

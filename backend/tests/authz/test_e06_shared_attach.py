@@ -86,7 +86,7 @@ async def test_a_shared_agent_confirms_a_new_account_tool(
             "owner_name": "Test User",
         }
     ]
-    assert await _linked(agent.id) == set()  # nothing was written
+    assert await _linked(agent.id) == set()
     confirmed = await _put(client, agent, [tool], confirm_delegation=True)
     assert confirmed.status_code == 200, confirmed.text
     assert await _linked(agent.id) == {tool.id}
@@ -100,7 +100,7 @@ async def test_a_shared_agent_confirms_a_new_account_tool(
             }
         ]
     }
-    again = await _put(client, agent, [tool])  # the carrier is not new any more
+    again = await _put(client, agent, [tool])
     assert again.status_code == 200, again.text
     assert len(await _events(agent.id, "agent.delegation_confirm")) == 1
 

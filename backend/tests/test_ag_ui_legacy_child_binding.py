@@ -193,7 +193,6 @@ async def test_consumed_child_is_read_from_its_issuing_run_after_resume() -> Non
     )
     latest = await saver.aget_tuple(config)
     assert latest is not None and latest.checkpoint["id"] != issued.checkpoint["id"]
-    # Even the original checkpoint's writes now contain the answered task.
     retained = await saver.aget_tuple(issued.config)
     assert retained is not None
     assert all(

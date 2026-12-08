@@ -77,11 +77,6 @@ def _split_provider_prefix(model_name: str) -> tuple[str | None, str]:
     return None, model_name
 
 
-# --------------------------------------------------------------------------
-# Public API
-# --------------------------------------------------------------------------
-
-
 def get_anthropic_models() -> list[str]:
     """Anthropic canonical model names (no /models endpoint). Lazy loaded.
 

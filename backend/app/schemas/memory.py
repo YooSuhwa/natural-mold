@@ -392,9 +392,6 @@ class MemoryActivityOut(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
-# Plan 15 (PR-B2): profile documents (5.12) and the recall preview (5.9).
-
-
 class MemoryProfileLineIn(BaseModel):
     """``id`` keeps an existing line (and its sources) when its text is unchanged."""
 
@@ -468,9 +465,6 @@ class MemoryRecallPreviewOut(BaseModel):
     items: list[MemoryRecallPreviewItem] = Field(default_factory=list)
     tokens: int = 0
     budget_tokens: int
-
-
-# Plan 15 Q14: the company's memory vector model.
 
 
 class MemoryVectorModelOut(BaseModel):

@@ -53,7 +53,6 @@ async def test_fixed_root_freezes_recursive_per_user_source_before_config_change
     run.metadata_json = {ADMISSION_METADATA_KEY: policy.to_snapshot()}
     assert not await physical_output_eligible(db, assignment, request, run)
 
-    # New, all-fixed admission, then a config change before the actual physical claim.
     assignment.room_output_public_eligible = True
     nested_edge.link_status = "active"
     await db.flush()

@@ -202,7 +202,6 @@ async def test_an_instruction_sent_during_the_final_answer_is_applied_in_the_sam
         async def _agenerate(self, messages: list[BaseMessage], *args: Any, **kwargs: Any) -> Any:
             inputs.append([m for m in messages if m.type != "system"])
             if len(inputs) == 1:
-                # The user writes while the first answer is still being produced.
                 async with TestSession() as other:
                     row = await admit_steer(
                         other,

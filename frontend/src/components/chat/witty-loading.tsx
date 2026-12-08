@@ -20,11 +20,6 @@ let _currentMessage: string | null = null
 let _recent: string[] = []
 let _nextRotateAt = 0
 
-/**
- * 위트 있는 로딩 메시지 컴포넌트.
- * 3초 간격으로 랜덤 메시지 로테이션, fade 전환.
- * 이전 5개 메시지 중복 방지. ThinkingDots 3-dot 애니메이션 함께 표시.
- */
 export function WittyLoadingMessage({ className }: WittyLoadingMessageProps) {
   const t = useTranslations('chat.loading.witty')
   const messages = useMemo(
@@ -96,7 +91,6 @@ export function WittyLoadingMessage({ className }: WittyLoadingMessageProps) {
   )
 }
 
-/** 3-dot 펄싱 애니메이션 (기존 ThinkingDots 스타일 유지) */
 function ThinkingDots() {
   return (
     <div className="flex items-center gap-1.5">
@@ -107,7 +101,6 @@ function ThinkingDots() {
   )
 }
 
-/** 최근 N개를 제외한 랜덤 메시지 선택 */
 function pickRandom(pool: string[], recent: string[]): string {
   const available = pool.filter((m) => !recent.includes(m))
   const source = available.length > 0 ? available : pool

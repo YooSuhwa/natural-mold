@@ -40,7 +40,6 @@ test.describe('Chat export + in-conversation search (G5/G6)', () => {
       await stop.waitFor({ state: 'hidden', timeout: 90_000 }).catch(() => {})
     }
 
-    // G5 — navigator session menu → 내보내기 → Markdown triggers a download.
     await page.getByRole('button', { name: '대화 메뉴' }).first().click()
     await page.getByRole('menuitem', { name: '내보내기' }).click()
     const downloadPromise = page.waitForEvent('download')
@@ -48,7 +47,6 @@ test.describe('Chat export + in-conversation search (G5/G6)', () => {
     const download = await downloadPromise
     expect(download.suggestedFilename()).toMatch(/^conversation-.*\.md$/)
 
-    // G6 — Ctrl/Cmd+F overlay finds the sent message ("회의").
     await page.locator('textarea[data-moldy-composer-input="true"]').last().click()
     await page.keyboard.press('ControlOrMeta+f')
     const overlay = page.getByRole('search')

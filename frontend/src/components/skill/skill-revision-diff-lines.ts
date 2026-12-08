@@ -1,6 +1,5 @@
 import { diffLines } from 'diff'
 
-/** 리비전 SKILL.md 라인 diff — 렌더러가 소비하는 평탄화된 라인 목록. */
 export type RevisionDiffLine = {
   readonly type: 'added' | 'removed' | 'context'
   readonly text: string

@@ -263,7 +263,6 @@ async def build_agent_config_for_loaded_agent(
         agent_runtime_name=identity.runtime_name,
         run_path=source,
     )
-    # The company guardrail policy at this run's start (guardrails/policy.py).
     cfg.guardrail_rules = await resolve_guardrails(
         db, context.tenant_id, agent.id, agent.runtime_profile
     )

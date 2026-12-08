@@ -52,7 +52,6 @@ function ToolDetailDialogInner({ toolId, open, onOpenChange }: Props) {
   const errorMessage = useApiErrorMessage()
   const rows = useMemo(() => (tool ? [tool] : []), [tool])
   const access = useResourceAccess('tool', rows)
-  // Plan 13.9: test runs and settings need can_edit, deletion can_delete.
   const canEdit = access.can(tool, 'can_edit')
   const canDelete = access.can(tool, 'can_delete')
 

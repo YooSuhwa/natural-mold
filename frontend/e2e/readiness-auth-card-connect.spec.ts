@@ -61,20 +61,17 @@ test.describe('Auth card → connect → continue (E2E #5)', () => {
       const submissions = await installAuthPause(page, conversation.id, INTERRUPT)
 
       await page.goto(`/agents/${agent.id}/conversations/${conversation.id}`)
-      // 1. The pending interrupt is restored as the S22 card on load.
       await expect(page.getByText('연결이 필요합니다')).toBeVisible({ timeout: 20_000 })
       await expect(page.getByText('Slack', { exact: true }).first()).toBeVisible()
 
       expect(submissions).toHaveLength(0)
 
-      // 2. 연결하기 → S21 check → S23 connect my account.
       await page.getByRole('button', { name: '연결하기', exact: true }).first().click()
       const panel = page.getByRole('dialog')
       await panel.getByRole('button', { name: '연결하기' }).click()
       await page.getByRole('button', { name: '내 Slack 연결' }).click()
       await expect(page.getByText('연결했어요')).toBeVisible()
 
-      // 3. The card answers `retry` for the same interrupt (G-03/G-06 resume decision).
       await expect.poll(() => submissions.length).toBe(1)
       await expect(page.getByText('연결이 필요합니다')).toHaveCount(0)
       expect(submissions).toHaveLength(1)

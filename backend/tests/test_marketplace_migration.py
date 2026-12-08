@@ -44,11 +44,6 @@ def _load(name: str):
     return mod
 
 
-# ===========================================================================
-# Revision chain sanity
-# ===========================================================================
-
-
 class TestRevisionChain:
     """Each marketplace migration must declare the expected ancestor.
 
@@ -87,11 +82,6 @@ class TestRevisionChain:
         assert callable(mod.downgrade)
 
 
-# ===========================================================================
-# Metadata sanity — model surface matches the migration intent
-# ===========================================================================
-
-
 class TestMetadataIncludesM41Columns:
     """The 12 columns m41 adds must exist on the ORM model (otherwise the
     migration drifts from the code that consumes it)."""
@@ -119,11 +109,6 @@ class TestMetadataIncludesM41Columns:
 
         cols = {c.name for c in AgentSkillLink.__table__.columns}
         assert "config" in cols, "AgentSkillLink missing 'config' JSON column — m42 not propagated"
-
-
-# ===========================================================================
-# m41 backfill semantics (OI-5 / Spec §15.2) — independent of alembic harness
-# ===========================================================================
 
 
 class TestM41BackfillSemantics:
@@ -157,7 +142,7 @@ class TestM41BackfillSemantics:
             used_by_count=0,
             # Simulate pre-m41 snapshot: source_kind NULL.
             source_kind=None,
-            origin_kind="created_by_me",  # column default
+            origin_kind="created_by_me",
             org_id=TEST_ORG_ID,
             tenant_id=TEST_TENANT_ID,
         )
@@ -197,7 +182,7 @@ class TestM41BackfillSemantics:
             package_metadata=None,
             used_by_count=0,
             source_kind=None,
-            origin_kind="created_by_me",  # default before backfill
+            origin_kind="created_by_me",
             org_id=TEST_ORG_ID,
             tenant_id=TEST_TENANT_ID,
         )
@@ -238,7 +223,7 @@ class TestM41BackfillSemantics:
             package_metadata=None,
             used_by_count=0,
             is_system=True,
-            source_kind="k-skill",  # explicit pre-backfill value
+            source_kind="k-skill",
             origin_kind="created_by_me",
             org_id=TEST_ORG_ID,
             tenant_id=TEST_TENANT_ID,
@@ -257,11 +242,6 @@ class TestM41BackfillSemantics:
 
         # Explicit 'k-skill' must NOT be flipped to 'import'.
         assert kskill.source_kind == "k-skill"
-
-
-# ===========================================================================
-# Server-default sanity
-# ===========================================================================
 
 
 class TestServerDefaults:

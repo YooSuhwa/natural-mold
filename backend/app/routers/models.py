@@ -130,7 +130,7 @@ async def create_model(
         action="model.create",
         model=model,
     )
-    await commit_item_change(db, request, user.id, "model", model.id)  # E-03 fanout
+    await commit_item_change(db, request, user.id, "model", model.id)
     return serialize_model(model)
 
 
@@ -159,7 +159,7 @@ async def update_model(
         model=model,
         metadata={"changed_fields": changed_fields},
     )
-    await commit_item_change(db, request, user.id, "model", model_id)  # E-03 fanout
+    await commit_item_change(db, request, user.id, "model", model_id)
     return serialize_model(model)
 
 
@@ -185,11 +185,8 @@ async def delete_model(
         model=model,
     )
     await model_service.delete_model(db, model=model)
-    await commit_item_change(db, request, user.id, "model", model_id)  # E-03 fanout
+    await commit_item_change(db, request, user.id, "model", model_id)
     return
-
-
-# -- Test surface ------------------------------------------------------------
 
 
 @router.post("/{model_id}/test", response_model=ModelTestResponse)

@@ -18,10 +18,6 @@ from app.agent_runtime.streaming import (
     stream_agent_response,
 )
 
-# ---------------------------------------------------------------------------
-# format_sse
-# ---------------------------------------------------------------------------
-
 
 def test_format_sse_basic():
     result = format_sse("content_delta", {"delta": "Hello"})
@@ -60,11 +56,6 @@ def test_format_sse_without_event_id_omits_id_line():
     result = format_sse("content_delta", {"delta": "hi"})
     assert "id: " not in result
     assert result.startswith("event: content_delta\ndata: ")
-
-
-# ---------------------------------------------------------------------------
-# Helpers for mock agent
-# ---------------------------------------------------------------------------
 
 
 def _make_ai_chunk(content: Any, usage_metadata: dict | None = None) -> MagicMock:
@@ -144,11 +135,6 @@ class FakeArtifactRecorder:
         ]
 
 
-# ---------------------------------------------------------------------------
-# stream_agent_response
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_stream_message_start_and_end():
     """Stream always starts with message_start and ends with message_end."""
@@ -212,7 +198,6 @@ async def test_stream_multiple_content_deltas():
     )
     assert concatenated == "Hello world!"
 
-    # message_end should contain full concatenated content
     end_event = [e for e in events if "message_end" in e][0]
     end_data = json.loads(end_event.split("data: ")[1].strip())
     assert end_data["content"] == "Hello world!"
@@ -467,7 +452,6 @@ async def test_stream_emits_unique_event_ids_per_chunk():
             if line.startswith("id: "):
                 ids.append(line[4:])
 
-    # 모든 SSE 이벤트가 id를 갖고, 모두 unique
     assert len(ids) == len(events), "every emitted SSE event must carry an id line"
     assert len(set(ids)) == len(ids), "event ids must be unique across the stream"
 
@@ -475,7 +459,6 @@ async def test_stream_emits_unique_event_ids_per_chunk():
     msg_id = ids[0].rsplit("-", 1)[0]
     seqs = [int(i.rsplit("-", 1)[1]) for i in ids]
     assert seqs == list(range(1, len(ids) + 1))
-    # 모두 같은 message id 접두사
     assert all(i.startswith(f"{msg_id}-") for i in ids)
 
 
@@ -552,7 +535,6 @@ async def test_stream_full_flow():
         elif "message_end" in e:
             event_types.append("message_end")
 
-    # Deduplicate consecutive content_deltas (chunk-level streaming)
     deduped = []
     for et in event_types:
         if not deduped or deduped[-1] != et:
@@ -566,11 +548,6 @@ async def test_stream_full_flow():
         "content_delta",
         "message_end",
     ]
-
-
-# ---------------------------------------------------------------------------
-# _is_tool_selector_json
-# ---------------------------------------------------------------------------
 
 
 def test_is_tool_selector_json_true():
@@ -591,11 +568,6 @@ def test_is_tool_selector_json_false_invalid():
 
 def test_is_tool_selector_json_false_empty_dict():
     assert _is_tool_selector_json("{}") is False
-
-
-# ---------------------------------------------------------------------------
-# stream_agent_response — middleware JSON filtering
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -630,11 +602,6 @@ async def test_stream_preserves_normal_json():
     assert '{"result":"ok"}' in concatenated.replace(" ", "").replace('"result"', '"result"')
 
 
-# ---------------------------------------------------------------------------
-# stream_agent_response — estimated cost
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_stream_estimated_cost():
     """When cost rates are provided, estimated_cost is calculated."""
@@ -656,7 +623,6 @@ async def test_stream_estimated_cost():
     end_event = [e for e in events if "message_end" in e][0]
     end_data = json.loads(end_event.split("data: ")[1].strip())
     assert "estimated_cost" in end_data["usage"]
-    # 1000 * 0.00001 + 500 * 0.00003 = 0.01 + 0.015 = 0.025
     assert abs(end_data["usage"]["estimated_cost"] - 0.025) < 0.0001
 
 
@@ -681,11 +647,6 @@ async def test_stream_drops_price_of_an_earlier_partial_snapshot():
     assert "estimated_cost" not in usage and "estimated_cost" not in sink
 
 
-# ---------------------------------------------------------------------------
-# stream_agent_response — incomplete JSON buffer flush
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_stream_flushes_incomplete_json():
     """Incomplete JSON in buffer at end should be flushed as content."""
@@ -696,13 +657,7 @@ async def test_stream_flushes_incomplete_json():
 
     end_event = [e for e in events if "message_end" in e][0]
     end_data = json.loads(end_event.split("data: ")[1].strip())
-    # The incomplete JSON buffer should be in the final content
     assert "Text{incomplete" in end_data["content"]
-
-
-# ---------------------------------------------------------------------------
-# W3-out M2 — broker dual-write + partial flush + run_id injection
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -717,7 +672,6 @@ async def test_stream_run_id_injection_uses_external_id():
     start_event = [e for e in events if "message_start" in e][0]
     start_data = json.loads(start_event.split("data: ")[1].strip())
     assert start_data["id"] == forced_run_id
-    # SSE id 라인도 ``{run_id}-<seq>`` 패턴.
     assert f"id: {forced_run_id}-1" in start_event
 
 
@@ -745,11 +699,9 @@ async def test_stream_dual_writes_to_broker_and_trace_sink():
             run_id="run-x",
         )
     ]
-    assert len(events) >= 2  # message_start + message_end at minimum
+    assert len(events) >= 2
 
-    # Broker is closed in finally.
     assert broker.is_closed is True
-    # last_event_id is the message_end event.
     assert broker.last_event_id is not None
     assert broker.last_event_id.startswith("run-x-")
 
@@ -781,7 +733,6 @@ async def test_stream_persist_callback_final_flush_in_finally():
     # 짧은 stream (이벤트 < 32, 시간 < 2s) 이라 fire-and-forget partial flush
     # 는 안 트리거되지만 finally 의 final flush 가 한 번은 호출되어야 한다.
     assert len(captured_chunks) >= 1
-    # 모든 캡처된 이벤트 id 는 ``run-y-`` 프리픽스.
     flat_ids = [evt["id"] for chunk in captured_chunks for evt in chunk]
     assert all(eid.startswith("run-y-") for eid in flat_ids)
 
@@ -929,11 +880,6 @@ async def test_stream_broker_close_called_even_on_exception():
     assert broker.is_closed is True
 
 
-# ---------------------------------------------------------------------------
-# Backpressure + retry buffer (M2 보강)
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_failed_partial_flush_retries_in_finally():
     """Partial flush가 실패한 chunk는 retry_buffer를 거쳐 finally에서 재시도.
@@ -948,14 +894,13 @@ async def test_failed_partial_flush_retries_in_finally():
     from app.agent_runtime import streaming as streaming_mod
 
     original_batch = streaming_mod._FLUSH_BATCH_SIZE
-    streaming_mod._FLUSH_BATCH_SIZE = 1  # 매 emit마다 flush 시도
+    streaming_mod._FLUSH_BATCH_SIZE = 1
 
     call_count = {"n": 0}
     received: list[list[dict[str, Any]]] = []
 
     async def flaky_callback(chunk: list[dict[str, Any]]) -> None:
         call_count["n"] += 1
-        # 첫 partial flush만 실패 (retry_buffer 진입). 이후는 성공.
         if call_count["n"] == 1:
             raise RuntimeError("DB hiccup")
         received.append(list(chunk))
@@ -971,10 +916,7 @@ async def test_failed_partial_flush_retries_in_finally():
     finally:
         streaming_mod._FLUSH_BATCH_SIZE = original_batch
 
-    # 첫 호출은 실패했지만 final flush가 retry_buffer + 잔여 buffer를 모두
-    # 시도하여 결국 모든 이벤트가 received에 누적됨. 최소 1번은 성공해야 함.
-    assert call_count["n"] >= 2  # 최소 첫 fail + final retry
-    # 모든 이벤트 id가 run-retry- 프리픽스
+    assert call_count["n"] >= 2
     flat_ids = [evt["id"] for chunk in received for evt in chunk]
     assert any(eid.startswith("run-retry-") for eid in flat_ids)
 
@@ -990,7 +932,7 @@ async def test_inflight_flush_cap_throttles_create_task():
     original_batch = streaming_mod._FLUSH_BATCH_SIZE
     original_cap = streaming_mod._MAX_INFLIGHT_FLUSHES
     streaming_mod._FLUSH_BATCH_SIZE = 1
-    streaming_mod._MAX_INFLIGHT_FLUSHES = 1  # 한 번에 1개만 in-flight
+    streaming_mod._MAX_INFLIGHT_FLUSHES = 1
 
     flush_started = asyncio.Event()
     flush_release = asyncio.Event()
@@ -1003,12 +945,10 @@ async def test_inflight_flush_cap_throttles_create_task():
         if flush_count["n"] == 1:
             await flush_release.wait()
 
-    # 여러 content_delta를 yield하는 agent → 여러 flush 시도 유발
     chunks = [(_make_ai_chunk(f"c{i}"), {}) for i in range(5)]
     agent = MockAgent(chunks)
 
     try:
-        # 백그라운드에서 stream 진행
         events: list[str] = []
 
         async def consume():
@@ -1018,7 +958,6 @@ async def test_inflight_flush_cap_throttles_create_task():
                 events.append(e)
 
         consume_task = asyncio.create_task(consume())
-        # 첫 flush 시작 대기 (in-flight=1 점유)
         await asyncio.wait_for(flush_started.wait(), timeout=2.0)
         # 다른 emit들은 cap 때문에 새 task 안 만들고 buffer에 쌓임.
         # release하면 finally의 final flush가 잔여를 처리.
@@ -1028,8 +967,6 @@ async def test_inflight_flush_cap_throttles_create_task():
         streaming_mod._FLUSH_BATCH_SIZE = original_batch
         streaming_mod._MAX_INFLIGHT_FLUSHES = original_cap
 
-    # 최소 1회는 호출됐고, cap 덕분에 무한 폭주는 안 일어남.
-    # 정확한 호출 수는 timing-dependent라 lower bound만 검증.
     assert flush_count["n"] >= 1
 
 
@@ -1045,21 +982,18 @@ async def test_retry_buffer_overflow_drops_oldest():
     original_batch = streaming_mod._FLUSH_BATCH_SIZE
     original_cap = streaming_mod._MAX_RETRY_BUFFER_EVENTS
     streaming_mod._FLUSH_BATCH_SIZE = 1
-    streaming_mod._MAX_RETRY_BUFFER_EVENTS = 3  # 매우 작은 cap으로 즉시 overflow
+    streaming_mod._MAX_RETRY_BUFFER_EVENTS = 3
 
     flush_count = {"n": 0}
     received: list[list[dict[str, Any]]] = []
 
     async def always_failing(chunk: list[dict[str, Any]]) -> None:
         flush_count["n"] += 1
-        # 모든 partial flush 실패 → retry_buffer로 적재
-        # final flush(>= 5번째 호출 추정)에서만 성공해 capture
         if flush_count["n"] < 5:
             raise RuntimeError("DB down")
         received.append(list(chunk))
 
     try:
-        # 여러 content_delta로 여러 partial flush 유발
         chunks = [(_make_ai_chunk(f"c{i}"), {}) for i in range(10)]
         agent = MockAgent(chunks)
         _ = [
@@ -1076,9 +1010,6 @@ async def test_retry_buffer_overflow_drops_oldest():
         streaming_mod._FLUSH_BATCH_SIZE = original_batch
         streaming_mod._MAX_RETRY_BUFFER_EVENTS = original_cap
 
-    # 최종 flush로 받은 event 수 합산이 cap(=3) 이하여야 함 — 초과 시 drop됨.
-    # 단, final flush가 retry_buffer + flush_buffer 두 chunk로 호출되므로
-    # received[0]는 retry_buffer (cap 이하), received[1]은 잔여 flush_buffer.
     if received:
         retry_chunk_size = len(received[0])
         assert retry_chunk_size <= 3, (

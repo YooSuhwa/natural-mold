@@ -174,7 +174,6 @@ function sources(
     if (a && (!e || a.version >= e.version)) {
       if (attempts.get(a.task_id) !== a.attempt_no || !a.collaboration)
         continue;
-      // Missing optional fields in a fresh equal-version read revoke their old projection.
       const c = a.collaboration;
       result.set(id, {
         origin: {

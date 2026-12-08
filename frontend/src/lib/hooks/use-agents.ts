@@ -58,7 +58,7 @@ export function useUpdateAgent(id: string) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: agentQueryKeys.all })
       qc.invalidateQueries({ queryKey: agentQueryKeys.detail(id) })
-      qc.invalidateQueries({ queryKey: readinessQueryKeys.all }) // S29: required links changed
+      qc.invalidateQueries({ queryKey: readinessQueryKeys.all })
       // Tool approval: the effective table and grants follow the saved settings.
       qc.invalidateQueries({ queryKey: toolApprovalQueryKeys.all })
       invalidateSkillLinkCounts(qc)

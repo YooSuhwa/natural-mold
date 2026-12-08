@@ -9,7 +9,7 @@ Public surface:
 """
 
 # Side-effect import — definitions register themselves at import time.
-from app.tools import definitions as definitions  # noqa: F401, E402
+from app.tools import definitions as definitions
 from app.tools.domain import ToolDefinition, ToolRunContext
 from app.tools.parameters import FieldDef, FieldKind
 from app.tools.registry import ToolRegistry, registry

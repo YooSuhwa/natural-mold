@@ -35,7 +35,6 @@ def companies(rls_lab: RlsLab) -> tuple[sa.MetaData, CompanyRows, CompanyRows]:
 def test_direct_id_read_sees_only_own_company(
     rls_lab: RlsLab, companies: tuple[sa.MetaData, CompanyRows, CompanyRows], name: str
 ) -> None:
-    # Given: both companies have actual payload rows, not just parent references.
     metadata, own, other = companies
     table = metadata.tables[name]
     with rls_lab.engine.begin() as connection:
@@ -52,12 +51,10 @@ def test_direct_id_read_sees_only_own_company(
 def test_direct_id_update_cannot_mutate_other_company(
     rls_lab: RlsLab, companies: tuple[sa.MetaData, CompanyRows, CompanyRows], name: str
 ) -> None:
-    # Given: a foreign identifier is known and the app forgot authorization.
     metadata, _, other = companies
     table = metadata.tables[name]
     with rls_lab.engine.begin() as connection:
         tenant_actor(connection, rls_lab)
-        # When: UPDATE targets that row without any parent/tenant filter.
         result = connection.execute(
             sa.update(table)
             .where(table.c.id == other.rows[name])
@@ -74,14 +71,11 @@ def test_direct_id_delete_cannot_remove_other_company(
 ) -> None:
     metadata, _, other = companies
     table = metadata.tables[name]
-    # Given: a foreign payload identifier is known to the tenant app role.
     with rls_lab.engine.begin() as connection:
         tenant_actor(connection, rls_lab)
-        # When: DELETE targets that identifier without a parent join.
         removed = connection.execute(
             sa.delete(table).where(table.c.id == other.rows[name]).returning(table.c.id)
         ).all()
-        # Then: RLS makes the foreign record unavailable for deletion.
         assert removed == []
 
 
@@ -92,7 +86,6 @@ def test_direct_insert_rejects_foreign_scope_or_parent(
     metadata, _, other = companies
     table = metadata.tables[name]
     with rls_lab.engine.begin() as connection:
-        # Given: a complete foreign row is captured by the trusted fixture writer.
         prototype = dict(
             connection.execute(sa.select(table).where(table.c.id == other.rows[name]))
             .mappings()
@@ -140,9 +133,7 @@ def test_existing_child_cannot_be_reparented_across_companies(
         foreign_parent = connection.scalar(
             sa.select(table.c[parent]).where(table.c.id == other.rows[name])
         )
-        # Given: the existing child is legitimately visible to the tenant app role.
         tenant_actor(connection, rls_lab)
-        # When: a missed check tries to move it to another company's parent.
         with pytest.raises(DBAPIError) as failure, connection.begin_nested():
             connection.execute(
                 sa.update(table)
@@ -173,10 +164,8 @@ def test_owned_payload_can_be_updated_with_own_parent(
 ) -> None:
     metadata, own, _ = companies
     table = metadata.tables[name]
-    # Given: the tenant owns the row and every related parent.
     with rls_lab.engine.begin() as connection:
         tenant_actor(connection, rls_lab)
-        # When: the normal app role updates a real payload field.
         updated = connection.scalar(
             sa.update(table)
             .where(table.c.id == own.rows[name])

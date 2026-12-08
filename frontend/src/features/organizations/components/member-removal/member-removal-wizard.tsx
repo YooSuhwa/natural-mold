@@ -39,7 +39,6 @@ interface MemberRemovalWizardProps {
 const STEPS = [1, 2, 3] as const
 type Step = (typeof STEPS)[number]
 
-/** S15 member removal wizard over the E-02 exit-preview and removal APIs. */
 export function MemberRemovalWizard({ member, onClose, ...rest }: MemberRemovalWizardProps) {
   const t = useTranslations('orgAdmin.memberRemoval')
   return (

@@ -140,12 +140,10 @@ test.describe('Model connection test', () => {
 
     await expect(page.getByRole('heading', { name: 'GPT-4o mini 테스트' })).toBeVisible()
 
-    // Success card
     await expect(page.getByText(/연결 성공/)).toBeVisible()
     await expect(page.getByText(/Hello! Connection works/)).toBeVisible()
     await expect(page.getByText(/423 ms/)).toBeVisible()
 
-    // Show details → Curl tab → Copy
     await page.getByTestId('toggle-details').click()
     await page.getByRole('tab', { name: /curl/i }).click()
     await page.getByTestId('copy-curl').click()
@@ -171,7 +169,6 @@ test.describe('Model connection test', () => {
 
     await page.getByTestId('custom-test-button').click()
 
-    // Error card with 인증 실패 label
     await expect(page.getByText(/인증 실패/)).toBeVisible()
     await expect(page.getByText(/Invalid API key supplied/)).toBeVisible()
   })

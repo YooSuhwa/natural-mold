@@ -83,7 +83,6 @@ class Worker:
             raise ValueError(f"unknown job types: {sorted(set(types) - set(known))}")
         self.concurrency = concurrency
         self.poll_seconds = poll_seconds
-        # Tests pass their own session maker; production uses the database module's.
         self._maker = maker
         self._running: set[asyncio.Task[None]] = set()
         self._stop = asyncio.Event()
@@ -214,7 +213,7 @@ class Worker:
                 )
             )
             if payload is None:
-                return  # This process lost its claim before the handler started.
+                return
 
         loop = asyncio.get_running_loop()
         expiry: asyncio.TimerHandle | None = None

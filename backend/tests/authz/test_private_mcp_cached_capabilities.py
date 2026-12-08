@@ -38,7 +38,6 @@ async def authorize(db: AsyncSession, case: McpAppCase) -> apps_binding_store.Au
 async def test_persisted_tool_resource_revoke_supersedes_cached_metadata(
     db: AsyncSession, mcp_app_case: McpAppCase, refresh: bool
 ) -> None:
-    # Given: a real valid private MCP App graph is cached in the normal Session.
     assert Path(apps_binding_store.__file__).is_relative_to(SOURCE_ROOT)
     current = await authorize(db, mcp_app_case)
     tool = current.origin_tool
@@ -54,7 +53,6 @@ async def test_persisted_tool_resource_revoke_supersedes_cached_metadata(
     if refresh:
         await db.refresh(tool)
     denied: str | None = None
-    # When: the real public authorizer reads the now-stale invocation.
     try:
         await authorize(db, mcp_app_case)
     except apps_binding_store.McpAppsError as exc:
@@ -104,7 +102,6 @@ async def test_persisted_foreign_credential_parent_denies_before_wire_effect(
     wire = AsyncMock(return_value={"success": False})
     monkeypatch.setattr(mcp_apps_service, "read_mcp_resource_once", wire)
     denied: str | None = None
-    # When: production reauthorization and resource-read pipeline are invoked.
     try:
         returned = await authorize(db, mcp_app_case)
         await mcp_apps_service.read_bound_resource(db, returned)

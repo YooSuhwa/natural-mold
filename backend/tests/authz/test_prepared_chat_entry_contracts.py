@@ -67,8 +67,8 @@ async def test_unclaimed_lease_is_closed_when_worker_fails_before_dispatch(
     monkeypatch.setattr(conversation_run_execution, "_record_run_audit", audit)
     row = await _run(harness)
 
-    assert row.runtime_materialized_at is not None  # activated after commit ...
-    assert get_prepared_run_registry().state(row.id) is None  # ... and closed
+    assert row.runtime_materialized_at is not None
+    assert get_prepared_run_registry().state(row.id) is None
     assert terminalized == [row.id]
     assert set(harness.factory.closes().values()) == {1}
     assert kit.SENDS == []

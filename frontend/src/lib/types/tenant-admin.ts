@@ -16,8 +16,6 @@ export interface TenantOverviewDetail extends TenantOverview {
   active_admin_count?: number
 }
 
-// ----------------------------- S05 policies and approvals -----------------------------
-
 export type TenantPublishPolicy = 'disabled' | 'open' | 'approval'
 
 export interface RetentionPreview {
@@ -83,8 +81,6 @@ export interface TenantPage<Item> {
   has_more: boolean
 }
 
-// ----------------------------- S06 members and invitations -----------------------------
-
 export type TenantRole = 'admin' | 'auditor'
 export type TenantMemberStatus = 'active' | 'suspended' | 'removed'
 
@@ -117,8 +113,6 @@ export interface TenantInvitationCreate {
   email: string
   roles: TenantRole[]
 }
-
-// ----------------------------- S07 models, credentials, LLM, catalog -----------------------------
 
 export type CatalogSource = 'platform' | 'company'
 

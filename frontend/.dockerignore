@@ -13,7 +13,6 @@ out
 .env
 .env.*
 
-# VCS, tests, tooling — not needed to build the app
 .git
 .gitignore
 e2e

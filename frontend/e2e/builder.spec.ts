@@ -17,10 +17,8 @@ test.describe('Conversational builder', () => {
     const prompt = 'Create an agent named GreetBot that greets users warmly.'
     await page.goto(`/agents/new/conversational?initialMessage=${encodeURIComponent(prompt)}`)
 
-    // POST /api/builder created a session (label shows in the header).
     await expect(page.getByText(/세션 #/)).toBeVisible({ timeout: 30_000 })
 
-    // The user's request is echoed into the thread.
     await expect(userMessageBubble(page, prompt).first()).toBeVisible()
 
     // The builder (LiteLLM) responds and the multi-phase pipeline begins —

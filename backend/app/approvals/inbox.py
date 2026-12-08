@@ -229,7 +229,7 @@ async def _decide_registration(
             actor_id=user.id,
         )
     except registrations.RegistrationStale as exc:
-        await db.commit()  # the card now shows what changed
+        await db.commit()
         raise InboxError("approval_stale", str(exc)) from exc
     except service.ApprovalStale as exc:
         await db.rollback()
@@ -273,9 +273,6 @@ async def _decide_business(
     await db.commit()
     await db.refresh(row)
     return row
-
-
-# --- expiry sweep and the "about to expire" notice ---------------------------------
 
 
 @dataclass(frozen=True, slots=True)
@@ -408,7 +405,7 @@ async def _expire_one(due: _Due) -> None:
             logger.info("expired approval %s not resumed: %s", due.id, exc)
             await db.rollback()
         await db.refresh(row)
-        if row.status == "pending" and row.run_id is not None:  # nothing resumed: end it
+        if row.status == "pending" and row.run_id is not None:
             await service.claim(
                 db,
                 service.Claim(

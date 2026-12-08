@@ -69,7 +69,7 @@ async def update_agent(
     agent = scoped
     if data.sub_agent_ids is not None and agent.id in data.sub_agent_ids:
         raise HTTPException(status_code=400, detail="Cannot add self as sub-agent")
-    heal = Reattach(context.user_id, frozenset(data.reattach_ids or ()))  # F-03 (10.6)
+    heal = Reattach(context.user_id, frozenset(data.reattach_ids or ()))
     await _validate_agent_binding_ids(
         db, _without_kept_broken(data, agent, heal), context, current=agent
     )
@@ -91,7 +91,7 @@ async def update_agent(
         skill_ids=_added(data.skill_ids, _linked(agent.skill_links, "skill_id", heal)),
         agent_ids=_added(data.sub_agent_ids, _linked(agent.sub_agent_links, "sub_agent_id", heal)),
     )
-    actor = context.user_id  # F-02: delegator of the link rows created below
+    actor = context.user_id
     if data.identity_mode is not None and data.identity_mode != agent.identity_mode:
         next_mode = validate_identity_mode(data.identity_mode)
         if next_mode == "per_user" and await _count_active_triggers(db, agent.id) > 0:
@@ -189,7 +189,7 @@ async def update_agent(
         )
         if lent and data.confirm_delegation:  # D17 audit: what the actor confirmed
             await audit_delegation_confirm(db, context, agent, lent)
-        await sync_agent_delegations(db, context, agent.id, added=added)  # F-02 (10.6)
+        await sync_agent_delegations(db, context, agent.id, added=added)
     await db.refresh(
         agent,
         ["model", "tool_links", "mcp_tool_links", "skill_links", "sub_agent_links"],

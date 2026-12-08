@@ -239,7 +239,7 @@ def decide(
         settings, grants, legacy_always = None, frozenset(), frozenset()
     setting = _setting(settings, ref, ambiguous)
     if setting is None and hands_on:
-        setting = _setting(settings, DELEGATION, False)  # what the agent said about ``task``
+        setting = _setting(settings, DELEGATION, False)
     if setting is not None and setting.mode in allowed:
         if setting.mode == "always":
             return Decision("ask", "tool_always")
@@ -275,7 +275,7 @@ def decide(
         action != "allow" and level != ToolRiskLevel.READ_ONLY
     )
     if ("always" if asks_by_default else "never") not in allowed:
-        return Decision("ask", "company_tool_default")  # the usual answer is not allowed
+        return Decision("ask", "company_tool_default")
     return Decision("ask" if asks_by_default else "auto", "risk_default")
 
 
@@ -368,7 +368,7 @@ def grantable(
     if decision.layer in COMPANY_FIXED or decision.layer == "tool_always":
         return False
     if decision.kind == "auto":
-        return False  # nothing to lift
+        return False
     found = company.tool_policy(ref) if company is not None else None
     if found is not None and found.allowed is not None:
         return "never" in found.allowed  # the company said which modes this tool may take
@@ -686,7 +686,7 @@ def _tightened(
             continue
         company = decision.layer in _CHILD_COMPANY
         if not company and decision.layer not in _CHILD_OWN:
-            continue  # the company step already set the rest
+            continue
         if decision.kind == "ask":
             result[tool.name] = _described(
                 _approval_config(result.get(tool.name), tool), decision.reason
@@ -695,7 +695,7 @@ def _tightened(
             if company or not result.get(tool.name):
                 result[tool.name] = _when(approval_entry(tool), decision)
         elif company and decision.kind == "auto":
-            result.pop(tool.name, None)  # the company's own answer for this tool
+            result.pop(tool.name, None)
     return result
 
 

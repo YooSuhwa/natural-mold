@@ -96,7 +96,7 @@ async def test_own_conversation_returns_the_saver(conversation_id: uuid.UUID) ->
 @pytest.mark.parametrize(
     "ctx",
     [
-        SessionTenant(uuid.uuid4(), TEST_USER_ID),  # another company
+        SessionTenant(uuid.uuid4(), TEST_USER_ID),
         OrgContext(org_id=uuid.uuid4(), tenant_id=TEST_TENANT_ID, user_id=TEST_USER_ID),
         OrgContext(org_id=TEST_ORG_ID, tenant_id=TEST_TENANT_ID, user_id=uuid.uuid4()),
     ],

@@ -60,7 +60,7 @@ from app.services.memory_checks import MemoryCheck, check_memory_text
 from app.services.memory_settings_reads import peek_user_settings
 
 MemoryScope = Literal["user", "agent"]
-AGENT_MEMO_SCOPE = "agent_memo"  # F-09: a proposal to the agent's shared memo (11.8)
+AGENT_MEMO_SCOPE = "agent_memo"
 AllowedScopes = Literal["user", "agent", "both"]
 WritePolicy = Literal["off", "ask", "auto"]
 TriggerWritePolicy = Literal["off", "auto"]
@@ -332,7 +332,7 @@ async def _validate_source_conversation(
         raise conversation_not_found()
 
 
-validate_source_conversation = _validate_source_conversation  # F-09 memo proposals
+validate_source_conversation = _validate_source_conversation
 
 
 async def get_user_settings(db: AsyncSession, user_id: uuid.UUID) -> UserMemorySettings:

@@ -32,10 +32,6 @@ from app.services.conversation_resume_validation import (
     SubmittedInterruptResponse,
 )
 
-# ---------------------------------------------------------------------------
-# A. Decision Pydantic 검증
-# ---------------------------------------------------------------------------
-
 
 class TestDecisionSchema:
     def test_approve_minimal_valid(self):
@@ -79,11 +75,6 @@ class TestDecisionSchema:
         dumped = d.model_dump(exclude_none=True)
         # LangChain HITLResponse TypedDict는 NotRequired — None 키 제외.
         assert dumped == {"type": "approve"}
-
-
-# ---------------------------------------------------------------------------
-# B. ResumeRequest 표준 단독
-# ---------------------------------------------------------------------------
 
 
 class TestResumeRequestSchema:
@@ -363,11 +354,6 @@ class TestAskUserFallbackResumeParser:
         assert payload["questions"][0]["id"] == "tone"
 
 
-# ---------------------------------------------------------------------------
-# E. edit-by-index — 백엔드가 pending action index로 edited_action.name을 채운다
-# ---------------------------------------------------------------------------
-
-
 class TestEditByIndexNameFill:
     """프론트가 도구 이름을 몰라도(name 생략) 백엔드가 pending action을 index로
     매칭해 ``edited_action.name``을 권위적으로 채운다. langchain
@@ -386,7 +372,6 @@ class TestEditByIndexNameFill:
         assert edited["args"]["command"] == "new"
 
     def test_name_overwritten_authoritatively(self):
-        # 프론트가 틀린 name(또는 stale)을 보내도 백엔드 index가 권위적.
         response = {
             "decisions": [
                 {
@@ -421,8 +406,6 @@ class TestEditByIndexNameFill:
         assert restored["decisions"][1]["edited_action"]["args"]["to"] == "x@y"
 
     def test_redacted_secret_restored_and_name_filled(self):
-        # 시크릿 칸은 프론트에서 <redacted>로 잠겨 오고, 백엔드가 checkpoint
-        # 원본으로 복원하면서 동시에 name도 채운다.
         response = {
             "decisions": [
                 {
@@ -480,9 +463,6 @@ class TestEditByIndexNameFill:
         assert restored["decisions"][0]["edited_action"]["args"]["x"] == 1
 
     def test_name_less_edit_without_raw_action_fails_closed(self):
-        # 프론트가 name을 생략(백엔드가 index로 채움)했는데 매칭 raw action도 없으면,
-        # name 없는 edited_action은 langchain에서 hard subscript로 크래시하므로
-        # 통과시키지 말고 fail-closed 해야 한다.
         response = {"decisions": [{"type": "edit", "edited_action": {"args": {"command": "new"}}}]}
 
         with pytest.raises(RedactedResumeArgsUnavailable):

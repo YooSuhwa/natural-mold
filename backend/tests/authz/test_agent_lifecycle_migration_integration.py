@@ -129,13 +129,11 @@ def _seed_m83_legacy_graph(connection: Connection) -> tuple[str, str]:
 
 
 def test_m83_roundtrip_preserves_legacy_graph_and_refuses_purged_downgrade() -> None:
-    # Given a fresh owned database at actual m83 with a legacy retained graph.
     with organization_lab() as lab:
         command.upgrade(lab.config, "m83_org_scope_not_null")
         with lab.engine.begin() as connection:
             agent_id, conversation_id = _seed_m83_legacy_graph(connection)
 
-        # When the deployable B08 revision is upgraded, downgraded and upgraded again.
         command.upgrade(lab.config, "b08_agent_lifecycle")
         with lab.engine.connect() as connection:
             first_signature = _schema_signature(connection)
@@ -179,7 +177,6 @@ def test_m83_roundtrip_preserves_legacy_graph_and_refuses_purged_downgrade() -> 
                 text("DELETE FROM agents WHERE id=:agent_id"), {"agent_id": agent_id}
             )
 
-        # Then m83 downgrade refuses the now-unrepresentable purged history.
         with pytest.raises(RuntimeError, match="Cannot downgrade retained or purged"):
             command.downgrade(lab.config, "m83_org_scope_not_null")
         with lab.engine.connect() as connection:
@@ -188,7 +185,6 @@ def test_m83_roundtrip_preserves_legacy_graph_and_refuses_purged_downgrade() -> 
 
 
 def test_m83_orphan_conversation_backfills_as_purged_without_losing_history() -> None:
-    # Given an m83 Conversation whose Agent was already physically removed.
     with organization_lab() as lab:
         command.upgrade(lab.config, "m83_org_scope_not_null")
         with lab.engine.begin() as connection:
@@ -203,10 +199,8 @@ def test_m83_orphan_conversation_backfills_as_purged_without_losing_history() ->
             ).one()
             assert legacy == (None, "Legacy agent", "Legacy conversation")
 
-        # When B08 upgrades the already-orphaned retained Conversation.
         command.upgrade(lab.config, "b08_agent_lifecycle")
 
-        # Then the history root and immutable labels remain, with truthful purge state.
         with lab.engine.connect() as connection:
             retained = connection.execute(
                 text(

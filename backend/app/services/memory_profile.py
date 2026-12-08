@@ -437,7 +437,7 @@ async def apply_change(db: AsyncSession, context: OrgContext, change: dict[str, 
     sources = tuple(str(s) for s in change.get("sources") or ())
     added = _dedupe([*lines, ProfileLine(str(uuid.uuid4()), text, "consolidation", sources)])
     if len(added) == len(lines):
-        return  # the same line is already there
+        return
     _check_budget(added)
     await _save(db, context, kind, agent if kind == "work_memo" else None, added, doc)
 
@@ -526,9 +526,6 @@ async def _audit(db: AsyncSession, context: OrgContext, action: str, **metadata:
         tenant_id=context.tenant_id,
         org_id=context.org_id,
     )
-
-
-# --- what a run reads ------------------------------------------------------------------
 
 
 def _safe(text: str) -> str:

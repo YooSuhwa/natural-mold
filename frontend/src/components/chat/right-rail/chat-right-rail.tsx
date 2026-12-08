@@ -140,7 +140,6 @@ export function ChatRightRail({ className, conversationId }: Props) {
 
   return (
     <>
-      {/* 넓은 데스크톱: inline split */}
       <aside
         ref={rightRailRef}
         data-slot="chat-right-rail"

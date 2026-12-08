@@ -152,11 +152,11 @@ async def test_summary_is_cached_until_a_watched_change_commits(
         user.name = "renamed"
         await other.commit()
     assert await overall() == "ready" and len(calls) == 1
-    async with TestSession() as other:  # bulk UPDATE of a watched table invalidates
+    async with TestSession() as other:
         await other.execute(update(Tool).where(Tool.id == tool.id).values(enabled=False))
         await other.commit()
     assert await overall() == "limited" and len(calls) == 2
-    async with TestSession() as other:  # ORM flush of a watched row invalidates
+    async with TestSession() as other:
         row = await other.get(Tool, tool.id)
         assert row is not None
         row.enabled = True
@@ -188,7 +188,7 @@ async def test_summary_follows_a_model_provider_change(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """OpenAI moderation fails the run once the agent's model is no longer OpenAI."""
-    agent = await add_agent(db, owner=CALLER)  # an OpenAI model
+    agent = await add_agent(db, owner=CALLER)
     agent.middleware_configs = [{"type": "openai_moderation", "params": {}}]
     await db.commit()
 

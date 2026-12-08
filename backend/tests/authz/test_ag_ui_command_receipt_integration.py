@@ -205,7 +205,6 @@ async def test_receipt_scope_target_retention_and_conversation_deletion(
         admission = await commands.find_or_reserve(db, context, conversation, _PUBLIC, _DIGEST)
         queued_id = await enqueue_and_bind(db, owner, admission)
         await db.commit()
-        # The app role cannot move the receipt across the RLS company boundary.
         with pytest.raises(DBAPIError) as denied:
             await db.execute(
                 sa.update(AgUiCommandReceipt)

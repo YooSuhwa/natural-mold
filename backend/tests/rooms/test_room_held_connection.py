@@ -165,7 +165,6 @@ async def _start_news_run(
         graph = await compile_news_graph(db, context, policy, model, store, monkeypatch)
         await db.commit()
         if expire:
-            # Expire the original handle after both the input and graph have been admitted.
             (await db.get_one(Credential, credential_id)).status = "expired"
             await db.commit()
         with run_fence_scope(fence_for_run(run)):

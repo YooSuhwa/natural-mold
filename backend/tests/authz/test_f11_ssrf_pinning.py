@@ -48,7 +48,7 @@ def _resolver(*addresses: str):
 @pytest.fixture(autouse=True)
 def _no_env_proxies(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(outbound_client, "get_environment_proxies", dict)
-    monkeypatch.setattr(settings, "app_env", "production")  # no dev local defaults
+    monkeypatch.setattr(settings, "app_env", "production")
 
 
 async def test_pinning_dials_checked_ips_but_keeps_the_hostname_above_tcp() -> None:

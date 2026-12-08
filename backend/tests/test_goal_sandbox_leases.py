@@ -253,9 +253,6 @@ async def test_unapproved_or_changed_skill_cannot_attach_to_workspace(
         replace(shared, skill_set=((scope.skill_id, scope.skill_hash), (scope.skill_id, "4" * 64)))
 
 
-# --- D2: conversation workspaces ---------------------------------------------------------
-
-
 async def _ready(db: AsyncSession, scope: leases.SandboxScope, at: datetime) -> leases.SandboxClaim:
     claim = await leases.acquire(db, scope, ttl=STEP, now=at)
     assert claim is not None and claim.action == "create"
@@ -327,7 +324,7 @@ async def test_a_retired_workspace_waits_for_its_reader(
     assert token is not None
     newer = replace(scope, policy_version=2, policy_hash="3" * 64)
     assert await leases.acquire(db, newer, ttl=STEP * 10, now=START + STEP)
-    assert await _maintenance(db, scope, 2) is None  # the read still holds it
+    assert await _maintenance(db, scope, 2) is None
     assert await leases.release_read(db, scope, token, now=START + 2 * STEP)
     deleting = await _maintenance(db, scope, 2)
     assert deleting and deleting.workspace_id == old.workspace_id

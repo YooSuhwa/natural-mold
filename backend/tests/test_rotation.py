@@ -57,7 +57,6 @@ async def test_rotation_re_encrypts_all_stale_rows() -> None:
     key_a = secrets.token_hex(32)
     key_b = secrets.token_hex(32)
 
-    # Encrypt with key_a active.
     _swap_keys(key_a)
     active_a_id = key_provider.get_active_key_id()
 
@@ -190,7 +189,6 @@ async def test_rotation_wrapper_wires_patched_batch_size_through() -> None:
     ):
         rotated = await rotate_credentials_to_active_key()
 
-    # Everything rotated…
     assert rotated == len(created)
     async with TestSession() as db:
         rows = (await db.execute(select(Credential).where(Credential.id.in_(created)))).scalars()

@@ -93,13 +93,11 @@ async def test_live_catalog_scope_and_serialized_invitation_retries(
                             .where(physical.c.id == model.id)
                             .values(tenant_id=tenant.id)
                         )
-                # Given: actual company-scoped models and a platform system tool.
                 path = f"/api/orgs/{organization.id}/catalog-policy"
                 original = await client.get(path)
                 assert original.status_code == 200
                 ids = {row["id"] for row in original.json()["items"]}
                 assert str(models[0].id) in ids and str(models[1].id) not in ids
-                # When: policy is changed through authenticated HTTP on B11.
                 changed = await client.put(
                     path,
                     json={"items": [{"type": "tool", "id": str(tool.id), "enabled": False}]},

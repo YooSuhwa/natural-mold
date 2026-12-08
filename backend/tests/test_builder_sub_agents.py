@@ -16,10 +16,6 @@ from app.schemas.builder import (
     ToolRecommendation,
 )
 
-# ---------------------------------------------------------------------------
-# Fixtures
-# ---------------------------------------------------------------------------
-
 
 def _make_intent(**overrides) -> AgentCreationIntent:
     defaults = {
@@ -53,11 +49,6 @@ MW_CATALOG = [
         "category": "reliability",
     },
 ]
-
-
-# ---------------------------------------------------------------------------
-# intent_analyzer.analyze_intent
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -99,11 +90,6 @@ async def test_analyze_intent_fallback():
         assert result.agent_name == "Custom Agent"
         assert result.agent_name_ko == "맞춤 에이전트"
         assert "테스트 봇" in result.agent_description
-
-
-# ---------------------------------------------------------------------------
-# tool_recommender.recommend_tools
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -175,11 +161,6 @@ async def test_recommend_tools_non_list_response():
         intent = _make_intent()
         result = await recommend_tools(intent, TOOL_CATALOG)
         assert result == []
-
-
-# ---------------------------------------------------------------------------
-# middleware_recommender.recommend_middlewares
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -340,11 +321,6 @@ async def test_recommend_middlewares_non_list_response():
         assert result == []
 
 
-# ---------------------------------------------------------------------------
-# prompt_generator.generate_system_prompt
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_generate_system_prompt_success():
     """Mock LLM returns valid prompt text."""
@@ -407,11 +383,6 @@ async def test_generate_system_prompt_no_tools_fallback():
         assert "사용 가능한 도구가 없습니다" in result
 
 
-# ---------------------------------------------------------------------------
-# helpers: invoke_for_text
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_invoke_for_text_retry_on_short():
     """invoke_for_text retries when response is too short."""
@@ -463,7 +434,6 @@ async def test_invoke_for_text_all_short():
         from app.agent_runtime.builder.sub_agents.helpers import invoke_for_text
 
         result = await invoke_for_text("system", "task", min_length=500, max_retries=2)
-        # Last attempt returns the short text
         assert result == "short"
 
 
@@ -497,11 +467,6 @@ async def test_invoke_with_json_retry_ignores_trailing_text():
         result = await invoke_with_json_retry("system", "task", max_retries=1)
         assert result == {"options": ["a", "b"]}
         assert mock_model.ainvoke.call_count == 1
-
-
-# ---------------------------------------------------------------------------
-# tool_recommender helper: _format_catalog, _build_task_description
-# ---------------------------------------------------------------------------
 
 
 def test_format_catalog_empty():
@@ -561,7 +526,7 @@ async def test_recommend_tools_skill_kind_canonicalized():
         result = await recommend_tools(intent, catalog)
         assert len(result) == 1
         assert result[0].tool_name == "seat_layout_guide"
-        assert result[0].kind == "skill"  # 카탈로그 정답으로 정정
+        assert result[0].kind == "skill"
 
 
 def test_build_task_description_includes_revision_section():
@@ -587,7 +552,6 @@ def test_build_task_description_includes_revision_section():
     assert "search_employees" in description
     assert "사용자 수정 요청 (절대 우선)" in description
     assert "seating-guide 이것만 있으면 될 것 같아" in description
-    # 한정 표현 가이드가 LLM 입력에 포함되는지
     assert "이것만" in description
 
 
@@ -601,11 +565,6 @@ def test_build_task_description_skips_revision_when_absent():
     description = _build_task_description(intent, [{"name": "x", "kind": "tool"}])
     assert "직전 추천" not in description
     assert "사용자 수정 요청" not in description
-
-
-# ---------------------------------------------------------------------------
-# middleware_recommender helper: _format_catalog
-# ---------------------------------------------------------------------------
 
 
 def test_mw_format_catalog_empty():
@@ -628,11 +587,6 @@ def test_mw_format_catalog_with_provider():
     ]
     result = _format_catalog(catalog)
     assert "anthropic" in result
-
-
-# ---------------------------------------------------------------------------
-# prompt_generator helpers: _format_tools, _format_middlewares
-# ---------------------------------------------------------------------------
 
 
 def test_format_tools_empty():

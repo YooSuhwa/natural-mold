@@ -116,7 +116,7 @@ async def set_mode(
     row.credential_mode = payload.credential_mode
     await db.flush()
     if isinstance(row, McpServer) and before is not None:
-        await registrations.recheck(db, ctx, row, before=before)  # how it authenticates (3.7)
+        await registrations.recheck(db, ctx, row, before=before)
     if payload.credential_mode != "per_user":
         await require_unshared_for_personal(db, ctx, row)  # 10.4: lends the owner's account
     kind = kind_of(row)

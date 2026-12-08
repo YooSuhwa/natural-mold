@@ -47,7 +47,6 @@ async def _rank(db: AsyncSession, question: str, filters: Filters = USER, **kw):
 def test_term_share_is_not_won_by_length() -> None:
     assert memory_recall.term_share(["세션"], ["세션", "확인"]) == 1.0
     many = [f"w{i}" for i in range(30)] + ["세션"]
-    # A memory stuffed with words gets a smaller share than a short one.
     assert memory_recall.term_share(["세션"], many) < memory_recall.term_share(["세션"], ["세션"])
     assert memory_recall.term_share([], ["세션"]) == 0.0
 
@@ -129,7 +128,7 @@ async def test_the_block_stays_within_budget_and_scope_caps(db: AsyncSession) ->
     chosen = memory_recall.select_within_budget(ranked.items, now)
     block = memory_recall.render_block(chosen.lines, now)
     assert memory_recall.estimate_tokens(block) <= memory_recall.AUTO_BUDGET_TOKENS
-    assert chosen.dropped > 0  # eight clipped memories do not fit; the budget decides
+    assert chosen.dropped > 0
     scopes = [item.record.scope for item in chosen.items]
     assert scopes.count("user") <= 4 and scopes.count("agent") <= 4
     # A long memory is clipped with a pointer to the full text.
@@ -303,7 +302,7 @@ async def test_a_resume_reuses_the_first_recall_and_records_nothing_new(
     rows = (await _count(db, MemoryRecallRun), await _count(db, MemoryRecall))
     before = (await db.get(MemoryRecord, first_fact.id)).updated_at  # type: ignore[union-attr]
 
-    await _save(db, "세션 만료 알림은 5분 전에 보낸다")  # new since the first recall
+    await _save(db, "세션 만료 알림은 5분 전에 보낸다")
     resumed = await _run(db, conversation_id, agent_id, None, parent=root)
     again = await _recall(db, resumed)
     assert again.mode == "reused" and [r.id for r in again.records] == [first_fact.id]

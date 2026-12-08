@@ -99,7 +99,6 @@ class ConnectionGuardMiddleware(AgentMiddleware):
         """Run in another middleware's stack slot (``connection_guard_order``)."""
         self._name = name
 
-    # -- before the ToolNode -------------------------------------------------------
     @hook_config(can_jump_to=["end"])
     async def aafter_model(self, state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
         ai, answered = _last_step(state["messages"])
@@ -169,7 +168,7 @@ class ConnectionGuardMiddleware(AgentMiddleware):
                 mine = state.user_id is not None and state.user_id == actor
                 kind = "oauth" if "oauth" in state.definition_key else "api_key"
             elif tool.credential_mode == "per_user" and state.bound is False:
-                reason, kind = "auth_needed", "binding"  # the account's binding is gone
+                reason, kind = "auth_needed", "binding"
                 mine = tool.account_user_id is not None and tool.account_user_id == actor
             else:
                 continue
@@ -184,7 +183,6 @@ class ConnectionGuardMiddleware(AgentMiddleware):
             problems.append((call, reason, item))
         return problems
 
-    # -- after the ToolNode --------------------------------------------------------
     @hook_config(can_jump_to=["end"])
     async def abefore_model(self, state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
         messages = state["messages"]
@@ -236,7 +234,6 @@ class ConnectionGuardMiddleware(AgentMiddleware):
         current = [states.get(tool.credential_id) for tool in tools]
         return any(state is not None and state.status != "active" for state in current)
 
-    # -- last re-check around each call ---------------------------------------------
     async def awrap_tool_call(
         self,
         request: ToolCallRequest,

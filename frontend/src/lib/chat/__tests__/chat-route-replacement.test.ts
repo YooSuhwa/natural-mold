@@ -183,7 +183,6 @@ describe('clearChatRouteReplacement', () => {
 
     expect(events).toHaveLength(1)
     expect(events[0]?.type).toBe(CHAT_ROUTE_CLEARED_EVENT)
-    // cleared 이벤트는 replaced 이벤트가 아니다.
     expect(isChatRouteReplacedEvent(events[0] as Event)).toBe(false)
   })
 

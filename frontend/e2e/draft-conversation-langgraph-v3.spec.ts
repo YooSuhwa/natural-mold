@@ -911,7 +911,6 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
     const setup = await setupLangGraphV3Agent(request)
 
     try {
-      // 1) opener 대화에서 시작 → "새 채팅"으로 draft(`/new`) 진입.
       await page.goto(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`)
       await expect(page).toHaveURL(
         new RegExp(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}$`),

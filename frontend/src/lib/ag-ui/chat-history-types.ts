@@ -501,7 +501,6 @@ const standardErrors = new Set([
   'auth_required',
 ])
 
-/** Official AG-UI schemas accept extension fields. Only the Moldy public contract enters the SDK. */
 export function requireSameHistoryPolicy(previous: WireChatSnapshot, next: WireChatSnapshot) {
   if (previous.outputPolicyVersion !== next.outputPolicyVersion)
     throw new ApiError(409, 'AG_UI_SNAPSHOT_REQUIRED', 'The chat disclosure policy changed.')

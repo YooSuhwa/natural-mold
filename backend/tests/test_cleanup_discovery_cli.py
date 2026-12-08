@@ -24,12 +24,10 @@ def _standalone_cli_environment() -> dict[str, str]:
 
 
 def test_cleanup_cli_rejects_missing_mixed_and_multiple_discovery_roots(tmp_path: Path) -> None:
-    # Given: the cleanup checker CLI and two candidate roots.
     roots = [tmp_path / "one", tmp_path / "two"]
     for root in roots:
         root.mkdir()
 
-    # When: unsupported source combinations are invoked.
     invocations = [
         [],
         ["--discover", str(roots[0]), "manifest.json"],
@@ -40,19 +38,16 @@ def test_cleanup_cli_rejects_missing_mixed_and_multiple_discovery_roots(tmp_path
         for argv in invocations
     ]
 
-    # Then: argparse rejects every ambiguous request.
     assert [result.returncode for result in results] == [2, 2, 2]
 
 
 def test_cleanup_cli_reports_stable_discovery_failure(tmp_path: Path) -> None:
-    # Given: malformed evidence whose absolute location must not enter diagnostics.
     root = tmp_path / "private-evidence"
     root.mkdir(mode=0o700)
     broken = root / "broken.json"
     broken.write_text("{", encoding="utf-8")
     broken.chmod(0o600)
 
-    # When: discovery rejects the malformed evidence through the public CLI.
     result = subprocess.run(  # noqa: S603 - fixed local checker
         [sys.executable, str(CHECKER), "--discover", str(root)],
         env=_standalone_cli_environment(),
@@ -69,10 +64,8 @@ def test_cleanup_cli_reports_stable_discovery_failure(tmp_path: Path) -> None:
 
 
 def test_cleanup_cli_reports_stable_missing_root_failure(tmp_path: Path) -> None:
-    # Given: a discovery root does not exist and its location is private.
     root = tmp_path / "missing-private-evidence"
 
-    # When: the public CLI attempts bounded discovery.
     result = subprocess.run(  # noqa: S603 - fixed local checker
         [sys.executable, str(CHECKER), "--discover", str(root)],
         env=_standalone_cli_environment(),
@@ -89,7 +82,6 @@ def test_cleanup_cli_reports_stable_missing_root_failure(tmp_path: Path) -> None
 
 
 def test_canonical_wrapper_supplies_a_bound_active_root() -> None:
-    # Given: the production isolation wrapper launches a direct Python child.
     runner = discovery.REPO_ROOT / "scripts" / "run-isolated-command.sh"
     child = (
         "import importlib.util,os,pathlib,sys;"
@@ -102,7 +94,6 @@ def test_canonical_wrapper_supplies_a_bound_active_root() -> None:
     )
     environment = {**os.environ, "MOLDY_GATE_PYTHON": sys.executable}
 
-    # When: the child validates the wrapper-bound active-root environment.
     result = subprocess.run(  # noqa: S603 - fixed repository wrapper and interpreter
         [
             "/bin/bash",
@@ -127,10 +118,8 @@ def test_canonical_wrapper_supplies_a_bound_active_root() -> None:
 
 
 def test_final_cleanup_catalog_uses_discovery_contract() -> None:
-    # Given: the canonical final cleanup gate node.
     from project_gate_catalog import CATALOG
 
-    # When: its immutable argv is inspected.
     argv = CATALOG["final-cleanup-discovery"].argv
 
     # Then: it invokes direct-root discovery rather than retrospective validation.

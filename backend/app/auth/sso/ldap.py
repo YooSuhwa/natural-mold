@@ -73,7 +73,7 @@ class UnavailableDirectory:
 
 
 _directory: LdapDirectory = UnavailableDirectory()
-RESOLVER: Resolver = system_resolver  # test seam
+RESOLVER: Resolver = system_resolver
 
 
 def directory() -> LdapDirectory:

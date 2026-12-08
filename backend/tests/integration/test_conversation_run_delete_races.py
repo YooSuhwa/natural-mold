@@ -463,12 +463,8 @@ async def test_run_creation_user_fence_allows_memory_settings_insert_before_comm
     memory_factory = async_sessionmaker(memory_engine, expire_on_commit=False)
     try:
         async with pg_factory() as create_db, memory_factory() as memory_db:
-            # Given: create_run has acquired its user/conversation fences but has
-            # not committed the new run yet.
             await _create_run(create_db, graph)
 
-            # When: the separately scoped runtime-memory session resolves its
-            # policy, lazily creating default user settings.
             with anyio.fail_after(30):
                 policy = await memory_service.resolve_effective_policy(
                     memory_db,
@@ -476,7 +472,6 @@ async def test_run_creation_user_fence_allows_memory_settings_insert_before_comm
                     agent_id=graph.agent_id,
                 )
 
-            # Then: the FK-backed insert completes before create_run commits.
             assert policy.read_enabled is True
             await create_db.rollback()
     finally:

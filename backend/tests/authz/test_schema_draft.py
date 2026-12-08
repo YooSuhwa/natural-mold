@@ -11,12 +11,10 @@ async def test_complete_new_schema_compiles_and_creates_on_sqlite() -> None:
     metadata = schema_metadata()
     assert len(NEW_TABLES) == 22
     assert len(metadata.tables) == 85
-    # When: a new disposable SQLite database creates all 85 tables.
     engine = create_async_engine("sqlite+aiosqlite://")
     try:
         async with engine.begin() as conn:
             await conn.run_sync(metadata.create_all)
-            # Then: the draft round-trips all definitions and can be dropped.
             reflected = MetaData()
             await conn.run_sync(reflected.reflect)
             assert set(reflected.tables) == set(metadata.tables)

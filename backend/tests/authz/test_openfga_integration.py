@@ -22,7 +22,6 @@ pytestmark = pytest.mark.integration
 
 
 async def test_postgres_relationships_allow_only_members_when_projected_to_fga(openfga_url: str):
-    # Given: source relationships live in a disposable Postgres transaction.
     engine = create_async_engine(os.environ["INTEGRATION_DATABASE_URL"])
     config = AuthzSettings(
         openfga_api_url=openfga_url,
@@ -68,7 +67,6 @@ async def test_postgres_relationships_allow_only_members_when_projected_to_fga(o
                             ]
                         )
                     )
-                    # When: the typed production adapter evaluates both subjects.
                     async with open_client(config) as fga:
                         results = await fga.batch_check(
                             (

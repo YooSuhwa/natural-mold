@@ -126,7 +126,7 @@ def _object_key(tuple_key: str) -> Key | None:
 async def run_delegation_sweep(
     authz: AuthzDecisions,
     *,
-    maker: Maker | None = None,  # tests pass their session factory
+    maker: Maker | None = None,
     dry_run: bool = False,
 ) -> dict[object, DelegationReport]:
     """Validate every organization's delegations (one transaction per organization)."""

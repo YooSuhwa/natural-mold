@@ -145,7 +145,6 @@ async def test_a_consumer_sees_and_runs_it_as_itself_but_cannot_edit(
     await db.refresh(run)
     assert outcome == {"outcome": "completed"}, (run.error_code, run.error_message)
     assert run.user_id == CALLER
-    # The owner does not see the caller's run (S7).
     assert await runner.list_runs(db, unit_context(OWNER), workflow.id) == []
 
 
@@ -184,7 +183,7 @@ async def test_an_editor_saves_the_draft(
     )
     assert saved.status_code == 200, saved.text
     await db.refresh(workflow)
-    assert (workflow.name, workflow.user_id) == ("편집자가 바꾼 이름", OWNER)  # owner unchanged
+    assert (workflow.name, workflow.user_id) == ("편집자가 바꾼 이름", OWNER)
     archive = await client.post(f"/api/workflows/{workflow.id}/archive")
     assert archive.status_code == 403  # can_delete stays with the owner
 

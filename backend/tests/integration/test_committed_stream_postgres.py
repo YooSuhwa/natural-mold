@@ -94,7 +94,6 @@ async def test_reader_follows_commits_across_separate_connections(separate_close
             async with aclosing(follow(target)) as first:
                 assert (await anext(first))["id"] == events[0]["id"]
                 assert reader_pids and writer_pid not in reader_pids
-            # Reattach on another session, exactly after the first visible frame.
             async with aclosing(follow(target, after_id=events[0]["id"])) as resumed:
 
                 async def read_frame_id() -> str:
@@ -104,7 +103,7 @@ async def test_reader_follows_commits_across_separate_connections(separate_close
                 async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
                     pending = tasks.create_task(read_frame_id())
                     await read_finished.wait()
-                    assert not pending.done()  # The reader saw only the acknowledged start.
+                    assert not pending.done()
                     await writer.commit()
                 assert pending.result() == events[1]["id"]
                 run.status, run.is_active = "completed", False
