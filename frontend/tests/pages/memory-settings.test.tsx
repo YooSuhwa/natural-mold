@@ -409,14 +409,14 @@ describe('memory settings page', () => {
     await userEvent.click(await screen.findByRole('tab', { name: '기억' }))
 
     const active = await screen.findByTestId('memory-item-memory-1')
-    await userEvent.click(within(active).getByTestId('memory-revoke-button'))
+    await userEvent.click(within(active).getByRole('button', { name: '기억 철회' }))
     await userEvent.type(await screen.findByLabelText('철회 사유'), '더는 맞지 않음')
     await userEvent.click(screen.getByTestId('memory-revoke-submit'))
     await waitFor(() => expect(api.revoke).toHaveBeenCalledWith('memory-1', '더는 맞지 않음'))
 
     const revoked = screen.getByTestId('memory-item-memory-2')
     expect(within(revoked).queryByTestId('memory-revoke-button')).not.toBeInTheDocument()
-    await userEvent.click(within(revoked).getByTestId('memory-restore-button'))
+    await userEvent.click(within(revoked).getByRole('button', { name: '기억 복원' }))
     await waitFor(() => expect(api.restore).toHaveBeenCalledWith('memory-2'))
 
     await userEvent.click(
