@@ -33,6 +33,9 @@ documents:
   - path: .agents/skills/langgraph-persistence/SKILL.md
     lifecycle: reference/spec
     status: reference
+  - path: .agents/skills/verify-trigger-admission/SKILL.md
+    lifecycle: reference/spec
+    status: reference
   - path: AGENTS.md
     lifecycle: canonical-current
     status: current
