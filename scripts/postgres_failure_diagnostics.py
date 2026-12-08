@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
+import sys
+from pathlib import Path
 from typing import Final, TypedDict
 
 STRUCTURAL_RECORD_LIMIT: Final = 64
@@ -30,6 +33,20 @@ _MISSING_COLUMN: Final = re.compile(
 )
 _PYTEST_EXCEPTION_GROUP_PREFIX: Final = re.compile(r"^(?:\|[ \t]*)+")
 
+_HEARTBEAT_RECORD: Final = re.compile(
+    r"heartbeat check: conversation\.(?:room\.)?run(?:@v[0-9]{1,3})? / "
+    r"(?:open database|seed conversation and resolve worker|persist running claim|lock job row|"
+    r"wait for handler start \(2s\)|wait for lease loss \(5s\)|wait for worker exit \(3s\)|"
+    r"read locked job|job must remain running|result must remain empty|"
+    r"release lock and drain worker|dispose database engine) / "
+    r"(?:[A-Za-z][A-Za-z0-9_]{0,64}Error|ExceptionGroup|Exception)"
+)
+_NODE_ID: Final = re.compile(r"tests/[A-Za-z0-9_/]+\.py::[A-Za-z0-9_\[\]@.\-]+")
+_CI_LOCATION: Final = re.compile(
+    r"(?:tests|app|scripts)/[A-Za-z0-9_./-]+\.py:[1-9][0-9]*"
+    r"(?::in [A-Za-z_][A-Za-z0-9_]*|:[A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception|Failed|Failure))?"
+)
+
 
 class ChildFailureDiagnostics(TypedDict):
     schema_version: int
@@ -52,6 +69,9 @@ class ChildFailureDiagnostics(TypedDict):
 
 def _structural_record(line: str) -> str | None:
     line = _PYTEST_EXCEPTION_GROUP_PREFIX.sub("", line, count=1)
+    note = re.sub(r"^E[ \t]+", "", line)
+    if _HEARTBEAT_RECORD.fullmatch(note):
+        return note
     location = _LOCATION.fullmatch(line)
     if location is not None:
         return f"{location.group('path')}:{location.group('line')}:in {location.group('function')}"
@@ -72,9 +92,12 @@ def build_child_failure_diagnostics(output: str) -> ChildFailureDiagnostics:
         for line in output.splitlines()
         if (record := _structural_record(line.strip())) is not None
     ]
+    candidates.sort(key=lambda record: not record.startswith("heartbeat check: "))
     retained = candidates[:STRUCTURAL_RECORD_LIMIT]
     bounded = [record[:STRUCTURAL_RECORD_CHAR_LIMIT] for record in retained]
-    truncated_text_count = sum(len(record) > STRUCTURAL_RECORD_CHAR_LIMIT for record in retained)
+    truncated_text_count = sum(
+        len(record) > STRUCTURAL_RECORD_CHAR_LIMIT for record in retained
+    )
     omitted_count = len(candidates) - len(retained)
     schema_candidates: list[str] = []
     for match in _MISSING_COLUMN.finditer(output):
@@ -84,7 +107,9 @@ def build_child_failure_diagnostics(output: str) -> ChildFailureDiagnostics:
             schema_candidates.append(f"relation:{relation}")
     unique_schema_identifiers = list(dict.fromkeys(schema_candidates))
     schema_identifiers = unique_schema_identifiers[:SCHEMA_IDENTIFIER_LIMIT]
-    omitted_schema_identifiers = len(unique_schema_identifiers) - len(schema_identifiers)
+    omitted_schema_identifiers = len(unique_schema_identifiers) - len(
+        schema_identifiers
+    )
     return {
         "schema_version": 1,
         "raw_output_chars": len(output),
@@ -103,3 +128,29 @@ def build_child_failure_diagnostics(output: str) -> ChildFailureDiagnostics:
         "schema_identifiers_truncated": omitted_schema_identifiers > 0,
         "schema_identifiers": schema_identifiers,
     }
+
+
+def print_ci_failures(path: Path) -> None:
+    data = json.loads(path.read_text()) if path.is_file() else {}
+    for scenario in data.get("scenarios", []):
+        receipt = scenario.get("test_receipt") or {}
+        for node in receipt.get("failed_node_ids", []):
+            if isinstance(node, str) and _NODE_ID.fullmatch(node):
+                print(f"failed node: {node}")
+        diagnostics = scenario.get("child_failure_diagnostics") or {}
+        for record in diagnostics.get("records", []):
+            if isinstance(record, str) and (
+                _HEARTBEAT_RECORD.fullmatch(record)
+                or _CI_LOCATION.fullmatch(record)
+                or (
+                    record.startswith("FAILED ")
+                    and " - " in record
+                    and _structural_record(record) == record
+                )
+                or re.fullmatch(r"[A-Za-z_.]*(Error|Exception|Timeout)", record)
+            ):
+                print(f"failure record: {record}")
+
+
+if __name__ == "__main__":
+    print_ci_failures(Path(sys.argv[1]))
