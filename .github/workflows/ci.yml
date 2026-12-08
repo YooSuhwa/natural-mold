@@ -63,6 +63,8 @@ jobs:
       # not in the default dev dependency-group.
       - run: uv sync --frozen --all-extras
       - run: uv run ruff check .
+      - name: Model-check one-time trigger admission
+        run: uv run pytest -qs tests/test_trigger_admission_model.py
       - name: Browser chat route contract
         run: PYTHONPATH=. MOLDY_DISABLE_ENV_FILE=true uv run python ../scripts/ag_ui_acceptance/check_browser_routes.py
       - name: Authorization ownership predicate ratchet
