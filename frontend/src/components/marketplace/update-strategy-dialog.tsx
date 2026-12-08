@@ -45,7 +45,7 @@ const STRATEGIES: StrategyOption[] = [
 ]
 
 export function UpdateStrategyDialog({ item, open, onOpenChange }: UpdateStrategyDialogProps) {
-  // remount-on-target swap pattern (AGENTS.md): key 로 state 자동 reset.
+  // 대상이 바뀌면 key로 상태를 초기화한다.
   return (
     <UpdateStrategyDialogInner
       key={item?.installation.installation_id ?? 'closed'}

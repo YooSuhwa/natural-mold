@@ -24,7 +24,7 @@ ADR_LIKE_FILE: Final = re.compile(r"docs/design-docs/adr-.*\.md$", re.IGNORECASE
 ADR_ROW: Final = re.compile(r"^\|\s*(ADR-\d{3})\s*\|.*?\]\(([^)]+)\)", re.MULTILINE)
 MARKDOWN_LINK: Final = re.compile(r"\[[^]]+\]\(([^)]+)\)")
 VERSION_CLAUSE: Final = re.compile(r"(<=|>=|==|!=|<|>)(\d+(?:\.\d+)*)")
-FACT_SURFACES: Final = ("README.md", "README_KO.md", "AGENTS.md", "docs/ARCHITECTURE.md")
+FACT_SURFACES: Final = ("README.md", "README_KO.md", "docs/ARCHITECTURE.md")
 CURRENT_CONTRACT_SURFACES: Final = (*FACT_SURFACES, "docs/TASKS.md", "docs/PRD.md")
 CURRENT_SOURCE_CONTRACT: Final = re.compile(
     r"<!-- project-current-source: migration=([\w-]+); deepagents=([0-9.]+); "
@@ -316,7 +316,6 @@ def _validate_current_facts(
     head: str,
     deepagents: str,
     deepagents_version: str,
-    ruff: str,
     ruff_version: str,
 ) -> None:
     surfaces = {path: _text(texts, path) for path in FACT_SURFACES}
@@ -332,12 +331,9 @@ def _validate_current_facts(
         raise RuntimeError(
             "current fact is missing derived Deep Agents constraint in docs/ARCHITECTURE.md"
         )
-    if ruff not in surfaces["AGENTS.md"]:
-        raise RuntimeError("current fact is missing derived Ruff constraint in AGENTS.md")
     deepagents_markers = {
         "README.md": f"`deepagents` {deepagents_version}",
         "README_KO.md": f"`deepagents` {deepagents_version}",
-        "AGENTS.md": f"**deepagents** {deepagents_version}",
         "docs/ARCHITECTURE.md": f"`{deepagents}` (lock: {deepagents_version})",
     }
     for path, marker in deepagents_markers.items():
@@ -346,7 +342,6 @@ def _validate_current_facts(
     ruff_markers = {
         "README.md": f"Ruff {ruff_version}",
         "README_KO.md": f"Ruff {ruff_version}",
-        "AGENTS.md": f"`{ruff}` (lock: {ruff_version}",
     }
     for path, marker in ruff_markers.items():
         if marker not in surfaces[path]:
@@ -473,7 +468,6 @@ def inspect_project_facts(repository_root: Path = ROOT) -> ProjectFacts:
         head,
         deepagents,
         deepagents_version,
-        ruff,
         ruff_version,
     )
     _validate_document_contracts(texts, head, deepagents_version, ruff_version)

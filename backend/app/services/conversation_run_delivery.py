@@ -100,7 +100,7 @@ def _redact_run_error_message(text: str, secret_values: set[str]) -> str | None:
     """실패 런의 error_message를 값 기반 마스킹 후 저장용으로 정리한다.
 
     run에 주입된 credential 값이 예외 텍스트에 echo되는 케이스를 exact-substring
-    치환으로 가린다(ADR-021 / CLAUDE.md redaction 규칙). run-secret ContextVar는
+    치환으로 가린다(ADR-021). run-secret ContextVar는
     스트림 종료 시 이미 reset되므로 cfg.secret_values를 명시적으로 넘긴다.
     """
     masked = replace_secret_values(

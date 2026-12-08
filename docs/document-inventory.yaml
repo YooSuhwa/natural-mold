@@ -1,38 +1,5 @@
 schema_version: 1
 documents:
-  - path: .agents/skills/deep-agents-core/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/deep-agents-memory/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/deep-agents-orchestration/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/framework-selection/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/langchain-dependencies/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/langchain-fundamentals/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/langchain-middleware/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/langchain-rag/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/langgraph-fundamentals/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/langgraph-human-in-the-loop/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/langgraph-persistence/SKILL.md
-    lifecycle: reference/spec
-    status: reference
   - path: AGENTS.md
     lifecycle: canonical-current
     status: current
@@ -547,6 +514,12 @@ documents:
   - path: docs/qa/chat-transcript-stability.md
     lifecycle: reference/spec
     status: reference
+  - path: docs/qa/instruction-ablation/PREREGISTRATION.md
+    lifecycle: generated-evidence
+    status: generated
+  - path: docs/qa/instruction-ablation/REPORT.md
+    lifecycle: generated-evidence
+    status: generated
   - path: docs/refactoring-plan-2026-07.md
     lifecycle: active-plan
     status: active
@@ -608,12 +581,6 @@ documents:
     lifecycle: reference/spec
     status: reference
     index: references
-  - path: frontend/AGENTS.md
-    lifecycle: canonical-current
-    status: current
-  - path: frontend/CLAUDE.md
-    lifecycle: canonical-current
-    status: current
   - path: frontend/DESIGN.md
     lifecycle: reference/spec
     status: reference

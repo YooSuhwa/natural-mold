@@ -74,7 +74,7 @@
   continuously validate/retry the PostgreSQL advisory-lock leader, fence stale
   scheduled triggers, and reconcile shared trigger definitions without resetting
   unchanged interval cadence. Unit and disposable-PostgreSQL handoff tests cover it.
-- [ ] Keep `docs/ARCHITECTURE.md`, `docs/PRD.md`, `AGENTS.md`, and README files
+- [ ] Keep `docs/ARCHITECTURE.md`, `docs/PRD.md`, and README files
   synchronized after migrations or runtime module splits.
 - [ ] Treat Rubric, total technical-debt cleanup, domain relocation,
   attachment/video expansion, async subagents, general StoreBackend adoption,

@@ -23,7 +23,7 @@ function shouldShow(user: User): boolean {
  * Self-deciding root — reads session and only mounts the inner dialog when
  * onboarding should fire. The Inner component owns its own `open` state and
  * remounts via `key={user.id}` so we never need to sync prop→state in an
- * effect (React 19 anti-pattern, see frontend/AGENTS.md).
+ * effect.
  */
 export function OnboardingDialog() {
   const { data: user } = useSession()

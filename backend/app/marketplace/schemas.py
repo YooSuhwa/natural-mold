@@ -1,7 +1,5 @@
 """Pydantic schemas — marketplace catalog/install/publish API contracts.
 
-Per ``docs/design-docs/marketplace-module-contracts.md`` §3 + Spec §10.8.
-
 Leaf module — must not import from any other ``app.marketplace`` module.
 Only standard typing + ``app.models`` (forward refs) allowed.
 """
@@ -51,9 +49,7 @@ class ResourcePublicationSummaryOut(BaseModel):
         "disabled",
     ]
     item_id: uuid.UUID | None = None
-    visibility: Literal[
-        "private", "restricted", "public", "unlisted", "system"
-    ] | None = None
+    visibility: Literal["private", "restricted", "public", "unlisted", "system"] | None = None
     status: Literal["draft", "published", "deprecated", "disabled"] | None = None
     is_listed: bool = False
     latest_version_id: uuid.UUID | None = None
@@ -208,9 +204,7 @@ class InstallMarketplaceItemIn(BaseModel):
     name_override: str | None = None
     credential_bindings: dict[str, uuid.UUID] = Field(default_factory=dict)
     install_missing_credentials: Literal["reject", "needs_setup"] = "needs_setup"
-    install_mode: Literal[
-        "reuse_or_update", "new_copy", "overwrite_existing"
-    ] = "reuse_or_update"
+    install_mode: Literal["reuse_or_update", "new_copy", "overwrite_existing"] = "reuse_or_update"
 
 
 class UpdateMarketplaceInstallationIn(BaseModel):
@@ -264,9 +258,9 @@ class CreateAgentFromBlueprintIn(BaseModel):
     model_id: uuid.UUID | None = None
     model_fallback_ids: list[uuid.UUID] | None = None
     credential_bindings: dict[str, uuid.UUID] = Field(default_factory=dict)
-    dependency_strategy: Literal[
-        "reuse_existing", "install_missing", "always_new"
-    ] = "install_missing"
+    dependency_strategy: Literal["reuse_existing", "install_missing", "always_new"] = (
+        "install_missing"
+    )
 
 
 # ---------------------------------------------------------------------------

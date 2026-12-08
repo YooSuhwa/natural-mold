@@ -1,7 +1,5 @@
 """Regression guard for the low-noise ruff rule batch — lint plan item E.
 
-CI-gate rule (CLAUDE.md): when a lint gate gains exemptions, commit
-negative regression tests proving that blocked cases are still blocked.
 Item E enables ``DTZ, C4, SLF, RET, PTH, PT, N`` with these exemptions in
 ``pyproject.toml``:
 

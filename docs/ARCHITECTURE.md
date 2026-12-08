@@ -2,17 +2,6 @@
 
 <!-- project-current-source: migration=i100_agent_office_appearance; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-06 -->
 
-> Last updated: 2026-09-10
-> Source basis: current tracked repository source, recent runtime commits, and
-> the files under `backend/app/`,
-> `frontend/src/`, and `frontend/e2e/`.
-
-Moldy is a multi-user no-code AI agent builder. The current codebase is no
-longer an M1/M2 migration plan: it runs on `deepagents.create_deep_agent`, uses
-LangGraph `AsyncPostgresSaver`, has JWT + HttpOnly cookie auth, and includes
-marketplace, memory, Agent API, audit, generated artifacts, subagents, and
-schedule productization.
-
 ## Current Snapshot
 
 | Area | Current source state |
@@ -48,73 +37,12 @@ Backend (FastAPI)
 
 ## Backend Composition
 
-### App Startup
-
-`backend/app/main.py` owns process-level setup:
-
-- production safety checks for secrets, cookies, CORS, and first-user-admin
-- default model/template seeding
-- local E2E user seeding outside production
-- default marketplace skill seeding
-- system credential bootstrap from environment in non-production
-- LangGraph checkpointer initialization
-- hook registration and spend writer startup
-- continuously monitored scheduler leadership via a Postgres advisory lock, with
-  automatic takeover and shared trigger reconciliation across backend processes
-- recurring jobs for credential rotation, model/MCP health, model catalog updates,
-  EventBroker GC, refresh-token GC, and skill runtime cleanup
-
-### Router Surface
-
-`backend/app/routers/` is split by resource and workflow:
-
-| Router group | Purpose |
-|--------------|---------|
-| `auth`, `credentials`, `system_llm_settings` | login/session, user/system credentials, operator model slots |
-| `agents`, `builder`, `assistant` | agent CRUD, conversational builder, assistant panel |
-| `conversations` facade | includes `conversation_crud`, `conversation_messages`, `conversation_branches`, `conversation_files`, `conversation_traces` |
-| `tools`, `mcp`, `skills`, `models`, `templates` | resource catalogs and settings |
-| `marketplace` | item list/detail, install/update/uninstall, publish/version/ACL/admin listing |
-| `memory`, `artifacts`, `shares`, `feedback` | memory controls, generated file library, public shares, feedback |
-| `triggers`, `usage`, `audit`, `health`, `uploads` | schedules, spend/usage, audit log, health and uploads |
-| `agent_api`, `agent_runtime_api` | external `/v1` Agent API and runtime compatibility endpoints |
-
-### Service Layer
-
-The backend keeps the Router -> Service -> Model direction:
-
-- `agent_invocation_service.py` builds `AgentConfig` for chat, trigger, and API
-  sources, including identity resolution, credential subject, fallback chain,
-  tool config, skill descriptors, and subagent config.
-- `conversation_stream_service.py`, `conversation_branch_service.py`,
-  `conversation_file_service.py`, and `conversation_audit_service.py` hold the
-  post-`243b5db` conversation responsibilities that used to sit in one router.
-- `marketplace/*_service.py` handles resource visibility, installation,
-  publish/version snapshots, credential requirements, redaction, and k-skill import.
-- `memory_service.py` resolves user/agent memory policies and stores records or
-  approval proposals.
-- `artifact_service.py` and `artifact_storage.py` persist generated file metadata
-  and local artifact bytes introduced by `m59_conversation_artifacts`.
+The [app factory](../backend/app/main.py) registers routers and manages process startup.
+The [database models](../backend/app/models/) and [API schemas](../backend/app/schemas/) define storage and HTTP contracts.
 
 ## Agent Runtime
 
-`backend/app/agent_runtime/executor.py` is now a compatibility facade. Commit
-`e2178d6` split the implementation into focused modules:
-
-| Module | Responsibility |
-|--------|----------------|
-| `runtime_config.py` | `AgentConfig`, `RuntimeComponents`, data root |
-| `runtime_component_builder.py` | model candidates, fallback/retry middleware, tools, skills, memory, permissions, subagents |
-| `agent_stream_runner.py` | streaming/invoke execution, hooks, Langfuse context |
-| `langgraph_agent_stream_runner.py` | LangGraph v3 protocol execution and resume runs |
-| `mcp_tool_loader.py` | MCP runtime tool loading and error stubs |
-| `skill_executor.py` | `execute_in_skill`, shell var expansion, subprocess timeout |
-| `streaming.py` | LangGraph events -> internal SSE events, usage, traces, artifacts |
-| `langgraph_streaming.py` | LangGraph v3 events -> Agent Streaming Protocol events, broker, trace persistence, side effects |
-| `checkpointer.py` | global `AsyncPostgresSaver` lifecycle |
-| `model_factory.py` | provider-specific chat model construction and quirks |
-| `middleware_registry.py` | 22 middleware catalog and explicit/provider middleware split |
-| `subagents.py` | parent/child agent delegation config |
+The [runtime component builder](../backend/app/agent_runtime/runtime_component_builder.py) assembles the model, tools, middleware and subagents.
 
 ### Middleware assembly
 
@@ -226,21 +154,6 @@ The current skill runtime is selected-skill based, not a broad `/skills/` mount:
 
 ## Data Model Groups
 
-Alembic head is `i100_agent_office_appearance`. The ORM groups tables as follows:
-
-| Group | Tables / models |
-|-------|-----------------|
-| Identity/auth | `users`, `refresh_tokens` |
-| Agents | `agents`, `agent_tools`, `agent_skills`, `agent_mcp_tools`, `agent_subagents`, `models`, `templates` |
-| Runtime/chat | `conversations`, LangGraph checkpoint tables, `message_events`, `message_event_chunks`, `message_attachments`, `message_feedback`, `conversation_artifacts`, `artifact_versions` |
-| External API | `agent_deployments`, `agent_api_keys`, `agent_api_key_deployments`, `agent_api_threads`, `agent_api_runs` |
-| Scheduling | `agent_triggers`, `agent_trigger_runs` |
-| Resources | `tools`, `skills`, `mcp_servers`, `mcp_tools`, marketplace item/version/ACL/installation/publication/binding tables |
-| Credentials | `credentials`, `credential_defaults`, `credential_audit_logs` |
-| Memory | `user_memory_settings`, `agent_memory_settings`, `memory_records`, `memory_proposals` |
-| Observability/usage | `token_usages`, daily spend rollups, `health_check_history`, `audit_events` |
-| Settings | `system_llm_settings` |
-
 There is no standalone `messages` ORM model in the current source. Conversation
 message state is reconstructed from LangGraph checkpoints and persisted event
 traces; `message_events` and chunk rows support streaming resume, traces, share
@@ -268,18 +181,6 @@ Tool marketplace remains out of scope. Runtime tools are still seeded or defined
 through code/registry and attached to agents, MCP servers, or skills.
 
 ## Frontend Map
-
-`frontend/src/app/` includes product surfaces for:
-
-- auth: `/login`, `/register`
-- agents: list/detail, chat, settings, visual settings, manual/template/conversational creation
-- chat traces: `/agents/[agentId]/conversations/[conversationId]/traces`
-- resources: `/tools`, `/skills`, `/mcp-servers`, `/credentials`, `/models`
-- marketplace: `/marketplace`, detail pages, `/settings/marketplace-admin`
-- settings: system credentials, system LLM, Agent API, memory, schedules, audit,
-  security, usage, artifacts, appearance
-- shared conversations: `/shared/[shareId]`
-- artifact library: `/artifacts`
 
 State flow:
 

@@ -21,7 +21,8 @@ fi
 
 # main checkout 의 경로 — git worktree list 에서 첫 번째 (= bare/main) 항목.
 # 일반적으로 prunable 가 아닌 첫 항목이 main.
-main_path=$(git worktree list --porcelain | awk '/^worktree /{print $2; exit}')
+IFS= read -r -d '' first_entry < <(git worktree list --porcelain -z)
+main_path=${first_entry#worktree }
 if [[ -z "$main_path" ]]; then
   echo "✗ 'git worktree list' 결과가 비어있습니다." >&2
   exit 1
@@ -41,65 +42,46 @@ if [[ ! -f "$main_env" ]]; then
   exit 1
 fi
 
-# 기존 .env 가 일반 파일이면 — 사용자가 직접 만든 worktree-local 파일.
-# 충돌을 피하려 백업 후 symlink 로 교체.
-if [[ -f "$worktree_env" && ! -L "$worktree_env" ]]; then
-  backup="$worktree_env.bak-$(date +%s)"
-  echo "⚠ 기존 backend/.env 는 일반 파일입니다 — $backup 으로 백업 후 symlink 로 교체"
-  mv "$worktree_env" "$backup"
-fi
-
-# Relative symlink — main checkout 이 이동하지 않는 한 안전. worktree 가
-# repository 어디에 있든 정확히 main backend/.env 를 가리킨다.
-mkdir -p "$(dirname "$worktree_env")"
-rel_target=$(python3 -c "import os.path; print(os.path.relpath('$main_env', start='$(dirname "$worktree_env")'))")
-ln -sf "$rel_target" "$worktree_env"
-
-# 결과 검증
-if [[ ! -f "$worktree_env" ]]; then
-  echo "✗ symlink 가 resolve 되지 않습니다: $(readlink "$worktree_env")" >&2
-  exit 1
-fi
-
-echo "✓ backend/.env → $(readlink "$worktree_env")"
-echo "  resolved → $(python3 -c "import os; print(os.path.realpath('$worktree_env'))")"
-
-# --- ADR-018 — backend/data symlink ---------------------------------------
-# DB는 main과 공유되는데 backend/data/ 가 worktree마다 별도면 publish/install
-# 시 본문 파일이 worktree 안에만 생성된다. worktree를 정리하면 DB에는 row만
-# 남고 파일이 사라지는 사고가 2026-05-23에 발생. 같은 .env symlink 패턴을
-# data/ 에도 적용해 main backend/data 를 직접 가리키게 한다.
-main_data="$main_path/backend/data"
 worktree_data="$toplevel/backend/data"
+main_data="$main_path/backend/data"
+mkdir -p "$main_data" "$toplevel/backend"
 
-mkdir -p "$main_data"
-
-# worktree에 일반 디렉토리가 이미 있으면 비어있을 때만 자동 제거 후 symlink.
-# 안에 데이터가 있으면 — 사용자가 worktree 안에서 publish/install 한 결과 —
-# 자동 제거 위험하니 수동 조치 안내만 출력.
-if [[ -d "$worktree_data" && ! -L "$worktree_data" ]]; then
-  if [[ -z "$(ls -A "$worktree_data" 2>/dev/null)" ]]; then
-    rmdir "$worktree_data"
-  else
-    backup="$worktree_data.bak-$(date +%s)"
-    echo
-    echo "⚠ 기존 backend/data/ 는 일반 디렉토리이고 내용물이 있습니다."
-    echo "  worktree 안 데이터가 main 과 분리되어 storage_path 가 깨질 수 있습니다."
-    echo "  수동 조치:"
-    echo "    1) worktree 안에서 띄운 dev server 가 있으면 종료"
-    echo "    2) mv '$worktree_data' '$backup'   # 백업"
-    echo "    3) bash scripts/worktree-setup.sh   # 재실행"
-    echo
+# Keep local artifacts intact if the user needs to reconcile two stores.
+if [[ -L "$worktree_data" ]]; then
+  if [[ ! "$worktree_data" -ef "$main_data" ]]; then
+    echo "기존 backend/data 링크가 main과 다릅니다: $worktree_data" >&2
+    exit 1
+  fi
+elif [[ -e "$worktree_data" ]]; then
+  if ! rmdir "$worktree_data"; then
+    echo "기존 backend/data를 보존했습니다. 내용을 확인한 뒤 다시 실행하세요." >&2
+    exit 1
   fi
 fi
 
-if [[ ! -e "$worktree_data" ]]; then
-  rel_data_target=$(python3 -c "import os.path; print(os.path.relpath('$main_data', start='$(dirname "$worktree_data")'))")
-  ln -sf "$rel_data_target" "$worktree_data"
-  echo "✓ backend/data → $(readlink "$worktree_data")"
-elif [[ -L "$worktree_data" ]]; then
-  echo "✓ backend/data → $(readlink "$worktree_data") (이미 symlink)"
+if [[ -d "$worktree_env" ]]; then
+  echo "backend/.env 경로에 디렉터리가 있습니다: $worktree_env" >&2
+  exit 1
 fi
+
+if [[ -f "$worktree_env" && ! -L "$worktree_env" ]]; then
+  backup=$(mktemp "$worktree_env.bak-XXXXXXXX")
+  mv "$worktree_env" "$backup"
+  echo "기존 backend/.env 백업: $backup"
+fi
+
+relative_target() {
+  python3 -c 'import os, sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$1" "$toplevel/backend"
+}
+
+if [[ ! -L "$worktree_env" || ! "$worktree_env" -ef "$main_env" ]]; then
+  ln -sf "$(relative_target "$main_env")" "$worktree_env"
+fi
+if [[ ! -L "$worktree_data" ]]; then
+  ln -s "$(relative_target "$main_data")" "$worktree_data"
+fi
+echo "✓ backend/.env → $(readlink "$worktree_env")"
+echo "✓ backend/data → $(readlink "$worktree_data")"
 
 echo
 echo "다음 가이드:"

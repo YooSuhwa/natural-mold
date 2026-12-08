@@ -1,7 +1,5 @@
 """Regression guard for the ruff bandit (``S``) gate — lint plan item C.
 
-CI-gate rule (CLAUDE.md): when a lint gate gains exemptions, commit
-negative regression tests proving that blocked cases are still blocked.
 The exemptions here are the ``tests/*`` / ``alembic/versions/*``
 per-file-ignores in ``pyproject.toml``. These tests pin that:
 

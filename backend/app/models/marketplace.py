@@ -5,7 +5,7 @@ is colocated here even though it strictly belongs to the ``skills`` table
 group — keeping it adjacent to ``MarketplaceInstallation`` makes the
 binding lifecycle obvious (install → bind → run).
 
-Patterns (per ``docs/design-docs/marketplace-module-contracts.md``):
+Mapping details:
 
 * SA 2.0 declarative + ``Mapped`` / ``mapped_column``.
 * ``sa.Uuid()`` (portable) — Postgres backs it with ``UUID``, SQLite with

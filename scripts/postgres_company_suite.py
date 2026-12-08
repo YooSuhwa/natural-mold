@@ -14,6 +14,7 @@ COMPANY_ADMINISTRATION_MODULES: Final[tuple[str, ...]] = (
     "tests/integration/test_conversation_gate_migration.py",
     "tests/integration/test_tenant_role_audit_migration.py",
     "tests/integration/test_room_schema_migration.py",
+    "tests/integration/test_migrated_model_tables.py",
     "tests/integration/test_room_member_confirmation_migration.py",
     "tests/integration/test_room_work_migration.py",
     "tests/integration/test_room_work_constraints.py",

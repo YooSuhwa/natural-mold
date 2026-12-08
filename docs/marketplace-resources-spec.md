@@ -166,49 +166,7 @@
 
 ### 3.2 `marketplace_items` (m40)
 
-```sql
-CREATE TABLE marketplace_items (
-  id UUID PRIMARY KEY,
-  resource_type VARCHAR(20) NOT NULL,
-  owner_user_id UUID NULL REFERENCES users(id) ON DELETE SET NULL,
-  is_system BOOLEAN NOT NULL DEFAULT FALSE,
-  is_listed BOOLEAN NOT NULL DEFAULT FALSE,
-
-  name VARCHAR(200) NOT NULL,
-  slug VARCHAR(220) NOT NULL,
-  description TEXT NULL,
-  icon_url TEXT NULL,
-
-  visibility VARCHAR(20) NOT NULL DEFAULT 'private',
-  status VARCHAR(20) NOT NULL DEFAULT 'draft',
-  moderation_status VARCHAR(20) NOT NULL DEFAULT 'approved',
-
-  source_kind VARCHAR(40) NULL,
-  source_url TEXT NULL,
-  source_external_id VARCHAR(240) NULL,
-
-  latest_version_id UUID NULL,
-  tags JSON NULL,
-  categories JSON NULL,
-  locale VARCHAR(20) NULL,
-  metadata JSON NULL,
-
-  created_at TIMESTAMP NOT NULL,
-  updated_at TIMESTAMP NOT NULL,
-  published_at TIMESTAMP NULL,
-
-  CONSTRAINT ck_marketplace_resource_type CHECK (resource_type IN ('agent', 'mcp', 'skill')),
-  CONSTRAINT ck_marketplace_visibility CHECK (visibility IN ('private', 'restricted', 'public', 'unlisted', 'system')),
-  CONSTRAINT ck_marketplace_status CHECK (status IN ('draft', 'published', 'deprecated', 'disabled')),
-  CONSTRAINT ck_marketplace_system_owner CHECK ((is_system = false) OR (owner_user_id IS NULL))
-);
-
-CREATE UNIQUE INDEX uq_marketplace_items_system_slug
-  ON marketplace_items(resource_type, slug) WHERE is_system = true;
-CREATE UNIQUE INDEX uq_marketplace_items_owner_slug
-  ON marketplace_items(owner_user_id, resource_type, slug) WHERE owner_user_id IS NOT NULL;
-CREATE INDEX ix_marketplace_items_listed ON marketplace_items(is_listed, visibility, status);
-```
+테이블 정의는 [m40_marketplace_tables.py](../backend/alembic/versions/m40_marketplace_tables.py)를 참고한다.
 
 - `source_kind`: `user`, `k-skill`, `import`, `system_seed`
 - `source_external_id`: k-skill의 경우 upstream skill name
@@ -217,52 +175,11 @@ CREATE INDEX ix_marketplace_items_listed ON marketplace_items(is_listed, visibil
 
 ### 3.3 `marketplace_item_acl` (m40)
 
-```sql
-CREATE TABLE marketplace_item_acl (
-  item_id UUID NOT NULL REFERENCES marketplace_items(id) ON DELETE CASCADE,
-  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  permission VARCHAR(20) NOT NULL DEFAULT 'install',
-  created_at TIMESTAMP NOT NULL,
-  PRIMARY KEY (item_id, user_id),
-  CONSTRAINT ck_marketplace_acl_permission CHECK (permission IN ('view', 'install', 'manage'))
-);
-```
+테이블 정의는 [m40_marketplace_tables.py](../backend/alembic/versions/m40_marketplace_tables.py)를 참고한다.
 
 ### 3.4 `marketplace_versions` (m40)
 
-```sql
-CREATE TABLE marketplace_versions (
-  id UUID PRIMARY KEY,
-  item_id UUID NOT NULL REFERENCES marketplace_items(id) ON DELETE CASCADE,
-  version_label VARCHAR(80) NOT NULL,
-  version_number INTEGER NOT NULL,
-
-  resource_type VARCHAR(20) NOT NULL,
-  payload_kind VARCHAR(40) NOT NULL,
-  payload JSON NOT NULL,
-  storage_path VARCHAR(500) NULL,
-  content_hash VARCHAR(64) NOT NULL,
-  size_bytes INTEGER NOT NULL DEFAULT 0,
-
-  credential_requirements JSON NULL,
-  dependency_requirements JSON NULL,
-  execution_profile JSON NULL,
-  release_notes TEXT NULL,
-
-  source_commit VARCHAR(80) NULL,
-  source_ref VARCHAR(120) NULL,
-  source_path TEXT NULL,
-
-  created_by UUID NULL REFERENCES users(id) ON DELETE SET NULL,
-  created_at TIMESTAMP NOT NULL,
-
-  CONSTRAINT ck_marketplace_version_resource_type CHECK (resource_type IN ('agent', 'mcp', 'skill')),
-  CONSTRAINT ck_marketplace_payload_kind CHECK (payload_kind IN ('skill_package', 'agent_spec', 'mcp_template'))
-);
-
-CREATE UNIQUE INDEX uq_marketplace_versions_item_number ON marketplace_versions(item_id, version_number);
-CREATE INDEX ix_marketplace_versions_content_hash ON marketplace_versions(content_hash);
-```
+테이블 정의는 [m40_marketplace_tables.py](../backend/alembic/versions/m40_marketplace_tables.py)를 참고한다.
 
 Version immutability:
 
@@ -271,83 +188,15 @@ Version immutability:
 
 ### 3.5 `marketplace_installations` (m40)
 
-```sql
-CREATE TABLE marketplace_installations (
-  id UUID PRIMARY KEY,
-  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  item_id UUID NOT NULL REFERENCES marketplace_items(id) ON DELETE CASCADE,
-  version_id UUID NOT NULL REFERENCES marketplace_versions(id) ON DELETE RESTRICT,
-  resource_type VARCHAR(20) NOT NULL,
-
-  installed_agent_id UUID NULL REFERENCES agents(id) ON DELETE CASCADE,
-  installed_mcp_server_id UUID NULL REFERENCES mcp_servers(id) ON DELETE CASCADE,
-  installed_skill_id UUID NULL REFERENCES skills(id) ON DELETE CASCADE,
-
-  install_status VARCHAR(30) NOT NULL DEFAULT 'active',
-  is_dirty BOOLEAN NOT NULL DEFAULT FALSE,
-  installed_at TIMESTAMP NOT NULL,
-  updated_at TIMESTAMP NOT NULL,
-
-  CONSTRAINT ck_marketplace_install_resource_target CHECK (
-    (resource_type = 'agent' AND installed_agent_id IS NOT NULL AND installed_mcp_server_id IS NULL AND installed_skill_id IS NULL)
-    OR
-    (resource_type = 'mcp' AND installed_agent_id IS NULL AND installed_mcp_server_id IS NOT NULL AND installed_skill_id IS NULL)
-    OR
-    (resource_type = 'skill' AND installed_agent_id IS NULL AND installed_mcp_server_id IS NULL AND installed_skill_id IS NOT NULL)
-  ),
-  CONSTRAINT ck_marketplace_install_status CHECK (install_status IN ('active', 'needs_setup', 'disabled', 'uninstalled'))
-);
-
-CREATE INDEX ix_marketplace_install_user_item ON marketplace_installations(user_id, item_id);
-CREATE INDEX ix_marketplace_install_user_resource ON marketplace_installations(user_id, resource_type);
-```
+테이블 정의는 [m40_marketplace_tables.py](../backend/alembic/versions/m40_marketplace_tables.py)를 참고한다.
 
 ### 3.6 `marketplace_publication_links` (m40)
 
-```sql
-CREATE TABLE marketplace_publication_links (
-  id UUID PRIMARY KEY,
-  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  item_id UUID NOT NULL REFERENCES marketplace_items(id) ON DELETE CASCADE,
-  resource_type VARCHAR(20) NOT NULL,
-
-  source_agent_id UUID NULL REFERENCES agents(id) ON DELETE CASCADE,
-  source_mcp_server_id UUID NULL REFERENCES mcp_servers(id) ON DELETE CASCADE,
-  source_skill_id UUID NULL REFERENCES skills(id) ON DELETE CASCADE,
-
-  created_at TIMESTAMP NOT NULL,
-  updated_at TIMESTAMP NOT NULL,
-
-  CONSTRAINT ck_pub_link_resource_type CHECK (resource_type IN ('agent', 'mcp', 'skill')),
-  CONSTRAINT ck_pub_link_target CHECK (
-    (resource_type = 'agent' AND source_agent_id IS NOT NULL AND source_mcp_server_id IS NULL AND source_skill_id IS NULL)
-    OR
-    (resource_type = 'mcp' AND source_agent_id IS NULL AND source_mcp_server_id IS NOT NULL AND source_skill_id IS NULL)
-    OR
-    (resource_type = 'skill' AND source_agent_id IS NULL AND source_mcp_server_id IS NULL AND source_skill_id IS NOT NULL)
-  )
-);
-
-CREATE UNIQUE INDEX uq_pub_link_item ON marketplace_publication_links(item_id);
-CREATE INDEX ix_pub_link_resource ON marketplace_publication_links(user_id, resource_type);
-```
+테이블 정의는 [m40_marketplace_tables.py](../backend/alembic/versions/m40_marketplace_tables.py)를 참고한다.
 
 ### 3.7 `skills` 컬럼 확장 (m41)
 
-```sql
-ALTER TABLE skills ADD COLUMN is_system BOOLEAN NOT NULL DEFAULT FALSE;
-ALTER TABLE skills ADD COLUMN source_kind VARCHAR(40) NULL;
-ALTER TABLE skills ADD COLUMN source_marketplace_item_id UUID NULL REFERENCES marketplace_items(id) ON DELETE SET NULL;
-ALTER TABLE skills ADD COLUMN source_marketplace_version_id UUID NULL REFERENCES marketplace_versions(id) ON DELETE SET NULL;
-ALTER TABLE skills ADD COLUMN source_commit VARCHAR(80) NULL;
-ALTER TABLE skills ADD COLUMN credential_requirements JSON NULL;
-ALTER TABLE skills ADD COLUMN execution_profile JSON NULL;
-ALTER TABLE skills ADD COLUMN origin_kind VARCHAR(40) NOT NULL DEFAULT 'created_by_me';
-ALTER TABLE skills ADD COLUMN origin_user_id UUID NULL REFERENCES users(id) ON DELETE SET NULL;
-ALTER TABLE skills ADD COLUMN origin_marketplace_item_id UUID NULL REFERENCES marketplace_items(id) ON DELETE SET NULL;
-ALTER TABLE skills ADD COLUMN origin_marketplace_version_id UUID NULL REFERENCES marketplace_versions(id) ON DELETE SET NULL;
-ALTER TABLE skills ADD COLUMN is_dirty BOOLEAN NOT NULL DEFAULT FALSE;
-```
+테이블 정의는 [m41_skills_marketplace_columns.py](../backend/alembic/versions/m41_skills_marketplace_columns.py)를 참고한다.
 
 Backfill:
 
@@ -359,9 +208,7 @@ System credential과 달리, 시스템에서 가져온 skill도 user_id는 설�
 
 ### 3.8 `agent_skills.config` (m42)
 
-```sql
-ALTER TABLE agent_skills ADD COLUMN config JSON NULL;
-```
+테이블 정의는 [m42_agent_skills_config.py](../backend/alembic/versions/m42_agent_skills_config.py)를 참고한다.
 
 저장 예:
 
@@ -377,21 +224,7 @@ ALTER TABLE agent_skills ADD COLUMN config JSON NULL;
 
 ### 3.9 `skill_credential_bindings` (m43)
 
-```sql
-CREATE TABLE skill_credential_bindings (
-  id UUID PRIMARY KEY,
-  skill_id UUID NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
-  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  requirement_key VARCHAR(120) NOT NULL,
-  credential_id UUID NOT NULL REFERENCES credentials(id) ON DELETE RESTRICT,
-  scope VARCHAR(20) NOT NULL DEFAULT 'skill',
-  created_at TIMESTAMP NOT NULL,
-  updated_at TIMESTAMP NOT NULL,
-
-  CONSTRAINT ck_skill_credential_binding_scope CHECK (scope IN ('skill', 'agent_skill')),
-  UNIQUE (skill_id, user_id, requirement_key, scope)
-);
-```
+테이블 정의는 [m43_skill_credential_bindings.py](../backend/alembic/versions/m43_skill_credential_bindings.py)를 참고한다.
 
 `scope='agent_skill'`는 정규화 마이그레이션 시점을 위한 예약. Phase 1에서는 `scope='skill'`만 사용하고 agent-skill override는 `agent_skills.config`로 처리.
 
@@ -463,14 +296,7 @@ Hosted proxy dependency 표기(version metadata):
 
 ### 5.1 Settings
 
-`backend/app/config.py`에 추가:
-
-```python
-k_skill_upstream_url: str = "https://github.com/NomaDamas/k-skill.git"
-k_skill_upstream_ref: str = "main"
-k_skill_sync_dir: str = "./data/upstreams/k-skill"
-k_skill_builtin_storage_dir: str = "./data/marketplace/k-skill"
-```
+동기화할 저장소와 ref, 다운로드와 게시 파일의 기본 경로는 [설정의 `k_skill_*` 필드](../backend/app/config.py)에서 확인한다.
 
 ### 5.2 CLI
 
@@ -982,99 +808,7 @@ PUT body:
 
 ### 10.8 Pydantic 스키마
 
-`backend/app/marketplace/schemas.py`:
-
-```python
-class MarketplaceVersionSummary(BaseModel):
-    id: UUID
-    version_label: str
-    version_number: int
-    content_hash: str
-    source_commit: str | None = None
-    created_at: datetime
-
-class CredentialRequirementOut(BaseModel):
-    key: str
-    definition_key: str
-    required: bool
-    label: str
-    description: str | None = None
-    fields: list[str]
-    injection: Literal["env", "config"]
-    scope: Literal["user", "system_dependency", "manual"]
-
-class CredentialSummaryOut(BaseModel):
-    status: Literal["none", "optional", "required", "hosted_proxy", "manual_login"]
-    required_count: int = 0
-    optional_count: int = 0
-    missing_required_count: int = 0
-
-class ResourceOriginSummaryOut(BaseModel):
-    kind: Literal["created_by_me", "imported_by_me", "built_in_k_skill", "shared_with_me", "community", "system_seed"]
-    label: str
-    source_name: str | None = None
-    source_user_id: UUID | None = None
-    marketplace_item_id: UUID | None = None
-    marketplace_version_id: UUID | None = None
-
-class ResourcePublicationSummaryOut(BaseModel):
-    state: Literal["not_published", "draft", "published_private", "published_restricted", "published_public_listed", "published_public_unlisted", "published_unlisted", "disabled"]
-    item_id: UUID | None = None
-    visibility: Literal["private", "restricted", "public", "unlisted", "system"] | None = None
-    status: Literal["draft", "published", "deprecated", "disabled"] | None = None
-    is_listed: bool = False
-    latest_version_id: UUID | None = None
-    version_number: int | None = None
-    shared_user_count: int = 0
-
-class MarketplaceInstallationSummary(BaseModel):
-    installed: bool
-    installation_id: UUID | None = None
-    installed_resource_id: UUID | None = None
-    status: Literal["active", "needs_setup", "disabled", "uninstalled"] | None = None
-    update_available: bool = False
-    dirty: bool = False
-
-class MarketplaceItemOut(BaseModel):
-    id: UUID
-    resource_type: Literal["agent", "mcp", "skill"]
-    name: str
-    slug: str
-    description: str | None
-    visibility: str
-    status: str
-    is_system: bool
-    is_listed: bool
-    latest_version: MarketplaceVersionSummary | None
-    credential_summary: CredentialSummaryOut
-    execution_profile: dict[str, Any] | None = None
-    origin_summary: ResourceOriginSummaryOut | None = None
-    publication_summary: ResourcePublicationSummaryOut
-    installation: MarketplaceInstallationSummary
-
-class InstallMarketplaceItemIn(BaseModel):
-    version_id: UUID | None = None
-    name_override: str | None = None
-    credential_bindings: dict[str, UUID] = Field(default_factory=dict)
-    install_missing_credentials: Literal["reject", "needs_setup"] = "needs_setup"
-    install_mode: Literal["reuse_or_update", "new_copy", "overwrite_existing"] = "reuse_or_update"
-
-class UpdateMarketplaceInstallationIn(BaseModel):
-    strategy: Literal["overwrite", "install_new_copy", "keep_current"]
-
-class PublishSkillIn(BaseModel):
-    item_id: UUID | None = None
-    visibility: Literal["private", "restricted", "public", "unlisted"]
-    name: str
-    description: str | None = None
-    tags: list[str] = Field(default_factory=list)
-    categories: list[str] = Field(default_factory=list)
-    release_notes: str | None = None
-    credential_requirements: list[CredentialRequirementIn] = Field(default_factory=list)
-    acl_user_ids: list[UUID] = Field(default_factory=list)
-```
-
-Skill/MCP/Agent 기존 detail 응답에도 `origin_summary`, `publication_summary` 임베드.
+게시·설치 요청과 목록·상세 응답은 [마켓플레이스 스키마](../backend/app/marketplace/schemas.py)에 정의한다. 스킬·MCP·에이전트 상세 응답에도 출처와 게시 요약을 포함한다.
 
 ### 10.9 Dirty State helper
 

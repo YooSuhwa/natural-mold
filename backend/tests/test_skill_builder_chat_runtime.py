@@ -404,7 +404,7 @@ async def test_streaming_projects_validate_skill_result_to_custom_event() -> Non
 
 
 # ---------------------------------------------------------------------------
-# redaction 등록 (영속 경로 pass-through — CLAUDE.md 이름 기반 매처 규칙)
+# redaction 등록 (영속 경로 pass-through)
 # ---------------------------------------------------------------------------
 
 

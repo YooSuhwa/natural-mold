@@ -38,7 +38,7 @@ async def record_evaluation_usage_nonfatal(
     Called AFTER the run's completion is committed, so the completion is never
     rolled back if this write fails or is cancelled — ``asyncio.CancelledError``
     (a BaseException) would otherwise bypass a broad ``except Exception`` and
-    unwind the run's transaction (repo CLAUDE.md cancel-vs-Exception rule).
+    unwind the run's transaction.
     """
     raw_cost = usage.get("cost_usd")
     cost = (

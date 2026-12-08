@@ -1,8 +1,6 @@
 """HiTL ``interrupt_on`` 정책 조립 (BE-S10 분리).
 
-CLAUDE.md 의 HiTL 기본 인터럽트 규칙이 참조하는
-``_default_interrupt_on_from_tools`` 가 이 모듈에 있다 — 위험 메타데이터가
-있는 도구는 별도 미들웨어 설정 없이 기본 ``interrupt_on`` 정책이 붙는다.
+위험 메타데이터가 있는 도구는 별도 미들웨어 설정 없이 기본 ``interrupt_on`` 정책이 붙는다.
 """
 
 from __future__ import annotations

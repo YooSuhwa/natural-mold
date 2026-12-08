@@ -25,7 +25,7 @@ class Settings(AuthzSettings):
     database_url_sync: str = "postgresql://moldy:moldy@localhost:5432/moldy"
     # LangGraph checkpointer pool (psycopg AsyncConnectionPool) is shared by
     # every stream write AND read poll — max 10 serialized unrelated requests
-    # under concurrent slow runs (documented in CLAUDE.md), so warm 2 / cap 20.
+    # under concurrent slow runs, so warm 2 / cap 20.
     checkpointer_pool_min_size: int = 2
     checkpointer_pool_max_size: int = 20
     # SQLAlchemy engine pool (BE-P7). Library defaults were 5+10 with no
