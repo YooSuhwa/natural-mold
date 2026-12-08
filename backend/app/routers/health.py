@@ -11,7 +11,7 @@ Routes:
 from __future__ import annotations
 
 import uuid
-from typing import Any, Literal
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
@@ -40,6 +40,7 @@ from app.error_codes import (
 from app.models.credential import Credential
 from app.models.health_check_history import HealthCheckHistory
 from app.models.model import Model
+from app.schemas.timestamp import UtcDatetime
 from app.services import health_check as health_check_service
 from app.services import mcp_service
 from app.services.credential_resolver import resolve_credential_for_model
@@ -60,7 +61,7 @@ class HealthHistoryEntry(BaseModel):
     latency_ms: int | None
     error_kind: str | None
     error_message: str | None
-    checked_at: Any
+    checked_at: UtcDatetime
 
     model_config = {"from_attributes": True}
 
@@ -75,7 +76,7 @@ class HealthSummaryEntry(BaseModel):
     latency_ms: int | None = None
     error_kind: str | None = None
     error_message: str | None = None
-    checked_at: Any | None = None
+    checked_at: UtcDatetime | None = None
 
 
 # ---------------------------------------------------------------------------
