@@ -13,7 +13,6 @@ from tests.conftest import TestSession
 from tests.test_trigger_executor import _seed_full_setup
 from tests.test_trigger_run_jobs import _alive, _worker
 
-
 type AdmissionState = tuple[tuple[str, ...], frozenset[int]]
 
 
