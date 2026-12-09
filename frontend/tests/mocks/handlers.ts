@@ -1,3 +1,4 @@
+import { backgroundReads } from './background-reads'
 import { http, HttpResponse } from 'msw'
 import {
   mockAgentList,
@@ -35,6 +36,7 @@ const APPROVED_REGISTRATION = {
 }
 
 export const handlers = [
+  ...backgroundReads(API_BASE),
   http.get(`${API_BASE}/api/approvals/pending-count`, () => HttpResponse.json({ count: 0 })),
   http.get(`${API_BASE}/api/me/settings`, () => HttpResponse.json({ settings: [] })),
   http.get(`${API_BASE}/api/me/organizations`, () => {

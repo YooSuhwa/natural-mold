@@ -117,7 +117,7 @@ function accessServer() {
 }
 
 test.describe('Access request → approval → immediate use (E2E #7)', () => {
-  test.skip(process.env.E2E_ORG_AUTHZ !== '1', 'Org-authz role fixtures (plan 16.5) pending')
+  test.skip(process.env.E2E_ORG_AUTHZ !== '1', 'Requires E2E_ORG_AUTHZ=1 in the scripted-full lane')
 
   test('a member requests edit access and uses the skill right after approval', async ({
     page,

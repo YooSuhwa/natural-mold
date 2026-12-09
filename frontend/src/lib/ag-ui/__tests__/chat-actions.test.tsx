@@ -147,9 +147,11 @@ describe('AG-UI chat actions', () => {
           },
         },
       }
-      const config = await result.current.actions.getBranchRunConfig(operation, selected, {
-        custom: { resource_context: [resource] },
-      })
+      const config = await act(() =>
+        result.current.actions.getBranchRunConfig(operation, selected, {
+          custom: { resource_context: [resource] },
+        }),
+      )
       expect(config.custom).toEqual({
         resource_context: [resource],
         moldy: { operation, checkpointId: 'parent-checkpoint', expectedHead: 'current-leaf' },
@@ -206,7 +208,7 @@ describe('AG-UI chat actions', () => {
       activeRunId: 'successor',
       physicalRunId: 'runs-later',
     })
-    await result.current.actions.stopActiveRun()
+    await act(() => result.current.actions.stopActiveRun())
     let resolve!: (value: unknown) => void
     agent.readSnapshot.mockReturnValueOnce(
       new Promise((done) => {
@@ -215,8 +217,10 @@ describe('AG-UI chat actions', () => {
     )
     const pending = result.current.actions.stopActiveRun()
     rerender({ ...options, conversationId: 'conversation-2', activeRunId: 'next' })
-    resolve({ activeRunId: 'public', physicalRunId: 'old-physical' })
-    await pending
+    await act(async () => {
+      resolve({ activeRunId: 'public', physicalRunId: 'old-physical' })
+      await pending
+    })
     expect(mocks.cancel).not.toHaveBeenCalled()
   })
 

@@ -81,21 +81,27 @@ vi.mock('@/components/ui/sidebar', () => ({
   SidebarMenuButton: ({
     children,
     render: renderProp,
+    isActive,
     ...props
   }: {
     children: React.ReactNode
+    isActive?: boolean
     render?: React.ReactElement
     [key: string]: unknown
   }) => {
     if (renderProp && typeof renderProp === 'object' && 'props' in renderProp) {
       const linkProps = renderProp.props as React.AnchorHTMLAttributes<HTMLAnchorElement>
       return (
-        <a {...linkProps} {...props}>
+        <a data-active={isActive} {...linkProps} {...props}>
           {children}
         </a>
       )
     }
-    return <button {...(props as React.ButtonHTMLAttributes<HTMLButtonElement>)}>{children}</button>
+    return (
+      <button data-active={isActive} {...(props as React.ButtonHTMLAttributes<HTMLButtonElement>)}>
+        {children}
+      </button>
+    )
   },
   SidebarMenuItem: ({ children }: { children: React.ReactNode }) => <li>{children}</li>,
   SidebarMenuBadge: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
@@ -105,21 +111,27 @@ vi.mock('@/components/ui/sidebar', () => ({
   SidebarMenuSubButton: ({
     children,
     render: renderProp,
+    isActive,
     ...props
   }: {
     children: React.ReactNode
+    isActive?: boolean
     render?: React.ReactElement
     [key: string]: unknown
   }) => {
     if (renderProp && typeof renderProp === 'object' && 'props' in renderProp) {
       const linkProps = renderProp.props as React.AnchorHTMLAttributes<HTMLAnchorElement>
       return (
-        <a {...linkProps} {...props}>
+        <a data-active={isActive} {...linkProps} {...props}>
           {children}
         </a>
       )
     }
-    return <button {...(props as React.ButtonHTMLAttributes<HTMLButtonElement>)}>{children}</button>
+    return (
+      <button data-active={isActive} {...(props as React.ButtonHTMLAttributes<HTMLButtonElement>)}>
+        {children}
+      </button>
+    )
   },
   SidebarSeparator: () => <hr />,
   useSidebar: () => sidebarMocks.useSidebar(),
@@ -136,8 +148,10 @@ vi.mock('@/components/ui/dropdown-menu', () => ({
   DropdownMenuTrigger: ({
     children,
     render: renderProp,
+    isActive,
   }: {
     children: React.ReactNode
+    isActive?: boolean
     render?: React.ReactElement
   }) => <div>{renderProp || children}</div>,
   DropdownMenuContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,

@@ -26,7 +26,7 @@ async function scriptedAgent(request: Parameters<typeof loginApi>[0]) {
 }
 
 test.describe('Readiness panel → connect → start (E2E #4)', () => {
-  test.skip(process.env.E2E_ORG_AUTHZ !== '1', 'Org-authz role fixtures (plan 16.5) pending')
+  test.skip(process.env.E2E_ORG_AUTHZ !== '1', 'Requires E2E_ORG_AUTHZ=1 in the scripted-full lane')
 
   test('connects my account from the check panel and then starts the chat', async ({
     page,

@@ -30,7 +30,7 @@ const INTERRUPT = {
 }
 
 test.describe('Auth card → OAuth popup → retry (G-05)', () => {
-  test.skip(process.env.E2E_ORG_AUTHZ !== '1', 'Org-authz role fixtures (plan 16.5) pending')
+  test.skip(process.env.E2E_ORG_AUTHZ !== '1', 'Requires E2E_ORG_AUTHZ=1 in the scripted-full lane')
 
   test('restores the card after reload and retries once OAuth completes', async ({
     page,
