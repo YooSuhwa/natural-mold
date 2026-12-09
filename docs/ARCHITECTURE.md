@@ -18,7 +18,7 @@ schedule productization.
 | Area | Current source state |
 |------|----------------------|
 | Backend | FastAPI app factory in `backend/app/main.py` and async SQLAlchemy services |
-| Frontend | Next.js 16.2.2 + React 19.2.4 App Router, `next-intl`, TanStack Query, Jotai |
+| Frontend | Next.js 16.5.1 + React 19.3.1 App Router, `next-intl`, TanStack Query, Jotai |
 | Runtime | LangChain 1.x + LangGraph 1.x + `deepagents>=0.7.11,<0.8.0` (lock: 0.7.11) |
 | Database | PostgreSQL 16, Alembic head `m77_side_chat_link` |
 | Auth | ADR-016 JWT HS256, HttpOnly cookies, CSRF double-submit, refresh rotation, `super_user` |

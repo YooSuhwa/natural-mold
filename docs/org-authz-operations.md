@@ -193,7 +193,7 @@ SaaS로 운영하려면 그 뒤 `DEPLOYMENT_MODE=multi_tenant`로 바꾸고 회�
 
 ## 4. OpenFGA 운영
 
-- 이미지: `openfga/openfga:v1.22.0`. 폐쇄망 설치 번들에 포함합니다. Moldy DB와 분리된 전용 Postgres
+- 이미지: `openfga/openfga:v1.23.0`. 폐쇄망 설치 번들에 포함합니다. Moldy DB와 분리된 전용 Postgres
   (`openfga-postgres`)를 쓰고 `openfga-migrate`가 스키마를 만듭니다. playground는 꺼져 있습니다.
 - OpenFGA 데이터는 Postgres에서 파생된 색인입니다. 원본은 항상 Moldy DB(`resource_grants`, 조직·그룹 테이블)입니다.
 - CLI (`python -m app.authz.cli`, 종료 코드 0 성공·허용 / 1 거부 또는 차이 남음 / 2 사용 오류):

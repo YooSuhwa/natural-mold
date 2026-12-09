@@ -37,7 +37,7 @@ def openfga_url() -> Iterator[str]:
                 f"{label}={owner}",
                 "-p",
                 "127.0.0.1::8080",
-                "openfga/openfga:v1.22.0",
+                "openfga/openfga:v1.23.0",
                 "run",
                 "--datastore-engine=memory",
                 "--playground-enabled=false",
