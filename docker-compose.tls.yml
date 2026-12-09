@@ -64,7 +64,7 @@ services:
   openfga:
     environment:
       OPENFGA_DATASTORE_URI: postgres://openfga:${OPENFGA_DB_PASSWORD:?Set OPENFGA_DB_PASSWORD}@openfga-postgres:5432/openfga?sslmode=verify-full&sslrootcert=/certs/ca.crt
-      # v1.22.0 --http-tls-* options. The image runs as a non-root user; it reads
+      # v1.23.0 --http-tls-* options. The image runs as a non-root user; it reads
       # the 0640 key through the key file's group (see group_add below).
       OPENFGA_HTTP_TLS_ENABLED: "true"
       OPENFGA_HTTP_TLS_CERT: /certs/server.crt

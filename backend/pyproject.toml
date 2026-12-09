@@ -52,7 +52,7 @@ dependencies = [
     "google-auth-oauthlib>=1.0",
     "google-api-python-client>=2.0",
     "python-frontmatter>=1.1.0",
-    "pillow>=12.2.0",
+    "pillow>=13.0.0",
     "deepagents==0.7.32",
     "psycopg-binary>=3.3.3",
     "truststore>=0.10.4",
@@ -63,7 +63,7 @@ dependencies = [
     # probe). Pin bcrypt<5 until passlib 1.8 ships.
     "passlib[bcrypt]>=1.7.4",
     "bcrypt<5",
-    "pyjwt>=2.8",
+    "pyjwt>=2.15.1",
     # EmailStr validation (Pydantic) for /api/auth payloads.
     "email-validator>=2.0",
     "openfga-sdk==0.10.5",

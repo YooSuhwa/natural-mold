@@ -294,7 +294,7 @@ footer{margin-top:64px;padding-top:14px;border-top:1px solid var(--rule);font-fa
 <div class="table-wrap"><table>
 <thead><tr><th style="width:5%">#</th><th style="width:22%">결정</th><th style="width:52%">내용</th><th style="width:21%">근거</th></tr></thead>
 <tbody>
-<tr><td>D1</td><td class="k">권한 엔진 OpenFGA</td><td>v1.22.0 고정, Python SDK <code>openfga-sdk</code> 0.10.5 (비동기 클라이언트, <code>batch_check</code>, 쓰기 충돌 무시 옵션)</td><td>10/3 검토 합의, 10/10 설계 검증</td></tr>
+<tr><td>D1</td><td class="k">권한 엔진 OpenFGA</td><td>v1.23.0 고정, Python SDK <code>openfga-sdk</code> 0.10.5 (비동기 클라이언트, <code>batch_check</code>, 쓰기 충돌 무시 옵션)</td><td>10/3 검토 합의, 10/10 설계 검증</td></tr>
 <tr><td>D2</td><td class="k">관계의 원본은 Postgres</td><td>공유·역할·그룹·위임 관계를 Postgres 테이블에 저장하고 OpenFGA 튜플은 파생 색인으로 둡니다. 화면의 "누가 접근할 수 있나", 만료, 감사, 재구축을 Postgres로 처리합니다</td><td>OpenFGA "Source of Truth" 지침(메타데이터·검색은 앱 DB)</td></tr>
 <tr><td>D3</td><td class="k">자원은 한 조직에, 조직은 한 회사에 속함</td><td>공유 가능 자원에 <code>org_id</code>와 <code>tenant_id</code> 추가. 시스템 자원(<code>is_system</code>)은 <code>org_id</code> 없음. 조직 경계를 넘는 공유는 권한 모듈이 쓰기 시점에 거부</td><td>10/10 테스트: 모델만으로는 다른 조직 사용자 부여를 막지 못함</td></tr>
 <tr><td>D4</td><td class="k">OpenFGA store 하나</td><td>설치형·SaaS 모두 인스턴스당 store 1개. 회사·조직은 <code>tenant:</code>, <code>organization:</code> 객체로 구분. 장애 영향을 회사별로 나눠야 할 때 store 분리(후속)</td><td>Q6</td></tr>
@@ -433,7 +433,7 @@ footer{margin-top:64px;padding-top:14px;border-top:1px solid var(--rule);font-fa
   <text class="t-name" x="314" y="416" text-anchor="middle">연결 상태 서비스</text>
   <text class="t-mono" x="314" y="434" text-anchor="middle">readiness</text>
   <rect class="s-ext" x="776" y="64" width="160" height="76" rx="6"/>
-  <text class="t-tag" x="788" y="80">OPENFGA v1.22.0</text>
+  <text class="t-tag" x="788" y="80">OPENFGA v1.23.0</text>
   <text class="t-title" x="856" y="104" text-anchor="middle">OpenFGA</text>
   <text class="t-mono" x="856" y="122" text-anchor="middle">전용 Postgres</text>
   <!-- legend -->
@@ -2550,7 +2550,7 @@ POST /api/agents/readiness-summary   { "agent_ids": [...] }  →  { "<id>": { "o
     healthcheck: { test: ["CMD-SHELL", "pg_isready -U openfga -d openfga"], interval: 5s, retries: 10 }
 
   openfga-migrate:
-    image: openfga/openfga:v1.22.0
+    image: openfga/openfga:v1.23.0
     command: migrate
     environment:
       OPENFGA_DATASTORE_ENGINE: postgres
@@ -2558,7 +2558,7 @@ POST /api/agents/readiness-summary   { "agent_ids": [...] }  →  { "<id>": { "o
     depends_on: { openfga-postgres: { condition: service_healthy } }
 
   openfga:
-    image: openfga/openfga:v1.22.0
+    image: openfga/openfga:v1.23.0
     command: run
     environment:
       OPENFGA_DATASTORE_ENGINE: postgres
@@ -2576,7 +2576,7 @@ POST /api/agents/readiness-summary   { "agent_ids": [...] }  →  { "<id>": { "o
     command: uv run alembic upgrade head &amp;&amp; uv run python -m app.authz.cli bootstrap &amp;&amp; uv run uvicorn ...</code></pre>
 <ul>
   <li>OpenFGA는 Moldy DB와 분리된 전용 Postgres를 씁니다(OpenFGA 운영 지침: 전용 DB, <code>migrate</code> 명령으로 생성).</li>
-  <li>폐쇄망 설치 번들에 <code>openfga/openfga:v1.22.0</code> 이미지를 포함합니다.</li>
+  <li>폐쇄망 설치 번들에 <code>openfga/openfga:v1.23.0</code> 이미지를 포함합니다.</li>
 </ul>
 <h3>15.2 설정</h3>
 <div class="table-wrap"><table>
@@ -2612,7 +2612,7 @@ POST /api/agents/readiness-summary   { "agent_ids": [...] }  →  { "<id>": { "o
 <div class="table-wrap"><table>
 <thead><tr><th style="width:22%">구간</th><th style="width:38%">설정</th><th>같은 호스트 Compose 예외</th></tr></thead>
 <tbody>
-<tr><td>Moldy → OpenFGA</td><td>OpenFGA <code>OPENFGA_HTTP_TLS_ENABLED=true</code>, <code>OPENFGA_HTTP_TLS_CERT</code>, <code>OPENFGA_HTTP_TLS_KEY</code>(v1.22.0 <code>--http-tls-*</code> 옵션). Moldy <code>OPENFGA_API_URL=https://...</code>, 사설 CA는 <code>OPENFGA_CA_CERT</code></td><td>15.1 구성처럼 같은 내부 네트워크에서만 접근하면 http 허용</td></tr>
+<tr><td>Moldy → OpenFGA</td><td>OpenFGA <code>OPENFGA_HTTP_TLS_ENABLED=true</code>, <code>OPENFGA_HTTP_TLS_CERT</code>, <code>OPENFGA_HTTP_TLS_KEY</code>(v1.23.0 <code>--http-tls-*</code> 옵션). Moldy <code>OPENFGA_API_URL=https://...</code>, 사설 CA는 <code>OPENFGA_CA_CERT</code></td><td>15.1 구성처럼 같은 내부 네트워크에서만 접근하면 http 허용</td></tr>
 <tr><td>Moldy → Postgres</td><td><code>DATABASE_URL</code>·<code>MIGRATION_DATABASE_URL</code>(asyncpg)에 <code>ssl=verify-full</code>, 체크포인터용 <code>DATABASE_URL_SYNC</code>(psycopg)에 <code>sslmode=verify-full&amp;sslrootcert=...</code>. 세 URL을 모두 맞춥니다</td><td>같은 호스트 컨테이너면 생략 가능</td></tr>
 <tr><td>OpenFGA → 전용 Postgres</td><td><code>OPENFGA_DATASTORE_URI</code>의 <code>sslmode=verify-full</code></td><td>15.1의 <code>sslmode=disable</code>은 같은 호스트일 때만</td></tr>
 <tr><td>Moldy → OpenBao</td><td><code>VAULT_URL=https://...</code>, 사설 CA는 새 설정 <code>VAULT_CA_CERT</code></td><td>없음</td></tr>
