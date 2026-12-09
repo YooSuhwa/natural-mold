@@ -18,7 +18,6 @@ interface Finding {
 }
 
 test.describe('Org-authz screens — axe', () => {
-  test.skip(process.env.E2E_ORG_AUTHZ !== '1', 'Set E2E_ORG_AUTHZ=1 to run the org-authz axe scan')
   test.use({ actionTimeout: 15_000, viewport: { width: 1440, height: 900 } })
 
   test('org-authz screens have no serious or critical axe violations', async ({

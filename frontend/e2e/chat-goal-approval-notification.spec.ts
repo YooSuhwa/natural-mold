@@ -48,11 +48,6 @@ async function workNotices(request: APIRequestContext, goalId: string, approvalI
   return { approval, completed }
 }
 
-test.skip(
-  process.env.E2E_CHAT_GOAL_NOTIFICATIONS !== '1',
-  'Requires the goal and notification enabled scripted lane',
-)
-
 test('the approval inbox resumes a goal and delivers one separately verified completion', async ({
   request,
 }, testInfo) => {

@@ -13,10 +13,10 @@ jobs:
   authz-model:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Cache OpenFGA CLI 0.8.1
         id: fga-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.cache/openfga/fga_0.8.1_linux_amd64.tar.gz
           key: openfga-cli-0.8.1-e0414ad70850f8070540ad1be7a1e2e861edd6d6e73f6ed2b959c3277f98a54c
@@ -50,10 +50,10 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -98,15 +98,15 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -119,7 +119,7 @@ jobs:
           bash scripts/run-isolated-command.sh --cwd backend -- \
             uv run python ../scripts/run_coverage_gate.py backend --workers 4 \
               --shard ${{ matrix.shard }} --artifact "$RUNNER_TEMP/backend-unit-${{ matrix.shard }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: backend-unit-${{ matrix.shard }}
           path: ${{ runner.temp }}/backend-unit-${{ matrix.shard }}
@@ -133,16 +133,16 @@ jobs:
     steps:
       - name: Require static checks and all unit shards
         run: test "${{ needs.backend-static.result }}" = success && test "${{ needs.backend-unit.result }}" = success
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
       - run: uv sync --frozen --all-extras
         working-directory: backend
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           pattern: backend-unit-*
           path: ${{ runner.temp }}/unit-receipts
@@ -161,10 +161,10 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -197,7 +197,7 @@ jobs:
         run: |
           jq -e '.scenarios[0] | {collection_sha256, executed: .test_receipt.executed_node_ids}' \
             .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json > "$RUNNER_TEMP/${{ matrix.shard }}.json"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: postgres-${{ matrix.shard }}
           path: ${{ runner.temp }}/${{ matrix.shard }}.json
@@ -210,7 +210,7 @@ jobs:
     steps:
       - name: Require all PostgreSQL jobs
         run: test "${{ needs.postgres-shard.result }}" = success
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           pattern: postgres-shard-*
           merge-multiple: true
@@ -234,8 +234,8 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -253,8 +253,8 @@ jobs:
       STORAGE_TEST_S3_KEY: ci-access
       STORAGE_TEST_S3_SECRET: ci-secret-key
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -300,9 +300,9 @@ jobs:
   office:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -318,15 +318,15 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -357,13 +357,13 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -385,7 +385,7 @@ jobs:
             --print-artifact-metadata \
             .omo/evidence/project-restart-consolidated-roadmap/ci-pr-smoke.json \
             >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: >-
           ${{ always() && steps.pr_smoke_artifact_contract.outcome == 'success' &&
               steps.pr_smoke_artifact_contract.outputs.artifact_scope == 'manifest-only' }}
@@ -394,7 +394,7 @@ jobs:
           path: .omo/evidence/project-restart-consolidated-roadmap/ci-pr-smoke.json
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: >-
           ${{ always() && steps.pr_smoke_artifact_contract.outcome == 'success' &&
               steps.pr_smoke_artifact_contract.outputs.artifact_scope == 'full' }}

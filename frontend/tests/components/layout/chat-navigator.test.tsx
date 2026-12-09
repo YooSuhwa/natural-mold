@@ -47,20 +47,8 @@ const sidebarMocks = vi.hoisted(() => {
   return { setOpen, toggleSidebar, useSidebar }
 })
 
-vi.mock('next/link', () => ({
-  default: ({
-    children,
-    href,
-    ...props
-  }: {
-    children: React.ReactNode
-    href: string
-    [key: string]: unknown
-  }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
+vi.mock('next/link', async () => ({
+  default: (await import('../../mocks/next-link')).NextLinkMock,
 }))
 
 vi.mock('next/navigation', () => ({

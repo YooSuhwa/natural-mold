@@ -94,6 +94,35 @@ def test_ci_lanes_are_exact_and_mutually_exclusive() -> None:
     assert _run_body(_named_step(steps, "Govern skips")) == "pnpm --dir frontend lint:e2e-skips"
 
 
+def test_nightly_runs_goal_notifications_and_org_accessibility() -> None:
+    workflow = _workflow("nightly-e2e.yml")
+    _, matrix = workflow.split("matrix:\n", 1)
+    full, goals, axe = re.split(
+        r"^          - name: (?:scripted-full|goal-notifications|org-authz-axe)\n",
+        matrix,
+        maxsplit=3,
+        flags=re.MULTILINE,
+    )[1:]
+
+    assert "controls: {}" in full and "specs: []" in full
+    assert 'E2E_CHAT_GOAL_NOTIFICATIONS: "1"' in goals and "E2E_ORG_AUTHZ:" not in goals
+    assert _nightly_spec_filters(goals) == [
+        "e2e/chat-goal-approval-notification.spec.ts",
+        "e2e/chat-goal-notifications.spec.ts",
+        "e2e/chat-goal-steer-notice.spec.ts",
+    ]
+    assert 'E2E_ORG_AUTHZ: "1"' in axe and "E2E_CHAT_GOAL_NOTIFICATIONS:" not in axe
+    assert _nightly_spec_filters(axe) == ["e2e/a11y/org-authz-axe.spec.ts"]
+    steps = _workflow_steps(workflow)
+    execution = _named_step(steps, "Govern skips and run deterministic full suite")
+    assert "env: ${{ matrix.controls }}" in execution
+    assert "join(matrix.specs, ' ')" in _run_body(execution)
+
+
+def _nightly_spec_filters(matrix_row: str) -> list[str]:
+    return re.findall(r"^              - (e2e/[^\n]+\.spec\.ts)$", matrix_row, re.MULTILINE)
+
+
 def test_all_browser_e2e_workflows_install_locked_chromium_before_execution() -> None:
     execution_steps = {
         "ci.yml": "Govern skips and run deterministic PR smoke",
@@ -116,7 +145,7 @@ def test_artifacts_upload_only_after_redaction_cleanup_with_fixed_retention() ->
     for name, days in expected.items():
         workflow = _workflow(name)
         validation = workflow.index("Validate cleanup and redacted artifact contract")
-        upload = workflow.index("actions/upload-artifact@v4", validation)
+        upload = workflow.index("actions/upload-artifact@", validation)
         assert validation < upload
         assert f"retention-days: {days}" in workflow
         assert "if-no-files-found: error" in workflow
@@ -125,7 +154,7 @@ def test_artifacts_upload_only_after_redaction_cleanup_with_fixed_retention() ->
 def test_pr_smoke_preserves_failure_artifacts_for_diagnosis() -> None:
     workflow_steps = _workflow_steps(_job("pr-scripted-smoke"))
     validation = _named_step(workflow_steps, "Validate cleanup and redacted artifact contract")
-    uploads = tuple(step for step in workflow_steps if "actions/upload-artifact@v4" in step)
+    uploads = tuple(step for step in workflow_steps if "actions/upload-artifact@" in step)
     diagnostic_upload, full_upload = uploads[:2]
 
     assert "id: pr_smoke_artifact_contract" in validation
@@ -184,7 +213,7 @@ def test_frontend_ci_provisions_backend_python_before_script_tests() -> None:
         )
     )
 
-    assert "- uses: astral-sh/setup-uv@v5" in frontend
+    assert "- uses: astral-sh/setup-uv@" in frontend
     assert "cache-dependency-glob: backend/uv.lock" in frontend
     assert backend_sync in frontend
     assert frontend.index(backend_sync) < frontend.index("run_coverage_gate.py frontend")
@@ -201,8 +230,8 @@ def test_backend_ci_provisions_frontend_dependencies_before_isolated_pytest() ->
     )
     isolated_pytest = "bash scripts/run-isolated-command.sh --cwd backend -- \\"
 
-    assert "- uses: pnpm/action-setup@v4" in backend
-    assert "- uses: actions/setup-node@v4" in backend
+    assert "- uses: pnpm/action-setup@" in backend
+    assert "- uses: actions/setup-node@" in backend
     assert "node-version-file: .node-version" in backend
     assert workspace_install in backend
     assert backend.index(workspace_install) < backend.index(isolated_pytest)
@@ -260,7 +289,7 @@ def test_backend_ci_validates_postgres_receipt_and_cleanup_after_lane_failure() 
 def test_pr_smoke_uploads_only_the_validated_export_directory() -> None:
     workflow_steps = _workflow_steps(_job("pr-scripted-smoke"))
     validation = _named_step(workflow_steps, "Validate cleanup and redacted artifact contract")
-    uploads = tuple(step for step in workflow_steps if "actions/upload-artifact@v4" in step)
+    uploads = tuple(step for step in workflow_steps if "actions/upload-artifact@" in step)
     full_upload = uploads[1]
 
     assert "--print-artifact-metadata" in validation
@@ -272,7 +301,7 @@ def test_pr_smoke_uploads_only_the_validated_export_directory() -> None:
 def test_nightly_preserves_validated_failure_artifacts_for_diagnosis() -> None:
     steps = _workflow_steps(_workflow("nightly-e2e.yml"))
     validation = _named_step(steps, "Validate cleanup and redacted artifact contract")
-    uploads = tuple(step for step in steps if "actions/upload-artifact@v4" in step)
+    uploads = tuple(step for step in steps if "actions/upload-artifact@" in step)
 
     assert "id: nightly_artifact_contract" in validation
     assert "if: ${{ always() }}" in validation

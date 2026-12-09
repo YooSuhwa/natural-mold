@@ -128,6 +128,14 @@ const runtimePolicyCaptureSpecGlobs = [
   '**/chat-recovery-discovery.spec.ts',
 ]
 const scriptedFullIgnore = [
+  ...(process.env.E2E_CHAT_GOAL_NOTIFICATIONS === '1'
+    ? []
+    : [
+        '**/chat-goal-approval-notification.spec.ts',
+        '**/chat-goal-notifications.spec.ts',
+        '**/chat-goal-steer-notice.spec.ts',
+      ]),
+  ...(process.env.E2E_ORG_AUTHZ === '1' ? [] : ['**/a11y/org-authz-axe.spec.ts']),
   ...(independentJobEnv ? [] : [`**/${path.posix.basename(INDEPENDENT_JOB_SPEC)}`]),
   '**/deep-research-upgrade-fallback.spec.ts',
   ...LIVE_E2E_SPEC_GLOBS,

@@ -9,9 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.membership_projection import OrgSubject, UserSubject
 from app.authz.membership_sync import MembershipSync
 from app.authz.tenant_scoping import tenant_role_query
+from app.config import settings
 from app.database import is_postgres
 from app.exceptions import AppError
-from app.feature_settings import CHAT_STEER, FEATURES_KEY
+from app.feature_settings import CHAT_STEER, CHAT_WORK_NOTIFICATIONS, FEATURES_KEY
 from app.models.organization import (
     Organization,
     OrganizationMember,
@@ -53,8 +54,14 @@ async def seed_e2e_scope(db: AsyncSession, user: User) -> None:
         db.add(tenant)
         await db.flush()
     features = (tenant.settings or {}).get(FEATURES_KEY)
-    if not isinstance(features, dict) or CHAT_STEER not in features:
-        allowed = {**(features if isinstance(features, dict) else {}), CHAT_STEER: True}
+    defaults = {CHAT_STEER: True}
+    if (
+        E2E_ORG_ID in settings.conversation_goal_org_ids
+        and settings.chat_work_notifications_enabled
+    ):
+        defaults[CHAT_WORK_NOTIFICATIONS] = True
+    allowed = {**defaults, **(features if isinstance(features, dict) else {})}
+    if allowed != features:
         tenant.settings = {**(tenant.settings or {}), FEATURES_KEY: allowed}
         await db.flush()
     if tenant.status != "active":
