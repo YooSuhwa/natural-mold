@@ -25,6 +25,8 @@ it('requires a later authoritative snapshot for the same thread', async () => {
   read('snapshot', 200, snapshot, 'other')
   read('snapshot', 200, { ...snapshot, threadId: 'other' })
   read('snapshot', 503, snapshot)
+  read('history-page?before=older', 200, { snapshot })
+  read('snapshot?runId=other', 200, snapshot)
   await Promise.resolve()
   expect(history.conflicts[0]).toMatchObject({ requiresSnapshot: true, restored: false })
   read('snapshot', 200, snapshot)

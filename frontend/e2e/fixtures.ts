@@ -256,14 +256,15 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
       }
       const status = response.status()
       const url = response.url()
-      if (request.method() === 'GET' && status >= 200 && status < 300)
-        successfulReads.set(url, (successfulReads.get(url) ?? 0) + 1)
       if (
         requestDocumentGenerations.has(request) &&
         request.resourceType() === 'fetch' &&
-        history.observe(response)
-      )
-        return
+        !response.fromServiceWorker()
+      ) {
+        if (request.method() === 'GET' && status >= 200 && status < 300)
+          successfulReads.set(url, (successfulReads.get(url) ?? 0) + 1)
+        if (history.observe(response)) return
+      }
       if (status >= 400 && !isExpectedNonOkResponse(url, status)) {
         recordNetworkFailure(
           persistentNetworkCodes,

@@ -35,7 +35,12 @@ export function observeHistoryRecovery(apiBase: string) {
           .catch(() => {})
         return true
       }
-      if (response.status() === 200 && match[2] !== 'turn-delta') {
+      if (
+        response.status() === 200 &&
+        match[2] !== 'turn-delta' &&
+        !url.searchParams.has('before') &&
+        !url.searchParams.has('runId')
+      ) {
         const preceding = conflicts.filter((item) => item.thread === match[1] && !item.restored)
         if (preceding.length)
           void response

@@ -431,11 +431,11 @@ test.describe('LangGraph v3 regression coverage', () => {
       const prompt = 'E2E_SLOW_STREAM reconnect dedupe'
 
       await page.goto(`/agents/${setup.agentId}/conversations/${conversationId}`)
-      await sendMessage(page, prompt)
+      const acceptedId = await sendMessageForRun(page, conversationId, prompt)
       await expect(page.locator(`[data-moldy-run-spinner="${conversationId}"]`)).toBeVisible({
         timeout: 10_000,
       })
-      await waitForActiveRun(request, conversationId)
+      expect(await waitForActiveRun(request, conversationId)).toBe(acceptedId)
 
       await page.reload()
       const restoredSpinner = page.locator(`[data-moldy-run-spinner="${conversationId}"]`)
