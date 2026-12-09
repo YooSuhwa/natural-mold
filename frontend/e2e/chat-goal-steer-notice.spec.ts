@@ -201,15 +201,16 @@ async function signInToEmptyContext(
   return { inbox, headers: { 'X-CSRF-Token': csrf } }
 }
 
+test.skip(
+  process.env.E2E_CHAT_GOAL_NOTIFICATIONS !== '1',
+  'Requires the goal and notification enabled scripted lane',
+)
+
 test('a goal edited during a tool call delivers one verified result after a fresh sign-in', async ({
   page,
   request,
   browser,
 }, testInfo) => {
-  test.skip(
-    process.env.E2E_CHAT_GOAL_NOTIFICATIONS !== '1',
-    'Requires the goal and notification enabled scripted lane',
-  )
   test.setTimeout(180_000)
   page.setDefaultTimeout(12_000)
   const headers = await loginApi(request)
