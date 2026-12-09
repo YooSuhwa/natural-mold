@@ -37,6 +37,9 @@ test.describe('Readiness panel → connect → start (E2E #4)', () => {
       await page.goto(`/agents/${agentId}/conversations/new`)
 
       await expect(page.getByText('필수 항목 1개 연결이 필요해요')).toBeVisible({ timeout: 20_000 })
+      await expect(page.locator('textarea[data-moldy-composer-input="true"]').last()).toBeEditable({
+        timeout: 20_000,
+      })
       await page.getByRole('button', { name: '점검 보기' }).click()
       const panel = page.getByRole('dialog')
       await expect(panel.getByText('Slack')).toBeVisible()
