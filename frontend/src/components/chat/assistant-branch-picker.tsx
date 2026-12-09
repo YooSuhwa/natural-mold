@@ -55,14 +55,14 @@ export function BranchPicker() {
     () => meta.siblingCheckpointIds ?? [],
     [meta.siblingCheckpointIds],
   )
-  const streamingBranch = useAuiState((s) =>
-    s.thread.isRunning &&
-    s.message.role === 'assistant' &&
-    s.message.status?.type === 'running' &&
-    s.message.branchCount > 1
-      ? { branchIndex: s.message.branchNumber - 1, branchTotal: s.message.branchCount }
-      : null,
+  const liveCount = useAuiState((s) =>
+    s.thread.isRunning && s.message.role === 'assistant' && s.message.status?.type === 'running'
+      ? s.message.branchCount
+      : 0,
   )
+  const branchNumber = useAuiState((s) => s.message.branchNumber)
+  const streamingBranch =
+    liveCount > 1 ? { branchIndex: branchNumber - 1, branchTotal: liveCount } : null
   const displayOnly = meta.moldyBranchPickerDisplayOnly === true || !!streamingBranch
 
   const switchTo = useCallback(
