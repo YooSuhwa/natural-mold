@@ -69,13 +69,13 @@ describe('E2E lane contract', () => {
       'Only --workers=1 and --retries=0',
     )
   })
-  it('fails before lane startup unless the launcher uses Node 22', () => {
+  it('fails before lane startup unless the launcher uses Node 26.15.0', () => {
     // Given: supported and unsupported Node version strings from the launcher boundary.
 
-    // When / Then: only major version 22 can continue, with a stable nonsecret failure message.
-    expect(() => assertE2ELaneNodeVersion('v22.18.0')).not.toThrow()
-    expect(() => assertE2ELaneNodeVersion('v25.8.1')).toThrow('E2E lanes require Node.js 22.')
-    expect(() => assertE2ELaneNodeVersion('not-a-version')).toThrow('E2E lanes require Node.js 22.')
+    // When / Then: only the pinned version can continue, with a stable nonsecret failure message.
+    expect(() => assertE2ELaneNodeVersion('v26.15.0')).not.toThrow()
+    expect(() => assertE2ELaneNodeVersion('v26.14.0')).toThrow('E2E lanes require Node.js 26.15.0.')
+    expect(() => assertE2ELaneNodeVersion('not-a-version')).toThrow('E2E lanes require Node.js 26.15.0.')
   })
 
   it('builds once with webpack and serves the isolated production frontend', () => {
@@ -108,7 +108,7 @@ describe('E2E lane contract', () => {
 
   it('gives production web servers enough time to build on a cold CI runner', () => {
     // Given: the production E2E lane builds Next.js before Playwright can connect.
-    const config = readFileSync(path.join(frontendRoot, 'playwright.config.ts'), 'utf8')
+    const config = readFileSync(path.join(frontendRoot, 'playwright.config.mts'), 'utf8')
 
     // When / Then: both owned servers use an explicit budget instead of Playwright's 60s default.
     expect(getPlaywrightWebServerTimeout()).toBe(180_000)

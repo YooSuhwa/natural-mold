@@ -157,7 +157,7 @@ def test_changed_python_type_ratchet_bootstrap_exception_is_bounded() -> None:
 
 def test_all_deterministic_profiles_forbid_retries() -> None:
     config = (REPO_ROOT / "scripts/project-gates.json").read_text(encoding="utf-8")
-    playwright = (REPO_ROOT / "frontend/playwright.config.ts").read_text(encoding="utf-8")
+    playwright = (REPO_ROOT / "frontend/playwright.config.mts").read_text(encoding="utf-8")
 
     assert '"retries": 0' in config
     assert "retries: executionPolicy.retries" in playwright

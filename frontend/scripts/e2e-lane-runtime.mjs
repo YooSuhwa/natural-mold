@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import { validateOrgAuthzOptIn } from './e2e-lane-org-authz.mjs'
 
@@ -67,8 +69,10 @@ function hasNonEmptyValue(environment, name) {
 }
 
 export function assertE2ELaneNodeVersion(version) {
-  if (!/^v?22(?:\.|$)/.test(version)) {
-    throw new Error('E2E lanes require Node.js 22.')
+  const scriptDir = path.dirname(fileURLToPath(import.meta.url))
+  const required = readFileSync(path.resolve(scriptDir, '../../.node-version'), 'utf8').trim()
+  if (version !== `v${required}`) {
+    throw new Error(`E2E lanes require Node.js ${required}.`)
   }
 }
 

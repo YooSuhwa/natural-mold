@@ -240,7 +240,7 @@ def composite_args(
         trusted,
         {
             "python": "3.12.9",
-            "node": "22.1.0",
+            "node": "26.15.0",
             "bun": "1.4.5",
         },
     )

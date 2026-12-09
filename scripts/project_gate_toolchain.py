@@ -33,7 +33,7 @@ SYSTEM_PATH_CANDIDATES: Final = (
 MANDATORY_SYSTEM_PATHS: Final = frozenset({"/usr/bin", "/bin"})
 COMMIT_ID: Final = re.compile(r"^[0-9a-f]{40,64}$")
 PYTHON_VERSION: Final = re.compile(r"Python (?P<version>3\.12\.\d+)")
-NODE_VERSION: Final = re.compile(r"v(?P<version>22\.\d+\.\d+)")
+NODE_VERSION: Final = re.compile(r"v(?P<version>26\.15\.0)")
 BUN_VERSION: Final = re.compile(r"(?P<version>1\.4\.5)")
 NODE_RUNTIME_ENTRIES: Final = frozenset(
     {"bun", "bunx", "corepack", "node", "npm", "npx", "pnpm", "pnpx"}
@@ -273,16 +273,16 @@ def verify_toolchain(toolchain: TrustedToolchain) -> None:
 
 
 def resolve_toolchain(repo_root: Path) -> tuple[TrustedToolchain, dict[str, str]]:
-    """Resolve only account-owned or fixed-prefix executables and validate pinned majors."""
+    """Resolve only account-owned or fixed-prefix executables and validate pinned versions."""
     account = pwd.getpwuid(os.getuid())
     home = Path(account.pw_dir)
     python = repo_root / "backend" / ".venv" / "bin" / "python"
     system_paths = _trusted_system_paths()
     node_candidates = _filter_candidates_for_system_paths(
-        tuple(sorted((home / ".nvm/versions/node").glob("v22*/bin/node")))
-        + (
-            Path("/opt/homebrew/opt/node@22/bin/node"),
-            Path("/usr/local/opt/node@22/bin/node"),
+        (
+            home / ".nvm/versions/node/v26.15.0/bin/node",
+            Path("/opt/homebrew/opt/node@26/bin/node"),
+            Path("/usr/local/opt/node@26/bin/node"),
         ),
         system_paths,
     )

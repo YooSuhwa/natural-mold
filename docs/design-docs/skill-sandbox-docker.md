@@ -73,7 +73,7 @@ docker 런타임은 execd 인증(`secure_access`)과 gVisor를 쓰지 않는다.
 
 | 구성 | 내용 |
 |---|---|
-| `skill-sandbox-image` | `docker/skill-sandbox/Dockerfile` → `moldy-skill-sandbox:local`. 백엔드 이미지와 같은 런타임(Python 3.12, Node 22, skill-node 패키지)에 curl·git |
+| `skill-sandbox-image` | `docker/skill-sandbox/Dockerfile` → `moldy-skill-sandbox:local`. 백엔드 이미지와 같은 런타임(Python 3.12, Node 26.15.0, skill-node 패키지)에 curl·git |
 | `opensandbox` | `docker/opensandbox/` (서버 1.1.1, `sandbox.toml`, `start.py`). Docker 소켓을 마운트한다. 호스트 포트 없음 |
 | API 키 | `init-secrets`가 `SKILL_SANDBOX_API_KEY`를 만들고, 백엔드와 서버가 같은 값을 읽는다 |
 | 백엔드 | `SKILL_SANDBOX_ENABLED=true`(기본), `SKILL_SANDBOX_DOMAIN=opensandbox:8090`, 서버 경유(`USE_SERVER_PROXY`) |

@@ -136,6 +136,7 @@ def prepare_run_root(run_root: Path, repo_root: Path) -> None:
     try:
         for relative in PREPARED_DIRECTORIES:
             _ensure_directory(root_fd, relative)
+        _copy_file(repo_root / ".node-version", root_fd, ".node-version")
         frontend_fd = _open_directory("frontend", dir_fd=root_fd)
         try:
             _copy_tree(repo_root / "frontend", frontend_fd)

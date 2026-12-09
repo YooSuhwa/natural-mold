@@ -1,10 +1,10 @@
-FROM node:22-alpine AS builder
+FROM node:26.15.0-alpine AS builder
 
 WORKDIR /app
 
 RUN npm install --global bun@1.4.5
 
-COPY package.json bun.lock bunfig.toml ./
+COPY package.json bun.lock bunfig.toml .node-version ./
 COPY frontend/package.json ./frontend/package.json
 COPY backend/skill-node/package.json ./backend/skill-node/package.json
 COPY vendor/ ./vendor/
@@ -25,7 +25,7 @@ ENV NEXT_PUBLIC_CHAT_RUNTIME=$NEXT_PUBLIC_CHAT_RUNTIME
 WORKDIR /app/frontend
 RUN bun run build
 
-FROM node:22-alpine AS runner
+FROM node:26.15.0-alpine AS runner
 
 WORKDIR /app
 

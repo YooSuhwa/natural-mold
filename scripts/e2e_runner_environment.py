@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
 import secrets
 import shutil
 import subprocess
@@ -13,10 +12,9 @@ from pathlib import Path
 from e2e_runner_contract import E2eContractError, E2eDsns, Lane, Project
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-NODE_VERSION_PATTERN = re.compile(r"v(\d+)\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?")
 
 
-def assert_node22() -> None:
+def assert_pinned_node() -> None:
     env = {key: value for key, value in os.environ.items() if key in {"PATH", "HOME"}}
     node = shutil.which("node", path=env.get("PATH"))
     if node is None:
@@ -32,9 +30,9 @@ def assert_node22() -> None:
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise E2eContractError("node_version_unavailable") from error
-    match = NODE_VERSION_PATTERN.fullmatch(result.stdout.strip())
-    if result.returncode != 0 or match is None or match.group(1) != "22":
-        raise E2eContractError("node_major_mismatch")
+    required_version = (REPO_ROOT / ".node-version").read_text().strip()
+    if result.returncode != 0 or result.stdout.strip() != f"v{required_version}":
+        raise E2eContractError("node_version_mismatch")
 
 
 def _optional_frontend_controls(project: Project) -> dict[str, str]:

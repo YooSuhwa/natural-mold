@@ -70,7 +70,7 @@ E2E 테스트에서 로그인 때문에 실패가 반복될 때, 각 spec/test�
   `409` 이후 다시 로그인
 - 로그인 성공 후 `api.storageState({ path: './e2e/.auth/<lane>-user.json' })`로
   HttpOnly auth cookie와 CSRF cookie가 포함된 세션 저장
-- `playwright.config.ts`에서 `globalSetup`과
+- `playwright.config.mts`에서 `globalSetup`과
   `use.storageState: './e2e/.auth/<lane>-user.json'`를 등록해 모든 페이지 테스트가
   로그인된 상태로 시작
 - `PW_SKIP_BACKEND=1` mock-only 모드에서는 global setup이 가짜
@@ -82,7 +82,7 @@ E2E 테스트에서 로그인 때문에 실패가 반복될 때, 각 spec/test�
 E2E auth failure를 고칠 때 먼저 확인할 것:
 
 - global setup이 같은 E2E 계정으로 login → register fallback → login 순서를 타는지
-- `playwright.config.ts`에 `globalSetup`과 `storageState`가 살아있는지
+- `playwright.config.mts`에 `globalSetup`과 `storageState`가 살아있는지
 - `e2e/.auth/scripted-user.json`과 `e2e/.auth/live-user.json`은 lane별 생성
   산출물이므로 커밋하지 않는지 (`E2E_AUTH_STATE_PATH` 명시 override 허용)
 - 테스트가 로그인 페이지 UI에 의존하지 않고 `/` 진입 시 바로 dashboard/authenticated
@@ -200,7 +200,7 @@ inline SVG 예외는 data-driven chart와 브랜드/벤더 로고처럼 icon lib
 
 ## Frontend preflight and performance rules
 
-- Run `bun run preflight` before build/dev diagnostics. The project expects Node 22 and installed frontend dependencies.
+- Run `bun run preflight` before build/dev diagnostics. The project expects Node 26.15.0 and installed frontend dependencies.
 - After frontend refactors run `bun run lint`, `bun run lint:a11y`, `bun run lint:i18n`, `bun run lint:design-system`, and `bun run lint:frontend-architecture`.
 - JSX accessibility coverage lives in `eslint.a11y.config.mjs` and
   `scripts/check-jsx-a11y.mjs`. Existing warnings are baselined in

@@ -30,7 +30,7 @@ from tests.project_gate_wave_support import (
 def _trusted(toolchain: ModuleType, tmp_path: Path) -> TrustedToolchainLike:
     return toolchain.TrustedToolchain(
         Path("/trusted/python"),
-        Path("/trusted/node22/bin/node"),
+        Path("/trusted/node26/bin/node"),
         Path("/trusted/bun/bin/bun"),
         Path("/trusted/uv"),
         tmp_path,

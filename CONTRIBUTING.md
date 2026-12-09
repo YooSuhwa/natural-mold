@@ -8,7 +8,7 @@ Moldy는 PoC 단계의 AI 에이전트 빌더입니다. 기여를 환영합니�
 백엔드 [`backend/README.md`](./backend/README.md) 참조.
 
 ```bash
-# 런타임: Python 3.12 → uv가 자동 설치 · Node 22 → 직접 설치 (.node-version = 22)
+# 런타임: Python 3.12 → uv가 자동 설치 · Node 26.15.0 → 직접 설치 (.node-version = 26.15.0)
 
 # DB
 docker-compose up -d postgres
