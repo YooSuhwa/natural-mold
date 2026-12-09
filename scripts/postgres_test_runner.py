@@ -192,6 +192,7 @@ def _run_scenario(
             "migration-roundtrip": 0,
             "shard-1": 0,
             "shard-2": 0,
+            "shard-3": 0,
             "stream-resume": 0,
             "run-lifecycle+stream-resume": 0,
             "queue-concurrency": 0,
@@ -228,6 +229,7 @@ def _run_scenario(
                     "all",
                     "shard-1",
                     "shard-2",
+                    "shard-3",
                     "stream-resume",
                     "run-lifecycle+stream-resume",
                     "queue-concurrency",
@@ -238,13 +240,14 @@ def _run_scenario(
                 "tmpfs_storage": tmpfs_owned,
             }
         )
-        if kind in {"shard-1", "shard-2"} and exit_code == 0:
+        if kind in {"shard-1", "shard-2", "shard-3"} and exit_code == 0:
             outcome["collection_sha256"] = (run_root / "collection.sha256").read_text().strip()
         if exit_code != expected and kind in {
             "agent-lifecycle",
             "all",
             "shard-1",
             "shard-2",
+            "shard-3",
         }:
             outcome["child_failure_diagnostics"] = build_child_failure_diagnostics(output)
         if kind == "agent-lifecycle":

@@ -389,6 +389,7 @@ def _postgres_failure_diagnostic(payload: dict[str, object]) -> str | None:
             {
                 "shard-1",
                 "shard-2",
+                "shard-3",
                 "all",
                 "migration-roundtrip",
                 "self-test",
@@ -407,6 +408,7 @@ def _postgres_failure_diagnostic(payload: dict[str, object]) -> str | None:
             {
                 "shard-1",
                 "shard-2",
+                "shard-3",
                 "all",
                 "migration-roundtrip",
                 "stream-resume",
