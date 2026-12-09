@@ -238,23 +238,13 @@ async function installEmptyStateReappearanceObserver(page: Page, prompt: string)
       observedWindow.__moldyEmptyStateReady = false
       observedWindow.__moldyEmptyStateReadyAt = undefined
 
-      const elementHasSentPrompt = (element: Element): boolean => {
-        if (
-          element instanceof HTMLInputElement ||
-          element instanceof HTMLTextAreaElement ||
-          element instanceof HTMLScriptElement ||
-          element instanceof HTMLStyleElement
-        ) {
-          return false
-        }
-        return (element.textContent ?? '').includes(userPrompt)
-      }
-
       const check = () => {
         const surface = document.querySelector('main') ?? document.body
         if (!surface) return
-        const sentPromptVisible = Array.from(surface.querySelectorAll('*')).some(
-          elementHasSentPrompt,
+        const sentPromptVisible = Array.from(
+          surface.querySelectorAll<HTMLElement>('[data-moldy-message-role="user"]'),
+        ).some(
+          (bubble) => bubble.getClientRects().length > 0 && bubble.innerText.includes(userPrompt),
         )
         const mainText = surface.innerText
         const emptyStateVisible = (mainText ?? '').includes(emptyStateText)
