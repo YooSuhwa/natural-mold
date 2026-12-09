@@ -12,6 +12,7 @@ from sqlalchemy.sql import Select
 from sqlalchemy.sql.selectable import TableValuedAlias
 
 from app.agent_runtime.protocol_redaction import REDACTED_SENSITIVE_FIELD
+from app.authz.conversation_input_scope import input_bound_to_run
 from app.authz.scoping import same_private_scope
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
@@ -187,11 +188,9 @@ async def load_archive_public_text(
             result.user_previews.add(preview)
     inputs = await db.stream_scalars(
         select(ConversationRunInput.input_payload)
-        .join(ConversationRun, ConversationRun.id == ConversationRunInput.run_id)
+        .join(ConversationRun, input_bound_to_run())
         .where(
             *_scope(conversation),
-            ConversationRunInput.user_id == conversation.user_id,
-            ConversationRunInput.conversation_id == conversation.id,
             ConversationRunInput.source == "chat",
             ConversationRunInput.status == "claimed",
             ConversationRunInput.claimed_at.is_not(None),
