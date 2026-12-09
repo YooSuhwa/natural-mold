@@ -139,11 +139,12 @@ export function useToolCallWorkflowRun(
   messageId?: string,
 ) {
   return useQuery({
-    queryKey: [
-      ...workflowQueryKeys.toolCallRun(conversationId ?? '', toolCallId),
+    queryKey: workflowQueryKeys.toolCallRun(
+      conversationId ?? '',
+      toolCallId,
       physicalRunId,
       messageId,
-    ],
+    ),
     queryFn: () =>
       workflowsApi.runForToolCall(conversationId ?? '', toolCallId, physicalRunId, messageId),
     enabled: Boolean(conversationId && toolCallId && (!messageId || physicalRunId)),
