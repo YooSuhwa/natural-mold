@@ -16,7 +16,7 @@ import {
   type CsrfHeaders,
 } from './fixtures'
 import { isSeededScriptedModel } from './helpers/scripted-model'
-import { records, sendMessageForRun, stringField, waitForRunStatus } from './langgraph-v3-helpers'
+import { records, sendMessageForRun, stringField, submitSteer, waitForRunStatus } from './langgraph-v3-helpers'
 
 const delegatedBrief = 'E2E_SUBAGENT_SLOW summarize scoped LangGraph v3 work.'
 const resultFile = 'e2e-runtime-policy-artifact.md'
@@ -201,11 +201,6 @@ async function signInToEmptyContext(
   return { inbox, headers: { 'X-CSRF-Token': csrf } }
 }
 
-test.skip(
-  process.env.E2E_CHAT_GOAL_NOTIFICATIONS !== '1',
-  'Requires the goal and notification enabled scripted lane',
-)
-
 test('a goal edited during a tool call delivers one verified result after a fresh sign-in', async ({
   page,
   request,
@@ -306,22 +301,11 @@ test('a goal edited during a tool call delivers one verified result after a fres
       throw error
     }
     const steerUrl = `${base}/runs/${runId}/steers`
-    const [submitted] = await Promise.all([
-      (async () => {
-        await chat
-          .locator('textarea[data-moldy-composer-input="true"]')
-          .last()
-          .fill('E2E_DAILY_GREETING use the latest brief.')
-        const receipt = chat.waitForResponse(
-          (res) => res.url() === steerUrl && res.request().method() === 'POST',
-        )
-        await chat.locator('[data-moldy-queue-steer-new]').click()
-        await chat.locator('[data-moldy-run-steer-send]').click()
-        return object(await apiJson(await receipt, 'submit active instruction'))
-      })(),
+    const [{ receipt: submitted }] = await Promise.all([
+      submitSteer(chat, request, steerUrl, 'E2E_DAILY_GREETING use the latest brief.'),
       collectChildProof(chat, request, testInfo, proofIds),
     ])
-    expect(submitted.status).toBe('pending')
+    expect(submitted.run_id).toBe(runId)
     await chat.close()
     await waitForRunStatus(request, cid, runId, 'completed')
     await expect

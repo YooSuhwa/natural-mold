@@ -12,6 +12,7 @@ from app.authz.org_context import resolve_org_context
 from app.config import settings
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
+from app.feature_settings import work_notices_permitted
 from app.models.organization import (
     Organization,
     OrganizationMember,
@@ -45,6 +46,23 @@ async def test_seeded_account_resolves_reserved_company_and_org(db: AsyncSession
         user.id,
     )
     assert user.last_active_org_id == E2E_ORG_ID
+
+
+@pytest.mark.parametrize("opted_in", [False, True])
+async def test_goal_notification_scope_seeds_company_delivery(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, opted_in: bool
+) -> None:
+    monkeypatch.setattr(
+        settings, "conversation_goal_org_ids", frozenset({E2E_ORG_ID}) if opted_in else frozenset()
+    )
+    monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
+    user = await seed_e2e_user(db)
+    assert user is not None
+    actor = CurrentUser(
+        id=user.id, email=user.email, name=user.name, is_super_user=user.is_super_user
+    )
+    context = await resolve_org_context(db, actor, cookie=None)
+    assert await work_notices_permitted(db, context, "chat_goal.approval_requested") is opted_in
 
 
 async def test_repeated_seed_preserves_one_membership_and_explicit_admin_roles(

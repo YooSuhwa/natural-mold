@@ -87,8 +87,8 @@ async function organizationSteps(t: TourContext): Promise<void> {
   await t.step('h06-member-limit', async () => {
     await t.visit('/settings/organization/members')
     const row = page.getByRole('row').filter({ hasText: '이하은' })
-    await row.getByRole('button', { name: '월 한도' }).click()
-    await dialog().waitFor()
+    await row.getByRole('button', { name: '사용 한도', exact: true }).click()
+    await dialog().getByRole('heading', { name: '이하은 님의 사용 한도' }).waitFor()
     await settleUi(page)
     await t.screen('22-h06-member-monthly-limit-dialog.png')
   })

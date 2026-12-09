@@ -1,4 +1,4 @@
-import type { APIRequestContext, Page, Request } from '@playwright/test'
+import type { APIRequestContext } from '@playwright/test'
 
 import { queueState, sendForStrategy } from './chat-message-queue-actions'
 import { readAgUiRunInput } from './helpers/ag-ui-run-receipt'
@@ -15,16 +15,12 @@ import {
   records,
   sendMessageForRun,
   setupLangGraphV3Agent,
+  steerControls,
+  submitSteer,
   waitForRunStatus,
 } from './langgraph-v3-helpers'
 
 const delegatedToolCallId = 'call_e2e_langgraph_v3_subagent'
-
-function steerControls(request: Request) {
-  const props = readAgUiRunInput(request)?.forwardedProps
-  const moldy = isRecord(props) ? props.moldy : null
-  return isRecord(moldy) && moldy.operation === 'steer' ? moldy : null
-}
 
 async function rootMessages(request: APIRequestContext, conversationId: string) {
   const envelope = await apiGetJson(
@@ -32,45 +28,6 @@ async function rootMessages(request: APIRequestContext, conversationId: string) 
   )
   if (!isRecord(envelope)) throw new Error('Missing authorized transcript')
   return records(envelope.messages, 'root checkpoint messages')
-}
-
-async function submitSteer(
-  page: Page,
-  request: APIRequestContext,
-  runUrl: string,
-  text: string,
-  status: 'pending' | 'held' = 'pending',
-) {
-  const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
-  await composer.fill(text)
-  const apply = page.locator('[data-moldy-queue-steer-new]')
-  await expect(apply).toBeEnabled({ timeout: 15_000 })
-  await apply.click()
-  const controlUrl = runUrl.replace(/\/runs\/[^/]+\/steers$/, '/ag-ui/runs')
-  const [response] = await Promise.all([
-    page.waitForResponse(
-      (res) =>
-        res.request().method() === 'POST' && res.url() === controlUrl && !!steerControls(res.request()),
-      { timeout: 15_000 },
-    ),
-    page.locator('[data-moldy-run-steer-send]').click({ timeout: 15_000 }),
-  ])
-  const controls = steerControls(response.request())
-  if (!controls || typeof controls.requestId !== 'string') throw new Error('Missing steer command')
-  expect(response.ok()).toBeTruthy()
-  expect(await response.headerValue('content-type')).toContain('text/event-stream')
-  await expect(composer).toHaveValue('')
-  const receipt = records(await apiGetJson(request, runUrl), 'run steers').find(
-    (row) => row.client_request_id === controls.requestId,
-  )
-  if (!receipt) throw new Error('Missing accepted steer receipt')
-  expect(receipt).toMatchObject({
-    status:
-      status === 'pending' ? expect.stringMatching(/^(pending|applied)$/) : status,
-    text,
-    client_request_id: controls.requestId,
-  })
-  return { receipt, controlUrl, submitted: response.request().postDataJSON() }
 }
 
 test.describe('same-run chat instructions', () => {

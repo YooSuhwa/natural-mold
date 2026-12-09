@@ -94,6 +94,35 @@ def test_ci_lanes_are_exact_and_mutually_exclusive() -> None:
     assert _run_body(_named_step(steps, "Govern skips")) == "pnpm --dir frontend lint:e2e-skips"
 
 
+def test_nightly_runs_goal_notifications_and_org_accessibility() -> None:
+    workflow = _workflow("nightly-e2e.yml")
+    _, matrix = workflow.split("matrix:\n", 1)
+    full, goals, axe = re.split(
+        r"^          - name: (?:scripted-full|goal-notifications|org-authz-axe)\n",
+        matrix,
+        maxsplit=3,
+        flags=re.MULTILINE,
+    )[1:]
+
+    assert "controls: {}" in full and "specs: []" in full
+    assert 'E2E_CHAT_GOAL_NOTIFICATIONS: "1"' in goals and "E2E_ORG_AUTHZ:" not in goals
+    assert _nightly_spec_filters(goals) == [
+        "e2e/chat-goal-approval-notification.spec.ts",
+        "e2e/chat-goal-notifications.spec.ts",
+        "e2e/chat-goal-steer-notice.spec.ts",
+    ]
+    assert 'E2E_ORG_AUTHZ: "1"' in axe and "E2E_CHAT_GOAL_NOTIFICATIONS:" not in axe
+    assert _nightly_spec_filters(axe) == ["e2e/a11y/org-authz-axe.spec.ts"]
+    steps = _workflow_steps(workflow)
+    execution = _named_step(steps, "Govern skips and run deterministic full suite")
+    assert "env: ${{ matrix.controls }}" in execution
+    assert "join(matrix.specs, ' ')" in _run_body(execution)
+
+
+def _nightly_spec_filters(matrix_row: str) -> list[str]:
+    return re.findall(r"^              - (e2e/[^\n]+\.spec\.ts)$", matrix_row, re.MULTILINE)
+
+
 def test_all_browser_e2e_workflows_install_locked_chromium_before_execution() -> None:
     execution_steps = {
         "ci.yml": "Govern skips and run deterministic PR smoke",
