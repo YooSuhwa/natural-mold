@@ -13,7 +13,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[3]
 LOCAL_AUTHORITY_TESTS = frozenset(
     {
-        "test_task10_root_authority.py::test_preedit_inventory_and_registered_legacy_adapter",
+        "test_task10_root_authority.py::test_preedit_inventory",
         "test_task10_root_authority.py::test_active_scope_and_historical_baseline_are_distinct",
     }
 )

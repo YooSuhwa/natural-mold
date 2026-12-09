@@ -25,7 +25,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-"${compose[@]}" up -d --wait postgres openfga
+"${compose[@]}" up -d --wait --wait-timeout 120 postgres openfga || {
+  "${compose[@]}" ps --all >&2
+  exit 1
+}
 
 ca="$run_dir/certs/ca.crt"
 cd "$root/backend"

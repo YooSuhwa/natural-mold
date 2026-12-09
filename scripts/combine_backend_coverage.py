@@ -1,4 +1,4 @@
-"""Verify the two unit test receipts and enforce the existing floor on merged coverage."""
+"""Verify the unit test receipts and enforce the existing floor on merged coverage."""
 
 from __future__ import annotations
 
@@ -10,7 +10,11 @@ from pathlib import Path
 
 from coverage import Coverage, CoverageData
 
-from check_coverage_baseline import CoverageContractError, baseline_source_commit, check_backend
+from check_coverage_baseline import (
+    CoverageContractError,
+    baseline_source_commit,
+    check_backend,
+)
 from project_gate_toolchain import resolve_provenance, verify_provenance
 
 
@@ -47,7 +51,7 @@ def combine(artifacts: Path) -> None:
     repo = Path(__file__).resolve().parents[1]
     baseline = repo / "backend/quality/coverage-baseline.json"
     provenance = resolve_provenance(baseline_source_commit(baseline, "backend"), repo)
-    shards = [artifacts / f"backend-unit-{n}" for n in (1, 2)]
+    shards = [artifacts / f"backend-unit-{n}" for n in (1, 2, 3, 4)]
     count = verified_test_count(shards, provenance.head_sha)
     with tempfile.TemporaryDirectory() as tmp:
         report = Path(tmp) / "report.json"

@@ -11,6 +11,8 @@ from httpx import ASGITransport, AsyncClient
 from passlib.context import CryptContext
 from sqlalchemy.ext.asyncio import AsyncSession
 
+pytest.register_assert_rewrite("tests.authz")
+
 pytest_plugins = ["tests.agent_lifecycle_sqlite_lock_adapter", "tests.feature_setting_helpers"]
 
 os.environ.setdefault("MOLDY_DISABLE_ENV_FILE", "true")

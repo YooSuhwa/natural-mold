@@ -211,7 +211,7 @@ def test_backend_ci_provisions_frontend_dependencies_before_isolated_pytest() ->
 def test_backend_suite_is_measured_once_per_shard_and_the_floor_is_enforced() -> None:
     unit = _job("backend-unit")
     gate = _named_step(_workflow_steps(unit), "Measure the backend unit shard")
-    assert "shard: [1, 2]" in unit
+    assert "shard: [1, 2, 3, 4]" in unit
     assert "fail-fast: false" in unit
     assert "bash scripts/run-isolated-command.sh --cwd backend" in _run_body(gate)
     assert _run_body(gate).count("run_coverage_gate.py backend --workers 4") == 1

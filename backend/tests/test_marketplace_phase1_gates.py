@@ -268,12 +268,8 @@ class TestGate5KSkillSync:
         """The CLI lives at ``app.scripts.sync_k_skill`` — import is the
         cheapest smoke that the entry point still exists."""
 
-        try:
-            mod = importlib.import_module("app.scripts.sync_k_skill")
-        except ImportError:
-            pytest.skip("k-skill importer CLI not present (M7 미완료)")
-        else:
-            assert hasattr(mod, "main") or hasattr(mod, "__name__")
+        mod = importlib.import_module("app.scripts.sync_k_skill")
+        assert callable(mod.main)
 
 
 class TestGate6BackwardCompatibility:

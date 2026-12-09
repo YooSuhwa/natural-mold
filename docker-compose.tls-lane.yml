@@ -1,7 +1,11 @@
 services:
   postgres:
+    build: !reset null
+    image: postgres:16-alpine
     ports: !override
       - "127.0.0.1:${MOLDY_TLS_LANE_PG_PORT:-15432}:5432"
+  openfga-migrate:
+    restart: "no"
   openfga:
     ports:
       - "127.0.0.1:${MOLDY_TLS_LANE_FGA_PORT:-18443}:8080"

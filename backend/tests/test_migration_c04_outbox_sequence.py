@@ -56,7 +56,7 @@ def _old_row(connection: Connection, row_id: int, created_at: datetime, obj: str
         ),
         {
             "id": UUID(int=row_id).hex,
-            "created_at": created_at,
+            "created_at": created_at.isoformat(sep=" "),
             "tuple": f'{{"user": "user:u", "relation": "viewer", "object": "{obj}"}}',
         },
     )

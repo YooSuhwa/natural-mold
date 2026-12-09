@@ -35,9 +35,9 @@ services:
 
   openfga-migrate:
     environment:
-      OPENFGA_DATASTORE_URI: postgres://openfga:${OPENFGA_DB_PASSWORD:?Set OPENFGA_DB_PASSWORD}@openfga-postgres:5432/openfga?sslmode=verify-full&sslrootcert=/certs/ca.crt
+      OPENFGA_DATASTORE_URI: postgres://openfga:${OPENFGA_DB_PASSWORD:?Set OPENFGA_DB_PASSWORD}@openfga-postgres:5432/openfga?sslmode=verify-full&sslrootcert=/etc/ssl/certs/moldy-ca.crt
     volumes:
-      - *tls-certs
+      - "${MOLDY_TLS_CERT_DIR:-./certs/internal}/ca.crt:/etc/ssl/certs/moldy-ca.crt:ro"
 
   openfga:
     environment:
