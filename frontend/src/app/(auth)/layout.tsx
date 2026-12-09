@@ -91,6 +91,7 @@ function AuthShell({ children }: { children: ReactNode }) {
         <div className="auth-brand">
           <Image
             src="/logo.webp"
+            unoptimized
             alt="Moldy"
             width={30}
             height={30}
