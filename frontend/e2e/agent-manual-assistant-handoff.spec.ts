@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { API_BASE, apiGetJson, expect, loginApi, test } from './fixtures'
-import { readAgUiRunInput } from './helpers/ag-ui-run-receipt'
+import { readAgUiRunInput, waitForAgUiStart } from './helpers/ag-ui-run-receipt'
 
 const responseSchema = z.object({
   agent_id: z.string().uuid(),
@@ -43,10 +43,12 @@ test('recovers a lost manual creation response and sends the first Assistant tur
   await tab.getByRole('button', { name: '전송' }).click()
   await expect(page.getByRole('button', { name: '다시 시도', exact: true })).toBeVisible()
   expect(attempts).toHaveLength(1)
-  await page.reload()
+  const accepted = await waitForAgUiStart(page, async () => {
+    await page.reload()
+  })
   await expect(page).toHaveURL(/\/agents\/[\da-f-]+\/settings/)
   await expect(page.getByText(text, { exact: true })).toBeVisible()
-  await expect.poll(() => started.length).toBe(1)
+  expect(started).toEqual([`assistant-initial:${accepted.conversationId}`])
   await page.reload()
   await expect(page.getByText(text, { exact: true })).toHaveCount(1)
   expect(attempts).toEqual([attempts[0], attempts[0]])

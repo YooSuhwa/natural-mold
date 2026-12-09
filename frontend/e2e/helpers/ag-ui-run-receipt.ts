@@ -3,7 +3,11 @@ import { RunAgentInputSchema } from '@ag-ui/core/schemas'
 import type { APIRequestContext, Page, Request, Response } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 
-import type { MoldyAgUiAcceptance } from '../../src/lib/ag-ui/moldy-agent-receipt'
+import {
+  QUEUE_RECEIPT_MEDIA_TYPE,
+  readAcceptance,
+  type MoldyAgUiAcceptance,
+} from '../../src/lib/ag-ui/moldy-agent-receipt'
 import { API_BASE, apiGetJson, expect, isRecord } from '../fixtures'
 import { acceptedAgUiStream, agUiCommandThread } from './ag-ui-stream-acceptance'
 
@@ -48,6 +52,15 @@ export function readAgUiRunInput(req: RunRequest, conversationId?: string): RunA
 export async function readAgUiAcceptance(response: RunResponse): Promise<MoldyAgUiAcceptance> {
   const input = readAgUiRunInput(response.request())
   const headers = new Headers(await response.allHeaders())
+  if (
+    input &&
+    response.status() === 200 &&
+    headers.get('Content-Type')?.split(';')[0] === QUEUE_RECEIPT_MEDIA_TYPE &&
+    headers.get('X-Run-Id') === input.runId
+  ) {
+    const receipt = readAcceptance(headers, input.runId)
+    if (receipt.queue) return receipt
+  }
   return acceptedAgUiStream(response.status(), headers, input?.runId)
 }
 
@@ -109,5 +122,8 @@ export async function waitForAgUiStart(
   ])
   const input = readAgUiRunInput(response.request())
   if (!input) throw new Error('Missing accepted AG-UI command')
-  return { conversationId: input.threadId, runId: await acceptedPhysicalRun(page.request, response) }
+  return {
+    conversationId: input.threadId,
+    runId: await acceptedPhysicalRun(page.request, response),
+  }
 }

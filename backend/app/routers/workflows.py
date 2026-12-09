@@ -356,13 +356,18 @@ async def _detail(db: AsyncSession, run: runner.WorkflowRun) -> WorkflowRunDetai
 async def get_run_for_tool_call(
     conversation_id: uuid.UUID = Query(),
     tool_call_id: str = Query(min_length=1, max_length=128),
+    physical_run_id: uuid.UUID | None = Query(None),
+    message_id: str | None = Query(None, min_length=1, max_length=256),
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
 ):
     """The run a chat's workflow tool call started (the chat card, workflow-tool-plan 3.5)."""
     return await _detail(
-        db, await runner.get_run_for_tool_call(db, context, conversation_id, tool_call_id)
+        db,
+        await runner.get_run_for_tool_call(
+            db, context, conversation_id, tool_call_id, physical_run_id, message_id
+        ),
     )
 
 

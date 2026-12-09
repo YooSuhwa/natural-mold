@@ -9,7 +9,11 @@ import {
   loginApi,
   type CsrfHeaders,
 } from './fixtures'
-import { acceptedPhysicalRun, readAgUiRunInput, waitForAgUiStart } from './helpers/ag-ui-run-receipt'
+import {
+  acceptedPhysicalRun,
+  readAgUiRunInput,
+  waitForAgUiStart,
+} from './helpers/ag-ui-run-receipt'
 import { commandMethod } from './helpers/run-start'
 
 export { commandMethod }
@@ -131,10 +135,6 @@ export async function sendMessage(page: Page, text: string): Promise<void> {
   await expect(composer).toBeVisible({ timeout: CHAT_COMPOSER_TIMEOUT_MS })
   await expect(composer).toBeEnabled({ timeout: CHAT_COMPOSER_TIMEOUT_MS })
   await composer.fill(text)
-  await composer.press('Enter')
-  const remainingText = await composer.inputValue().catch(() => '')
-  if (remainingText.trim().length === 0) return
-
   const sendButton = page.getByRole('button', { name: /전송|Send Button|Send/ }).last()
   await expect(sendButton).toBeEnabled({ timeout: CHAT_COMPOSER_TIMEOUT_MS })
   await sendButton.click()
@@ -145,7 +145,6 @@ export async function waitForAcceptedRunStart(
   conversationId: string,
   action: () => Promise<void>,
 ): Promise<string> {
-
   return (await waitForAgUiStart(page, action, conversationId)).runId
 }
 

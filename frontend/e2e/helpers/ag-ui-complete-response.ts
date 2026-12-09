@@ -12,6 +12,7 @@ interface CommandObservation {
   readonly document: string
   physicalReceipt?: string
   completedPhysical?: string
+  failedPhysical?: string
   stalePhysical?: string
   cancelledTerminal?: boolean
   stop?: { headersReceived: boolean; matchesRun: boolean }
@@ -22,8 +23,8 @@ function boundedId(value: unknown): value is string {
   return typeof value === 'string' && value.length <= 512 && value.trim().length > 0
 }
 
-function commandKey(threadId: string, runId: string) {
-  return JSON.stringify([threadId, runId])
+function commandKey(threadId: string, runId: string, attach: boolean) {
+  return JSON.stringify([threadId, runId, attach])
 }
 
 export async function installCompletedAgUiResponseObserver(page: Page, apiBase: string) {
@@ -94,7 +95,7 @@ export async function installCompletedAgUiResponseObserver(page: Page, apiBase: 
       }
       const { threadId, runId } = identity
       if (!boundedId(runId)) return
-      const key = commandKey(threadId, runId)
+      const key = commandKey(threadId, runId, request.method() === 'GET')
       const previous = commands.get(key)
       if (previous) {
         previous.invalid = true
@@ -110,8 +111,7 @@ export async function installCompletedAgUiResponseObserver(page: Page, apiBase: 
       }
       commands.set(key, item)
       byRequest.set(request, item)
-    } catch {
-    }
+    } catch {}
   }
 
   async function verifyStop(response: Response, item: CommandObservation) {
@@ -138,8 +138,7 @@ export async function installCompletedAgUiResponseObserver(page: Page, apiBase: 
         'status' in result &&
         (result.status === 'canceling' || result.status === 'canceled')
       update(item)
-    } catch {
-    }
+    } catch {}
   }
 
   function onResponse(response: Response) {
@@ -193,17 +192,33 @@ export async function installCompletedAgUiResponseObserver(page: Page, apiBase: 
       return
     }
     if (
-      !['invalid', 'eof', 'cancelled-terminal', 'cancelled-eof', 'stale-eof'].includes(
-        String(signal.kind),
-      ) ||
+      ![
+        'invalid',
+        'eof',
+        'cancelled-terminal',
+        'cancelled-eof',
+        'stale-eof',
+        'failed-eof',
+      ].includes(String(signal.kind)) ||
       !boundedId(signal.threadId) ||
       !boundedId(signal.runId) ||
       !boundedId(signal.physicalRunId)
     )
       return
-    const item = commands.get(commandKey(signal.threadId, signal.runId))
+    const item = commands.get(commandKey(signal.threadId, signal.runId, signal.attach === true))
     if (!item) return
-    if (signal.kind === 'stale-eof') {
+    if (signal.kind === 'failed-eof') {
+      if (
+        item.completedPhysical ||
+        item.stalePhysical ||
+        item.cancelledTerminal ||
+        item.failedPhysical
+      )
+        item.invalid = true
+      else item.failedPhysical = signal.physicalRunId
+    } else if (item.failedPhysical) {
+      item.invalid = true
+    } else if (signal.kind === 'stale-eof') {
       if (
         item.request.method() !== 'GET' ||
         item.stalePhysical ||
@@ -244,8 +259,22 @@ export async function installCompletedAgUiResponseObserver(page: Page, apiBase: 
   page.on('response', onResponse)
   return {
     hasCompleted: (request: Request) => !disposed && completed.has(request),
+    confirmFailedStream(threadId: string, runId: string, physicalRunId: string) {
+      const items = [false, true].map((attach) => commands.get(commandKey(threadId, runId, attach)))
+      const failed = items.filter(
+        (item) =>
+          item &&
+          !disposed &&
+          !item.invalid &&
+          item.document === activeDocument &&
+          item.physicalReceipt === physicalRunId &&
+          item.failedPhysical === physicalRunId,
+      )
+      for (const item of failed) if (item) completed.add(item.request)
+      return failed.length > 0
+    },
     confirmStaleReattachment(threadId: string, runId: string, physicalRunId: string) {
-      const item = commands.get(commandKey(threadId, runId))
+      const item = commands.get(commandKey(threadId, runId, true))
       if (
         disposed ||
         !item ||

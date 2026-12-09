@@ -24,6 +24,7 @@ from typing import Any, Final
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.ag_ui_v1_issuance import public_tool_call_id
 from app.authz import audit_actions
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scoped
@@ -40,6 +41,7 @@ from app.models.workflow import (
     WorkflowVersion,
 )
 from app.services import audit_service
+from app.services.ag_ui_commands import load_public_run_id
 from app.services.conversation_run_state import request_cancel_run
 from app.workflows import agent_step, fanout, node_steps
 from app.workflows import approvals as workflow_approvals
@@ -269,18 +271,35 @@ async def get_run(
 
 
 async def get_run_for_tool_call(
-    db: AsyncSession, context: OrgContext, conversation_id: uuid.UUID, tool_call_id: str
+    db: AsyncSession,
+    context: OrgContext,
+    conversation_id: uuid.UUID,
+    tool_call_id: str,
+    physical_run_id: uuid.UUID | None = None,
+    message_id: str | None = None,
 ) -> WorkflowRun:
     """The run a chat's workflow tool call started (workflow-tool-plan 3.5, the chat card)."""
     stmt = private_scoped(
-        select(WorkflowRun).where(
-            WorkflowRun.parent_conversation_id == conversation_id,
-            WorkflowRun.parent_tool_call_id == tool_call_id,
-        ),
+        select(WorkflowRun).where(WorkflowRun.parent_conversation_id == conversation_id),
         WorkflowRun,
         context,
     )
-    run = (await db.execute(stmt)).scalar_one_or_none()
+    if (physical_run_id is None) != (message_id is None):
+        raise run_not_found()
+    if physical_run_id is not None and message_id is not None:
+        public = await load_public_run_id(db, context, conversation_id, physical_run_id)
+        if public:
+            candidates = await db.scalars(
+                stmt.where(WorkflowRun.parent_conversation_run_id == physical_run_id)
+            )
+            for candidate in candidates:
+                raw = candidate.parent_tool_call_id
+                if raw and public_tool_call_id(public, None, message_id, raw) == tool_call_id:
+                    return candidate
+        raise run_not_found()
+    run = (
+        await db.execute(stmt.where(WorkflowRun.parent_tool_call_id == tool_call_id))
+    ).scalar_one_or_none()
     if run is None:
         raise run_not_found()
     return run

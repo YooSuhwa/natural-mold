@@ -111,6 +111,7 @@ test.describe('Durable chat run summary', () => {
 
       const canceledRunId = await sendMessageForRun(page, conversationId, 'E2E_VISUAL_SLOW_STREAM')
       expect(canceledRunId).not.toBe(completedRunId)
+      await waitForRunStatus(request, conversationId, canceledRunId, 'running')
       await page.locator('[data-moldy-stop-button="true"]').click()
       await waitForRunStatus(request, conversationId, canceledRunId, 'canceled')
       const canceledSummary = page.locator(
@@ -139,7 +140,9 @@ test.describe('Durable chat run summary', () => {
         contentType: 'image/png',
       })
 
-      expect(errors).toEqual({ console: [], page: [], network: [] })
+      expect(errors.console).toEqual([])
+      expect(errors.page).toEqual([])
+      expect(errors.network).toEqual([])
     } finally {
       try {
         const targetBubble = page

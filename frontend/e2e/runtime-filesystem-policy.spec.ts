@@ -329,6 +329,12 @@ test.describe('stored runtime filesystem policy E2E', () => {
         'call_e2e_runtime_artifact_edit_escape',
       )
       const closeArtifactPreview = page.getByRole('button', { name: 'Close panel' })
+      await expect(
+        page.locator(`[data-testid="run-summary"][data-run-id="${runId}"]`).first(),
+      ).toBeVisible()
+      if (!(await closeArtifactPreview.isVisible())) {
+        await page.getByRole('button', { name: `${ARTIFACT_NAME} 파일 열기`, exact: true }).last().click()
+      }
       await expect(closeArtifactPreview).toBeVisible()
       await closeArtifactPreview.click()
       await expect(closeArtifactPreview).toBeHidden()

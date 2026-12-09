@@ -17,6 +17,8 @@ type Signal = {
     | 'cancelled-terminal'
     | 'cancelled-eof'
     | 'stale-eof'
+    | 'failed-eof'
+  attach?: boolean
   document?: string
   secret?: string
   threadId?: string
@@ -155,6 +157,27 @@ async function setup() {
 }
 
 describe('AG-UI native EOF evidence for an individual Playwright request', () => {
+  it('keeps an expected model failure separate from success and from its reattachment', async () => {
+    const h = await setup()
+    const { threadId, runId, physicalRunId } = identity
+    const posted = h.openCommand()
+    const attached = h.request({
+      method: 'GET',
+      url: `${apiBase}/api/conversations/${threadId}/ag-ui/stream?runId=${runId}`,
+      body: null,
+    })
+    h.page.emit('request', attached)
+    h.response(attached)
+    h.signal({ kind: 'failed-eof', ...identity, attach: true })
+    expect(h.hasCompleted(attached)).toBe(false)
+    expect(h.confirmFailedStream(threadId, runId, 'another-worker')).toBe(false)
+    expect(h.confirmFailedStream(threadId, runId, physicalRunId)).toBe(true)
+    expect(h.hasCompleted(attached)).toBe(true)
+    expect(h.hasCompleted(posted)).toBe(false)
+    h.signal({ kind: 'invalid', ...identity, attach: true })
+    expect(h.hasCompleted(attached)).toBe(false)
+  })
+
   it('retains the attach failure until both the worker-loss EOF and the exact durable stale run are confirmed', async () => {
     const h = await setup()
     const { threadId, runId, physicalRunId } = identity
@@ -166,13 +189,13 @@ describe('AG-UI native EOF evidence for an individual Playwright request', () =>
     h.page.emit('request', request)
     h.response(request)
     expect(h.confirmStaleReattachment(threadId, runId, physicalRunId)).toBe(false)
-    h.signal({ kind: 'stale-eof', ...identity })
+    h.signal({ kind: 'stale-eof', ...identity, attach: true })
     expect(h.hasCompleted(request)).toBe(false)
     expect(h.confirmStaleReattachment(threadId, runId, 'other-worker')).toBe(false)
     expect(h.confirmStaleReattachment('another-thread', runId, physicalRunId)).toBe(false)
     expect(h.confirmStaleReattachment(threadId, runId, physicalRunId)).toBe(true)
     expect(h.hasCompleted(request)).toBe(true)
-    h.signal({ kind: 'invalid', ...identity })
+    h.signal({ kind: 'invalid', ...identity, attach: true })
     expect(h.hasCompleted(request)).toBe(false)
   })
 
@@ -191,7 +214,7 @@ describe('AG-UI native EOF evidence for an individual Playwright request', () =>
     h.page.emit('request', req)
     h.response(req)
     expect(h.hasCompleted(req)).toBe(false)
-    h.signal({ kind: 'eof', ...identity })
+    h.signal({ kind: 'eof', ...identity, attach: true })
     expect(h.hasCompleted(req)).toBe(true)
   })
 

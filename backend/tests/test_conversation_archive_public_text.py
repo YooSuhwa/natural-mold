@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -8,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.protocol_events import stored_protocol_event
 from app.agent_runtime.protocol_persistence import persistable_protocol_event
 from app.agent_runtime.run_secrets import reset_run_secrets, set_run_secrets
+from app.models.conversation_run_input import ConversationRunInput
 from app.models.message_event import MessageEvent
 from app.services.conversation_archive_public_text import load_archive_public_text
 from app.services.trace_storage import append_events
@@ -89,3 +91,41 @@ async def test_user_excerpt_requires_visible_preview_and_never_includes_unconfir
     evidence = await load_archive_public_text(db, conversation)
     assert evidence.approved_excerpt("user", None, preview + "unknown") == preview
     assert evidence.approved_excerpt("user", None, "unknown") is None
+
+
+@pytest.mark.asyncio
+async def test_claimed_chat_input_exposes_only_the_completed_owners_bounded_user_text(
+    db: AsyncSession,
+) -> None:
+    run, _agent, conversation = await seed_runtime_run()
+    saved = await db.merge(run)
+    saved.input_preview = None
+    saved.source = "chat"
+    saved.status = "completed"
+    prompt = "가" * 500 + "unpublished suffix"
+    row = ConversationRunInput(
+        conversation_id=conversation.id,
+        user_id=conversation.user_id,
+        run_id=run.id,
+        status="claimed",
+        source="chat",
+        position=1,
+        client_request_id="queued",
+        admission_policy_version="0" * 64,
+        admission_inspection_status="not_required",
+        claimed_at=datetime.now(UTC).replace(tzinfo=None),
+        input_payload={"messages": [{"role": "user", "content": prompt}]},
+    )
+    db.add(row)
+
+    async def excerpt() -> str | None:
+        await db.flush()
+        evidence = await load_archive_public_text(db, conversation)
+        return evidence.approved_excerpt("user", None, prompt)
+
+    assert await excerpt() == prompt[:500]
+    row.input_payload = {"messages": [{"role": "assistant", "content": prompt}]}
+    assert await excerpt() is None
+    row.input_payload = {"messages": [{"role": "user", "content": prompt}]}
+    saved.status = "failed"
+    assert await excerpt() is None

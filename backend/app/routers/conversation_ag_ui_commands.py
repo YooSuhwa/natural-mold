@@ -6,7 +6,7 @@ from uuid import UUID
 
 from ag_ui.core import RunAgentInput, UserMessage
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_agent_checks import request_authz_service
@@ -30,6 +30,8 @@ from app.services.ag_ui_control_commands import submit_control_command
 from app.services.ag_ui_start_input import start_message_id
 from app.services.ag_ui_submission import submit_ag_ui_run
 
+QUEUE_RECEIPT_MEDIA_TYPE = "application/vnd.moldy.run-receipt+json"
+
 router = APIRouter(tags=["conversations"], route_class=BoundedConversationJsonRoute)
 
 
@@ -45,7 +47,12 @@ async def ag_ui_run_response(
     AG_UI_SUBMIT,
     response_class=StreamingResponse,
     responses={
-        200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}},
+        200: {
+            "content": {
+                "text/event-stream": {"schema": {"type": "string"}},
+                QUEUE_RECEIPT_MEDIA_TYPE: {"schema": {"type": "object"}},
+            }
+        },
         413: {"model": ConversationErrorResponse, "description": "Request body limit exceeded"},
         422: {"model": ConversationErrorResponse, "description": "Invalid input or policy refusal"},
         503: {"model": ConversationErrorResponse, "description": "Required check incomplete"},
@@ -63,7 +70,7 @@ async def post_ag_ui_run(
     _authz: AuthzService = Depends(request_authz_service),
     *,
     conversation: ChatSubmissionConversation,
-) -> StreamingResponse:
+) -> Response:
     control = await submit_control_command(db, conversation_id, context, run_input)
     if control is not None:
         return control
@@ -86,5 +93,16 @@ async def post_ag_ui_run(
             str(binding.input_id)
             if operation == "send" and binding.input_id is not None
             else start_message_id(conversation_id, run_input.run_id, last.id)
+        )
+    if request.headers.get("accept") == QUEUE_RECEIPT_MEDIA_TYPE and binding.input_id is not None:
+        headers = {
+            name: value
+            for name, value in response.headers.items()
+            if name not in {"content-type", "x-accel-buffering", "x-stream-protocol"}
+        }
+        return JSONResponse(
+            {"inputId": str(binding.input_id)},
+            headers=headers,
+            media_type=QUEUE_RECEIPT_MEDIA_TYPE,
         )
     return response

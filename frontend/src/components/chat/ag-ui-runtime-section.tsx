@@ -1,5 +1,6 @@
 'use client'
 
+import { conversationQueryKeys } from '@/lib/query-keys/conversations'
 import { usageQueryKeys } from '@/lib/query-keys/usage'
 import {
   useCallback,
@@ -100,25 +101,38 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   )
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot)
   const queryClient = useQueryClient()
-  const previousPolicy = useRef<string | null | undefined>(undefined)
+  const previousPolicy = useRef<{ session: typeof session; version: string | null } | null>(null)
+  const historyWasWithheld = useRef(false)
   const policyVersion = state.snapshot ? (state.snapshot.outputPolicyVersion ?? null) : undefined
   const historyWithheld = state.readPaused || state.readDenied
   useLayoutEffect(() => {
     if (historyWithheld) {
-      previousPolicy.current = 'withheld'
+      historyWasWithheld.current = true
+      if (state.readDenied) previousPolicy.current = null
       return withholdConversationTitle(queryClient, agentId, conversationId)
     }
-    if (policyVersion === undefined || previousPolicy.current === policyVersion) return
-    const firstRead = previousPolicy.current === undefined
-    previousPolicy.current = policyVersion
-    if (firstRead && policyVersion === null) return
-    for (const queryKey of [
-      ['conversations', conversationId],
-      conversationKeys.list(agentId),
-      conversationKeys.globalPagesRoot,
-    ])
-      void queryClient.resetQueries({ queryKey })
-  }, [conversationId, agentId, policyVersion, historyWithheld, queryClient])
+    if (policyVersion === undefined) return
+    const previous = previousPolicy.current
+    const samePolicy = previous?.session === session && previous.version === policyVersion
+    const recovered = historyWasWithheld.current
+    previousPolicy.current = { session, version: policyVersion }
+    historyWasWithheld.current = false
+    if (!recovered && (samePolicy || (!previous && policyVersion === null))) return
+
+    void queryClient.resetQueries({ queryKey: conversationQueryKeys.prefix(conversationId) })
+    for (const queryKey of [conversationKeys.list(agentId), conversationKeys.globalPagesRoot]) {
+      if (recovered && samePolicy) void queryClient.invalidateQueries({ queryKey })
+      else void queryClient.resetQueries({ queryKey })
+    }
+  }, [
+    agentId,
+    conversationId,
+    historyWithheld,
+    policyVersion,
+    queryClient,
+    session,
+    state.readDenied,
+  ])
   const adapters = useMemo(
     () => ({
       history: session.history,

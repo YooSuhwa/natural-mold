@@ -135,6 +135,14 @@ function filteredConversations(url: URL, agentId?: string) {
 async function mockApi(route: Route) {
   const url = new URL(route.request().url())
   const pathname = url.pathname
+  if (pathname === '/api/me/settings') {
+    await route.fulfill({ json: { settings: [] } })
+    return
+  }
+  if (pathname.endsWith('/inbox')) {
+    await route.fulfill({ json: [] })
+    return
+  }
   if (pathname === '/api/auth/me') {
     await route.fulfill({
       json: {

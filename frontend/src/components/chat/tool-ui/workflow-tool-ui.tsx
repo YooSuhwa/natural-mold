@@ -1,6 +1,9 @@
 'use client'
 
 import Link from 'next/link'
+import { useAuiState } from '@assistant-ui/react'
+import { useMoldyAgUiActivities } from '@/lib/ag-ui/activity-context'
+import { findChatMessageLink, wireChatMessageId } from '@/lib/ag-ui/chat-message-identity'
 import { ExternalLinkIcon, WorkflowIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
@@ -33,10 +36,41 @@ function safeJson(text: string): unknown {
   }
 }
 
-export function WorkflowToolCard({ toolCallId, result }: { toolCallId: string; result?: unknown }) {
+type ToolCardProps = { toolCallId: string; result?: unknown }
+
+export function WorkflowToolCard(props: ToolCardProps) {
+  const scope = useMoldyAgUiActivities()
+  return scope ? <ProjectedWorkflowCard {...props} /> : <WorkflowCardLookup {...props} />
+}
+
+function ProjectedWorkflowCard(props: ToolCardProps) {
+  const scope = useMoldyAgUiActivities()
+  const message = useAuiState((state) => state.message)
+  const messageId = wireChatMessageId(message)
+  const physicalRunId = findChatMessageLink(message, scope?.links ?? [])?.physicalRunId
+  return (
+    <WorkflowCardLookup
+      {...props}
+      physicalRunId={physicalRunId ?? undefined}
+      messageId={messageId}
+    />
+  )
+}
+
+function WorkflowCardLookup({
+  toolCallId,
+  result,
+  physicalRunId,
+  messageId,
+}: ToolCardProps & { physicalRunId?: string; messageId?: string }) {
   const t = useTranslations('workflows.chatTool')
   const conversationId = useChatConversationId()
-  const run = useToolCallWorkflowRun(conversationId ?? undefined, toolCallId)
+  const run = useToolCallWorkflowRun(
+    conversationId ?? undefined,
+    toolCallId,
+    physicalRunId,
+    messageId,
+  )
   if (run.data) return <RunCard run={run.data} />
   const answer = parsedResult(result)
   return (

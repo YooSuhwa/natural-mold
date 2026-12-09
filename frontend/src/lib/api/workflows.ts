@@ -61,10 +61,22 @@ export const workflowsApi = {
     apiFetch<WorkflowRunDetail>(`/api/workflow-runs/${encodeURIComponent(runId)}/cancel`, {
       method: 'POST',
     }),
-  runForToolCall: (conversationId: string, toolCallId: string) =>
-    apiFetch<WorkflowRunDetail>(
-      `/api/workflow-runs/by-tool-call?conversation_id=${encodeURIComponent(conversationId)}&tool_call_id=${encodeURIComponent(toolCallId)}`,
-    ),
+  runForToolCall: (
+    conversationId: string,
+    toolCallId: string,
+    physicalRunId?: string,
+    messageId?: string,
+  ) => {
+    const params = new URLSearchParams({
+      conversation_id: conversationId,
+      tool_call_id: toolCallId,
+    })
+    if (physicalRunId && messageId) {
+      params.set('physical_run_id', physicalRunId)
+      params.set('message_id', messageId)
+    }
+    return apiFetch<WorkflowRunDetail>(`/api/workflow-runs/by-tool-call?${params}`)
+  },
   agentTools: (agentId: string) =>
     apiFetch<AgentWorkflowTool[]>(`/api/agents/${encodeURIComponent(agentId)}/workflow-tools`),
   setAgentTools: (agentId: string, workflowIds: string[]) =>

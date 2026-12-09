@@ -254,14 +254,17 @@ test.describe('Server-backed chat message queue', () => {
       let acceptedRunId = ''
       let acceptedInput: QueueItem | undefined
       await expect
-        .poll(async () => {
-          const input = (await queueState(request, setup.conversationId)).items.find(
-            (item) => item.id === accepted.inputId,
-          )
-          acceptedInput = input
-          acceptedRunId = input?.run_id ?? ''
-          return input?.status
-        })
+        .poll(
+          async () => {
+            const input = (await queueState(request, setup.conversationId)).items.find(
+              (item) => item.id === accepted.inputId,
+            )
+            acceptedInput = input
+            acceptedRunId = input?.run_id ?? ''
+            return input?.status
+          },
+          { timeout: 30_000 },
+        )
         .toBe('claimed')
       expect(acceptedRunId).not.toBe('')
       await expect.poll(() => runStarts.length, { timeout: 5_000, intervals: [250, 500] }).toBe(2)

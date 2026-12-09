@@ -1,9 +1,11 @@
+import { acceptedPhysicalRun, readAgUiRunInput } from './helpers/ag-ui-run-receipt'
 import { scriptedModelId } from './helpers/scripted-model'
 import type { APIRequestContext, Page } from '@playwright/test'
 import {
   API_BASE,
   apiDeleteOk,
   apiGetJson,
+  apiJson,
   apiPostJson,
   expect,
   failWithBody,
@@ -13,6 +15,7 @@ import {
   type CsrfHeaders,
 } from './fixtures'
 import {
+  FINAL_TEXT,
   approveExecuteInSkill,
   expectFinalTextVisible,
   records,
@@ -142,9 +145,24 @@ async function loadMessages(
   request: APIRequestContext,
   conversationId: string,
 ): Promise<MessageRow[]> {
-  return messageRows(
-    await apiGetJson(request, `${API_BASE}/api/conversations/${conversationId}/messages`),
-  )
+  const url = `${API_BASE}/api/conversations/${conversationId}/messages`
+  let rows: MessageRow[] = []
+  await expect
+    .poll(
+      async () => {
+        const response = await request.get(url)
+        if (response.status() === 409) {
+          const body: unknown = await response.json()
+          if (isRecord(body) && isRecord(body.error) && body.error.code === 'AG_UI_SNAPSHOT_REQUIRED')
+            return 'snapshot required'
+        }
+        rows = messageRows(await apiJson(response, `GET ${url}`))
+        return 'ready'
+      },
+      { timeout: 15_000 },
+    )
+    .toBe('ready')
+  return rows
 }
 
 async function waitForMessage(
@@ -341,19 +359,26 @@ test.describe('LangGraph v3 regression coverage', () => {
         setup.conversationId,
         'Render delegated subagent progress',
       )
+      await expect(page.getByText(/승인이 필요합니다|Approval Required/).last()).toBeVisible()
       await page.reload()
       await expect(page.getByText(/승인이 필요합니다|Approval Required/).last()).toBeVisible({
         timeout: 30_000,
       })
+      const continuation = page.waitForResponse((response) =>
+        Boolean(readAgUiRunInput(response.request(), setup.conversationId)?.resume?.length),
+      )
       await approveExecuteInSkill(page)
+      const resumedRunId = await acceptedPhysicalRun(request, await continuation)
+      await waitForRunStatus(request, setup.conversationId, resumedRunId, 'completed')
       await waitForArtifact(request, setup.conversationId, REPORT_FILE)
-      await expectFinalTextVisible(page)
+      await expect(page.getByText(FINAL_TEXT).first()).toBeVisible({ timeout: 60_000 })
 
       await expect(subagentChip).toBeVisible()
       await expect(subagentResult).toBeVisible({ timeout: 30_000 })
 
+      await expectPersistedRunSummary(page, resumedRunId)
       await page.reload()
-      await expectFinalTextVisible(page)
+      await expect(page.getByText(FINAL_TEXT).first()).toBeVisible({ timeout: 60_000 })
       await expect(subagentChip).toBeVisible()
       await expect(subagentResult).toBeVisible({ timeout: 30_000 })
 
@@ -378,13 +403,13 @@ test.describe('LangGraph v3 regression coverage', () => {
         conversationId,
         'E2E branch persistence first turn',
       )
+      await waitForRunStatus(request, conversationId, firstRunId, 'completed')
       await waitForMessage(
         request,
         conversationId,
         'assistant',
         'E2E scripted document model is ready.',
       )
-      await waitForRunStatus(request, conversationId, firstRunId, 'completed')
       await expectPersistedRunSummary(page, firstRunId)
       await page.reload()
       await expectPersistedRunSummary(page, firstRunId)
@@ -392,8 +417,8 @@ test.describe('LangGraph v3 regression coverage', () => {
       const regeneratedRunId = await waitForAcceptedRunStart(page, conversationId, async () => {
         await page.getByRole('button', { name: '재생성' }).first().click()
       })
-      const regenerated = await waitForAssistantBranch(request, conversationId, 1)
       await waitForRunStatus(request, conversationId, regeneratedRunId, 'completed')
+      const regenerated = await waitForAssistantBranch(request, conversationId, 1)
       await expectPersistedRunSummary(page, regeneratedRunId)
 
       const previousCheckpointId = regenerated.siblingCheckpointIds[0]
@@ -431,11 +456,11 @@ test.describe('LangGraph v3 regression coverage', () => {
       const prompt = 'E2E_SLOW_STREAM reconnect dedupe'
 
       await page.goto(`/agents/${setup.agentId}/conversations/${conversationId}`)
-      await sendMessage(page, prompt)
+      const acceptedId = await sendMessageForRun(page, conversationId, prompt)
       await expect(page.locator(`[data-moldy-run-spinner="${conversationId}"]`)).toBeVisible({
         timeout: 10_000,
       })
-      await waitForActiveRun(request, conversationId)
+      expect(await waitForActiveRun(request, conversationId)).toBe(acceptedId)
 
       await page.reload()
       const restoredSpinner = page.locator(`[data-moldy-run-spinner="${conversationId}"]`)

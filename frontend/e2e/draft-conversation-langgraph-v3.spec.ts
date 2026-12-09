@@ -1,7 +1,8 @@
 import { userMessageBubble } from './message-bubble'
 import { test, expect, API_BASE, apiDeleteOk, apiGetJson, failWithBody, isRecord } from './fixtures'
 import type { APIRequestContext, Page } from '@playwright/test'
-import { sendMessage, setupLangGraphV3Agent } from './langgraph-v3-helpers'
+import { sendMessage, setupLangGraphV3Agent, waitForRunStatus } from './langgraph-v3-helpers'
+import { waitForAgUiStart } from './helpers/ag-ui-run-receipt'
 
 interface ConversationRow {
   readonly id: string
@@ -238,23 +239,13 @@ async function installEmptyStateReappearanceObserver(page: Page, prompt: string)
       observedWindow.__moldyEmptyStateReady = false
       observedWindow.__moldyEmptyStateReadyAt = undefined
 
-      const elementHasSentPrompt = (element: Element): boolean => {
-        if (
-          element instanceof HTMLInputElement ||
-          element instanceof HTMLTextAreaElement ||
-          element instanceof HTMLScriptElement ||
-          element instanceof HTMLStyleElement
-        ) {
-          return false
-        }
-        return (element.textContent ?? '').includes(userPrompt)
-      }
-
       const check = () => {
         const surface = document.querySelector('main') ?? document.body
         if (!surface) return
-        const sentPromptVisible = Array.from(surface.querySelectorAll('*')).some(
-          elementHasSentPrompt,
+        const sentPromptVisible = Array.from(
+          surface.querySelectorAll<HTMLElement>('[data-moldy-message-role="user"]'),
+        ).some(
+          (bubble) => bubble.getClientRects().length > 0 && bubble.innerText.includes(userPrompt),
         )
         const mainText = surface.innerText
         const emptyStateVisible = (mainText ?? '').includes(emptyStateText)
@@ -923,7 +914,7 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       await expect(page.getByText(EMPTY_STATE_TEXT)).toBeVisible({ timeout: 20_000 })
 
       const prompt = `안녕? E2E_BACK_NAV_${Date.now()}`
-      await sendMessage(page, prompt)
+      const accepted = await waitForAgUiStart(page, () => sendMessage(page, prompt))
       await expect(page).toHaveURL(
         new RegExp(`/agents/${setup.parentAgentId}/conversations/(?!new$)[^/]+$`),
         { timeout: 5_000 },
@@ -935,7 +926,11 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
       await expect(page.getByText(FIRST_TURN_RESPONSE_TEXT).last()).toBeVisible({
         timeout: 30_000,
       })
-      await waitRunIdle(request, promotedConversationId)
+      expect(accepted.conversationId).toBe(promotedConversationId)
+      await waitForRunStatus(request, promotedConversationId, accepted.runId, 'completed')
+      await expect(
+        page.locator(`[data-testid="run-summary"][data-run-id="${accepted.runId}"]`).first(),
+      ).toBeVisible()
 
       await page.goBack()
       await expect(page).toHaveURL(
@@ -949,6 +944,7 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
         new RegExp(`/agents/${setup.parentAgentId}/conversations/${promotedConversationId}$`),
       )
 
+      await expect(page.getByText(EMPTY_STATE_TEXT)).toBeVisible()
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])
     } finally {

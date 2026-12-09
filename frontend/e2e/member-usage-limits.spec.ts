@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import { test, expect } from '@playwright/test'
 import { z } from 'zod'
-import { API_BASE, apiGetJson, apiPostJson, loginApi } from './fixtures'
+import { API_BASE, apiGetJson, apiPostJson, dismissWelcomeDialogs, loginApi } from './fixtures'
 import { registerOrgMember } from './helpers/member-session'
 import { scriptedModelId } from './captures/_capture-helpers'
 
@@ -48,6 +48,7 @@ test('일반 사용자의 채팅 링·모바일 시트·설정이 현재 조직�
   })
   try {
     const page = await context.newPage()
+    await dismissWelcomeDialogs(page)
     const member = await registerOrgMember(page, request, admin)
     const csrf = { 'X-CSRF-Token': member.csrf_token }
     const org = memberships
@@ -86,6 +87,7 @@ test('일반 사용자의 채팅 링·모바일 시트·설정이 현재 조직�
     try {
       await loginApi(adminBrowser.request)
       const adminPage = await adminBrowser.newPage()
+      await dismissWelcomeDialogs(adminPage)
       const { email } = z
         .object({ email: z.string() })
         .parse(await apiGetJson(page.request, API_BASE + '/api/auth/me'))
@@ -201,7 +203,7 @@ test('일반 사용자의 채팅 링·모바일 시트·설정이 현재 조직�
     const focusRead = page.waitForResponse(
       (r) => r.url().endsWith('/api/me/usage-limits') && r.ok(),
     )
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
     await focusRead
     await expect(page.getByText('$6.50 남음')).toBeVisible()
     await setLimit('0')
@@ -313,6 +315,7 @@ test('조직을 전환하면 세 조회 축의 목록·차트·CSV가 함께 전
   const context = await browser.newContext({ baseURL, timezoneId: 'Asia/Seoul', locale: 'ko-KR' })
   try {
     const page = await context.newPage()
+    await dismissWelcomeDialogs(page)
     const member = await registerOrgMember(page, request, admin)
     const csrf = { 'X-CSRF-Token': member.csrf_token }
     const orgA = z
