@@ -1,3 +1,4 @@
+import { isSeededScriptedModel } from './helpers/scripted-model'
 import { test, expect } from './fixtures'
 import type { APIRequestContext, Locator, Page, Request } from '@playwright/test'
 import { z } from 'zod'
@@ -156,9 +157,7 @@ test.describe('HITL tool approval — reject', () => {
       request,
       `${API}/api/models`,
     )
-    const scripted = models.find(
-      (m) => m.provider === 'e2e_scripted' && m.model_name === 'document-artifact-scripted',
-    )
+    const scripted = models.find(isSeededScriptedModel)
     if (!scripted) throw new Error('document-artifact-scripted model should be seeded')
 
     const agent = (await (

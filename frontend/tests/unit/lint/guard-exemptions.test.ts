@@ -84,3 +84,14 @@ test.only('tour', async ({ page }) => {
     expect(rules).toEqual(['focused-test'])
   })
 })
+
+describe('scripted model selection', () => {
+  it('rejects the provider-only chat-interactions lookup and names its replacement', () => {
+    const path = 'e2e/chat-interactions.spec.ts'
+    const source = "const scripted = models.find((m) => m.provider === 'e2e_scripted')"
+    expect(findE2eHygieneIssues(source, path)).toMatchObject([
+      { rule: 'scripted-model-selection', message: expect.stringContaining('scriptedModelId(request)') },
+    ])
+    expect(findE2eHygieneIssues('const id = await scriptedModelId(request)', path)).toEqual([])
+  })
+})

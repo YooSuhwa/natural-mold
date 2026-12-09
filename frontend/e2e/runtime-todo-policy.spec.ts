@@ -1,3 +1,4 @@
+import { scriptedModelId } from './helpers/scripted-model'
 import type { APIRequestContext, Page, TestInfo } from '@playwright/test'
 
 import {
@@ -12,10 +13,8 @@ import {
   type CsrfHeaders,
 } from './fixtures'
 import { readOwnedChatMessages, resultsForStoredToolCall } from './helpers/chat-history-evidence'
-import { records, sendMessageForRun, stringField, waitForRunStatus } from './langgraph-v3-helpers'
+import { sendMessageForRun, stringField, waitForRunStatus } from './langgraph-v3-helpers'
 
-const SCRIPTED_PROVIDER = 'e2e_scripted'
-const SCRIPTED_MODEL = 'document-artifact-scripted'
 const TODO_POLICY_MARKER = 'E2E_RUNTIME_TODO_POLICY'
 const TODO_POLICY_FINAL = 'E2E runtime Todo policy validation complete.'
 const TODO_POLICY_TOOL_CALL_ID_PREFIX = 'call_e2e_runtime_todo_policy_turn'
@@ -60,15 +59,6 @@ function runtimePolicy(todoEnabled: boolean) {
 
 function todoPolicyToolCallId(markerTurn: number): string {
   return `${TODO_POLICY_TOOL_CALL_ID_PREFIX}_${markerTurn}`
-}
-
-async function scriptedModelId(request: APIRequestContext): Promise<string> {
-  const models = records(await apiGetJson(request, `${API_BASE}/api/models`), 'models')
-  const model = models.find(
-    (row) => row.provider === SCRIPTED_PROVIDER && row.model_name === SCRIPTED_MODEL,
-  )
-  if (!model) throw new Error('E2E scripted model is not seeded')
-  return stringField(model, 'id', 'scripted model')
 }
 
 async function createTodoPolicyAgent(
@@ -190,7 +180,6 @@ async function expectWriteTodosTrace(
 
 test.describe('stored runtime Todo policy E2E', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
-
 
   test('keeps an enabled conversation snapshot after agent policy changes and omits Todo in a new off conversation', async ({
     page,

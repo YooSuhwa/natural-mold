@@ -1,3 +1,4 @@
+import { isSeededScriptedModel } from './helpers/scripted-model'
 import {
   API_BASE,
   apiDeleteOk,
@@ -22,9 +23,7 @@ async function createScriptedAgent(
   if (!Array.isArray(models) || !models.every(isRecord)) {
     throw new Error('Models response did not return an object array')
   }
-  const model = models.find(
-    (item) => item.provider === 'e2e_scripted' && item.model_name === 'document-artifact-scripted',
-  )
+  const model = models.find(isSeededScriptedModel)
   if (!model || typeof model.id !== 'string') {
     throw new Error('E2E scripted model should be seeded with an id')
   }

@@ -2,6 +2,8 @@
 
 import asyncio
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import timedelta
 
 import pytest
@@ -71,6 +73,33 @@ async def test_reclaimed_lease_rejects_the_previous_attempt_even_for_the_same_wo
         await engine.dispose()
 
 
+@contextmanager
+def _heartbeat_check(run_job: str, stage: str) -> Iterator[None]:
+    try:
+        yield
+    except (Exception, asyncio.CancelledError) as error:
+        error.add_note(f"heartbeat check: {run_job} / {stage} / {type(error).__name__}")
+        raise
+
+
+class WorkerExitedBeforeSignalError(AssertionError):
+    pass
+
+
+async def _wait_for_signal(event: asyncio.Event, worker: asyncio.Task[None], seconds: int) -> None:
+    signal = asyncio.create_task(event.wait())
+    try:
+        await asyncio.wait((signal, worker), timeout=seconds, return_when=asyncio.FIRST_COMPLETED)
+        if not event.is_set():
+            if worker.done():
+                worker.result()
+                raise WorkerExitedBeforeSignalError
+            raise TimeoutError
+    finally:
+        signal.cancel()
+        await asyncio.gather(signal, return_exceptions=True)
+
+
 @pytest.mark.parametrize("run_job", CHAT_JOBS)
 async def test_a_blocked_database_heartbeat_cannot_extend_a_chat_lease_in_memory(
     monkeypatch: pytest.MonkeyPatch, run_job: str
@@ -81,12 +110,14 @@ async def test_a_blocked_database_heartbeat_cannot_extend_a_chat_lease_in_memory
     from app.jobs.context import JobContext
     from app.jobs.worker import Worker
 
-    sessions, engine = _postgres_session_factory()
+    with _heartbeat_check(run_job, "open database"):
+        sessions, engine = _postgres_session_factory()
     try:
-        user, _, _ = await _seed_conversation(sessions)
-        worker = Worker(worker_id="blocked-heartbeat", maker=sessions, types=(run_job,))
-        job_type = registry.get(run_job)
-        assert job_type
+        with _heartbeat_check(run_job, "seed conversation and resolve worker"):
+            user, _, _ = await _seed_conversation(sessions)
+            worker = Worker(worker_id="blocked-heartbeat", maker=sessions, types=(run_job,))
+            job_type = registry.get(run_job)
+            assert job_type
         active, lost = asyncio.Event(), asyncio.Event()
 
         async def running(context: JobContext) -> dict[str, bool]:
@@ -98,43 +129,51 @@ async def test_a_blocked_database_heartbeat_cannot_extend_a_chat_lease_in_memory
         monkeypatch.setitem(
             registry._TYPES, run_job, replace(job_type, handler=running, lease_seconds=3)
         )
-        async with sessions() as db:
-            job = await service.enqueue(
-                db, unit_context(user), service.EnqueueRequest(run_job, {}), actor_id=user
-            )
-            job.state, job.attempts, job.locked_by = "running", 1, worker.worker_id
-            until = service.now() + timedelta(seconds=3)
-            job.lease_until = until
-            claim = service.Claim(
-                job.id,
-                job.tenant_id,
-                job.org_id,
-                user,
-                run_job,
-                1,
-                asyncio.get_running_loop().time() + 3,
-            )
-            await db.commit()
+        with _heartbeat_check(run_job, "persist running claim"):
+            async with sessions() as db:
+                job = await service.enqueue(
+                    db, unit_context(user), service.EnqueueRequest(run_job, {}), actor_id=user
+                )
+                job.state, job.attempts, job.locked_by = "running", 1, worker.worker_id
+                until = service.now() + timedelta(seconds=3)
+                job.lease_until = until
+                claim = service.Claim(
+                    job.id,
+                    job.tenant_id,
+                    job.org_id,
+                    user,
+                    run_job,
+                    1,
+                    asyncio.get_running_loop().time() + 3,
+                )
+                await db.commit()
         async with sessions() as blocker:
-            await blocker.get(Job, job.id, with_for_update=True)
+            with _heartbeat_check(run_job, "lock job row"):
+                await blocker.get(Job, job.id, with_for_update=True)
             handler = asyncio.create_task(worker._run(claim))
             try:
-                await asyncio.wait_for(active.wait(), 2)
-                # The real heartbeat UPDATE cannot acquire its row, yet the chat handler
-                # must observe the last confirmed lease deadline and stop.
-                await asyncio.wait_for(lost.wait(), 5)
-                await asyncio.wait_for(handler, 3)
-                still_running = await blocker.get(Job, job.id)
-                assert (
-                    still_running and still_running.state == "running" and not still_running.result
-                )
+                with _heartbeat_check(run_job, "wait for handler start (2s)"):
+                    await _wait_for_signal(active, handler, 2)
+                with _heartbeat_check(run_job, "wait for lease loss (5s)"):
+                    await _wait_for_signal(lost, handler, 5)
+                with _heartbeat_check(run_job, "wait for worker exit (3s)"):
+                    await asyncio.wait_for(handler, 3)
+                with _heartbeat_check(run_job, "read locked job"):
+                    still_running = await blocker.get(Job, job.id)
+                    assert still_running is not None
+                with _heartbeat_check(run_job, "job must remain running"):
+                    assert still_running.state == "running"
+                with _heartbeat_check(run_job, "result must remain empty"):
+                    assert not still_running.result
             finally:
-                await blocker.rollback()
-                if not handler.done():
-                    handler.cancel()
-                    await asyncio.gather(handler, return_exceptions=True)
+                with _heartbeat_check(run_job, "release lock and drain worker"):
+                    await blocker.rollback()
+                    if not handler.done():
+                        handler.cancel()
+                        await asyncio.gather(handler, return_exceptions=True)
     finally:
-        await engine.dispose()
+        with _heartbeat_check(run_job, "dispose database engine"):
+            await engine.dispose()
 
 
 @pytest.mark.parametrize("skew_seconds", [-45, 45])

@@ -77,7 +77,9 @@ async def test_real_root_question_recovers_under_a_new_worker_and_checks_checkpo
     )
     graph = create_agent(model, [room_ask_user], checkpointer=first)
     first.bind_graph(graph)
-    response = await graph.ainvoke({"messages": [HumanMessage("Plan a trip")]}, config)
+    response = await graph.ainvoke(
+        {"messages": [HumanMessage("Plan a trip")]}, config, durability="sync"
+    )
     [slot] = response["__interrupt__"]
     assert slot.value["question"] == "What next?"
     saved = await store.aget_tuple(config)
@@ -96,6 +98,7 @@ async def test_real_root_question_recovers_under_a_new_worker_and_checks_checkpo
                 resume={slot.id: {"decisions": [{"type": "respond", "message": f"Use {secret}"}]}}
             ),
             config,
+            durability="sync",
         )
     finally:
         reset_run_secrets(token)
@@ -142,5 +145,5 @@ async def test_same_named_general_purpose_tool_cannot_issue_a_room_wait() -> Non
     graph = create_agent(model, [ask_user], checkpointer=saver)
     saver.bind_graph(graph)
     with pytest.raises(GateRejected):
-        await graph.ainvoke({"messages": [HumanMessage("Hi")]}, config)
+        await graph.ainvoke({"messages": [HumanMessage("Hi")]}, config, durability="sync")
     assert "Untrusted question?" not in repr((store.writes, store.storage, store.blobs))

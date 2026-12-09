@@ -1,3 +1,4 @@
+import { isSeededScriptedModel } from './helpers/scripted-model'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import {
@@ -166,10 +167,7 @@ async function setupDocumentAgent(request: APIRequestContext): Promise<E2ESetup>
   }
 
   const models = await getJson<ModelRow[]>(request, `${API_BASE}/api/models`)
-  const scriptedModel = models.find(
-    (model) =>
-      model.provider === 'e2e_scripted' && model.model_name === 'document-artifact-scripted',
-  )
+  const scriptedModel = models.find(isSeededScriptedModel)
   expect(scriptedModel, 'E2E scripted document model should be seeded').toBeTruthy()
 
   const agent = await postJson<AgentRow>(request, `${API_BASE}/api/agents`, csrfHeaders, {

@@ -1,3 +1,4 @@
+import { scriptedModelId } from './helpers/scripted-model'
 import type { APIRequestContext, Page, TestInfo } from '@playwright/test'
 
 import {
@@ -17,10 +18,8 @@ import {
   resultsForStoredToolCall,
   snapshotToolCalls,
 } from './helpers/chat-history-evidence'
-import { records, sendMessageForRun, stringField, waitForRunStatus } from './langgraph-v3-helpers'
+import { sendMessageForRun, stringField, waitForRunStatus } from './langgraph-v3-helpers'
 
-const SCRIPTED_PROVIDER = 'e2e_scripted'
-const SCRIPTED_MODEL = 'document-artifact-scripted'
 const INSPECT_MARKER = 'E2E_RUNTIME_FILESYSTEM_INSPECT'
 const ARTIFACT_WRITE_MARKER = 'E2E_RUNTIME_FILESYSTEM_ARTIFACT_WRITE'
 const INSPECT_FINAL = 'E2E runtime inspect policy completed with scoped read-only access.'
@@ -100,15 +99,6 @@ function runtimePolicy(mode: 'inspect' | 'artifact_write') {
     todo: { enabled: true },
     summarization: { mode: 'auto' },
   }
-}
-
-async function scriptedModelId(request: APIRequestContext): Promise<string> {
-  const models = records(await apiGetJson(request, `${API_BASE}/api/models`), 'models')
-  const model = models.find(
-    (row) => row.provider === SCRIPTED_PROVIDER && row.model_name === SCRIPTED_MODEL,
-  )
-  if (!model) throw new Error('E2E scripted model is not seeded')
-  return stringField(model, 'id', 'scripted model')
 }
 
 async function createRuntimePolicyAgent(
@@ -210,7 +200,6 @@ async function expectSafeUnavailableToolResult(
 
 test.describe('stored runtime filesystem policy E2E', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
-
 
   test('reads, lists, and searches the selected skill without creating an artifact in inspect mode', async ({
     page,
