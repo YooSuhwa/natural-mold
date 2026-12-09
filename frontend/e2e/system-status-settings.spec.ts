@@ -14,7 +14,16 @@ test.describe('System status (super_user)', () => {
       profile: string
       components: { key: string; found: string; verdict: string }[]
     }
-    expect(status.components).toHaveLength(7)
+    expect(status.components.map(({ key }) => key).sort()).toEqual([
+      'database',
+      'mcp_runtime',
+      'object_store',
+      'opensearch',
+      'pgvector',
+      'pii_detector',
+      'skill_sandbox',
+      'worker',
+    ])
 
     await page.goto('/settings')
     await page.getByRole('link', { name: '시스템 구성' }).click()

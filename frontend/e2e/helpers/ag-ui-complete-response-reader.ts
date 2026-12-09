@@ -114,11 +114,12 @@ export function observeCompletedAgUiResponseReads(options: {
       response.bodyUsed
     )
       return
-    const ids = { threadId, runId, physicalRunId }
+    const attach = url.pathname.endsWith('/ag-ui/stream')
+    const ids = { threadId, runId, physicalRunId, ...(attach && { attach: true }) }
     const decoder = new TextDecoder('utf-8', { fatal: true })
     let pending = ''
     let started = false
-    let completedKind: 'eof' | 'cancelled-eof' | 'stale-eof' | undefined
+    let completedKind: 'eof' | 'cancelled-eof' | 'stale-eof' | 'failed-eof' | undefined
     let invalid = false
     let eof = false
     let acquired = false
@@ -166,8 +167,7 @@ export function observeCompletedAgUiResponseReads(options: {
         invalidate()
       } else if (event.type === 'RUN_ERROR') {
         if (
-          !url.pathname.endsWith('/ag-ui/stream') ||
-          event.code !== 'worker_lost' ||
+          (!(attach && event.code === 'worker_lost') && event.code !== 'stream_error') ||
           !identifier(event.message) ||
           event.subagentRunId !== undefined ||
           (event.threadId !== undefined && event.threadId !== threadId) ||
@@ -175,7 +175,7 @@ export function observeCompletedAgUiResponseReads(options: {
           !validUsage(event.usage)
         )
           return invalidate()
-        completedKind = 'stale-eof'
+        completedKind = event.code === 'worker_lost' ? 'stale-eof' : 'failed-eof'
       } else if (event.type === 'RUN_FINISHED') {
         if (
           event.threadId !== threadId ||
@@ -319,8 +319,7 @@ export function observeCompletedAgUiResponseReads(options: {
       void promise
         .then((response) => observe(response, url, threadId, runId, signal))
         .catch(() => {})
-    } catch {
-    }
+    } catch {}
     return promise
   }
 }

@@ -132,11 +132,21 @@ export function useCancelWorkflowRun(runId: string) {
   })
 }
 
-export function useToolCallWorkflowRun(conversationId: string | undefined, toolCallId: string) {
+export function useToolCallWorkflowRun(
+  conversationId: string | undefined,
+  toolCallId: string,
+  physicalRunId?: string,
+  messageId?: string,
+) {
   return useQuery({
-    queryKey: workflowQueryKeys.toolCallRun(conversationId ?? '', toolCallId),
-    queryFn: () => workflowsApi.runForToolCall(conversationId ?? '', toolCallId),
-    enabled: Boolean(conversationId && toolCallId),
+    queryKey: [
+      ...workflowQueryKeys.toolCallRun(conversationId ?? '', toolCallId),
+      physicalRunId,
+      messageId,
+    ],
+    queryFn: () =>
+      workflowsApi.runForToolCall(conversationId ?? '', toolCallId, physicalRunId, messageId),
+    enabled: Boolean(conversationId && toolCallId && (!messageId || physicalRunId)),
     retry: false,
     refetchInterval: (query) =>
       query.state.data && RUN_TERMINAL.includes(query.state.data.status) ? false : RUN_POLL_MS,

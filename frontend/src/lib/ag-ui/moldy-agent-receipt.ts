@@ -1,5 +1,7 @@
 import type { QueueRunStartAcceptance } from '@/lib/chat/message-queue/server-message-queue-contract'
 
+export const QUEUE_RECEIPT_MEDIA_TYPE = 'application/vnd.moldy.run-receipt+json'
+
 export interface MoldyAgUiAcceptance {
   readonly publicRunId: string
   readonly physicalRunId: string | null

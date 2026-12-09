@@ -62,8 +62,7 @@ function harness(requestUrl = url, receipt: Record<string, string> = {}, method 
   }
   const readAll = async () => {
     const applicationReader = await reader()
-    while (!(await applicationReader.read()).done) {
-    }
+    while (!(await applicationReader.read()).done) {}
     applicationReader.releaseLock()
   }
   const write = (text: string) => source.enqueue(new Uint8Array(encoder.encode(text)))
@@ -79,6 +78,18 @@ afterEach(() => {
 })
 
 describe('native application reads of AG-UI command responses', () => {
+  it('requires a complete root stream_error frame and EOF for an expected model failure', async () => {
+    const h = harness(url)
+    h.write(frame(start) + frame({ ...workerLost, code: 'stream_error' }))
+    h.source.close()
+    const reader = await h.reader()
+    await reader.read()
+    expect(h.reportsOf('failed-eof')).toHaveLength(0)
+    await reader.read()
+    expect(h.reportsOf('failed-eof')).toHaveLength(1)
+    expect(h.reportsOf('eof')).toHaveLength(0)
+  })
+
   it.each([
     { method: 'GET', events: [start, workerLost], count: 1 },
     { method: 'POST', events: [start, workerLost], count: 0 },

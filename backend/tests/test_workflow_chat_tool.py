@@ -15,11 +15,14 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.ag_ui_v1_issuance import public_tool_call_id
 from app.agent_runtime.runtime_config import AgentConfig
+from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.audit_event import AuditEvent
 from app.models.conversation_run import ConversationRun
 from app.models.workflow import Workflow, WorkflowRun
 from app.workflows import chat_resume, chat_tool
+from tests.authz.agent_execution_runtime_fixture import seed_runtime_run
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID, seed_agent
 from tests.sqlite_test_engine import TestSession
@@ -346,13 +349,25 @@ async def test_linking_a_workflow_tool_does_not_change_the_agent_fingerprint(
 async def test_the_chat_card_finds_the_run_of_its_tool_call_and_no_one_elses(
     client: AsyncClient, db: AsyncSession
 ) -> None:
-    _, _, agent = await seed_agent(db)
+    physical, agent, conversation = await seed_runtime_run()
     await db.commit()
     workflow = await _published(client, db, str(agent.id))
     from app.models.workflow import WorkflowVersion
 
     version_id = (await db.execute(sa.select(WorkflowVersion.id))).scalar_one()
-    conversation_id = uuid.uuid4()
+    conversation_id = conversation.id
+    public_id = "chat-command-1"
+    db.add(
+        AgUiCommandReceipt(
+            conversation_id=conversation_id,
+            public_run_id=public_id,
+            user_id=TEST_USER_ID,
+            tenant_id=TEST_TENANT_ID,
+            org_id=TEST_ORG_ID,
+            run_id=physical.id,
+            request_digest="1" * 64,
+        )
+    )
     mine = WorkflowRun(
         workflow_id=uuid.UUID(workflow["id"]),
         version_id=version_id,
@@ -362,6 +377,7 @@ async def test_the_chat_card_finds_the_run_of_its_tool_call_and_no_one_elses(
         status="waiting",
         input={},
         parent_conversation_id=conversation_id,
+        parent_conversation_run_id=physical.id,
         parent_tool_call_id="call-9",
     )
     theirs = WorkflowRun(
@@ -373,6 +389,7 @@ async def test_the_chat_card_finds_the_run_of_its_tool_call_and_no_one_elses(
         status="waiting",
         input={},
         parent_conversation_id=conversation_id,
+        parent_conversation_run_id=physical.id,
         parent_tool_call_id="call-10",
     )
     db.add_all([mine, theirs])
@@ -392,3 +409,19 @@ async def test_the_chat_card_finds_the_run_of_its_tool_call_and_no_one_elses(
         path, params={"conversation_id": str(conversation_id), "tool_call_id": "call-10"}
     )
     assert other.status_code == 404
+    message_id = "assistant-issuance"
+    projected = {
+        "conversation_id": str(conversation_id),
+        "physical_run_id": str(physical.id),
+        "message_id": message_id,
+        "tool_call_id": public_tool_call_id(public_id, None, message_id, "call-9"),
+    }
+    resolved = await client.get(path, params=projected)
+    assert resolved.status_code == 200
+    assert resolved.json()["id"] == str(mine.id)
+    for different in (
+        {"message_id": "other-message"},
+        {"physical_run_id": str(uuid.uuid4())},
+        {"tool_call_id": public_tool_call_id(public_id, None, message_id, "call-10")},
+    ):
+        assert (await client.get(path, params={**projected, **different})).status_code == 404

@@ -1,6 +1,5 @@
 import { test, expect } from './fixtures'
 
-
 const FAKE_CRED_TYPES = [
   {
     key: 'openrouter',
@@ -156,7 +155,7 @@ test.describe('Models page', () => {
       .click()
     await expect(page.getByRole('heading', { name: '모델 추가' })).toBeVisible()
 
-    await page.getByRole('combobox').first().click()
+    await page.getByRole('combobox', { name: 'LLM 자격증명' }).click()
     await page.getByRole('option', { name: /My OpenRouter/i }).click()
 
     await page.getByRole('button', { name: '탐색' }).click()

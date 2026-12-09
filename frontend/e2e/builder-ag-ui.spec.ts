@@ -1,4 +1,3 @@
-import { userMessageBubble } from './message-bubble'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { API_BASE, apiGetJson, apiPostJson, expect, loginApi, test } from './fixtures'
@@ -40,10 +39,10 @@ for (const failures of [1, 3]) {
       'interrupted',
     )
     await expect(page.locator('form').filter({ has: page.locator('textarea[data-moldy-composer-input]') })).toBeInViewport({ ratio: 1 })
-    await expect(userMessageBubble(page, prompt)).toBeVisible()
+    await expect(page.getByRole('main').getByText(prompt, { exact: true })).toBeVisible()
     await expect(page.getByText('진행 상황').first()).toBeVisible()
     await page.reload()
-    await expect(userMessageBubble(page, prompt)).toHaveCount(1)
+    await expect(page.getByRole('main').getByText(prompt, { exact: true })).toHaveCount(1)
     await expect(page.getByText('진행 상황').first()).toBeVisible()
     const options = page.getByRole('listbox')
     await options.getByRole('option').first().click()

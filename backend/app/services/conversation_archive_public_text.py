@@ -15,6 +15,7 @@ from app.agent_runtime.protocol_redaction import REDACTED_SENSITIVE_FIELD
 from app.authz.scoping import same_private_scope
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
+from app.models.conversation_run_input import ConversationRunInput
 from app.models.message_event import MessageEvent, MessageEventChunk
 
 _PUBLIC_PREFIX = 1501
@@ -184,6 +185,31 @@ async def load_archive_public_text(
     async for preview in previews:
         if preview:
             result.user_previews.add(preview)
+    inputs = await db.stream_scalars(
+        select(ConversationRunInput.input_payload)
+        .join(ConversationRun, ConversationRun.id == ConversationRunInput.run_id)
+        .where(
+            *_scope(conversation),
+            ConversationRunInput.user_id == conversation.user_id,
+            ConversationRunInput.conversation_id == conversation.id,
+            ConversationRunInput.source == "chat",
+            ConversationRunInput.status == "claimed",
+            ConversationRunInput.claimed_at.is_not(None),
+            ConversationRunInput.admission_inspection_status == "not_required",
+            ConversationRun.source == "chat",
+            ConversationRun.status == "completed",
+        )
+    )
+    async for payload in inputs:
+        messages = payload.get("messages")
+        if (
+            isinstance(messages, list)
+            and len(messages) == 1
+            and isinstance(msg := messages[0], dict)
+        ):
+            text = msg.get("content")
+            if msg.get("role") == "user" and isinstance(text, str) and text:
+                result.user_previews.add(text[:_INPUT_PREVIEW])
     pending: dict[tuple[str, str], _PublishedMessage] = {}
     for source in (MessageEvent, MessageEventChunk):
         rows = await db.stream(

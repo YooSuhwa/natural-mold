@@ -422,6 +422,16 @@ async def test_stream_headers_follow_the_public_input_from_queue_to_physical_cla
     assert int(waiting.headers["x-moldy-input-revision"]) == 1
     assert int(waiting.headers["x-moldy-input-position"]) == 1
 
+    receipt = await raw_client.post(
+        _endpoint(cid),
+        json=body,
+        headers={**session.headers(), "Accept": "application/vnd.moldy.run-receipt+json"},
+    )
+    assert receipt.status_code == 200
+    assert receipt.json() == {"inputId": str(input_id)}
+    assert receipt.headers["x-run-id"] == body["runId"]
+    assert receipt.headers["x-moldy-input-status"] == "pending"
+
     await conversation_run_service.transition_run(db, predecessor, "completed")
     claimed = await conversation_run_queue_service.claim_next_input(
         db, conversation_id=cid, context=context

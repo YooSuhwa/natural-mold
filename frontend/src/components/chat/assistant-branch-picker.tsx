@@ -55,7 +55,15 @@ export function BranchPicker() {
     () => meta.siblingCheckpointIds ?? [],
     [meta.siblingCheckpointIds],
   )
-  const displayOnly = meta.moldyBranchPickerDisplayOnly === true
+  const streamingBranch = useAuiState((s) =>
+    s.thread.isRunning &&
+    s.message.role === 'assistant' &&
+    s.message.status?.type === 'running' &&
+    s.message.branchCount > 1
+      ? { branchIndex: s.message.branchNumber - 1, branchTotal: s.message.branchCount }
+      : null,
+  )
+  const displayOnly = meta.moldyBranchPickerDisplayOnly === true || !!streamingBranch
 
   const switchTo = useCallback(
     async (targetIdx: number) => {
@@ -94,10 +102,11 @@ export function BranchPicker() {
     meta.branchTotal < 2 ||
     meta.branchIndex === meta.branchTotal - 1
   if (pendingEditMatchesMessage && !branchIsNewest) return null
-  if (!canRenderBranchPicker(conversationId, meta)) return null
+  const branch = streamingBranch ?? (canRenderBranchPicker(conversationId, meta) ? meta : null)
+  if (!conversationId || !branch) return null
 
-  const currentIdx = meta.branchIndex
-  const total = meta.branchTotal
+  const currentIdx = branch.branchIndex
+  const total = branch.branchTotal
   const isSwitching = pendingCheckpointId !== null
   const controlsDisabled = isSwitching || threadIsRunning || displayOnly
   return (

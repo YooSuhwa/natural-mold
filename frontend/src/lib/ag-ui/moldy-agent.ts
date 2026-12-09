@@ -32,7 +32,11 @@ import { quotaStop, parseWireChatSnapshot, type WireChatSnapshot } from './chat-
 import { parseHistoryPage } from './chat-history-page'
 import { initialChatRunId, moldyCommandInput, type MoldyRunOptions } from './moldy-agent-input'
 import { composerCommandId } from './web-command-id'
-import { readAcceptance, type MoldyAgUiAcceptance } from './moldy-agent-receipt'
+import {
+  QUEUE_RECEIPT_MEDIA_TYPE,
+  readAcceptance,
+  type MoldyAgUiAcceptance,
+} from './moldy-agent-receipt'
 
 export type { MoldyAgUiAcceptance }
 
@@ -298,7 +302,7 @@ export class MoldyAgUiAgent extends HttpAgent {
     try {
       response = await this.request(session.path + '/runs', {
         method: 'POST',
-        headers: { Accept: 'text/event-stream' },
+        headers: { Accept: activate ? 'text/event-stream' : QUEUE_RECEIPT_MEDIA_TYPE },
         body: JSON.stringify(command),
         signal,
       })
@@ -312,13 +316,25 @@ export class MoldyAgUiAgent extends HttpAgent {
       throw error
     }
     try {
+      const contentType = response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase()
       if (
-        response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase() !==
-        'text/event-stream'
+        contentType !== 'text/event-stream' &&
+        (activate || contentType !== QUEUE_RECEIPT_MEDIA_TYPE)
       ) {
         throw new Error('Chat command did not return an event stream.')
       }
       const receipt = readAcceptance(response.headers, command.runId)
+      if (contentType === QUEUE_RECEIPT_MEDIA_TYPE) {
+        const body: unknown = await response.json()
+        if (
+          !receipt.queue ||
+          typeof body !== 'object' ||
+          !body ||
+          !('inputId' in body) ||
+          body.inputId !== receipt.queue.inputId
+        )
+          throw new Error('Chat queue receipt does not match the accepted input.')
+      }
       if (localInputId) void this.replaceAcceptedInput(localInputId, response.headers)
       if (activate || receipt.physicalRunId !== null) {
         session.selection = receipt.publicRunId
@@ -527,7 +543,7 @@ export class MoldyAgUiAgent extends HttpAgent {
       session.lifetime.signal,
       false,
     )
-    void response.body?.cancel().catch(() => {})
+    if (!response.bodyUsed) void response.body?.cancel().catch(() => {})
     if (!receipt.queue) throw new Error('Missing chat queue acceptance.')
     return receipt.queue
   }

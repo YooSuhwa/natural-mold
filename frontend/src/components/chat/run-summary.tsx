@@ -19,7 +19,7 @@ export function CanceledRunSummary() {
   const t = useTranslations('chat.page')
   if (!summary) return null
   return (
-    <div className="space-y-2">
+    <div role="status" className="space-y-2">
       <p className="text-sm text-muted-foreground">{t('canceled')}</p>
       <RunSummaryPanel summary={summary} />
     </div>
