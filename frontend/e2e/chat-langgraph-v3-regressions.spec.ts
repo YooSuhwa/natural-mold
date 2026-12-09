@@ -5,6 +5,7 @@ import {
   API_BASE,
   apiDeleteOk,
   apiGetJson,
+  apiJson,
   apiPostJson,
   expect,
   failWithBody,
@@ -144,9 +145,24 @@ async function loadMessages(
   request: APIRequestContext,
   conversationId: string,
 ): Promise<MessageRow[]> {
-  return messageRows(
-    await apiGetJson(request, `${API_BASE}/api/conversations/${conversationId}/messages`),
-  )
+  const url = `${API_BASE}/api/conversations/${conversationId}/messages`
+  let rows: MessageRow[] = []
+  await expect
+    .poll(
+      async () => {
+        const response = await request.get(url)
+        if (response.status() === 409) {
+          const body: unknown = await response.json()
+          if (isRecord(body) && isRecord(body.error) && body.error.code === 'AG_UI_SNAPSHOT_REQUIRED')
+            return 'snapshot required'
+        }
+        rows = messageRows(await apiJson(response, `GET ${url}`))
+        return 'ready'
+      },
+      { timeout: 15_000 },
+    )
+    .toBe('ready')
+  return rows
 }
 
 async function waitForMessage(
@@ -387,13 +403,13 @@ test.describe('LangGraph v3 regression coverage', () => {
         conversationId,
         'E2E branch persistence first turn',
       )
+      await waitForRunStatus(request, conversationId, firstRunId, 'completed')
       await waitForMessage(
         request,
         conversationId,
         'assistant',
         'E2E scripted document model is ready.',
       )
-      await waitForRunStatus(request, conversationId, firstRunId, 'completed')
       await expectPersistedRunSummary(page, firstRunId)
       await page.reload()
       await expectPersistedRunSummary(page, firstRunId)
@@ -401,8 +417,8 @@ test.describe('LangGraph v3 regression coverage', () => {
       const regeneratedRunId = await waitForAcceptedRunStart(page, conversationId, async () => {
         await page.getByRole('button', { name: '재생성' }).first().click()
       })
-      const regenerated = await waitForAssistantBranch(request, conversationId, 1)
       await waitForRunStatus(request, conversationId, regeneratedRunId, 'completed')
+      const regenerated = await waitForAssistantBranch(request, conversationId, 1)
       await expectPersistedRunSummary(page, regeneratedRunId)
 
       const previousCheckpointId = regenerated.siblingCheckpointIds[0]
