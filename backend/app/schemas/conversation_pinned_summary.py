@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.schemas.conversation import UtcDatetime
+from app.schemas.timestamp import UtcDatetime
 
 PINNED_SUMMARY_MAX_CHARS = 4000
 PinnedSummarySourceStatus = Literal["current", "changed", "deleted", "other_branch"]

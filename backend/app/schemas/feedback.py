@@ -3,19 +3,11 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
-from typing import Annotated, Literal
+from typing import Literal
 
-from pydantic import BaseModel, PlainSerializer
+from pydantic import BaseModel
 
-
-def _utc_iso(dt: datetime) -> str:
-    if dt.tzinfo is None:
-        return dt.isoformat() + "Z"
-    return dt.isoformat()
-
-
-UtcDatetime = Annotated[datetime, PlainSerializer(_utc_iso, return_type=str, when_used="json")]
+from app.schemas.timestamp import UtcDatetime
 
 Rating = Literal["up", "down"]
 
