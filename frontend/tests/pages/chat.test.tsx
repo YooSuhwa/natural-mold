@@ -277,7 +277,7 @@ describe('ChatPage', () => {
     }
   })
 
-  it('shows resolved conversation title in header when loaded', () => {
+  it('shows resolved conversation title in header when loaded', async () => {
     mockUseAgent.mockReturnValue({ data: mockAgent })
     render(
       <ChatPage
@@ -292,7 +292,7 @@ describe('ChatPage', () => {
         }
       />,
     )
-    expect(screen.getByText('Test Conversation')).toBeInTheDocument()
+    expect(await screen.findByText('Test Conversation')).toBeInTheDocument()
   })
 
   it('lists jobs for a server-created draft before it has a run', async () => {

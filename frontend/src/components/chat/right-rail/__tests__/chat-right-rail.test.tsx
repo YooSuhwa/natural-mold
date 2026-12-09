@@ -1,5 +1,5 @@
 import { Provider, createStore } from 'jotai'
-import { fireEvent, waitFor } from '@testing-library/react'
+import { act, fireEvent, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '../../../../../tests/test-utils'
 import { chatArtifactsAtom } from '@/lib/stores/chat-artifacts'
@@ -402,13 +402,17 @@ describe('ChatRightRail', () => {
     splitParentWidth = 1000
     expect(notifySplitParentResize(document.body)).toBe(0)
     expect(aside).toHaveStyle({ '--chat-right-rail-width': '580px' })
-    expect(notifySplitParentResize(splitParent)).toBe(1)
+    act(() => {
+      expect(notifySplitParentResize(splitParent)).toBe(1)
+    })
     await waitFor(() => {
       expect(aside).toHaveStyle({ '--chat-right-rail-width': '480px' })
     })
 
     splitParentWidth = 1300
-    expect(notifySplitParentResize(splitParent)).toBe(1)
+    act(() => {
+      expect(notifySplitParentResize(splitParent)).toBe(1)
+    })
     await waitFor(() => {
       expect(aside).toHaveStyle({ '--chat-right-rail-width': '720px' })
     })

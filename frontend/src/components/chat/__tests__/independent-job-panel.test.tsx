@@ -186,7 +186,10 @@ describe('IndependentJobPanel', () => {
       <IndependentJobPanel
         conversationId={parentId}
         runId={runId}
-        list={{ ...base, jobs: [background, { ...job, origin: 'user' as const }, job] }}
+        list={{
+          ...base,
+          jobs: [background, { ...numbered(1, job.status), origin: 'user' as const }, job],
+        }}
         onJob={vi.fn()}
       />,
     )
