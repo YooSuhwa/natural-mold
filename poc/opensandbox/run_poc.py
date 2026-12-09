@@ -190,6 +190,7 @@ def escape_probe() -> dict:
     try:
         victim_ip = _internal_ip(victim.id)
         victim_host_execd = _host_endpoint(victim, EXECD_PORT)
+        # The endpoint is "<host>:<port>[/proxy/<port>]" (the path form when the server proxies).
         host_port, _, proxy_path = victim_host_execd.partition("/")
         victim_host_port = host_port.rsplit(":", 1)[-1]
         victim_host_url = f"http://host.docker.internal:{victim_host_port}" + (
