@@ -1,3 +1,4 @@
+import { acceptedPhysicalRun, readAgUiRunInput } from './helpers/ag-ui-run-receipt'
 import { scriptedModelId } from './helpers/scripted-model'
 import type { APIRequestContext, Page } from '@playwright/test'
 import {
@@ -13,6 +14,7 @@ import {
   type CsrfHeaders,
 } from './fixtures'
 import {
+  FINAL_TEXT,
   approveExecuteInSkill,
   expectFinalTextVisible,
   records,
@@ -341,19 +343,26 @@ test.describe('LangGraph v3 regression coverage', () => {
         setup.conversationId,
         'Render delegated subagent progress',
       )
+      await expect(page.getByText(/승인이 필요합니다|Approval Required/).last()).toBeVisible()
       await page.reload()
       await expect(page.getByText(/승인이 필요합니다|Approval Required/).last()).toBeVisible({
         timeout: 30_000,
       })
+      const continuation = page.waitForResponse((response) =>
+        Boolean(readAgUiRunInput(response.request(), setup.conversationId)?.resume?.length),
+      )
       await approveExecuteInSkill(page)
+      const resumedRunId = await acceptedPhysicalRun(request, await continuation)
+      await waitForRunStatus(request, setup.conversationId, resumedRunId, 'completed')
       await waitForArtifact(request, setup.conversationId, REPORT_FILE)
-      await expectFinalTextVisible(page)
+      await expect(page.getByText(FINAL_TEXT).first()).toBeVisible({ timeout: 60_000 })
 
       await expect(subagentChip).toBeVisible()
       await expect(subagentResult).toBeVisible({ timeout: 30_000 })
 
+      await expectPersistedRunSummary(page, resumedRunId)
       await page.reload()
-      await expectFinalTextVisible(page)
+      await expect(page.getByText(FINAL_TEXT).first()).toBeVisible({ timeout: 60_000 })
       await expect(subagentChip).toBeVisible()
       await expect(subagentResult).toBeVisible({ timeout: 30_000 })
 
