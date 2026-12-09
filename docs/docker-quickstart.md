@@ -30,7 +30,7 @@ docker compose ps
 | `openfga-migrate` | 1회 | OpenFGA 스키마 마이그레이션 |
 | `openfga` | 상시 | 권한 판정 서버. 호스트 포트 없음 |
 | `init-secrets` | 1회 | `ENCRYPTION_KEYS`, `JWT_SECRET`, `SKILL_SANDBOX_API_KEY`, `STORAGE_S3_*` 키, `MCP_RUNTIME_TOKEN_SECRET`을 생성해 `moldy_runtime` 볼륨에 저장. 두 번째 실행부터는 기존 값을 재사용하고, 파일에 없는 키만 추가 |
-| `skill-sandbox-image` | 1회 | 스킬 샌드박스가 쓰는 이미지 `moldy-skill-sandbox:local`을 빌드(Python 3.12, Node 22, skill-node 패키지, curl, git) |
+| `skill-sandbox-image` | 1회 | 스킬 샌드박스가 쓰는 이미지 `moldy-skill-sandbox:local`을 빌드(Python 3.12, Node 26.15.0, skill-node 패키지, curl, git) |
 | `opensandbox` | 상시 | 스킬 실행 샌드박스 서버(OpenSandbox). 호스트 포트 없음. 아래 "스킬 실행 샌드박스" 참고 |
 | `pii-model-fetch` | 1회 | 가드레일 한국어 모델(schift-ko-pii-v7, 고정 리비전)을 `pii_model` 볼륨에 내려받음. 이미 있으면 재사용. 받지 못해도 `Exited (0)`으로 끝남 |
 | `pii-detector` | 상시 | 가드레일 한국어 개인정보 모델 서비스. 호스트 포트 없음. 아래 "가드레일 한국어 모델" 참고 |

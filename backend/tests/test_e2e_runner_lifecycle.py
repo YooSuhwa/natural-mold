@@ -82,7 +82,7 @@ def _manifest_section(manifest: dict[str, object], name: str) -> dict[str, objec
 
 
 def _install_common_fakes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr(runner, "assert_node22", lambda: None)
+    monkeypatch.setattr(runner, "assert_pinned_node", lambda: None)
     monkeypatch.setattr(runner, "assert_ports_available", lambda _ports: None)
     monkeypatch.setattr(
         runner,
@@ -256,15 +256,15 @@ def test_node_guard_fails_before_resource_provision(
 
     monkeypatch.setattr(
         runner,
-        "assert_node22",
-        lambda: (_ for _ in ()).throw(runner.E2eContractError("node_major_mismatch")),
+        "assert_pinned_node",
+        lambda: (_ for _ in ()).throw(runner.E2eContractError("node_version_mismatch")),
     )
     monkeypatch.setattr(runner, "provision_resources", provision)
 
     manifest, exit_code = runner._run("scripted", "scripted-smoke", ())
 
     assert exit_code == 1
-    assert manifest["failure_reason"] == "node_major_mismatch"
+    assert manifest["failure_reason"] == "node_version_mismatch"
     assert provisioned is False
 
 
@@ -275,15 +275,15 @@ def test_preexecution_failure_emits_an_empty_diagnostic_receipt(
     """Given a scripted-smoke preflight failure, when run, then no execution is claimed."""
     monkeypatch.setattr(
         runner,
-        "assert_node22",
-        lambda: (_ for _ in ()).throw(runner.E2eContractError("node_major_mismatch")),
+        "assert_pinned_node",
+        lambda: (_ for _ in ()).throw(runner.E2eContractError("node_version_mismatch")),
     )
 
     manifest, exit_code = runner._run("scripted", "scripted-smoke", ())
 
     assert exit_code == 1
     assert manifest["status"] == "failed"
-    assert manifest["failure_reason"] == "node_major_mismatch"
+    assert manifest["failure_reason"] == "node_version_mismatch"
     assert manifest["child_exit_code"] == 70
     assert manifest["selected_ids"] == []
     assert manifest["executed_ids"] == []
@@ -305,7 +305,7 @@ def test_preexecution_failure_redacts_an_arbitrary_reason(monkeypatch: pytest.Mo
     """Given a raw preflight exception, when run, then its receipt reason is generic."""
     monkeypatch.setattr(
         runner,
-        "assert_node22",
+        "assert_pinned_node",
         lambda: (_ for _ in ()).throw(RuntimeError("password=not-for-a-receipt")),
     )
 
@@ -320,7 +320,7 @@ def test_preexecution_incomplete_cleanup_remains_cleanup_failed(
     tmp_path: Path,
 ) -> None:
     """Given a run-root cleanup failure, when pre-execution ends, then it cannot be diagnostic."""
-    monkeypatch.setattr(runner, "assert_node22", lambda: None)
+    monkeypatch.setattr(runner, "assert_pinned_node", lambda: None)
     monkeypatch.setattr(runner, "assert_ports_available", lambda _ports: None)
     cleanup: dict[str, bool | None] = {
         "cleanup_container_removed": True,
@@ -359,7 +359,7 @@ def test_preexecution_provisioning_failure_preserves_foreign_container_proof(
     tmp_path: Path,
 ) -> None:
     """Given a completed Docker snapshot, its preservation proof remains required and visible."""
-    monkeypatch.setattr(runner, "assert_node22", lambda: None)
+    monkeypatch.setattr(runner, "assert_pinned_node", lambda: None)
     monkeypatch.setattr(runner, "assert_ports_available", lambda _ports: None)
     cleanup: dict[str, bool | None] = {
         "cleanup_container_removed": True,
@@ -465,7 +465,7 @@ def test_provisioning_sigint_preserves_cleanup_and_interrupt_status(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(runner, "assert_ports_available", lambda _ports: None)
-    monkeypatch.setattr(runner, "assert_node22", lambda: None)
+    monkeypatch.setattr(runner, "assert_pinned_node", lambda: None)
     cleanup: dict[str, bool | None] = {
         "cleanup_container_removed": True,
         "owned_label_absent": True,

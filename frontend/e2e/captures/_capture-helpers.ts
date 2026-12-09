@@ -16,7 +16,7 @@ import { API_BASE, apiGetJson, apiPostJson, isRecord, type CsrfHeaders } from '.
 export const CAPTURE_ROOT = path.join('..', 'output', 'captures')
 export const DESKTOP_VIEWPORT = { width: 1440, height: 960 } as const
 
-// Mirror playwright.config.ts: raw browser.newContext() does NOT inherit
+// Mirror playwright.config.mts: raw browser.newContext() does NOT inherit
 // use.baseURL, so the warm-up must reconstruct the dev-server origin itself.
 const WARMUP_FRONTEND_PORT = process.env.E2E_FRONTEND_PORT ?? '3100'
 const WARMUP_BASE_URL = process.env.E2E_BASE_URL ?? `http://localhost:${WARMUP_FRONTEND_PORT}`

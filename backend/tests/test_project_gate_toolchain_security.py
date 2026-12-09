@@ -79,7 +79,7 @@ def test_fixed_candidates_exclude_omitted_system_prefix() -> None:
     # Given: /usr/local/bin was excluded while /usr/local/opt remains a separate fixed root.
     toolchain = load_module("project_gate_toolchain")
     candidates = (
-        Path("/usr/local/opt/node@22/bin/node"),
+        Path("/usr/local/opt/node@26/bin/node"),
         Path("/usr/local/bin/bun"),
         Path("/usr/local/bin/uv"),
         Path("/usr/bin/python3"),
@@ -89,7 +89,7 @@ def test_fixed_candidates_exclude_omitted_system_prefix() -> None:
     trusted = toolchain._filter_candidates_for_system_paths(candidates, ("/usr/bin", "/bin"))
 
     # Then: no candidate under the omitted /usr/local/bin root can be auto-selected.
-    assert trusted == (Path("/usr/local/opt/node@22/bin/node"), Path("/usr/bin/python3"))
+    assert trusted == (Path("/usr/local/opt/node@26/bin/node"), Path("/usr/bin/python3"))
 
 
 @pytest.mark.parametrize("tool_name", ["bun", "uv"])
@@ -201,7 +201,7 @@ def test_resolve_toolchain_excludes_candidates_below_omitted_system_prefix(
     # Then: direct bun/uv paths below the omitted root are never selectable.
     assert Path("/usr/local/bin/bun") not in selections[1]
     assert Path("/usr/local/bin/uv") not in selections[2]
-    assert Path("/usr/local/opt/node@22/bin/node") in selections[0]
+    assert Path("/usr/local/opt/node@26/bin/node") in selections[0]
 
 
 def test_direct_base_resolution_rejects_nonancestor_with_captured_git(
@@ -232,7 +232,7 @@ def test_direct_base_resolution_rejects_nonancestor_with_captured_git(
 def test_trusted_path_excludes_mutable_runtime_directories(tmp_path: Path) -> None:
     """Given narrow runtime bins, when validated, then only exact paths and versions survive."""
     toolchain = load_module("project_gate_toolchain")
-    node_bin = tmp_path / ".nvm/versions/node/v22/bin"
+    node_bin = tmp_path / ".nvm/versions/node/v26.15.0/bin"
     bun_bin = tmp_path / "Cellar/bun/1.4.5/bin"
     trusted = toolchain.TrustedToolchain(
         tmp_path / "backend/.venv/bin/python",
@@ -245,14 +245,14 @@ def test_trusted_path_excludes_mutable_runtime_directories(tmp_path: Path) -> No
     )
 
     assert trusted.path == (f"{node_bin}:{bun_bin}:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin")
-    assert str(tmp_path / ".nvm/versions/node/v22") not in trusted.path.split(":")
+    assert str(tmp_path / ".nvm/versions/node/v26.15.0") not in trusted.path.split(":")
     launcher = tmp_path / "bin/bun"
     launcher.parent.mkdir()
     launcher.symlink_to(Path("../Cellar/bun/1.4.5/bin/bun"))
     assert toolchain._one_hop_executable(launcher) == bun_bin / "bun"
     valid: tuple[tuple[str, re.Pattern[str], str], ...] = (
         ("Python 3.12.13", toolchain.PYTHON_VERSION, "3.12.13"),
-        ("v22.22.3", toolchain.NODE_VERSION, "22.22.3"),
+        ("v26.15.0", toolchain.NODE_VERSION, "26.15.0"),
         ("1.4.5", toolchain.BUN_VERSION, "1.4.5"),
     )
     for output, pattern, expected in valid:

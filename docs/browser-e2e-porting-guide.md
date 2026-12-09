@@ -3,7 +3,7 @@
 이 문서는 Moldy의 현재 E2E 구성을 다른 프로젝트로 옮길 때 필요한 것과 작업 순서를
 정리한다. 기준 소스는 다음 파일들이다.
 
-- `frontend/playwright.config.ts`
+- `frontend/playwright.config.mts`
 - `frontend/e2e/global-setup.mjs`
 - `frontend/e2e/fixtures.ts`
 - `frontend/e2e/smoke.spec.ts`
@@ -33,7 +33,7 @@ Moldy는 Playwright를 프론트엔드 패키지에 둔다. `frontend/package.js
 }
 ```
 
-`frontend/playwright.config.ts`가 테스트 실행 시 서버를 함께 띄운다.
+`frontend/playwright.config.mts`가 테스트 실행 시 서버를 함께 띄운다.
 
 - `E2E_FRONTEND_PORT` 기본값은 `3000`
 - `E2E_BACKEND_PORT` 기본값은 `8001`
@@ -504,7 +504,7 @@ CI에서는 다음을 추가로 고정한다.
 
 - [ ] Playwright가 설치되어 있다.
 - [ ] `test:e2e`, `test:e2e:ui` 스크립트가 있다.
-- [ ] `playwright.config.ts`가 frontend/backend 서버를 함께 띄운다.
+- [ ] `playwright.config.mts`가 frontend/backend 서버를 함께 띄운다.
 - [ ] frontend API base URL env가 테스트 backend port를 본다.
 - [ ] `globalSetup`이 login/register fallback 후 storage state를 저장한다.
 - [ ] `.auth/`, `test-results/`, `playwright-report/`가 gitignore에 있다.
@@ -561,6 +561,6 @@ CI에서는 다음을 추가로 고정한다.
 - 화면 검증은 role/label/testid 기반으로 작성한다.
 
 이 구성을 다른 프로젝트에 옮길 때 가장 먼저 복제할 파일은
-`playwright.config.ts`, `global-setup.mjs`, `fixtures.ts`, `smoke.spec.ts` 네 개다.
+`playwright.config.mts`, `global-setup.mjs`, `fixtures.ts`, `smoke.spec.ts` 네 개다.
 그 다음 프로젝트의 인증 방식과 서버 실행 방식에 맞춰 backend seed, env, cleanup
 흐름을 붙이면 된다.

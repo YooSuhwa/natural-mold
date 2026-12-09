@@ -59,6 +59,7 @@ PREEXECUTION_FAILURE_REASONS: Final = frozenset(
     {
         "node_version_unavailable",
         "node_major_mismatch",
+        "node_version_mismatch",
         "lane_port_unavailable",
         *PROVISIONING_FAILURE_REASONS,
         "runner_preflight_failed",

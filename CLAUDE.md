@@ -18,7 +18,7 @@
 | DB | PostgreSQL 16 (docker-compose) | |
 | 스케줄러 | APScheduler 3.x | |
 | 패키지 매니저 | uv (backend), Bun 1.4.5 (frontend) | |
-| 런타임 버전 | Python 3.12 (uv 자동 설치), Node 22 (`.node-version`) | |
+| 런타임 버전 | Python 3.12 (uv 자동 설치), Node 26.15.0 (`.node-version`) | |
 
 ---
 
@@ -99,7 +99,7 @@ natural-mold/
 │
 ├── docker-compose.yml           # PostgreSQL + Backend + Frontend
 ├── TASKS.md                     # 태스크 목록
-└── .node-version                # Node 22 핀 (nvm/fnm/asdf 호환; Python은 uv가 관리)
+└── .node-version                # Node 26.15.0 핀 (nvm/fnm/asdf 호환; Python은 uv가 관리)
 ```
 
 ---
@@ -109,7 +109,7 @@ natural-mold/
 ### 사전 요구사항
 
 - [uv](https://docs.astral.sh/uv/) 설치 (Python 3.12 자동 프로비저닝 + backend 의존성)
-- Node.js 22 + [Bun 1.4.5](https://bun.com/docs/installation) (프론트엔드; `.node-version`에 `22` 핀)
+- Node.js 26.15.0 + [Bun 1.4.5](https://bun.com/docs/installation) (프론트엔드; `.node-version`에 `26.15.0` 핀)
 - Docker Desktop (PostgreSQL용)
 
 ### git worktree 에서 작업 시
@@ -131,7 +131,7 @@ bash scripts/worktree-setup.sh
 ### 1. 런타임 준비
 
 - Python 3.12 — `uv sync`(3단계) 시 자동 다운로드되므로 별도 설치 불필요
-- Node 22 — 시스템 패키지·nvm·fnm 등으로 설치 (`.node-version`에 `22` 핀)
+- Node 26.15.0 — 시스템 패키지·nvm·fnm 등으로 설치 (`.node-version`에 `26.15.0` 핀)
 
 ### 2. DB 실행
 

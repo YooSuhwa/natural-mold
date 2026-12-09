@@ -249,6 +249,7 @@ jobs:
       # Workspace install must run from the repo root (single lockfile).
       - run: bun install --frozen-lockfile
         working-directory: .
+      - run: bun run preflight
       # Script tests invoke backend/.venv/bin/python through the E2E runner.
       - run: uv sync --frozen --all-extras
         working-directory: backend

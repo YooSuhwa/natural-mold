@@ -53,7 +53,7 @@ def test_composite_success_aggregates_every_node(
     assert payload["status"] == "passed"
     assert payload["expected_node_ids"] == list(expected)
     assert payload["executed_node_ids"] == list(expected)
-    assert payload["runtime"] == {"python": "3.12.9", "node": "22.1.0", "bun": "1.4.5"}
+    assert payload["runtime"] == {"python": "3.12.9", "node": "26.15.0", "bun": "1.4.5"}
     assert [node["status"] for node in payload["nodes"]] == ["passed", "passed"]
 
 
@@ -200,7 +200,7 @@ def test_composite_environment_drops_secrets(tmp_path: Path, process: ModuleType
     docker_identity = synthetic_docker_identity()
     trusted = process.TrustedToolchain(
         Path("/trusted/python"),
-        Path("/trusted/node22/bin/node"),
+        Path("/trusted/node26/bin/node"),
         Path("/trusted/bun/bin/bun"),
         Path("/trusted/uv"),
         tmp_path,
