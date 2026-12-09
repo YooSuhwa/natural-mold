@@ -11,10 +11,10 @@ jobs:
   live-manual:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -37,7 +37,7 @@ jobs:
         run: >-
           backend/.venv/bin/python scripts/check-isolation-cleanup.py
           .omo/evidence/project-restart-consolidated-roadmap/ci-live-manual.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: live-manual-redacted
           path: |

@@ -145,7 +145,7 @@ def test_artifacts_upload_only_after_redaction_cleanup_with_fixed_retention() ->
     for name, days in expected.items():
         workflow = _workflow(name)
         validation = workflow.index("Validate cleanup and redacted artifact contract")
-        upload = workflow.index("actions/upload-artifact@v4", validation)
+        upload = workflow.index("actions/upload-artifact@", validation)
         assert validation < upload
         assert f"retention-days: {days}" in workflow
         assert "if-no-files-found: error" in workflow
@@ -154,7 +154,7 @@ def test_artifacts_upload_only_after_redaction_cleanup_with_fixed_retention() ->
 def test_pr_smoke_preserves_failure_artifacts_for_diagnosis() -> None:
     workflow_steps = _workflow_steps(_job("pr-scripted-smoke"))
     validation = _named_step(workflow_steps, "Validate cleanup and redacted artifact contract")
-    uploads = tuple(step for step in workflow_steps if "actions/upload-artifact@v4" in step)
+    uploads = tuple(step for step in workflow_steps if "actions/upload-artifact@" in step)
     diagnostic_upload, full_upload = uploads[:2]
 
     assert "id: pr_smoke_artifact_contract" in validation
@@ -213,7 +213,7 @@ def test_frontend_ci_provisions_backend_python_before_script_tests() -> None:
         )
     )
 
-    assert "- uses: astral-sh/setup-uv@v5" in frontend
+    assert "- uses: astral-sh/setup-uv@" in frontend
     assert "cache-dependency-glob: backend/uv.lock" in frontend
     assert backend_sync in frontend
     assert frontend.index(backend_sync) < frontend.index("run_coverage_gate.py frontend")
@@ -230,8 +230,8 @@ def test_backend_ci_provisions_frontend_dependencies_before_isolated_pytest() ->
     )
     isolated_pytest = "bash scripts/run-isolated-command.sh --cwd backend -- \\"
 
-    assert "- uses: pnpm/action-setup@v4" in backend
-    assert "- uses: actions/setup-node@v4" in backend
+    assert "- uses: pnpm/action-setup@" in backend
+    assert "- uses: actions/setup-node@" in backend
     assert "node-version-file: .node-version" in backend
     assert workspace_install in backend
     assert backend.index(workspace_install) < backend.index(isolated_pytest)
@@ -289,7 +289,7 @@ def test_backend_ci_validates_postgres_receipt_and_cleanup_after_lane_failure() 
 def test_pr_smoke_uploads_only_the_validated_export_directory() -> None:
     workflow_steps = _workflow_steps(_job("pr-scripted-smoke"))
     validation = _named_step(workflow_steps, "Validate cleanup and redacted artifact contract")
-    uploads = tuple(step for step in workflow_steps if "actions/upload-artifact@v4" in step)
+    uploads = tuple(step for step in workflow_steps if "actions/upload-artifact@" in step)
     full_upload = uploads[1]
 
     assert "--print-artifact-metadata" in validation
@@ -301,7 +301,7 @@ def test_pr_smoke_uploads_only_the_validated_export_directory() -> None:
 def test_nightly_preserves_validated_failure_artifacts_for_diagnosis() -> None:
     steps = _workflow_steps(_workflow("nightly-e2e.yml"))
     validation = _named_step(steps, "Validate cleanup and redacted artifact contract")
-    uploads = tuple(step for step in steps if "actions/upload-artifact@v4" in step)
+    uploads = tuple(step for step in steps if "actions/upload-artifact@" in step)
 
     assert "id: nightly_artifact_contract" in validation
     assert "if: ${{ always() }}" in validation
