@@ -35,17 +35,19 @@
   "overrides": {
     "@eslint/eslintrc>js-yaml": "4.3.3",
     "@tailwindcss/postcss>postcss": "8.5.34",
+    "@typescript-eslint/typescript-estree>minimatch": "11.0.12",
     "browserslist@<=4.28.6": "4.29.6",
     "cross-spawn": "7.1.2",
     "docx>nanoid": "5.1.16",
     "ip-address@<=10.3.0": "10.7.7",
     "jsdom>undici": "7.30.5",
+    "katex@<0.18.2": "0.19.1",
     "mermaid>dompurify": "3.5.1",
-    "minimatch@10>brace-expansion": "5.1.4",
     "minimatch@3>brace-expansion": "1.1.22",
     "pptxgenjs>image-size": "2.3.0",
     "proxy-addr": "2.0.8",
     "source-map-js@<1.2.2": "1.2.4",
+    "streamdown>mermaid": "11.17.2",
     "zod@>=4 <4.6.6": "4.6.7"
   },
   "trustedDependencies": [
