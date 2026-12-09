@@ -33,8 +33,15 @@
     "backend/skill-node"
   ],
   "overrides": {
+    "browserslist@<=4.28.6": "4.29.6",
     "cross-spawn": "7.1.2",
-    "proxy-addr": "2.0.8"
+    "docx>nanoid": "5.1.16",
+    "ip-address@<=10.3.0": "10.7.7",
+    "mermaid>dompurify": "3.5.1",
+    "pptxgenjs>image-size": "2.3.0",
+    "proxy-addr": "2.0.8",
+    "source-map-js@<1.2.2": "1.2.4",
+    "zod@>=4 <4.6.6": "4.6.7"
   },
   "trustedDependencies": [
     "msw",
