@@ -148,10 +148,8 @@ vi.mock('@/components/ui/dropdown-menu', () => ({
   DropdownMenuTrigger: ({
     children,
     render: renderProp,
-    isActive,
   }: {
     children: React.ReactNode
-    isActive?: boolean
     render?: React.ReactElement
   }) => <div>{renderProp || children}</div>,
   DropdownMenuContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,

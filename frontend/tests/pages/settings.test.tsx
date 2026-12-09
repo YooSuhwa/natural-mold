@@ -145,13 +145,13 @@ describe('settings pages', () => {
     expect(screen.getByText('비밀번호 변경과 세션 관리는 준비 중입니다.')).toBeInTheDocument()
   })
 
-  it('renders appearance and language settings', () => {
+  it('renders appearance and language settings', async () => {
     render(<AppearanceSettingsPage />)
 
     expect(screen.getByRole('heading', { name: '화면 및 언어' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /라이트/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /다크/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /시스템/ })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /시스템/, pressed: true })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /한국어/ })).toBeInTheDocument()
   })
 

@@ -114,6 +114,9 @@ export function backgroundReads(base: string) {
         olderTipMessageId: null,
       }),
     ),
+    http.get(api + 'conversations/:id/run-inputs', () =>
+      HttpResponse.json({ queue_paused: false, items: [] }),
+    ),
     http.get(api + 'conversations/:id/goal', () =>
       HttpResponse.json({ goal: null, enabled: true }),
     ),

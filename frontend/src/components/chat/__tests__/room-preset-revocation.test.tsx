@@ -1,3 +1,4 @@
+import { act } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { render, screen, userEvent, waitFor } from '../../../../tests/test-utils'
 import { MoldyChat } from '../moldy-chat'
@@ -89,23 +90,27 @@ it('purges the former member during a real AG-UI scope reset and replaces the au
         message: 'A new authorized snapshot is required',
       },
     ]
-    await writer.write(
-      new TextEncoder().encode(
-        frames.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''),
+    await act(() =>
+      writer.write(
+        new TextEncoder().encode(
+          frames.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''),
+        ),
       ),
     )
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3))
     expect(document.body.innerHTML).not.toContain(authorId)
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.queryByText('공개된 글')).toBeNull()
-    replacement.resolve(
-      Response.json({
-        ...first,
-        cursor: 'after-revoke',
-        participants: [],
-        messages: [{ ...message, author: { v: 1, kind: 'anonymous', isSelf: false } }],
-      }),
-    )
+    await act(async () => {
+      replacement.resolve(
+        Response.json({
+          ...first,
+          cursor: 'after-revoke',
+          participants: [],
+          messages: [{ ...message, author: { v: 1, kind: 'anonymous', isSelf: false } }],
+        }),
+      )
+    })
     const restored = (await screen.findByText('공개된 글')).closest('article')
     expect(restored).toHaveAttribute('data-moldy-message-version', '1')
     expect(restored).toHaveAttribute('data-moldy-author-kind', 'anonymous')
