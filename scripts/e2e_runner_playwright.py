@@ -226,9 +226,11 @@ def _walk_suites(suites: list[JsonValue]) -> PlaywrightExecution:
     )
 
 
-def parse_playwright_execution_json(path: Path) -> PlaywrightExecution:
+def parse_playwright_execution_json(
+    path: Path, *, max_bytes: int = MAX_PLAYWRIGHT_RECEIPT_BYTES
+) -> PlaywrightExecution:
     try:
-        decoded: JsonValue = json.loads(read_playwright_receipt(path))
+        decoded: JsonValue = json.loads(read_playwright_receipt(path, max_bytes=max_bytes))
     except (
         UnicodeError,
         json.JSONDecodeError,

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
+from e2e_cleanup_export_paths import MAX_FILE_BYTES
 from e2e_runner_playwright import (
     PlaywrightOutcome,
     PlaywrightReceiptError,
@@ -15,11 +17,16 @@ def read_execution_receipt(
     path: Path, child_exit_code: int
 ) -> tuple[tuple[str, ...], tuple[str, ...], tuple[PlaywrightOutcome, ...]]:
     try:
-        report = parse_playwright_execution_json(path)
-    except PlaywrightReceiptError:
-        if child_exit_code == 0:
-            raise
-        return (), (), ()
+        report = parse_playwright_execution_json(path, max_bytes=MAX_FILE_BYTES)
+    except PlaywrightReceiptError as error:
+        if isinstance(error.__cause__, FileNotFoundError) and child_exit_code != 0:
+            print(
+                "Playwright execution report unavailable: missing_playwright_receipt",
+                file=sys.stderr,
+            )
+            return (), (), ()
+        print(f"Playwright execution report rejected: {error}", file=sys.stderr)
+        raise
     return (
         tuple(node.node_id for node in report.nodes),
         tuple(node.node_id for node in report.skipped_nodes),
