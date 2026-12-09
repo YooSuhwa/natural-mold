@@ -6849,6 +6849,12 @@
         "memoryEntity": "memory",
         "pin": "Add to profile",
         "unpin": "Remove from profile",
+        "createdAt": "Created {date}",
+        "revokedAt": "Revoked {date}",
+        "revokeReasonShown": "Reason for revocation: {reason}",
+        "revoke": "Revoke memory",
+        "restore": "Restore memory",
+        "history": "View memory history",
         "pinnedBadge": "In profile"
       },
       "toast": {
