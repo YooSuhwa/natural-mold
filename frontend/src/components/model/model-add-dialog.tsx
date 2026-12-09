@@ -45,19 +45,9 @@ const PROVIDERS = [
   { value: 'other', labelKey: 'other' },
 ]
 
-/**
- * Resource-locator pattern: two ways to add a model.
- *
- * 1. **Discover** — pick a saved LLM credential, the backend lists models
- *    reachable through it (with pricing/source enrichment), tick the ones
- *    to register in bulk.
- * 2. **Custom ID** — type provider + model_name + (optional) pricing for
- *    private/preview models the discovery endpoints don't surface yet.
- */
 export function ModelAddDialog({ open, onOpenChange }: ModelAddDialogProps) {
   const t = useTranslations('model.addDialog')
   const [tab, setTab] = useState<'discover' | 'custom'>('discover')
-  // Q14: one kind for both tabs; discovery lists only models of that kind.
   const [kind, setKind] = useState<ModelKind>('chat')
   const [dimensions, setDimensions] = useState(DEFAULT_DIMENSIONS_INPUT)
 
@@ -125,14 +115,12 @@ function CustomIdForm({
   const canSubmit =
     provider.trim() !== '' && modelName.trim() !== '' && modelKindValid(kind, dimensions)
 
-  // Filter to LLM credentials so the test panel only offers API keys.
   const llmCredentials = useMemo(() => {
     if (!credentials || !definitions) return []
     const llmKeys = new Set(definitions.filter((d) => d.category === 'llm').map((d) => d.key))
     return credentials.filter((c) => llmKeys.has(c.definition_key))
   }, [credentials, definitions])
 
-  // Default to the first LLM credential — minimizes clicks for the common case.
   const effectiveCredId = testCredId || llmCredentials[0]?.id || ''
 
   async function handleSave() {
@@ -148,8 +136,6 @@ function CustomIdForm({
         cost_per_output_token: perMillionToTokenPrice(outputPriceM),
         context_window: contextWindow ? Number(contextWindow) : null,
         source: 'manual',
-        // The credential the user chose for the test panel becomes the
-        // model's default credential — same intent as the Discover flow.
         default_credential_id: effectiveCredId || null,
       })
       toast.success(t('toast.added'))

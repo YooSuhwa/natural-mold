@@ -64,7 +64,6 @@ function visible(actor: Actor | null | undefined, id: string): actor is Actor {
   );
 }
 
-/** Two verified colleagues meet at the shelf. The shelf owns the authorized, clickable prop throughout. */
 export function createLiveHandoff(
   room: Pick<ReturnType<typeof createRoom>, "bookcase">,
   traffic: OfficeTraffic,
@@ -150,7 +149,6 @@ export function createLiveHandoff(
     if (!visible(from, fromId) || !visible(to, toId) || !envelope || !dock)
       return;
 
-    // Two standing places use the furniture's real approach rather than a desk-relative offset.
     const near = room.bookcase.point("approach");
     near.x = dock.x;
     const spacing =
@@ -268,7 +266,6 @@ export function createLiveHandoff(
   }
 
   function hold(run: Transfer, owner: "from" | "to") {
-    // Reparent the existing shelf mesh in world space. Never manufacture a second envelope.
     run[owner].actor.root.attach(run.envelope);
     run.owner = owner;
     run[owner].actor.setHandOccupied(true);
@@ -328,7 +325,6 @@ export function createLiveHandoff(
     }
     r.time += dt;
     r.total += dt;
-    // A blocked aisle must eventually relinquish both participants and the prop.
     if (r.total > 32) {
       finish();
       return;

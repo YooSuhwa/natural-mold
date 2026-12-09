@@ -27,7 +27,6 @@ export function fixtureRunInput(
   }
 }
 
-/** Match the authenticated run endpoint and the standard input for that same conversation. */
 export function readAgUiRunInput(req: RunRequest, conversationId?: string): RunAgentInput | null {
   const thread = agUiCommandThread(req, API_BASE)
   if (!thread || (conversationId !== undefined && thread !== conversationId)) return null
@@ -46,7 +45,6 @@ export function readAgUiRunInput(req: RunRequest, conversationId?: string): RunA
   return input.threadId === thread && input.runId.trim() ? input : null
 }
 
-/** Read the receipt at stream open, including pending inputs with no worker run yet. */
 export async function readAgUiAcceptance(response: RunResponse): Promise<MoldyAgUiAcceptance> {
   const input = readAgUiRunInput(response.request())
   const headers = new Headers(await response.allHeaders())
@@ -87,7 +85,6 @@ export async function acceptedPhysicalRun(
   return runId
 }
 
-/** Capture the command's conversation even when a draft still owns the page URL. */
 export async function waitForAgUiStart(
   page: Page,
   action: () => Promise<void>,

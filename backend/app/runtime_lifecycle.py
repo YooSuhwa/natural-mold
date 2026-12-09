@@ -21,7 +21,7 @@ async def run_shutdown_steps(steps: tuple[ShutdownStep, ...]) -> list[BaseExcept
     for name, step in steps:
         try:
             await step()
-        except BaseException as error:  # noqa: BLE001 - teardown must continue through every owner
+        except BaseException as error:
             logger.exception("Shutdown step failed: %s", name)
             errors.append(error)
     return errors
@@ -33,7 +33,7 @@ async def lifespan_cleanup_boundary(cleanup: CleanupRunner) -> AsyncGenerator[No
     primary_error: BaseException | None = None
     try:
         yield
-    except BaseException as error:  # noqa: BLE001 - preserve body failure through teardown
+    except BaseException as error:
         primary_error = error
         raise
     finally:

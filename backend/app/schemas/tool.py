@@ -8,7 +8,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-# ---- Catalog ---------------------------------------------------------------
 from app.schemas.credential_binding import CredentialMode
 
 
@@ -36,9 +35,6 @@ class ToolDefinitionSchema(BaseModel):
     credential_definition_keys: list[str] = Field(default_factory=list)
     requires_credential: bool = False
     risk: dict[str, Any] = Field(default_factory=dict)
-
-
-# ---- CRUD ------------------------------------------------------------------
 
 
 class ToolCreate(BaseModel):
@@ -75,16 +71,11 @@ class ToolInstanceResponse(BaseModel):
     credential_mode: CredentialMode = "none"
     credential_definition_key: str | None = None
     enabled: bool = True
-    # The tool's own approval default (``{"mode", "rule"}``), or none.
     approval_default: dict[str, Any] | None = None
-    # ``pending``/``rejected``: waits for an administrator; agents cannot use it (3.7).
     registration_state: Literal["approved", "pending", "rejected"] = "approved"
     last_used_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
-
-
-# ---- Run -------------------------------------------------------------------
 
 
 class ToolRunRequest(BaseModel):

@@ -1,7 +1,5 @@
 """Check the deployed Rooms policies with the same DB login as the running API."""
 
-# ruff: noqa: S101 -- assertions are the acceptance criteria for this test.
-
 from uuid import UUID, uuid4
 
 import psycopg
@@ -69,7 +67,6 @@ def verify_room_rls(app_dsn: str, room_id: str, tenant_id: str) -> dict[str, obj
             values = (uuid4(), company, org, owner)
             db.execute(insert, values)
 
-        # The very same connection sees no rows once the transaction-local company resets.
         assert db.execute(lookup, (room, company)).fetchone() is None, "Tenant context leaked"
         assert db.execute(owner_period, (room, owner)).fetchone() is None, (
             "Membership context leaked"

@@ -44,8 +44,6 @@ from app.skills.packager import PackageError
 
 logger = logging.getLogger(__name__)
 
-# Phase 2 스튜디오 라우트 — 레거시 `?detailId=`는 프론트 서버 redirect가 흡수하지만
-# 새 페이로드는 정식 라우트를 직접 가리킨다.
 SKILL_DETAIL_DEEPLINK = "/skills/{skill_id}/source"
 
 
@@ -68,7 +66,6 @@ async def finalize_draft_session(
     if session is None:
         return _error("SESSION_NOT_FOUND", "builder session not found")
 
-    # 멱등: 이미 확정된 세션이면 기존 skill 정보를 그대로 반환.
     if (
         session.status == SkillBuilderStatus.COMPLETED.value
         and session.finalized_skill_id is not None
@@ -84,15 +81,9 @@ async def finalize_draft_session(
     if session.draft_workspace_path != workspace.workspace_storage_path(session.id):
         return _error("SESSION_NOT_FOUND", "builder session not found")
 
-    # REST /confirm과 동일한 상태 게이트(R2) — save_draft_package가 상태를
-    # 무조건 REVIEW로 리셋하므로, 게이트 없이 동시 finalize B의 save가 A의
-    # CONFIRMING claim을 되돌려 이중 confirm이 가능해진다 (run 뮤텍스로
-    # 완화되나 도구 경로 자체도 닫는다).
     if session.status == SkillBuilderStatus.CONFIRMING.value:
         return _error("SESSION_CONFIRMING", "another finalize is already in progress")
 
-    # 바이너리 asset은 confirm 단계의 디스크 기반 zip(build_workspace_zip_bytes)이
-    # 그대로 싣는다 (Phase 1.5) — draft_package(text 어댑터)는 검증/메타데이터용.
     draft = workspace.build_draft_package(session.draft_workspace_path)
     await skill_builder_service.save_draft_package(
         db, SkillBuilderMutationTarget(session.id, context), draft.model_dump(mode="json")
@@ -109,9 +100,6 @@ async def finalize_draft_session(
 
     actor = await _actor_for(db, context.user_id)
     try:
-        # zip_from_workspace=True — 빌더 챗 경로는 워크스페이스 디스크가 source of
-        # truth라 바이너리 asset을 포함한 zip을 만든다 (Phase 1.5). REST /confirm은
-        # 게시된 draft_package 계약을 유지하므로 이 플래그를 켜지 않는다.
         skill = await skill_builder_service.confirm_session(
             db, session, context=context, zip_from_workspace=True
         )
@@ -151,30 +139,18 @@ async def finalize_draft_session(
             "validation_result": exc.result,
         }
     except SkillBuilderSourceSkillNotFound:
-        # claim이 CONFIRMING을 독립 커밋한 뒤의 실패 — conflict/validation 경로와
-        # 대칭으로 REVIEW로 되돌려야 재시도가 self-heal된다(rollback만으로는 이미
-        # 커밋된 CONFIRMING을 못 되돌려 CONFIRMING 게이트가 재시도를 영구 차단).
         await db.rollback()
         await _release_confirming_claim(db, session_id, context)
         return _error("SOURCE_SKILL_NOT_FOUND", "source skill not found")
     except PackageError as exc:
-        # zip 추출 가드(크기/파일 수/경로 방어) 실패 — 바이너리 asset이 실리며
-        # 패키지 상한 초과가 현실화됐다(Phase 1.5). 위 경로들과 대칭으로 claim을
-        # 풀어 에이전트가 파일을 줄인 뒤 재시도할 수 있게 사유를 그대로 전한다.
         await db.rollback()
         await _release_confirming_claim(db, session_id, context)
         return _error("PACKAGE_INVALID", str(exc))
     except asyncio.CancelledError:
-        # 런 취소(stop)는 BaseException이라 아래 Exception 캐치와 도구 경로의
-        # 광역 catch를 모두 통과한다 — claim 해제만은 shield로 완료시키고
-        # 재전파해 CONFIRMING 잠금 잔존을 막는다 (자체 세션이라 요청 세션
-        # teardown과 무관하게 끝까지 커밋된다).
         with contextlib.suppress(Exception):
             await asyncio.shield(_release_confirming_claim(db, session_id, context))
         raise
     except Exception:
-        # 예기치 못한 실패(transient DB 오류 등)도 claim을 해제해 세션이
-        # 거짓 "다른 finalize 진행 중" 상태에 갇히지 않게 한다.
         await db.rollback()
         await _release_confirming_claim(db, session_id, context)
         raise
@@ -216,7 +192,6 @@ def _success(session: SkillBuilderSession, skill: Any) -> dict[str, Any]:
         "content_hash": skill.content_hash,
         "version": skill.version,
         "mode": session.mode,
-        # 완료 카드 딥링크 (스펙 5.1 — Phase 2에서 스튜디오 라우트로 승격).
         "deeplink": SKILL_DETAIL_DEEPLINK.format(skill_id=skill.id),
         "validation_result": session.validation_result,
     }

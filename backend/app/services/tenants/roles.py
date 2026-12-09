@@ -145,7 +145,7 @@ async def replace_roles(
                     granted_by=command.actor.id,
                 )
             )
-        await sync.queue(command.db)  # tenant role tuples (company-scoped: no marker)
+        await sync.queue(command.db)
         context.tenant.updated_at = bump_timestamp(context.tenant.updated_at)
         await _record_role_audits(command, user_id, current, wanted)
         await command.db.commit()

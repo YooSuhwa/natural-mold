@@ -106,7 +106,6 @@ async function copyToClipboard(text: string): Promise<boolean> {
   }
 }
 
-/** The invitation token is a one-time secret: clipboard only, never rendered or logged. */
 export function InvitationTokenResult({
   invitation,
   onClose,

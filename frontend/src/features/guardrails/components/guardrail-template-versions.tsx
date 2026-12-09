@@ -24,7 +24,6 @@ interface GuardrailTemplateVersionsProps {
   onClose: () => void
 }
 
-/** Published versions of a template; an earlier one can be published again as the next. */
 export function GuardrailTemplateVersions({
   tenantId,
   template,

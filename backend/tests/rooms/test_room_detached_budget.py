@@ -38,7 +38,6 @@ async def test_detached_room_claim_stops_at_budget_before_loading_input(
     if reason == "elapsed":
         rows.request.deadline_at = datetime.now(UTC) - timedelta(seconds=1)
     else:
-        # A charge for the same request can settle between acceptance and dispatch.
         db.add(
             TokenUsage(
                 tenant_id=rows.actor.tenant_id,

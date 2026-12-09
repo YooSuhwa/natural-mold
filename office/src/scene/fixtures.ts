@@ -3,7 +3,6 @@ import { Group, Vector3 } from "three";
 type Point = readonly [x: number, y: number, z: number];
 type Footprint = readonly [x: number, z: number, width: number, depth: number];
 
-/** Floor rectangles and attachment points use the same origin as the visible model. */
 export function fixture<Names extends string>(
   group: Group,
   footprints: readonly Footprint[],
@@ -31,7 +30,6 @@ export function fixture<Names extends string>(
   };
 }
 
-// Shared with the desk mesh. The two drawer fronts face the employee.
 export const deskPedestal = {
   x: 0.87,
   y: 0.16,

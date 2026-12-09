@@ -20,10 +20,6 @@ from tests.test_conversations_router import _run_frames, _send_chat
 from tests.test_conversations_router import completed_local_run as completed_local_run
 from tests.test_conversations_router import scripted_chat as scripted_chat
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 
 async def _seed_agent() -> uuid.UUID:
     """Create User + Model + Agent. Return agent_id."""

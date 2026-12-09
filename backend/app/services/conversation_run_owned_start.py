@@ -94,8 +94,6 @@ async def prepare_owned_start(
 ) -> tuple[prepared_start.PreparedRunStart, AgentConfig, Any]:
     target = _execution_target(run_id, conversation_id, cfg)
     if recovery_fence is not None:
-        # The recovery orchestrator resolves the actor/config afresh and claims the row.
-        # Touch neither pending input nor attachments/guardrail metadata on adoption.
         if (
             recovery_fence.run_id != run_id
             or recovery_fence.conversation_id != conversation_id
@@ -118,7 +116,6 @@ async def prepare_owned_start(
                 or run.recovery_runtime_digest != recovery_runtime_digest(cfg)
             ):
                 raise RecoveryPolicyChanged
-            # Tenant context manager rolls the read transaction back on exit, expiring mapped state.
             session.expunge(run)
         return prepared_start.PreparedRunStart(run, True), cfg, input_payload
 

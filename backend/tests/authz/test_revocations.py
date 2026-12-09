@@ -37,10 +37,9 @@ async def test_marker_is_written_inside_the_callers_transaction(db: AsyncSession
     await record_revocation(
         db, org_id=ORG, tenant_id=tenant, scope="grant", subject=SUBJECT, object=AGENT
     )
-    assert await count_pending(db) == 1  # flushed, not committed
+    assert await count_pending(db) == 1
     assert await current_epoch(db, ORG) == 1
     await db.rollback()
-    # Then: a rolled-back source change leaves neither a marker nor a new generation.
     async with TestSession() as other:
         assert await count_pending(other) == 0
         assert await current_epoch(other, ORG) == 0
@@ -56,7 +55,6 @@ async def test_committed_marker_is_pending_and_bumps_only_its_org(db: AsyncSessi
     async with TestSession() as other:
         assert await count_pending(other) == 2
         assert await current_epoch(other, ORG) == before.epoch + 2
-        # A decision reused during a run is stale after any revocation in its org only.
         assert not await stamp_is_current(other, before)
         assert await stamp_is_current(other, other_before)
         assert await stamp_is_current(other, await decision_stamp(other, ORG))
@@ -73,8 +71,8 @@ async def test_epoch_bumps_once_per_transaction_per_org(db: AsyncSession):
     await record_revocation(
         db, org_id=ORG, tenant_id=tenant, scope="grant", subject=SUBJECT, object=AGENT
     )
-    await db.rollback()  # a rolled-back transaction forgets its bump ...
-    await revoke(db, ORG, tenant, "grant", AGENT)  # ... so the next one bumps again
+    await db.rollback()
+    await revoke(db, ORG, tenant, "grant", AGENT)
     assert await current_epoch(db, ORG) == 2
     assert await count_pending(db) == 3
 
@@ -125,7 +123,7 @@ async def test_finalize_db_failure_keeps_the_marker(db: AsyncSession):
     tenant = await seed_org(db, ORG)
     marker = await revoke(db, ORG, tenant, "role", f"organization:{ORG}")
     await finalize_revocations(db, [marker], now=STAMP)
-    await db.rollback()  # e.g. the grant ``revoked`` update failed in the same transaction
+    await db.rollback()
     assert await count_pending(db) == 1
 
 

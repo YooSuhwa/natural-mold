@@ -1,6 +1,5 @@
 """Two requesters delegate to the same target concurrently on independent threads."""
 
-# ruff: noqa: S101 -- isolated product acceptance.
 import asyncio
 from dataclasses import replace
 from pathlib import Path

@@ -1,4 +1,3 @@
-/** Inspect the bytes read by a real Rooms client without opening a second subscription. */
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 

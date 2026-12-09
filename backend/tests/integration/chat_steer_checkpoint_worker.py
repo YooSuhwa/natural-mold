@@ -69,8 +69,6 @@ async def write_checkpoint(conversation: UUID, run: UUID, tenant: UUID, boundary
             ),
             flush=True,
         )
-        # Simulate worker death at this committed graph boundary. Do not run the
-        # next graph node, acknowledge the SQL receipt or close the saver cleanly.
         os._exit(75)
 
 

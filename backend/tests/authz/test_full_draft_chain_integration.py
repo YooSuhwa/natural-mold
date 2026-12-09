@@ -75,9 +75,7 @@ async def test_actual_m77_database_accepts_all_drafts_and_fails_closed_under_rls
                 )
             )
             await connection.execute(sa.text(f'SET LOCAL ROLE "{role}"'))
-            # Given: this role is not a table owner and has no BYPASSRLS.
             assert await connection.scalar(sa.text("SELECT count(*) FROM agents")) == 0
-            # When: the tenant context is set locally for the transaction.
             await connection.execute(
                 sa.text("SELECT set_config('app.tenant_id', :tenant, true)"),
                 {"tenant": str(TENANT)},
@@ -94,7 +92,6 @@ async def test_actual_m77_database_accepts_all_drafts_and_fails_closed_under_rls
                 await connection.run_sync(execute_draft, draft, disposable=True)
             tables = await connection.run_sync(lambda conn: sa.inspect(conn).get_table_names())
             assert len(set(tables) - {"alembic_version"} - HISTORICAL_TABLES) == 83
-            # Then: cleanup keeps every private owner while removing legacy ACL/shadow rows.
             conversations = metadata.tables["conversations"]
             actual = (
                 (await connection.execute(sa.select(conversations.c.id, conversations.c.user_id)))

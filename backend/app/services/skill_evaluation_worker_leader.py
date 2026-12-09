@@ -17,7 +17,6 @@ _leader_connection: AsyncConnection | None = None
 
 
 async def _discard(conn: AsyncConnection) -> None:
-    # A rollback or pool check-in alone cannot release a session-level advisory lock.
     with anyio.CancelScope(shield=True):
         try:
             await conn.invalidate()
@@ -44,8 +43,6 @@ async def try_acquire_skill_evaluation_worker_leader() -> bool:
                 {"lock_id": _SKILL_EVALUATION_WORKER_LOCK_ID},
             )
         )
-        # The lock belongs to the physical session. End its implicit transaction before
-        # retaining the connection for the lifetime of the worker.
         await conn.commit()
     except BaseException:
         await _discard(conn)

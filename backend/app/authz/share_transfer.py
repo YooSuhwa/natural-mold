@@ -133,14 +133,14 @@ async def transfer_row(
         previous_owner_id=previous,
     )
     if body.new_owner_id != previous or isinstance(row, Room):
-        await lock_org_row(db, ctx.org_id)  # org → member row → grants → resource (E-02 order)
+        await lock_org_row(db, ctx.org_id)
         await check_principal(
             db, ctx, GrantRequest("manager", "user", body.new_owner_id), resource_type=kind.name
         )
     if body.new_owner_id == previous:
         return TransferResult(result, LifecycleChange())
     await _check_name_free(db, row, body.new_owner_id)
-    await check_transferable(db, row, previous, exiting=exiting)  # 409, nothing written
+    await check_transferable(db, row, previous, exiting=exiting)
     grants = service or GrantService(authz=authz)
     outbox: list[UUID] = []
     for held in await share_grants(db, ctx, kind, row.id):
@@ -152,14 +152,14 @@ async def transfer_row(
         move = move.where(Room.deleted_at.is_(None))
         if exiting is None:
             move = move.where(Room.archived_at.is_(None))
-    try:  # compare-and-set after the org-row locks above (8.6 lock order); no row lock
+    try:
         moved = await db.execute(
             move.values(user_id=body.new_owner_id).execution_options(synchronize_session="fetch")
         )
-    except IntegrityError as error:  # a concurrent rename took the name
+    except IntegrityError as error:
         raise authorization_error("transfer_name_conflict") from error
     if moved.rowcount != 1:  # type: ignore[attr-defined]  # CursorResult for DML
-        raise authorization_error("stale_version")  # transferred concurrently
+        raise authorization_error("stale_version")
     if isinstance(row, Agent):
         await retire_room_agent(db, agent_id=row.id, org_id=ctx.org_id, tenant_id=ctx.tenant_id)
     owner_change = await on_owner_changed(db, row, previous_owner_id=previous, mode=authz.mode)
@@ -172,7 +172,6 @@ async def transfer_row(
         outbox += kept.outbox_ids
         result.manager_grant_id = kept.grant.id
     if isinstance(row, Room):
-        # Ownership and the two optional grant changes are one membership transition.
         await reconcile_room_members(db, row, authz=authz)
         await room_ownership_transferred(
             db,

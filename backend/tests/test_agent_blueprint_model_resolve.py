@@ -129,7 +129,6 @@ async def test_hidden_model_override_rejected_422(db: AsyncSession) -> None:
         )
 
     assert exc.value.code == "MARKETPLACE_INVALID_PACKAGE"
-    # No model-existence leak — message must not confirm the row exists.
     assert "not available" in exc.value.message
 
 
@@ -149,8 +148,6 @@ async def test_missing_model_override_rejected_422(db: AsyncSession) -> None:
             body=CreateAgentFromBlueprintIn(model_id=uuid.uuid4()),
         )
 
-    # Same status/code as the hidden case — existence vs visibility must
-    # not be distinguishable from the response (enumeration oracle guard).
     assert exc.value.code == "MARKETPLACE_INVALID_PACKAGE"
     assert "not available" in exc.value.message
 
@@ -201,5 +198,4 @@ async def test_spec_preferred_model_id_ignores_hidden_model(db: AsyncSession) ->
         body=CreateAgentFromBlueprintIn(),
     )
 
-    # Fell back to the visible row, not the hidden ``preferred_model_id``.
     assert agent.model_id == visible.id

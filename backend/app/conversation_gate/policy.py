@@ -251,8 +251,6 @@ class GatePolicy:
 
     def _snapshot_fields(self) -> dict[str, object]:
         snapshot = _POLICY.dump_python(self, mode="json")
-        # The original pins already applied these defaults. Their digests and
-        # cursors must survive upgrades while every non-default setting is bound.
         if not self.entity_actions:
             snapshot.pop("entity_actions")
         if self.output_hold == "progressive":
@@ -263,7 +261,6 @@ class GatePolicy:
 
     @property
     def version(self) -> str:
-        # The same company timestamp cannot authenticate a weaker reconstructed policy.
         snapshot = self._snapshot_fields()
         canonical = json.dumps([_GATE_REVISION, snapshot], sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canonical.encode()).hexdigest()
@@ -292,8 +289,6 @@ _POLICY = TypeAdapter(GatePolicy)
 
 
 def _attest_read(policy: GatePolicy) -> GatePolicy:
-    # Admitted authenticates the inspected value. This separate, ephemeral proof binds
-    # the version to an actual DB read, even when inspection and storage use different sessions.
     return replace(policy, _read_mac=hmac.digest(_READ_KEY, policy.version.encode(), "sha256"))
 
 

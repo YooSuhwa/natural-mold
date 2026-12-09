@@ -61,7 +61,6 @@ export class OfficeTraffic {
     });
   }
 
-  /** Reuse a fixed desk index without inheriting its previous employee's trip. */
   setOccupant(index: number, occupant: { id: string; radius: number } | null, start: Place = this.floor.desks[index]) {
     const member = this.members[index];
     this.queue = this.queue.filter((waiting) => waiting !== member);
@@ -117,7 +116,6 @@ export class OfficeTraffic {
     });
   }
 
-  /** Release a specific meeting seat; standing colleagues keep their original FIFO order. */
   release() {
     const member = this.queue[0];
     if (
@@ -142,7 +140,6 @@ export class OfficeTraffic {
     return true;
   }
 
-  /** Advance with bounded substeps, including after the tab was backgrounded. */
   tick(seconds: number) {
     const active = this.members.filter((member) => member.active);
     let remaining = Math.min(seconds, 0.2);
@@ -191,7 +188,6 @@ export class OfficeTraffic {
     return false;
   }
 
-  /** Commit a new radius only when the existing position and reservations fit it. */
   tryResize(index: number, radius: number): boolean {
     const m = this.members[index];
     if (!m?.active || !Number.isFinite(radius) || radius <= 0) return false;
@@ -209,7 +205,6 @@ export class OfficeTraffic {
       )
         return false;
       for (let i = 1; i < route.length; i++) {
-        // Only the leg between a chair and its approach may overlap that chair.
         let chair: Place["chair"];
         if (!m.journey || (i === 1 && m.phase === "leaving")) {
           chair = m.occupied?.chair;

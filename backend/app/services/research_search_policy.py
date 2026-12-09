@@ -29,8 +29,6 @@ async def _policy(
     db: AsyncSession, actor: ResearchSearchActor, *, lock: bool
 ) -> tuple[Tenant, ResearchSearchPolicy | None]:
     if lock:
-        # Membership mutations lock these parents first. Read membership in a
-        # separate statement so a waiting transaction sees the committed change.
         try:
             await lock_tenant_org_write(db, actor.tenant_id, (actor.org_id,))
         except AppError as error:
@@ -91,8 +89,6 @@ async def reserve_attempt(
                 raise SearchPolicyError("Organization research search providers are not enabled")
         elif provider not in policy.providers:
             raise SearchPolicyError("Research search provider is not permitted")
-        # Read booked spend directly on each attempt, including a fallback. The
-        # model guard's short-lived cached balance is insufficient for this gate.
         if any(state.exceeded for state in await limit_states(db, actor)):
             raise SearchPolicyError("Organization spend limit is exhausted")
         if policy is None:

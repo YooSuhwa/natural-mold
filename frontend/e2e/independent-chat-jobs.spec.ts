@@ -36,7 +36,6 @@ test('restores one independent result and its completion notice after a duplicat
   const id = randomUUID().slice(0, 8)
   const reply = `독립 작업 ${id}의 결과를 확인했습니다.`
   const model = await startIndependentJobModel(reply)
-  // The dedicated lane destroys its database, including these credentials and run receipts.
   try {
     const credentialId = await create('/api/credentials', {
       name: `Independent model ${id}`,

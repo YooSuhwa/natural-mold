@@ -52,7 +52,7 @@ def migrated(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Connection, Modu
         context = MigrationContext.configure(connection)
         monkeypatch.setattr(alembic_op, "_proxy", Operations(context), raising=False)
         migration.upgrade()
-        _load("c04_outbox_sequence").upgrade()  # the ORM contract includes the C-04 columns
+        _load("c04_outbox_sequence").upgrade()
         yield connection, migration
     engine.dispose()
 
@@ -60,7 +60,7 @@ def migrated(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Connection, Modu
 def test_single_head_chain_follows_b11() -> None:
     script = ScriptDirectory.from_config(Config(str(BACKEND_ROOT / "alembic.ini")))
 
-    (head,) = script.get_heads()  # later revisions (C-04, D-02 onward) build on c01
+    (head,) = script.get_heads()
     assert "c01_marketplace_acl_grants" in {
         r.revision for r in script.iterate_revisions(head, "base")
     }
@@ -97,7 +97,6 @@ def test_upgrade_creates_tables_matching_orm_contract(
             if isinstance(constraint, CheckConstraint)
         }
         if name == "resource_grants":
-            # i70 adds this check alongside the room resource type and member relation.
             orm_checks.remove("ck_resource_grants_room_roles")
         assert {check["name"] for check in inspector.get_check_constraints(name)} == orm_checks
         assert {index["name"] for index in inspector.get_indexes(name)} == {

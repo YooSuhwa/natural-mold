@@ -38,7 +38,6 @@ def _backend(
 
 
 def test_legacy_migration_refuses_symlink_traversal_and_unowned_source(tmp_path: Path) -> None:
-    # Given
     backend = _backend(tmp_path)
     legacy_root = tmp_path / "conversation_history"
     legacy_root.mkdir()
@@ -46,7 +45,6 @@ def test_legacy_migration_refuses_symlink_traversal_and_unowned_source(tmp_path:
     outside.write_text("outside")
     (legacy_root / "session_0123456789abcdef0123456789abcdef.md").symlink_to(outside)
 
-    # When / Then
     with pytest.raises(OffloadSecurityError):
         backend.migrate_legacy_history(
             LegacyHistoryKind.SESSION,
@@ -59,20 +57,17 @@ def test_legacy_migration_refuses_symlink_traversal_and_unowned_source(tmp_path:
 
 
 def test_legacy_session_migration_requires_trusted_allowlist(tmp_path: Path) -> None:
-    # Given
     filename = "session_0123456789abcdef0123456789abcdef.md"
     legacy_root = tmp_path / "conversation_history"
     legacy_root.mkdir()
     (legacy_root / filename).write_text("unowned")
     backend = _backend(tmp_path)
 
-    # When / Then
     with pytest.raises(OffloadSecurityError, match="not verified"):
         backend.migrate_legacy_history(LegacyHistoryKind.SESSION, source_filename=filename)
 
 
 def test_default_backend_blocks_legacy_roots_except_verified_migration(tmp_path: Path) -> None:
-    # Given
     filename = "session_0123456789abcdef0123456789abcdef.md"
     history_secret = "history-secret"
     spill_secret = "spill-secret"
@@ -85,7 +80,6 @@ def test_default_backend_blocks_legacy_roots_except_verified_migration(tmp_path:
     scoped = _backend(tmp_path, verified_legacy_sessions=frozenset({filename}))
     default = scoped.default
 
-    # When
     root_results = (
         default.ls("/"),
         default.glob("*", "/"),
@@ -106,7 +100,6 @@ def test_default_backend_blocks_legacy_roots_except_verified_migration(tmp_path:
         default.delete("/large_tool_results/tool-call"),
     )
 
-    # Then
     assert receipt.content_sha256
     assert all(result.error is not None for result in direct_results)
     root_output = repr(root_results)
@@ -121,14 +114,12 @@ def test_default_backend_blocks_legacy_roots_except_verified_migration(tmp_path:
 
 
 def test_concurrent_legacy_migration_is_idempotent(tmp_path: Path) -> None:
-    # Given
     filename = "session_0123456789abcdef0123456789abcdef.md"
     legacy_root = tmp_path / "conversation_history"
     legacy_root.mkdir()
     (legacy_root / filename).write_text("legacy")
     backend = _backend(tmp_path, verified_legacy_sessions=frozenset({filename}))
 
-    # When
     with ThreadPoolExecutor(max_workers=2) as executor:
         receipts = list(
             executor.map(
@@ -139,12 +130,10 @@ def test_concurrent_legacy_migration_is_idempotent(tmp_path: Path) -> None:
             )
         )
 
-    # Then
     assert receipts[0] == receipts[1]
 
 
 def test_atomic_install_rejects_concurrent_different_content(tmp_path: Path) -> None:
-    # Given
     destination = tmp_path / "destination"
     barrier = Barrier(2)
 
@@ -156,11 +145,9 @@ def test_atomic_install_rejects_concurrent_different_content(tmp_path: Path) -> 
             return "conflict"
         return "installed"
 
-    # When
     with ThreadPoolExecutor(max_workers=2) as executor:
         outcomes = list(executor.map(install, (b"first", b"second")))
 
-    # Then
     assert sorted(outcomes) == ["conflict", "installed"]
     assert destination.read_bytes() in {b"first", b"second"}
 
@@ -168,7 +155,6 @@ def test_atomic_install_rejects_concurrent_different_content(tmp_path: Path) -> 
 def test_atomic_install_removes_temporary_after_write_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given
     destination = tmp_path / "destination"
 
     def fail_fsync(_descriptor: int) -> None:
@@ -176,7 +162,6 @@ def test_atomic_install_removes_temporary_after_write_failure(
 
     monkeypatch.setattr(os, "fsync", fail_fsync)
 
-    # When / Then
     with pytest.raises(OSError, match="injected fsync failure"):
         atomic_write_new_or_equal(destination, b"content")
     assert not destination.exists()
@@ -184,7 +169,6 @@ def test_atomic_install_removes_temporary_after_write_failure(
 
 
 def test_migration_receipt_install_refuses_symlink_destination(tmp_path: Path) -> None:
-    # Given
     filename = "session_0123456789abcdef0123456789abcdef.md"
     legacy_root = tmp_path / "conversation_history"
     legacy_root.mkdir()
@@ -197,14 +181,12 @@ def test_migration_receipt_install_refuses_symlink_destination(tmp_path: Path) -
     outside.write_text("keep")
     receipt.symlink_to(outside)
 
-    # When / Then
     with pytest.raises(OffloadSecurityError, match="regular file"):
         backend.migrate_legacy_history(LegacyHistoryKind.SESSION, source_filename=filename)
     assert outside.read_text() == "keep"
 
 
 def test_migration_refuses_legacy_root_symlink_swap(tmp_path: Path) -> None:
-    # Given
     filename = "session_0123456789abcdef0123456789abcdef.md"
     legacy_root = tmp_path / "conversation_history"
     legacy_root.mkdir()
@@ -217,7 +199,6 @@ def test_migration_refuses_legacy_root_symlink_swap(tmp_path: Path) -> None:
     (outside_root / filename).write_text("outside")
     legacy_root.symlink_to(outside_root, target_is_directory=True)
 
-    # When / Then
     with pytest.raises(OffloadSecurityError, match="symlink"):
         backend.migrate_legacy_history(LegacyHistoryKind.SESSION, source_filename=filename)
 
@@ -225,7 +206,6 @@ def test_migration_refuses_legacy_root_symlink_swap(tmp_path: Path) -> None:
 def test_delete_conversation_offloads_is_idempotent_and_preserves_artifacts(
     tmp_path: Path,
 ) -> None:
-    # Given
     backend = _backend(tmp_path)
     spill = f"{backend.artifacts_root}/large_tool_results/tool"
     history = (
@@ -237,7 +217,6 @@ def test_delete_conversation_offloads_is_idempotent_and_preserves_artifacts(
     artifact.parent.mkdir()
     artifact.write_text("keep")
 
-    # When
     first = delete_conversation_offloads(
         tmp_path, owner_id="user-a", conversation_id="conversation-a"
     )
@@ -245,7 +224,6 @@ def test_delete_conversation_offloads_is_idempotent_and_preserves_artifacts(
         tmp_path, owner_id="user-a", conversation_id="conversation-a"
     )
 
-    # Then
     assert first.history_files == 1
     assert first.spill_files == 1
     assert second.history_files == 0
@@ -261,15 +239,12 @@ def test_delete_conversation_offloads_is_idempotent_and_preserves_artifacts(
     ],
 )
 def test_projection_returns_only_opaque_logical_identity(tmp_path: Path, path: str) -> None:
-    # Given
     backend = _backend(tmp_path)
     scoped_path = f"{backend.artifacts_root}{path}"
 
-    # When
     projection = backend.project_reference(scoped_path)
     legacy_projection = backend.project_reference(path)
 
-    # Then
     assert projection is not None
     assert projection == legacy_projection
     assert projection.logical_id.startswith(("history_", "spill_"))

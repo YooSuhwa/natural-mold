@@ -10,7 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-from e2e_runner_playwright import (  # noqa: E402
+from e2e_runner_playwright import (
     CANONICAL_LIVE_CASES,
     MAX_PLAYWRIGHT_NODES,
     MAX_PLAYWRIGHT_RECEIPT_BYTES,

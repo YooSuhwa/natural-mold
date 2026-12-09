@@ -171,7 +171,6 @@ class AgUiRunSnapshot:
         existing = self._rows.get(mid)
         if existing and (existing["role"] != "tool" or existing.get("toolCallId") != cid):
             return
-        # A result's lane is the executor. The issuing assistant can belong to its parent.
         calls = self._calls.get((owner, cid), [])
         if not calls:
             calls = [
@@ -309,8 +308,6 @@ class AgUiRunSnapshot:
         outcome = frame.get("outcome")
         reason = _string(outcome.get("type")) if isinstance(outcome, dict) else None
         if reason == "interrupt" and isinstance(outcome, dict):
-            # A terminal run frame can carry a root approval or only one child's
-            # approval. It does not end or suspend parallel siblings.
             owners = [
                 cid for cid, child in self._children.items() if child["status"] == "interrupted"
             ]

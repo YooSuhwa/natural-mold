@@ -14,7 +14,6 @@ interface ToolUiMetadata {
   hitl_interrupt_id: string
   hitl_action_index: number
   hitl_total_actions: number
-  /** 스킬 빌더 AD-4 — "이 세션에서 계속 허용" 옵션 노출 (review_configs 플래그). */
   session_consent_eligible?: boolean
 }
 
@@ -39,7 +38,6 @@ function reviewForAction(
 ): ReviewConfig {
   return (
     reviewConfigs[index] ??
-    // No readable review config: offer nothing (the server refuses every decision, G-06).
     reviewConfigs.find((config) => config.action_name === action.name) ?? {
       action_name: action.name,
       allowed_decisions: [],
@@ -135,7 +133,6 @@ export function standardInterruptToToolCalls(payload: StandardInterruptPayload):
     const metadata = metadataForAction(payload, reviewConfig, index)
     const safeArgs = redactSensitiveRecord(action.args)
     if (payload.native === 'auth_required') {
-      // Keyed on the native origin (not the action name); the attempt makes a re-ask a new card.
       return {
         id: `${metadata.approval_id}#${String(action.args.attempt ?? 1)}`,
         name: AUTH_REQUIRED_ACTION,

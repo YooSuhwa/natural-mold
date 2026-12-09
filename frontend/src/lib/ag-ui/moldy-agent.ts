@@ -91,7 +91,6 @@ interface QueuedMessage {
 
 type RuntimeParameters = Parameters<HttpAgent['runAgent']>[0]
 
-/** Moldy owns execution. This agent attaches the official SDK to a single authorized conversation. */
 export class MoldyAgUiAgent extends HttpAgent {
   private session: ConversationSession
   private reader?: Reader
@@ -109,8 +108,6 @@ export class MoldyAgUiAgent extends HttpAgent {
       selection: undefined,
       generation: 0,
     }
-    // The SDK copies subscribers to each clone. Route by the agent that
-    // actually consumed the event so overlapping readers retain their identity.
     this.subscribe({
       onEvent: ({ event, agent }) => {
         if (agent instanceof MoldyAgUiAgent) agent.observeEvent(event)
@@ -148,8 +145,6 @@ export class MoldyAgUiAgent extends HttpAgent {
     try {
       response = await send()
     } catch (error) {
-      // The acceptance may be durable despite a lost response. Replay the exact
-      // command only before headers; once SSE starts, recovery is read-only.
       signal.throwIfAborted()
       if (init.method !== 'POST' || !(error instanceof TypeError)) throw error
       response = await send()
@@ -275,9 +270,7 @@ export class MoldyAgUiAgent extends HttpAgent {
       )
       if (row && !signal.aborted && session.localInput === display)
         display.replace(localId, queueInputText(row), policyVersion, row.attachment_ids)
-    } catch {
-      // Recover through the authorized history snapshot when the scoped queue read is unavailable.
-    }
+    } catch {}
   }
 
   private async submit(input: RunAgentInput, signal: AbortSignal, activate: boolean) {
@@ -326,7 +319,6 @@ export class MoldyAgUiAgent extends HttpAgent {
         throw new Error('Chat command did not return an event stream.')
       }
       const receipt = readAcceptance(response.headers, command.runId)
-      // The queue read runs independently so it cannot delay the first assistant frame.
       if (localInputId) void this.replaceAcceptedInput(localInputId, response.headers)
       if (activate || receipt.physicalRunId !== null) {
         session.selection = receipt.publicRunId
@@ -346,8 +338,6 @@ export class MoldyAgUiAgent extends HttpAgent {
     this.reader = reader
     return transformHttpEventStream(runHttpRequest(response), this.debugLogger).pipe(
       catchError((error: unknown) => {
-        // A discarded document can reject body reads with a TypeError instead of AbortError.
-        // Preserve live network/protocol failures and recognize only our own cancelled reader.
         if (error instanceof TypeError) reader.signal.throwIfAborted()
         throw error
       }),
@@ -436,7 +426,6 @@ export class MoldyAgUiAgent extends HttpAgent {
     if (event.type === 'RUN_FINISHED' || event.type === 'RUN_ERROR') {
       if (session.pendingPrimary === reader) session.pendingPrimary = undefined
       if (session.selection === reader.runId) {
-        // Resolve any subsequent attach from a fresh owned snapshot.
         session.selection = undefined
         session.generation++
       }
@@ -469,8 +458,6 @@ export class MoldyAgUiAgent extends HttpAgent {
         snapshot.activeRunId === reader.runId &&
         snapshot.physicalRunId
       ) {
-        // A snapshot while queued can still point at the previous worker.
-        // Only an active, authorized binding can replace it.
         session.pendingPrimary = undefined
         session.selection = reader.runId
         session.generation++
@@ -479,16 +466,12 @@ export class MoldyAgUiAgent extends HttpAgent {
           physicalRunId: snapshot.physicalRunId,
         })
       }
-    } catch {
-      // The stream remains usable. Explicit stop also rechecks the active
-      // physical binding from the owned snapshot at the instant of the click.
-    }
+    } catch {}
   }
 
   private finishReader() {
     if (this.session.pendingPrimary === this.reader) this.session.pendingPrimary = undefined
     this.reader?.claimRead?.abort()
-    // A fast successful run can finish while the authorized input read is still in flight.
     if (!this.reader?.terminal) this.reader?.displayRead?.abort()
     this.reader = undefined
   }
@@ -544,8 +527,6 @@ export class MoldyAgUiAgent extends HttpAgent {
       session.lifetime.signal,
       false,
     )
-    // A server queue owns this input after acceptance. Closing the body only
-    // detaches this subscriber and must not invoke the explicit cancel command.
     void response.body?.cancel().catch(() => {})
     if (!receipt.queue) throw new Error('Missing chat queue acceptance.')
     return receipt.queue

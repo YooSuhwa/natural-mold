@@ -68,7 +68,7 @@ def test_the_relay_url_keeps_the_path_and_the_token_seals_the_upstream() -> None
     assert route.url == f"{RUNTIME}/relay/mcp?team=7"
     assert claims["server"] == "relay"
     assert claims["exp"] - claims["iat"] <= gateway.TOKEN_SECONDS
-    assert "user-token" not in json.dumps(claims)  # sealed, not just signed
+    assert "user-token" not in json.dumps(claims)
     assert upstream == {
         "url": "https://mail.example.com/mcp?team=7",
         "transport": "streamable_http",
@@ -132,7 +132,7 @@ def test_an_agent_connection_may_call_only_the_tools_the_run_selected() -> None:
     ]
     [config] = _plan_mcp_servers(configs).servers.values()
     built = server_transport(config)
-    relay_auth = built.auth  # type: ignore[attr-defined]
+    relay_auth = built.auth
     claims, upstream = _open(relay_auth._relay.token())
 
     assert upstream["tools"] == ["search", "send"]

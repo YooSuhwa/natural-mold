@@ -12,10 +12,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-import e2e_runner_export as export_module  # noqa: E402
-from e2e_runner_cleanup import publish_runner_receipts  # noqa: E402
-from e2e_runner_contract import Project, build_e2e_dsns  # noqa: E402
-from e2e_runner_export import (  # noqa: E402
+import e2e_runner_export as export_module
+from e2e_runner_cleanup import publish_runner_receipts
+from e2e_runner_contract import Project, build_e2e_dsns
+from e2e_runner_export import (
     EXPORT_FAILURE_CATEGORIES,
     EXPORT_FAILURE_PREFIX,
     MAX_EXPORT_FILE_BYTES,
@@ -24,8 +24,8 @@ from e2e_runner_export import (  # noqa: E402
     _parse_export_file,
     export_artifacts,
 )
-from e2e_runner_runtime import E2eResources  # noqa: E402
-from postgres_runner_runtime import OwnedContainer  # noqa: E402
+from e2e_runner_runtime import E2eResources
+from postgres_runner_runtime import OwnedContainer
 
 
 def _file(path: str = "results/execution.json") -> dict[str, ExportValue]:

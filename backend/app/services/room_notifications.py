@@ -209,7 +209,6 @@ async def notice_links(
             ):
                 thread = await mentioned_message_thread(db, scope, event.message_id)
                 if thread:
-                    # This hint is rebuilt from the checked message. The page authorizes it again.
                     links[row.id] = (
                         f"/projects/{event.room_id}?thread={thread}&msg={event.message_id}&notice={row.id}"
                     )

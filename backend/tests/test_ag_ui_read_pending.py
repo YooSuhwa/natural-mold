@@ -92,7 +92,6 @@ async def test_current_batch_authority_expiry_and_checkpoint_identity(
     stale = await ag_ui_read_pending.read_proven_interrupts(db, chat, ctx, run)
     assert stale.checkpoint_id is None and not stale.interrupts
     read.assert_not_called()
-    # A superseding approval cannot authorize child frames of the historical run.
     read.return_value = None
     assert (
         await ag_ui_read_pending.constrain_legacy_child_visibility(db, chat, ctx, run, legacy)

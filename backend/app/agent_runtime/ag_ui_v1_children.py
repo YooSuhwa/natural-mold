@@ -51,8 +51,6 @@ def public_journal_namespace(event: StoredProtocolEvent) -> Namespace | None:
         return namespace
     if not isinstance(data, Mapping):
         return None
-    # Some versions deliver child lifecycle on the root envelope. If more
-    # than one non-empty declaration exists they must identify the same scope.
     for field in ("namespace", "path"):
         if field in data:
             declared = journal_namespace(data[field])
@@ -70,7 +68,6 @@ def parent_call(data: Mapping[str, Any]) -> str | None:
         call = cause.get("tool_call_id")
     else:
         call = data.get("tool_call_id")
-    # trigger_call_id is a graph invocation ID, not the parent's tool call.
     return call if isinstance(call, str) and call else None
 
 
@@ -99,8 +96,6 @@ class PublicChildren:
     def allow_scoped_tool(self, name: str | None, tool_id: str, owner: str | None) -> bool:
         if self.visibility.allow_legacy_details or (name and name != DELEGATION_TOOL):
             return True
-        # Provider call IDs are local to the issuing model. A sibling model
-        # can reuse the same ID for another, unauthorized delegation.
         matches = [
             ns
             for call_id, ns, _ in self.visibility.bindings
@@ -111,14 +106,10 @@ class PublicChildren:
             for call_id, ns in self.visibility.historical_bindings
             if call_id == tool_id and ns in self.visibility.namespaces and ns
         }
-        # Keep duplicate durable rows ambiguous. An independently proven
-        # historical relation permits replay only for this same call and scope.
         scopes = set(matches) | historical
         if len(matches) > 1 or len(scopes) != 1:
             return False
         child = next(iter(scopes))
-        # LangGraph may insert structural graph segments between two actual
-        # subagents. Only an independently authorized child row denotes an issuer.
         parent = next(
             (
                 child[:n]
@@ -139,7 +130,6 @@ class PublicChildren:
     def visible(self, namespace: Namespace) -> bool:
         if not namespace or self.visibility.allow_legacy_details:
             return True
-        # A grant to one child must not reveal a nested or sibling child's content.
         return namespace in self.visibility.namespaces
 
     def owner(self, namespace: Namespace) -> str | None:
@@ -175,8 +165,6 @@ class PublicChildren:
                 self.visibility.allow_legacy_details
                 or (not matches and (cause, namespace) in self.visibility.historical_bindings)
             ):
-                # Independent grants for this call and this namespace do not
-                # establish that the former actually spawned the latter.
                 public_call = None
         name = data.get("graph_name") or data.get("agent_name") or data.get("name")
         self.active[namespace] = owner
@@ -219,9 +207,6 @@ class PublicChildren:
         """Reconcile graph-wide interruption with the fate of each actual dispatch."""
         resolved: dict[Namespace, str] = {}
         for ns in scopes:
-            # Terminal status from the same physical run can identify an exact
-            # persisted task even if this journal is missing its original caller.
-            # This does not grant a child task handle.
             bindings = {
                 (call, task_id)
                 for call, scope, task_id in self.visibility.bindings
@@ -233,13 +218,10 @@ class PublicChildren:
             if durable not in ("completed", "failed", "cancelled", "canceled"):
                 durable = None
             if any(child[: len(ns)] == ns for child in awaiting):
-                # Only the invocation that raised a current slot owns that ID.
                 resolved[ns] = "interrupted"
             elif status := durable or self._returned.get(ns):
                 resolved[ns] = status
             elif ns in self._paused:
-                # LangGraph may pause the whole graph. Without a separately
-                # confirmed return this scope is suspended, with no approval of its own.
                 resolved[ns] = "interrupted"
         return resolved
 
@@ -259,8 +241,6 @@ class PublicChildren:
         statuses: Mapping[Namespace, str] | None = None,
     ) -> list[BaseEvent]:
         events: list[BaseEvent] = []
-        # A parent can close while the graph still has children (notably on
-        # interrupt). Close precisely that subtree, deepest invocation first.
         subtree = sorted(
             (ns for ns in self.active if ns[: len(namespace)] == namespace),
             key=len,
@@ -268,7 +248,6 @@ class PublicChildren:
         )
         for ns in subtree:
             if statuses is not None and ns not in statuses:
-                # RUN_ERROR abandons any remaining unconfirmed invocations.
                 continue
             child_status = statuses[ns] if statuses is not None else status
             owner = self.active.pop(ns)

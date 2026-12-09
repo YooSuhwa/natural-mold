@@ -148,7 +148,7 @@ def parse_final_e2e_run(
         destination.name,
     )
     if f2_match is not None:
-        from project_gate_catalog import CATALOG  # noqa: PLC0415 - optional producer contract
+        from project_gate_catalog import CATALOG
 
         node = CATALOG.get(f2_match.group(1))
         if (

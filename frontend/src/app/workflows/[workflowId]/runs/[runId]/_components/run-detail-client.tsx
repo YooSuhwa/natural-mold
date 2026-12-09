@@ -22,7 +22,6 @@ import { cn } from '@/lib/utils'
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
 import { RUN_TERMINAL, type WorkflowRunDetail, type WorkflowStepRun } from '@/lib/types/workflow'
 
-/** 실행 상세 (appendix D): summary, step timeline, the selected step, the approval card. */
 export function RunDetailClient({ workflowId, runId }: { workflowId: string; runId: string }) {
   const t = useTranslations('workflows.runs')
   const run = useWorkflowRun(runId)
@@ -62,8 +61,6 @@ function RunBody({ workflowId, run }: { workflowId: string; run: WorkflowRunDeta
   const tk = useTranslations('workflows')
   const version = useWorkflowVersion(workflowId, run.version_no)
   const cancel = useCancelWorkflowRun(run.id)
-  // Steps are told apart by id: a loop runs the same node again (one row per round), and a
-  // for_each/parallel step's children share its position.
   const [selected, setSelected] = useState<string | null>(null)
   const nodes = new Map((version.data?.definition.nodes ?? []).map((node) => [node.id, node]))
   const labelOf = (nodeId: string) => {
@@ -225,7 +222,6 @@ function StepButton({
   )
 }
 
-/** A child row of a for_each/parallel step: "항목 1" or the branch name. */
 function childLabel(
   step: WorkflowStepRun,
   t: (key: string, values?: Record<string, string | number>) => string,

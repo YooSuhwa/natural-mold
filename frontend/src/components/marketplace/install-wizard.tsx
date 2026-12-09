@@ -47,9 +47,6 @@ export function InstallWizard({ item, open, onOpenChange }: InstallWizardProps) 
 
   if (!item) return null
 
-  // Wait for the version detail before mounting the inner wizard so the
-  // initial step is derived from the resolved credential requirements
-  // (needs_setup installs must start on the credentials step).
   if (versionId && isLoading) {
     return (
       <DialogShell open={open} onOpenChange={onOpenChange} size="lg" height="fixed">
@@ -61,9 +58,6 @@ export function InstallWizard({ item, open, onOpenChange }: InstallWizardProps) 
     )
   }
 
-  // Surface load failures instead of silently mounting with no requirements —
-  // an empty `parseRequirements(undefined)` would drop the credentials step and
-  // proceed to install without ever letting the user connect credentials.
   if (versionId && error && !versionDetail) {
     return (
       <DialogShell open={open} onOpenChange={onOpenChange} size="lg" height="fixed">
@@ -83,7 +77,6 @@ export function InstallWizard({ item, open, onOpenChange }: InstallWizardProps) 
     )
   }
 
-  // remount on item change so internal state resets
   return (
     <InstallWizardInner
       key={item.id}
@@ -156,7 +149,6 @@ function InstallWizardInner({ item, versionDetail, open, onOpenChange }: Install
     ? ['review', 'credentials', 'confirm', 'done']
     : ['review', 'confirm', 'done']
 
-  // Derive initial step from props: needs_setup → credentials (or confirm).
   const initialStep: Step =
     item.installation.status === 'needs_setup'
       ? hasAnyRequirement
@@ -181,8 +173,6 @@ function InstallWizardInner({ item, versionDetail, open, onOpenChange }: Install
       const installation = await install.mutateAsync({
         name_override: nameOverride || undefined,
         credential_bindings: bindings,
-        // Missing required bindings → server marks install as needs_setup.
-        // Optional credentials can be left empty without forcing setup.
         install_missing_credentials: 'needs_setup',
         install_mode: 'reuse_or_update',
       })

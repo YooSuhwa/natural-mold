@@ -3,10 +3,6 @@ import type { EnrichedPartState, PartState } from '@assistant-ui/react'
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen } from '../../../../tests/test-utils'
 
-// 빌더 표면도 메인 v3와 동일한 GroupedParts groupBy/노드 판별을 공유한다(Phase-2b).
-// ToolGroupContainer가 useAuiState로 message.parts를 읽고, BuilderAssistantTextPart는
-// useMessagePartText로 텍스트를 읽으므로, aui provider 없는 단위 테스트에서 두 훅만
-// mock한다(나머지 builder-overrides import는 실제 모듈 그대로).
 const auiMocks = vi.hoisted(() => ({
   state: {
     message: {
@@ -28,7 +24,6 @@ vi.mock('@assistant-ui/react', async () => {
 
 const { renderBuilderGroupedPart } = await import('../builder-overrides')
 
-/** group-tool 노드 합성 — count(=indices 길이)와 running 상태를 render fn에 넘긴다. */
 function renderGroupNode(toolName: string, count: number, running: boolean, children: ReactNode) {
   const node = {
     type: `group-tool:${toolName}` as `group-${string}`,

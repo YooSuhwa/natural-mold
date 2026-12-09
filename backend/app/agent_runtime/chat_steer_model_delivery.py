@@ -61,8 +61,6 @@ async def observe_model_delivery(
     expected = {
         steer_message_id(UUID(raw)): (raw, digest) for raw, digest in receipt["staged"].items()
     }
-    # Read the checkpointed messages. Other wrappers can rewrite request.messages
-    # before the final model, including dropping an entire separate context message.
     staged_messages = {
         message.id: message
         for message in request.state["messages"]
@@ -112,8 +110,6 @@ async def observe_model_delivery(
         "staged": {raw: digest for raw, digest in staged.items() if raw not in observed},
         "ids": [*receipt["ids"], *(raw for raw in staged if raw in observed)],
     }
-    # A short-circuit return, a changed prompt or a crash before this model node
-    # commits leaves the separate pre-model staging record unconfirmed.
     return ExtendedModelResponse(
         model_response=response,
         command=Command(update={STEER_RECEIPTS_CHANNEL: applied}),

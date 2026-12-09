@@ -185,3 +185,17 @@ Phase 1 (init) → Phase 2 (intent) → Phase 3 (tools) → Phase 4 (middlewares
 2. 새 routers/services 추가 (기존과 공존)
 3. 프론트엔드에서 새 API로 전환
 4. 기존 creation_agent.py, fix_agent.py 및 관련 코드 삭제
+
+## 에이전트 빌더의 대화와 저장 이력
+
+에이전트 빌더의 전용 대화는 권한을 확인한 세션에서 열며 일반 대화 목록과 최근 대화에서는 숨긴다. 새로 연결한 대화의 스레드 ID를 세션 ID로 맞추면 연결 전에 저장한 그래프 체크포인트도 같은 대화 읽기 경로에서 복구할 수 있다. 완성된 에이전트를 삭제해도 빌드 이력을 확인할 수 있도록 세션의 에이전트 참조만 해제한다.
+
+[builder_conversation.py](../../backend/app/services/builder_conversation.py) · [conversation_pages.py](../../backend/app/services/chat/conversation_pages.py) · [builder_session.py](../../backend/app/models/builder_session.py)
+
+## 에이전트 설정의 제안과 수정
+
+빌더가 추천한 도구의 종류와 미들웨어 이름은 설정 화면에서 사용할 수 있는 카탈로그에 맞춰 확정한다. 같은 미들웨어를 가리키는 별칭은 하나로 합친다. 이 과정을 거쳐야 사용자가 확인한 도구가 올바른 종류로 저장되고 내부 미들웨어가 중복 설치되지 않는다. 기존 설정을 수정할 때는 바뀌는 매개변수만 검증해 과거 형식의 다른 값이 편집을 막지 않도록 한다.
+
+단계를 다시 열 때는 사용자가 보류한 도구 선택을 다음 그래프 업데이트에서 생략한다. 빈 배열을 보내면 저장된 선택이 지워진다. 반대로 이미지 단계를 건너뛴 뒤 초안을 저장할 때는 이미지 값을 명시적으로 비운다. 이전 단계의 이미지가 다시 나타나지 않게 하는 선택이다.
+
+[builder_agent_finalization.py](../../backend/app/services/builder_agent_finalization.py) · [agent_config.py](../../backend/app/agent_runtime/assistant/tools/write_tools/agent_config.py) · [test_builder_helpers_approval.py](../../backend/tests/test_builder_helpers_approval.py) · [phase7_save.py](../../backend/app/agent_runtime/builder_v3/nodes/phase7_save.py)

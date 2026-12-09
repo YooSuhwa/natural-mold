@@ -32,20 +32,16 @@ pytestmark = pytest.mark.integration
 
 
 def test_agent_lifecycle_fixture_module_exists() -> None:
-    # Given the approved B08 fixture module path.
     module_name = "tests.authz.agent_lifecycle_fixture"
 
-    # When Python resolves the reusable fixture.
     specification = importlib.util.find_spec(module_name)
 
-    # Then downstream lifecycle tasks can import one stable public API.
     assert specification is not None
 
 
 def test_agent_lifecycle_runner_selects_only_named_lifecycle_nodes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given a disposable-lane environment and command capture.
     dsns = build_lane_dsns(
         user="runner",
         password="dummy",
@@ -67,10 +63,8 @@ def test_agent_lifecycle_runner_selects_only_named_lifecycle_nodes(
 
     monkeypatch.setattr("postgres_runner_runtime.run_command", record_command)
 
-    # When the named lifecycle lane resolves its child command.
     exit_code, _output = run_test_child(environment, "agent-lifecycle")
 
-    # Then no unrelated integration node can enter the lane.
     assert exit_code == 0
     assert commands == [
         [
@@ -127,14 +121,11 @@ def test_lifecycle_dsn_contract_rejects_unsafe_or_mismatched_targets_before_conn
     dsns: LaneDsns,
     reason: str,
 ) -> None:
-    # Given a shared database name or unequal async/sync target.
-    # When the pure trust-boundary parser runs before any connection code.
     with pytest.raises(DsnContractError, match=f"^{reason}$"):
         parse_lane_dsns(dsns)
 
 
 def test_lifecycle_fixture_exposes_locking_identity_and_graph_ids() -> None:
-    # Given distinct actor, scope, Agent, Conversation, Run and Input identities.
     ids = [uuid4() for _ in range(25)]
     actors = LifecycleActors(*ids[:10])
     graph = LifecycleGraph(
@@ -159,7 +150,6 @@ def test_lifecycle_fixture_exposes_locking_identity_and_graph_ids() -> None:
         artifact_version_paths=(Path("artifact-v1.bin"), Path("artifact-v2.bin")),
     )
 
-    # When downstream lock tests consume the public frozen fixture values.
     selected = (
         graph.root_agent_id,
         graph.child_agent_ids,
@@ -172,7 +162,6 @@ def test_lifecycle_fixture_exposes_locking_identity_and_graph_ids() -> None:
         graph.input_ids,
     )
 
-    # Then no parent/child or owner/scope identity is implicit.
     assert len(set(ids[:20])) == 20
     assert selected[0] not in selected[1]
     assert selected[2] != selected[3]
@@ -182,10 +171,8 @@ def test_lifecycle_fixture_exposes_locking_identity_and_graph_ids() -> None:
 
 
 def test_lifecycle_sentinel_records_observed_phases_without_provider_inference() -> None:
-    # Given a sentinel before any runtime acceptance.
     sentinel = LifecycleSentinel()
 
-    # When each explicit owner/task observation is recorded once.
     for stage in (
         "prepared",
         "registered",
@@ -195,7 +182,6 @@ def test_lifecycle_sentinel_records_observed_phases_without_provider_inference()
     ):
         sentinel.observe(stage)
 
-    # Then ACK is distinct from cancellation and no provider was invoked.
     assert sentinel.observed_stage_counts == (1, 1, 1, 1, 1)
     assert sentinel.cancel_signaled == sentinel.terminal_ack == 1
     assert sentinel.provider_invocations == 0

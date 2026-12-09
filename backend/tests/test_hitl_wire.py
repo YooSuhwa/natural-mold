@@ -32,10 +32,6 @@ from app.services.conversation_resume_validation import (
     SubmittedInterruptResponse,
 )
 
-# ---------------------------------------------------------------------------
-# A. Decision Pydantic 검증
-# ---------------------------------------------------------------------------
-
 
 class TestDecisionSchema:
     def test_approve_minimal_valid(self):
@@ -64,7 +60,6 @@ class TestDecisionSchema:
         assert d.message == "hello"
 
     def test_reject_message_is_optional(self):
-        # message 없이도 OK (미들웨어가 기본 메시지 생성).
         d = Decision(type="reject")
         assert d.type == "reject"
         d2 = Decision(type="reject", message="reason")
@@ -77,13 +72,7 @@ class TestDecisionSchema:
     def test_model_dump_excludes_none_for_typed_dict_compat(self):
         d = Decision(type="approve")
         dumped = d.model_dump(exclude_none=True)
-        # LangChain HITLResponse TypedDict는 NotRequired — None 키 제외.
         assert dumped == {"type": "approve"}
-
-
-# ---------------------------------------------------------------------------
-# B. ResumeRequest 표준 단독
-# ---------------------------------------------------------------------------
 
 
 class TestResumeRequestSchema:
@@ -99,7 +88,7 @@ class TestResumeRequestSchema:
 
 def _make_intr(ns: str, value: Any) -> MagicMock:
     intr = MagicMock()
-    intr.id = None  # pre-1.x shape: only ``ns`` (fallback path)
+    intr.id = None
     intr.ns = ns
     intr.value = value
     return intr
@@ -121,7 +110,7 @@ class _InterruptingAgent:
         from langgraph.errors import GraphInterrupt
 
         if False:
-            yield  # pragma: no cover
+            yield
         raise GraphInterrupt([])
 
     async def aget_state(self, config: Any):
@@ -363,11 +352,6 @@ class TestAskUserFallbackResumeParser:
         assert payload["questions"][0]["id"] == "tone"
 
 
-# ---------------------------------------------------------------------------
-# E. edit-by-index — 백엔드가 pending action index로 edited_action.name을 채운다
-# ---------------------------------------------------------------------------
-
-
 class TestEditByIndexNameFill:
     """프론트가 도구 이름을 몰라도(name 생략) 백엔드가 pending action을 index로
     매칭해 ``edited_action.name``을 권위적으로 채운다. langchain
@@ -386,7 +370,6 @@ class TestEditByIndexNameFill:
         assert edited["args"]["command"] == "new"
 
     def test_name_overwritten_authoritatively(self):
-        # 프론트가 틀린 name(또는 stale)을 보내도 백엔드 index가 권위적.
         response = {
             "decisions": [
                 {
@@ -421,8 +404,6 @@ class TestEditByIndexNameFill:
         assert restored["decisions"][1]["edited_action"]["args"]["to"] == "x@y"
 
     def test_redacted_secret_restored_and_name_filled(self):
-        # 시크릿 칸은 프론트에서 <redacted>로 잠겨 오고, 백엔드가 checkpoint
-        # 원본으로 복원하면서 동시에 name도 채운다.
         response = {
             "decisions": [
                 {
@@ -467,7 +448,6 @@ class TestEditByIndexNameFill:
         ]
 
     def test_name_falls_back_to_client_value_without_matching_raw_action(self):
-        # 방어: raw action이 없으면(매칭 실패) 기존 동작대로 프론트 name 유지.
         response = {
             "decisions": [
                 {"type": "edit", "edited_action": {"name": "client_name", "args": {"x": 1}}}
@@ -480,9 +460,6 @@ class TestEditByIndexNameFill:
         assert restored["decisions"][0]["edited_action"]["args"]["x"] == 1
 
     def test_name_less_edit_without_raw_action_fails_closed(self):
-        # 프론트가 name을 생략(백엔드가 index로 채움)했는데 매칭 raw action도 없으면,
-        # name 없는 edited_action은 langchain에서 hard subscript로 크래시하므로
-        # 통과시키지 말고 fail-closed 해야 한다.
         response = {"decisions": [{"type": "edit", "edited_action": {"args": {"command": "new"}}}]}
 
         with pytest.raises(RedactedResumeArgsUnavailable):

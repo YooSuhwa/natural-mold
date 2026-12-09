@@ -112,7 +112,6 @@ describe('layout', () => {
     }
     const placed = layout(definition)
     expect(placed.get('yes')?.x).toBeLessThan(placed.get('no')?.x ?? 0)
-    // Still centred under the decision.
     const centre = ((placed.get('yes')?.x ?? 0) + (placed.get('no')?.x ?? 0)) / 2
     expect(centre).toBe(placed.get('d')?.x)
   })
@@ -136,8 +135,6 @@ describe('layout', () => {
     const placed = layout(definition)
     const d = placed.get('d')?.x ?? 0
     const review = placed.get('review')?.x ?? 0
-    // Positions are card corners. The "no" handle sits at three quarters of the card and
-    // its line drops straight down past the "yes" card, with room to spare.
     const noLine = d + (NODE_WIDTH * 3) / 4
     expect(noLine - (review + NODE_WIDTH)).toBeGreaterThanOrEqual(48)
   })
@@ -149,7 +146,6 @@ describe('layout', () => {
 })
 
 describe('choosing the next step', () => {
-  // start → decide (true → done, false → review) ; review → done ; spare unconnected
   const graph = (): WorkflowDefinition => ({
     schema_version: 'moldy.workflow.v1',
     inputs: [],
@@ -172,7 +168,6 @@ describe('choosing the next step', () => {
     const ids = (nodeId: string) => nextCandidates(graph(), nodeId).map((node) => node.id)
     expect(ids('review')).toEqual(['done', 'spare'])
     expect(ids('decide')).toEqual(['review', 'done', 'spare'])
-    // done is reached from start through decide, so start may not be offered anywhere.
     expect(ids('start')).toEqual(['decide', 'review', 'done', 'spare'])
   })
 

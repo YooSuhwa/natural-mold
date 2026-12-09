@@ -299,7 +299,6 @@ function CredentialCard({
   onOpen: (id: string) => void
 }) {
   const tone = getResourceTone(definition?.category ?? credential.definition_key)
-  // `is_shared` is a stored flag nothing enforces; real sharing is shown by the share dialog.
   const secondaryMetaLabel = lastTestedLabel || lastUsedLabel
 
   return (

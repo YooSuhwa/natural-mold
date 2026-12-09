@@ -16,8 +16,6 @@ ConversationDays = Annotated[int, Field(ge=30, le=3650)]
 AgentTrashDays = Annotated[int, Field(ge=7, le=90)]
 RemovedMemberDays = Annotated[int, Field(ge=7, le=3650)]
 AuditRetentionDays = Annotated[int, Field(ge=90, le=3650)]
-# Memory policy plan 15 (Q5): experience memories. ``None`` = unlimited; ``"default"`` = the
-# tenant kind's default (company 365 days, personal unlimited).
 ExperienceDays = Annotated[int, Field(ge=30, le=3650)]
 EXPERIENCE_DEFAULTS: Final = {"company": 365, "personal": None}
 ORG_SETTING: Final = "retention"
@@ -62,9 +60,7 @@ class RetentionPreview(BaseModel):
     removed_member_conversations: int = 0
     removed_member_memories: int = 0
     audit_events: int = 0
-    # Guardrail detection rows age out with the audit period (guardrails/events.py).
     guardrail_events: int = 0
-    # Plan 15 (5.7): experience memories past their period, revoked memories past 30 days.
     expired_memories: int = 0
 
 
@@ -90,7 +86,7 @@ def org_retention(settings: dict[str, JsonValue] | None) -> OrgRetention:
     values: dict[str, JsonValue] = {}
     for name in OrgRetention.model_fields:
         if name in raw:
-            try:  # one damaged field keeps its default, the others stay
+            try:
                 OrgRetention.model_validate({name: raw[name]})
             except ValidationError:
                 continue

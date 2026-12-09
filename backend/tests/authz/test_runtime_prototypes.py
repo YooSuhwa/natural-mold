@@ -26,7 +26,6 @@ def scripted_calls() -> list[BaseMessage]:
 
 
 async def test_partial_denial_skips_only_blocked_tool_when_after_model_updates_state() -> None:
-    # Given: one model message requests two tools, one forbidden.
     calls: list[str] = []
 
     @tool
@@ -48,11 +47,9 @@ async def test_partial_denial_skips_only_blocked_tool_when_after_model_updates_s
         middleware=[guard],
         checkpointer=InMemorySaver(),
     )
-    # When: the real graph applies aafter_model ToolMessage updates.
     result = await graph.ainvoke(
         {"messages": [HumanMessage(content="act")]}, {"configurable": {"thread_id": "partial"}}
     )
-    # Then: the permitted tool runs once; the denied tool does not run.
     assert calls == ["allowed"]
     denied = [
         m
@@ -65,7 +62,6 @@ async def test_partial_denial_skips_only_blocked_tool_when_after_model_updates_s
 
 @pytest.mark.parametrize("message", ["retry", "skip", "cancel"])
 async def test_auth_interrupt_persists_and_resumes_without_duplicate_tools(message: str) -> None:
-    # Given: two authenticated tools in one model response; credentials are not ready.
     calls: list[str] = []
 
     @tool
@@ -97,10 +93,8 @@ async def test_auth_interrupt_persists_and_resumes_without_duplicate_tools(messa
     snapshot = await graph.aget_state(config)
     assert snapshot.tasks[0].interrupts[0].id == initial.id
     assert initial.value["type"] == "auth_required"
-    # When: the user chooses the native respond decision on the same persisted thread.
     guard.ready = message == "retry"
     result = await graph.ainvoke(Command(resume={"type": "respond", "message": message}), config)
-    # Then: retry invokes each tool once; skip/cancel invokes neither.
     assert "__interrupt__" not in result
     assert sorted(calls) == (["allowed", "second"] if message == "retry" else [])
     resolved = {m.tool_call_id for m in result["messages"] if isinstance(m, ToolMessage)}
@@ -108,7 +102,6 @@ async def test_auth_interrupt_persists_and_resumes_without_duplicate_tools(messa
 
 
 async def test_auth_guard_runs_before_approval_when_native_hitl_is_composed() -> None:
-    # Given: the same tool needs a connection and approval.
     @tool
     def allowed_action() -> str:
         """An authenticated action requiring approval."""
@@ -127,16 +120,12 @@ async def test_auth_guard_runs_before_approval_when_native_hitl_is_composed() ->
             ]
         ),
         tools=[allowed_action],
-        # Separate nodes are essential: the guard consumes its own resume value
-        # before the approval node starts with an independent interrupt index.
         interrupt_on=None,
         middleware=[hitl, guard],
         checkpointer=InMemorySaver(),
     )
     config: RunnableConfig = {"configurable": {"thread_id": "guard-before-approval"}}
-    # When: the native HITL middleware runs.
     first = await graph.ainvoke({"messages": [HumanMessage(content="act")]}, config)
-    # Then: authentication is requested before approval.
     assert first["__interrupt__"][0].value["type"] == "auth_required"
     guard.ready = True
     second = await graph.ainvoke(Command(resume={"type": "respond", "message": "retry"}), config)
@@ -164,7 +153,6 @@ async def test_partial_denial_retains_approval_for_the_other_tool() -> None:
         name: {"allowed_decisions": ["approve", "reject"], "when": proto.approval_pending}
         for name in ("allowed_action", "blocked_action")
     }
-    # Given: both tools normally need approval, but one has already been denied.
     hitl = HumanInTheLoopMiddleware(interrupt_on=policies)
     guard = proto.ConnectionGuard(blocked=frozenset({"blocked_action"}))
     graph = create_deep_agent(
@@ -175,9 +163,7 @@ async def test_partial_denial_retains_approval_for_the_other_tool() -> None:
     )
     config: RunnableConfig = {"configurable": {"thread_id": "partial-approval"}}
     first = await graph.ainvoke({"messages": [HumanMessage(content="act")]}, config)
-    # When: guard results enter the native approval node.
     actions = first["__interrupt__"][0].value["action_requests"]
-    # Then: the denied tool is absent, and the allowed tool has not executed yet.
     assert [action["name"] for action in actions] == ["allowed_action"]
     assert calls == []
     await graph.ainvoke(Command(resume={"decisions": [{"type": "approve"}]}), config)

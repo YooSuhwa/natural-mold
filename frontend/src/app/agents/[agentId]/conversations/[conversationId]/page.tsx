@@ -100,7 +100,6 @@ export default function ChatPage({
   const setRightRail = useSetAtom(chatRightRailAtom)
   const setConversationRuntimeStatus = useSetAtom(conversationRuntimeStatusAtom)
 
-  // 캐시에서 현재 대화 제목만 추출 (전체 목록 구독 방지)
   const currentConversation = queryClient
     .getQueryData<Conversation[]>(conversationKeys.list(agentId))
     ?.find((c) => c.id === routeConversationId)
@@ -133,16 +132,6 @@ export default function ChatPage({
     startedConversationIdRef.current = null
   }, [agentId, conversationId])
 
-  // M4 — read 처리 effect.
-  // ``currentConversation``은 (전체 목록 구독을 피하려고) 캐시에서 동기적으로
-  // 읽으므로 이 컴포넌트는 list 쿼리를 구독하지 않는다. 따라서 이 effect가
-  // 새 unread를 보고 다시 도는 트리거는 다음 둘뿐이다:
-  //   1) ``routeConversationId`` 변경(대화 전환),
-  //   2) navigator 무효화로 list 쿼리가 refetch되어 ``unread_count``가 바뀌면서
-  //      리렌더가 발생 → 이 effect의 ``currentConversation?.unread_count`` 의존성이
-  //      갱신될 때.
-  // markedReadKey가 ``${id}:${unreadCount}``라서 같은 unread 값에 대한 중복
-  // mark는 한 번으로 억제되고, unread가 늘면 다시 한 번만 mark된다.
   useEffect(() => {
     if (isDraftConversation) return
     if (messagesLoading || isMarkingRead) return
@@ -188,13 +177,10 @@ export default function ChatPage({
   const activeConversationId =
     (isDraftConversation ? langGraphDraftConversationId : routeConversationId) || null
   const resolvedSideEffectConversationId = activeConversationId ?? routeConversationId
-  // Clear the previous chat before the AG-UI child restores its cached usage in a passive effect.
-  // The persisted draft keeps the same ID when its URL is promoted.
   useLayoutEffect(() => {
     setSessionTokenUsage({ inputTokens: 0, outputTokens: 0, cost: 0 })
     setLatestTurnUsage(null)
   }, [agentId, resolvedSideEffectConversationId, setLatestTurnUsage, setSessionTokenUsage])
-  // A newly created draft has no runs. Existing conversations get their run scope from history.
   const independentJobs = useIndependentChatJobs(
     isDraftConversation || history?.ready ? activeConversationId : null,
     history?.runId ?? null,
@@ -242,11 +228,6 @@ export default function ChatPage({
           ...conversationDetailQueryOptions(createdConversationId),
         })
         .then((conversation) => {
-          // M5 — optimistic upsert로 navigator(list/agent pages/global pages)를
-          // 즉시 채운다. 여기서 broad invalidate를 또 호출하면 방금 upsert한
-          // 페이지/summary가 곧장 stale 처리되어 refetch storm이 나고 optimistic
-          // upsert가 무효화된다. navigator 최종 정합은 ``onStreamEnd``가 책임지므로
-          // 여기서는 추가 무효화를 하지 않는다.
           upsertConversationNavigatorCache(
             queryClient,
             conversation,
@@ -260,8 +241,6 @@ export default function ChatPage({
           )
         })
         .catch(() => {
-          // detail fetch 실패로 upsert를 못 했으니, 이때만 navigator를 무효화해
-          // 다음 fetch로 새 대화가 목록에 들어오게 한다.
           invalidateConversationNavigators(queryClient, agentId, createdConversationId)
         })
     },
@@ -269,7 +248,6 @@ export default function ChatPage({
   )
 
   const onStreamEnd = useCallback(() => {
-    // draft에서 시작된 스트림은 ref에 기록된 실제 대화 id로 detail까지 무효화한다
     const settledConversationId = isDraftConversation
       ? startedConversationIdRef.current
       : routeConversationId
@@ -366,7 +344,6 @@ export default function ChatPage({
       title={currentTitle ?? agent?.name ?? ''}
     >
       <div className="moldy-app-surface flex min-h-0 flex-1 gap-3 overflow-hidden p-3">
-        {/* 메인 채팅 카드 */}
         <IndependentJobCancelProvider
           conversationId={activeConversationId}
           jobs={jobList?.jobs ?? []}
@@ -412,7 +389,6 @@ export default function ChatPage({
               conversationId={activeConversationId}
             />
 
-            {/* Thread */}
             {isLangGraphDraftBootstrapping ? (
               <div className="flex-1 px-4 py-4">
                 <div className="mx-auto max-w-3xl space-y-4">
@@ -456,7 +432,6 @@ export default function ChatPage({
           </section>
         </IndependentJobCancelProvider>
 
-        {/* 우측 RightRail — sub-agent / tool-result / outline 패널 슬롯 */}
         <ChatWorkCommandConversationContext.Provider
           value={readOnlyConversation ? null : activeConversationId}
         >

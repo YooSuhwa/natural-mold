@@ -37,7 +37,7 @@ def _entry(tenant_id: uuid.UUID, user_id: uuid.UUID | None = None) -> SpendEntry
 
 def _queue() -> DailySpendUpdateQueue:
     queue = DailySpendUpdateQueue()
-    queue._session_factory = TestSession  # type: ignore[assignment]
+    queue._session_factory = TestSession
     return queue
 
 

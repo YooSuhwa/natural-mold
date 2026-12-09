@@ -54,9 +54,6 @@ async def _ensure_test_user(db: AsyncSession):
     await db.commit()
 
 
-# -- Catalog -----------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_tool_types_catalog(client: AsyncClient) -> None:
     response = await client.get("/api/tool-types")
@@ -188,9 +185,6 @@ async def test_runtime_only_flag_survives_catalog_serialization(
     assert query_field["runtime_only"] is True
 
 
-# -- CRUD --------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_create_tool_round_trip(client: AsyncClient, db: AsyncSession) -> None:
     response = await client.post(
@@ -231,14 +225,12 @@ async def test_create_tool_unknown_definition(client: AsyncClient) -> None:
 
 @pytest.mark.asyncio
 async def test_create_tool_missing_required_parameter(client: AsyncClient) -> None:
-    # Required params are intentionally not enforced server-side: agents may fill
-    # them in at runtime. The endpoint should accept the partial payload.
     response = await client.post(
         "/api/tools",
         json={
             "definition_key": "http_request",
             "name": "Bad",
-            "parameters": {"method": "GET"},  # missing 'url' — allowed by design
+            "parameters": {"method": "GET"},
         },
     )
     assert response.status_code == 201
@@ -255,7 +247,7 @@ async def test_create_tool_skips_runtime_only_required_check(
         json={
             "definition_key": "naver_search_news",
             "name": "naver news",
-            "parameters": {},  # no query — the agent supplies it at call time
+            "parameters": {},
         },
     )
     assert response.status_code == 201, response.text
@@ -407,9 +399,6 @@ async def test_other_user_cannot_access(client: AsyncClient, db: AsyncSession) -
     assert "Other's Tool" not in names
 
 
-# -- Run endpoint --------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_run_endpoint_stamps_last_used_at(
     client: AsyncClient, db: AsyncSession, monkeypatch
@@ -463,9 +452,6 @@ async def test_run_endpoint_stamps_last_used_at(
     assert succeeded.json()["success"] is True
     await db.refresh(tool)
     assert tool.last_used_at is not None
-
-
-# -- Runner: HTTP Request ----------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -564,9 +550,6 @@ async def test_run_http_request_with_credential(db: AsyncSession) -> None:
     assert captured["auth"] == "Bearer supersecret"
 
 
-# -- Runner: Naver via GenericAuth -------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_run_naver_search_uses_credential_headers(db: AsyncSession) -> None:
     cred = await create_test_credential(
@@ -615,9 +598,6 @@ async def test_run_naver_search_uses_credential_headers(db: AsyncSession) -> Non
     assert "openapi.naver.com/v1/search/blog.json" in captured["url"]
     assert captured["client_id"] == "id-1"
     assert captured["client_secret"] == "sec-2"
-
-
-# -- Runner: Tavily hosted search -------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -708,9 +688,6 @@ async def test_run_tavily_search_requires_hosted_key(monkeypatch) -> None:
             )
 
 
-# -- Runner: validation / error envelope -------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_run_tool_returns_error_envelope_on_missing_credential(
     db: AsyncSession,
@@ -768,7 +745,6 @@ async def test_run_tool_uses_verified_outbound_client_when_it_owns_client(
     await db.commit()
     await db.refresh(tool)
 
-    # F-11: the shared trust store and the SSRF guard come from outbound_http_client().
     with patch("app.tools.runner.outbound_http_client") as client_cls:
         client_cls.return_value.aclose = AsyncMock()
         result = await run_tool(

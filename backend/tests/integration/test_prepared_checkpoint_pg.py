@@ -197,8 +197,6 @@ async def test_foreign_checkpoint_writes_stay_outside_prepared_lineage(
             await bound.aput_writes(
                 {"configurable": {**exact, **overrides}}, [("test", "denied")], "foreign"
             )
-    # Query the entire isolated schema: a join through committed checkpoints would miss
-    # a raw write accidentally sent for an unknown checkpoint id.
     assert isinstance(pg_saver.conn, AsyncConnection)
     writes = await pg_saver.conn.execute("SELECT count(*) AS n FROM checkpoint_writes")
     assert await writes.fetchone() == {"n": 0}
@@ -240,10 +238,7 @@ async def test_text_gate_protects_root_chat_state_and_pending_writes_in_postgres
     )
     saver.bind_graph(graph, memory_sources=["/AGENTS.md"])
     config = {"configurable": run_configurable(thread, run, tenant), "metadata": {"extra": marker}}
-    # Drive the installed graph twice. This exercises historical delta replay, lease ordering
-    # and the actual Postgres saver even if native event projection and model gates are absent.
     for turn in range(2):
-        # Normal protected sends assign their graph message identity before reaching the worker.
         question = {
             "id": start_message_id(UUID(thread), f"turn-{turn}", "question", protected=True),
             "role": "user",
@@ -423,8 +418,6 @@ async def test_enabling_protection_continues_a_completed_tool_turn_with_agent_me
     original_state = (await legacy.aget_state(original.config)).values
     assert original_state["files"] == values["files"] and original_state["todos"] == values["todos"]
 
-    # The previous policy retained the first turn. Check only records inserted by the
-    # protected run, including writes that share a checkpoint with the older run.
     blobs = await pg_saver.conn.execute(
         "SELECT count(*) AS total, count(*) FILTER (WHERE position(%s IN b.blob)>0) AS leaks "
         "FROM checkpoint_blobs b LEFT JOIN legacy_blobs l USING (channel,version) "

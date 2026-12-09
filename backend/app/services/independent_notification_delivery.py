@@ -15,8 +15,6 @@ from app.services.independent_job_runs import current_job_run
 async def lock_job_delivery(
     db: AsyncSession, context: OrgContext, *, job_id: UUID, conversation_id: UUID, run_id: UUID
 ) -> bool:
-    # Remote grants have already been checked. Hold the job's local eligibility rows only
-    # through this delivery transaction. A concurrent edit retries via the outbox savepoint.
     if not await lock_active_notice_recipient(db, context):
         return False
     eligible = job_history_candidates(context, current_authz()).with_only_columns(

@@ -28,7 +28,6 @@ it.each(["normal", "tall", "mini", "chubby"] as const)(
       const wrist = worldVertex(points.count - 1);
       expect(wrist.distanceTo(arm.mount.localToWorld(reachable))).toBeLessThan(1e-6);
       expect(wrist.distanceTo(worldVertex(0)) / widthScale).toBeCloseTo(0.39, 5);
-      // Two opposite equator vertices measure the silhouette across the palm.
       const middle = 8 * 25;
       const girth = worldVertex(middle).distanceTo(worldVertex(middle + 12));
       if (frame === 0) restWidth = girth;

@@ -1,4 +1,3 @@
-/** Replay captured public HTTP frames through the same official SDK as the browser gate. */
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'

@@ -94,7 +94,6 @@ async def test_permanent_denial_releases_lane_for_next_valid_request(
     good = await admit_room_request(
         db, sample.actor, message_id=later.id, agent_ids=targets, authz=sample.authz
     )
-    # Make both lanes' FIFO order explicit even on SQLite's seconds-resolution clock.
     await db.execute(
         update(RoomAssignment)
         .where(RoomAssignment.request_id == bad.id)

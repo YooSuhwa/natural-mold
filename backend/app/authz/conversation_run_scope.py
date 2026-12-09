@@ -168,9 +168,6 @@ async def lock_run_conversation(
     conversation = held_conversation(db, target.conversation_id, context=target.context)
     if conversation is None or conversation.agent_id != target.agent_id:
         return None
-    # The caller's own agent, or (``agent`` enforced) one of this organization shared to
-    # them: the run decided ``agent#can_run`` before the proof (owner-only rejected every
-    # chat with a shared agent on an enforced stack).
     agent_in_scope = await db.scalar(
         select(Agent.id)
         .where(

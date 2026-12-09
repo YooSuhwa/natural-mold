@@ -63,8 +63,6 @@ def test_look_alikes_pass(text: str) -> None:
 
 
 def test_rrn_that_ko_pii_rejects_is_still_found() -> None:
-    # ko-pii drops this shape (gender digit 3 with an 88 birth year, failing checksum). Of the
-    # 1,257 RRNs in the benchmark's 3,000-doc sample, 428 are found only by the fallback.
     text = "주민번호 880315-3123456을 확인"
 
     assert [(f.entity, f.pack) for f in detect(text, ["kr"])] == [("RRN", "kr")]
@@ -79,7 +77,6 @@ def test_packs_split_the_labels() -> None:
 
 
 def test_same_span_from_two_detectors_is_reported_once() -> None:
-    # ko-pii and the fallback pattern both find this RRN.
     findings = detect("주민번호 900101-1234567", ["kr"])
 
     assert len(findings) == 1
@@ -91,8 +88,6 @@ def test_same_span_from_two_detectors_is_reported_once() -> None:
     ["sk-" + "a-" * 50_000, "a.b." * 25_000, "?token=" + "x" * 100_000, "a" * 100_000],
 )
 def test_secret_patterns_stay_linear_on_long_runs(blob: str) -> None:
-    # The URL-userinfo pattern was quadratic on ``a.b.a.b…`` (3 s for 100 KB) before the
-    # scheme cap; now each blob takes a few ms.
     started = time.perf_counter()
     for pattern in detectors._SECRET_PATTERNS:
         list(pattern.finditer(blob))

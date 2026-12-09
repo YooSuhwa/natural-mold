@@ -11,9 +11,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-import e2e_runner_proxy as proxy_module  # noqa: E402
-from e2e_runner_proxy import ProxyStartError, start_live_proxy  # noqa: E402
-from postgres_manifest_io import RunnerInterrupted  # noqa: E402
+import e2e_runner_proxy as proxy_module
+from e2e_runner_proxy import ProxyStartError, start_live_proxy
+from postgres_manifest_io import RunnerInterrupted
 
 
 class _Process:

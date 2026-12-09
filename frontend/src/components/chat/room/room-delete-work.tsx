@@ -66,7 +66,6 @@ function uncertain(error: unknown) {
   return !(error instanceof ApiError) || error.status >= 500
 }
 
-/** Lives in the scoped room shell: deletion can replace the source row before its receipt arrives. */
 export function useRoomDeleteWork(view: Options) {
   const [notices, setNotices] = useState<Notice[]>([])
   const live = useRef<Options | null>(null)
@@ -88,7 +87,6 @@ export function useRoomDeleteWork(view: Options) {
   }, [view])
 
   const candidates = notices.map((notice) => currentTargets(view, notice))
-  // Forget withdrawn grants and completed attempts, even if this shell stays mounted.
   if (
     !view.refreshing &&
     candidates.some((targets, index) => targets.length !== notices[index].targetIds.length)
@@ -136,8 +134,6 @@ export function useRoomDeleteWork(view: Options) {
       )
       const reset = error instanceof DOMException && error.name === 'AbortError'
       if (!uncertain(error) && !(reset && deleted)) throw error
-      // A lost response may coincide with the tombstone unmounting the retry button.
-      // Recover the original receipt using the identical payload and command UUID.
       try {
         await latest.submit(command, intent.key)
       } catch (retryError) {

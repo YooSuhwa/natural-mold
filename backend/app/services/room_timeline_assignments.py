@@ -310,7 +310,6 @@ async def _wait_item(
                 scope.period_id,
             ):
                 return None
-        # Current visibility of the admitted root also governs private cards, after deletion/hide.
         await timeline_work_source(
             db, actor, scope.room_id, event.assignment_id, scope.authz, scope.policy
         )

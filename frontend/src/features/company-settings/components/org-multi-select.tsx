@@ -8,13 +8,11 @@ import { useCompanyOrganizationOptions } from '@/lib/hooks/use-organizations'
 interface OrgMultiSelectProps {
   tenantId: string
   legend: string
-  /** `null` = every organization (offered only when `allowAll`). */
   value: string[] | null
   onChange: (next: string[] | null) => void
   allowAll?: boolean
 }
 
-/** "허용 조직" picker for company models and shared credentials (S07, 7.2). */
 export function OrgMultiSelect({
   tenantId,
   legend,
@@ -63,7 +61,6 @@ export function OrgMultiSelect({
   )
 }
 
-/** Names for a list cell; `null` reads as every organization. */
 export function useOrgNames(tenantId: string): (ids: string[] | null) => string {
   const t = useTranslations('orgAdmin.companySettings.orgSelect')
   const page = useCompanyOrganizationOptions(tenantId)

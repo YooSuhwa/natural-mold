@@ -259,8 +259,6 @@ export default function TemplateSelectionPage() {
   )
 }
 
-// ───────────────────────────────────────────────────────────── Header action
-
 function CreateConversationLink({ label }: { label: string }) {
   return (
     <Link href="/agents/new" className={cn('moldy-primary-action')}>
@@ -269,8 +267,6 @@ function CreateConversationLink({ label }: { label: string }) {
     </Link>
   )
 }
-
-// ───────────────────────────────────────────────────────── Filters bar
 
 type FiltersBarProps = {
   selectedCategory: string
@@ -370,8 +366,6 @@ function GallerySection({
     </section>
   )
 }
-
-// ─────────────────────────────────────────────────────── Template card
 
 type TemplateCardProps = {
   template: Template
@@ -545,8 +539,6 @@ function BlueprintCard({
   )
 }
 
-// ───────────────────────────────────────────────────────── No search results
-
 function NoSearchResults({ title, subtitle }: { title: string; subtitle: string }) {
   return (
     <div className="moldy-muted-panel flex flex-col items-center gap-2 px-6 py-12 text-center">
@@ -556,8 +548,6 @@ function NoSearchResults({ title, subtitle }: { title: string; subtitle: string 
     </div>
   )
 }
-
-// ───────────────────────────────────────────────────────── Grid skeleton
 
 function TemplateGridSkeleton() {
   return (
@@ -583,8 +573,6 @@ function TemplateGridSkeleton() {
     </ResourceGrid>
   )
 }
-
-// ───────────────────────────────────────────────────────── Bottom CTA
 
 function BottomCta({
   title,

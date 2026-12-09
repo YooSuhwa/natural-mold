@@ -35,7 +35,6 @@ def _restrict_to_database() -> None:
     dsn = urlsplit(os.environ["DATABASE_URL"])
     assert dsn.hostname
     port = dsn.port or 5432
-    # Observe actual outbound sends in both processes without replacing any application service.
     addresses = {ip[4][0] for ip in socket.getaddrinfo(dsn.hostname, port)}
 
     def require_database(event: str, args: tuple[object, ...]) -> None:
@@ -82,9 +81,6 @@ async def notification_poller(
 
 
 async def kill_after_notice_flush(lab: RlsLab, outbox_id: UUID, scratch: Path) -> tuple[int, int]:
-    # The trigger checks that the real recipient INSERT has succeeded in this transaction.
-    # A separate observer can witness a blocked lock request even though the INSERT is uncommitted.
-    # The lab is a disposable database. Only the chosen transition can reach the barrier.
     with lab.admin.begin() as ddl:
         ddl.exec_driver_sql("""
             CREATE FUNCTION hold_notification_ack() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -117,7 +113,6 @@ async def kill_after_notice_flush(lab: RlsLab, outbox_id: UUID, scratch: Path) -
                         if worker.returncode is not None:
                             raise AssertionError(f"notification poller exited {worker.returncode}")
                         await asyncio.sleep(0.05)
-                    # Read committed isolation on the observer must still see the old state.
                     assert control.execute(
                         text("""
                         SELECT status, notification_id,
@@ -145,7 +140,6 @@ async def kill_after_notice_flush(lab: RlsLab, outbox_id: UUID, scratch: Path) -
                 )
         return worker_pid, backend_pid
     finally:
-        # DDL waits for the killed connection to finish rolling back.
         with lab.admin.begin() as ddl:
             ddl.exec_driver_sql("SET LOCAL lock_timeout = '10s'")
             ddl.exec_driver_sql("DROP TRIGGER hold_notification_ack ON chat_notification_outbox")

@@ -10,10 +10,6 @@ import { formatDisplayDate } from '@/lib/utils/display-format'
 import { MemberBudgetForm } from './member-budget-form'
 import { usd } from '../lib/amount'
 
-/**
- * S08 "사용 한도" (H-06, `GET|PUT /api/orgs/{id}/limits`): this month's use against the
- * company-set organization limit (read-only) and the member default monthly limit.
- */
 export function OrgLimitsSection({ orgId, canEdit }: { orgId: string; canEdit: boolean }) {
   const t = useTranslations('orgAdmin.settings.limits')
   const limits = useOrgLimits(orgId)

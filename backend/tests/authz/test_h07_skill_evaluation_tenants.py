@@ -86,7 +86,7 @@ async def _interrupted_runs(db: AsyncSession, tmp_path: Path) -> dict[uuid.UUID,
     for run in runs:
         tenant_id = company_of[run.id]
         values: dict[str, Any] = {"tenant_id": tenant_id}
-        if tenant_id is None:  # a system skill has no organization or company
+        if tenant_id is None:
             values |= {"is_system": True, "org_id": None}
         await db.execute(update(Skill).where(Skill.id == run.skill_id).values(**values))
     await db.execute(
@@ -123,7 +123,6 @@ async def test_reconcile_uses_the_workers_company_rule_per_company(
             assert info[REASON_INFO_KEY] == "skill_evaluation.system_skill"
         else:
             assert info[SCOPE_INFO_KEY] == {"app.tenant_id": str(company)}
-    # One session per company, plus the listing session.
     assert len(maker.infos) == 4
 
 

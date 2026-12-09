@@ -52,14 +52,12 @@ class WorkflowSchedule(RequiredOrgScope, Base):
     )
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     kind: Mapped[str] = mapped_column(String(20), nullable=False)
-    # interval: {"minutes": n}; cron: {"expression": "m h dom mon dow"}; once: {"at": ISO time}
     config: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
     timezone: Mapped[str] = mapped_column(String(64), nullable=False, default="Asia/Seoul")
     inputs: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
     next_run_at: Mapped[datetime | None] = mapped_column(nullable=True)
     last_run_at: Mapped[datetime | None] = mapped_column(nullable=True)
-    # No foreign key: runs already point at their schedule (a cycle otherwise).
     last_run_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     failure_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)

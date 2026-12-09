@@ -83,13 +83,7 @@ export function SkillEvaluationSetCard({
   const cancelRun = useCancelSkillEvaluationRun(skillId, set.id)
   const [estimate, setEstimate] = useState<SkillEvaluationRunEstimate | null>(null)
   const [estimateOpen, setEstimateOpen] = useState(false)
-  // Baseline comparison runs an extra "without-skill" arm per case (3 calls
-  // instead of 2). The estimate is refetched whenever it changes so the shown
-  // call count / cost / duration stay honest.
   const [baselineComparison, setBaselineComparison] = useState(true)
-  // Monotonic id so an out-of-order estimate response can't overwrite the shown
-  // numbers with a superseded baseline (e.g. cancel mid-refetch → reopen, where
-  // the older request resolves last). Only the latest request may commit.
   const estimateRequestId = useRef(0)
   const latestRun = set.latest_run
   const canCancel = latestRun ? CANCELLABLE_RUN_STATUS[latestRun.status] : false

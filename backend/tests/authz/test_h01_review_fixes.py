@@ -32,7 +32,7 @@ async def test_inbox_pages_never_count_requests_the_caller_cannot_share(
     hidden = await add_tool(db, owner=OTHER_USER_ID, name="b")
     a, b = f"tool:{shareable.id}", f"tool:{hidden.id}"
     authz.use(tuples(TEST_USER_ID, ("can_use", a), ("can_use", b)))
-    for tool in (shareable, hidden):  # the hidden request is the newest
+    for tool in (shareable, hidden):
         assert (await client.post(PATH, json=body("tool", tool.id))).status_code == 201
     authz.use(tuples(OTHER_USER_ID, ("can_use", a), ("can_share", a)))
     with acting_as(test_app, OTHER_USER_ID):
@@ -59,7 +59,7 @@ async def test_reads_show_expiry_without_writing_it(
         handled = (await client.get(PATH, params={"box": "handled"})).json()["items"]
     assert [(item["id"], item["status"]) for item in handled] == [(request_id, "expired")]
     [row] = await requests()
-    assert row.status == "pending"  # nothing was updated by the reads
+    assert row.status == "pending"
 
 
 async def test_create_takes_the_org_lock_before_counting(
@@ -87,7 +87,7 @@ async def test_create_takes_the_org_lock_before_counting(
 async def test_member_removal_cancels_the_leavers_pending_requests(
     client: AsyncClient, db: AsyncSession, authz: AuthzSwitch, test_app: FastAPI
 ) -> None:
-    tool = await add_tool(db)  # owned by the administrating test user
+    tool = await add_tool(db)
     authz.use(tuples(OTHER_USER_ID, ("can_use", f"tool:{tool.id}")))
     with acting_as(test_app, OTHER_USER_ID):
         assert (await client.post(PATH, json=body("tool", tool.id))).status_code == 201

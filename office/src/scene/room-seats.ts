@@ -1,4 +1,3 @@
-/** Keep the outgoing member in their seat until their walk to the greenhouse completes. */
 export interface SeatDeparture {
   readonly slot: number;
   readonly outgoingId: string;
@@ -10,7 +9,6 @@ type SuspendedLayout = {
   seats: { key: bigint; slot: number; idleRank: number | null }[];
 };
 
-/** An ephemeral placement hint. Only a newly authorized roster can supply an employee ID. */
 function seatKey(seed: bigint, id: string): bigint {
   let key = seed;
   for (let i = 0; i < id.length; i++)
@@ -39,7 +37,6 @@ export class RoomSeats {
     return this.pending;
   }
 
-  /** A null active set means the roster is authorized but current work is unknown. */
   reconcile(
     roster: readonly string[],
     active: ReadonlySet<string> | null,
@@ -110,7 +107,6 @@ export class RoomSeats {
     }
   }
 
-  /** A stale arrival from a cancelled walk cannot replace the current occupant. */
   finishDeparture(departure: SeatDeparture): boolean {
     if (departure !== this.pending) return false;
     this.occupants[departure.slot] = departure.incomingId;
@@ -120,7 +116,6 @@ export class RoomSeats {
     return true;
   }
 
-  /** Hide every occupant and discard their data while recovering the same verified room scope. */
   suspend(): void {
     if (this.suspended || this.occupants.every((id) => id === null)) return;
     const [seed] = crypto.getRandomValues(new BigUint64Array(1));
@@ -149,7 +144,6 @@ export class RoomSeats {
     const authorized = new Map<bigint, string | null>();
     for (const id of members) {
       const key = seatKey(layout.seed, id);
-      // An ambiguous hint cannot establish which of two authorized members occupied a seat.
       authorized.set(key, authorized.has(key) ? null : id);
     }
     for (const { key, slot, idleRank } of layout.seats) {

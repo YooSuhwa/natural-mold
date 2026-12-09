@@ -1,7 +1,5 @@
 """Ordinary authenticated product clients for the isolated Rooms acceptance stack."""
 
-# ruff: noqa: S101 -- assertions are the acceptance criteria for this test.
-
 from typing import Any
 
 import httpx
@@ -12,7 +10,6 @@ async def checked(
 ) -> httpx.Response:
     response = await client.request(method, path, **kwargs)
     if response.status_code != status:
-        # Token, cookie, user, policy and SQL payloads must stay out of evidence and logs.
         code = ""
         try:
             body = response.json()

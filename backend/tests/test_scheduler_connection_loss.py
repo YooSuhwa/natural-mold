@@ -34,7 +34,6 @@ async def test_leader_acquisition_stays_a_nonleader_when_the_database_refuses_co
 ) -> None:
     import app.scheduler as scheduler
 
-    # The driver raises this before SQLAlchemy can wrap it.
     postgres_engine = SimpleNamespace(
         dialect=SimpleNamespace(name="postgresql"),
         connect=AsyncMock(side_effect=ConnectionRefusedError("connect call failed")),
@@ -62,7 +61,6 @@ async def test_leader_health_and_release_tolerate_a_connection_closed_under_them
 
     assert await scheduler.scheduler_leader_is_healthy() is False
     assert scheduler._scheduler_leader_connection is None
-    # Never back into the pool: a live session there would keep the advisory lock.
     connection.invalidate.assert_awaited_once()
 
     monkeypatch.setattr(scheduler, "_scheduler_leader_connection", connection)

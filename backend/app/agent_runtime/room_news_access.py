@@ -165,8 +165,6 @@ async def _candidate(
     if credential_id is not None:
         statement = statement.where(Credential.id == credential_id)
     if locking:
-        # Hold the exact binding and credential through normal resolution/decryption. A
-        # concurrent rebinding must never cause the normal resolver to open a different key.
         statement = statement.with_for_update(read=True, of=(Tool, Binding, Credential))
     row = (await db.execute(statement)).tuples().one_or_none()
     if row is None:
@@ -181,8 +179,6 @@ async def _candidate(
         or not news_approval_configured(middleware)
     ):
         return None
-    # The run's policy and the current policy must both admit an unconditional ask.
-    # Fetch the original binding from the hidden conversation, never from a caller config.
     pin = (
         (
             await db.execute(
@@ -268,8 +264,6 @@ async def _require_resource(
     )
     if tool.user_id == context.user_id:
         return
-    # Held instructions and approval completion repeat the same check after Room locks.
-    # Only this transaction's exact, still-current preflight may replace a remote check.
     state = current_state(db)
     if state is None:
         raise room_not_found()
@@ -416,7 +410,6 @@ async def room_news_headers(
     from app.approvals.room_news_dispatch import require_room_news_dispatch_approval
 
     await require_room_news_dispatch_approval(db, context, query, call_id)
-    # require_room_news_selection authorized this exact resource before the execution locks.
     resolver = RunCredentialResolver(
         db, subject_for_caller(context), current_authz(), decided=frozenset({f"tool:{tool.id}"})
     )

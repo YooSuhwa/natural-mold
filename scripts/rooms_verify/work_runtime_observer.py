@@ -1,7 +1,5 @@
 """Run the original API/worker module with private, marker-scoped observations."""
 
-# ruff: noqa: SLF001 -- observe original code objects with Python monitoring.
-
 from __future__ import annotations
 
 import json
@@ -40,7 +38,6 @@ def observe_runtime(directory: Path, module: str) -> Iterator[None]:
     from app.agent_runtime.e2e_scripted_model import E2EScriptedChatModel
     from app.conversation_runs.jobs import _start
 
-    # One append per event on this local filesystem; there can be multiple writers.
     fd = os.open(directory / "runtime.jsonl", os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
     monitoring = sys.monitoring
     slot = next(i for i in (4, 3, 0, 1) if monitoring.get_tool(i) is None)
@@ -65,8 +62,6 @@ def observe_runtime(directory: Path, module: str) -> Iterator[None]:
                         "input_id": str(args["input_id"]),
                     }
                 )
-            # The probe compares the recorded run/input to the committed claim before
-            # killing this worker. Its replacement starts after the flag was removed.
             armed = directory / "hold-next-claimed-job"
             if module == "app.jobs.worker" and armed.is_file():
                 record(

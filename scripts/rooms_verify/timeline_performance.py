@@ -78,10 +78,6 @@ def _check_lane(
 
 
 async def _normal_series(cohort: Any, policy: str, timing: Timing) -> dict[str, dict]:
-    # Identical identities, payload, rate, replica split and number of real
-    # create/write/readback operations in each solo and mixed-workload series.
-    # Each turn creates its own conversation. A slow response must not suppress
-    # subsequent offers or reduce the number measured during the write window.
     interval = timing.steady / timing.chat_samples
     turns = []
     async with asyncio.TaskGroup() as group:
@@ -150,7 +146,6 @@ async def verify_control(
         "windows": {},
     }
     _save(output, "performance-control.json", receipt)
-    # Warm model/runtime caches equally; the first cold-start is not timed.
     await normal_turn(cohort.control, 0, policy)
     receipt["normal_chat"] = await _normal_series(cohort, policy, timing)
     _save(output, "performance-control.json", receipt)
@@ -174,8 +169,6 @@ async def verify_control(
 async def _other_traffic(cohort: Any) -> dict:
     from timeline_performance_trials import post_once
 
-    # These two ordinary accounts are outside the measured room. The other
-    # company's requests use its own agent, cookies, conversation and room.
     result: dict[str, list[float]] = {"same_tenant_other_room": [], "other_tenant": []}
     start = time.monotonic()
     for index in range(12):
@@ -312,18 +305,12 @@ def _thresholds(receipt: dict[str, Any], timing: Timing) -> list[str]:
             failures.append(f"{label}: steady workload did not sustain one post/second")
     hot = trials["shared_100"]["idle"]
     small = trials["shared_10"]["idle"]
-    # An asynchronous timer can straddle one timestamp boundary on each replica.
-    # Normalize by the actual window; compare both readers per replica separately.
     for idx in range(2):
         for key in ("journal_selects", "watermark_batches"):
-            # The empty, caught-up journal uses durable watermark reads. A quiet
-            # room can execute no page SELECTs at all while polling those counters.
             base = small["replicas"][idx]
             loaded = hot["replicas"][idx]
             if key == "watermark_batches" and min(base[key], loaded[key]) <= 0:
                 failures.append(f"replica {idx}: idle journal watermark not observed")
-            # Compare complete one-second ticks on the API's sampling clock.
-            # Depending on phase, a window includes floor(duration) or ceil(duration) ticks.
             durations = (base["observation_seconds"], loaded["observation_seconds"])
             boundary_ticks = math.ceil(max(durations)) - math.floor(min(durations))
             if abs(base[key] - loaded[key]) > max(1, boundary_ticks):
@@ -338,8 +325,6 @@ def _thresholds(receipt: dict[str, Any], timing: Timing) -> list[str]:
         ]
         reduction = 1 - room_rate / ordinary
         receipt.setdefault("select_reduction", {})[room] = reduction
-        # Also compare API-only SQL so synthetic ordinary writer heartbeats
-        # in the global PG counters cannot earn the reader optimization.
         room_api = trials[room]["idle"]["api_selects_per_accepted_reader_second"]
         control_api = receipt["private_control"]["windows"][control][
             "api_selects_per_accepted_reader_second"
@@ -504,7 +489,6 @@ async def _single_room_trial(
     report["mixed_chat_target_met"] = ratio <= timing.normal_target_ratio
     report["mixed_chat_within_limit"] = ratio <= timing.normal_limit_ratio
     if same_owner:
-        # Match the release condition that failed: 8 admitted tabs on each replica, 60 writes.
         if trial["tab_admission"]["accepted_by_replica"] != [8, 8] or (
             trial["writes_accepted"],
             trial["expected_deliveries"],

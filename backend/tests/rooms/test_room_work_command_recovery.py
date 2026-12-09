@@ -76,7 +76,6 @@ async def test_retry_after_error_rolls_back_only_the_failed_command(
     assert broken.status == "stopping"
     assert held.status == "applied"
     assert broken.next_check_at.replace(tzinfo=UTC) > due
-    # Simulate the next time this failed command is due.
     broken.next_check_at = due
     await db.commit()
     assert await recovery.recover_room_commands() == 1
@@ -102,7 +101,6 @@ async def test_second_worker_passes_a_busy_receipt_in_a_bounded_batch(
     async def advance(scoped: AsyncSession, command_id: UUID) -> None:
         seen.append(command_id)
         if command_id == still_stopping.id:
-            # Another leader tick starts after discovery, before this attempt returns.
             assert await recovery.recover_room_commands(limit=1) == 1
         else:
             command = await scoped.get_one(RoomWorkCommand, command_id)
@@ -154,7 +152,6 @@ async def test_reassignment_recovery_requires_physical_stop_ack(
     await db.refresh(command)
     assert command.status == "stopping"
 
-    # The stale worker sweep can end the run but cannot ACK the external action.
     await transition_run(db, rows.run, "stale", error_code="worker_heartbeat_timeout")
     command.next_check_at = datetime.now(UTC) - timedelta(minutes=1)
     await db.commit()
@@ -198,7 +195,6 @@ async def test_recovery_retires_reassignment_revoked_after_stop(
     await db.refresh(command)
     assert command.status == "superseded" and command.result_assignment_id is None
 
-    # Make it due again so the second scan proves terminal exclusion.
     command.next_check_at = due
     await db.commit()
     assert await recovery.recover_room_commands() == 0

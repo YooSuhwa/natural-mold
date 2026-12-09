@@ -37,7 +37,6 @@ def canonical_resource_uri(url: str) -> str:
     port = parts.port
     if port is not None and port != _DEFAULT_PORTS[scheme]:
         host = f"{host}:{port}"
-    # RFC 8707 §2: no fragment; query stripped too (review L4).
     return urlunsplit((scheme, host, parts.path.rstrip("/"), "", ""))
 
 

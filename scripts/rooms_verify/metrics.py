@@ -37,8 +37,6 @@ def queue_waits(log: Path, offset: int, start_ns: int, end_ns: int) -> dict[str,
     with log.open("rb") as records:
         records.seek(offset)
         for record in records:
-            # The API appends complete records with one write. New records that
-            # arrive while reading the file belong to a later measuring window.
             ended, waited_ns, timeout = json.loads(record)
             if ended > end_ns:
                 break
@@ -49,7 +47,6 @@ def queue_waits(log: Path, offset: int, start_ns: int, end_ns: int) -> dict[str,
             if waited_ns:
                 blocked.append(waited_ns / 1_000_000)
     blocked.sort()
-    # Nonblocking retrievals, including those that create a connection, have zero queue wait.
     rank = math.ceil(0.95 * count) - (count - len(blocked))
     return {
         "retrievals": count,

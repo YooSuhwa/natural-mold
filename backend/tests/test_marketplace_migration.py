@@ -44,11 +44,6 @@ def _load(name: str):
     return mod
 
 
-# ===========================================================================
-# Revision chain sanity
-# ===========================================================================
-
-
 class TestRevisionChain:
     """Each marketplace migration must declare the expected ancestor.
 
@@ -59,8 +54,6 @@ class TestRevisionChain:
     def test_m40_revises_m39(self) -> None:
         mod = _load("m40_marketplace_tables")
         assert mod.revision == "m40_marketplace_tables"
-        # Actual tail revision (file `m39_dedupe_system_credentials.py` but
-        # ``revision = 'm39_dedupe_system_creds'``).
         assert mod.down_revision == "m39_dedupe_system_creds"
         assert callable(mod.upgrade)
         assert callable(mod.downgrade)
@@ -85,11 +78,6 @@ class TestRevisionChain:
         assert mod.down_revision == "m42_agent_skills_config"
         assert callable(mod.upgrade)
         assert callable(mod.downgrade)
-
-
-# ===========================================================================
-# Metadata sanity — model surface matches the migration intent
-# ===========================================================================
 
 
 class TestMetadataIncludesM41Columns:
@@ -121,11 +109,6 @@ class TestMetadataIncludesM41Columns:
         assert "config" in cols, "AgentSkillLink missing 'config' JSON column — m42 not propagated"
 
 
-# ===========================================================================
-# m41 backfill semantics (OI-5 / Spec §15.2) — independent of alembic harness
-# ===========================================================================
-
-
 class TestM41BackfillSemantics:
     """Apply the EXACT UPDATE statements shipped in m41 to an ORM-built
     schema. Equivalent to running the migration against the test DB but
@@ -155,9 +138,8 @@ class TestM41BackfillSemantics:
             version=None,
             package_metadata=None,
             used_by_count=0,
-            # Simulate pre-m41 snapshot: source_kind NULL.
             source_kind=None,
-            origin_kind="created_by_me",  # column default
+            origin_kind="created_by_me",
             org_id=TEST_ORG_ID,
             tenant_id=TEST_TENANT_ID,
         )
@@ -176,7 +158,6 @@ class TestM41BackfillSemantics:
         await db.refresh(text_skill)
 
         assert text_skill.source_kind == "user"
-        # Text-kind row must NOT be touched by the package backfill.
         assert text_skill.origin_kind == "created_by_me"
 
     @pytest.mark.asyncio
@@ -197,7 +178,7 @@ class TestM41BackfillSemantics:
             package_metadata=None,
             used_by_count=0,
             source_kind=None,
-            origin_kind="created_by_me",  # default before backfill
+            origin_kind="created_by_me",
             org_id=TEST_ORG_ID,
             tenant_id=TEST_TENANT_ID,
         )
@@ -238,7 +219,7 @@ class TestM41BackfillSemantics:
             package_metadata=None,
             used_by_count=0,
             is_system=True,
-            source_kind="k-skill",  # explicit pre-backfill value
+            source_kind="k-skill",
             origin_kind="created_by_me",
             org_id=TEST_ORG_ID,
             tenant_id=TEST_TENANT_ID,
@@ -255,13 +236,7 @@ class TestM41BackfillSemantics:
         await db.commit()
         await db.refresh(kskill)
 
-        # Explicit 'k-skill' must NOT be flipped to 'import'.
         assert kskill.source_kind == "k-skill"
-
-
-# ===========================================================================
-# Server-default sanity
-# ===========================================================================
 
 
 class TestServerDefaults:

@@ -44,7 +44,6 @@ async def resend_invitation(
             )
         ).all()
     )
-    # A repeated request for the same original row may copy its newer replacement.
     if original.revoked_at is not None:
         for candidate in pending:
             if (
@@ -66,7 +65,6 @@ async def resend_invitation(
             "group_ids": original.group_ids,
         }
     )
-    # Creation commits the revocations, new hash, version and both audit actions together.
     result, created = await create_invitation(mutation, context, payload)
     if not created:
         await mutation.db.commit()

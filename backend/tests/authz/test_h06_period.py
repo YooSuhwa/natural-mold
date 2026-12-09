@@ -17,7 +17,6 @@ NEW_YORK = {"timezone": "America/New_York"}
 @pytest.mark.parametrize(
     ("settings", "now", "start", "end", "key"),
     [
-        # Seoul: local Oct 1 00:00 = Sep 30 15:00 UTC → whole UTC days from Oct 1.
         (
             SEOUL,
             datetime(2026, 10, 17, 3, tzinfo=UTC),
@@ -25,7 +24,6 @@ NEW_YORK = {"timezone": "America/New_York"}
             date(2026, 11, 1),
             "2026-10",
         ),
-        # Local Nov 1 03:00 KST is still Oct 31 UTC: October's count is not over yet.
         (
             SEOUL,
             datetime(2026, 10, 31, 18, tzinfo=UTC),
@@ -33,7 +31,6 @@ NEW_YORK = {"timezone": "America/New_York"}
             date(2026, 11, 1),
             "2026-10",
         ),
-        # New York: local Oct 1 00:00 = Oct 1 04:00 UTC → counted from Oct 2.
         (
             NEW_YORK,
             datetime(2026, 10, 1, 12, tzinfo=UTC),

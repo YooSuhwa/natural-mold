@@ -130,8 +130,6 @@ def test_real_validator_is_handed_to_storage_and_repeated_before_publishing(
         for node in scope_nodes(body)
         if isinstance(node, ast.AsyncWith) and any(item.context_expr is call for item in node.items)
     ]
-    # Commit of the object precedes adoption of the reference. The caller must
-    # use a fresh validator result before publishing a result from this block.
     first = block.body[0]
     [second] = [node for node in ast.walk(first) if isinstance(node, ast.Await)]
     required = (validator,)
@@ -184,7 +182,6 @@ def test_selected_file_bytes_checked_before_lock_and_revocation_checked_under_it
             and ast.unparse(node.test) == condition
             and any(value is call for value in scope_nodes(node.body))
         ]
-        # A summary and a fallback can each dispatch a separate physical provider call.
         dispatch_branch.test = ast.parse(narrowed, mode="eval").body
         assert not any(
             isinstance(node, ast.If)
@@ -206,7 +203,6 @@ def test_platform_file_gc_discovery_can_select_only_tenant_ids() -> None:
     assert columns() == expected
     for source in sources:
         original = source.args
-        # Reading a complete object at this point would cross the platform/tenant boundary.
         source.args = [ast.parse("RoomFileObject", mode="eval").body]
         assert columns() != expected
         source.args = original
@@ -249,7 +245,6 @@ def test_resumed_model_registers_its_receiver_before_reading_followups() -> None
         and ast.unparse(stmt.value.value) == "self._register_receiver()"
     ]
     assert body.index(register) < body.index(selection)
-    # Leaving registration in this method but moving it after the dispatch loses arrivals.
     body.remove(register)
     body.insert(body.index(selection) + 1, register)
     assert body.index(register) > body.index(selection)

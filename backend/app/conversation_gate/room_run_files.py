@@ -21,7 +21,6 @@ async def read_room_run_file(
     async with tenant_session(ctx) as db:
         content = await read_generated_file(db, ctx, safe_filename=filename)
     if content is not None:
-        # Candidate history can remain visible after this physical attempt stops.
         async with tenant_session(ctx) as db:
             await recheck_room_execution(db, ctx, before_tool=True)
         return content
@@ -65,7 +64,6 @@ async def write_room_run_file(
         content=text.encode(),
         direction="egress",
     )
-    # The SDK echoes the requested path on success, including the original filename.
     if checked.filename != filename:
         raise PermissionError("permission_denied")
     async with tenant_session(ctx) as db:

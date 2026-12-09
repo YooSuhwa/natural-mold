@@ -48,28 +48,17 @@ export function McpServersPageClient() {
   const health = useMcpHealthCheck()
   const [wizardOpen, setWizardOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
-  // Sentinel for the detail dialog source of truth:
-  //   undefined → user has not touched a card; the deep-link URL drives it
-  //   null      → user explicitly closed the dialog (deep link is ignored)
-  //   string    → user opened a card manually (overrides the deep link)
-  // Once the user interacts, manual state wins so opening card Y after a
-  // `?detailId=X` deep link cannot flicker back to X, and closing cannot
-  // momentarily re-fall back to the deep-link id.
   const [manualDetailId, setManualDetailId] = useState<string | null | undefined>(undefined)
   const detailId = manualDetailId === undefined ? deepLinkDetailId : manualDetailId
   const [publishServer, setPublishServer] = useState<McpServer | null>(null)
   const [activeTab, setActiveTab] = useState<McpStatusTab>(ALL_MCP_STATUS_TAB)
   const [search, setSearch] = useState('')
   const exporter = useMcpExport()
-  // Plan 13.9: registering (wizard, import) needs cap_register_mcp; per-server test,
-  // health check and edits need the server's can_edit, so runners only see the card.
   const canCreate = useCapability('cap_register_mcp')
   const access = useResourceAccess('mcp_server', servers)
 
   function openDetail(id: string) {
     setManualDetailId(id)
-    // Keep the URL aligned so a refresh restores the card the user is actually
-    // viewing rather than the original deep-link target.
     if (deepLinkDetailId && deepLinkDetailId !== id) {
       router.replace(`/mcp-servers?detailId=${id}`)
     }

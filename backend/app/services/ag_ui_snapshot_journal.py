@@ -95,7 +95,6 @@ class _ObservedOwners:
                     elif isinstance(payload, Mapping) and (
                         isinstance(payload.get("type"), str) or "action_requests" in payload
                     ):
-                        # A sparse historical echo alone cannot identify a slot's kind.
                         self.other_interrupt_ids.add(ident)
                     if owner_ns:
                         self.namespaces.add(owner_ns)
@@ -108,8 +107,6 @@ class _ObservedOwners:
             if child is None:
                 continue
             result.child_namespaces[ns] = public_id
-            # The shared projector has already verified the durable parent call
-            # and immutable namespace. A public control also needs a visible issuer.
             if (
                 public_id in handles
                 and child.get("parentToolCallId")
@@ -126,17 +123,12 @@ class _ObservedOwners:
             if tool_approval and observed == {()}:
                 result.approval_interrupt_owners[interrupt_id] = None
             elif tool_approval and len(delegates) == 1:
-                # A delegated interruption is usually echoed at root. A revoked
-                # or unprojected namespace must not turn that echo into a root approval.
                 child = result.child_namespaces.get(next(iter(delegates)))
                 if child:
                     result.approval_interrupt_owners[interrupt_id] = child
             if len(observed) == 1 and (ns := next(iter(observed))) in result.child_namespaces:
                 result.pending_namespaces[interrupt_id] = ns
             elif any(observed):
-                # A root echo can accompany one child observation. Keep its origin so
-                # a fresh native task/issuer proof can resolve it after journal replay.
-                # Distinct child origins stay ambiguous even if one is currently visible.
                 children_seen = observed - {()}
                 result.unresolved_pending_namespaces[interrupt_id] = (
                     next(iter(children_seen)) if len(children_seen) == 1 else None
@@ -182,13 +174,9 @@ async def replay_snapshot_run(
         if page.gap or page.high_water < horizon:
             return SnapshotRunReplay.from_target(target)
         if page.high_water > horizon:
-            # A worker appended during this snapshot. Its terminal state must
-            # stay behind those later source rows as it does on the live stream.
             page = replace(
                 page, entries=tuple(e for e in page.entries if e.ordinal <= horizon), has_more=True
             )
-        # The caller batch-rechecks these completed roots before returning any data.
-        # Keep per-page authorization for multi-page journals and all other runs.
         current = (
             completed_root
             if completed_root is not None
@@ -213,7 +201,6 @@ async def replay_snapshot_run(
         except ConflictError as exc:
             if exc.code != "AG_UI_SNAPSHOT_REQUIRED":
                 raise
-            # Missing/compacted generations recover from the selected branch checkpoint.
             return SnapshotRunReplay.from_target(current)
         for frame in batch.frames:
             fold.apply(frame.event, source_ordinal=frame.ordinal)

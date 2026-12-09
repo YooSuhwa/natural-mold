@@ -12,7 +12,6 @@ import {
 import { observeResponse, parseSse, readWire, textParts } from './web-turn-support.mjs'
 
 const wait = {timeout: 90_000}
-// This instruction is supplied by the agent, so its first required inspection is in the worker.
 const workerInstruction = 'Use the blue notebook summary format.'
 const answerEnd = 'Gate stream complete.'
 
@@ -76,8 +75,6 @@ async function retryTurn(ctx, fault, policyVersion, evidence) {
   assert.equal(await page.evaluate(() => window.strictOriginalVisible), false)
 
   fault.armed = false
-  // Observe the real retry envelope before it reaches FastAPI. Only this opaque
-  // public ID will be refused by the test detector, keeping display reads healthy.
   const observeRetryId = async route => {
     if (route.request().method() === 'POST') fault.retryId = route.request().postDataJSON().runId
     await route.continue()
@@ -135,7 +132,6 @@ async function retryTurn(ctx, fault, policyVersion, evidence) {
   assert.ok(completed.jobs.every(j => j.type === 'conversation.run@v3' && j.attempts === 1 && j.state === 'succeeded'))
   assert.equal(await page.evaluate(() => window.strictOriginalVisible), false)
 
-  // Repeat the exact accepted envelope to check receipt replay, without another UI click.
   const duplicate = await request(ctx, 'POST', endpoint, retryWire, {Accept:'text/event-stream'})
   assert.equal(duplicate.status(), 200)
   assert.equal(duplicate.headers()['x-moldy-input-id'], retryInput)

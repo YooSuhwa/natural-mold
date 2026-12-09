@@ -117,7 +117,6 @@ async def update_thread_state_response(
     from app.services.ag_ui_delivery_scope import require_mutable_branch
 
     await require_executable_conversation(db, conversation.id, context)
-    # The saver writes outside the ORM transaction, so guard it before aupdate_state.
     await require_mutable_branch(db, conversation.id)
     cfg = await resolve_agent_context(
         db,
@@ -151,8 +150,6 @@ async def update_thread_state_response(
             db, ConversationBranchMutation(conversation.id, context, checkpoint_id)
         )
         await db.commit()
-    # ADR-021 C2 — cfg was already resolved above; reuse its eager secret set
-    # to mask the returned state values (this endpoint runs outside any run).
     secrets = tuple(collect_cfg_secret_values(cfg))
     return await _snapshot_state_response(conversation, updated, secret_values=secrets)
 

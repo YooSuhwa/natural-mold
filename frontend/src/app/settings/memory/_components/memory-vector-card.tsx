@@ -24,18 +24,15 @@ type PendingChange =
   | { kind: 'choose'; model: MemoryVectorModel; count: number; recounted: boolean }
   | { kind: 'off' }
 
-/** Company-wide candidates, before organization restrictions are applied. */
 function reembedCount(status: MemoryVectorStatus, target: MemoryVectorModel): number {
   return status.model?.id === target.id ? status.total - status.embedded : status.total
 }
 
-/** The server's count from a `MEMORY_VECTOR_COUNT_CHANGED` message ("…(12개)…"). */
 function countFromMessage(message: string): number | null {
   const match = /(\d+)/.exec(message)
   return match ? Number(match[1]) : null
 }
 
-/** The company chooses the embedding model. Each organization opts into recall separately. */
 export function MemoryVectorCard() {
   const t = useTranslations('appSettings.memory.vector')
   const status = useMemoryVectorStatus()
@@ -69,7 +66,6 @@ export function MemoryVectorCard() {
         },
         onError: async (error) => {
           if (error instanceof ApiError && error.code === 'MEMORY_VECTOR_COUNT_CHANGED') {
-            // The count moved under us: re-read and ask again with the server's number.
             const fresh = await status.refetch()
             const serverCount = countFromMessage(error.message)
             const next = serverCount ?? (fresh.data ? reembedCount(fresh.data, model) : count)

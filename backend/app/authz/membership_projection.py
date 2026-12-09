@@ -69,8 +69,8 @@ Subject = UserSubject | GroupSubject | OrgSubject
 @dataclass(slots=True)
 class Projection:
     tuples: set[RelationTuple] = field(default_factory=set)
-    group_orgs: dict[UUID, UUID] = field(default_factory=dict)  # group -> organization
-    grant_orgs: dict[RelationTuple, UUID] = field(default_factory=dict)  # grant tuple -> org
+    group_orgs: dict[UUID, UUID] = field(default_factory=dict)
+    grant_orgs: dict[RelationTuple, UUID] = field(default_factory=dict)
 
 
 async def _all(db: AsyncSession, query: Select[Any]) -> list[Any]:
@@ -263,7 +263,7 @@ def _owned(subject: Subject, item: RelationTuple) -> bool:
 
 
 def _safe(row: rows.Row, now: datetime) -> tuple[RelationTuple, ...]:
-    try:  # one corrupt row must not block a membership change; reconcile reports it
+    try:
         return tuples_for(row, now=now)
     except TupleRuleError:
         return ()
@@ -274,7 +274,7 @@ def _slice(
 ) -> Iterable[RelationTuple]:
     for row in admitted_rows(snapshot):
         if isinstance(row, rows.ResourceRow):
-            continue  # admission input only; resource tuples belong to resource lifecycle
+            continue
         for item in _safe(row, now):
             if not _owned(subject, item):
                 continue

@@ -67,7 +67,6 @@ def install_recall_probes(
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", intercepted)
     monkeypatch.setattr(settings, "opensearch_url", "https://nori.invalid")
     model = memory_embedder.OpenAIShapedEmbedder("test-embed", 2, None, "https://vectors.invalid")
-    # Use the injected-provider interface with the real HTTP embedding implementation.
     provider = SimpleNamespace(model=model.model, dimensions=model.dimensions, embed=model.embed)
     lookup = AsyncMock(return_value=provider)
     backfill = AsyncMock(wraps=memory_index.enqueue_backfill)

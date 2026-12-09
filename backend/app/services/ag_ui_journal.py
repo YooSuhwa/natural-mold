@@ -84,8 +84,6 @@ def _entry(
     storage_version = None
     room_generation = None
     if "event" in raw and "method" not in raw:
-        # Older emitters stored root SSE, without v3's first-class namespace.
-        # Never relabel a child or another conversation's output as root text.
         data = raw.get("data")
         if not isinstance(data, dict) or any(
             envelope.get("run_id") not in (None, record.assistant_msg_id)
@@ -96,8 +94,6 @@ def _entry(
             for envelope in (raw, data)
         ):
             return None
-        # The original emitter used one-based <physical-run>-<seq>. Its
-        # best-effort writer could persist later flushes before a failed batch.
         prefix = f"{record.assistant_msg_id}-"
         if source_id.startswith(prefix):
             seq = source_id[len(prefix) :]
@@ -109,12 +105,9 @@ def _entry(
             terminal = data.get("status", "completed")
         events = legacy_journal_events(record, raw, ordinal, secrets)
     else:
-        # Never reattribute data that claims to belong to a different execution.
         if legacy_projector is not None:
             return None
         params = raw.get("params") if raw.get("type") == "event" else None
-        # Wire-format events keep their namespace and payload together in params;
-        # accepting a hybrid lets the compatibility reader pick a different root.
         if raw.get("type") == "event" and (not isinstance(params, dict) or "data" in raw):
             return None
         envelopes = (raw, params) if isinstance(params, dict) else (raw,)
@@ -251,8 +244,6 @@ async def read_journal_page(
     """Return only committed source rows. The caller reauthorizes before each page."""
     if after < 0 or not 1 <= limit <= _MAX_PAGE:
         raise ValueError("invalid journal position or page size")
-    # The synthetic model is used only by the existing protocol projection to
-    # supply its trusted run/conversation ids. It is never added to the session.
     record = MessageEvent(conversation_id=conversation.id, assistant_msg_id=str(physical_run_id))
     with db.no_autoflush:
         if conversation.agent_lifecycle_state == "purged":
@@ -273,9 +264,6 @@ def _chunk_range(
 
 
 def _trim_text_run_values(ranges: list[_Range]) -> list[_Range]:
-    # Values message references prove the source of synthetic tool and usage
-    # events. A complete root text journal has neither, and the public projector
-    # only emits todos and interrupt slots from its values.
     if any(
         not isinstance(event, dict)
         or event.get("method") not in ("messages", "values", "lifecycle")
@@ -443,8 +431,6 @@ async def _live_page(
         .scalar_subquery()
     )
     size = func.json_array_length(MessageEvent.events)
-    # The horizon, status and prefix length come from one database snapshot. An
-    # append committed during this read is eligible only in the next poll.
     row = (
         await db.execute(
             select(

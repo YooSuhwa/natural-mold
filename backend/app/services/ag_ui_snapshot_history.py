@@ -155,8 +155,6 @@ def _root_config(config: dict[str, Any], thread_id: str) -> bool:
 
 
 def _messages(value: Any) -> list[AnyMessage]:
-    # Older saver versions can nest batches. Unwrap only outer containers;
-    # provider content blocks inside a message must survive intact.
     pending = [_unwrap_delta_snapshot(value)]
     messages: list[BaseMessage] = []
     while pending:
@@ -189,9 +187,6 @@ def _run_id(metadata: dict[str, Any], tenant_id: UUID | None) -> UUID | None:
 async def _root_checkpoints(
     saver: Any, thread_id: str, tenant_id: UUID | None
 ) -> dict[str, _Checkpoint]:
-    # Consume alist before any other pool operation. A postgres saver may hold
-    # its connection for the complete iterator. Never retain raw checkpoint
-    # state, pending graph inputs, child messages or uncommitted tool results.
     result: dict[str, _Checkpoint] = {}
     async for record in saver.alist(
         {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
@@ -233,14 +228,8 @@ def _at_checkpoint(
         return []
     if parent is None or not parent.message_writes:
         if parent is None or checkpoint.message_version != parent.message_version:
-            # A version advanced without a stored snapshot or contributing
-            # writes. Returning the ancestor's transcript could restore a
-            # superseded message or bind it to the wrong run.
             raise _conflict()
         return previous
-    # A parent's writes become committed at the child. A leaf's own writes
-    # are pending (including while waiting for approval) and never appear.
-    # Use the pinned runtime's reducer for remove/replace-by-id semantics.
     writes = parent.message_writes
     for index in range(len(writes) - 1, -1, -1):
         overwrite, value = _get_overwrite(writes[index])
@@ -278,8 +267,6 @@ def _add_siblings(
     active: str,
     leaves: list[str],
 ) -> None:
-    # Only disclose opaque leaf IDs at the first divergence from the selected
-    # transcript. Oldest first matches Moldy's existing branch picker.
     alternatives: defaultdict[int, list[tuple[SnapshotMessage, str]]] = defaultdict(list)
     for leaf in leaves:
         if leaf == active:
@@ -376,7 +363,6 @@ async def load_snapshot_history(
         except RuntimeError as error:
             if not str(error).startswith("Checkpointer not initialized."):
                 raise
-            # An unavailable saver cannot prove an old conversation was unbranched.
             raise _conflict() from error
         history = await _live_history(
             saver,

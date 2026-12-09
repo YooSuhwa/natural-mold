@@ -21,8 +21,6 @@ from app.agent_runtime.protocol_events import (
 from app.agent_runtime.run_error_codes import DENIAL_RUN_ERROR_CODES
 from app.conversation_gate.decisions import GateReason
 
-# Only stable application codes can cross the public boundary. Provider/graph errors can
-# contain request bodies, credentials and locations even when they look like short codes.
 PUBLIC_RUN_ERROR_CODES = frozenset(DENIAL_RUN_ERROR_CODES.values()) | {
     *(reason.value for reason in GateReason),
     "run_failed",
@@ -33,7 +31,6 @@ PUBLIC_RUN_ERROR_CODES = frozenset(DENIAL_RUN_ERROR_CODES.values()) | {
     "prepared_run_start_failed",
     "pending_input_unavailable",
     "partial_model_stream",
-    # A provider policy refusal that could not become the usual notice (A2).
     "model_refused",
     "recovery_authority_revoked",
     "recovery_checkpoint_unavailable",
@@ -77,7 +74,7 @@ def _auth_identity(item: Interrupt) -> tuple[str, int] | None:
         return None
     group = value.get("auth_request_id")
     if not isinstance(group, str) or not group or group == "<redacted>":
-        group = item.id  # The first interrupt id is also the old checkpoint's group id.
+        group = item.id
     attempt = value.get("attempt")
     return group, attempt if type(attempt) is int else 1
 
@@ -99,7 +96,6 @@ class PendingInterrupts:
         prior = self._by_id.get(interrupt["id"])
         if prior and prior.subagent_run_id:
             if subagent_run_id and prior.subagent_run_id != subagent_run_id:
-                # A resume cannot disambiguate two owners with the same wire id.
                 self._conflicting_ids = True
                 return
             subagent_run_id = prior.subagent_run_id
@@ -113,7 +109,7 @@ class PendingInterrupts:
                 if previous_auth is None or previous_auth[0] != auth[0]:
                     continue
                 if previous_auth[1] > auth[1]:
-                    return  # Replayed stale slot, including an earlier attempt at the same ID.
+                    return
                 if previous.id != item.id:
                     if previous_auth[1] == auth[1]:
                         self._conflicting_ids = True
@@ -143,10 +139,7 @@ class PendingInterrupts:
             owner = resolve_owner(namespace)
             if owner is None:
                 if namespace:
-                    # The reader has not supplied a public identity for this child.
                     continue
-                # Some LangGraph checkpoint serializers omit namespaces even when the
-                # journal attributed this very same wire slot to an authorized child.
                 previous = prior.get(interrupt["id"])
                 if previous:
                     owner = previous.subagent_run_id

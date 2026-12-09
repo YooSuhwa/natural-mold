@@ -108,7 +108,7 @@ async def test_invalid_approval_and_sibling_owners_never_reach_recall(db: AsyncS
     kept = []
     for i, changes in enumerate(
         [
-            {},  # direct approval from the write path
+            {},
             {"approval_channel": "proposal"},
             {"approval_channel": "auto_policy"},
             {
@@ -297,7 +297,7 @@ async def test_final_canonical_read_rechecks_grant_source_and_expiry(
         candidate_floor=0.8,
         now=NOW,
     )
-    assert run_embedding.await_count == 1  # The first read admitted the candidate.
+    assert run_embedding.await_count == 1
     assert ranked.items == []
 
 

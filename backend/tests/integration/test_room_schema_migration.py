@@ -15,7 +15,7 @@ from app.models import Agent, User
 from app.models.authz import ResourceGrant
 from tests.authz.head_template_database import alembic_config
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
-from tests.authz.test_goal_rls_integration import _actor  # noqa: PLC2701
+from tests.authz.test_goal_rls_integration import _actor
 
 BEFORE = "i69_tenant_role_audit_scope"
 TARGET = "i70_rooms"
@@ -228,7 +228,6 @@ def test_i70_preserves_existing_conversations_and_refuses_lossy_downgrade(
             for table in reversed(tables.values()):
                 db.execute(table.delete())
 
-        # A retained grant is also part of the authorization history.
         with pytest.raises(RuntimeError, match="i70_rooms"):
             command.downgrade(cfg, BEFORE)
         with lab.admin.begin() as db:
@@ -300,7 +299,6 @@ def test_room_children_and_membership_periods_share_the_room_scope() -> None:
                         table.update().where(table.c.id == rows[0][name]).values(room_id=wrong_room)
                     )
                     if name == "room_instruction_versions":
-                        # Published instruction identity cannot be moved, even to an allowed room.
                         _reject(db, move, "23514", constraint="ck_room_instruction_immutable")
                         invalid = table.insert().values(
                             id=uuid4(),

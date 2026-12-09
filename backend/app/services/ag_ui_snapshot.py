@@ -123,7 +123,6 @@ def _message_link(
         )
         marker = kwargs.get("moldy_stop") if isinstance(kwargs, dict) else None
         if isinstance(marker, dict) and marker.get("code") == "quota_exceeded":
-            # Older checkpoints only contain code and scope.
             with suppress(ValueError):
                 stop = SnapshotQuotaStop.model_validate(marker)
     return AgUiSnapshotMessageLink(
@@ -477,7 +476,6 @@ async def load_ag_ui_snapshot(
         for row in merged.subagents:
             row = dict(row)
             child_id = row["subagentRunId"]
-            # A terminal journal entry can predate a resume, expiry or delegation change.
             row["interruptIds"] = []
             row.pop("legacyInterruptAccess", None)
             row["todos"] = _todos(merged.todos_by_owner.get(child_id, []))
@@ -561,8 +559,6 @@ async def load_ag_ui_snapshot(
                 public_run_ids={ident: runs.public_ids[ident] for ident in full_runs},
                 widget_bindings=await verify_read_scope(),
             )
-        # Public cursors identify frames actually represented on the chosen branch. An
-        # incoming cursor may refer to a retired chunk generation or an old selection.
         watermark = None
         if chosen and not queued and chosen.id not in merged.unreliable_run_ids:
             recovered = evidence[chosen.id]
@@ -619,7 +615,6 @@ async def load_ag_ui_snapshot(
             }
         )
         if policy is not None and policy.mode != "off":
-            # Only fields known to originate in these scoped records can use server UUID rules.
             verified_ids = {str(conversation.id), *map(str, accepted)}
             verified_checkpoints = set(history.lineage_checkpoint_ids)
             if conversation.agent_id is not None:
@@ -660,8 +655,6 @@ async def load_ag_ui_snapshot(
                     if namespace
                 },
             )
-            # The required inspection may have waited for a local model service.
-            # An authorization used to assemble a child or queued run can expire meanwhile.
             await verify_read_scope()
             snapshot.output_policy_version = policy.version
         return snapshot

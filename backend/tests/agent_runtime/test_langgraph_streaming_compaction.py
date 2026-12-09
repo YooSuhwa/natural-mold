@@ -83,12 +83,11 @@ class _FallbackAfterCompactionModel(_FakeModel):
 
 
 _WINDOW = 12_000
-_REPEAT = 4_400  # about 5,900 tokens per question
+_REPEAT = 4_400
 
 
 def _build_agent(summarization: JsonObject | None = None) -> Any:
     fake = _FakeModel(messages=itertools.cycle([AIMessage(content=_ANSWER)]))
-    # Tiny window → deepagents summarizes on the next turn.
     fake.profile = {"max_input_tokens": _WINDOW}
     if summarization is not None:
         policy: JsonObject = {
@@ -345,10 +344,8 @@ async def test_stored_summarization_projects_two_runs_without_offload_path_leaks
     assert isinstance(first_done.get("cutoff_index"), int)
     assert first_done["cutoff_index"] > 0
 
-    # Leak guard — summarization tokens never reach the wire.
     assert _summary_token_events(first_events) == []
     assert _summary_token_events(second_events) == []
-    # ★ Regression guard — the real answer content must survive the suppress.
     assert _ANSWER in _answer_text(first_events)
     assert _ANSWER in _answer_text(second_events)
 

@@ -1,7 +1,5 @@
 """Exercise the real ask_user interrupt and its private, single-choice Room answer."""
 
-# ruff: noqa: S101 -- assertions are the acceptance criteria.
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING

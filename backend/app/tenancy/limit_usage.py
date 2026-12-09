@@ -53,10 +53,10 @@ class Subject:
 
 @dataclass(frozen=True, slots=True)
 class Period:
-    start: date  # first counted UTC day
-    end: date  # first UTC day of the next period (exclusive)
+    start: date
+    end: date
     resets_at: datetime
-    key: str  # ISO local Monday or YYYY-MM
+    key: str
     kind: Literal["month", "week"] = "month"
 
     @property

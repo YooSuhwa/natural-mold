@@ -22,7 +22,6 @@ async def room_projection_pending(
     paths = room_member_paths(
         room.tenant_id, room.org_id, now or datetime.now(UTC), room_id=room.id
     ).subquery()
-    # FGA uses hyphenated UUIDs. SQLite stores UUIDs as hex and PostgreSQL uses native UUID.
     people = select(literal("user:") + func.replace(cast(paths.c.user_id, String), "-", "")).cte()
     people_refs = select(people)
     group_refs = select(literal("group:") + func.replace(cast(Group.id, String), "-", "")).where(
@@ -38,7 +37,6 @@ async def room_projection_pending(
         .where(
             AuthzOutbox.processed_at.is_(None),
             or_(
-                # A removed owner or grant may no longer occur in the source query.
                 target == room_ref,
                 and_(
                     target == org_ref,

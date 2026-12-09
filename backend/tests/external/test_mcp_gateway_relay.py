@@ -54,7 +54,6 @@ async def test_discovery_calls_and_resources_go_through_the_relay() -> None:
     assert called["success"] is True, called
     assert called["structured_content"] == {"query": "Moldy"}
     assert resource["success"] is True and resource["contents"][0]["text"].startswith("<!doctype")
-    # The server saw the sealed headers, never the relay token.
     assert {h.get("x-tenant") for h in log.headers if "x-tenant" in h} == {"one"}
     assert all(not h.get("authorization") for h in log.headers)
 

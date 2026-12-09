@@ -65,7 +65,6 @@ export function SettingsSidebar() {
   const { data: organizationInfo } = useOrganizationInfo(activeOrganization?.id)
   const { data: tenantOverview } = useTenantOverview(activeOrganization?.tenant_id)
   const access = orgAccess(activeOrganization, organizationInfo?.permissions)
-  // S03 is listed only for the SaaS platform operator (plan 13.16), fail closed.
   const platformOperator = usePlatformOperatorAccess().allowed
 
   const baseSections: SidebarNavSectionConfig[] = [

@@ -61,12 +61,11 @@ async def test_stale_sweep_preserves_only_recoverable_workerless_commands(
     recoverable = await seed_deferred(db, private_scopes.first, saver=saver)
     await db.commit()
     ordinary = await seed_deferred(db, private_scopes.second, saver=saver)
-    await db.delete(ordinary.receipt)  # a legacy workerless run has no durable dispatch input
+    await db.delete(ordinary.receipt)
     cutoff = utc_now_naive() - timedelta(seconds=settings.chat_run_stale_after_seconds)
     await db.execute(update(ConversationRun).values(created_at=cutoff - timedelta(days=1)))
     await db.commit()
 
-    # Startup performs this sweep before attempting durable dispatch.
     await runs.sweep_stale_conversation_runs(session_factory=TestSession)
     db.expire_all()
     retained = await db.get(ConversationRun, recoverable.run_id)
@@ -169,7 +168,6 @@ async def test_recovery_skips_rolled_back_and_canceled_unlaunched_dispatches(
     await db.commit()
     launch = AsyncMock()
     monkeypatch.setattr(queue, "start_conversation_run", launch)
-    # The existing workerless-cancel handler acknowledges the stop before recovery scans.
     assert await queue.recover_conversation_queue() == 0
     launch.assert_not_awaited()
     db.expire_all()

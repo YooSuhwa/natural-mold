@@ -134,10 +134,8 @@ class _RoomReader[T]:
         self.history: OrderedDict[int, tuple[RoomEventRef, ...]] = OrderedDict()
         self.reads = self.checks = self.overflows = 0
         self._listener = hub._listen(key)
-        self._waiter = self._listener.__enter__()  # Registration precedes the caller's snapshot.
+        self._waiter = self._listener.__enter__()
         self.retired = asyncio.Event()
-        # The first HTTP caller's credentials, decision memo and tracing context
-        # must never become the inherited context of a replica-shared reader.
         self.task = asyncio.create_task(
             self.run(), name=f"room-timeline:{key.room_id}", context=Context()
         )
@@ -216,8 +214,6 @@ class _RoomReader[T]:
                 sub.close(code)
 
     async def run(self) -> None:
-        # Keep each room on a fixed cadence without making every replica check
-        # every room against the database and OpenFGA on the same clock tick.
         interval = self.hub.interval
         phase = (hash((self.key.room_id, getpid())) % 1024) * interval / 1024
         check_at = monotonic()
@@ -237,7 +233,6 @@ class _RoomReader[T]:
                         self.cache.extend(page)
                         while len(self.cache) > self.hub.cache_size:
                             self.cache_after = self.cache.popleft().seq
-                    # Coalesce catch-up across old cursors; service the live tail first.
                     behind = [
                         (s._requested_at, position, s)
                         for s in self.members.values()
@@ -247,8 +242,6 @@ class _RoomReader[T]:
                         and not s._pending.done()
                     ]
                     if behind:
-                        # A fast reader replaying years of history must not starve another
-                        # old reader or the live tail. Serve the longest outstanding request.
                         _, start, _ = min(behind, key=lambda item: item[0])
                         history = self.cached_page(start)
                         if not history:

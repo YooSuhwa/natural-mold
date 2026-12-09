@@ -19,10 +19,6 @@ from app.models.user import User
 from tests.authz.unit_scope_fixture import create_test_credential, unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 
 def _make_ctx(
     *,
@@ -71,11 +67,6 @@ class _BoomHook(CustomHook):
         raise RuntimeError("failure boom")
 
 
-# ---------------------------------------------------------------------------
-# Registration / ordering
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_registry_dispatches_in_registration_order() -> None:
     registry = HookRegistry()
@@ -120,11 +111,6 @@ def test_register_default_hooks_idempotent() -> None:
     assert names == ["logging_hook", "audit_hook", "spend_hook"]
 
 
-# ---------------------------------------------------------------------------
-# Failure isolation
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_one_hook_failure_doesnt_block_others() -> None:
     """A throwing hook is logged + skipped; siblings still execute."""
@@ -156,11 +142,6 @@ async def test_disabled_hook_is_skipped() -> None:
 
     await registry.run_pre(_make_ctx())
     assert sink == [("on", "pre")]
-
-
-# ---------------------------------------------------------------------------
-# Builtin hooks
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -196,7 +177,6 @@ async def test_audit_hook_writes_row_only_when_credential_present(monkeypatch) -
 
     hook = AuditHook()
 
-    # No credential → no row written.
     bare_ctx = _make_ctx()
     await hook.async_post_call_hook(bare_ctx, HookResult(duration_ms=3))
 
@@ -212,7 +192,6 @@ async def test_audit_hook_writes_row_only_when_credential_present(monkeypatch) -
         )
         assert rows == []
 
-    # With credential → exactly one row, action=invoke, source=runtime.
     cred_ctx = _make_ctx(
         kind="tool_call",
         credential_id=cred_id,

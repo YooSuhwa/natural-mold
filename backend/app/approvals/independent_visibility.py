@@ -72,8 +72,6 @@ async def chat_approval_source(
     if binding.source != INDEPENDENT_JOB_SOURCE or binding.id is None:
         raise unsupported_run_source()
 
-    # The caller already holds RUN. Read the accepted parent delegation and the
-    # exact child's start/follow-up/resume lineage without acquiring a job lock.
     candidates = (
         job_history_candidates(context, current_authz())
         .where(
@@ -120,7 +118,6 @@ async def readable_approval(db: AsyncSession, context: OrgContext) -> ColumnElem
         .correlate(ApprovalRequest)
     )
     independent = source.where(Conversation.source == INDEPENDENT_JOB_SOURCE).exists()
-    # Personal approval rules cannot authorize an unbound room assignment.
     personal = and_(
         ApprovalRequest.room_assignment_id.is_(None),
         ApprovalRequest.source != ROOM_SOURCE,

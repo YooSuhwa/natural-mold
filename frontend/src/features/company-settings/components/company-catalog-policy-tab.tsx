@@ -20,10 +20,6 @@ import type { CatalogKind, TenantCatalogItem, TenantCatalogPolicy } from '@/lib/
 const KINDS: readonly CatalogKind[] = ['model', 'tool', 'skill', 'mcp_server']
 const itemKey = (item: { type: CatalogKind; id: string }) => `${item.type}:${item.id}`
 
-/**
- * S07 company catalog tier (E-07): platform → company → organization narrowing.
- * An item the platform removed cannot be turned on here; organizations can only narrow further.
- */
 export function CompanyCatalogPolicyTab({ tenantId }: { tenantId: string }) {
   const policy = useTenantCatalogPolicy(tenantId)
   if (policy.isLoading) return <Skeleton className="h-32 w-full" />
@@ -50,7 +46,6 @@ function CatalogPolicyForm({
   const dirty = policy.items.some((item) => isOn(item) !== item.company_enabled)
 
   function save() {
-    // Overrides only: an absent item stays on, and enabling a platform-hidden item is refused.
     const items = policy.items
       .filter((item) => !isOn(item))
       .map((item) => ({ type: item.type, id: item.id, enabled: false }))

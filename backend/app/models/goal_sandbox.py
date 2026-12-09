@@ -21,9 +21,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
 
-# A live workspace holds its scope. One that waits for a person (unresolved) or for its
-# deletion (retiring, deleting) never becomes usable again, so it does not block a new
-# workspace for the same conversation (D2).
 RELEASED_STATES = ("deleted", "unresolved", "retiring", "deleting")
 LIVE_SCOPE_WHERE = "state NOT IN ('deleted', 'unresolved', 'retiring', 'deleting')"
 
@@ -70,7 +67,6 @@ class GoalSandbox(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     tenant_id: Mapped[UUID]
     org_id: Mapped[UUID]
-    # Identity snapshots let provider cleanup complete after the source goal or user is erased.
     user_id: Mapped[UUID]
     conversation_id: Mapped[UUID]
     goal_id: Mapped[UUID | None]

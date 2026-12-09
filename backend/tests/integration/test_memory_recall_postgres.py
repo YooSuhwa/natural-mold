@@ -153,11 +153,10 @@ async def test_recall_ranks_on_postgres_within_its_time_limit(
     for _ in range(5):
         async with tenant_session(who, maker=app_maker) as db:
             started = time.perf_counter()
-            await memory_recall._set_statement_timeout(db)  # noqa: SLF001
+            await memory_recall._set_statement_timeout(db)
             ranked = await memory_recall.rank(db, who, query, filters, embedder=None)
             timings.append(time.perf_counter() - started)
         assert [item.record.id for item in ranked.items][:1] == [wanted]
-    # The measured value is reported by the lane; the limit itself is the database's.
     print(f"recall over 1001 memories: best {min(timings) * 1000:.0f} ms")
 
 
@@ -214,7 +213,6 @@ async def test_vector_timeout_preserves_caller_and_keyword_fallback(
                 sa.text("SELECT set_config('statement_timeout', :prior, true)"), {"prior": prior}
             )
             pid = await db.scalar(sa.text("SELECT pg_backend_pid()"))
-            # Finite even if an unlimited caller fails to acquire the projection's deadline.
             async with asyncio.timeout(6):
                 result = await memory_recall.rank(
                     db,

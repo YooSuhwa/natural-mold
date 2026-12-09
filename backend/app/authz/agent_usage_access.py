@@ -48,7 +48,6 @@ async def agent_usage_gate(
             not_found=agent_not_found(),
         )
     except AppError as error:
-        # Raised only after ``can_run`` (min_visible) was confirmed: a runner.
         if error.code != "permission_required":
             raise
         return context.user_id

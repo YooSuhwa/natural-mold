@@ -33,8 +33,6 @@ async def _runner(ctx: ToolRunContext) -> dict[str, Any]:
     body_raw = params.get("json_body")
     timeout = float(params.get("timeout") or 30.0)
 
-    # Allow string-encoded JSON for headers/query/body so the UI can keep a
-    # single text input even when the user pastes raw JSON.
     headers = _coerce_dict(headers_raw, "headers")
     query = _coerce_dict(query_raw, "query_params")
     json_body = _coerce_dict(body_raw, "json_body") if body_raw else None
@@ -51,12 +49,6 @@ async def _runner(ctx: ToolRunContext) -> dict[str, Any]:
 
     if ctx.credentials is not None:
         _reject_auth_headers(headers)
-        # Look up the credential's definition only to find its GenericAuth.
-        # The runner does not know the definition_key directly — derive it
-        # from the parameter convention: tool authors store their selected
-        # credential definition key in ``parameters['_credential_definition_key']``
-        # if needed. For the generic HTTP tool we accept whatever auth recipe
-        # the picked credential carries.
         ck = params.get("_credential_definition_key")
         if ck:
             cred_def = credential_registry.get(ck)
@@ -82,8 +74,6 @@ async def _runner(ctx: ToolRunContext) -> dict[str, Any]:
     }
 
 
-# 11.9: with a credential attached, auth-like headers from the model or the user are
-# refused rather than overwritten (destination checks run in the outbound transport).
 _AUTH_HEADERS = frozenset(
     {"authorization", "proxy-authorization", "cookie", "x-api-key", "api-key", "x-auth-token"}
 )

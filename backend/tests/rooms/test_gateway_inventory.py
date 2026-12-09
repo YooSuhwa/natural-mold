@@ -83,7 +83,7 @@ from tests.test_ag_ui_start import _wire
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 
-from rooms_contract.gateway_inventory import (  # noqa: E402
+from rooms_contract.gateway_inventory import (
     EXPECTED,
     ROOM_TEXT_MODELS,
     discover,
@@ -99,7 +99,6 @@ def test_every_gateway_reference_has_a_channel_decision() -> None:
 
 @pytest.mark.parametrize("symbol", sorted(EXPECTED))
 def test_added_consumer_requires_an_explicit_decision(symbol: str) -> None:
-    # A new module, aliased import and named constructor must all be discoverable.
     target = "renamed.from_context" if symbol == "GateScope" else "renamed"
     source = f"from existing import {symbol} as renamed\ndef new_owner():\n    return {target}()"
     assert gate_references("new_module", source) == {symbol: {"new_module:new_owner"}}
@@ -234,7 +233,6 @@ def test_removed_consumer_invalidates_the_inventory(symbol: str, owner: str) -> 
             and child.name == name
         )
     assert isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef))
-    # Mutate only the specified caller. Other functions may use the same gate.
     lines = source.splitlines(keepends=True)
     first, end = scope.lineno - 1, scope.end_lineno
     section = "".join(lines[first:end])
@@ -272,8 +270,6 @@ async def test_room_has_no_private_intake_or_private_read_policy(
 
 
 async def test_inspected_private_message_cannot_queue_room_work(db: AsyncSession) -> None:
-    # Use the same owner, physical conversation, payload and real private proof.
-    # The conversation's current source must still close the private queue.
     context = unit_context(TEST_USER_ID)
     conversation = await seed_conversation(db)
     post = UserMessage(
@@ -381,7 +377,6 @@ async def test_private_preview_cannot_create_a_room_run(
         input_preview="private preview",
     )
     if explicit_proof:
-        # A preview does not encode room membership or the assignment's input receipt.
         scope, value = _preview_value(replace(request, context=rows.actor))
         admission = accept_owned_execution(db, request, admitted=admit_unenforced(scope, value))
     else:

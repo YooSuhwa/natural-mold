@@ -47,7 +47,6 @@ async def resolve_model(db: AsyncSession, model_name: str, *, strict: bool = Fal
     """
 
     order = (Model.is_default.desc(), Model.created_at.asc())
-    # A company model (E-07) never resolves by name; neither does an embedding model (Q14).
     platform = model_scope(None) & (Model.kind == "chat")
 
     result = await db.execute(
@@ -167,9 +166,6 @@ def serialize_model(model: Model, *, agent_count: int = 0) -> dict:
         "agent_count": agent_count,
         "created_at": model.created_at,
     }
-    # Surface catalog-only metadata (rankings, etc.) sparsely. The DB row
-    # always wins for the columns above; rankings has no ORM home so we
-    # source it from the merged catalog when available.
     try:
         enriched = enrich_model(f"{model.provider}/{model.model_name}")
         rankings = enriched.get("rankings")
@@ -178,9 +174,6 @@ def serialize_model(model: Model, *, agent_count: int = 0) -> dict:
     except Exception:  # noqa: BLE001, S110 — enrichment is best-effort
         pass
     return payload
-
-
-# -- Operator CRUD (BE-S2) -------------------------------------------------------
 
 
 async def create_model(db: AsyncSession, *, data: ModelCreate) -> Model:
@@ -222,9 +215,6 @@ async def create_model(db: AsyncSession, *, data: ModelCreate) -> Model:
     try:
         await db.flush()
     except IntegrityError as exc:
-        # Session-wide rollback: callers must not stack earlier pending
-        # changes on this session before calling (single-mutation requests
-        # only) — wrap in begin_nested() if that ever changes.
         await db.rollback()
         raise HTTPException(
             status_code=409,
@@ -237,7 +227,6 @@ async def update_model(db: AsyncSession, *, model: Model, data: ModelUpdate) -> 
     """Apply a partial update. Returns the changed field names (for audit)."""
 
     updated = data.model_dump(exclude_unset=True)
-    # is_default 와 is_visible 의 최종 조합이 모순(기본인데 숨김)이면 거부.
     final_default = updated.get("is_default", model.is_default)
     final_visible = updated.get("is_visible", model.is_visible)
     if final_default and not final_visible:
@@ -258,8 +247,6 @@ async def update_model(db: AsyncSession, *, model: Model, data: ModelUpdate) -> 
     try:
         await db.flush()
     except IntegrityError as exc:
-        # Session-wide rollback — same single-mutation caller contract as
-        # create_model above.
         await db.rollback()
         raise HTTPException(
             status_code=409,
@@ -279,7 +266,7 @@ async def ensure_model_unused(db: AsyncSession, model_id: uuid.UUID) -> None:
             status_code=409,
             detail=f"model is used by {count} agent(s); rebind them before deleting",
         )
-    from app.services import memory_vectors  # it reads this module's models
+    from app.services import memory_vectors
 
     if await memory_vectors.companies_using(db, model_id):
         raise HTTPException(
@@ -291,9 +278,6 @@ async def ensure_model_unused(db: AsyncSession, model_id: uuid.UUID) -> None:
 async def delete_model(db: AsyncSession, *, model: Model) -> None:
     await db.delete(model)
     await db.flush()
-
-
-# -- Side effects ----------------------------------------------------------------
 
 
 def model_metadata(model: Model) -> dict[str, object]:

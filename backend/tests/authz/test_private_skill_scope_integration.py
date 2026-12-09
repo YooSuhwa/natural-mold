@@ -24,7 +24,6 @@ pytestmark = pytest.mark.integration
 async def test_native_skill_builder_recovery_keeps_exact_claim_scope(
     monkeypatch: pytest.MonkeyPatch, kind: Literal["own", "foreign", "moved"]
 ) -> None:
-    # Given an independently migrated database and a committed private builder claim.
     monkeypatch.setattr(settings, "registration_policy", "default_org")
     async with signup_app(monkeypatch) as stack:
         registered = await stack.client.post(
@@ -65,10 +64,8 @@ async def test_native_skill_builder_recovery_keeps_exact_claim_scope(
             case unreachable:
                 assert_never(unreachable)
         monkeypatch.setattr(skill_builder_finalize, "async_session", stack.sessions)
-        # When cleanup uses its own transaction with the originally bound scope.
         async with stack.sessions() as db:
             await skill_builder_finalize._release_confirming_claim(db, session_id, context)
-        # Then preference switching preserves own recovery, while foreign/stale tuples do not write.
         async with stack.sessions() as db:
             row = await db.get(SkillBuilderSession, session_id)
             assert row is not None

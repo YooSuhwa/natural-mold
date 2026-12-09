@@ -29,7 +29,6 @@ async def _step(process: Popen[bytes], control: Path, name: str) -> dict[str, in
                 raise RuntimeError(f"S14 Chromium exited during {name}")
             await asyncio.sleep(0.1)
     values = json.loads(receipt.read_bytes())
-    # Browser evidence consists solely of counters; session data lives in the temporary tree.
     if (
         not isinstance(values, dict)
         or not values

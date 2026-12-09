@@ -27,8 +27,6 @@ from app.agent_runtime.skill_sandbox import (
 from app.config import settings
 
 WORK_DIR = "/workspace/intermediate"
-# A root-owned directory in the sandbox. Commands run as uid 1000 and cannot
-# modify either the snapshot or its manifest while the app retrieves outputs.
 _EXPORT = "/workspace/.moldy-export"
 
 
@@ -63,7 +61,6 @@ async def open_workspace(
         )
     if action not in {"resume", "connect"} or provider_id is None:
         raise SkillSandboxError("goal workspace is unavailable.")
-    # Verify the resource before a resume, which is itself a remote side effect.
     async with await SandboxManager.create(connection_config=connection) as manager:
         info = await manager.get_sandbox_info(provider_id)
         expected = goal_workspace_metadata(workspace_id)
@@ -92,8 +89,6 @@ _PACKAGE_ROOT = "/workspace/.moldy-skills"
 
 
 async def _require_idle_processes(sandbox: Sandbox) -> None:
-    # A first stage must not keep a process that can modify the next stage's
-    # private files after the tool invocation has ended.
     script = """
 import pathlib
 for status in pathlib.Path('/proc').glob('[0-9]*/status'):
@@ -115,8 +110,6 @@ async def prepare_workspace(
     if not re.fullmatch(r"[0-9a-f]{64}", skill_hash):
         raise SkillSandboxError("goal workspace skill digest is invalid.")
     if new:
-        # /workspace is root-owned. A skill cannot replace its code, the export
-        # snapshot or the shared intermediate directory with a symlink.
         await _checked(
             sandbox,
             f"install -d -m 0755 /workspace {_PACKAGE_ROOT} && "
@@ -140,9 +133,6 @@ async def prepare_workspace(
     )
 
 
-# Snapshot only top-level, single-linked regular files owned by the skill uid.
-# Open files relative to the fixed directory without following links; recheck
-# the opened descriptor and bound actual reads even if the file changes.
 _SNAPSHOT = """
 import hashlib, json, os, shutil, stat, sys
 source, target, per_file, total_limit = sys.argv[1:]

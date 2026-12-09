@@ -64,8 +64,6 @@ async def require_independent_resume_ready(
     query = _child_job(conversation_id, context)
     job = await db.scalar(query.with_for_update(skip_locked=True))
     if job is None:
-        # A deleted delegation can never resume. A live recorder may hold the
-        # job lock while updating both its marker and the approval inbox.
         if await db.scalar(query.with_only_columns(IndependentChatJob.id)) is None:
             raise independent_job_unavailable()
     elif job.cancel_requested_at is not None or not await _is_job_attempt(
@@ -109,8 +107,6 @@ async def authorize_independent_job_execution(
     await require_job_authority(db, job, context)
     if not await _is_job_attempt(db, job, run_id, context):
         raise independent_job_unavailable()
-    # An independent worker can sit idle between sends. Read booked usage
-    # afresh, even when ordinary model guards still have a below-threshold cache.
     subject = Subject(job.tenant_id, job.org_id, job.user_id, job.child_agent_id)
     budget = balance_of(await limit_states(db, subject))
     if budget.blocked:

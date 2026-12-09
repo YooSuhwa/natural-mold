@@ -106,7 +106,6 @@ async def create_personal_tenant(
             "kind": PERSONAL_TENANT_KIND,
         },
     )
-    # 7.2.1 "조직 생성": tenant:T tenant organization:O, before the member tuples.
     await queue_created(db, tenant_id, [OrgSubject(organization_id)])
     scope = RegistrationOrganization(organization, tenant)
     await enroll_default_organization(

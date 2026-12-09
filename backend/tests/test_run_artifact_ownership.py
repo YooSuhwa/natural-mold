@@ -48,7 +48,6 @@ async def test_replaced_worker_cannot_publish_or_replace_artifact(tmp_path: Path
     async with TestSession() as db:
         run = await db.get(ConversationRun, run_id, with_for_update=True)
         assert run is not None
-        # Same process label after restart, different durable generation and token.
         second = claim_run_owner(run, "worker")
         await db.commit()
 
@@ -64,7 +63,6 @@ async def test_replaced_worker_cannot_publish_or_replace_artifact(tmp_path: Path
         )
         assert len(events) == 1
         path.write_text("stale write", encoding="utf-8")
-        # A delayed callback retains the capability of the recorder that created it.
         with pytest.raises(RunOwnershipLost):
             await previous.collect_after_tool_result(tool_name="write_file", tool_call_id="call")
 

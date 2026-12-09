@@ -119,7 +119,6 @@ async def test_ten_tasks_are_accepted_and_three_work_at_a_time(
     jobs = await _many(db, parent, 10)
 
     assert len({job.id for job in jobs}) == 10
-    # The same tool call again is the task it already started, not an eleventh one.
     assert (await _start(db, parent, call="research-7")).id == jobs[7].id
     assert await _working(db, parent) == {job.child_run_id for job in jobs[:3]}
     views = {view.job.id: view for view in await service.list_tasks(db, parent.scope)}
@@ -134,7 +133,6 @@ async def test_ten_tasks_are_accepted_and_three_work_at_a_time(
         await _finish(db, job.child_run_id)
         working = await _working(db, parent)
         seen = max(seen, len(working))
-        # Turns are handed out in the order the tasks were accepted.
         assert working == {later.child_run_id for later in jobs[index + 1 : index + 4]}
     assert seen == 3
     inputs, steers = await _inbox(db, parent.scope.conversation_id)
@@ -172,7 +170,6 @@ async def test_a_task_waiting_for_approval_gives_its_turn_to_the_next_one(
     await _finish(db, mail.child_run_id, "interrupted", interrupt_id="send-mail")
 
     assert await _working(db, parent) == {job.child_run_id for job in jobs[1:4]}
-    # Nobody decides: the other nine still finish, three at a time.
     for job in others:
         await _finish(db, job.child_run_id)
         assert len(await _working(db, parent)) <= 3
@@ -195,14 +192,11 @@ async def test_an_approved_task_waits_for_a_turn_and_resumes_once_ahead_of_new_w
 
     resumed = await _resume(db, mail, mail.child_run_id)
 
-    # The decision is kept with the accepted run; it does not push a working task out.
     assert (await _run(db, resumed)).status == "queued"
     assert await _working(db, parent) == {job.child_run_id for job in jobs[1:4]}
     assert slots.is_parked((await _jobs(db))[resumed])
     await _finish(db, jobs[1].child_run_id)
-    # The freed turn goes to the approved task, before tasks that never started.
     assert await _working(db, parent) == {resumed, jobs[2].child_run_id, jobs[3].child_run_id}
-    # Handing the same run over again changes nothing.
     await enqueue_run(db, OWNER, run_id=resumed)
     await db.commit()
     assert len([run for run in await _jobs(db) if run == resumed]) == 1
@@ -221,8 +215,6 @@ async def test_looking_for_free_turns_again_starts_nothing_more(
     for job in jobs[:2]:
         await _end(db, job.child_run_id)
 
-    # Two workers end two runs and each looks for free turns, one after the other here;
-    # the PostgreSQL suite runs them at once (tests/integration/test_async_task_concurrency).
     first = await slots.release_parent(parent.scope.conversation_id, OWNER)
     second = await slots.release_parent(parent.scope.conversation_id, OWNER)
 
@@ -244,7 +236,6 @@ async def test_a_task_cancelled_while_it_waits_never_starts(
     _view, stopped = await service.cancel_task(db, parent.scope, waiting.id)
     await db.commit()
     assert stopped == waiting.child_run_id
-    # A turn that comes free while the stop is being settled is not given to it.
     await _finish(db, jobs[0].child_run_id)
     assert await _working(db, parent) == {
         jobs[1].child_run_id,
@@ -257,7 +248,6 @@ async def test_a_task_cancelled_while_it_waits_never_starts(
     )
     await slots.recover_waiting()
     assert (await _run(db, waiting.child_run_id)).status == "canceled"
-    # No worker would ever claim the job of a run that ended while it waited.
     assert (await _jobs(db))[waiting.child_run_id].state == "canceled"
     for job in (jobs[1], jobs[2], jobs[4]):
         await _finish(db, job.child_run_id)
@@ -284,7 +274,6 @@ async def test_waiting_for_a_turn_uses_none_of_the_tasks_time(
     await db.commit()
     assert last.timed_out_at is None
 
-    # Its time starts with its turn, not with the request.
     await _finish(db, jobs[0].child_run_id)
     assert last.child_run_id in await _working(db, parent)
     await results._stop_overdue(db, last, OWNER)
@@ -310,8 +299,6 @@ async def test_a_run_left_waiting_by_a_stopped_task_is_cancelled_instead_of_star
 
     jobs = await _many(db, parent, 4)
     stopped = jobs[3]
-    # The stop was recorded without seeing this run (an approval decided as the task
-    # was being cancelled accepts its run just after): nothing asked the run to stop.
     stopped.cancel_requested_at = datetime.now(UTC)
     await db.commit()
 
@@ -359,7 +346,6 @@ async def test_unfinished_tasks_are_capped_apart_from_the_tasks_that_work(
 ) -> None:
     _limit(monkeypatch, ASYNC_MAX_OPEN, 5)
     jobs = await _many(db, parent, 5)
-    # A task waiting for the user's approval is unfinished, though it holds no turn.
     await _finish(db, jobs[0].child_run_id, "interrupted", interrupt_id="send-mail")
 
     with pytest.raises(TaskRefused, match="5 tasks are unfinished") as refused:
@@ -370,7 +356,6 @@ async def test_unfinished_tasks_are_capped_apart_from_the_tasks_that_work(
 
     await _finish(db, jobs[1].child_run_id)
     assert (await _start(db, parent, call="one-too-many")).id not in {job.id for job in jobs}
-    # A follow-up that would open a finished task again counts like a new one.
     with pytest.raises(TaskRefused, match="unfinished"):
         await service.update_task(db, parent.scope, jobs[1].id, "더 찾아봐", "reopen")
 
@@ -379,7 +364,6 @@ def test_a_stored_limit_of_working_tasks_keeps_its_meaning() -> None:
     stored = Stored(kind="company", company={ASYNC_MAX_CONCURRENT: "3"})
 
     assert numeric_limit(ASYNC_MAX_CONCURRENT, stored) == 3
-    # The new cap has its own key and default; nothing stored before reads as it.
     assert numeric_limit(ASYNC_MAX_OPEN, stored) == 20
     narrowed = Stored(
         kind="company",
@@ -410,7 +394,6 @@ async def test_the_queue_recovery_leaves_waiting_runs_to_their_turn(
         )
     )
     by_run = {run_id: input_id for input_id, run_id in bound}
-    # Only the three whose turn it is are looked at; the other two cost the sweep nothing.
     assert {call.args[0] for call in launch.await_args_list} == {
         by_run[job.child_run_id] for job in jobs[:3]
     }
@@ -451,7 +434,6 @@ async def test_a_task_is_handed_over_after_its_job_ended_the_transactions_proof(
 
     jobs = await _many(db, parent, 4)
 
-    # Each start takes it once under the proof (the cap) and once after the job (the turn).
     assert taken == [OWNER.tenant_id] * 8
     assert await _working(db, parent) == {job.child_run_id for job in jobs[:3]}
 
@@ -463,7 +445,6 @@ async def test_waiting_runs_are_started_while_agent_inputs_are_switched_off(
 
     jobs = await _many(db, parent, 4)
     monkeypatch.setattr(settings, "inbox_agent_sources_enabled", False)
-    # The run ends on a path that hands out no turn itself (a stale sweep, a lost worker).
     await _end(db, jobs[0].child_run_id, "failed")
 
     await slots.recover_waiting()
@@ -479,7 +460,6 @@ async def test_follow_ups_to_finished_tasks_count_towards_the_cap(
     for job in jobs[:2]:
         await _finish(db, job.child_run_id)
 
-    # Three are unfinished. Two follow-ups open the finished two again: five.
     for job in jobs[:2]:
         await service.update_task(db, parent.scope, job.id, "더 찾아봐", f"again-{job.id}")
         await db.commit()
@@ -488,8 +468,6 @@ async def test_follow_ups_to_finished_tasks_count_towards_the_cap(
             await _start(db, parent, call="sixth")
     await db.commit()
 
-    # The same call repeated is the follow-up it already sent, and another follow-up to a
-    # task that is already open again opens nothing.
     _view, receipt, _stopped = await service.update_task(
         db, parent.scope, jobs[0].id, "더 찾아봐", f"again-{jobs[0].id}"
     )

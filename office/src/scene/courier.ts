@@ -4,7 +4,6 @@ import type { OfficeSkin } from "./office-skin";
 import { illustratedPostcard } from "./seasonal-postcard";
 import { halloweenCourier, santaCourier } from "./courier-costumes";
 
-// One continuous head and belly give the little clerk the same soft silhouette as the staff.
 function downyBody() {
   const profile = new T.CatmullRomCurve3([
     new T.Vector3(0.002, 0.1, -0.04),
@@ -79,7 +78,6 @@ function sealedEnvelope(k: ModelKit, g: T.Group, width: number) {
 
 export const dispatchPostWidth = 0.54;
 
-/** Keep the parent and contact geometry stable while changing the visible paper. */
 export function dressPost(k: ModelKit, parent: T.Group, skin: OfficeSkin, width = dispatchPostWidth) {
   const name = "office-post-" + skin;
   let art = parent.children.find((item) => item.name === name);
@@ -233,7 +231,6 @@ export function pigeon(k: ModelKit, g: T.Group) {
     cheek.rotation.y = side * 0.56;
     k.oval(cheek, "#e6ac9c", 0.074, 0.038, 0.016, 0, 0, 0);
   }
-  // Two rounded bill halves leave a slight, soft smile line between them.
   k.oval(body, "#c37c52", 0.076, 0.039, 0.083, 0, 0.812, 0.531);
   k.oval(body, "#f1b971", 0.093, 0.049, 0.103, 0, 0.851, 0.537);
   const cap = postalCap(k, body);

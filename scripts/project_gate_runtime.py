@@ -90,7 +90,7 @@ def run_trusted_process(
     if disable_package_manager_delegation:
         environment["npm_config_manage_package_manager_versions"] = "false"
     try:
-        return subprocess.run(  # noqa: S603 - absolute reviewed executable
+        return subprocess.run(
             command,
             cwd=repo_root,
             env=environment,
@@ -176,7 +176,7 @@ def _run_cleanup_checker(
         str(manifest),
     ]
     try:
-        checker = subprocess.run(  # noqa: S603 - fixed local checker with validated manifest path
+        checker = subprocess.run(
             command,
             cwd=repo_root,
             env=checker_environment,
@@ -241,9 +241,7 @@ def run_profile_with_environment(
         profile.spec,
     ]
     try:
-        completed = subprocess.run(  # noqa: S603 - fixed pnpm argv built from validated profile
-            command, cwd=repo_root, env=environment, check=False
-        )
+        completed = subprocess.run(command, cwd=repo_root, env=environment, check=False)
     except OSError as error:
         raise ProjectGateError("pnpm_start_failed") from error
     if completed.returncode != 0:

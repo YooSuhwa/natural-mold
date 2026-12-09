@@ -18,10 +18,6 @@ from app.models.user import User
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, TestSession
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 
 async def _seed_agent_with_usage() -> uuid.UUID:
     """Create a full chain: User -> Model -> Agent -> Conv -> Msg -> TokenUsage."""
@@ -67,7 +63,6 @@ async def _seed_agent_with_usage() -> uuid.UUID:
         )
         db.add(usage)
 
-        # Mirror to daily_spend_* — get_usage_summary now reads from there.
         from datetime import date as date_type
 
         from app.models.daily_spend_agent import DailySpendAgent
@@ -119,11 +114,6 @@ async def _seed_agent_no_usage() -> uuid.UUID:
         return agent.id
 
 
-# ---------------------------------------------------------------------------
-# GET /api/agents/{agent_id}/usage
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_get_agent_usage(client: AsyncClient):
     agent_id = await _seed_agent_with_usage()
@@ -144,11 +134,6 @@ async def test_get_agent_usage_with_period(client: AsyncClient):
     assert resp.status_code == 200
     data = resp.json()
     assert data["period"] == "week"
-
-
-# ---------------------------------------------------------------------------
-# GET /api/usage/summary
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

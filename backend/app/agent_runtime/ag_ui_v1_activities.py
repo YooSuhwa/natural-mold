@@ -91,8 +91,6 @@ def _public_card(
     if name == "file_event":
         card = public_file(payload, event, readable_versions)
     elif name == "usage":
-        # The native side-effect writer binds receipts to a single source ID,
-        # namespace, and physical run. Older journals used a direct stream method.
         data = event["data"]
         current = (
             event["method"] == "custom"
@@ -108,9 +106,6 @@ def _public_card(
             return None
         card = public_usage(payload)
     elif name == "ui_data":
-        # The public attachment keys are calculated from the issued tool and
-        # visible message. Unknown spellings must not turn a claimed attachment
-        # into a seemingly independent card.
         if any(
             key in payload
             for key in (
@@ -124,8 +119,6 @@ def _public_card(
             return None
         card = public_ui_data(payload)
         if card and not card.get("tool_call_id") and not card.get("message_id"):
-            # Native tool side-effects carry an indexed receipt. A damaged
-            # receipt with no attachment cannot be shown as an independent card.
             _, sep, index = event["id"].rpartition(":ui_data:")
             if sep and index.isdecimal():
                 return None
@@ -137,7 +130,6 @@ def _public_card(
             or not valid_stored_steer(event, conversation_id=UUID(thread), run_id=event["run_id"])
         ):
             return None
-        # valid_stored_steer verifies the exact four-field schema and identity.
         card = dict(payload)
     elif name == "subagent_names":
         names = payload.get("names")
@@ -155,8 +147,6 @@ def _public_card(
 
 def _entity_key(name: str, content: dict[str, Any], source: StoredProtocolEvent) -> list[str]:
     if name == "ui_data":
-        # One tool result can emit multiple cards of the same type. Its stored
-        # event ID includes the stable element index assigned by the producer.
         return [source["id"]]
     if name == "usage":
         return [content.get("public_message_id") or content.get("assistant_msg_id") or source["id"]]
@@ -228,7 +218,6 @@ class PublicActivities:
         data = event["data"]
         method = event["method"]
         if method == "messages" and isinstance(data, (tuple, list)) and len(data) == 2:
-            # The archived stream-mode writer stored (message, metadata).
             message, metadata = data
             if isinstance(message, Mapping) and isinstance(metadata, Mapping):
                 data = {**message, "metadata": metadata}
@@ -270,8 +259,6 @@ class PublicActivities:
                 return []
             name, content = card
         if name == "usage":
-            # The v3 finish event may omit the model's source ID. Its uniquely
-            # derived usage receipt can still prove which public message incurred it.
             public_message_id = self._usage.observe_usage(
                 content,
                 subagent_run_id=subagent_run_id,

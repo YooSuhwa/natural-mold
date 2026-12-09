@@ -21,8 +21,6 @@ from app.services.independent_job_runs import current_job_run
 async def get_cancelable_job(
     db: AsyncSession, conversation_id: UUID, job_id: UUID, context: OrgContext
 ) -> IndependentChatJob:
-    # A replayed link cannot disclose child status after its delegation was revoked.
-    # Resolve remote decisions before acquiring the mutation row lock.
     if job_id not in await readable_job_conversations(db, context, job_ids=[job_id]):
         raise resume_not_found()
     job = await db.scalar(
@@ -78,16 +76,12 @@ async def request_job_cancellation(
         return None
     pending = await drop_follow_ups(db, job)
     if not working and not pending:
-        # A result already earned by a completed task may still be in transit.
         return None
     job.cancel_requested_at = job.cancel_requested_at or datetime.now(UTC)
     job.result_owed = False
     if not working:
-        # The old run is already done, but its queued follow-up was still cancellable.
         return None
     if run.status == "interrupted":
-        # An interrupted run is terminal; revoke its pending approvals and keep
-        # the durable job cancellation so an already-accepted resume cannot act.
         await db.execute(
             update(ApprovalRequest)
             .where(

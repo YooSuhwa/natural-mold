@@ -98,8 +98,6 @@ export function createServerMessageQueue(
     const version = ++latestListRequest
     const operation = lastOperation
     const resolving = operation.kind === 'reconciling'
-    // Some transports use opaque public command IDs. Resolve the durable input
-    // from the owner's command receipt before reading its queue row.
     const inputId =
       resolving && callbacks.resolveRequestInputId
         ? await callbacks.resolveRequestInputId(operation.requestId)

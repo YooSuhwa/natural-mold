@@ -10,19 +10,11 @@ import type { Message } from '@/lib/types'
 
 type Rating = 'up' | 'down'
 
-/** A public feedback target read from a freshly fetched messages list. */
 export interface RefreshedFeedbackTarget {
   readonly id: string
   readonly rating: Rating | undefined
 }
 
-/**
- * Wire the assistant-ui FeedbackAdapter to ``POST/DELETE /api/messages/{id}/feedback``.
- *
- * Toggle behaviour: re-clicking the active rating clears it. assistant-ui
- * doesn't expose the prior rating to ``submit`` directly, so the caller hands
- * us a ``getActiveRating(messageId)`` lookup over the latest message store.
- */
 export function useChatFeedbackAdapter(
   conversationId: string | undefined,
   getActiveRating: (messageId: string) => Rating | undefined,
@@ -56,8 +48,6 @@ export function useChatFeedbackAdapter(
             rating === undefined
               ? feedbackApi.clear(messageId)
               : feedbackApi.set(messageId, next, targetConversationId)
-          // Fire-and-forget — assistant-ui already updates local UI
-          // optimistically via metadata.submittedFeedback. We just persist.
           promise
             .then(() => {
               if (current.current === conversationScope && isOrgScopeCurrent(scope))
@@ -72,9 +62,6 @@ export function useChatFeedbackAdapter(
           persist(messageId, getActiveRating(messageId))
           return
         }
-        // A reply that just finished is not in the messages query yet, and the server
-        // would 404 its runtime id. Refresh the query once, then persist; dropping the
-        // click here would lose the rating silently.
         if (!refreshMessageId) return
         refreshMessageId(message.id)
           .then((target) => {
@@ -88,7 +75,6 @@ export function useChatFeedbackAdapter(
   }, [conversationScope, getActiveRating, onMutate, resolveMessageId, refreshMessageId])
 }
 
-/** Map every runtime and public message id to the public id feedback is stored under. */
 export function publicMessageIdMap(messages: readonly Message[]): Map<string, string> {
   const map = new Map<string, string>()
   for (const message of messages) {

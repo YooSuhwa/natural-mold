@@ -78,7 +78,6 @@ async def test_each_tier_blocks_at_100_percent_with_its_scope(
     assert (details["kind"], details["scope"]) == ("monthly_spend", scope)
     resets_at = details["resets_at"]
     assert isinstance(resets_at, datetime) and resets_at.tzinfo is not None
-    # A plain member sees amounts only for their own limit.
     assert ("limit" in details, "used" in details) == ((scope == "user"),) * 2
     await grant_company_role(db, TEST_USER_ID, "auditor")
     details = (await _refused(db, agent.id)).details or {}
@@ -100,7 +99,7 @@ async def test_user_limit_counts_only_that_organization_and_falls_back_to_defaul
 ) -> None:
     from tests.authz.d04_support import OTHER_ORG_ID
 
-    await spend(db, "50", org_id=OTHER_ORG_ID)  # same user, another organization
+    await spend(db, "50", org_id=OTHER_ORG_ID)
     await set_member_limit(db, TEST_USER_ID, "10")
     await admit_run(db, attribution(agent.id), enforce=True)
     await set_member_limit(db, TEST_USER_ID, None)
@@ -113,7 +112,7 @@ async def test_user_limit_counts_only_that_organization_and_falls_back_to_defaul
     await spend(db, "2", user_id=OTHER.id)
     limits.reset_cache()
     assert ((await _refused(db, agent.id, OTHER.id)).details or {})["scope"] == "user"
-    await admit_run(db, attribution(agent.id), enforce=True)  # me: 0 of 2
+    await admit_run(db, attribution(agent.id), enforce=True)
 
 
 async def test_resume_is_not_refused_at_start(db: AsyncSession, agent: Agent) -> None:
@@ -127,17 +126,15 @@ async def test_cache_is_skipped_at_80_percent(db: AsyncSession, agent: Agent) ->
     await spend(db, "1", agent_id=agent.id)
     subject = limits.subject_of(attribution(agent.id))
     await limits.UsageLimits.states(db, subject)
-    await db.execute(
-        update(DailySpendAgent).values(total_cost_usd=Decimal("8"))
-    )  # booked without clearing the cache
+    await db.execute(update(DailySpendAgent).values(total_cost_usd=Decimal("8")))
     await db.commit()
     (cached,) = await limits.UsageLimits.states(db, subject)
-    assert cached.used == 1  # below 80%: the 10 s cache answers
+    assert cached.used == 1
     limits.reset_cache()
     assert (await limits.UsageLimits.states(db, subject))[0].used == 8
     await db.execute(update(DailySpendAgent).values(total_cost_usd=Decimal("10")))
     await db.commit()
-    assert ((await _refused(db, agent.id)).details or {})["scope"] == "agent"  # ≥ 80%: fresh
+    assert ((await _refused(db, agent.id)).details or {})["scope"] == "agent"
 
 
 async def test_concurrent_runs_and_request_rate(
@@ -165,7 +162,7 @@ async def test_concurrent_runs_and_request_rate(
 
     await set_tenant_limits(db, concurrent_run_limit=None, request_rate_limit=2)
     monkeypatch.setattr(settings, "rate_limit_enabled", False)
-    for _ in range(3):  # rate limiting off: never counted
+    for _ in range(3):
         await admit_run(db, attribution(agent.id), enforce=True)
     monkeypatch.setattr(settings, "rate_limit_enabled", True)
     for _ in range(2):
@@ -196,7 +193,7 @@ async def test_chat_start_answers_429_with_the_scope(
         "blocking_reasons": ["agent"],
         "recovery": "reset",
         "retry_at": details["resets_at"],
-    }  # owner without oversight receives recovery metadata only
+    }
     assert (
         await db.scalar(select(Conversation.source).where(Conversation.id == UUID(conversation_id)))
         == "draft"

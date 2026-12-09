@@ -191,9 +191,6 @@ async def test_cleanup_revokes_active_refresh_tokens(db: AsyncSession):
     await db.refresh(active)
     await db.refresh(already_revoked)
     assert active.revoked_at is not None
-    # Pre-revoked tokens keep their original ``revoked_at`` (the WHERE clause
-    # filtered them out), preserving forensic timestamps. SQLite drops the
-    # tzinfo on round-trip so compare naive timestamps.
     already_revoked_at = already_revoked.revoked_at
     assert already_revoked_at is not None
     assert already_revoked_at.replace(tzinfo=None) == revoked_at_before.replace(tzinfo=None)
@@ -210,8 +207,6 @@ async def test_cleanup_handles_checkpointer_unavailable(db: AsyncSession):
 
     failing = AsyncMock(side_effect=RuntimeError("not initialised"))
     with patch("app.agent_runtime.checkpointer.delete_thread", failing):
-        # Should NOT raise — cleanup must keep going so the user delete
-        # path doesn't get stuck on a transient checkpoint store outage.
         await cleanup_user_resources(db, user.id)
 
     rows = (

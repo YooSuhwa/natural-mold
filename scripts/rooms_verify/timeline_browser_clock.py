@@ -1,6 +1,5 @@
 """Check two native clock decisions from the approval inbox and the Room timeline."""
 
-# ruff: noqa: S101 -- assertions define the acceptance contract.
 from __future__ import annotations
 
 import asyncio
@@ -148,7 +147,6 @@ async def verify_browser_approval(
                     timeout=300,
                 )
             finally:
-                # Retain the verified inbox decision if the subsequent inline journey fails.
                 if inbox_exchange.exists():
                     inbox_browser = json.loads(inbox_exchange.read_bytes())
                     await _checked_continuation(sibling, inbox_message, inbox, "approved")

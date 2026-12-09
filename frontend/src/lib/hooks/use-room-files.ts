@@ -41,7 +41,6 @@ export function useInvalidateRoomFiles(roomId: string) {
   }, [queryClient, orgId, userId, roomId])
 }
 
-/** The room reader signals visible file changes only, independently of its replay cursor. */
 export function useRefreshRoomFiles(roomId: string, fileRevision: string) {
   const invalidate = useInvalidateRoomFiles(roomId)
   const previous = useRef({ roomId, fileRevision })

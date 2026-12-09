@@ -1,7 +1,3 @@
-/**
- * H-05 / plan 13.9 row 3: the agent's schedule tab lists the caller's own triggers
- * (server) and offers creation only with `can_run`; BLOCKED stop reasons show as text.
- */
 import { render, screen } from '../../test-utils'
 import { TriggersTab } from '@/app/agents/[agentId]/settings/_components/triggers-tab'
 import { AgentAccessProvider, agentAccessOf } from '@/components/agent/agent-access-context'
@@ -32,7 +28,6 @@ const LEVELS: [string, string[] | undefined, boolean][] = [
   ],
   ['editor', ['can_run', 'can_view_config', 'can_clone', 'can_edit'], true],
   ['viewer', ['can_run', 'can_view_config', 'can_clone'], true],
-  // Runners never reach the settings route (gate); a config view without run cannot create.
   ['config without run', ['can_view_config'], false],
 ]
 

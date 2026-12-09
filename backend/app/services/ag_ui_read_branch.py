@@ -32,10 +32,7 @@ async def accepts_fork_handoff(
             )
             if not saved or saved.checkpoint.get("id") != selected:
                 return False
-            # The saver uses a different pool. Confirm the selected branch and actor
-            # still match after that read, before continuing the public stream.
             current = await require_private_conversation(db, conversation.id, context)
             return current.active_branch_checkpoint_id == selected
     except (AppError, RuntimeError, AttributeError, TypeError):
-        # An unavailable saver or an old unattributed checkpoint cannot establish continuity.
         return False

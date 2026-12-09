@@ -231,7 +231,6 @@ async def test_shared_tool_account_and_per_user_binding_changes_are_visible_in_c
         credential_id=personal.id,
     )
     db.add(binding)
-    # The tool owner's personal connection must not replace the caller's own choice.
     db.add(
         ResourceCredentialBinding(
             tenant_id=scene.actor.tenant_id,

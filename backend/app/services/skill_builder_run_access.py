@@ -58,8 +58,6 @@ def _session_query(
             SkillBuilderSession.conversation_id == conversation_id,
             private_skill_builder_predicate(context),
         )
-        # Session-conversation 1:1 is a convention, not a DB constraint: take the
-        # newest one so a duplicate never becomes MultipleResultsFound (R2).
         .order_by(SkillBuilderSession.created_at.desc())
         .limit(1)
     )
@@ -74,7 +72,7 @@ async def load_skill_builder_run_session(
     re-read; only a target that changed in between is decided again (under the lock).
     """
     query = _session_query(conversation_id, context)
-    decided: tuple[UUID | None] | None = None  # the target decided before the lock
+    decided: tuple[UUID | None] | None = None
     if current_authz().mode == "enforce":
         unlocked = await db.execute(
             query.with_only_columns(SkillBuilderSession.source_skill_id).execution_options(

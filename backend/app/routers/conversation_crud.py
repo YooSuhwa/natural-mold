@@ -56,8 +56,6 @@ router = APIRouter(tags=["conversations"])
 async def _mutation_response(
     db: AsyncSession, row: Conversation, context: OrgContext
 ) -> ConversationResponse:
-    # The mutation already committed. Omit its optional title if the reader's
-    # current detector is unavailable, so clients can acknowledge the write once.
     response = ConversationResponse.model_validate(row)
     try:
         titles = await VisibleTitles.for_conversation(db, row, context)
@@ -284,7 +282,7 @@ async def create_conversation(
     agent = await chat_service.get_run_agent_with_tools(db, agent_id, context)
     if not agent:
         raise agent_not_found()
-    await require_agent_run(context, agent_id, authz=authz)  # legacy gate above: in scope
+    await require_agent_run(context, agent_id, authz=authz)
     conv = await chat_service.create_conversation(db, agent_id, data.title, context=context)
     titles = VisibleTitles(await conversation_output_policy(db, conv, context))
     await record_conversation_audit(
@@ -362,7 +360,7 @@ async def create_draft_conversation(
     agent = await chat_service.get_run_agent_with_tools(db, agent_id, context)
     if not agent:
         raise agent_not_found()
-    await require_agent_run(context, agent_id, authz=authz)  # legacy gate above: in scope
+    await require_agent_run(context, agent_id, authz=authz)
     conv = await chat_service.create_conversation(db, agent_id, context=context, source="draft")
     await record_conversation_audit(
         db,
@@ -450,7 +448,6 @@ async def delete_conversation(
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
 ):
-    # Deleting one's retained data does not disclose a detached child's history.
     conv = await lock_private_conversation(db, conversation_id, context)
     if only_if_draft and conv.source != "draft":
         return

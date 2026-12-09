@@ -131,8 +131,6 @@ async def test_room_database_error_is_handled_without_logging_search_parameters(
     async def unrelated_search() -> None:
         raise StatementError("unrelated failure", "SELECT 1", {}, OSError())
 
-    # With the default raise_app_exceptions=True any uncaught database exception
-    # would reach the caller (and be logged again by a live Uvicorn server).
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(f"/api/rooms/{TEST_ORG_ID}", params={"search": "private-text"})
         assert response.status_code == 500

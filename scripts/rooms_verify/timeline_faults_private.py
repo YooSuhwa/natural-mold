@@ -43,8 +43,6 @@ async def _reject_scope_swap(client: httpx.AsyncClient, room: UUID, assignment: 
                 r.json()["error"]["code"] == "AG_UI_SNAPSHOT_REQUIRED",
                 "Switching scopes must require a fresh snapshot",
             )
-    # Re-read and open the matching summary. The following detail observation does the
-    # same on the other scope and stays open through the actual private publication.
     page = await _snapshot(client, room)
     async with observe(client, room, after=page["cursor"]):
         pass
@@ -85,7 +83,6 @@ async def _visible_state(client: httpx.AsyncClient, room: UUID) -> dict[str, Any
     detail = (await checked(client, "GET", f"/api/rooms/{room}", 200)).json()
     badge = (await checked(client, "GET", "/api/notifications/unread-count", 200)).json()
     snapshot = await _snapshot(client, room)
-    # A fresh GET mints a new randomized opaque token even when its projection is unchanged.
     return {
         "messages": snapshot["messages"],
         "assignments": snapshot["assignments"],
@@ -176,8 +173,6 @@ async def verify_private(fixture: WorkFixture, stack: TimelineStack, output: Pat
             )
             [target] = receipt["assignmentIds"]
             assignment = UUID(target)
-            # Hold the ordinary scheduled publisher before it acquires DB resources. The
-            # normal worker must have completed and the publisher must actually reach the pause.
             try:
                 await obs.result_waiting(fx.requester_id)
             except TimeoutError:
@@ -238,8 +233,6 @@ async def verify_private(fixture: WorkFixture, stack: TimelineStack, output: Pat
             obs.sent_data_after(1, tag, after) == 0 and member.cursor == old_cursor,
             "The quiet reader received a private frame or a cursor",
         )
-        # Delivery can still be in flight on the other replica; drain to the next public
-        # barrier and confirm that this interval contains no concealed updates or cursors.
         barrier = _marker("공개 상태 재확인")
         before = len(member.received)
         await post(author, fx.room_id, barrier)

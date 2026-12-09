@@ -80,7 +80,6 @@ describe('TenantListContent (S03)', () => {
         cursor: null,
       }),
     )
-    // Debounced (250ms): no request per keystroke.
     expect(api.list).not.toHaveBeenCalledWith(expect.objectContaining({ search: 'g' }))
   })
 

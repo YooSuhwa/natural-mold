@@ -243,12 +243,12 @@ async def remove_member(
             raise authorization_error("not_found")
         member = row[0]
         settle = MemberExitSettlement(db, authz, context, mutation.user_id, removal)
-        if member.status == "removed":  # re-run cleans grants of pre-E-02 removals
+        if member.status == "removed":
             org = context.organization
             await lock_member_rows(db, org.tenant_id, org.id, mutation.user_id)
             await settle.revoke_held()
             if settle.result.revoked_grant_ids:
-                await db.refresh(org)  # revocations bumped authz_epoch (8.6)
+                await db.refresh(org)
                 await db.commit()
             return MemberRemovalOutcome(mutation.user_id, settle.result)
         plan = await preflight_member_exit(db, context, mutation.user_id, settle=settle)
@@ -259,8 +259,8 @@ async def remove_member(
         await apply_member_exit(db, plan)
         await clear_active_org(db, mutation.user_id, context.organization.id)
         await db.flush()
-    await sync.queue(db)  # 7.2.1 "구성원 제거": membership marker + tuple deletes
-    await db.refresh(context.organization)  # revocations bumped authz_epoch (8.6)
+    await sync.queue(db)
+    await db.refresh(context.organization)
     await finish_member_write(
         mutation.request,
         context,

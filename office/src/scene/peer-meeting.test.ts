@@ -340,7 +340,6 @@ it("shows the question and draws the answer once with the two real employees", (
       expect(
         actors[1].handPoint("right", hand).distanceTo(gripWorld),
       ).toBeLessThan(0.00001);
-      // At least one vertex of the actual nib touches its tip, while the grip is inside the barrel.
       expect(
         Math.min(
           ...markerMeshes.map((mesh) => distanceToGeometry(mesh, tipWorld)),
@@ -358,8 +357,6 @@ it("shows the question and draws the answer once with the two real employees", (
       expect(bounds.distanceToPoint(local)).toBeLessThan(0.00001);
       expect(Math.abs(local.z - bounds.max.z)).toBeLessThan(0.00001);
       if (rendered(stroke) && stroke.geometry.drawRange.count > 0) {
-        // The last triangle ends with the two sides of the advancing ink edge.
-        // At a mitered corner those vertices are farther apart than the stroke width.
         const { start, count } = stroke.geometry.drawRange;
         const edgeCenter = drawnVertex(
           stroke,
@@ -506,7 +503,6 @@ it.each(["canceled", "failed", "rejected"] as const)(
     expect(meeting.owns(1)).toBe(false);
     expect(traffic.members[0].target).toBe(floor.desks[0]);
     expect(traffic.members[1].target).toBe(floor.desks[1]);
-    // The permission-filtered historical answer remains selectable after the actors leave.
     let selectable = false;
     room.whiteboard.group.traverse((mesh) => {
       const pick = mesh.userData.officeRoomObject;

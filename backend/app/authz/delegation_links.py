@@ -33,7 +33,7 @@ from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.models.skill import AgentSkillLink, Skill
 from app.models.tool import AgentToolLink, Tool
 
-Check = tuple[str, str]  # (permission, FGA object)
+Check = tuple[str, str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,10 +47,10 @@ class DelegationScope:
 
 @dataclass(frozen=True, slots=True)
 class DelegatedLink:
-    table: str  # a ``LINK_SOURCES`` value
+    table: str
     agent_id: UUID
-    link_id: UUID  # second key column (tool, MCP tool, skill, subagent, credential id)
-    obj: Key  # the delegated object (MCP tools: their server)
+    link_id: UUID
+    obj: Key
     delegator: UUID | None
     grantable: bool
     checks: tuple[Check, ...]

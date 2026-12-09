@@ -237,8 +237,6 @@ async def test_snapshot_orders_admission_and_application_by_durable_sequence_acr
     for index, steer_id in enumerate(ids):
         row = await db.get(ConversationRunSteer, steer_id)
         assert row is not None
-        # The worker acknowledging the checkpoint has a clock behind the API accepting it.
-        # Two API workers' clocks also disagree with the database admission sequence.
         row.created_at = datetime(2026, 11, 25 - index, 10)
         row.delivery_started_at = datetime(2026, 11, 25 - index, 11)
         row.applied_at = datetime(2026, 11, 24 - index, 12)
@@ -393,7 +391,7 @@ async def test_a_held_receipt_is_a_valid_stored_event(
     conversation_id, run_id, ids = receipts
     row = await db.get(ConversationRunSteer, ids[0])
     assert row is not None
-    row.status = "held"  # the run asked for an approval before it could take this one
+    row.status = "held"
     await db.commit()
     feed = RunSteerReceiptFeed(unit_context(TEST_USER_ID), conversation_id, run_id)
 

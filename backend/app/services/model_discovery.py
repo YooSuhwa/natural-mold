@@ -34,11 +34,8 @@ from app.services.model_metadata import enrich_model, get_anthropic_models
 
 logger = logging.getLogger(__name__)
 
-# Per-request HTTP timeout. Chosen short enough to fail fast in the UI yet
-# generous enough for first-call provider warm-ups.
 _TIMEOUT = 15.0
 
-# Provider source labels (kept loose to ease future provider additions).
 PricingSource = Literal["openrouter", "litellm", "manual"]
 
 _ANTHROPIC_DISCOVERY_FALLBACKS: tuple[dict[str, Any], ...] = (
@@ -123,13 +120,6 @@ class _DispatchEntry:
     fields: tuple[str, ...] = field(default_factory=tuple)
 
 
-# Map ``credential.definition_key`` → discovery handler + provider label.
-# Handlers are looked up below after their function definitions.
-
-
-# -- Public API --------------------------------------------------------------
-
-
 def is_embedding_name(model_id: str) -> bool:
     """Embedding models by name (``text-embedding-3-large``, ``bge-m3-embed``...)."""
     return "embed" in model_id.lower()
@@ -163,7 +153,6 @@ async def discover_from_credential(
         discovered = await _discover_openai(data, include_embeddings=kind == "embedding")
     else:
         discovered = await handler(data)
-    # Memory plan Q14: each kind's picker lists only its own models.
     discovered = [
         model
         for model in discovered
@@ -171,9 +160,6 @@ async def discover_from_credential(
     ]
     await _mark_already_registered(db, provider, discovered)
     return discovered
-
-
-# -- Per-provider handlers ---------------------------------------------------
 
 
 async def _discover_openai(
@@ -257,7 +243,6 @@ async def _discover_google(data: dict[str, Any]) -> list[DiscoveredModel]:
         if not model_id:
             continue
         enriched = enrich_model(model_id)
-        # Display name from the Google response wins if the catalog is silent.
         display = enriched.get("display_name") or item.get("displayName") or model_id
         context = enriched.get("context_window") or item.get("inputTokenLimit")
         max_output = enriched.get("max_output_tokens") or item.get("outputTokenLimit")
@@ -319,7 +304,6 @@ async def _discover_openrouter(data: dict[str, Any]) -> list[DiscoveredModel]:
         cost_out = _to_decimal(pricing.get("completion"))
 
         if cost_in is None and cost_out is None:
-            # Fall back to the catalog when OpenRouter omits pricing.
             enriched = enrich_model(model_id)
             cost_in = _to_decimal(enriched.get("cost_per_input_token"))
             cost_out = _to_decimal(enriched.get("cost_per_output_token"))
@@ -373,7 +357,6 @@ async def _discover_openai_compatible(data: dict[str, Any]) -> list[DiscoveredMo
             response.raise_for_status()
             items = response.json().get("data", []) or []
         except httpx.HTTPStatusError:
-            # Ollama-style fallback: /api/tags returns ``{"models": [{"name": ...}]}``.
             stripped = base_url.rstrip("/").removesuffix("/v1")
             fallback_url = f"{stripped}/api/tags"
             response = await client.get(fallback_url, headers=headers)
@@ -411,9 +394,6 @@ async def _discover_openai_compatible(data: dict[str, Any]) -> list[DiscoveredMo
 
     out.sort(key=lambda m: m.model_name)
     return out
-
-
-# -- Helpers -----------------------------------------------------------------
 
 
 def _to_decimal(value: Any) -> Decimal | None:
@@ -478,10 +458,6 @@ async def _mark_already_registered(
             model.already_registered = True
 
 
-# -- Dispatch table ----------------------------------------------------------
-
-
-# Providers whose ``POST /embeddings`` memory recall can call (OpenAI's request shape).
 _EMBEDDING_PROVIDERS = frozenset({"openai", "openai_compatible"})
 
 _DISPATCH: dict[str, tuple[Any, str]] = {

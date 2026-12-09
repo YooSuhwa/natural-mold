@@ -52,4 +52,4 @@ runner는 `backend/tests` 전체에서 `integration` 마커가 붙은 테스트�
 
 `app/main.py`가 FastAPI 앱 팩토리. `routers/`(HTTP) → `services/`(비즈니스) →
 `models/`(SQLAlchemy ORM) 3계층 구조. AI 실행은 `agent_runtime/` 격리.
-세부 사항은 루트 `CLAUDE.md` 참조.
+런타임 경계와 실행 흐름은 [아키텍처 문서](../docs/ARCHITECTURE.md)를 참고한다.

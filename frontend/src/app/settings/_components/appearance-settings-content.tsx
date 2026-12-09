@@ -190,12 +190,10 @@ function LanguageCard() {
 
 const RUNNING_ENTER = ['queue', 'steer'] as const
 
-/** What Enter does while the agent is working; Cmd/Ctrl+Enter always does the other one. */
 function ChatInputCard() {
   const t = useTranslations('appSettings.appearance.chatInput')
   const current = useMySettingValue(CHAT_RUNNING_ENTER)
   const update = useUpdateMySettings()
-  // Applying to the running work needs the feature; my saved choice stays shown either way.
   const steerBlock = useMySettingBlock(CHAT_STEER, 'user')
   const steerNoteId = useId()
 
@@ -254,12 +252,10 @@ function ChatInputCard() {
 
 const WORK_NOTICES = ['all', 'needs_me', 'off'] as const
 
-/** Which work notices reach my inbox; the approval inbox keeps every request either way. */
 function WorkNoticesCard() {
   const t = useTranslations('appSettings.appearance.workNotices')
   const current = useMySettingValue(WORK_NOTICE_DELIVERY)
   const update = useUpdateMySettings()
-  // The company or the organization has notices off: my choice is kept but nothing is sent.
   const block = useMySettingBlock(CHAT_WORK_NOTIFICATIONS, 'user')
   const noteId = useId()
 
@@ -315,12 +311,10 @@ function WorkNoticesCard() {
   )
 }
 
-/** My own switch for the agent reading my earlier conversations, where it is allowed at all. */
 function PastConversationsCard() {
   const t = useTranslations('appSettings.appearance.pastConversations')
   const setting = useMySetting(CHAT_PAST_CONVERSATIONS)
   const update = useUpdateMySettings()
-  // Off because of the company, the organization or the operator: nothing for me to choose.
   const block = useMySettingBlock(CHAT_PAST_CONVERSATIONS, 'user')
   const noteId = useId()
 
@@ -339,7 +333,6 @@ function PastConversationsCard() {
           <Switch
             aria-label={t('label')}
             aria-describedby={block ? noteId : undefined}
-            // Locked by a layer above: show what I chose, which applies once it is allowed.
             checked={
               block && setting?.stored !== undefined
                 ? setting.stored !== false
@@ -349,7 +342,6 @@ function PastConversationsCard() {
             data-testid="past-conversations-switch"
             onCheckedChange={(checked) =>
               update.mutate(
-                // On again means "follow what the organization allows", not a value of my own.
                 { [CHAT_PAST_CONVERSATIONS]: checked ? null : false },
                 { onError: () => toast.error(t('failed')) },
               )
@@ -362,12 +354,10 @@ function PastConversationsCard() {
   )
 }
 
-/** My own switch for my conversations taking requests an agent sends from another one. */
 function ConversationMessagesCard() {
   const t = useTranslations('appSettings.appearance.conversationMessages')
   const setting = useMySetting(CHAT_CONVERSATION_MESSAGES_RECEIVE)
   const update = useUpdateMySettings()
-  // The feature it depends on is off above me: nothing for me to choose.
   const block = useMySettingBlock(CHAT_CONVERSATION_MESSAGES_RECEIVE, 'user')
   const noteId = useId()
 

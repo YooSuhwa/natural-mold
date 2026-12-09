@@ -22,7 +22,6 @@ from app.models.daily_spend_agent import DailySpendAgent
 from app.models.daily_spend_model import DailySpendModel
 from app.models.daily_spend_user import DailySpendUser
 
-# (date, org_id, tenant_id, target_id)
 type BucketKey = tuple[date_type, uuid.UUID | None, uuid.UUID | None, uuid.UUID]
 
 

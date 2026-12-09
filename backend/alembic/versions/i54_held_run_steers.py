@@ -20,8 +20,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # A held instruction was never given to a model: leave it for the user to review.
-    op.execute(f"UPDATE {_TABLE} SET status = 'needs_review' WHERE status = 'held'")  # noqa: S608
+    op.execute(f"UPDATE {_TABLE} SET status = 'needs_review' WHERE status = 'held'")
     with op.batch_alter_table(_TABLE) as batch:
         batch.drop_constraint(_NAME, type_="check")
         batch.create_check_constraint(

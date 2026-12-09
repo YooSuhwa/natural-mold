@@ -184,7 +184,6 @@ export function buildExactLiveTitleFilter(cases = LIVE_E2E_CASES) {
 
 export const INDEPENDENT_JOB_SPEC = 'e2e/independent-chat-jobs.spec.ts'
 
-/** Only this dedicated scripted stack accepts the loopback completion fixture. */
 export function independentJobBackendEnvironment(project, arguments_) {
   const selections = arguments_.filter((argument) => argument.startsWith('e2e/'))
   if (!selections.includes(INDEPENDENT_JOB_SPEC)) return undefined
@@ -215,11 +214,6 @@ export function buildBackendWebServerCommand(
   return `E2E_SCRIPTED_MODEL_ENABLED=${scriptedModelEnabled} SKILL_EVALUATION_ENABLED=${skillEvaluationEnabled ? 'true' : 'false'} CORS_ALLOWED_ORIGINS=${corsOrigins} "\${MOLDY_GATE_PYTHON:-./.venv/bin/python}" -m uvicorn app.main:app --port ${backendPort}`
 }
 
-/**
- * The job worker (``python -m app.jobs.worker``, Compose ``worker``): workflow runs and other
- * background jobs run there, not in the API process. Same interpreter and model lane as the
- * backend; Playwright waits for its start log line since it opens no port.
- */
 export function buildJobWorkerCommand(lane, runWorker = false) {
   getLaneDefaultPorts(lane)
   const scriptedModelEnabled = lane === 'scripted' ? 'true' : 'false'

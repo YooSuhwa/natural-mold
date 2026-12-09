@@ -77,10 +77,8 @@ def _ledger(tmp_path: Path) -> tuple[ModuleType, Path]:
 
 
 def test_cli_append_runs_from_unrelated_working_directory(tmp_path: Path) -> None:
-    # Given: a valid ledger and a cwd unrelated to the repository.
     writer, ledger = _ledger(tmp_path)
 
-    # When: the absolute CLI path appends one bounded operation.
     result = subprocess.run(
         [
             sys.executable,
@@ -103,7 +101,6 @@ def test_cli_append_runs_from_unrelated_working_directory(tmp_path: Path) -> Non
         check=False,
     )
 
-    # Then: output is exact and the façade verifies a two-entry chain.
     assert result.returncode == 0
     assert result.stderr == ""
     assert re.fullmatch(r"sequence=1 hash=[0-9a-f]{64}\n", result.stdout)
@@ -111,11 +108,9 @@ def test_cli_append_runs_from_unrelated_working_directory(tmp_path: Path) -> Non
 
 
 def test_cli_error_redacts_argument_values(tmp_path: Path) -> None:
-    # Given: a valid ledger and a clearly dummy unsafe value.
     _, ledger = _ledger(tmp_path)
     dummy_value = "DUMMY_UNSAFE_CLI_VALUE"
 
-    # When: the CLI rejects a secret-like argument value.
     result = subprocess.run(
         [
             sys.executable,
@@ -138,7 +133,6 @@ def test_cli_error_redacts_argument_values(tmp_path: Path) -> None:
         check=False,
     )
 
-    # Then: only the exception class is emitted and the value never appears.
     assert result.returncode == 2
     assert result.stdout == ""
     assert result.stderr == "operation ledger rejected: LedgerError\n"
@@ -168,11 +162,9 @@ def test_cli_error_redacts_argument_values(tmp_path: Path) -> None:
 def test_cli_rejects_embedded_credentials_private_keys_and_traversal(
     tmp_path: Path, payload: dict[str, JSONValue]
 ) -> None:
-    # Given: a valid ledger and an unsafe value crossing the public CLI boundary.
     _, ledger = _ledger(tmp_path)
     original = ledger.read_bytes()
 
-    # When: the CLI classifies the canonical JSON payload.
     result = subprocess.run(
         [
             sys.executable,
@@ -195,7 +187,6 @@ def test_cli_rejects_embedded_credentials_private_keys_and_traversal(
         check=False,
     )
 
-    # Then: output is redacted and the verified prefix is byte-identical.
     assert result.returncode == 2
     assert result.stdout == ""
     assert result.stderr == "operation ledger rejected: LedgerError\n"
@@ -203,10 +194,8 @@ def test_cli_rejects_embedded_credentials_private_keys_and_traversal(
 
 
 def test_cli_accepts_safe_security_prose(tmp_path: Path) -> None:
-    # Given: prose about the security contract without credential material.
     writer, ledger = _ledger(tmp_path)
 
-    # When: the public CLI appends the safe prose.
     result = subprocess.run(
         [
             sys.executable,
@@ -230,6 +219,5 @@ def test_cli_accepts_safe_security_prose(tmp_path: Path) -> None:
         check=False,
     )
 
-    # Then: the safe control appends and verifies normally.
     assert result.returncode == 0
     assert len(writer.verify_ledger(ledger)) == 2

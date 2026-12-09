@@ -65,9 +65,7 @@ class CompanyPolicy:
     mode: str
     default_template: str | None = None
     locked_rules: frozenset[str] = frozenset()
-    # Risk level → allow / approval / approval_relaxable / block (tool_risk.py); every level.
     tool_risk: Mapping[str, str] = field(default_factory=lambda: dict(DEFAULT_ACTIONS))
-    # Tools a person always approves (approval-modes-plan Q2).
     always_ask_tools: frozenset[str] = frozenset()
 
 
@@ -80,7 +78,6 @@ def policy_from_settings(values: dict[str, Any] | None) -> CompanyPolicy | None:
         tool_risk = actions_from_json(raw.get("tool_risk"))
         always_ask = always_ask_from_json(raw.get("always_ask_tools"))
     except InvalidToolRiskError:
-        # Only the policy API writes this and it validates; anything else is unreadable.
         raise GuardrailPolicyError("the stored tool risk policy is not valid") from None
     return CompanyPolicy(
         raw["mode"],
@@ -98,7 +95,7 @@ def policy_to_settings(policy: CompanyPolicy) -> dict[str, Any]:
         "locked_rules": sorted(policy.locked_rules),
         "tool_risk": dict(policy.tool_risk),
     }
-    if policy.always_ask_tools:  # stored only when set: earlier policies keep their shape
+    if policy.always_ask_tools:
         stored["always_ask_tools"] = sorted(policy.always_ask_tools)
     return stored
 
@@ -122,7 +119,6 @@ async def template_rules(
     kind, key = parsed
     if kind == "builtin":
         found = builtin(key)
-        # Named by its reference, like a company template, so runs and records say which.
         return replace(found, template=ref) if found else None
     template = await db.get(GuardrailTemplate, uuid.UUID(key), populate_existing=refresh)
     if (
@@ -162,11 +158,9 @@ def apply_overrides(
         if change.get("enabled") is False:
             continue
         action = change.get("action")
-        # The user's message stays as written: an input rule only blocks or warns.
         allowed = (
             action in ACTION_STRENGTH
             and ("input" not in rule.stages or action in ("block", "warn"))
-            # Approval follows the template rule's constraints (approval.py).
             and (
                 action != "approval"
                 or (rule.stages == {"tool_args"} and set(rule.packs) <= APPROVAL_PACKS)
@@ -195,7 +189,6 @@ async def resolve(
     if policy.mode == "enforced" or binding is None or binding.mode == "inherit":
         chosen = default if policy.mode != "open" else None
     elif binding.mode == "off":
-        # Off is the agent's choice except for what the company locked.
         return _locked_only(default, policy.locked_rules) if default else None
     else:
         chosen = await template_rules(db, tenant_id, binding.template_ref or "")
@@ -203,7 +196,6 @@ async def resolve(
             logger.warning("agent %s guardrail template unusable; using the default", agent_id)
             chosen = default
         elif default is not None:
-            # The agent's template keeps the company's locked rules too.
             extra = tuple(r for r in default.rules if r.id in policy.locked_rules)
             names = {r.id for r in chosen.rules}
             chosen = replace(

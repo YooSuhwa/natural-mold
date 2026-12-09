@@ -1,6 +1,5 @@
 """Check builder return ownership and stale Room requests across independently served APIs."""
 
-# ruff: noqa: S101 -- assertions describe the product acceptance gate.
 from dataclasses import replace
 from pathlib import Path
 from uuid import UUID, uuid4

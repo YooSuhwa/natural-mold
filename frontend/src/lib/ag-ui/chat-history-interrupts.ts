@@ -44,8 +44,6 @@ function pendingCards(
   slots: readonly Interrupt[],
   readOnlyBatch: boolean,
 ): ThreadAssistantMessagePart[] {
-  // Checkpoint messages can already contain a native ask_user call. Its renderer
-  // accepts responses independently of a synthetic approval card.
   const content = message.content.filter(
     (part) =>
       !(
@@ -106,8 +104,6 @@ function pendingCards(
           (part.toolCallId === call.id ||
             (payload.action_requests.length === 1 && part.toolCallId === slot?.toolCallId)),
       )
-      // A native middleware approval can omit the call ID. Match only one
-      // unanswered call with the same public action inside this message.
       if (index < 0 && !slot?.toolCallId) {
         const key = hashKey([action.name, action.args])
         const matches = content.flatMap((part, offset) =>
@@ -232,7 +228,6 @@ function createPendingHead(
   }
 }
 
-/** Bind visible cards to their own execution while the SDK reads every pending ID from its head. */
 export function restoreAgUiInterrupts(
   messages: readonly ThreadMessage[],
   interrupts: readonly Interrupt[],

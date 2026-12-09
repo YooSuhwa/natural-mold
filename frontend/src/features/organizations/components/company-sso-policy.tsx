@@ -13,7 +13,6 @@ import { useSsoErrorText } from '../lib/sso-error-text'
 
 const MODES: readonly SsoMode[] = ['off', 'optional', 'required']
 
-/** S30 "SSO 필수": needs an active connection, a verified domain and 1–2 break-glass admins. */
 export function CompanySsoPolicy({ tenantId }: { tenantId: string }) {
   const t = useTranslations('orgAdmin.sso.policy')
   const policy = useTenantSsoPolicy(tenantId)

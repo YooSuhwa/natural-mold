@@ -8,8 +8,6 @@ type Eligible = (agentId: string, seat: number) => boolean;
 type QueueEntry = { index: number; approval: Approval; place: Place };
 type Claim = QueueEntry & { agentId: string };
 
-/** Only the first six markers can receive an employee. A marker's position
- * belongs to its wait, even when its employee is absent or already in line. */
 export class ReviewTraffic {
   private readonly line = new Map<string, QueueEntry>();
   private readonly claims = new Map<number, Claim>();
@@ -66,8 +64,6 @@ export class ReviewTraffic {
       const entry = actor.active ? this.line.get(actor.id) : undefined;
       const desk = this.traffic.floor.desks[seat];
       if (!entry || !this.eligible(actor.id, seat)) {
-        // A seat change, nursery exit or a new destination may already have
-        // handed this actor to another controller.
         if (owned) this.traffic.send(seat, desk);
         this.claims.delete(seat);
         continue;
@@ -99,8 +95,6 @@ export class ReviewTraffic {
     this.unblockReorderedLine();
   }
 
-  /** Two employees can trade places when one of several waits for the same
-   * employee ends. Park one at their desk so both destinations can clear. */
   private unblockReorderedLine() {
     const actors = this.traffic.members;
     for (const seat of this.claims.keys()) {

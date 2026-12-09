@@ -77,7 +77,6 @@ __all__ = [
     "stage_participant_cancel_intents",
     "trigger_status_for_run",
 ]
-# Compatibility re-exports: names this module exposed before the I4 split.
 __all__ += ["JsonValue", "select", "AsyncSession", "load_only", "noload", "AgentExecutionTarget"]
 __all__ += ["OrgContext"]
 __all__ += ["load_agent_tree_for_execution", "AgentApiRun", "ConversationRunAgent"]

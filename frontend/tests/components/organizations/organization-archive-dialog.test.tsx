@@ -61,7 +61,6 @@ describe('OrganizationArchiveAction', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Sales 조직을 보관할까요?' })
     expect(dialog).toHaveTextContent('구성원 12명이 조직에 접근할 수 없게 돼요')
     expect(dialog).toHaveTextContent('진행 중인 실행은 중지돼요')
-    // Short confirm: content-sized, no large empty body (capture 06).
     for (const token of DIALOG_HEIGHT.compact.split(' ')) expect(dialog).toHaveClass(token)
     expect(dialog).not.toHaveClass('h-[480px]')
     const submit = screen.getByRole('button', { name: '보관' })

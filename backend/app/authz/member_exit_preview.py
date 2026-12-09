@@ -49,7 +49,7 @@ async def _owned_entry(db: AsyncSession, kind: str, row: ShareRow, user_id: UUID
             raise
         blocked = dict(error.details or {})
     if isinstance(row, Credential) and (bindings := await credential_delete_blockers(db, row.id)):
-        blocked = {**(blocked or {}), **bindings}  # also blocks the delete action
+        blocked = {**(blocked or {}), **bindings}
     return OwnedResource(
         resource_type=kind,
         resource_id=row.id,
@@ -68,13 +68,12 @@ async def _owned(db: AsyncSession, org_id: UUID, user_id: UUID) -> list[OwnedRes
         if model is Agent:
             query = query.where(Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD)
         elif model is Room:
-            # The member governor can settle ownership without access to room content.
             query = query.where(Room.deleted_at.is_(None)).options(
                 load_only(Room.id, Room.archived_at)
             )
         rows = await db.scalars(query.order_by(model.id))
         owned += [await _owned_entry(db, kind.name, row, user_id) for row in rows]
-    items = await db.scalars(  # no transfer path until I-04 (E-01): delete or unpublish
+    items = await db.scalars(
         select(MarketplaceItem)
         .where(MarketplaceItem.org_id == org_id, MarketplaceItem.owner_user_id == user_id)
         .order_by(MarketplaceItem.id)

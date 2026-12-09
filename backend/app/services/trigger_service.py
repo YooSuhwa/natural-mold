@@ -59,7 +59,7 @@ from app.services.trigger_conversation_runtime import (
     ensure_schedule_conversation_runtime_policy,
     resolve_schedule_conversation,
 )
-from app.services.trigger_dispatch_block import (  # F-08: BLOCKED runs (11.6)
+from app.services.trigger_dispatch_block import (
     dispatch_failure_reason,
     dispatch_reason,
     finish_blocked_trigger_run,

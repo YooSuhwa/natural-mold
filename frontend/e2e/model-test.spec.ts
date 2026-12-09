@@ -1,13 +1,5 @@
 import { test, expect } from './fixtures'
 
-// E2E: Model connection test surfaces.
-//
-// Backend interactions are mocked via Playwright `page.route` so this spec can
-// run with or without the FastAPI backend up. Coverage:
-// 1. /models row "Test" → mock 200 response → success card → Show Details →
-//    Curl tab → Copy button.
-// 2. ModelAddDialog Custom ID tab → fill form → Test → mock 401 → 인증 실패
-//    label visible.
 
 const NOW = new Date().toISOString()
 
@@ -128,7 +120,6 @@ test.describe('Model connection test', () => {
       route.fulfill({ json: SUCCESS_RESPONSE }),
     )
 
-    // Grant clipboard so the Copy button doesn't fail in the headless browser.
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
 
     await page.goto('/models')
@@ -140,12 +131,10 @@ test.describe('Model connection test', () => {
 
     await expect(page.getByRole('heading', { name: 'GPT-4o mini 테스트' })).toBeVisible()
 
-    // Success card
     await expect(page.getByText(/연결 성공/)).toBeVisible()
     await expect(page.getByText(/Hello! Connection works/)).toBeVisible()
     await expect(page.getByText(/423 ms/)).toBeVisible()
 
-    // Show details → Curl tab → Copy
     await page.getByTestId('toggle-details').click()
     await page.getByRole('tab', { name: /curl/i }).click()
     await page.getByTestId('copy-curl').click()
@@ -166,12 +155,10 @@ test.describe('Model connection test', () => {
       .click()
     await page.getByRole('tab', { name: '사용자 지정 ID' }).click()
 
-    // Fill required fields. Provider defaults to "openai" so we just set ID.
     await page.getByLabel('모델 ID').fill('gpt-x-preview')
 
     await page.getByTestId('custom-test-button').click()
 
-    // Error card with 인증 실패 label
     await expect(page.getByText(/인증 실패/)).toBeVisible()
     await expect(page.getByText(/Invalid API key supplied/)).toBeVisible()
   })

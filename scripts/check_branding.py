@@ -27,11 +27,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# -- Configuration -----------------------------------------------------------
 
 FORBIDDEN_IDENTIFIER_PATTERNS: tuple[re.Pattern[str], ...] = ()
 
-# Source roots to scan (production code & user-facing docs)
 SOURCE_ROOTS = [
     "backend/app",
     "backend/tests",
@@ -42,10 +40,8 @@ SOURCE_ROOTS = [
     "scripts",
 ]
 
-# Top-level user-facing docs to scan (governance/ADRs are exempt below)
 TOP_LEVEL_DOCS = ["README.md"]
 
-# Product docs to scan (ARCHITECTURE/PRD/etc — not ADRs)
 PRODUCT_DOCS = [
     "docs/ARCHITECTURE.md",
     "docs/PRD.md",
@@ -54,7 +50,6 @@ PRODUCT_DOCS = [
     "docs/tool-setup-guide.md",
 ]
 
-# Files whose contents are governed separately from the source/doc scan.
 WHITELIST_PATHS = {
     "PLAN.md",
     "docs/archive/agent-sessions/CHECKPOINT.md",
@@ -64,8 +59,6 @@ WHITELIST_PATHS = {
     "backend/tests/test_branding.py",
 }
 
-# Directory prefixes whose contents are skipped entirely
-# (archives, build outputs, vendored deps, decision records)
 SKIP_PREFIXES = (
     "tasks/",
     "node_modules/",
@@ -75,12 +68,11 @@ SKIP_PREFIXES = (
     "build/",
     "frontend/.next/",
     "backend/.venv/",
-    "docs/design-docs/",  # ADRs document third-party borrowings by design
-    "docs/exec-plans/",  # execution plans may reference sources
-    "docs/references/",  # reference materials
+    "docs/design-docs/",
+    "docs/exec-plans/",
+    "docs/references/",
 )
 
-# File extensions to scan for the forbidden identifier
 SOURCE_EXTENSIONS = {
     ".py",
     ".ts",
@@ -97,20 +89,14 @@ SOURCE_EXTENSIONS = {
     ".sql",
 }
 
-# Package manifests to inspect for forbidden scopes
 PACKAGE_JSON_FILES = ["frontend/package.json"]
 PYPROJECT_FILES = ["backend/pyproject.toml"]
 FORBIDDEN_NPM_SCOPE_PREFIXES: tuple[str, ...] = ()
 FORBIDDEN_PYPI_PREFIXES: tuple[str, ...] = ()
 
-# Asset hash blacklist — populate with known third-party logo SHA-256 hashes.
-# Empty by default; a future contributor can add hashes after policy review.
 ASSET_HASH_BLACKLIST: set[str] = set()
 ASSET_DIRS = ["frontend/public", "frontend/src/assets"]
 ASSET_EXTENSIONS = {".svg", ".png", ".jpg", ".jpeg", ".webp", ".ico", ".gif"}
-
-
-# -- Helpers -----------------------------------------------------------------
 
 
 def _is_skipped(rel_path: str) -> bool:

@@ -28,7 +28,6 @@ type Ending = Pick<Delivery, "key" | "agentId"> & {
 export interface OfficeRoomState {
   status: ReadStatus;
   staff?: Staff;
-  /** The live server requested a replacement snapshot in this observer's scope. */
   replacingRoster?: boolean;
   workKnown: boolean;
   deliveries: readonly Delivery[];
@@ -50,7 +49,6 @@ function isDenied(error: unknown): boolean {
   return error instanceof ApiError && [401, 403, 404].includes(error.status);
 }
 
-/** A room has one timeline subscription and two room-wide supplementary reads. */
 export class OfficeRoomReader {
   private state = empty("loading");
   private readonly listeners = new Set<() => void>();
@@ -240,7 +238,6 @@ export class OfficeRoomReader {
       try {
         if (!(await checkIdentity(signal))) return;
 
-        // Losing either read's authorization scrubs the view without waiting for its peer.
         const onFailure = (error: unknown): undefined => {
           if (!signal.aborted && isDenied(error)) retryDenied();
           return undefined;
@@ -267,8 +264,6 @@ export class OfficeRoomReader {
           });
           return;
         }
-        // Completed assignments are absent from the active read. Recheck all displayed
-        // historical collaboration together before exposing their private relationships.
         try {
           await collaboration.refreshHistory(
             timeline.getSnapshot(),
@@ -277,11 +272,9 @@ export class OfficeRoomReader {
           );
         } catch (error) {
           if (!signal.aborted && isDenied(error)) retryDenied();
-          // A failed supplementary read has already purged its private projection.
         }
         if (signal.aborted) return;
 
-        // Private collaboration fields belong to the scope-checked board and shelf projection.
         const latest = timeline.getSnapshot();
         const assignments = reconcileWork(
           active.map(({ collaboration: _collaboration, ...work }) => work),
@@ -306,8 +299,6 @@ export class OfficeRoomReader {
         const attempts = new Map<string, number>();
         for (const row of latest.assignments)
           attempts.set(row.taskId, Math.max(attempts.get(row.taskId) ?? 0, row.attemptNo));
-        // The active list can lose a finished run between the initial assignment and
-        // pickup. The current room timeline still proves the original recipient.
         const observable = latest.assignments.filter((row) =>
           row.status !== "canceled" && row.status !== "rejected" &&
           row.assignee.kind === "agent" && row.assignee.id && members.has(row.assignee.id) &&
@@ -339,8 +330,6 @@ export class OfficeRoomReader {
             agentId,
             status,
           }));
-        // A read started before an editor save may arrive afterwards. Preserve the
-        // newer appearance only for members this read still authorizes, using its ACL.
         const saved = new Map(
           this.state.staff?.employees.map((employee) => [
             employee.agentId,
@@ -461,7 +450,6 @@ export class OfficeRoomReader {
         stale();
       } else if (next.status === "ready") {
         if (next.items !== last.items) {
-          // A replay can complete a wait this viewer already saw on the same cursor.
           for (const item of next.items) {
             if (item.kind !== "wait" || item.waitReason !== "approval" || !item.assignmentId) continue;
             if (item.status === "pending" && item.canDecide === true) {
@@ -478,8 +466,6 @@ export class OfficeRoomReader {
           next.assignments !== last.assignments ||
           next.items !== last.items
         ) {
-          // Redact edited or withdrawn work before the next read. An unrelated chat
-          // message leaves other employees' confirmed work and leisure uninterrupted.
           const staff = this.state.staff;
           if (staff) {
             const rows = reconcileWork(staff.assignments, next);
@@ -539,8 +525,6 @@ export class OfficeRoomReader {
       )
         return;
       if (!request) return reload();
-      // A room with many pending approvals may still be reading when the 15 s clock
-      // fires. Check for identity changes without restarting that authorized read.
       if (visibleIdentityCheck) return;
       const check = new AbortController();
       visibleIdentityCheck = check;

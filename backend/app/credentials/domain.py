@@ -28,15 +28,12 @@ class TestRequestSpec:
     ``[{"type": "responseSuccessBody", "key": "ok", "value": True}]``.
     """
 
-    # Class name starts with "Test"; opt out of pytest collection — it's a
-    # credential-test *recipe*, not a unit test.
     __test__ = False
 
     request: dict[str, Any]
     rules: list[dict[str, Any]] = field(default_factory=list)
 
 
-# Type alias for the optional preAuthentication hook used by OAuth2 definitions.
 # Receives the decrypted credential payload and returns the patch (e.g. fresh
 # ``access_token`` and ``expires_at``) to merge back in.
 PreAuthCallable = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
@@ -56,11 +53,7 @@ class CredentialDefinition:
     pre_authentication: PreAuthCallable | None = None
     extends: list[str] = field(default_factory=list)
     category: str = "general"
-    # 10.4/Q4: an account that belongs to one person (mail, train/forest booking, OAuth
-    # user tokens). Never lent to others: no sharing, no transfer, no ``shared`` mode.
     personal: bool = False
-    # D18/Q14 hosts this credential type is sent to; the default ``allowed_hosts`` of a
-    # new credential (and the m87 backfill). Empty for generic HTTP/MCP types.
     hosts: tuple[str, ...] = ()
 
     def serialize(self) -> dict[str, Any]:

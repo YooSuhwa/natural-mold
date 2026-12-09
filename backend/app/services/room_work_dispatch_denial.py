@@ -81,8 +81,6 @@ async def settle_queued_dispatch_denial(
         if assignment.queue_priority > 0:
             from app.services.room_work_resume import waiting_room_answer
 
-            # The same validated checkpoint and sealed intent as a real resume.
-            # Reading it needs the slot, but does not create an input or a child run.
             await waiting_room_answer(db, assignment.id)
         else:
             task = await db.get_one(RoomTask, assignment.task_id)

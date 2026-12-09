@@ -66,8 +66,6 @@ function isConcatenation(node) {
   return ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken
 }
 
-// Keep path segments on either side of a dynamic ID so template literals and
-// concatenation enforce the same boundary. Only URL-shaped strings are matched.
 function pathPattern(node) {
   if (isString(node)) return node.text
   if (ts.isTemplateExpression(node))
@@ -130,7 +128,6 @@ export function scanChatContract(root) {
       const target = resolved.startsWith(shared)
         ? resolved.replace(shared, 'src/lib/ag-ui/')
         : resolved
-      // Keep the existing frontend import paths while the wire implementation is shared.
       const bridge = resolved.startsWith(shared) && target === file &&
         ts.isExportDeclaration(node) && !node.exportClause
       const sharedClientStore = file === shared + 'room-client.ts' && target === roomStore
@@ -253,8 +250,6 @@ export function scanChatContract(root) {
         const path = pathPattern(node)
         const roomRoute =
           /(?:\/api|^\*?)\/rooms\/[^/?#]+(?:\/assignments\/[^/?#]+)?\/(ag-ui|snapshot|history|commands|read)(?:[/?#]|$)/.exec(path)
-        // A shared room base may already contain the room ID. Check the
-        // relative suffix too, without granting the room client personal URLs.
         const suffix =
           /^\*?\/(?:assignments\/[^/?#]+\/)?(ag-ui|snapshot|history|commands|read)(?:[/?#]|$)/.exec(path)
         const relativeRoom =

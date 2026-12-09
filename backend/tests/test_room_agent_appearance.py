@@ -102,7 +102,6 @@ async def test_shared_outfit_survives_reopen_conflicts_and_a_versioned_reset(
         assert (await raw_client.get(path)).json() == saved.json()
     assert (await raw_client.get(another_room)).json() == (await raw_client.get(first_path)).json()
 
-    # The same version also protects another tab and a retry after losing the save response.
     for appearance in (SECOND_OUTFIT, OUTFIT, None):
         stale = await raw_client.put(
             another_room,

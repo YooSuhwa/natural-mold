@@ -13,10 +13,6 @@ import type {
   TenantRole,
 } from '@/lib/types/tenant-admin'
 
-/**
- * Company writes compare `If-Match` with `etag(tenant.updated_at)` as an exact string,
- * which is Python's `+00:00` ISO form, while response bodies serialize UTC as `Z`.
- */
 export function tenantVersionHeader(updatedAt: string): Record<string, string> {
   return { 'If-Match': `"${updatedAt.replace(/Z$/, '+00:00')}"` }
 }
@@ -41,13 +37,11 @@ function write(method: string, version: string | null, body?: unknown): RequestI
   }
 }
 
-/** S05 company profile and policies, S06 members and invitations (B-11, E-09). */
 export const tenantAdminApi = {
   rename: (tenantId: string, name: string, version: string) =>
     apiFetch<TenantOverview>(tenantPath(tenantId), write('PATCH', version, { name })),
 
   getPolicies: (tenantId: string) => apiFetch<TenantPolicies>(tenantPath(tenantId, '/policies')),
-  /** Company limits with this month's use and the runs in progress (company admins, auditors). */
   getLimits: (tenantId: string) => apiFetch<UsageLimitView>(tenantPath(tenantId, '/limits')),
   putPolicies: (tenantId: string, data: TenantPoliciesUpdate, version: string) =>
     apiFetch<TenantPolicies>(tenantPath(tenantId, '/policies'), write('PUT', version, data)),

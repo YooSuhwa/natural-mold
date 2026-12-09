@@ -27,8 +27,6 @@ async def deliver_trigger_success(
 ) -> AgentTriggerRun:
     trigger, run, conversation = materialized.trigger, materialized.run, materialized.conversation
     if refused_run_id is not None:
-        # Memory recall and consolidation read the run's preview; a refused request is
-        # kept only in the conversation history, as a chat run keeps it (A1, A2).
         refused = await db.get(ConversationRun, refused_run_id)
         if refused is not None:
             refused.input_preview = REFUSED_INPUT_PREVIEW

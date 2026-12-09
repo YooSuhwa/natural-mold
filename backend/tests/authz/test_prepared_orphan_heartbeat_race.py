@@ -51,15 +51,13 @@ async def test_orphan_scan_rechecks_locked_owner_and_heartbeat(
         )
         await db.commit()
 
-        terminalize = recovery._terminalize  # noqa: SLF001
+        terminalize = recovery._terminalize
         candidates_attempted = 0
 
         async def after_scan(*args: Any, **kwargs: Any) -> bool:
             nonlocal candidates_attempted
             candidates_attempted += 1
             if change in ("fresh_heartbeat", "new_owner"):
-                # The candidate query has closed. Commit the owner's independent
-                # transaction before recovery acquires its terminalization lock.
                 async with TestSession() as writer:
                     values = (
                         {"heartbeat_at": fresh}

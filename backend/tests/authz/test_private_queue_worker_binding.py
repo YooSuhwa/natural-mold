@@ -18,7 +18,6 @@ from tests.integration._seed import seed_conversation_with_agent
 async def test_foreign_run_binding_fails_input_without_mutating_foreign_run(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch, launch: bool
 ) -> None:
-    # Given a claimed input linked to a run belonging to another conversation.
     conversation_id = await seed_conversation_with_agent()
     foreign_id = await seed_conversation_with_agent()
     conversation = await db.get(Conversation, conversation_id)
@@ -51,14 +50,12 @@ async def test_foreign_run_binding_fails_input_without_mutating_foreign_run(
     await db.commit()
     monkeypatch.setattr(worker, "async_session", TestSession)
 
-    # When launch or failure recovery handles the malformed claimed input.
     with queue_resource_sql(db) as statements:
         if launch:
             assert await worker.launch_claimed_input(queued.id) is None
         else:
             await worker._fail_claimed_input(queued.id, error_code="queue_binding_invalid")
 
-    # Then only that input is failed; the unrelated run remains queued.
     await db.refresh(queued)
     await db.refresh(run)
     assert queued.status == "failed"

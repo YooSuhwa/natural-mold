@@ -15,7 +15,7 @@ from app.models.room_file import RoomFileObject, RoomFilePublication
 from app.models.room_journal import RoomCommandReceipt
 from tests.authz.head_template_database import alembic_config
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
-from tests.integration.test_room_schema_migration import (  # noqa: PLC2701
+from tests.integration.test_room_schema_migration import (
     Actor,
     _insert_rows,
     _reject,
@@ -164,7 +164,6 @@ def test_file_publications_remain_within_room_and_company(monkeypatch: pytest.Mo
             ]
             first = files[0]
             for other in files[1:]:
-                # The source lease must retain both its room and its organization/company.
                 move = sa.update(RoomFileObject).where(RoomFileObject.id == first["object_id"])
                 for fields in (
                     {"room_id": other["room_id"]},

@@ -3,13 +3,6 @@ import type { APIRequestContext } from '@playwright/test'
 
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
-// workflow-nodes-plan: every remaining node kind in one published workflow, end to end on the
-// keyless scripted model and the job worker. The scripted agent lists two topics (it answers
-// arrays with two items), so the for_each step runs two children; the parallel step runs two
-// agents; the llm step and the llm decision use the system model (the question carries
-// E2E_WORKFLOW_YES, so it says yes); the switch takes the "news" case for the topic "뉴스";
-// the ask step waits for the runner's written answer, given on the run page; notify sends one
-// notification; the tool step reads the current time.
 const API =
   process.env.E2E_API_BASE_URL ?? `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8001'}`
 const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'
@@ -221,7 +214,6 @@ test.describe('workflow nodes — every remaining kind', () => {
       inputs: { topic: '뉴스' },
     })
     await page.goto(`/workflows/${workflowId}/runs/${run.id}`)
-    // The ask step: answered right on the run page.
     await expect(page.getByText('어느 지역 기준인가요?')).toBeVisible(SLOW)
     await page.getByRole('textbox', { name: '답' }).fill('서울')
     await page.getByRole('button', { name: '답 보내기' }).click()

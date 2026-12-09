@@ -30,7 +30,6 @@ describe('EmptyState', () => {
 
   it('does not render description when not provided', () => {
     render(<EmptyState title="No items" />)
-    // Only the title text should be present
     const texts = screen.getAllByText(/./i)
     expect(texts).toHaveLength(1)
   })

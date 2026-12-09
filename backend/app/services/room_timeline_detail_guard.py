@@ -73,8 +73,6 @@ async def room_detail_hints(
         .where(active_agent_stop(key.tenant_id, Agent.id, Agent.user_id))
         .exists()
     )
-    # Each source's primary key distinguishes two rows written by the same transaction.
-    # Only the token for the current revision (and latest physical link) matters.
     room_sources = (a, req, task, msg, rev, receipt, journal, RoomAgent, RoomMemberPeriod)
     sources = (*room_sources, Agent, link, binding, conv, run, ConversationRunInput, RoomDelivery)
     versions = [
@@ -154,7 +152,6 @@ async def room_detail_hints(
             *(m.org_id == key.org_id for m in (*room_sources, Agent)),
         )
     )
-    # If the keyring is unavailable or changes, a previously signed anchor must be proved again.
     try:
         key_ids = tuple(k.key_id for k in key_provider.get_keys())
     except RuntimeError:

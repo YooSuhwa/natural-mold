@@ -22,7 +22,6 @@ pytestmark = pytest.mark.integration
 async def test_concurrent_seed_creates_one_explicit_development_membership_on_b11(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given: two development backends share a freshly migrated, owned test database.
     monkeypatch.setattr(settings, "app_env", "dev")
     monkeypatch.setattr(settings, "e2e_seed_user_enabled", True)
     monkeypatch.setattr(settings, "e2e_user_email", "native-e2e-scope@example.test")
@@ -40,11 +39,9 @@ async def test_concurrent_seed_creates_one_explicit_development_membership_on_b1
                 seeded.append(user.id)
 
         try:
-            # When: both seed transactions attempt to create account and org enrollment.
             async with anyio.create_task_group() as tasks:
                 tasks.start_soon(seed_once)
                 tasks.start_soon(seed_once)
-            # Then: both resolve the same explicitly enrolled account without duplicates.
             assert len(seeded) == 2 and seeded[0] == seeded[1]
             async with sessions() as db:
                 assert await db.scalar(select(func.count()).select_from(User)) == 1

@@ -123,7 +123,6 @@ def test_upgrade_backfills_owner_attribution_and_org_spend(
     for axis, org in (("user", "o1"), ("agent", "o2"), ("model", "o1")):
         query = f"SELECT org_id, tenant_id FROM daily_spend_{axis}"  # noqa: S608
         assert _all(connection, query) == [(org, "t1")]
-    # The UPSERT key is now organization-scoped: the same day/user in another org is a row.
     connection.exec_driver_sql(
         "INSERT INTO daily_spend_user VALUES "
         "('t', '2026-10-01', 'u1', 2, 3, 4, 5, NULL, 'o2', 't1')"
@@ -141,7 +140,6 @@ def test_downgrade_restores_the_prior_schema(lane: tuple[Connection, ModuleType]
         "('t', '2026-10-01', 'u1', 2, 3, 4, 5, NULL, 'o2', 't1')"
     )
     migration.downgrade()
-    # Per-organization rows for the same day/user fold into one row with summed totals.
     assert _all(
         connection,
         "SELECT id, total_tokens_in, total_tokens_out, total_cost_usd, request_count "

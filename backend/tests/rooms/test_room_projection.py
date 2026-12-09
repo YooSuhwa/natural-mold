@@ -140,7 +140,6 @@ async def test_archived_read_grants_and_scoped_repair_after_soft_delete(db: Asyn
     assert fill.failed == 0
     assert {t for t in store.stored() if t.object.startswith("room:")} == expected
     await age_activity(db)
-    # Simulate a missed lifecycle hook with surviving grants and stale stored tuples.
     room.deleted_at = START
     await db.commit()
     assert await resource_scope(db, "room", room.id) is None

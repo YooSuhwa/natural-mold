@@ -47,10 +47,8 @@ AttachmentForm = Literal[
     "image", "image_no_vision", "image_description", "text", "pdf", "unsupported"
 ]
 
-# Provider image limits differ (Anthropic 5 MB, OpenAI 20 MB); stay under the lowest.
 MAX_IMAGE_BYTES = 3_750_000
 MAX_IMAGE_SIDE = 1568
-# Older images are replaced by a note so a long conversation stays under provider caps.
 MAX_IMAGES_PER_CALL = 8
 MAX_TEXT_CHARS = 50_000
 _PROVIDER_IMAGE_MIMES = frozenset({"image/jpeg", "image/png", "image/gif", "image/webp"})
@@ -73,9 +71,6 @@ class AttachmentInputs:
     files: Mapping[str, AttachmentFile]
     supports_vision: bool | None
     describe_image: Callable[[Mapping[str, Any], str], Awaitable[str]] | None = None
-    # Uploads linked to the conversation after the run started (an instruction for the
-    # working run, C2-c): looked up by id, in the run's own scope, the first time a
-    # model call refers to them.
     load: Callable[[Collection[str]], Awaitable[Mapping[str, AttachmentFile]]] | None = None
 
 
@@ -143,8 +138,6 @@ def _input_parts(payload: Any) -> tuple[list[Any], list[Any]] | None:
     if isinstance(messages, list):
         return [], messages
     if isinstance(messages, Overwrite) and isinstance(messages.value, list):
-        # Only build_fork_overwrite_input can construct this Python object. Its history came
-        # from the checkpointer. The untrusted tail starts at the recorded append boundary.
         count = payload.get(FORK_APPEND_COUNT, 0)
         if type(count) is int and 0 <= count <= len(messages.value):
             split = len(messages.value) - count
@@ -330,7 +323,6 @@ class AttachmentInputMiddleware(AgentMiddleware):
         }
         if not wanted:
             return
-        # Asked once per id: a file still missing stays a note, as at the run's start.
         self._looked_up.update(wanted)
         found = await self._load_files(wanted)
         self._files.update({key: value for key, value in found.items() if key in wanted})
@@ -382,7 +374,6 @@ class AttachmentInputMiddleware(AgentMiddleware):
         except _PdfEncryptedError:
             return _note(ref, "암호가 걸린 PDF라 내용을 전달하지 못했습니다")
         except Exception:
-            # A malformed PDF can fail anywhere in the parser; it must not fail the run.
             logger.warning("attachment pdf read failed id=%s", attachment.id, exc_info=True)
             return _note(ref, "PDF를 읽지 못해 전달하지 못했습니다")
         if not text:
@@ -412,7 +403,6 @@ class AttachmentInputMiddleware(AgentMiddleware):
                 else self._block(ref, image_allowed=str(ref["id"]) in allowed_images)
                 for position, ref in enumerate(refs)
             ]
-            # This projection exists only on the model request, outside graph state.
             metadata = (
                 {STEER_ATTACHMENT_PROJECTION: (refs, content_digest(blocks))}
                 if message.response_metadata.get(STEER_INPUT_MARKER)
@@ -437,7 +427,6 @@ class AttachmentInputMiddleware(AgentMiddleware):
                 for position, ref in enumerate(_refs_of(message))
                 if ref.get("form") == "image_description" and ref["id"] in self._files
             ][-MAX_IMAGES_PER_CALL:]
-            # Keep private history reads and the extra text in a model request bounded.
             text_limit = MAX_DESCRIPTION_INPUT_CHARS // max(len(recent), 1)
             for index, position, ref in recent:
                 note = await self._describe_image(

@@ -76,8 +76,6 @@ def _replacement_process(run_id: UUID, worker: str, control: Connection) -> None
 async def _ready_replacement(
     run_id: UUID, worker: str
 ) -> AsyncIterator[Callable[[], Awaitable[None]]]:
-    # Cold interpreter and SDK imports are outside the timed handoff. The second
-    # process cannot claim the row until the original model's first send fails.
     spawn = multiprocessing.get_context("spawn")
     parent, child = spawn.Pipe()
     replacement = spawn.Process(target=_replacement_process, args=(run_id, worker, child))
@@ -144,7 +142,6 @@ async def test_gateway_retry_fences_replaced_worker_before_second_send(
         )
 
         async def admission() -> None:
-            # Pause before the real durable admission on the second attempt.
             if gateway.models:
                 first_attempt_failed.set()
                 await handoff_committed.wait()

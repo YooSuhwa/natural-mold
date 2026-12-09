@@ -9,10 +9,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-import run_coverage_gate  # noqa: E402
-from check_coverage_baseline import CoverageContractError  # noqa: E402
+import run_coverage_gate
+from check_coverage_baseline import CoverageContractError
 
-from tests.test_coverage_governance import (  # noqa: E402
+from tests.test_coverage_governance import (
     _coverage_repo,
     _write_measurement_report,
 )

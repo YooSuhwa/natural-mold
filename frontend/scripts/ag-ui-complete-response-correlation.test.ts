@@ -26,7 +26,6 @@ type Signal = {
 type Source = { page: object; frame: object }
 type Receiver = (source: Source, value: unknown) => unknown
 
-/** Deliver each independent Playwright-side event in a controlled, explicit order. */
 async function setup() {
   const frame = {}
   const exposeBinding = vi

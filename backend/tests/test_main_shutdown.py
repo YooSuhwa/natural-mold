@@ -15,7 +15,6 @@ from app.runtime_lifecycle import lifespan_cleanup_boundary, run_shutdown_steps
 
 @pytest.mark.asyncio
 async def test_shutdown_steps_continue_after_failure_in_order() -> None:
-    # Given three resource owners where the first close fails.
     calls: list[str] = []
 
     class FirstCloseFailure(RuntimeError):
@@ -31,10 +30,8 @@ async def test_shutdown_steps_continue_after_failure_in_order() -> None:
     async def third() -> None:
         calls.append("third")
 
-    # When ordered teardown runs.
     errors = await run_shutdown_steps((("first", first), ("second", second), ("third", third)))
 
-    # Then every owner is attempted and the primary cleanup error is retained.
     assert calls == ["first", "second", "third"]
     assert len(errors) == 1
     assert isinstance(errors[0], FirstCloseFailure)
@@ -42,7 +39,6 @@ async def test_shutdown_steps_continue_after_failure_in_order() -> None:
 
 @pytest.mark.asyncio
 async def test_lifespan_boundary_preserves_body_error_after_cleanup_failure() -> None:
-    # Given a body failure and a later cleanup failure.
     class BodyFailure(RuntimeError):
         pass
 
@@ -56,18 +52,15 @@ async def test_lifespan_boundary_preserves_body_error_after_cleanup_failure() ->
         cleanup_called = True
         return [CleanupFailure()]
 
-    # When the body exits through the cleanup boundary.
     with pytest.raises(BodyFailure):
         async with lifespan_cleanup_boundary(cleanup):
             raise BodyFailure
 
-    # Then cleanup ran but did not replace the primary body error.
     assert cleanup_called is True
 
 
 @pytest.mark.asyncio
 async def test_lifespan_boundary_raises_cleanup_error_without_body_failure() -> None:
-    # Given a successful body and one cleanup failure.
     class CleanupFailure(RuntimeError):
         pass
 
@@ -76,7 +69,6 @@ async def test_lifespan_boundary_raises_cleanup_error_without_body_failure() -> 
     async def cleanup() -> list[BaseException]:
         return [failure]
 
-    # When the body exits normally, then the first cleanup failure is raised.
     with pytest.raises(CleanupFailure) as caught:
         async with lifespan_cleanup_boundary(cleanup):
             pass
@@ -85,7 +77,6 @@ async def test_lifespan_boundary_raises_cleanup_error_without_body_failure() -> 
 
 @pytest.mark.asyncio
 async def test_lifespan_cleans_up_when_inner_startup_enter_fails(monkeypatch) -> None:
-    # Given startup has acquired resources before its context entry fails, and cleanup also fails.
     calls: list[str] = []
 
     class StartupFailure(RuntimeError):
@@ -108,12 +99,10 @@ async def test_lifespan_cleans_up_when_inner_startup_enter_fails(monkeypatch) ->
     monkeypatch.setattr(main, "_lifespan_started", failing_startup)
     monkeypatch.setattr(main, "shutdown_runtime_resources", cleanup)
 
-    # When FastAPI enters the public lifespan.
     with pytest.raises(StartupFailure) as caught:
         async with main.lifespan(FastAPI()):
             pass
 
-    # Then cleanup runs once and cannot replace the startup failure.
     assert caught.value is startup_failure
     assert calls == ["cleanup"]
 
@@ -122,7 +111,6 @@ async def test_lifespan_cleans_up_when_inner_startup_enter_fails(monkeypatch) ->
 async def test_runtime_shutdown_disposes_database_after_checkpointer_close_failure(
     monkeypatch,
 ) -> None:
-    # Given ordered shutdown collaborators and a checkpointer close failure.
     import app.agent_runtime.checkpointer as checkpointer
     import app.agent_runtime.event_broker as event_broker
     import app.agent_runtime.tool_factory as tool_factory
@@ -199,10 +187,8 @@ async def test_runtime_shutdown_disposes_database_after_checkpointer_close_failu
     monkeypatch.setattr(checkpointer, "shutdown_checkpointer", close_checkpointer)
     monkeypatch.setattr(database, "shutdown_database", dispose_database)
 
-    # When the production shutdown sequence runs.
     errors = await runtime_lifecycle.shutdown_runtime_resources()
 
-    # Then database disposal follows checkpointer shutdown despite its failure.
     assert calls == [
         "skill_worker",
         "run_registry",

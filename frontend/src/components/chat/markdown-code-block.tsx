@@ -15,9 +15,7 @@ export function CodeBlock({ language, code }: { language: string; code: string }
       await navigator.clipboard.writeText(code)
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
-    } catch {
-      // clipboard API may not be available
-    }
+    } catch {}
   }, [code])
 
   return (

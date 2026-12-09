@@ -48,13 +48,13 @@ async def test_denied_queue_dispatch_pauses_and_audits_once(db, install) -> None
     await db.commit()
     install(_service("enforce"))
     assert await _claim(db, conversation_id) is None
-    assert await _claim(db, conversation_id) is None  # paused: no second decision/audit
+    assert await _claim(db, conversation_id) is None
     await db.refresh(queued)
     assert queued.status == "pending" and queued.run_id is None
     assert await _paused(conversation_id)
     [audit] = await _blocked_audits()
     assert (audit.reason_code, audit.outcome) == ("permission_revoked", "denied")
-    assert audit.target_owner_user_id == TEST_USER_ID  # the agent's owner
+    assert audit.target_owner_user_id == TEST_USER_ID
     assert audit.event_metadata is not None
     assert audit.event_metadata["invoker_type"] == "queue"
     assert audit.event_metadata["source_id"] == str(conversation_id)

@@ -40,8 +40,6 @@ function useRoomObservation(
   assignmentId: string | null = null,
   locationScope?: string | null,
 ) {
-  // Both callers key their component by the room or assignment. Observers never
-  // reuse an authorized projection in a different scope.
   const [store] = useState(() => new RoomTimelineStore(roomId, assignmentId))
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
   const active = useRef<AbortSignal | null>(null)
@@ -289,8 +287,6 @@ function RoomChatSurface({
     room.textCommandsAvailable === true &&
     !room.archived_at &&
     room.permissions.includes('can_post')
-  // An accepted deletion invalidates the old timeline. Keep the command's identity in
-  // this room session while the new snapshot replaces the row and its action controls.
   const deleteWork = useRoomDeleteWork({
     messages: state.messages,
     assignments: state.assignments,
@@ -306,8 +302,6 @@ function RoomChatSurface({
       .map((item) => [item.id, item.version, item.status]),
   ])
   useRefreshRoomFiles(room.id, fileRevision)
-  // EOF or admission backoff can resume from the last applied cursor. A policy
-  // or membership reset clears the cursor and removes this entire protected surface.
   const reconnecting = state.status === 'retrying' && state.cursor !== null
   if (state.status !== 'ready' && !reconnecting)
     return <ObservationStatus status={state.status} retry={retry} />

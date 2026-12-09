@@ -1,23 +1,12 @@
 import type { SkillDraftBrief } from '@/lib/stores/chat-skill-builder'
 import type { SkillBuilderFileEntry } from '@/lib/types/skill-builder'
 
-/**
- * 상태 카드 파생 로직 (M7 — skill-studio 목업 차용).
- *
- * 목업의 검증 행(Portable frontmatter / 트리거 명확성 / Moldy 메타 분리 /
- * 런타임 호환 / Credential / 샌드박스 / 평가)을 **실제 검증기 이슈 코드**로
- * 매핑한다. 목업의 "5/5 통과" 고정 카운트는 실데이터(이슈 리스트)와 맞지 않아
- * 통과/주의/오류 3상태로 각색 (CHECKPOINT M7 감사 노트).
- */
-
 export type StatusTone = 'pass' | 'good' | 'warn' | 'error' | 'pending' | 'none'
 
 export interface StatusRow {
   readonly key: 'frontmatter' | 'moldyMetadata' | 'trigger' | 'secrets' | 'other'
   readonly tone: StatusTone
-  /** 이슈에서 온 부가 설명 (첫 이슈 메시지). */
   readonly detail: string | null
-  /** 'other' 행 전용 — 미분류 이슈 개수 (라벨 보간). */
   readonly count?: number
 }
 
@@ -79,7 +68,6 @@ function firstMessage(matched: ValidationIssue[]): string | null {
   return significant?.message ?? null
 }
 
-/** 검증 이슈 코드 → 목업의 체크 행. 검증 전(validation null)은 전부 pending. */
 export function deriveStatusRows(validation: unknown): StatusRow[] {
   if (!isRecord(validation)) {
     return [
@@ -104,9 +92,6 @@ export function deriveStatusRows(validation: unknown): StatusRow[] {
   ])
   const trigger = byPrefix(['WEAK_TRIGGER_DESCRIPTION', 'SCAFFOLDING_MARKER'])
   const secrets = byPrefix(['SECRET_DETECTED'])
-  // 폴백 행(R3): 헤드 pill은 전체 error/warning 카운트를 쓰는데 상세 행이
-  // 부분집합만 매핑하면 "오류 1 / 상세 전부 통과" 모순이 생긴다 — 위 버킷에
-  // 안 잡힌 유의미(비-info) 이슈는 "기타 검사 N건"으로 노출한다.
   const bucketed = new Set([...frontmatter, ...moldyMetadata, ...trigger, ...secrets])
   const other = issues.filter((issue) => !bucketed.has(issue) && issue.severity !== 'info')
 
@@ -117,7 +102,6 @@ export function deriveStatusRows(validation: unknown): StatusRow[] {
       tone: rowTone(moldyMetadata, 'pass'),
       detail: firstMessage(moldyMetadata),
     },
-    // 목업의 "양호"(good) — 트리거 문구는 통과여도 품질 신호라 별도 톤.
     { key: 'trigger', tone: rowTone(trigger, 'good'), detail: firstMessage(trigger) },
     { key: 'secrets', tone: rowTone(secrets, 'pass'), detail: firstMessage(secrets) },
   ]
@@ -137,10 +121,6 @@ export interface RailFileEntry {
   readonly size: number
 }
 
-/**
- * 레일 파일 목록 — 라이브 brief(런마다 갱신)가 있으면 우선, 없으면 파일 API
- * (진입 직후·improve 시드 표시용). 캡처 13에서 발견한 "진입 직후 빈 레일" 해소.
- */
 export function mergeRailFiles(
   brief: SkillDraftBrief | undefined,
   apiFiles: readonly SkillBuilderFileEntry[] | undefined,

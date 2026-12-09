@@ -28,14 +28,12 @@ async def test_api_envelopes_persist_original_deployment_public_id_snapshot(
     api_case: ApiCase,
     private_scopes: PrivateScopes,
 ) -> None:
-    # Given: an accepted deployment with an input-derived public identifier.
     deployment = api_case.first
     deployment_public_id = "snapshot-deployment-original"
     deployment.public_id = deployment_public_id
     await db.commit()
     principal = ApiKeyPrincipal(api_case.key, private_scopes.first.user_id, private_scopes.first)
 
-    # When: actual API Thread and Run writers persist their envelopes without a provider invocation.
     thread = await runtime_service.create_thread(
         db,
         principal=principal,
@@ -56,7 +54,6 @@ async def test_api_envelopes_persist_original_deployment_public_id_snapshot(
     await db.commit()
     db.expunge_all()
 
-    # Then: stored envelopes retain the accepted identifier after a later rename.
     stored_thread = await db.scalar(select(AgentApiThread).where(AgentApiThread.id == thread.id))
     stored_run = await db.scalar(select(AgentApiRun).where(AgentApiRun.id == run.id))
     assert stored_thread is not None
@@ -70,7 +67,6 @@ async def test_trigger_run_persists_original_trigger_name_snapshot(
     api_case: ApiCase,
     private_scopes: PrivateScopes,
 ) -> None:
-    # Given: a persisted trigger whose name is distinct from its later rename.
     trigger_name = "Snapshot trigger original"
     trigger = AgentTrigger(
         org_id=private_scopes.first.org_id,
@@ -85,13 +81,11 @@ async def test_trigger_run_persists_original_trigger_name_snapshot(
     db.add(trigger)
     await db.commit()
 
-    # When: the real trigger-run writer creates its durable envelope.
     run = await trigger_service.start_trigger_run(db, trigger)
     trigger.name = "Snapshot trigger renamed"
     await db.commit()
     db.expunge_all()
 
-    # Then: the stored run keeps the accepted trigger name.
     stored_run = await db.scalar(select(AgentTriggerRun).where(AgentTriggerRun.id == run.id))
     assert stored_run is not None
     assert stored_run.trigger_name_snapshot == trigger_name

@@ -35,7 +35,6 @@ function CompanySsoBody({ organization }: { organization: OrganizationSummary })
   const shown = useRef<string | null>(null)
 
   useEffect(() => {
-    // Shown once per redirect back from the IdP test login.
     if (!testResult || shown.current === testResult) return
     shown.current = testResult
     if (testResult === 'ok') toast.success(t('connections.testPassed'))

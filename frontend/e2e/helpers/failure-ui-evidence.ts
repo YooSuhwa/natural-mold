@@ -5,7 +5,6 @@ export async function recordFailureUiEvidence(
   testInfo: Pick<TestInfo, 'annotations'>,
 ): Promise<void> {
   if (page.isClosed()) return
-  // execution.json is scanned before export; disposable raw output is removed.
   const snapshot = await page
     .locator('body')
     .ariaSnapshot({ timeout: 2_000 })

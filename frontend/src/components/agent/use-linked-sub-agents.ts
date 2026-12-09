@@ -11,7 +11,6 @@ export interface LinkedSubAgent {
 
 const NONE: ReadonlySet<string> = new Set()
 
-/** The agent's connected subagents by name, from the ids the settings draft holds. */
 export function useLinkedSubAgents(ids: ReadonlySet<string> = NONE): readonly LinkedSubAgent[] {
   const { data: agents } = useAgents({ enabled: ids.size > 0 })
   return useMemo(

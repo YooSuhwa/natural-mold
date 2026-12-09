@@ -97,8 +97,6 @@ async function changeDraft(dialog) {
 }
 
 async function deniedSave(page, dialog, path, revoke, status, code) {
-  // A backgrounded editor can learn about a revocation after the first Save.
-  // Hold its periodic reads to exercise that ordering with the real API.
   const reads = Promise.withResolvers();
   const match = (url) => url.pathname === path;
   const delayRefresh = async (route) => {

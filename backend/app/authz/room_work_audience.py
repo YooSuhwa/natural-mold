@@ -71,9 +71,6 @@ class RoomAudienceGrant:
 
 def _public_post(actor: OrgContext, room_id: UUID) -> Select[tuple[UUID]]:
     message, author_period = RoomMessage, RoomMemberPeriod
-    # RoomMessage is the room-visible human post. Staged rows without the
-    # producer's admission stamp are not public anchors. No private runtime
-    # output, including fixed-identity output, is itself a RoomMessage.
     return (
         select(message.id)
         .join(
@@ -164,8 +161,6 @@ async def _require_run_detail(
         Conversation,
         ConversationRun,
     )
-    # Historical attempts remain addressable by their original physical run,
-    # even if a later attempt reused the same hidden conversation.
     statement = (
         select(
             a.agent_id,

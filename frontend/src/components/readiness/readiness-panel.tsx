@@ -24,11 +24,9 @@ interface ReadinessPanelProps {
   readonly agentName?: string | null
   readonly readiness: AgentReadiness
   readonly canContinue?: () => boolean
-  /** After a per-user connection was made (the in-chat auth card answers `retry`). */
   readonly onConnected?: () => void
 }
 
-/** S21 items (plan 13.5): connect (S23), notify the owner, or request access (S18). */
 export function ReadinessPanel({
   agentId,
   agentName,
@@ -47,7 +45,6 @@ export function ReadinessPanel({
     else if (action.type === 'request') setRequest(action)
     else if (action.type === 'notify') {
       notify.mutate(undefined, {
-        // 0 written: nobody could be notified (no owner credential/org); the button stays.
         onSuccess: ({ notified }) =>
           notified > 0 ? toast.success(t('notifySent')) : toast.error(t('notifyNone')),
         onError: () => toast.error(t('notifyFailed')),
@@ -63,8 +60,6 @@ export function ReadinessPanel({
       <ul className="space-y-2">
         {readiness.items.map((item, index) => (
           <ReadinessItemRow
-            // A parent and its subagent may list one resource: key by agent (the index when its
-            // settings are hidden). A server's missing tools are a row apart from its other tools.
             key={`${item.agent_id ?? index}:${item.kind}:${item.id ?? `count-${index}`}:${item.result}${item.missing_tools?.length ? ':missing' : ''}`}
             item={item}
             action={readinessItemAction(item, agentId)}

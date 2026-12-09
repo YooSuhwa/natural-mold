@@ -213,8 +213,6 @@ def _serialize_value(value: Any) -> Any:
         return {str(key): _serialize_value(item) for key, item in value.items()}
     if isinstance(value, Sequence) and not isinstance(value, str | bytes | bytearray):
         return [_serialize_value(item) for item in value]
-    # Before the dataclass branch: langgraph 1.2.19 added ``Interrupt.response_schema``
-    # (possibly a class), and the wire contract is ``{value, id}``.
     interrupt = _serialize_interrupt_like(value)
     if interrupt is not None:
         return interrupt

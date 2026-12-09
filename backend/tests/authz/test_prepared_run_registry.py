@@ -142,7 +142,6 @@ async def test_marker_without_live_lease_fails_closed_without_rebuild() -> None:
     probe = kit.CloseProbe()
     run_binding, token, lease = await _staged(registry, probe)
     run_id = run_binding.run_id
-    # Commit succeeded but the process lost the lease before activation.
     assert await registry.terminalize(run_id) == "closed"
 
     with pytest.raises(PreparedRunLeaseError) as missing:

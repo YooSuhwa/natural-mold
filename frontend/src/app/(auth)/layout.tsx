@@ -67,7 +67,6 @@ function AuthShell({ children }: { children: ReactNode }) {
     } else {
       rememberOfficeReturn(null)
     }
-    // Returning with Back from the provider cancels the outstanding sign-in.
     const cancel = (event: PageTransitionEvent) => {
       if (event.persisted) rememberOfficeReturn(null)
     }
@@ -79,7 +78,6 @@ function AuthShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="auth-shell">
-      {/* Sparkle stars */}
       {Array.from({ length: AUTH_STAR_COUNT }).map((_, i) => (
         <SparklesIcon
           key={`star-${i}`}
@@ -89,7 +87,6 @@ function AuthShell({ children }: { children: ReactNode }) {
         />
       ))}
 
-      {/* Top bar */}
       <header className="auth-topbar">
         <div className="auth-brand">
           <Image
@@ -104,9 +101,7 @@ function AuthShell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      {/* Main */}
       <main className="auth-main">
-        {/* Hero — visible on large screens only */}
         <div className="auth-hero hidden lg:flex">
           <span className="auth-category">
             <span className="auth-category-dot" />
@@ -156,12 +151,9 @@ function AuthShell({ children }: { children: ReactNode }) {
           </div>
         </div>
 
-        {/* Card column */}
         <div className="auth-card-column">
           <CardFrame officeLogin={isLogin && Boolean(officeReturn)}>
-            {/* Card */}
             <div className="auth-card">
-              {/* Tab switcher */}
               <div data-tab={isLogin ? 'login' : 'register'} role="tablist" className="auth-tabs">
                 <span className="auth-tab-indicator" aria-hidden />
                 <Link

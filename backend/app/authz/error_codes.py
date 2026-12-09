@@ -211,11 +211,10 @@ def agent_not_ready(
     details: dict[str, object] = {"overall": "blocked"}
     if identity_mode is not None:
         details["identity_mode"] = identity_mode
-    if agent_id is not None:  # G-04: only when the caller may view the agent's settings
+    if agent_id is not None:
         details["agent_id"] = agent_id
     shown = [dict(item) for item in items]
     details["items"] = shown
-    # 14.3 ``readiness_blocked_runs`` (H-04): one line per refused run, counts only.
     logger.info("readiness_blocked_runs", extra={"items": len(shown)})
     return authorization_error("agent_not_ready", details)
 

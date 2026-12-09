@@ -20,7 +20,6 @@ interface Props {
   error: unknown
   defaultEmail?: string
   showCallbackNotice?: boolean
-  /** Email-first SSO discovery (plan 10.10) runs when the email field is left. */
   onEmailBlur?: (email: string) => void
 }
 
@@ -48,9 +47,7 @@ export function LoginForm({
     e.preventDefault()
     setTouched({ email: true, password: true })
     if (!email.includes('@') || password.length === 0) return
-    void onSubmit(email, password).catch(() => {
-      // Mutation state renders the mapped auth error; avoid a dev overlay.
-    })
+    void onSubmit(email, password).catch(() => {})
   }
 
   return (
@@ -73,7 +70,6 @@ export function LoginForm({
 
       <fieldset disabled={isLoading} className="contents">
         <div className="grid gap-3.5">
-          {/* Email */}
           <div>
             <label htmlFor="login-email" className="mb-1.5 block text-sm font-medium">
               {t('auth.login.email')}
@@ -102,7 +98,6 @@ export function LoginForm({
             ) : null}
           </div>
 
-          {/* Password */}
           <div>
             <div className="mb-1.5 flex items-baseline justify-between">
               <label htmlFor="login-password" className="text-sm font-medium">
@@ -153,7 +148,6 @@ export function LoginForm({
             ) : null}
           </div>
 
-          {/* Remember me */}
           <Tooltip>
             <TooltipTrigger
               render={
@@ -166,7 +160,6 @@ export function LoginForm({
             <TooltipContent>{t('auth.login.rememberMeTooltip')}</TooltipContent>
           </Tooltip>
 
-          {/* Submit */}
           <Button type="submit" className="mt-0.5 w-full gap-2" disabled={isLoading}>
             {isLoading ? (
               <>

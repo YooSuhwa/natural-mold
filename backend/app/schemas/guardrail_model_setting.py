@@ -14,7 +14,6 @@ class GuardrailModelSettingOut(BaseModel):
 
     enabled: bool
     url: str
-    # "environment": nothing saved, GUARDRAIL_PII_MODEL_URL applies; "saved": the row below.
     source: Literal["environment", "saved"]
     environment_url: str
     credential_id: uuid.UUID | None = None
@@ -25,7 +24,6 @@ class GuardrailModelSettingOut(BaseModel):
 class GuardrailModelSettingUpdate(BaseModel):
     enabled: bool
     url: str = Field(default="", max_length=2048)
-    # A system ``http_bearer`` credential; None sends GUARDRAIL_PII_MODEL_API_KEY, if set.
     credential_id: uuid.UUID | None = None
 
 

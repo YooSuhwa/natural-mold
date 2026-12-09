@@ -56,9 +56,6 @@ def _patch_probe(monkeypatch, payload: dict[str, Any]) -> None:
     monkeypatch.setattr(mcp_discovery, "connect_and_list", _stub)
 
 
-# -- CRUD --------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_create_mcp_server(client: AsyncClient, db: AsyncSession) -> None:
     response = await client.post(
@@ -231,15 +228,12 @@ async def test_patch_mcp_server_rejects_inconsistent_payload(
     assert create.status_code == 201
     sid = create.json()["id"]
 
-    # streamable_http인데 url을 지우는 PATCH → 422
     drop_url = await client.patch(f"/api/mcp-servers/{sid}", json={"url": None})
     assert drop_url.status_code == 422
 
-    # transport를 stdio로 바꾸면서 command 미제공 → 422
     to_stdio = await client.patch(f"/api/mcp-servers/{sid}", json={"transport": "stdio"})
     assert to_stdio.status_code == 422
 
-    # 원본 row는 비정합 값으로 오염되지 않았어야 한다.
     row = (await db.execute(select(McpServer).where(McpServer.id == uuid.UUID(sid)))).scalar_one()
     assert row.transport == "streamable_http"
     assert row.url == "https://mcp.example.com"
@@ -272,9 +266,6 @@ async def test_delete_mcp_server_cascades_tools(client: AsyncClient, db: AsyncSe
         await db.execute(select(McpServer).where(McpServer.id == sid))
     ).scalar_one_or_none()
     assert remaining_servers is None
-
-
-# -- Connectivity probes -----------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -445,14 +436,9 @@ async def test_discover_preserves_stale_tools_and_marks_last_seen(
 
     rows = (await db.execute(select(McpTool).where(McpTool.server_id == sid))).scalars().all()
     by_name = {r.name: r for r in rows}
-    # Both rows are still present — the stale "old" one survives so any
-    # agent_mcp_tools link to it isn't broken.
     assert set(by_name) == {"fresh", "old"}
     assert by_name["fresh"].last_seen_at is not None
     assert by_name["old"].last_seen_at is None
-
-
-# -- Interpolation -----------------------------------------------------------
 
 
 def test_build_headers_resolves_credential_template() -> None:
@@ -479,9 +465,6 @@ def test_build_headers_skips_when_empty() -> None:
     assert build_headers({}, None) == {}
 
 
-# -- stdio transport ---------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_connect_and_list_stdio_invokes_sdk() -> None:
     """``transport='stdio'`` launches the command and lists its tools over stdio."""
@@ -500,7 +483,6 @@ async def test_connect_and_list_stdio_invokes_sdk() -> None:
     assert result["success"] is True, result["error"]
     assert result["server_info"] == {"name": "stub", "version": "0.0.1"}
     [tool] = result["tools"]
-    # The resolved env reached the child; tool _meta keeps only the known ui keys.
     assert (tool["name"], tool["description"]) == ("ping", "ping bar")
     assert tool["metadata"] == {
         "ui": {"resourceUri": "ui://ping/dashboard", "visibility": ["model", "app"]}
@@ -514,12 +496,8 @@ async def test_connect_and_list_stdio_requires_command() -> None:
     assert "command" in (result["error"] or "").lower()
 
 
-# -- Import / Export ---------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_import_mcp_servers_creates_and_skips(client: AsyncClient, db: AsyncSession) -> None:
-    # Pre-existing server with the same name to test skip vs overwrite.
     existing = McpServer(
         org_id=TEST_ORG_ID,
         tenant_id=TEST_TENANT_ID,
@@ -548,7 +526,6 @@ async def test_import_mcp_servers_creates_and_skips(client: AsyncClient, db: Asy
                 "url": "https://new.example.com",
             },
             "broken": {
-                # No command, no transport — should be reported as an error.
                 "args": ["x"],
             },
         },
@@ -557,12 +534,11 @@ async def test_import_mcp_servers_creates_and_skips(client: AsyncClient, db: Asy
     response = await client.post("/api/mcp-servers/import", json=payload)
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["created"] == 2  # filesystem + supabase
+    assert body["created"] == 2
     assert body["updated"] == 0
-    assert body["skipped"] == 1  # dup
+    assert body["skipped"] == 1
     assert any(e["name"] == "broken" for e in body["errors"])
 
-    # Filesystem entry was inferred to stdio.
     rows = (
         (await db.execute(select(McpServer).where(McpServer.user_id == TEST_USER_ID)))
         .scalars()
@@ -572,7 +548,6 @@ async def test_import_mcp_servers_creates_and_skips(client: AsyncClient, db: Asy
     assert by_name["filesystem"].transport == "stdio"
     assert by_name["filesystem"].command == "npx"
     assert by_name["filesystem"].env_vars == {"FOO": "bar"}
-    # Existing dup row was NOT overwritten.
     assert by_name["dup"].url == "https://old.example.com"
 
 
@@ -609,7 +584,7 @@ async def test_import_mcp_servers_overwrite_updates_in_place(
     assert body["created"] == 0
 
     await db.refresh(existing)
-    assert existing.id == original_id  # row preserved → tool links survive
+    assert existing.id == original_id
     assert existing.url == "https://new.example.com"
     assert existing.description == "updated"
 
@@ -643,9 +618,7 @@ async def test_export_mcp_servers_omits_secrets(client: AsyncClient, db: AsyncSe
     entry = payload["mcpServers"]["exp"]
     assert entry["transport"] == "streamable_http"
     assert entry["url"] == "https://exp.example.com"
-    # Headers preserve the template (NOT the resolved bearer value).
     assert entry["headers"]["Authorization"] == "=Bearer {{ $credentials.token }}"
-    # credential_id is exposed; the secret payload itself is never serialized.
     assert entry["credential_id"] == str(cred.id)
     assert "SECRET" not in response.text
 
@@ -687,9 +660,6 @@ async def test_export_mcp_servers_sorted_by_name(client: AsyncClient, db: AsyncS
     response = await client.get("/api/mcp-servers/export")
     assert response.status_code == 200
     assert list(response.json()["mcpServers"].keys()) == ["alpha", "zeta"]
-
-
-# -- Health polling job ------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -746,8 +716,6 @@ async def test_poll_mcp_servers_health_updates_columns(db: AsyncSession, monkeyp
 
     monkeypatch.setattr(mcp_discovery, "test_server", _stub_test_server)
 
-    # The job opens its own session via ``async_session()`` — point that at
-    # the test's in-memory engine.
     from app import scheduler as scheduler_module
     from tests.conftest import TestSession
 
@@ -758,7 +726,6 @@ async def test_poll_mcp_servers_health_updates_columns(db: AsyncSession, monkeyp
     assert counters["ok"] == 1
     assert counters["error"] == 1
 
-    # Re-fetch via a fresh session — the job committed its own transaction.
     async with TestSession() as fresh:
         ok_row = await fresh.get(McpServer, ok_id)
         bad_row = await fresh.get(McpServer, bad_id)
@@ -766,9 +733,6 @@ async def test_poll_mcp_servers_health_updates_columns(db: AsyncSession, monkeyp
         assert ok_row.health_polled_at is not None
         assert bad_row is not None and bad_row.health_status == "error"
         assert bad_row.health_message == "boom"
-
-
-# -- Skill prompt ------------------------------------------------------------
 
 
 def test_build_skills_prompt_renders_block() -> None:
@@ -783,7 +747,6 @@ def test_build_skills_prompt_renders_block() -> None:
     assert "## Available Skills" in out
     assert "**Slides**: make decks" in out
     assert "/skills/slides/SKILL.md" in out
-    # Missing description falls back to the placeholder so the line is never empty.
     assert "**PDF**: (no description)" in out
 
 
@@ -791,7 +754,7 @@ def test_build_skills_prompt_empty_returns_blank() -> None:
     from app.skills.prompt import build_skills_prompt
 
     assert build_skills_prompt([]) == ""
-    assert build_skills_prompt([None, None]) == ""  # type: ignore[list-item]
+    assert build_skills_prompt([None, None]) == ""
 
 
 @pytest.mark.asyncio
@@ -832,7 +795,6 @@ async def test_discovery_uses_credential_payload_for_headers(db: AsyncSession, m
 
     await mcp_discovery.test_server(db, server)
     assert captured["headers"] == {"Authorization": "Bearer T-123"}
-    # The credential payload was decrypted and forwarded to connect_and_list.
     assert captured["credentials"] == {"token": "T-123"}
 
 

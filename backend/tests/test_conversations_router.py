@@ -45,10 +45,6 @@ from tests.authz.unit_scope_fixture import (
 )
 from tests.conftest import TEST_USER_ID, TestSession
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 
 def test_conversation_routes_registered_from_facade():
     from fastapi.routing import APIRoute
@@ -233,11 +229,6 @@ async def _seed_conversation_with_title(
         return conv.id
 
 
-# ---------------------------------------------------------------------------
-# GET /api/agents/{agent_id}/conversations
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_list_conversations_empty(client: AsyncClient):
     agent_id, _ = await _seed_agent()
@@ -420,8 +411,6 @@ async def test_list_conversations_page_accepts_timezone_aware_cursor(client: Asy
     cursor = first_page.json()["next_cursor"]
     assert cursor
 
-    # Re-encode the cursor with a timezone-aware timestamp ("+00:00" suffix) as
-    # an older/foreign client might send — must normalize, not crash with 500.
     padded = cursor + "=" * (-len(cursor) % 4)
     payload = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
     payload["timestamp"] = f"{payload['timestamp']}+00:00"
@@ -578,11 +567,6 @@ async def test_list_conversations_agent_not_found(client: AsyncClient):
     assert resp.status_code == 404
 
 
-# ---------------------------------------------------------------------------
-# POST /api/agents/{agent_id}/conversations
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_create_conversation(client: AsyncClient):
     agent_id, _ = await _seed_agent()
@@ -655,20 +639,14 @@ async def test_create_conversation_agent_not_found(client: AsyncClient):
     assert resp.status_code == 404
 
 
-# ---------------------------------------------------------------------------
-# GET /api/conversations/{conversation_id}/messages
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_list_messages_empty(client: AsyncClient):
     agent_id, _ = await _seed_agent()
     conv_id = await _seed_conversation(agent_id)
 
     async def _empty_alist(_config):
-        # Empty async generator — no checkpoints persisted yet.
         return
-        yield  # pragma: no cover — required to make this a generator
+        yield
 
     with patch("app.agent_runtime.checkpointer.get_checkpointer") as mock_cp:
         mock_cp.return_value.aget_tuple = AsyncMock(return_value=None)
@@ -694,8 +672,6 @@ async def test_list_messages_with_data(client: AsyncClient):
     mock_checkpoint = {"channel_values": {"messages": msgs_list}}
     mock_tuple = type("CT", (), {"checkpoint": mock_checkpoint})()
 
-    # M-CHAT1b — list_messages now drives off ``alist`` (the branch tree
-    # builder). Provide a single checkpoint covering both messages.
     async def _alist(_config):
         yield type(
             "CT",
@@ -835,11 +811,6 @@ async def test_list_messages_conversation_not_found(client: AsyncClient):
     fake_id = "00000000-0000-0000-0000-000000000099"
     resp = await client.get(f"/api/conversations/{fake_id}/messages")
     assert resp.status_code == 404
-
-
-# ---------------------------------------------------------------------------
-# POST /api/conversations/{conversation_id}/ag-ui/runs
-# ---------------------------------------------------------------------------
 
 
 def _run_frames(response: Response) -> list[dict[str, Any]]:
@@ -1083,11 +1054,6 @@ async def test_send_message_stream_error_marks_trace_failed(
         assert any(event.get("data", {}).get("event") == "failed" for event in persisted_events)
 
 
-# ---------------------------------------------------------------------------
-# PATCH /api/conversations/{conversation_id}
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_update_conversation_rename(client: AsyncClient):
     agent_id, _ = await _seed_agent()
@@ -1153,11 +1119,6 @@ async def test_mark_conversation_read_clears_schedule_unread(client: AsyncClient
     assert data["last_activity_source"] == "schedule"
 
 
-# ---------------------------------------------------------------------------
-# DELETE /api/conversations/{conversation_id}
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_delete_conversation(client: AsyncClient):
     agent_id, _ = await _seed_agent()
@@ -1167,7 +1128,6 @@ async def test_delete_conversation(client: AsyncClient):
         resp = await client.delete(f"/api/conversations/{conv_id}")
     assert resp.status_code == 204
 
-    # Verify conversation no longer appears in listing
     resp = await client.get(f"/api/agents/{agent_id}/conversations")
     assert resp.status_code == 200
     assert resp.json() == []
@@ -1366,10 +1326,8 @@ async def test_delete_conversation_removes_internal_offloads_after_checkpoint(
     monkeypatch.setattr(checkpointer, "delete_thread", record_checkpoint)
     monkeypatch.setattr(offload_storage, "delete_conversation_offloads", record_offload)
 
-    # When
     response = await client.delete(f"/api/conversations/{conv_id}")
 
-    # Then
     assert response.status_code == 204
     assert events == ["checkpoint", "offload"]
     assert post_cleanup_constructor_blocked == [True]
@@ -1413,26 +1371,19 @@ async def test_delete_conversation_not_found(client: AsyncClient):
     assert resp.status_code == 404
 
 
-# ---------------------------------------------------------------------------
-# GET /api/agents/{agent_id}/conversations — pinned sort order
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_list_conversations_pinned_first(client: AsyncClient):
     agent_id, _ = await _seed_agent()
-    await _seed_conversation(agent_id)  # conv A (unpinned)
-    conv_b = await _seed_conversation(agent_id)  # conv B — will pin
-    await _seed_conversation(agent_id)  # conv C (unpinned)
+    await _seed_conversation(agent_id)
+    conv_b = await _seed_conversation(agent_id)
+    await _seed_conversation(agent_id)
 
-    # Pin conv B
     resp = await client.patch(
         f"/api/conversations/{conv_b}",
         json={"is_pinned": True},
     )
     assert resp.status_code == 200
 
-    # List should return pinned conversation first
     resp = await client.get(f"/api/agents/{agent_id}/conversations")
     assert resp.status_code == 200
     convs = resp.json()

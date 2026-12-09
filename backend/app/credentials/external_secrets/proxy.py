@@ -51,7 +51,6 @@ class ExternalSecretsProxy:
         self._providers.clear()
 
 
-# Process singleton.
 proxy = ExternalSecretsProxy()
 
 
@@ -79,7 +78,7 @@ async def _walk(value: Any, proxy: ExternalSecretsProxy) -> Any:
                 resolved = await proxy.get(provider_name, ref)
                 if resolved is not None:
                     return resolved
-                return value  # leave marker so caller surfaces the failure
+                return value
         return {k: await _walk(v, proxy) for k, v in value.items()}
     if isinstance(value, list):
         return [await _walk(v, proxy) for v in value]

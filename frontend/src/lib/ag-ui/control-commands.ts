@@ -26,7 +26,6 @@ const receipt = z.object({
 })
 const successOutcome = z.object({ type: z.literal('success') })
 
-/** An instruction has its own short acknowledgement stream and no chat subscriber. */
 export async function submitAgUiControl(
   conversationId: string,
   instruction: Instruction,

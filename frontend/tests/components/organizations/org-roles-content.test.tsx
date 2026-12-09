@@ -29,7 +29,6 @@ function page(items: RoleGrantView[], next: string | null = null): DirectoryPage
   return { items, next_cursor: next, has_more: next !== null, updated_at: 'v5' }
 }
 
-/** Server state per principal; the filtered endpoint pages it one grant at a time. */
 let grantsByPrincipal: Record<string, OrgRole[]>
 let unfilteredPage: DirectoryPage<RoleGrantView>
 
@@ -81,18 +80,15 @@ describe('OrgRolesContent', () => {
   })
 
   it('keeps grants that live on another list page when saving', async () => {
-    // Given: g1 holds builder (page 1) and auditor (only visible on page 2).
     grantsByPrincipal = { 'group:g1': ['builder', 'auditor'] }
     unfilteredPage = page([grant(G1, 'builder')], 'next-page')
     render(<OrgRolesContent />)
 
-    // When: the admin adds "admin" for g1 and saves.
     const row = await groupFor(/g1 \(그룹\) 권한/)
     await waitFor(() => expect(within(row).getByRole('checkbox', { name: '감사자' })).toBeChecked())
     await userEvent.click(within(row).getByRole('checkbox', { name: '관리자' }))
     await userEvent.click(within(row).getByRole('button', { name: 'g1 저장' }))
 
-    // Then: the replace payload still carries the page-2 auditor grant.
     await waitFor(() =>
       expect(orgAdminApi.replaceRoles).toHaveBeenCalledWith(
         'org-1',
@@ -168,7 +164,6 @@ describe('OrgRolesContent', () => {
     const table = await screen.findByRole('table')
     const row = within(table).getByRole('row', { name: /데이터베이스 연결/ })
     const cells = within(row).getAllByRole('cell')
-    // feature, admin, builder, member, auditor
     expect(cells[1]).toHaveTextContent('기본 포함')
     expect(cells[2]).toHaveTextContent('기본 미포함')
     const activity = within(table).getByRole('row', { name: /활동 기록·사용량 보기/ })

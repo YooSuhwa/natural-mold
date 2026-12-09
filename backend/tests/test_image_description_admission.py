@@ -62,7 +62,6 @@ async def command(
     monkeypatch: pytest.MonkeyPatch,
     detached_reader: list[str],
 ) -> UploadCommand:
-    # Use a real authenticated upload so acceptance receives the server's content digest.
     raw_client.cookies.set(ACTIVE_ORG_COOKIE, str(case.context.org_id))
     monkeypatch.setattr(settings, "upload_dir", str(tmp_path))
     monkeypatch.setattr(database, "async_session", TestSession)
@@ -199,7 +198,6 @@ async def test_queue_replay_and_claim_preserve_original_image_admission(
     else:
         assert pin is None
 
-    # A policy enabled or changed after acceptance must not send even the original bytes.
     claim.run.status = "running"
     await db.commit()
     wire = AsyncMock(return_value=("private vision result", 2, 3))

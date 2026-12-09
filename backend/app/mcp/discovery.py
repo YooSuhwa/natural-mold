@@ -56,7 +56,6 @@ async def notify_review_needed(db: AsyncSession, server: McpServer, tools: list[
     """Tell the server's managers that tools wait for their review (company servers)."""
     if not tools or server.org_id is None or server.tenant_id is None:
         return
-    # A server registered under review: its tool versions go to the administrators (G10).
     if await registrations.tools_changed(db, server):
         return
     managers = await resource_managers(db, server.org_id, "mcp_server", server.id, mode="enforce")
@@ -89,8 +88,6 @@ async def test_server(db: AsyncSession, server: McpServer) -> dict[str, Any]:
         await db.flush()
         await notify_review_needed(db, server, list(observed.flagged))
     else:
-        # If the error mentions auth/401/403, mark auth_needed; otherwise
-        # mark unreachable.
         err = (probe.get("error") or "").lower()
         if probe.get("status") == "auth_needed" or any(
             token in err for token in ("401", "403", "unauthorized", "forbidden")
@@ -125,7 +122,6 @@ async def discover_tools(
         name = descriptor["name"]
         row = by_name.get(name)
         if row is None:
-            # D11: a newly discovered tool is hidden until a server manager approves it.
             row = review.new_pending_tool(
                 server.id, name, review.Definition.from_descriptor(descriptor), server.url
             )
@@ -134,10 +130,6 @@ async def discover_tools(
         persisted.append(row)
     await db.flush()
     await notify_review_needed(db, server, added)
-
-    # Tools no longer reported by the server are NOT deleted — they may still
-    # be linked to agents (``agent_mcp_tools``). Their stale state can be
-    # detected via ``last_seen_at`` lagging behind the server's last poll.
 
     await db.flush()
     return probe, persisted

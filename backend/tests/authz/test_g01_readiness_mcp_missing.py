@@ -75,7 +75,7 @@ async def poll() -> None:
 async def linked(db: AsyncSession, **links: bool) -> tuple[Agent, McpServer]:
     """The caller's agent linking the named tools of one server (value: ``required``)."""
     agent = await add_agent(db, owner=CALLER)
-    server, _ = await add_server(db, owner=CALLER)  # its own "srv-tool" stays unlinked
+    server, _ = await add_server(db, owner=CALLER)
     for name, required in links.items():
         await link(db, agent, server, name, required=required)
     return agent, server
@@ -143,17 +143,16 @@ async def test_an_optional_one_limits_and_listed_tools_add_no_item(
     assert servers(readiness) == [("ready", True, []), ("unavailable", False, ["fetch"])]
     assert readiness.overall == "limited"
 
-    remote.tools = ["search", "fetch"]  # listed again (a refresh): the item goes away
+    remote.tools = ["search", "fetch"]
     await poll()
     assert servers(await assess(db, agent, legacy_service())) == [("ready", True, [])]
 
 
 async def test_missing_tools_of_one_server_share_its_item(db: AsyncSession, remote: Remote) -> None:
     agent, server = await linked(db)
-    # Links load in tool id order, so "fetch" comes first: the names are sorted for display.
     await link(db, agent, server, "fetch", tool_id=UUID(int=1), required=False)
     await link(db, agent, server, "crawl", tool_id=UUID(int=2), required=True)
-    await poll()  # the server lists nothing
+    await poll()
     readiness = await assess(db, agent, legacy_service())
 
     assert servers(readiness) == [("unavailable", True, ["crawl", "fetch"])]
@@ -177,13 +176,13 @@ async def test_a_missing_tool_is_an_item_apart_from_a_switched_off_one(
     the switched-off tool."""
     agent, server = await linked(db, lookup=True, fetch=False)
     await switch_off(db, server, "lookup")
-    remote.tools = ["lookup"]  # a healthy server that no longer lists "fetch"
+    remote.tools = ["lookup"]
     await poll()
     readiness = await assess(db, agent, legacy_service())
 
     assert servers(readiness) == [("unavailable", False, ["fetch"]), ("unavailable", True, [])]
     assert readiness.overall == "blocked"
-    body = readiness_service.present(readiness)  # also the 409 ``agent_not_ready`` details
+    body = readiness_service.present(readiness)
     rows = sorted(
         (i["required"], i.get("missing_tools")) for i in body["items"] if i["kind"] == "mcp_server"
     )
@@ -260,14 +259,13 @@ async def test_a_subagent_linking_the_same_server_still_counts_for_itself(
     await link(db, child, server, "crawl", required=True)
     db.add(AgentSubAgentLink(parent_agent_id=agent.id, sub_agent_id=child.id, required=True))
     await db.commit()
-    await poll()  # the server lists nothing
+    await poll()
     readiness = await assess(db, agent, legacy_service())
 
     body = readiness_service.present(Readiness(readiness.agent, readiness.items, frozenset()))
     assert [i for i in body["items"] if i["kind"] == "mcp_server"] == [
         {"kind": "mcp_server", "count": 2, "required": True, "result": "unavailable"}
     ]
-    # The summary too: each agent's model and server, and the subagent link.
     assert readiness_service.summary(readiness) == {
         "overall": "blocked",
         "counts": {"ready": 3, "unavailable": 2},
@@ -282,7 +280,7 @@ async def test_only_a_successful_poll_says_a_tool_is_gone(
     await db.execute(update(McpTool).values(last_seen_at=datetime(2020, 1, 1)))
     await db.commit()
     ready = [("ready", True, [])]
-    assert servers(await assess(db, agent_id, legacy_service())) == ready  # never polled
+    assert servers(await assess(db, agent_id, legacy_service())) == ready
 
     remote.tools = ["fetch"]
     await poll()
@@ -290,11 +288,11 @@ async def test_only_a_successful_poll_says_a_tool_is_gone(
     db.expire_all()
     polled = await db.get(McpServer, server_id)
     assert polled is not None
-    await health_check.check_mcp_server(db, server=polled, credential=None)  # daily sweep
+    await health_check.check_mcp_server(db, server=polled, credential=None)
     await db.commit()
     await db.refresh(polled)
     assert polled.last_pinged_at is not None and polled.health_polled_at is not None
-    assert polled.last_pinged_at > polled.health_polled_at  # pinged without stamping tools
+    assert polled.last_pinged_at > polled.health_polled_at
     assert servers(await assess(db, agent_id, legacy_service())) == ready
 
     remote.error = "401 Unauthorized"
@@ -303,7 +301,7 @@ async def test_only_a_successful_poll_says_a_tool_is_gone(
     refused = await db.get(McpServer, server_id)
     assert refused is not None
     assert (refused.status, refused.health_status) == ("auth_needed", "error")
-    assert servers(await assess(db, agent_id, legacy_service())) == ready  # nothing was listed
+    assert servers(await assess(db, agent_id, legacy_service())) == ready
 
 
 async def test_a_tool_added_after_the_poll_waits_for_the_next_one(
@@ -312,7 +310,7 @@ async def test_a_tool_added_after_the_poll_waits_for_the_next_one(
     agent, server = await linked(db, search=True)
     remote.tools = ["search"]
     await poll()
-    await link(db, agent, server, "fetch", required=True)  # no poll has seen it yet
+    await link(db, agent, server, "fetch", required=True)
     assert servers(await assess(db, agent, legacy_service())) == [("ready", True, [])]
 
     await poll()
@@ -340,7 +338,7 @@ async def test_enforced_runs_refuse_a_required_missing_tool_and_start_an_optiona
     here only a required one refuses the run, and an optional one runs as a stub."""
     blocked, _ = await linked(db, fetch=True)
     limited, _ = await linked(db, fetch=False)
-    await poll()  # both servers list nothing
+    await poll()
     service = enforce(
         monkeypatch, *runnable(blocked, account=CALLER), *runnable(limited, account=CALLER)
     )

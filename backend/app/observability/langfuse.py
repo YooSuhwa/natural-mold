@@ -147,7 +147,6 @@ def build_langfuse_run_context(
     try:
         client = _get_langfuse_client()
         trace_id = _trace_id_for_run(client, run_id)
-        # Chat history can contain an earlier refused turn even after guardrails are disabled.
         chat = source not in {"workflow", "trigger", "api"} or cfg.guardrail_rules is not None
         if chat:
             from app.observability.langfuse_chat import ChatModelObservations

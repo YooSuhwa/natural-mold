@@ -118,7 +118,6 @@ def _parent_interrupt_payload(*, container_created: bool = True) -> dict[str, ob
 def test_self_test_parent_interrupt_stops_at_acquired_scenario(
     interrupt_after: int, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    # Given a sequential self-test interrupted in its first or second acquired scenario.
     calls: list[ScenarioKind] = []
     captured: list[dict[str, object]] = []
     dummy = postgres_manifest_io.EvidenceDirectory(tmp_path, -1, 1, 1)
@@ -151,12 +150,10 @@ def test_self_test_parent_interrupt_stops_at_acquired_scenario(
         sys, "argv", ["postgres_test_runner.py", "self-test", "--manifest", str(tmp_path / "x")]
     )
 
-    # When the self-test CLI handles the acquired-resource interrupt.
     exit_code = postgres_manifest_io.run_cli(
         run_scenario, postgres_test_runner._early_interrupt_outcome
     )
 
-    # Then it stops immediately, preserves the partial receipt, and remains checker-valid.
     assert exit_code == 130
     assert calls == ["success", "child_failure"][:interrupt_after]
     assert captured[0]["status"] == "interrupted"
@@ -165,7 +162,6 @@ def test_self_test_parent_interrupt_stops_at_acquired_scenario(
 
 
 def test_validate_payload_accepts_complete_self_test_receipt() -> None:
-    # Given the three fixed self-test outcomes.
     payload = {
         "schema_version": 1,
         "mode": "self-test",
@@ -174,10 +170,7 @@ def test_validate_payload_accepts_complete_self_test_receipt() -> None:
         "scenarios": [_scenario("success"), _scenario("child_failure"), _scenario("sigint")],
     }
 
-    # When the checker validates the immutable receipt.
     validate_payload(payload)
-
-    # Then no exception is raised.
 
 
 @pytest.mark.parametrize(
@@ -194,7 +187,6 @@ def test_validate_payload_rejects_failed_cleanup_or_resource_receipt(
     mutation: tuple[str, object],
     reason: str,
 ) -> None:
-    # Given one corrupted scenario field.
     scenario = _scenario()
     scenario[mutation[0]] = mutation[1]
     payload = {
@@ -205,14 +197,12 @@ def test_validate_payload_rejects_failed_cleanup_or_resource_receipt(
         "scenarios": [scenario],
     }
 
-    # When validation runs, then a stable reason is raised.
     with pytest.raises(ManifestValidationError) as caught:
         validate_payload(payload)
     assert str(caught.value) == reason
 
 
 def test_validate_payload_rejects_credential_shaped_content() -> None:
-    # Given a manifest with a credential-bearing URL hidden in an extra field.
     scenario = _scenario()
     scenario["unexpected"] = "postgresql://runner:secret@127.0.0.1:5432/db"
     payload = {
@@ -223,20 +213,15 @@ def test_validate_payload_rejects_credential_shaped_content() -> None:
         "scenarios": [scenario],
     }
 
-    # When validation runs, then redaction validation fails without reflecting it.
     with pytest.raises(ManifestValidationError) as caught:
         validate_payload(payload)
     assert str(caught.value) == "secret_material"
 
 
 def test_validate_payload_accepts_parent_interrupt_before_port_or_alembic() -> None:
-    # Given an actual parent signal after Docker created the owned container but before inspection.
     payload = _parent_interrupt_payload()
 
-    # When the cancellation-specific manifest path is validated.
     validate_payload(payload)
-
-    # Then the truthful partial lifecycle receipt is accepted without a test or migration claim.
 
 
 @pytest.mark.parametrize(
@@ -258,7 +243,6 @@ def test_validate_payload_accepts_parent_interrupt_before_port_or_alembic() -> N
 def test_validate_payload_rejects_tampered_parent_interrupt_cleanup_or_identity(
     mutation: tuple[str, object], reason: str
 ) -> None:
-    # Given a cancellation receipt with one forged lifecycle observation.
     scenario = _parent_interrupt_scenario()
     scenario[mutation[0]] = mutation[1]
     payload = {
@@ -269,24 +253,18 @@ def test_validate_payload_rejects_tampered_parent_interrupt_cleanup_or_identity(
         "scenarios": [scenario],
     }
 
-    # When the checker validates the receipt, then it exposes only the stable contract reason.
     with pytest.raises(ManifestValidationError) as caught:
         validate_payload(payload)
     assert str(caught.value) == reason
 
 
 def test_validate_payload_accepts_parent_interrupt_before_docker_creation() -> None:
-    # Given a parent signal before Docker returned a container identity.
     payload = _parent_interrupt_payload(container_created=False)
 
-    # When cancellation validation runs.
     validate_payload(payload)
-
-    # Then no unavailable Docker, port, server, Alembic, or pytest claim is required.
 
 
 def test_validate_payload_rejects_unobserved_foreign_container_claim() -> None:
-    # Given an early interrupt that claims preservation without a before/after snapshot.
     payload = _parent_interrupt_payload(container_created=False)
     scenarios = payload.get("scenarios")
     assert isinstance(scenarios, list)
@@ -294,6 +272,5 @@ def test_validate_payload_rejects_unobserved_foreign_container_claim() -> None:
     assert isinstance(scenario, dict)
     scenario["foreign_containers_preserved"] = True
 
-    # When the checker validates progressive observations, then the invented claim is rejected.
     with pytest.raises(ManifestValidationError, match="foreign_container_observation"):
         validate_payload(payload)

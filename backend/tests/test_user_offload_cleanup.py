@@ -141,7 +141,6 @@ async def test_delete_user_keeps_owner_rows_when_offload_cleanup_fails(
     user = await _make_user(db)
     agent = await _make_agent(db, user.id)
     conversation = await _make_conversation(db, agent.id)
-    # Explicitly release the protected Agent; independent account history remains.
     conversation.agent_id = None
     conversation.agent_lifecycle_state = "purged"
     conversation.agent_purged_at = datetime.now(UTC)

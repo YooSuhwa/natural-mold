@@ -81,7 +81,6 @@ export function WorkDecision({ roomId, target, onClose, onChanged, onApprovalCon
         if (!current.approval?.decisions.includes(decision)) { setWait(null); return; }
         signal.throwIfAborted();
         const endpoint = "/api/approvals/" + current.approval.approvalId + "/decision";
-        // Once sent, the command may commit even if the stream closes the dialog first.
         const result = await apiFetch<{ id: string; room_id: string; assignment_id: string; status: string }>(endpoint, {
           method: "POST", body: JSON.stringify({ decisions: [{ type: decision }] }),
           signal: signalForOrgScope(currentOrgScope(), endpoint),

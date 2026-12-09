@@ -5,7 +5,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { mcpApi } from '@/lib/api/mcp'
 import { mcpServerQueryKeys } from '@/lib/query-keys/mcp-servers'
 
-/** People and teams kept from one MCP tool (server managers only). */
 export function useMcpToolBlocks(serverId: string, toolId: string) {
   return useQuery({
     queryKey: mcpServerQueryKeys.toolBlocks(serverId, toolId),

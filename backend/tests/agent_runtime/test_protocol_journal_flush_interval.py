@@ -53,7 +53,6 @@ async def test_dense_batch_flushes_at_threshold_and_close_drains_the_tail() -> N
         writes.append([event["seq"] for event in batch])
         first_flush.set()
 
-    # This deadline cannot account for the first write within the test.
     writer = ProtocolEventDelivery(run_id="journal", persist_callback=persist, journal_interval=60)
     for seq in range(32):
         await writer.emit(frame(seq))

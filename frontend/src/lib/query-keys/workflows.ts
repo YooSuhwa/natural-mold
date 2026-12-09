@@ -1,4 +1,3 @@
-/** Dropped on an organization switch: workflows belong to one organization. */
 export const workflowQueryKeys = {
   all: ['workflows'] as const,
   list: ['workflows', 'list'] as const,

@@ -9,8 +9,6 @@ const palettes = {
   snake: ["#37775a", "#82a665", "#d0c983"],
 } as const;
 
-// The midrib has its own pair of vertices. The blade folds away from it and
-// the veins pick up light independently of the pot or the rest of the plant.
 function leafBlade(species: Species) {
   const positions: number[] = [],
     colors: number[] = [],

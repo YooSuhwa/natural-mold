@@ -90,7 +90,6 @@ async def test_prelaunch_denial_releases_slot_preserving_accepted_input(
         assignment = await worker.get_one(RoomAssignment, accepted.assignment_id)
         expected = (status, reason, f"prelaunch_{outcome}")
         assert (assignment.status, assignment.wait_reason, assignment.outcome) == expected
-        # A second report from before this worker released the slot cannot change its reason.
         await settle_room_queue_denial(worker, accepted.input_id, RoomBudgetExceeded("elapsed"))
         await worker.commit()
         await worker.refresh(assignment)

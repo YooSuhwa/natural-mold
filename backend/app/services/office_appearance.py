@@ -74,8 +74,6 @@ async def _target(
     if entry is None:
         raise room_not_found()
 
-    # The directory inspects roster names outside its transaction. Reacquire the
-    # same lock order as removal/revocation before relying on the target for a save.
     if for_write:
         await lock_execution_prefix(db, ExecutionLockCursor(), actor)
         room = await authorize_room(db, actor, room_id, for_update=True, authz=authz)
@@ -144,7 +142,6 @@ async def save(
         .values(
             office_appearance=saved,
             office_appearance_version=Agent.office_appearance_version + 1,
-            # The office revision does not invalidate the agent's builder or avatar revision.
             updated_at=Agent.updated_at,
         )
         .returning(Agent.office_appearance_version)

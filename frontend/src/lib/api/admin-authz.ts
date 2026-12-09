@@ -8,7 +8,6 @@ import type {
 
 const BASE = '/api/admin/authz'
 
-/** Operator sync API (plan 14.3, S27; H-04): super user only, platform scope. */
 export const adminAuthzApi = {
   status: () => apiFetch<AuthzOpsStatus>(`${BASE}/status`),
   failures: (limit = 50) =>

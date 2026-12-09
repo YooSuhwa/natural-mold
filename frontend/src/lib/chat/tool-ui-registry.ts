@@ -72,7 +72,6 @@ const COMMON_TOOLKIT = {
   edit_file: backendRenderer(EditFileToolUI),
 }
 
-/** Main chat and AssistantPanel policy: all domain renderers, including HITL approvals. */
 export const ALL_TOOLKIT = defineToolkit({
   ask_user: backendRenderer(UserInputUI),
   request_approval: backendRenderer(ApprovalCard),
@@ -80,10 +79,8 @@ export const ALL_TOOLKIT = defineToolkit({
   ...COMMON_TOOLKIT,
 })
 
-/** Builder v3 policy: builder controls and approvals plus the shared ask_user flow. */
 export const BUILDER_TOOLKIT = defineToolkit({
   ask_user: backendRenderer(UserInputUI),
-  // G-05: the shared legacy runtime normalizes auth interrupts here too; never a silent stall.
   moldy_auth_required: backendRenderer(AuthRequiredCard),
   phase_timeline: backendRenderer(PhaseTimelineToolUI),
   recommendation_approval: backendRenderer(RecommendationApprovalToolUI),
@@ -98,7 +95,6 @@ export const WORKFLOW_EDITOR_TOOLKIT = defineToolkit({
   moldy_workflow_edit_proposal: backendRenderer(WorkflowEditorProposal),
 })
 
-/** Main-thread Tools resource with MCP Apps bound to the mounted conversation. */
 export function createMoldyChatTools(toolkit: Toolkit, conversationId?: string) {
   return Tools({
     toolkit,

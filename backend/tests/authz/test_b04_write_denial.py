@@ -77,7 +77,6 @@ async def test_member_denial_does_not_autoflush_pending_rows(
     org_fixture: OrgFixture,
     scenario: Denial,
 ) -> None:
-    # Given: a stale route context plus one denial case and an unrelated pending Tenant.
     organization = await db.get(Organization, org_fixture.first)
     assert organization is not None
     if scenario != "unauthorized":
@@ -113,7 +112,6 @@ async def test_member_denial_does_not_autoflush_pending_rows(
     )
     expected_version = None if scenario == "stale" else etag(organization.updated_at)
 
-    # When: the real service revalidates authority, version and target state.
     event.listen(db.sync_session, "before_flush", count_flushes)
     try:
         with pytest.raises(AppError) as raised:
@@ -123,7 +121,6 @@ async def test_member_denial_does_not_autoflush_pending_rows(
     finally:
         event.remove(db.sync_session, "before_flush", count_flushes)
 
-    # Then: denial is typed and no pending row or audit crossed the write boundary.
     assert raised.value.code == expected_code
     with db.no_autoflush:
         pending_visible = await db.scalar(select(Tenant.id).where(Tenant.id == pending.id))

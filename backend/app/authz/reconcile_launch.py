@@ -39,7 +39,7 @@ async def run_manual(
             await execute_run(
                 sessions, store, run_id, drain=True, authz=reconcile_authz(store, config, sessions)
             )
-    except Exception as exc:  # noqa: BLE001 - the client could not be opened or closed
+    except Exception as exc:
         logger.exception("authz_reconcile_failed", extra={"run_id": str(run_id)})
         await fail_run(sessions, run_id, type(exc).__name__)
 
@@ -50,7 +50,7 @@ async def close_stale_at_startup(config: AuthzSettings | None = None) -> None:
         return
     try:
         await close_stale(reconcile_sessions())
-    except Exception:  # noqa: BLE001 - start-up must not fail on this; the tick retries
+    except Exception:
         logger.exception("authz_reconcile_stale_cleanup_failed")
 
 

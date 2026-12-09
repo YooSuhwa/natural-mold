@@ -205,7 +205,6 @@ def _create_journal() -> None:
 def upgrade() -> None:
     db = op.get_bind()
     if db.dialect.name == "postgresql":
-        # A migration must backfill every tenant or fail before modifying their data.
         op.execute("SET LOCAL row_security = off")
     _create_journal()
     with op.batch_alter_table("rooms") as batch:
@@ -278,7 +277,6 @@ def upgrade() -> None:
             ["id", "room_id", "message_id"],
             **_DEFERRED,
         )
-    # A migrated i72 message is valid historical input. Publication requires a new admitted receipt.
     op.execute("""
         INSERT INTO room_message_versions
           (id,room_id,org_id,tenant_id,message_id,version,state,body,body_digest,policy_version,
@@ -294,7 +292,6 @@ def upgrade() -> None:
           SELECT message_id FROM room_requests WHERE id=room_assignments.request_id)
     """)
     if db.dialect.name == "postgresql":
-        # Resolve the new deferrable references before installing UPDATE triggers.
         op.execute("SET CONSTRAINTS ALL IMMEDIATE")
         _policies()
     _guards()
@@ -320,8 +317,6 @@ def _policies() -> None:
 
 def _guards() -> None:
     postgres = op.get_bind().dialect.name == "postgresql"
-    # The command's immutable identity is committed with its result. Only its initial
-    # transition from no result to the final stable references is writable.
     identity = (
         "id",
         "room_id",

@@ -52,7 +52,7 @@ async def bounded_cleanup(
     task = asyncio.ensure_future(step())
     try:
         done, _pending = await asyncio.shield(asyncio.wait({task}, timeout=limit_seconds))
-    except BaseException:  # noqa: BLE001 - the caller's original failure wins
+    except BaseException:
         _abandoned.add(task)
         task.add_done_callback(_abandoned.discard)
         logger.warning("prepared run cleanup interrupted step=%s", label)
@@ -92,7 +92,7 @@ class OnceCloser:
         for closer in reversed(self._closers):
             try:
                 await closer()
-            except Exception as error:  # noqa: BLE001 - every closer still runs
+            except Exception as error:
                 first = first or error
         if first is not None:
             raise first
@@ -113,7 +113,7 @@ class LateBoundAuthority:
         allowed_descriptors: frozenset[str],
         session_factory: SessionFactory,
     ) -> AbstractAsyncContextManager[DispatchPermit]:
-        del lease, allowed_descriptors  # the bound authority lease is the only source
+        del lease, allowed_descriptors
         return self._open(kind, descriptor_id, session_factory)
 
     @asynccontextmanager

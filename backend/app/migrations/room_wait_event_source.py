@@ -47,8 +47,6 @@ def _capture(source: _Source, *, insert: bool) -> str:
         AND OLD.conversation_id = NEW.conversation_id
         AND OLD.tenant_id = NEW.tenant_id AND OLD.org_id = NEW.org_id"""
     )
-    # The outbox's lock-free insert participates in the originating decision transaction. The
-    # source query only selects identifiers, typed state and scope from the admitted assignment.
     return f"""INSERT INTO room_assignment_status_outbox
         (tenant_id, org_id, room_id, assignment_id, request_id, attempt_no, is_current, status,
          wait_reason, origin_kind, origin_id, object_version, recipient_user_id, coarse_changed)
@@ -70,7 +68,6 @@ def postgres_trigger_sql() -> tuple[str, ...]:
     statements: list[str] = []
     for source, table in _TABLES.items():
         function = f"capture_room_{source}_status_v1"
-        # Separate branches keep OLD inaccessible to the INSERT path.
         statements.append(f"""
             CREATE FUNCTION {function}() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN

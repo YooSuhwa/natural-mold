@@ -18,7 +18,6 @@ function readAccess<T>(type: ShareResourceType, path: string) {
   return type === 'room' ? apiFetch<T>(path, { cache: 'no-store' }) : apiFetch<T>(path)
 }
 
-/** Share, access-list and ownership-transfer API (plan 9.7, E-01). */
 export const grantsApi = {
   list: (type: ShareResourceType, id: string) =>
     readAccess<GrantList>(type, `${resourcePath(type, id)}/grants`),

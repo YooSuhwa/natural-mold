@@ -26,7 +26,6 @@ from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.token_usage import TokenUsage
 
-# On the run an agent's input started: the source that input was sent as.
 INBOX_SOURCE_KEY: Final = "inbox_source"
 _GOAL_INPUT_KEY: Final = "goal_followup_input_id"
 
@@ -45,8 +44,6 @@ async def _streak(
         .where(
             ConversationRun.conversation_id == conversation_id,
             private_run_predicate(context),
-            # Neither an approval resume nor a goal follow-up starts a new inbox turn.
-            # Ignore them before limiting the history, however many there have been.
             ConversationRun.source != "resume",
             ConversationRun.metadata_json[_GOAL_INPUT_KEY].as_string().is_(None),
         )
@@ -74,7 +71,6 @@ async def limit_reached(db: AsyncSession, conversation_id: uuid.UUID, context: O
     )
     if waiting is None:
         return False
-    # The organization may allow fewer than the installation, never more.
     limit = min(
         settings.inbox_auto_run_limit,
         await effective_limit(db, ASYNC_PARENT_AUTO_RUNS, context),

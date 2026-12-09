@@ -181,7 +181,7 @@ async def test_bind_tenant_refuses_a_second_company(
     engine, _calls = recording_engine
     maker = async_sessionmaker(engine, expire_on_commit=False)
     async with tenant_session(SessionTenant(TENANT, USER), maker=maker) as db:
-        await bind_tenant(db, SessionTenant(TENANT, USER))  # identical scope is idempotent
+        await bind_tenant(db, SessionTenant(TENANT, USER))
         with pytest.raises(SessionScopeError, match="already bound"):
             await bind_tenant(db, SessionTenant(OTHER, USER))
         with pytest.raises(SessionScopeError, match="already bound"):

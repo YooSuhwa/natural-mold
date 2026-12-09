@@ -23,7 +23,7 @@ from tests.authz.e01_support import (
 from tests.authz.unit_scope_fixture import TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, TestSession
 
-__all__ = ["authz"]  # fixture re-export
+__all__ = ["authz"]
 MAIL = "google_workspace_oauth2"
 
 
@@ -187,7 +187,7 @@ async def test_switching_back_to_shared_while_shared_is_refused(
     assert await _mode(Tool, tool.id) == "per_user"
     other = await add_credential(db, definition_key=MAIL)
     patched = await client.patch(f"/api/tools/{tool.id}", json={"credential_id": str(other.id)})
-    assert patched.status_code == 200, patched.text  # per_user takes it on while shared
+    assert patched.status_code == 200, patched.text
 
 
 async def test_an_mcp_server_used_by_a_shared_caller_agent_stays_per_user(

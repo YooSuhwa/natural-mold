@@ -98,8 +98,6 @@ async def settle_image_description_usage(
     if charge is None:
         return False
     cost = charge.input_rate * input_tokens + charge.output_rate * output_tokens
-    # run_id uniquely identifies the primary model's posting. This supplemental
-    # posting retains its own run FK and the immutable billing claim identity.
     db.add(
         TokenUsage(
             id=charge.id,
@@ -115,8 +113,6 @@ async def settle_image_description_usage(
             **await run_usage_columns(db, run),
         )
     )
-    # A catalog model can be retired while the authorized call is in flight.
-    # The claim retains its identity and rates; only the aggregate with a live model FK needs it.
     live_model = await db.scalar(
         select(Model.id)
         .where(Model.id == charge.model_id)

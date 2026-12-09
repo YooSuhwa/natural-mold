@@ -43,7 +43,6 @@ class RoomRouterCall(_RoomChild, Created, Base):
 
     request_id: Mapped[UUID] = mapped_column()
     requester_user_id: Mapped[UUID] = mapped_column()
-    # Keep the billing snapshot if the catalog model is retired while the call is in flight.
     model_id: Mapped[UUID] = mapped_column()
     model_name: Mapped[str] = mapped_column(String(100))
     credential_scope: Mapped[str | None] = mapped_column(String(20))

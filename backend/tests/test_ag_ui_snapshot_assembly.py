@@ -171,7 +171,6 @@ def test_independent_snapshot_requires_each_rows_own_authorized_physical_run() -
     other = checkpoint(text_message("other", "assistant", "unrelated output"), run=foreign)
     unknown = checkpoint(text_message("unknown", "user", "unrelated input"))
     assembly = SnapshotAssembly([user, reply, other, unknown], require_run_link=True)
-    # The authorized run independently identifies the checkpoint reply.
     assembly.add_run(physical, "job", PublicReplay(messages=[reply[0]]))
     result = assembly.finish()
 

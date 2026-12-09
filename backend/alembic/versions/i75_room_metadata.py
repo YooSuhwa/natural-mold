@@ -16,7 +16,6 @@ depends_on = None
 
 @contextmanager
 def _alter(table: str) -> Iterator[BatchOperations]:
-    # SQLite's move-and-copy ALTER does not copy triggers from earlier migrations.
     db = op.get_bind()
     original = {}
     lookup = sa.text("SELECT name, sql FROM sqlite_master WHERE type='trigger' AND tbl_name=:table")
@@ -49,7 +48,6 @@ def upgrade() -> None:
         )
         batch.create_check_constraint("ck_rooms_metadata_version", "metadata_version >= 0")
 
-    # Prior versions are retained without attesting a protection decision they never received.
     with _alter("room_instruction_versions") as batch:
         batch.add_column(sa.Column("receipt_id", sa.Uuid()))
         batch.add_column(sa.Column("body_digest", sa.String(64)))
@@ -104,7 +102,6 @@ def upgrade() -> None:
         "policy_semantic_digest",
     )
     changed = " OR ".join(f"OLD.{field} IS DISTINCT FROM NEW.{field}" for field in immutable)
-    # Account deletion may clear the optional live actor reference.
     _guard(
         "room_instruction_versions",
         _PROOF,

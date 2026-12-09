@@ -95,9 +95,6 @@ async def stage_agent_archive(
         raise agent_not_found()
     archived_at = locked_agent.archived_at or request.archived_at
     if archived_at.tzinfo is not None:
-        # An agent archived before reads back timezone-aware from PostgreSQL; the naive
-        # UTC columns below (queue_paused_at, run inputs, share links, triggers) made asyncpg
-        # refuse it, so re-deleting an archived agent with conversations was a 500.
         archived_at = archived_at.astimezone(UTC).replace(tzinfo=None)
     if locked_agent.archived_at is None:
         await db.execute(
@@ -210,7 +207,7 @@ async def delete_agent(db: AsyncSession, agent: Agent, context: OrgContext) -> N
 
     F-02: no app route calls it; it does not commit, so its queued delegation revokes
     stay on the session for the caller's ``commit_and_apply`` (or the outbox worker)."""
-    mark_org_writer(db)  # archive may revoke: any prefix takes the org row FOR UPDATE
+    mark_org_writer(db)
     await lock_archive_target(db, agent.id, context.user_id)
     await resolve_private_actor(
         db, PrivateResourceActor(context.user_id, context.org_id, context.tenant_id)

@@ -11,8 +11,6 @@ from uuid import UUID
 from app.agent_runtime.stream_retry_authority import ModelAttempt
 from app.models.conversation_run import ConversationRun
 
-# At most 256 hashes and small counters (under 20 KiB) on a private run. A long
-# running worker keeps its local policy; if the record filled, a successor stops.
 _MAX_TRACKED_TASKS = 256
 
 
@@ -42,8 +40,6 @@ def _task_key(attempt: ModelAttempt, conversation_id: UUID) -> str:
         task = UUID(info.task_id)
     except (AttributeError, TypeError, ValueError) as exc:
         raise RecoveryModelAttemptBlocked(AttemptStop.UNPROVEN) from exc
-    # Both values come from LangGraph's ExecutionInfo. The task ID includes its
-    # graph namespace. An exact checkpoint continuation reuses both UUIDs.
     return hashlib.sha256(checkpoint.bytes + task.bytes).hexdigest()
 
 
@@ -51,8 +47,6 @@ def reserve_model_attempt(run: ConversationRun, attempt: ModelAttempt) -> bool:
     """Update the locked row before dispatch. True means commit the new reservation."""
     budget = run.recovery_model_attempts
     if budget is None:
-        # An in-flight legacy worker can finish the original invocation with its
-        # local limit. A replacement cannot infer a prior process's send count.
         if run.owner_generation == 1:
             return False
         raise RecoveryModelAttemptBlocked(AttemptStop.UNPROVEN)
@@ -92,8 +86,6 @@ def reserve_model_attempt(run: ConversationRun, attempt: ModelAttempt) -> bool:
         raise RecoveryModelAttemptBlocked(AttemptStop.LIMIT)
     if key not in calls and len(calls) == _MAX_TRACKED_TASKS:
         if local_generation is None:
-            # This previously unseen task has used zero sends; the current
-            # middleware can bound it locally. No further generation may send.
             run.recovery_model_attempts = {**budget, "local_generation": run.owner_generation}
             return True
         return False

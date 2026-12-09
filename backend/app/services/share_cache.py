@@ -18,7 +18,7 @@ from typing import Any
 
 from app.config import settings
 
-_Entry = tuple[float, Any]  # (expires_monotonic_s, value)
+_Entry = tuple[float, Any]
 
 
 class _TTLCache:
@@ -40,7 +40,6 @@ class _TTLCache:
     def put(self, key: tuple[str, str | None], value: Any) -> None:
         if len(self._store) >= self._max_size:
             now = time.monotonic()
-            # Drop expired first (cheap), then FIFO if still over.
             for k in [k for k, (e, _) in list(self._store.items()) if e < now]:
                 self._store.pop(k, None)
             if len(self._store) >= self._max_size:

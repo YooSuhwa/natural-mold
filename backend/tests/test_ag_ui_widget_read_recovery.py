@@ -116,8 +116,6 @@ async def test_disconnect_while_delivering_invalidates_cursor_and_hides_widget(
     async def revoke_during_send(scope: Scope, receive: Receive, send: Send) -> None:
         async def send_to_tab(message: Message) -> None:
             await send(message)
-            # The whole batch was projected before RUN_STARTED. Withdraw access
-            # while this tab is backpressured, before the next frame is delivered.
             if b'"type":"RUN_STARTED"' in message.get("body", b""):
                 await db.delete(connection)
                 await db.commit()

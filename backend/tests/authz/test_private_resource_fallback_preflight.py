@@ -71,7 +71,6 @@ async def test_missing_fallback_version_denial_precedes_pending_sql(
     )
     control = await resolver.resolve(normal)
     assert control.resources[0].text == "F1_R18_BOUNDED_FALLBACK"
-    # Valid physical parent exists, but the original artifact no longer has a version.
     other = ConversationArtifact(
         user_id=own.user_id,
         org_id=own.org_id,

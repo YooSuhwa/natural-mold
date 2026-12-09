@@ -1,14 +1,5 @@
 'use client'
 
-/**
- * Shared OAuth completion receiver (org-authz plan 13.6, G-05).
- *
- * The OAuth callback page (`GET /api/oauth2-credential/callback`) posts
- * `{type: 'moldy.oauth.completed', credentialId}` to its opener. Whoever started the
- * flow — the MCP wizard, the chat auth card, the per-user connection dialog — listens
- * with `useOAuthCompletion`: the origin is checked, the credential is matched and the
- * credential/readiness queries are refreshed before `onCompleted` runs.
- */
 import { useCallback, useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 
@@ -37,10 +28,8 @@ function allowedOrigins(): Set<string> {
 }
 
 export interface OAuthCompletionOptions {
-  /** The credential the flow was started for; a message naming another one is ignored. */
   readonly credentialId: string | null
   readonly enabled?: boolean
-  /** Receives the completed credential id (the message's, else `credentialId`). */
   readonly onCompleted: (credentialId: string | null) => void
 }
 
@@ -76,12 +65,10 @@ export function useOAuthCompletion({
 
 export type OAuthAuthorizeResult = 'started' | 'blocked' | 'failed'
 
-/** Open the named popup synchronously (inside the click), before any await. */
 export function openOAuthPopup(): Window | null {
   return openNamedPopupWindow('moldy-oauth', 'popup,width=560,height=760')
 }
 
-/** Start `POST /api/oauth2-credential/auth/{id}` and send the popup to the provider. */
 export function useOAuthAuthorize() {
   const { mutateAsync, isPending } = useStartOAuth2()
   const authorize = useCallback(

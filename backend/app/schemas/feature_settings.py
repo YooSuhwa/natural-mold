@@ -22,9 +22,7 @@ class SettingState(BaseModel):
 
 class MySetting(SettingState):
     choices: tuple[SettingValue, ...]
-    editable: bool  # the user may store a value of their own
-    # The user's own saved value; ``None`` follows the layers above. It stays as saved while
-    # a layer above keeps the setting from applying, so the screen can show the choice.
+    editable: bool
     stored: SettingValue | None = None
 
 
@@ -32,7 +30,6 @@ class MySettings(BaseModel):
     model_config = ConfigDict(frozen=True)
     settings: tuple[MySetting, ...]
     inbox_agent_sources_enabled: bool
-    # Whether an instruction for the working run may carry attachments and references.
     steer_attachments_enabled: bool = False
 
 
@@ -44,19 +41,16 @@ class MySettingsPatch(BaseModel):
 
 
 class FeatureRow(SettingState):
-    stored: bool | None  # what this layer saved; ``None`` follows the layer above
-    own: bool  # what this layer says by itself: its saved value, else what it follows
-    allowed_above: bool  # whether the layers above leave the feature on
+    stored: bool | None
+    own: bool
+    allowed_above: bool
 
 
 class LimitRow(SettingState):
     """A value picked from a list (a count, a number of minutes) at this layer."""
 
-    stored: str | None  # what this layer saved; ``None`` follows the layer above
+    stored: str | None
     choices: tuple[str, ...]
-    # The features the limit belongs to. ``active`` is false while none of them is on:
-    # the value is kept but not in use, and ``reason`` / ``blocked_by`` say why
-    # (``requires:<feature>`` and the layer that has that feature off).
     applies_to: tuple[str, ...] = ()
     active: bool = True
 
@@ -94,7 +88,6 @@ class FeatureSettingsView(BaseModel):
     limits: tuple[LimitRow, ...] = ()
     history: tuple[FeatureChange, ...]
     updated_at: datetime
-    # Only while the installation switch is on; off, the setting row already says so.
     workspace: WorkspaceReadiness | None = None
 
 

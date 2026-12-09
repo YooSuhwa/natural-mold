@@ -17,7 +17,6 @@ interface MemberLimitDialogProps {
   onClose: () => void
 }
 
-/** S10 "월 한도 지정": the member's monthly limit in this organization (empty = org default). */
 export function MemberLimitDialog({ orgId, member, onClose }: MemberLimitDialogProps) {
   const t = useTranslations('orgAdmin.members.limit')
   const save = useSaveUserLimit(orgId)

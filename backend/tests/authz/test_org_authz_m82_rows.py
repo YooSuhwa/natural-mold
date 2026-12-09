@@ -90,7 +90,6 @@ def test_preserved_preference_and_timestamps_survive_round_trip() -> None:
         legacy = prepare(connection)
         seed(connection, legacy)
         users = legacy.tables["users"]
-        # A preference for a different identity is historical data even with FK checks disabled.
         preference = IDS["deployment"]
         connection.execute(
             users.update().where(users.c.id == IDS["admin"]).values(last_active_org_id=preference)

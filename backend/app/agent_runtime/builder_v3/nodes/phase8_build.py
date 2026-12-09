@@ -66,11 +66,6 @@ async def _persist_error(state: BuilderState, error_message: str) -> None:
         logger.warning("Phase 8 error persist failed", exc_info=True)
 
 
-# ---------------------------------------------------------------------------
-# Node: phase8_propose
-# ---------------------------------------------------------------------------
-
-
 async def phase8_propose(state: BuilderState) -> dict:
     """draft_approval ToolMessage emit + dict 반환 (interrupt 없음)."""
     draft = state.get("draft_config") or {}
@@ -89,11 +84,6 @@ async def phase8_propose(state: BuilderState) -> dict:
     )
 
     return {"messages": msgs, "pending_tool_call_id": tool_call_id}
-
-
-# ---------------------------------------------------------------------------
-# Node: phase8_build_wait
-# ---------------------------------------------------------------------------
 
 
 async def phase8_build_wait(state: BuilderState) -> dict:
@@ -133,7 +123,6 @@ async def phase8_build_wait(state: BuilderState) -> dict:
                 "agent_id": agent_id,
                 "pending_tool_call_id": None,
             }
-        # 생성 실패 — 사용자에게 명시적으로 노출
         err_text = error or "에이전트 생성에 실패했습니다."
         await _persist_error(state, err_text)
         close_msgs = close_pending_tool_card(pending_tc_id, "draft_approval", f"실패: {err_text}")
@@ -152,7 +141,6 @@ async def phase8_build_wait(state: BuilderState) -> dict:
             "pending_tool_call_id": None,
         }
 
-    # 수정요청
     revision_text = revision or "수정 요청"
     close_msgs = close_pending_tool_card(
         pending_tc_id, "draft_approval", f"수정 요청: {revision_text}"

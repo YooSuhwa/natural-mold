@@ -69,8 +69,6 @@ async def waiting(
     await conversation_run_service.transition_run(db, original, "completed")
     await db.commit()
 
-    # The old worker stopped between its terminal commit and its steer rollover.
-    # A new goal starts at that existing receipt's watermark.
     created = await client.put(
         f"/api/conversations/{room.id}/goal",
         json={

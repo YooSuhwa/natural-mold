@@ -82,9 +82,6 @@ async def list_messages_from_checkpointer(
             RetainedMessageReadRequest(db, conversation, user_id, context, audience)
         )
 
-    # P0-D: tree를 호출자가 미리 만들어 넘기면 build_message_tree 중복 호출
-    # (= _collect_checkpoints + alist 전체 walk)을 피한다. 단독으로 부르면
-    # 하위호환 유지를 위해 직접 build.
     if tree is None:
         from app.agent_runtime.checkpointer import get_checkpointer
         from app.agent_runtime.conversation_checkpointer import conversation_checkpointer
@@ -123,9 +120,6 @@ async def list_messages_from_checkpointer(
         ts = datetime.fromisoformat(iso) if iso else fallback_base + timedelta(milliseconds=idx)
         timestamps.append(ts)
 
-    # W7-4 — conversation의 agent에 연결된 model 단가를 한 번 조회해 넘긴다.
-    # 메시지마다 model이 다를 수 있으나(fallback chain) 단순화 — 95% 케이스인
-    # default model 단가만 사용해 근사. 정확한 누적은 Daily Spend가 별도로 추적.
     cost_per_input, cost_per_output = await _resolve_agent_model_pricing(db, conversation)
 
     responses = langchain_messages_to_response(
@@ -136,21 +130,14 @@ async def list_messages_from_checkpointer(
         cost_per_output_token=cost_per_output,
     )
 
-    # Attach branch tree info — parent_id, siblings, branch_checkpoint_id.
-    # We pre-compute msg id → response idx so parent/sibling lookups are O(1).
     raw_to_uuid: dict[str, uuid.UUID] = {}
     for idx, msg in enumerate(messages):
         raw = str(getattr(msg, "id", None) or f"synthetic-{idx}")
         raw_to_uuid[raw] = parse_msg_id(getattr(msg, "id", None), conversation.id, idx)
 
-    # Pre-compute uuids for *every* sibling raw id we may reference (siblings
-    # for the active node may live on non-active leaves whose raw ids don't
-    # appear in ``raw_to_uuid`` yet — derive them with the same parse_msg_id
-    # logic so the frontend ids are consistent).
     def _sibling_uuid(raw: str, idx: int) -> uuid.UUID:
         if raw in raw_to_uuid:
             return raw_to_uuid[raw]
-        # Synthesize using the same fallback rule as the active chain.
         synth = None if raw.startswith("synthetic-") else raw
         return parse_msg_id(synth, conversation.id, idx)
 
@@ -165,7 +152,6 @@ async def list_messages_from_checkpointer(
         resp.branch_checkpoint_id = node.introduced_by_checkpoint_id
         if node.parent_id:
             resp.parent_id = raw_to_uuid.get(node.parent_id)
-        # Sibling map keyed by the raw langchain id.
         raw_id = str(getattr(node.message, "id", None) or f"synthetic-{idx}")
         sibling_entries = tree.branches_by_message.get(raw_id, [])
         resp.siblings = [_sibling_uuid(s.message_id, idx) for s in sibling_entries]
@@ -183,10 +169,6 @@ async def list_messages_from_checkpointer(
     secrets = tuple(await collect_conversation_secret_values(db, conversation, context))
     _redact_response_tool_calls(responses, secret_values=secrets)
 
-    # Hydrate per-message feedback (current user) + attachments/artifacts. Wrapped in
-    # broad try/except so a missing migration (m27/m28 not yet applied) or
-    # any other query glitch degrades gracefully — the message list still
-    # renders, just without the side-channel metadata.
     feedback_by_msg: dict[str, str] = {}
     attachments_by_msg: dict[str, list[MessageAttachmentBrief]] = {}
     artifacts_by_msg: dict[str, list[Any]] = {}
@@ -200,17 +182,13 @@ async def list_messages_from_checkpointer(
             )
             for fb in result.scalars().all():
                 feedback_by_msg[fb.message_id] = fb.rating
-        except Exception:  # noqa: BLE001 — non-critical hydration
+        except Exception:
             logger.warning(
                 "feedback hydrate failed for conversation %s — skipping",
                 conversation.id,
                 exc_info=True,
             )
 
-    # D11/M2 — attachments are an authed-view side channel only. A public
-    # share reads with ``user_id=None``; gating here keeps attachments (now
-    # that message_id is backfilled) out of the share snapshot, matching the
-    # artifact block below which is already authed-only.
     if user_id is not None:
         try:
             attach_result = await db.execute(
@@ -226,7 +204,7 @@ async def list_messages_from_checkpointer(
                 attachments_by_msg.setdefault(att.message_id, []).append(
                     MessageAttachmentBrief.model_validate(att)
                 )
-        except Exception:  # noqa: BLE001 — non-critical hydration
+        except Exception:
             logger.warning(
                 "attachment hydrate failed for conversation %s — skipping",
                 conversation.id,
@@ -240,7 +218,7 @@ async def list_messages_from_checkpointer(
                 context=context,
                 conversation_id=conversation.id,
             )
-        except Exception:  # noqa: BLE001 — non-critical hydration
+        except Exception:
             logger.warning(
                 "artifact hydrate failed for conversation %s — skipping",
                 conversation.id,

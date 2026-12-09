@@ -36,7 +36,6 @@ from tests.authz.unit_scope_fixture import TEST_ORG_ID, unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.feature_setting_helpers import enable_company_work_notifications
 
-# The company default of chat.goals.max_followups.
 DEFAULT_FOLLOWUPS = 3
 
 CONDITION = {"kind": "nonempty_file", "logical_path": "comparison.csv"}
@@ -302,7 +301,6 @@ async def test_return_after_goal_change_opens_only_fresh_followup_evidence(
     monkeypatch: pytest.MonkeyPatch,
     target_changed: str,
 ) -> None:
-    # The predecessor's already-written bytes meet the file criterion but predate the new request.
     await _goal(client, conversation)
     monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "store"))
     run = await _start(db, conversation)
@@ -317,7 +315,6 @@ async def test_return_after_goal_change_opens_only_fresh_followup_evidence(
         steering[0] = goals.GoalSteerState(1, 1, False)
     expected_version = 2 if target_changed == "confirmed_edit" else 1
 
-    # No browser requests are made until both worker deliveries and the fresh run complete.
     await _finish(db, run)
     await _settle(db, conversation, run)
     await _settle(db, conversation, run)
@@ -692,7 +689,6 @@ async def test_the_goal_setting_turns_goals_on_without_environment_enrollment(
     assert (await client.get(url)).json()["enabled"] is True
     assert (await client.put(url, json=_body(0))).status_code == 200
 
-    # The operator's stop is above every saved choice.
     monkeypatch.setattr(settings, "conversation_goals_enabled", False)
     assert (await client.get(url)).json()["enabled"] is False
     assert (await client.put(url, json=_body(1))).status_code == 409
@@ -702,12 +698,11 @@ async def test_a_saved_choice_replaces_environment_enrollment(
     db: AsyncSession, client: AsyncClient, conversation: Conversation
 ) -> None:
     url = _url(conversation)
-    assert (await client.get(url)).json()["enabled"] is True  # enrolled by the environment
+    assert (await client.get(url)).json()["enabled"] is True
 
     await _save_features(db, conversation, organization=False)
     assert (await client.get(url)).json()["enabled"] is False
 
-    # The company allows it again, but the organization's own "off" still stands.
     await _save_features(db, conversation, company=True)
     assert (await client.get(url)).json()["enabled"] is False
     await _save_features(db, conversation, organization=True)
@@ -798,5 +793,5 @@ async def test_the_agent_editor_can_keep_goals_off_for_its_conversations(
     assert agent is not None
     agent.runtime_policy = {"version": 1, "goals": {"enabled": False}}
     await db.commit()
-    assert conversation.runtime_policy_snapshot is None  # nothing pinned yet
+    assert conversation.runtime_policy_snapshot is None
     assert (await client.get(_url(conversation))).json()["enabled"] is False

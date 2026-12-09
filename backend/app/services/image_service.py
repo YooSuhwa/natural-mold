@@ -19,10 +19,6 @@ from app.services.system_credential_resolver import (
 
 logger = logging.getLogger(__name__)
 
-# Canonical API base URLs per provider for the raw image-generation HTTP call
-# (this flow uses httpx directly, not ``create_chat_model``, so the model
-# factory's base_url pinning does not apply here). ``openai_compatible`` always
-# carries an explicit ``base_url`` in its credential payload.
 _IMAGE_PROVIDER_BASE_URLS: dict[str, str] = {
     "openrouter": "https://openrouter.ai/api/v1",
     "openai": "https://api.openai.com/v1",
@@ -45,6 +41,7 @@ def resolve_image_base_url(resolved: ResolvedSystemModel) -> str:
             "the credential must supply one (openai_compatible)."
         )
     return canonical
+
 
 IMAGE_GEN_SYSTEM_PROMPT = """### [Constraint & Character Base (Refer to moldy_main.jpg)]
 * **Base Character:** 'Moldy' from `moldy_main.jpg`. Maintain its exact translucent teal jelly \
@@ -96,16 +93,13 @@ def _extract_image_data(content: str | list) -> bytes:
             if isinstance(item, dict) and item.get("type") == "image_url":
                 url = item["image_url"]["url"]
                 if url.startswith("data:"):
-                    # data:image/png;base64,<data>
                     b64 = url.split(",", 1)[1]
                     return base64.b64decode(b64)
             if isinstance(item, dict) and item.get("type") == "image":
-                # Some models return {"type": "image", "data": "<base64>"}
                 return base64.b64decode(item["data"])
 
     text = content if isinstance(content, str) else str(content)
 
-    # Try to find base64 data
     b64_match = re.search(
         r"data:image/[a-z]+;base64,([A-Za-z0-9+/=]+)",
         text,
@@ -113,7 +107,6 @@ def _extract_image_data(content: str | list) -> bytes:
     if b64_match:
         return base64.b64decode(b64_match.group(1))
 
-    # Try raw base64 block (at least 100 chars)
     raw_match = re.search(r"([A-Za-z0-9+/]{100,}={0,2})", text)
     if raw_match:
         return base64.b64decode(raw_match.group(1))
@@ -130,8 +123,6 @@ async def generate_agent_image(
 
     Returns the API URL for the generated image.
     """
-    # ADR-019: image model/base_url/key come from the operator-selected
-    # ``image`` system role. Raises SystemModelNotConfiguredError if unset.
     resolved = await resolve_system_model(db, "image")
     api_key = resolved.api_key
     base_url = resolve_image_base_url(resolved)
@@ -177,7 +168,6 @@ async def generate_agent_image(
     data = resp.json()
     message = data["choices"][0]["message"]
 
-    # Gemini via OpenRouter returns images in a separate "images" field
     images = message.get("images")
     content = message.get("content")
 
@@ -188,7 +178,6 @@ async def generate_agent_image(
     else:
         raise RuntimeError("No image data found in API response")
 
-    # Detect format from magic bytes and save
     if image_bytes[:3] == b"\xff\xd8\xff":
         ext = "jpg"
     elif image_bytes[:4] == b"RIFF" and image_bytes[8:12] == b"WEBP":
@@ -199,7 +188,6 @@ async def generate_agent_image(
     save_path = save_dir / f"avatar.{ext}"
     await asyncio.to_thread(_save_agent_image, save_path, image_bytes)
 
-    # Update DB
     agent.image_path = str(save_path)
     await db.commit()
     await db.refresh(agent)

@@ -31,11 +31,6 @@ def _make_key() -> CipherKey:
     return CipherKey.from_hex(_gen_key_hex())
 
 
-# ---------------------------------------------------------------------------
-# Algorithm-level invariants
-# ---------------------------------------------------------------------------
-
-
 def test_hkdf_info_is_branded() -> None:
     """The HKDF info must be the Moldy-specific identifier."""
 
@@ -44,11 +39,6 @@ def test_hkdf_info_is_branded() -> None:
 
 def test_format_version_is_v1() -> None:
     assert FORMAT_VERSION == b"\x01"
-
-
-# ---------------------------------------------------------------------------
-# CipherKey
-# ---------------------------------------------------------------------------
 
 
 def test_key_id_is_deterministic() -> None:
@@ -72,12 +62,7 @@ def test_invalid_key_hex_rejected() -> None:
 
 def test_short_key_rejected() -> None:
     with pytest.raises(InvalidKeyError):
-        CipherKey.from_hex("aabb")  # only 2 bytes
-
-
-# ---------------------------------------------------------------------------
-# Round-trip
-# ---------------------------------------------------------------------------
+        CipherKey.from_hex("aabb")
 
 
 def test_round_trip_simple_string() -> None:
@@ -109,17 +94,10 @@ def test_two_encryptions_produce_different_ciphertexts() -> None:
     assert decrypt(a, [key]) == decrypt(b, [key]) == "same plaintext"
 
 
-# ---------------------------------------------------------------------------
-# Multi-key (rotation)
-# ---------------------------------------------------------------------------
-
-
 def test_multi_key_decrypts_with_old_key_when_first() -> None:
     old = _make_key()
     new = _make_key()
     ct = encrypt("legacy data", old)
-    # During rotation, candidate list is [active_new, old, ...]; old must still
-    # decrypt because its IV was derived from its own key material.
     assert decrypt(ct, [new, old]) == "legacy data"
 
 
@@ -127,7 +105,6 @@ def test_multi_key_first_match_wins() -> None:
     a = _make_key()
     b = _make_key()
     ct = encrypt("foo", a)
-    # 'a' is in the candidates → succeeds regardless of order
     assert decrypt(ct, [a, b]) == "foo"
     assert decrypt(ct, [b, a]) == "foo"
 
@@ -150,16 +127,10 @@ def test_decrypt_with_empty_candidate_list_fails() -> None:
         decrypt(ct, [])
 
 
-# ---------------------------------------------------------------------------
-# Tampering / corruption detection
-# ---------------------------------------------------------------------------
-
-
 def test_truncated_blob_rejected() -> None:
     key = _make_key()
     ct = encrypt("secret", key)
     raw = base64.b64decode(ct)
-    # Truncate to less than minimum
     truncated = base64.b64encode(raw[:10]).decode()
     with pytest.raises(DecryptionError):
         decrypt(truncated, [key])
@@ -173,7 +144,6 @@ def test_invalid_base64_rejected() -> None:
 
 def test_unsupported_version_rejected() -> None:
     key = _make_key()
-    # Build a blob with version=0x02
     bogus = b"\x02" + b"\x00" * SALT_LEN + b"\x00" * AUTH_TAG_LEN + b"x"
     encoded = base64.b64encode(bogus).decode()
     with pytest.raises(DecryptionError) as excinfo:
@@ -185,7 +155,6 @@ def test_tampered_ciphertext_rejected() -> None:
     key = _make_key()
     ct = encrypt("secret", key)
     raw = bytearray(base64.b64decode(ct))
-    # Flip a byte in the ciphertext region (after version + salt + tag)
     raw[-1] ^= 0xFF
     tampered = base64.b64encode(bytes(raw)).decode()
     with pytest.raises(DecryptionError):
@@ -196,17 +165,11 @@ def test_tampered_auth_tag_rejected() -> None:
     key = _make_key()
     ct = encrypt("secret", key)
     raw = bytearray(base64.b64decode(ct))
-    # Flip a byte in the auth tag region
     tag_start = 1 + SALT_LEN
     raw[tag_start] ^= 0xFF
     tampered = base64.b64encode(bytes(raw)).decode()
     with pytest.raises(DecryptionError):
         decrypt(tampered, [key])
-
-
-# ---------------------------------------------------------------------------
-# Active key identification
-# ---------------------------------------------------------------------------
 
 
 def test_identify_active_key_id_returns_first() -> None:
@@ -221,11 +184,6 @@ def test_identify_active_key_id_empty_raises() -> None:
         identify_active_key_id([])
 
 
-# ---------------------------------------------------------------------------
-# Blob structure sanity
-# ---------------------------------------------------------------------------
-
-
 def test_blob_structure() -> None:
     """The blob layout is [version 1B][salt 32B][tag 16B][ct]."""
 
@@ -233,7 +191,6 @@ def test_blob_structure() -> None:
     ct = encrypt("abc", key)
     raw = base64.b64decode(ct)
     assert raw[0:1] == FORMAT_VERSION
-    # GCM ciphertext length equals plaintext length; the tag is stored separately.
     assert len(raw) == 1 + SALT_LEN + AUTH_TAG_LEN + len("abc")
 
 

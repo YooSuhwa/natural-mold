@@ -60,7 +60,6 @@ describe('PrincipalPicker', () => {
     expect(combobox).toHaveAttribute('aria-activedescendant', options[0].id)
     await userEvent.keyboard('{ArrowUp}{Enter}')
 
-    // `org` search results become `organization` grant principals.
     expect(onPick).toHaveBeenCalledWith({ type: 'organization', id: 'org-1', displayName: 'Alpha' })
     expect(combobox).toHaveValue('')
     expect(orgAdminApi.searchPrincipals).toHaveBeenCalledTimes(1)

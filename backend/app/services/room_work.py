@@ -78,8 +78,6 @@ async def _target(
 async def room_agent_runtime_policy(
     db: AsyncSession, agent: Agent, *, tenant_id: UUID, org_id: UUID
 ) -> ResolvedRuntimePolicy:
-    # Room authorization loads only identity columns. Fetch the policy explicitly
-    # in the protected scope; accessing a deferred ORM attribute here cannot await.
     tenant, stored_policy = (
         (
             await db.execute(
@@ -272,7 +270,6 @@ async def admit_room_request(
     if sorted(message.target_agent_ids) != frozen:
         raise ConflictError("ROOM_WORK_TARGETS_CHANGED", "같은 요청의 담당자를 바꿀 수 없습니다.")
     vetted = [await _target(db, actor, room_id, target, authz=authz) for target in targets]
-    # The signed message carries the author's period; validate it after current write access.
     await require_admitted_room_message(db, message, actor=actor, agent_ids=targets, authz=authz)
     existing = await db.scalar(select(RoomRequest).where(RoomRequest.message_id == message_id))
     if existing is not None:
@@ -425,8 +422,6 @@ async def rotate_attempt(
     )
     if authorized is None:
         raise _changed()
-    # Consent fixes the revision before a running predecessor stops. Legacy,
-    # already accepted commands inherit the previous attempt's input.
     inherited_version = latest.input_version if latest is not None else request.input_version
     proposed_version = authorized.snapshot.get("input_version")
     input_version = None if "handoff" in authorized.snapshot else inherited_version

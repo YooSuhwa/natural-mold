@@ -107,7 +107,6 @@ async def test_deployment_key_cannot_read_a_room_via_its_api_thread_or_run(
     visible = await raw_client.get(run_url, headers=headers)
     assert visible.status_code == 200 and visible.json()["output"] == run.output
 
-    # A stale physical run reference by itself must not make a Room run readable or claimable.
     run.conversation_run_id = rows.run.id
     await db.commit()
     assert (await raw_client.get(run_url, headers=headers)).status_code == 404

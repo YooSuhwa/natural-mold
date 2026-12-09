@@ -74,8 +74,6 @@ async def _verified_content(artifact: ConversationArtifact, version: ArtifactVer
         raise ArtifactNotFoundError("evidence not available")
     try:
         storage = get_artifact_storage_backend()
-        # local_path enforces the existing company policy for unprefixed historical objects.
-        # A fenced writer also records its attempt's UUID so a rolled-back copy is unreachable.
         legacy = version.object_key.startswith("conversations/")
         valid_keys = (
             artifact_object_key(
@@ -152,8 +150,6 @@ async def read_verified_artifact_version(
 
 
 def _matches_filter(cell: str, expected: str) -> bool:
-    # A source URL identifies a particular document. Paths, queries and
-    # fragments can distinguish resources by case or by Unicode spelling.
     if expected.lower().startswith(("https://", "http://")):
         return cell.strip() == expected
     return normalized_cell(cell) == normalized_cell(expected)
@@ -262,8 +258,6 @@ def _trusted_checks(previous_evidence: dict | None) -> dict[int, GoalEvidenceChe
         receipt = GoalEvidence.model_validate(previous_evidence)
     except ValidationError:
         return {}
-    # Only the lifecycle service supplies these stored receipts. An older schema
-    # without the producing run cannot establish provenance and must be rechecked.
     return {
         index: entry
         for index, entry in enumerate(receipt.checks)

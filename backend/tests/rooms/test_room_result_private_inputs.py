@@ -22,9 +22,9 @@ from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TestSession
 from tests.rooms.direct_work_fixture import DirectWork, direct_work_authz
 from tests.rooms.member_period_fixture import seed_confirmed_membership
-from tests.rooms.test_room_result_publication import _events, _publish, _wire  # noqa: PLC2701
-from tests.rooms.test_room_retry_versions import _send, scene  # noqa: PLC2701
-from tests.rooms.test_room_supplement_result_source import (  # noqa: PLC2701
+from tests.rooms.test_room_result_publication import _events, _publish, _wire
+from tests.rooms.test_room_retry_versions import _send, scene
+from tests.rooms.test_room_supplement_result_source import (
     _dispatch,
     _finish,
     _Physical,

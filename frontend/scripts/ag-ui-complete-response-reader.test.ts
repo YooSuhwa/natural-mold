@@ -63,11 +63,9 @@ function harness(requestUrl = url, receipt: Record<string, string> = {}, method 
   const readAll = async () => {
     const applicationReader = await reader()
     while (!(await applicationReader.read()).done) {
-      // The application consumes the original stream through its ordinary reader.
     }
     applicationReader.releaseLock()
   }
-  // JSDOM's TextEncoder runs in Node, while browser stream chunks belong to the window realm.
   const write = (text: string) => source.enqueue(new Uint8Array(encoder.encode(text)))
   const reportsOf = (kind: string) =>
     reports.mock.calls.flat().filter((signal) => signal.kind === kind)
@@ -135,7 +133,6 @@ describe('native application reads of AG-UI command responses', () => {
       const bytes = new TextEncoder().encode(
         ': keepalive\r\n\r\n' + frame(start) + frame({ ...finish, outcome }),
       )
-      // Single-byte chunks exercise CR/LF, JSON, and a multibyte UTF-8 code point across reads.
       for (const byte of bytes) h.source.enqueue(Uint8Array.of(byte))
       h.source.close()
       expect(h.result).toBe(h.nativeFetch.mock.results[0].value)

@@ -28,7 +28,6 @@ from app.models.room_work import RoomAssignment, RoomRequest, RoomTask
 from app.models.room_work_execution import RoomAssignmentRun, RoomDelivery, RoomExecutionBinding
 from app.models.room_work_wait import RoomQuestionWait
 
-# Narrow projections must not expire payloads or change loader strategies on caller-held entities.
 _PROVENANCE_IDENTITY = "room_execution_provenance"
 
 type ApprovalStage = Literal["decision", "resume", "history"]

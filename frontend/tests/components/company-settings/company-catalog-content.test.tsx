@@ -160,7 +160,6 @@ describe('CompanyCatalogContent (S07)', () => {
     expect(await screen.findByText('사내 Qwen')).toBeInTheDocument()
     expect(await screen.findByRole('cell', { name: '연구소' })).toBeInTheDocument()
     expect(screen.getAllByText('사내 vLLM 키').length).toBeGreaterThan(0)
-    // Platform models offer no delete; company models do.
     expect(screen.queryByRole('button', { name: 'Claude Sonnet 삭제' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '사내 Qwen 삭제' })).toBeInTheDocument()
 

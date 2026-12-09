@@ -204,7 +204,6 @@ async def test_native_invite_accept_versus_archive_both_orders(task10_lane: Lane
     assert restored.status_code == 200
     assert (await _accept(task10_lane, invitee, token)).status_code == 200
     assert await _membership(task10_lane, graph, invitee.id) == "active"
-    # Accept-first: the accepted membership survives a later archive.
     assert (await task10_lane.lifecycle(admin, "archive")).status_code == 200
     assert await _membership(task10_lane, graph, invitee.id) == "active"
 
@@ -230,8 +229,6 @@ async def test_native_restore_never_replays_or_reenables(task10_lane: Lane) -> N
     calls = task10_lane.scheduler_calls
     assert calls["add_trigger_job"] == calls["resume_trigger_job"] == []
     assert calls["remove_trigger_job"] == [(workload.trigger_id,)]
-    # The lane database is shared: park the seeded pending input so a later test's global
-    # queue-recovery sweep does not dispatch this test's leftover workload.
     async with task10_lane.sessions() as db:
         await db.execute(
             update(Conversation)

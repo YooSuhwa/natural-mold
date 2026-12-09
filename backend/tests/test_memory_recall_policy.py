@@ -108,8 +108,6 @@ async def test_qualification_and_admin_selection_are_both_required(
         == 0.42
     )
 
-    # The administrator consented to one measured floor. Replacing the file does not
-    # extend that consent to a different threshold; removing it disables serving at once.
     report["candidate"]["cosine_floor"] = 0.435
     path.write_text(json.dumps(report))
     assert (await memory_vectors.status(db, tenant, org_id=context.org_id)).recall_mode == "off"

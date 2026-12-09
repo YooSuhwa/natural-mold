@@ -35,7 +35,7 @@ from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, ensure_unit_scope
 
 pytestmark = pytest.mark.integration
-PASSWORD = "correct horse battery staple"  # noqa: S105 - fixture-only account
+PASSWORD = "correct horse battery staple"
 
 
 @pytest.fixture(scope="module")
@@ -69,12 +69,11 @@ async def _seed_user(lab: RlsLab) -> tuple[UUID, str]:
 @pytest.fixture
 async def client(lab: RlsLab) -> AsyncIterator[AsyncClient]:
     engine = create_async_engine(async_url(lab.app_url))
-    # Same options as the production maker (app.database.async_session).
     maker = async_sessionmaker(engine, class_=database.ShieldedAsyncSession, expire_on_commit=False)
     app = create_app()
 
     async def request_session() -> AsyncGenerator[AsyncSession, None]:
-        async with tenant_session(None, maker=maker) as db:  # production get_db semantics
+        async with tenant_session(None, maker=maker) as db:
             yield db
 
     app.dependency_overrides[get_db] = request_session
@@ -132,7 +131,6 @@ async def test_two_first_builder_sessions_share_one_private_agent(
     client.headers["X-CSRF-Token"] = login.json()["csrf_token"]
     monkeypatch.setattr(settings, "data_root", str(tmp_path))
     monkeypatch.setattr(settings, "e2e_scripted_model_enabled", True)
-    # Exercise real lifecycle outbox writes without requiring a live tuple server.
     service = AuthzService(FakeAuthz(), mode="enforce", enforce_types=frozenset({"agent"}))
     monkeypatch.setattr(runtime, "runtime_authz", lambda: service)
 
@@ -142,8 +140,6 @@ async def test_two_first_builder_sessions_share_one_private_agent(
         async with sessions.begin() as db:
             assert await seed_e2e_scripted_model(db) is not None
 
-        # Both authenticated requests may insert their sessions and miss the initial
-        # agent lookup. Hold the membership row until both reach the execution prefix.
         async with asyncio.timeout(30), asyncio.TaskGroup() as requests, sessions.begin() as guard:
             await guard.get(OrganizationMember, (TEST_ORG_ID, user_id), with_for_update=True)
             tasks = [

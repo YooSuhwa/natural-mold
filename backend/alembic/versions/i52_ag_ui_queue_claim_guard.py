@@ -11,8 +11,6 @@ depends_on = None
 
 
 def _install_queue_claim_guard(schema: str) -> None:
-    # An older worker can claim this queue, but cannot resolve a selected
-    # branch. Roll back its whole transaction, including the physical run.
     op.execute(
         sa.text(
             f"""
@@ -55,9 +53,6 @@ def _install_queue_claim_guard(schema: str) -> None:
 
 
 def _fail_unstarted_unpinned_claims() -> None:
-    # An earlier worker could commit a real run before recording the selected fork.
-    # Lock the same physical run its worker must own before graph execution. If it
-    # already started, PostgreSQL rechecks the predicate and leaves the run alone.
     op.execute(
         sa.text(
             """
@@ -116,7 +111,6 @@ def _fail_unstarted_unpinned_claims() -> None:
 def upgrade() -> None:
     bind = op.get_bind()
     if bind.dialect.name == "postgresql":
-        # Adopt any earlier installation in place without removing the guard or its receipts.
         schema = bind.execute(sa.text("SELECT current_schema()")).scalar_one()
         _install_queue_claim_guard(bind.dialect.identifier_preparer.quote_identifier(schema))
         bind.execute(sa.text("SET LOCAL row_security = off"))
@@ -128,8 +122,6 @@ def downgrade() -> None:
     if bind.dialect.name != "postgresql":
         return
 
-    # Serialize the check with branch changes, receipt creation, and claim/recovery.
-    # Refuse to examine a filtered subset if the migration role lacks RLS authority.
     bind.execute(sa.text("SET LOCAL row_security = off"))
     bind.execute(
         sa.text(

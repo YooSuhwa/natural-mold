@@ -15,8 +15,6 @@ vi.mock('@playwright/test', () => ({
   expect,
 }))
 
-// The native reader has its own stream/EOF tests. This double records which exact
-// browser request received its complete response; the real fixture decides the verdict.
 const nativeCompletion = vi.hoisted(() => new WeakSet<object>())
 vi.mock('../../e2e/helpers/ag-ui-complete-response', () => ({
   installCompletedAgUiResponseObserver: async () => ({
@@ -228,7 +226,6 @@ describe('completed AG-UI command in one document', () => {
         page.emit('requestfailed', request)
         expect(codes()).toEqual(['api_request_abort'])
         if (order === 'before') nativeCompletion.add(request)
-        // No getter runs between completion and navigation in a real user flow.
         page.emit('request', navigation())
         page.emit('framenavigated', mainFrame)
         if (order === 'after') nativeCompletion.add(request)

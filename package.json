@@ -3,7 +3,8 @@
   "packageManager": "pnpm@9.15.9",
   "scripts": {
     "prepare": "husky",
-    "check": "pnpm run check:be && pnpm run check:fe",
+    "check": "pnpm run lint:comments && pnpm run check:be && pnpm run check:fe",
+    "lint:comments": "uv run --no-project --python 3.12 --with-requirements scripts/comment_audit/requirements.txt python scripts/comment_audit/lint.py",
     "check:be": "cd backend && uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest -q",
     "check:fe": "cd frontend && pnpm lint && pnpm format:check && pnpm test --run",
     "check:e2e": "cd frontend && pnpm test:e2e"
@@ -23,7 +24,8 @@
   "lint-staged": {
     "backend/**/*.py": [
       "uv run --directory backend ruff check --fix",
-      "uv run --directory backend ruff format"
+      "uv run --directory backend ruff format",
+      "uv run --directory backend ruff check"
     ],
     "frontend/src/**/*.{ts,tsx}": [
       "prettier --write",

@@ -127,7 +127,6 @@ async def _inbox_receipts(
         message = messages[0]
         text = message.get("content")
         if isinstance(text, str):
-            # Earlier rolled steers omitted their id and instead used the recovery anchor.
             result.add((str(message.get("id") or input_id), text))
             if not message.get("id") and run_id:
                 result.add((recoverable_input_id(run_id), text))

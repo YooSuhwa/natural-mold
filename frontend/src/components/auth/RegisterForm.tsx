@@ -41,9 +41,7 @@ export function RegisterForm({ onSubmit, isLoading, error }: Props) {
     e.preventDefault()
     setTouched({ display_name: true, email: true, password: true, agreed: true })
     if (formInvalid) return
-    void onSubmit({ display_name: displayName.trim(), email, password }).catch(() => {
-      // Mutation state renders the mapped auth error; avoid a dev overlay.
-    })
+    void onSubmit({ display_name: displayName.trim(), email, password }).catch(() => {})
   }
 
   return (
@@ -60,7 +58,6 @@ export function RegisterForm({ onSubmit, isLoading, error }: Props) {
 
       <fieldset disabled={isLoading} className="contents">
         <div className="grid gap-3.5">
-          {/* Display name */}
           <div>
             <label htmlFor="reg-display-name" className="mb-1.5 block text-sm font-medium">
               {t('auth.register.name')}
@@ -88,7 +85,6 @@ export function RegisterForm({ onSubmit, isLoading, error }: Props) {
             ) : null}
           </div>
 
-          {/* Email */}
           <div>
             <label htmlFor="reg-email" className="mb-1.5 block text-sm font-medium">
               {t('auth.register.email')}
@@ -115,7 +111,6 @@ export function RegisterForm({ onSubmit, isLoading, error }: Props) {
             ) : null}
           </div>
 
-          {/* Password */}
           <div>
             <label htmlFor="reg-password" className="mb-1.5 block text-sm font-medium">
               {t('auth.register.password')}
@@ -150,7 +145,6 @@ export function RegisterForm({ onSubmit, isLoading, error }: Props) {
             ) : null}
           </div>
 
-          {/* Terms */}
           <div>
             <label className="flex items-start gap-2.5 text-sm cursor-pointer">
               <Checkbox
@@ -170,7 +164,6 @@ export function RegisterForm({ onSubmit, isLoading, error }: Props) {
             ) : null}
           </div>
 
-          {/* Submit */}
           <Button type="submit" className="mt-0.5 w-full gap-2" disabled={isLoading || formInvalid}>
             {isLoading ? (
               <>

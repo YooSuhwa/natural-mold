@@ -2,9 +2,6 @@
 # /// script
 # requires-python = ">=3.12"
 # ///
-# ─── How to run ───
-# cd backend && uv run python ../scripts/check_project_facts.py
-# allow: SIZE_OK — this stdlib-only repository gate stays directly executable without helper drift.
 """Deterministically check tracked project facts without loading runtime configuration."""
 
 from __future__ import annotations
@@ -24,7 +21,7 @@ ADR_LIKE_FILE: Final = re.compile(r"docs/design-docs/adr-.*\.md$", re.IGNORECASE
 ADR_ROW: Final = re.compile(r"^\|\s*(ADR-\d{3})\s*\|.*?\]\(([^)]+)\)", re.MULTILINE)
 MARKDOWN_LINK: Final = re.compile(r"\[[^]]+\]\(([^)]+)\)")
 VERSION_CLAUSE: Final = re.compile(r"(<=|>=|==|!=|<|>)(\d+(?:\.\d+)*)")
-FACT_SURFACES: Final = ("README.md", "README_KO.md", "AGENTS.md", "docs/ARCHITECTURE.md")
+FACT_SURFACES: Final = ("README.md", "README_KO.md", "docs/ARCHITECTURE.md")
 CURRENT_CONTRACT_SURFACES: Final = (*FACT_SURFACES, "docs/TASKS.md", "docs/PRD.md")
 CURRENT_SOURCE_CONTRACT: Final = re.compile(
     r"<!-- project-current-source: migration=([\w-]+); deepagents=([0-9.]+); "
@@ -316,7 +313,6 @@ def _validate_current_facts(
     head: str,
     deepagents: str,
     deepagents_version: str,
-    ruff: str,
     ruff_version: str,
 ) -> None:
     surfaces = {path: _text(texts, path) for path in FACT_SURFACES}
@@ -332,12 +328,9 @@ def _validate_current_facts(
         raise RuntimeError(
             "current fact is missing derived Deep Agents constraint in docs/ARCHITECTURE.md"
         )
-    if ruff not in surfaces["AGENTS.md"]:
-        raise RuntimeError("current fact is missing derived Ruff constraint in AGENTS.md")
     deepagents_markers = {
         "README.md": f"`deepagents` {deepagents_version}",
         "README_KO.md": f"`deepagents` {deepagents_version}",
-        "AGENTS.md": f"**deepagents** {deepagents_version}",
         "docs/ARCHITECTURE.md": f"`{deepagents}` (lock: {deepagents_version})",
     }
     for path, marker in deepagents_markers.items():
@@ -346,7 +339,6 @@ def _validate_current_facts(
     ruff_markers = {
         "README.md": f"Ruff {ruff_version}",
         "README_KO.md": f"Ruff {ruff_version}",
-        "AGENTS.md": f"`{ruff}` (lock: {ruff_version}",
     }
     for path, marker in ruff_markers.items():
         if marker not in surfaces[path]:
@@ -373,7 +365,6 @@ def _validate_document_contracts(
     if len(e2e_matches) != 1 or e2e_matches[0][1] not in refresh_dates:
         raise RuntimeError("E2E current-source contract is stale or missing")
     if e2e_matches[0][0] == "covered":
-        # Source existence is checkable here; pass/fail belongs to the E2E runner.
         _text(texts, PROFILE_E2E_SPEC)
 
     adr_matches = RUNTIME_POLICY_CONTRACT.findall(_text(texts, RUNTIME_POLICY_ADR))
@@ -382,7 +373,6 @@ def _validate_document_contracts(
         for path, source in texts.items()
         if path.match("backend/alembic/versions/*.py")
     }
-    # ADRs record the introducing migration, not the ever-changing current head.
     if len(adr_matches) != 1 or adr_matches[0] not in known_revisions:
         raise RuntimeError("ADR-022 runtime-policy contract is stale or missing")
 
@@ -398,8 +388,8 @@ def _validate_document_contracts(
 
 def _tracked_texts(root: Path) -> tuple[dict[PurePosixPath, str], frozenset[PurePosixPath]]:
     root = root.resolve()
-    result = subprocess.run(  # noqa: S603 -- fixed git subcommand reads only this repository index
-        ["git", "-C", str(root), "ls-files", "-z"],  # noqa: S607 -- git must resolve through PATH
+    result = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z"],
         capture_output=True,
         check=False,
     )
@@ -473,7 +463,6 @@ def inspect_project_facts(repository_root: Path = ROOT) -> ProjectFacts:
         head,
         deepagents,
         deepagents_version,
-        ruff,
         ruff_version,
     )
     _validate_document_contracts(texts, head, deepagents_version, ruff_version)

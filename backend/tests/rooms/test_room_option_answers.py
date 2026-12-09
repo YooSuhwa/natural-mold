@@ -67,8 +67,6 @@ async def test_selected_ordinal_requires_unchanged_display_and_its_exact_receipt
     assert (await submit({**selected, "text": CHOICES[1]})).status_code == 422
     assert await _count() == 0
 
-    # The requester saw both labels before a credential change. Even selecting the
-    # other label must not consume an option form whose available choices changed.
     async with TestSession() as db:
         model = await db.get_one(Model, scene.agents[0].model_id)
         old_url = model.base_url

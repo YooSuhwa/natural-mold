@@ -15,8 +15,6 @@ async def record_room_quota_stop(db: AsyncSession, room: RoomExecutionContext) -
     fence = current_run_fence()
     if room.access != "execute" or room.run_id is None:
         raise RunOwnershipLost("Room usage stop requires an executing run")
-    # Serialize with both takeover and terminal projection. Only the physical run
-    # needs a lock; the marker belongs to its immutable assignment link.
     owned_run = (
         run_fence_statement(fence).with_only_columns(run.id)
         if fence is not None

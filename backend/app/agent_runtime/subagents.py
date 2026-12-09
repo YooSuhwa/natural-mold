@@ -71,7 +71,6 @@ def _child_source(cfg: AgentConfig, *, is_trigger_mode: bool) -> AgentRunSource:
     if cfg.run_path == "api":
         return AgentRunSource.CHANNEL
     if cfg.run_path == "chat" and is_trigger_mode:
-        # Older trigger configs used the default chat path and set only invoke mode.
         return AgentRunSource.TRIGGER
     return AgentRunSource.require(cfg.run_path)
 
@@ -127,10 +126,8 @@ async def build_subagents_config(
     subagents: list[dict[str, Any]] = []
     display_names: dict[str, str] = {}
 
-    plan = parent_cfg.access_plan  # F-06: the links the parent's run may bind
+    plan = parent_cfg.access_plan
     company = parent_cfg.tool_risk
-    # The access plan can come from an earlier session. Keep its authorization
-    # decisions, but bind children from the tree loaded under the current locks.
     links = loaded.sub_agent_links
     if plan is not None:
         allowed = {link.sub_agent_id for link in plan.sub_agent_links}
@@ -165,7 +162,7 @@ async def build_subagents_config(
         ):
             raise agent_not_found()
         if company is not None and company.switched_off(agent_ref(child.id, child.name)):
-            continue  # the company switched this agent off as a sub-agent (plan 3.8)
+            continue
         if child.model is None:
             raise ValueError(f"linked subagent {child.id} has no model bound")
 
@@ -224,11 +221,6 @@ async def build_subagents_config(
             resolved_model_credential_version=child_credential_version,
             run_path="subagent",
         )
-        # ADR-021 H1 — fold the child's eager secrets (LLM key, tool/MCP creds,
-        # base_url userinfo) into the PARENT run set so a subagent's injected
-        # credentials are masked in the shared run's trace egress. We mutate the
-        # parent set in place; callers that later re-assign ``cfg.secret_values``
-        # do so via ``.update(...)`` (not ``=``), preserving this union.
         parent_cfg.secret_values.update(collect_cfg_secret_values(child_cfg))
 
         components = await _prepare_runtime_components(
@@ -250,7 +242,6 @@ async def build_subagents_config(
         if components.middleware:
             spec["middleware"] = components.middleware
         if tracked_conversation is not None:
-            # Only a DB-linked child with its own verified actor can receive targeted input.
             from app.agent_runtime.delegated_child_control import ChildTaskLifecycle
 
             lifecycle = ChildTaskLifecycle(

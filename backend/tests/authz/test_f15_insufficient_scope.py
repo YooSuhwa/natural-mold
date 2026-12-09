@@ -78,7 +78,6 @@ async def test_insufficient_scope_reauthorizes_with_merged_scope(
         await db.refresh(cred)
         return (await credential_service.decrypt_with_external(cred)).get("scope")
 
-    # A failed re-authorization (iss mismatch) leaves the granted scope alone.
     _, params = await start(client, cred, scope=step_up.interrupt["items"][0]["connect"]["scope"])
     assert params["scope"] == "read write admin"
     assert params["resource"] == RESOURCE
@@ -90,7 +89,6 @@ async def test_insufficient_scope_reauthorizes_with_merged_scope(
     assert bad.status_code == 400
     assert await stored_scope() == "read"
 
-    # Success applies the requested scope; refresh then keeps the granted one.
     _, params = await start(client, cred, scope=step_up.scope)
     ok = await client.get(
         "/api/oauth2-credential/callback",
@@ -104,6 +102,6 @@ async def test_insufficient_scope_reauthorizes_with_merged_scope(
     assert server.token_requests[-1]["scope"] == "read write admin"
 
     assert plan_scope_step_up(credential_data=data, **plan) is not None
-    assert plan_scope_step_up(credential_data=data, **plan) is None  # third: budget spent
+    assert plan_scope_step_up(credential_data=data, **plan) is None
     other = {**plan, "tool_name": "read_channel", "credential_id": uuid.uuid4()}
     assert plan_scope_step_up(credential_data=data, **other) is not None

@@ -98,7 +98,6 @@ async def _run_record(
         return result
     plan = await _committed_plan(db, actor, run, calls)
     for item in plan:
-        # The checkpoint gate already applied the publishing execution's active secret set.
         try:
             safe = await checked_message_text(scope.policy, item.content, direction="egress")
         except GateRejected:
@@ -114,8 +113,6 @@ async def _committed_plan(
     run: ConversationRun,
     calls: dict[tuple[str, str], OfficeToolStep],
 ) -> list[RoomPlanItem]:
-    # The emitted journal keeps IDs and tool names. The exact run's protected
-    # checkpoint holds the committed tool arguments and replies.
     saver = await conversation_checkpointer(str(run.conversation_id), actor, db=db)
     head = await run_checkpoint(run.conversation_id, run.id, saver=saver, tenant_id=actor.tenant_id)
     if head is None:

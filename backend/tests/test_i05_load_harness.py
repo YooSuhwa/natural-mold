@@ -11,21 +11,21 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-import i05_load_test  # noqa: E402
-from i05_load_runner import (  # noqa: E402
+import i05_load_test
+from i05_load_runner import (
     LoadSettings,
     apply_overrides,
     missing_needs,
     run_scenario,
     select,
 )
-from i05_load_scenarios import LoadContext, Scenario, catalog  # noqa: E402
-from i05_safety import GuardError, check_target, parse_config  # noqa: E402
-from i05_stats import Target, evaluate, overall_failed, percentile  # noqa: E402
+from i05_load_scenarios import LoadContext, Scenario, catalog
+from i05_safety import GuardError, check_target, parse_config
+from i05_stats import Target, evaluate, overall_failed, percentile
 
 
 def test_percentile_interpolates_linearly_like_numpy() -> None:
-    samples = [float(v) for v in range(1, 101)]  # 1..100
+    samples = [float(v) for v in range(1, 101)]
     assert percentile(samples, 50) == pytest.approx(50.5)
     assert percentile(samples, 95) == pytest.approx(95.05)
     assert percentile(samples, 99) == pytest.approx(99.01)

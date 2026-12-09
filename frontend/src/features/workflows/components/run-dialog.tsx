@@ -13,7 +13,6 @@ import { useStartWorkflowRun, useWorkflowVersion } from '@/lib/hooks/use-workflo
 
 import { RunInputFields, typedInputs, type InputValues } from './run-input-fields'
 
-/** 시험 실행: the published version's inputs as a form (the run uses that version). */
 export function RunDialog({
   workflowId,
   versionNo,
@@ -30,7 +29,6 @@ export function RunDialog({
   const start = useStartWorkflowRun(workflowId)
   const [values, setValues] = useState<InputValues>({})
   const [uploading, setUploading] = useState(0)
-  // A file input's value is the upload id (workflow-nodes-plan N8): uploaded on pick.
   const pickFile = async (name: string, file: File | undefined) => {
     if (!file) {
       setValues((current) => ({ ...current, [name]: '' }))

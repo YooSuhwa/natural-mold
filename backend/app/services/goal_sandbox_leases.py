@@ -57,9 +57,6 @@ class SandboxScope:
     org_id: UUID
     user_id: UUID
     conversation_id: UUID
-    # Optional (D2): ``None`` for a conversation workspace. Kept in the fingerprint so a
-    # legacy goal workspace recomputes its stored hash, while new ones share theirs
-    # across goal versions.
     goal_id: UUID | None
     goal_version: int | None
     agent_id: UUID
@@ -120,7 +117,6 @@ class SandboxScope:
     def fingerprint(self) -> str:
         values = self.storage_values()
         if len(self.approved_skills) == 1:
-            # The sole pinned ID and hash already encode a singleton policy.
             del values["skill_set"]
         encoded = json.dumps(values, sort_keys=True, separators=(",", ":"), default=str)
         return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
@@ -426,8 +422,6 @@ async def claim_maintenance(
     )
     if row is None:
         return None
-    # READ COMMITTED gets a fresh snapshot here. A reader could have committed
-    # between the initial predicate evaluation and acquisition of the row lock.
     if (
         await db.scalar(
             select(GoalSandboxRead.token)
@@ -452,8 +446,6 @@ async def claim_maintenance(
     elif row.state == "ready" and not disabled and row.last_used_at > expiry:
         action = "pause"
     else:
-        # An unfinished pause touched no output. Its previous verified copy is
-        # authoritative and the provider can safely be deleted after a restart.
         action = "delete"
     scope = SandboxScope.from_workspace(row)
     claim = _claim(row, scope, action, _deadline(timestamp, ttl), timestamp)
@@ -496,7 +488,6 @@ async def fail_maintenance(
     if row is None or claim.action in _WRITER_ACTIONS:
         return False
     timestamp = _timestamp(now)
-    # An uncertain pause must never be reattached or retried as a new command.
     _settle(row, "needs_recovery" if claim.action == "recover" else "retiring", timestamp)
     row.retry_after = timestamp + timedelta(seconds=30)
     await db.flush()

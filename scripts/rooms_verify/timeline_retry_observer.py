@@ -40,8 +40,6 @@ def record_retry_input(
         return
     version = matches[0]
     record("r19_model_input", version)
-    # Hold the original provider invocation while independent HTTP requests edit and reissue it.
-    # Fail the trial on timeout even if the observer's owner is interrupted before unlinking.
     flag = directory / HOLD
     if version == 1 and flag.exists():
         deadline = time.monotonic() + 80

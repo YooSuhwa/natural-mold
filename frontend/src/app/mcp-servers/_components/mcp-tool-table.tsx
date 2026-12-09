@@ -27,20 +27,13 @@ import type {
 
 const STALE_THRESHOLD_MS = 7 * 24 * 60 * 60 * 1000
 
-/**
- * Minimal shape both ``McpTool`` (persisted) and ``McpProbeTool`` (preview)
- * satisfy — lets the same table render results from either source.
- */
 interface McpToolLike {
   id?: string
   name: string
   description: string | null
   enabled?: boolean
   input_schema?: Record<string, unknown>
-  /** ISO timestamp of the last successful discovery. Persisted tools only —
-   *  preview rows (probe results) leave this undefined. */
   last_seen_at?: string | null
-  /** D11 review (persisted tools only). */
   review_state?: McpToolReviewState
   pending_version?: McpToolPendingVersion | null
   approval_default?: ToolApprovalToolV1 | null
@@ -48,18 +41,12 @@ interface McpToolLike {
 
 interface McpToolTableProps {
   tools: McpToolLike[]
-  /** Optional toggler — local state in wizard mode. */
   selected?: Set<string>
   onToggle?: (toolName: string) => void
-  /** Server managers: approve or reject the version waiting for review. */
   onReview?: (toolId: string, decision: McpToolReviewDecision, fingerprint: string) => void
-  /** The tool whose decision is being sent (its buttons are disabled). */
   reviewingToolId?: string | null
-  /** Server editors: set a tool's own approval default (`null` follows the server's). */
   onApprovalDefault?: (toolId: string, value: ToolApprovalToolV1 | null) => void
-  /** Server managers: keep people or teams from one tool of this server. */
   blocksServerId?: string
-  /** The company's administrators review this server's tools, not its managers. */
   administratorsReview?: boolean
 }
 
@@ -189,7 +176,6 @@ function isStale(lastSeen: string | null | undefined): boolean {
 }
 
 function isPersistedTool(tool: McpToolLike): boolean {
-  // Persisted rows have an id. Preview/probe rows do not.
   return typeof tool.id === 'string' && tool.id.length > 0
 }
 

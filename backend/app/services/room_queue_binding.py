@@ -20,8 +20,6 @@ from app.models.room_work_execution import RoomDelivery
 def room_start_deferred(error: AppError) -> bool:
     """An accepted Room input can start later with the same run and a fresh decision."""
     if isinstance(error, GateRejected):
-        # A permanently stale admission requires a new command. Transient gate
-        # unavailability can be retried against the same accepted policy and input.
         return error.status == 503 and error.reason != GateReason.STALE_POLICY
     return error.code in {"ROOM_READ_ONLY", "authz_unavailable"}
 

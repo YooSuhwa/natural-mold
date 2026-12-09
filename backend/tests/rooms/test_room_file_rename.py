@@ -155,7 +155,6 @@ async def test_rename_preserves_source_redacts_new_name_and_replays_only_for_cur
     assert all(secret not in str(row.event_metadata) for row in audit)
     assert events[0].status is None and events[0].wait_reason is None
 
-    # Even a successful receipt requires fresh edit permission on replay.
     viewer = direct_work_authz(files.work.room, [])
     monkeypatch.setitem(raw_test_app.dependency_overrides, get_authz, lambda: viewer)
     assert (await files.client.get(f"{files.base}/{second.id}/preview")).status_code == 200
@@ -267,7 +266,6 @@ async def test_rename_rechecks_source_and_receipt_after_staging(
             yield chunk
         if key == original.key or copied_keys:
             return
-        # The new checked object is durable, but its version has not been committed yet.
         copied_keys.append(key)
         if during_copy == "revoke":
             await files.revoke(first)

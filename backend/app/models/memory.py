@@ -31,16 +31,12 @@ TRIGGER_MEMORY_WRITE_POLICIES = ("off", "auto")
 AGENT_MEMORY_POLICY_OVERRIDES = ("inherit", "off", "ask", "auto")
 AGENT_MEMORY_SCOPE_OVERRIDES = ("inherit", "agent_only", "user_and_agent")
 AGENT_TRIGGER_MEMORY_POLICY_OVERRIDES = ("inherit", "off", "auto")
-# Plan 15 (5.1). ``deleted`` is the legacy soft delete; a delete now removes the row.
 MEMORY_RECORD_STATUSES = ("active", "superseded", "revoked", "deleted")
 MEMORY_KINDS = ("fact", "preference", "commitment", "experience", "episode", "procedure")
 MEMORY_SUBJECTS = ("self", "other")
-# Strictest last (5.3-1): a derived memory takes the strictest origin of its sources.
 MEMORY_ORIGINS = ("user_stated", "agent_inferred", "legacy", "consolidation", "tool_derived")
 MEMORY_SENSITIVITIES = ("normal", "contact", "sensitive")
 MEMORY_APPROVAL_CHANNELS = ("direct", "proposal", "auto_policy")
-# ``revoke``: consolidation found the memory does not match its source conversation (5.6);
-# ``profile``: a profile document line to add or remove (``profile_change``, 5.12).
 MEMORY_PROPOSAL_ACTIONS = (
     "create",
     "update",
@@ -61,15 +57,11 @@ MEMORY_REVISION_ACTIONS = (
     "pin",
     "unpin",
 )
-# Plan 15 (5.11): the approval presets; ``custom`` reads the three axes.
 MEMORY_APPROVAL_MODES = ("off", "read_only", "approve_all", "partial_auto", "auto_notify", "custom")
 MEMORY_AXIS_VALUES = ("auto", "approve", "off")
 MEMORY_PROPOSAL_STATUSES = ("pending", "approved", "rejected", "expired")
-# Plan 15 (5.12): the person's profile (every agent) and their work memo for one agent.
 MEMORY_PROFILE_KINDS = ("user_profile", "work_memo", "trigger_memo")
-# Q13: a trigger memo's three fixed sections (5.12).
 TRIGGER_MEMO_SECTIONS = ("recent", "basics", "tips")
-# Plan 15 (5.4-10): profile document, automatic recall, ``search_memory``.
 MEMORY_RECALL_PATHS = ("profile", "auto", "tool")
 
 
@@ -118,9 +110,6 @@ class UserMemorySettings(Base):
         server_default="off",
         default="off",
     )
-    # Plan 15 (5.11). ``None``: derived from ``memory_write_policy`` (migrated settings) and
-    # the tenant default. ``approval_axes`` holds {"records","profile","consolidation"} for
-    # ``custom``. ``consolidation_enabled``: the user's own switch for background tidying.
     approval_mode: Mapped[str | None] = mapped_column(String(20), nullable=True)
     approval_axes: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     consolidation_enabled: Mapped[bool] = mapped_column(
@@ -159,7 +148,6 @@ class AgentMemorySettings(Base):
         server_default="inherit",
         default="inherit",
     )
-    # F-09 (11.8): the agent's shared operating memo is served to runs (enforce only).
     shared_memo_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false"), default=False
     )
@@ -219,7 +207,6 @@ class MemoryRecord(RequiredOrgScope, Base):
         nullable=False,
     )
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    # Plan 15 (5.1): what the memory is, where it came from and who approved it.
     kind: Mapped[str] = mapped_column(
         String(20), nullable=False, server_default="fact", default="fact"
     )
@@ -232,7 +219,6 @@ class MemoryRecord(RequiredOrgScope, Base):
     pinned: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false"), default=False
     )
-    # Existing rows are ``legacy``; every new write sets its origin explicitly (5.3-1).
     origin: Mapped[str] = mapped_column(String(20), nullable=False, server_default="legacy")
     sensitivity: Mapped[str] = mapped_column(
         String(20), nullable=False, server_default="normal", default="normal"
@@ -262,7 +248,6 @@ class MemoryRecord(RequiredOrgScope, Base):
     flags: Mapped[dict] = mapped_column(
         JSON, nullable=False, server_default=text("'{}'"), default=dict
     )
-    # Plan 15 (5.4-11): Korean terms for keyword recall, and which analyzer made them.
     search_tokens: Mapped[str | None] = mapped_column(Text, nullable=True)
     search_tokens_analyzer: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
@@ -271,7 +256,6 @@ class MemoryProposal(RequiredOrgScope, Base):
     __tablename__ = "memory_proposals"
     __table_args__ = (
         *resource_scope_constraints("memory_proposals", system=False),
-        # F-09: ``agent_memo`` = a proposal to the agent's shared memo (11.8).
         CheckConstraint(
             "scope in ('user', 'agent', 'agent_memo')", name="ck_memory_proposals_scope"
         ),
@@ -306,7 +290,6 @@ class MemoryProposal(RequiredOrgScope, Base):
     )
     created_at: Mapped[datetime] = mapped_column(default=_now_naive, nullable=False)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    # Plan 15 (5.1): the proposed memory's shape and what it would change.
     kind: Mapped[str] = mapped_column(
         String(20), nullable=False, server_default="fact", default="fact"
     )
@@ -335,8 +318,6 @@ class MemoryProposal(RequiredOrgScope, Base):
         ForeignKey("memory_records.id", ondelete="SET NULL"), nullable=True
     )
     source_ids: Mapped[list | None] = mapped_column(JSON, nullable=True)
-    # ``action = 'profile'``: ``{"op": add|remove, "kind", "agent_id", "line_id", "text",
-    # "sources"}`` (plan 15, 5.12).
     profile_change: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
@@ -472,7 +453,6 @@ class MemoryRecallRun(RequiredOrgScope, Base):
     agent_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("agents.id", ondelete="SET NULL"), nullable=True
     )
-    # fresh | reference (the previous run's memories) | skipped (greeting) | fallback
     mode: Mapped[str] = mapped_column(String(20), nullable=False)
     tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     dropped: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -552,7 +532,6 @@ class MemoryProfileDoc(RequiredOrgScope, Base):
     agent_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("agents.id", ondelete="CASCADE"), nullable=True
     )
-    # Q13: the schedule a trigger memo belongs to (deleting the schedule deletes the memo).
     trigger_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("agent_triggers.id", ondelete="CASCADE"), nullable=True
     )

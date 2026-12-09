@@ -52,7 +52,6 @@ export function useUpdateConversationGateSettings(tenantId: string) {
   )
 }
 
-/** Company members read the policy; template edits are for company admins. */
 export function useGuardrailPolicy(tenantId: string) {
   return useQuery({
     queryKey: tenantAdminKeys.guardrails(tenantId),
@@ -115,7 +114,6 @@ export function useGuardrailTemplateMutations(tenantId: string) {
   }
 }
 
-/** Company members read the per-tool policies; the catalog of targets is for admins. */
 export function useToolPolicies(tenantId: string) {
   return useQuery({
     queryKey: tenantAdminKeys.toolPolicies(tenantId),
@@ -142,20 +140,17 @@ export function useSaveToolPolicy(tenantId: string) {
   const queryClient = useQueryClient()
   return useTenantMutation(tenantId, async ({ key, data }: ToolPolicyInput) => {
     const saved = await toolPoliciesApi.save(tenantId, key, data)
-    // Every agent's "what applies" table reads the company's per-tool policy.
     void queryClient.invalidateQueries({ queryKey: toolApprovalQueryKeys.all })
     return saved
   })
 }
 
-/** A preview: it changes nothing, so no query is refreshed. */
 export function useToolPolicyImpact(tenantId: string) {
   return useMutation({
     mutationFn: ({ key, data }: ToolPolicyInput) => toolPoliciesApi.impact(tenantId, key, data),
   })
 }
 
-/** Company members read who may register what; company admins change it. */
 export function useRegistrationSettings(tenantId: string) {
   return useQuery({
     queryKey: tenantAdminKeys.registration(tenantId),

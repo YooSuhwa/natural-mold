@@ -124,7 +124,7 @@ def _unlink_regular(parent: int, name: str, expected: _DirectoryIdentity) -> Non
 
 def _remove_directory_contents(descriptor: int) -> int:
     removed_files = 0
-    for name in sorted(os.listdir(descriptor)):  # noqa: PTH208 -- descriptor pins scope
+    for name in sorted(os.listdir(descriptor)):
         try:
             metadata = os.stat(name, dir_fd=descriptor, follow_symlinks=False)
         except FileNotFoundError as error:

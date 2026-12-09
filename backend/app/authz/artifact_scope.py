@@ -66,8 +66,6 @@ async def readable_artifact_predicate(
     )
     valid_version = or_(ConversationArtifact.current_version_id.is_(None), pinned_version.exists())
     if isinstance(context, PublishedConversationContext):
-        # The redeemed share's visible-message projection gates each result.
-        # Its explicit publication grant is bound to this one conversation.
         return and_(
             root_scope,
             select(Conversation.id)
@@ -81,8 +79,6 @@ async def readable_artifact_predicate(
             valid_version,
         )
     ordinary = private_artifact_predicate(context)
-    # A filtered personal library has already authorized this conversation.
-    # The SQL predicate still checks its current source when selecting files.
     if conversation is not None and conversation.source != INDEPENDENT_JOB_SOURCE:
         return and_(ordinary, ConversationArtifact.conversation_id == conversation.id)
     child_ids = await db.scalars(
@@ -94,15 +90,11 @@ async def readable_artifact_predicate(
         .distinct()
         .execution_options(autoflush=False)
     )
-    # This is the same batch live-grant check used by the child chat read
-    # boundary. The recursive lineage below also verifies its initial run.
     jobs = await readable_job_conversations(db, context, conversation_ids=child_ids.all())
     if not jobs:
         return ordinary
 
     chain = job_run_lineage(context, list(jobs))
-    # Managed artifact recorders use str(run.id). SQL UUIDs are stored
-    # without hyphens on SQLite and with hyphens on PostgreSQL.
     authorized_turn = (
         select(chain.c.run_id)
         .where(

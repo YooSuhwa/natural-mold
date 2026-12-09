@@ -84,7 +84,7 @@ async def test_switching_to_required_revokes_password_sessions_only(
         _token(OTHER_USER_ID, None),
         _token(OTHER_USER_ID, "password"),
         _token(OTHER_USER_ID, f"sso:{TEST_TENANT_ID}"),
-        _token(TEST_USER_ID, "password"),  # break-glass keeps its session
+        _token(TEST_USER_ID, "password"),
     ]
     db.add_all(rows)
     await db.commit()
@@ -106,7 +106,7 @@ async def test_switching_to_required_revokes_password_sessions_only(
 async def test_break_glass_user_who_is_no_longer_admin_is_refused(
     raw_client: AsyncClient, db: AsyncSession
 ) -> None:
-    await _require(db, TEST_TENANT_ID, (TEST_USER_ID,))  # listed, but holds no admin role
+    await _require(db, TEST_TENANT_ID, (TEST_USER_ID,))
     response = await raw_client.post(
         "/api/auth/login", json={"email": "test@test.com", "password": PASSWORD}
     )
@@ -135,7 +135,7 @@ async def test_sso_login_through_one_company_is_refused_by_another_requiring_sso
         refused = await oidc_login(raw_client, idp, connection)
     assert sso_error_of(refused) == "sso_required"
     assert settings.cookie_name_access not in refused.cookies
-    await _require(db, TEST_TENANT_ID, (TEST_USER_ID,))  # A itself requiring SSO is fine
+    await _require(db, TEST_TENANT_ID, (TEST_USER_ID,))
     tenant_b = await db.get(Tenant, OTHER_TENANT)
     assert tenant_b is not None
     store_sso_policy(tenant_b, SsoPolicy("optional"))

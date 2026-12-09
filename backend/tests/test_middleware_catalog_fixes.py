@@ -119,7 +119,7 @@ def test_moderation_runs_on_the_agent_key_and_route_without_env(
         middleware=middleware,
     )
     assert sync_agent.invoke({"messages": [{"role": "user", "content": "hi"}]})["messages"]
-    assert len(seen) == 4  # input and answer, for the async run and the sync run
+    assert len(seen) == 4
     for request in seen:
         assert str(request.url) == "https://gateway.example/v1/moderations"
         assert request.headers["authorization"] == "Bearer sk-agent"
@@ -197,7 +197,7 @@ def test_tool_call_limit_builds_from_the_catalog_default() -> None:
 @pytest.mark.parametrize(
     ("params", "expected"),
     [
-        ({"thread_limit": 10}, (None, 10)),  # no default run_limit above the thread limit
+        ({"thread_limit": 10}, (None, 10)),
         ({"thread_limit": 50, "run_limit": 5}, (5, 50)),
     ],
 )

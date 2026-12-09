@@ -99,7 +99,6 @@ async def _validate_sub_agent_ids_owned(
         select(Agent.id).where(
             Agent.id.in_(sub_agent_ids),
             private_scope_predicate(Agent, context),
-            # Hidden runtime rows can't be attached as sub-agents.
             Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
         )
     )
@@ -212,7 +211,6 @@ async def _validate_fallback_policy(
         return
     raw = await db.scalar(select(Tenant.settings).where(Tenant.id == context.tenant_id))
     policy = retry_from_settings(raw)
-    # When refusal retries are off, transient failures can still use the normal fallback list.
     if policy.mode == "off":
         return
     primary = data.model_id or (current.model_id if current else None)
@@ -249,11 +247,10 @@ async def _validate_agent_binding_ids(
     with db.no_autoflush:
         if data.sub_agent_ids:
             await _validate_sub_agent_ids_owned(db, data.sub_agent_ids, context)
-        if data.model_id is not None:  # FK covers existence; block other companies' models
+        if data.model_id is not None:
             foreign = await db.scalar(
                 select(Model.id).where(
                     Model.id == data.model_id,
-                    # an embedding model never runs an agent (memory plan Q14)
                     ~model_scope(context.tenant_id) | (Model.kind != "chat"),
                 )
             )

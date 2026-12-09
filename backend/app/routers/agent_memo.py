@@ -108,7 +108,7 @@ async def create_agent_memo_proposal(
         reason=payload.reason,
         conversation_id=payload.conversation_id,
     )
-    if proposal is None:  # e.g. an archived agent: no new memory references it
+    if proposal is None:
         raise agent_not_found()
     return AgentMemoProposalOut.model_validate(proposal)
 

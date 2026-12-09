@@ -10,7 +10,6 @@ import { useMemoryActivity } from '@/lib/hooks/use-memory'
 import type { MemoryActivity } from '@/lib/types'
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
 
-/** Numeric metadata the backend records per action (ids and sizes only, never the text). */
 const COUNT_KEYS = [
   'deleted',
   'records',
@@ -79,7 +78,6 @@ function ActivityRow({ row }: { row: MemoryActivity }) {
     const value = row.metadata[key]
     return typeof value === 'number' ? [t(`counts.${key}`, { count: value })] : []
   })
-  // memory.consolidation_run records an outcome; memory.tenant_policy_update the changed keys.
   const outcome = row.metadata.outcome
   const changed = Array.isArray(row.metadata.changed)
     ? row.metadata.changed.filter((key): key is string => typeof key === 'string')

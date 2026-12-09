@@ -102,8 +102,6 @@ async def test_leased_sdk_recovers_once_per_call_across_100_pre_output_errors(
     def respond(_: Any, lib: ModuleType) -> Any:
         nonlocal calls
         calls += 1
-        # Each request has a distinct HTTP stream. The failing first response closes
-        # before the retry can supply the only visible token for that logical call.
         frame = _error_frame(message) if calls % 2 else _openai_chunk("recovered")
         return lib.Response(200, headers=SSE_HEADERS, content=_sse(frame, done=True))
 
@@ -186,7 +184,6 @@ async def test_leased_sdk_sends_once_for_disabled_unknown_or_denied_calls(
 )
 def test_classified_body_cannot_override_contradictory_fields(extra: dict[str, object]) -> None:
     request = httpx.Request("POST", "https://gateway.invalid/v1/chat/completions")
-    # Status-bearing errors have their own SDK type; these values travel in a 200 SSE frame.
     body = {"message": CONCURRENCY_LIMIT, **extra}
     assert gateway_stream_status(openai.APIError(CONCURRENCY_LIMIT, request, body=body)) is None
 

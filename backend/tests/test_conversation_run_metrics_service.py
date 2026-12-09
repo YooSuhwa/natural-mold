@@ -60,7 +60,6 @@ CONVERSATION_RUN_METRICS_TABLE = cast(Table, ConversationRunMetrics.__table__)
 
 @pytest.mark.asyncio
 async def test_persisted_metrics_reload_with_run_association(tmp_path) -> None:
-    # Given: isolated storage with only the explicitly imported run metrics model.
     run_id = uuid.uuid4()
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'metrics.db'}")
     session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
@@ -72,14 +71,12 @@ async def test_persisted_metrics_reload_with_run_association(tmp_path) -> None:
             lambda sync_connection: CONVERSATION_RUN_METRICS_TABLE.create(sync_connection)
         )
 
-    # When: a terminal partial snapshot is persisted and loaded from a fresh session.
     async with session_factory() as session:
         await persist_run_metrics(session, run_id=run_id, snapshot=_snapshot())
         await session.commit()
     async with session_factory() as session:
         restored = await session.get(ConversationRunMetrics, run_id)
 
-    # Then: measured values, completeness, activity, and parent association survive reload.
     assert restored is not None
     assert restored.run_id == run_id
     assert restored.terminal_state == "canceled"
@@ -100,7 +97,6 @@ async def test_persisted_metrics_reload_with_run_association(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_finalizer_retry_keeps_exactly_one_metrics_row(tmp_path) -> None:
-    # Given: an isolated metrics table and one frozen terminal snapshot.
     run_id = uuid.uuid4()
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'retry.db'}")
     session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
@@ -112,7 +108,6 @@ async def test_finalizer_retry_keeps_exactly_one_metrics_row(tmp_path) -> None:
             lambda sync_connection: CONVERSATION_RUN_METRICS_TABLE.create(sync_connection)
         )
 
-    # When: a conflicting retry attempts to replace the frozen terminal truth.
     async with session_factory() as session:
         await persist_run_metrics(session, run_id=run_id, snapshot=_snapshot())
         await session.commit()
@@ -128,7 +123,6 @@ async def test_finalizer_retry_keeps_exactly_one_metrics_row(tmp_path) -> None:
         )
         await session.commit()
 
-    # Then: the run owns one row and the first terminal snapshot remains immutable.
     async with session_factory() as session:
         count = await session.scalar(select(func.count()).select_from(ConversationRunMetrics))
         restored = await session.get(ConversationRunMetrics, run_id)
@@ -141,7 +135,6 @@ async def test_finalizer_retry_keeps_exactly_one_metrics_row(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_unmeasured_values_persist_as_null_instead_of_zero(tmp_path) -> None:
-    # Given: a failed pre-token run where usage and first-token measurements are unavailable.
     run_id = uuid.uuid4()
     snapshot = replace(
         _snapshot(),
@@ -165,14 +158,12 @@ async def test_unmeasured_values_persist_as_null_instead_of_zero(tmp_path) -> No
             lambda sync_connection: CONVERSATION_RUN_METRICS_TABLE.create(sync_connection)
         )
 
-    # When: the incomplete snapshot is persisted and reloaded.
     async with session_factory() as session:
         await persist_run_metrics(session, run_id=run_id, snapshot=snapshot)
         await session.commit()
     async with session_factory() as session:
         restored = await session.get(ConversationRunMetrics, run_id)
 
-    # Then: missing measurements remain unknown and measured generation remains available.
     assert restored is not None
     assert restored.prompt_tokens is None
     assert restored.completion_tokens is None

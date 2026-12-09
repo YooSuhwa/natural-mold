@@ -23,8 +23,6 @@ class WorkProcesses:
         self.backend = backend
         self.logs = logs
         self.observe = observe
-        # Older revisions can still run the environment preflight. A revision with
-        # Rooms jobs must advertise the dedicated capability on every test worker.
         self.job_types = site.CHAT_JOBS
         if observe and "conversation.room.run@v1" not in self.job_types:
             raise RuntimeError("The staged revision does not advertise the Rooms worker capability")
@@ -73,8 +71,6 @@ class WorkProcesses:
             )
             await asyncio.to_thread(wait_ready, proc, log, self.env, timeout=150, **readiness)
             if name == "worker":
-                # A startup log precedes the heartbeat used by execution placement. Wait for
-                # this *new* process to advertise all chat job versions in the real queue.
                 deadline = time.monotonic() + 25
                 while time.monotonic() < deadline:
                     async with platform_session("jobs.worker") as db:

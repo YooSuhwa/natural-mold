@@ -19,7 +19,6 @@ interface ReadinessDialogProps {
   readonly onConnected?: () => void
 }
 
-/** S21 "대화 시작 전 점검" (plan 13.5): opened from the chat screen and a 409. */
 export function ReadinessDialog({
   open,
   onOpenChange,

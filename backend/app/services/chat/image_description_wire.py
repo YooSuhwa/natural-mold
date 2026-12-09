@@ -33,7 +33,6 @@ async def _description(response: httpx.Response, max_output_tokens: int) -> tupl
     ):
         raise ImageDescriptionWireError("provider_failed")
 
-    # Reject compressed responses before decoding. The provider may omit Content-Length.
     body = bytearray()
     async for block in response.aiter_bytes():
         if len(block) > _MAX_RESPONSE_BYTES - len(body):
@@ -55,7 +54,7 @@ async def _description(response: httpx.Response, max_output_tokens: int) -> tupl
         or not 0 <= completion_tokens <= max_output_tokens
     ):
         raise ImageDescriptionWireError("provider_failed")
-    description.encode("utf-8")  # Reject unpaired JSON surrogates before database persistence.
+    description.encode("utf-8")
     return description.strip(), prompt_tokens, completion_tokens
 
 
@@ -115,7 +114,6 @@ async def send_image_description(
             ],
         }
 
-        # httpx's timeout applies per operation. The outer timeout also bounds a slow stream.
         async with (
             asyncio.timeout(timeout_seconds),
             outbound_http_client(
@@ -141,5 +139,4 @@ async def send_image_description(
         RecursionError,
     ):
         code = "provider_failed"
-    # Do not attach the response, request, raw JSON or credentials to the public error.
     raise ImageDescriptionWireError(code)

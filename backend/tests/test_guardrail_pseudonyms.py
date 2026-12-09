@@ -142,7 +142,6 @@ async def test_the_map_is_kept_per_conversation_and_encrypted(db: AsyncSession) 
     second = RecordingModel(responses=[AIMessage(content="네")], seen=[])
     await _invoke(second, Guard(KR_DEFAULT, None, scope), prompt=f"{NAME} 과장 건")
 
-    # A new run of the same conversation reuses the pseudonym the first run issued.
     assert "<<PERSON_2>>" in _text(second.seen[0])
     async with TestSession() as check:
         rows = list(await check.scalars(select(GuardrailPseudonym)))

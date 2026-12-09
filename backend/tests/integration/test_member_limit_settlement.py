@@ -139,7 +139,6 @@ async def test_weekly_limit_between_two_live_runs(
                 await asyncio.wait_for(entered[1].wait(), 2)
                 assert waiting_model.calls == 2
                 assert time.monotonic() - cache_start < limits.CACHE_SECONDS
-                # Count from after the first lookup to guarantee the cached read has expired.
                 await asyncio.sleep(limits.CACHE_SECONDS - (time.monotonic() - cache_start) + 0.5)
                 release[1].set()
             messages = (await asyncio.wait_for(waiting, 5))["messages"]

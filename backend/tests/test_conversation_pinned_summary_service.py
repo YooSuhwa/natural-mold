@@ -41,7 +41,6 @@ def _source(
 async def test_pin_summary_persists_bounded_snapshot_across_session_reload(
     db: AsyncSession,
 ) -> None:
-    # Given
     conversation_id = uuid.uuid4()
     message_id = f"lc-run-{uuid.uuid4()}"
     source = _source(message_id, text="x" * 5000)
@@ -59,7 +58,6 @@ async def test_pin_summary_persists_bounded_snapshot_across_session_reload(
     )
     await db.flush()
 
-    # When
     row = await pin_summary(
         db, PinSummaryTarget(conversation_id, unit_context(TEST_USER_ID), message_id, (source,))
     )
@@ -67,7 +65,6 @@ async def test_pin_summary_persists_bounded_snapshot_across_session_reload(
     db.expunge_all()
     restored = await db.get(ConversationPinnedSummary, conversation_id)
 
-    # Then
     assert len(row.snapshot_text) == 4000
     assert restored is not None
     assert restored.source_message_id == message_id
@@ -75,7 +72,6 @@ async def test_pin_summary_persists_bounded_snapshot_across_session_reload(
 
 
 def test_resolve_source_status_marks_changed_source_without_mutating_snapshot() -> None:
-    # Given
     message_id = f"lc-run-{uuid.uuid4()}"
     row = ConversationPinnedSummary(
         conversation_id=uuid.uuid4(),
@@ -85,17 +81,14 @@ def test_resolve_source_status_marks_changed_source_without_mutating_snapshot() 
         source_text_hash="93e98e2f1d58aa08d2f12805dfc3bcbe86b224fbd4f9957479bf5b14be2d443c",
     )
 
-    # When
     status = resolve_source_status(row, (_source(message_id, text="Changed answer"),), ())
 
-    # Then
     assert status == "changed"
     assert row.snapshot_text == "Original answer"
 
 
 @pytest.mark.asyncio
 async def test_pin_summary_treats_trimmed_source_as_current(db: AsyncSession) -> None:
-    # Given
     conversation_id = uuid.uuid4()
     message_id = f"lc-run-{uuid.uuid4()}"
     source = _source(message_id, text="  Pinned answer  ")
@@ -116,15 +109,12 @@ async def test_pin_summary_treats_trimmed_source_as_current(db: AsyncSession) ->
         db, PinSummaryTarget(conversation_id, unit_context(TEST_USER_ID), message_id, (source,))
     )
 
-    # When
     status = resolve_source_status(row, (source,), ())
 
-    # Then
     assert status == "current"
 
 
 def test_resolve_source_status_distinguishes_other_branch_from_deleted() -> None:
-    # Given
     message_id = f"lc-run-{uuid.uuid4()}"
     row = ConversationPinnedSummary(
         conversation_id=uuid.uuid4(),
@@ -134,18 +124,15 @@ def test_resolve_source_status_distinguishes_other_branch_from_deleted() -> None
         source_text_hash="93e98e2f1d58aa08d2f12805dfc3bcbe86b224fbd4f9957479bf5b14be2d443c",
     )
 
-    # When
     other_branch = resolve_source_status(row, (), (_source(message_id),))
     deleted = resolve_source_status(row, (), ())
 
-    # Then
     assert other_branch == "other_branch"
     assert deleted == "deleted"
 
 
 @pytest.mark.asyncio
 async def test_pin_summary_rejects_non_assistant_source(db: AsyncSession) -> None:
-    # Given an authorized conversation and a non-assistant source.
     _, _, agent = await seed_agent(db)
     conversation = Conversation(
         agent_id=agent.id,
@@ -158,7 +145,6 @@ async def test_pin_summary_rejects_non_assistant_source(db: AsyncSession) -> Non
     db.add(conversation)
     await db.flush()
     message_id = f"lc-run-{uuid.uuid4()}"
-    # When / Then only valid assistant sources can be pinned.
     with pytest.raises(InvalidPinnedSummarySourceError) as exc_info:
         await pin_summary(
             db,
@@ -174,7 +160,6 @@ async def test_pin_summary_rejects_non_assistant_source(db: AsyncSession) -> Non
 
 @pytest.mark.asyncio
 async def test_unpin_summary_removes_persisted_selection(db: AsyncSession) -> None:
-    # Given
     conversation_id = uuid.uuid4()
     message_id = f"lc-run-{uuid.uuid4()}"
     _, _, agent = await seed_agent(db)
@@ -198,9 +183,7 @@ async def test_unpin_summary_removes_persisted_selection(db: AsyncSession) -> No
     )
     await db.commit()
 
-    # When
     await unpin_summary(db, conversation_id, unit_context(TEST_USER_ID))
     await db.commit()
 
-    # Then
     assert await db.get(ConversationPinnedSummary, conversation_id) is None

@@ -116,7 +116,6 @@ def test_scoped_filesystem_permissions_only_allow_current_runtime_surfaces() -> 
     assert _check_fs_permission(permissions, "write", "/conversations/thread-a/new.txt") == "allow"
     assert _check_fs_permission(permissions, "read", "/conversations/thread-b/output.txt") == "deny"
     assert _check_fs_permission(permissions, "write", "/tmp/invisible.txt") == "deny"
-    # data/uploads = 모든 사용자의 첨부 blob — 기본-allow 구멍 봉쇄 (스펙 §6-2).
     assert _check_fs_permission(permissions, "read", "/uploads/deadbeef.png") == "deny"
     assert _check_fs_permission(permissions, "read", "/uploads") == "deny"
     assert _check_fs_permission(permissions, "write", "/uploads/deadbeef.png") == "deny"
@@ -364,7 +363,6 @@ def test_stored_parents_and_children_keep_their_skill_copies_through_the_rebuild
         assert _check_fs_permission(rules, "read", f"{skill}/.netrc") == "deny", skill
 
 
-# Skill rules that also reach a copy's top-level dot entries (``{0}`` is the copy's root).
 _LOOSER_SKILL_RULES = {
     "whole-copy": ("{0}", "{0}/", "{0}/**"),
     "dot-entries-below": ("{0}", "{0}/", "{0}/[!.]*", "{0}/**"),
@@ -443,14 +441,12 @@ def test_draft_workspace_mount_allows_session_and_denies_siblings() -> None:
         draft_workspace_path="skill-drafts/session-1",
     )
 
-    # 자기 세션 워크스페이스는 read+write 가능 (write_file/edit_file 편집 표면).
     assert _check_fs_permission(permissions, "read", "/skill-drafts/session-1/SKILL.md") == "allow"
     assert _check_fs_permission(permissions, "write", "/skill-drafts/session-1/SKILL.md") == "allow"
     assert (
         _check_fs_permission(permissions, "write", "/skill-drafts/session-1/references/a.md")
         == "allow"
     )
-    # 타 세션 워크스페이스는 완전 차단 (sibling deny).
     assert _check_fs_permission(permissions, "read", "/skill-drafts/session-2/SKILL.md") == "deny"
     assert _check_fs_permission(permissions, "write", "/skill-drafts/session-2/SKILL.md") == "deny"
     assert _check_fs_permission(permissions, "read", "/skill-drafts") == "deny"
@@ -708,7 +704,7 @@ async def test_symlinks_in_an_allowed_scope_do_not_reach_denied_paths(tmp_path: 
     write_file = tool_coroutine(_tool_by_name(middleware, "write_file"))
 
     control = await read_file(file_path="/conversations/thread-a/to-mine.txt", runtime=runtime)
-    assert control.status == "error"  # same-scope target: still not followed
+    assert control.status == "error"
     assert (own / "mine.txt").read_text() == "own output\n"
 
     for link in ("to-other.txt", "to-other-dir/private.txt", "to-memory.md", "to-outside.txt"):
@@ -835,7 +831,6 @@ def test_malformed_draft_workspace_path_fails_closed() -> None:
 
     from app.agent_runtime.filesystem_permissions import build_filesystem_permissions
 
-    # 빈 문자열은 falsy라 마운트 자체가 생략된다(안전) — raise 대상 아님.
     for bad in ("/", "uploads/evil", "skill-drafts"):
         with pytest.raises(ValueError, match="must live under skill-drafts/"):
             build_filesystem_permissions(
@@ -903,9 +898,6 @@ def test_permission_calculator_denies_unknown_and_prefix_collision() -> None:
     )
 
 
-# One dot-path per protected tree, plus the run's own agent folder (only its memo is
-# mounted, and the memo's temporary file has a dot name), the scripts' home in a selected
-# skill copy (``~/.config``) and the final catch-all.
 _PROTECTED_DOT_PATHS = (
     "/skills/canonical/.env",
     "/skills/canonical/.hidden/notes.md",
@@ -988,15 +980,12 @@ def test_dot_paths_in_the_runs_own_trees_follow_their_allow_rules(rule_set: str)
 
     assert decide("read", "/conversations/thread-a/.gitignore") == "allow"
     assert decide("write", "/conversations/thread-a/.github/workflows/ci.yml") == "allow"
-    # The skill copy is its scripts' HOME, so a dot entry at its top is their ``~/.config``,
-    # not the package's; one deeper in the package follows the skill's rule.
     assert decide("read", "/runtime/thread-a/skills/selected/.config/defaults.json") == "deny"
     assert decide("read", "/runtime/thread-a/skills/selected/scripts/.defaults.json") == "allow"
     assert decide("write", "/runtime/thread-a/skills/selected/scripts/.defaults.json") == "deny"
 
 
 _SKILL_ROOT = "/runtime/thread-a/skills/selected"
-# What scripts and their client libraries keep under ``~``, the skill copy.
 _SKILL_HOME_PATHS = (
     f"{_SKILL_ROOT}/.netrc",
     f"{_SKILL_ROOT}/.config",
@@ -1030,7 +1019,6 @@ def test_a_skill_copys_top_dot_entries_are_its_scripts_home(rule_set: str) -> No
     rules = _moldy_rule_sets()[rule_set]
 
     def decide(path: str) -> tuple[str, str]:
-        # Deep Agents allows what no rule matches; an exact rule stands in for Moldy's.
         closed = [*rules, FilesystemPermission(operations=["read"], paths=[path], mode="deny")]
         moldy = calculate_filesystem_access(rules, "read", path)[0]
         return moldy, _check_fs_permission(closed, "read", path)
@@ -1057,7 +1045,6 @@ def test_a_run_never_writes_the_preview_cache_the_server_serves(rule_set: str) -
     assert decide("write", "/conversations/thread-a/.previews") == "deny"
     assert decide("write", "/skill-drafts/session-a/out/.previews/x.webp") == "deny"
     assert decide("read", preview) == ("deny" if rule_set == "skill-builder" else "allow")
-    # macOS and Docker Desktop bind mounts ignore case, so these name the same folder.
     for folder in (".PREVIEWS", ".Previews"):
         assert decide("write", preview.replace(".previews", folder)) == "deny", folder
         assert decide("write", f"/skill-drafts/session-a/out/{folder}/x.webp") == "deny", folder
@@ -1125,8 +1112,6 @@ def test_the_guard_reads_each_rule_the_way_the_installed_deep_agents_does() -> N
     for name, rules in {**_moldy_rule_sets(), "interrupt": locked}.items():
         for operation in ("read", "write"):
             for path in paths:
-                # Deep Agents allows what no rule matches; an exact rule stands in for the
-                # deny Moldy closes with.
                 exact = FilesystemPermission(operations=[operation], paths=[path], mode="deny")
                 closed = [*rules, exact]
                 moldy = calculate_filesystem_access(rules, operation, path)[0]
@@ -1291,7 +1276,7 @@ async def test_guarded_tool_keeps_runtime_injection_through_tool_call(tmp_path: 
         store=None,
         tools=[tool],
     )
-    injected_call = node._inject_tool_args(call, runtime)  # noqa: SLF001
+    injected_call = node._inject_tool_args(call, runtime)
 
     result = await tool.ainvoke(injected_call)
 
@@ -1367,8 +1352,6 @@ async def test_scoped_offload_adapter_denies_sibling_identity_roots(tmp_path: Pa
             ),
         ).for_actor(actor),
         own_storage.for_actor(other_actor),
-        # Same-actor prior-run references intentionally remain readable for resume.
-        # A sibling run combined with a different actor must still be isolated.
         ScopedOffloadStorage(
             data_dir=tmp_path,
             identity=OffloadIdentity(
@@ -1665,7 +1648,6 @@ async def test_a_host_skill_scripts_home_stays_out_of_the_runs_file_tools(
         assert [
             result.content for result in [*refused, *searched] if token in result.content
         ] == [], name
-        # Nothing at the copy's top that starts with a dot is listed or matched.
         assert [r.content for r in searched if f"{skill}/." in r.content] == [], name
         assert f"{skill}/SKILL.md" in searched[0].content, name
         assert f"{skill}/scripts/.helper" in searched[2].content, name

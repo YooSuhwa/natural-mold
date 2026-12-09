@@ -1,10 +1,3 @@
-/**
- * Input an agent put into the conversation. The server stores it as a user-role message
- * whose text starts with a fixed English label (`backend/app/conversation_runs/labels.py`);
- * the sender's own text inside the tags is HTML-escaped, so a `<` after the body starts
- * can only be the closing tag.
- */
-// AG-UI reserves names for the two placements in its root user-message channel.
 export function isInboxAuthor(name: unknown): boolean {
   return name === 'moldy_inbox' || name === 'moldy_inbox_steer'
 }
@@ -37,7 +30,6 @@ interface Format {
   readonly source: AgentInboxSource
   readonly lead: string
   readonly container: string
-  /** Tags that open the sender's text; the container itself when there is none. */
   readonly bodyTags: readonly string[]
 }
 
@@ -75,7 +67,6 @@ export function isAgentInboxSource(source: string | null | undefined): source is
 }
 
 function unescape(text: string): string {
-  // `&amp;` last: `&amp;lt;` is the sender's literal "&lt;".
   return text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&')
 }
 
@@ -89,14 +80,9 @@ function field(header: string, name: string): string | undefined {
   return unescape(header.slice(from, end)) || undefined
 }
 
-/**
- * The agent-sent input in `text`, or `null` when the text is anything else. Cut-off text
- * (a label still streaming, a stored message past its limit) parses with what is there.
- */
 export function parseInboxMessage(text: string | null | undefined): InboxMessage | null {
   if (typeof text !== 'string') return null
   for (const format of FORMATS) {
-    // The label sentence, the rest of its line, then the container on the next line.
     if (!text.startsWith(`${format.lead} `)) continue
     const lineEnd = text.indexOf('\n')
     const open = `<${format.container}>`

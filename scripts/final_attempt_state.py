@@ -150,9 +150,7 @@ def _journal_candidates(root: Path) -> list[tuple[Path, dict[str, JSONValue]]]:
         )
         try:
             paths = [
-                root / name
-                for name in sorted(os.listdir(descriptor))  # noqa: PTH208 - bound dirfd
-                if name.endswith(".json")
+                root / name for name in sorted(os.listdir(descriptor)) if name.endswith(".json")
             ]
         finally:
             os.close(descriptor)
@@ -202,11 +200,13 @@ def _assert_prior_frozen(repo_root: Path, pointer: dict[str, JSONValue]) -> None
     match status:
         case "abandoned":
             marker = _read_json(attempt_dir / "attempt-abandoned.json")
-            current = _inventory(attempt_dir)
-            marker_free = {
+            files = _inventory(attempt_dir)["files"]
+            if not isinstance(files, list):
+                raise LifecycleError("prior attempt file inventory is invalid")
+            marker_free: dict[str, JSONValue] = {
                 "files": [
                     item
-                    for item in current["files"]
+                    for item in files
                     if isinstance(item, dict) and item.get("path") != "attempt-abandoned.json"
                 ]
             }

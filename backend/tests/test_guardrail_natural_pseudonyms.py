@@ -71,7 +71,6 @@ def test_full_and_given_name_forms_are_restored(form: str, restored: str) -> Non
 
 
 def test_a_surname_alone_is_not_restored() -> None:
-    # "김 과장" could be anyone; guessing would put a wrong name in the answer.
     names = _map()
     alias = names.token_for("PERSON", "박민수", style="natural", context="박민수")
 
@@ -130,7 +129,6 @@ async def test_a_natural_pseudonym_is_kept_across_runs(db: AsyncSession) -> None
 
 
 async def test_a_second_pass_does_not_pseudonymize_the_pseudonym() -> None:
-    # The summarizer wrapper and the main guard both check the same request.
     guard = Guard(KR_NATURAL, None)
     [first] = await guard.check(["담당자 김민수 과장에게 전달해 주세요"], "llm_send")
     [second] = await guard.check([first.text], "llm_send")
@@ -196,7 +194,6 @@ def test_a_given_name_before_any_particle_or_punctuation_is_restored(follower: s
 
 
 def test_no_pool_name_is_an_everyday_word_with_a_particle() -> None:
-    # A given-name-only restore must not hit ordinary text: "하루에", "수호하다" were removed.
     from app.guardrails.pseudonyms import _GIVEN
 
     everyday = {"하루", "수호", "유채", "지원", "수빈", "우주"}

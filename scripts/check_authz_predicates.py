@@ -2,7 +2,6 @@
 # requires-python = ">=3.12"
 # dependencies = ["pydantic>=2.0"]
 # ///
-# How to run: uv run --directory backend python ../scripts/check_authz_predicates.py
 """Reject new ownership predicates outside the shared authorization package."""
 
 from __future__ import annotations

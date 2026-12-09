@@ -178,7 +178,6 @@ it.each(['timeline', 'detail'] as const)(
       expect(new URLSearchParams(window.location.search).get('panel')).toBe(
         'assignment:' + assignment.id,
       )
-      // The Next router rerenders the subtree after a native history update.
       page.rerender(<MoldyChat {...chat.props} />)
       expect(transport.loadRoomInlineWait).not.toHaveBeenCalled()
     }

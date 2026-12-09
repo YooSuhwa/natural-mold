@@ -97,7 +97,6 @@ const snapshotSlots = z.object({ interrupts: z.array(z.object({ reason: z.string
 async function setupQuestion(request: APIRequestContext, profile: Profile) {
   const csrfHeaders = await loginApi(request)
   const modelId = await scriptedModelId(request)
-  // Set agent policy before the conversation takes its immutable runtime snapshot.
   const { id: agentId } = z.object({ id: z.string().uuid() }).parse(
     await apiPostJson(request, API_BASE + '/api/agents', csrfHeaders, {
       name: 'E2E question ' + profile + ' ' + Date.now(),
@@ -232,7 +231,6 @@ for (const profile of ['native', 'middleware-backed'] as const) {
               ) {
                 held.push(saved)
                 observations.heldReads++
-                // Other selected reads of this checkpoint must wait for the same release.
                 await release.promise
               }
             }
@@ -284,8 +282,6 @@ for (const profile of ['native', 'middleware-backed'] as const) {
         expect(observations.sameSlot).toBe(true)
         expect(first.verified.toolCallIds).toHaveLength(1)
 
-        // Chromium has received the native terminal event, while the selected GET is still withheld.
-        // Any live card present at this point must keep both the choices and the submit button inert.
         await page.evaluate(
           () =>
             new Promise<void>((resolve) =>

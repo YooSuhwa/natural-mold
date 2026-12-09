@@ -55,9 +55,6 @@ async def _tenant(db: AsyncSession) -> uuid.UUID:
     return tenant_id
 
 
-# -- Format 0x02 ---------------------------------------------------------------
-
-
 def test_format_02_embeds_version_and_company_key_id() -> None:
     tenant = uuid.uuid4()
     blob = cipher.encrypt_tenant(
@@ -106,9 +103,6 @@ def test_legacy_decrypt_rejects_format_02_without_leaking() -> None:
     assert "secret" not in str(error.value)
 
 
-# -- Wrapping with the instance key ----------------------------------------------
-
-
 def test_wrap_roundtrip_is_bound_to_company_and_key_id() -> None:
     raw = secrets.token_bytes(32)
     tenant = uuid.uuid4()
@@ -125,9 +119,6 @@ def test_wrap_roundtrip_is_bound_to_company_and_key_id() -> None:
         key_provider.unwrap_data_key(
             wrapped, wrap_key_id=wrap_key_id, tenant_id=uuid.uuid4(), key_id="k1", version=1
         )
-
-
-# -- Company key lifecycle in tenants.data_keys ----------------------------------
 
 
 @pytest.mark.asyncio

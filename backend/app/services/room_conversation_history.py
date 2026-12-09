@@ -36,8 +36,6 @@ async def can_inherit_room_runs(
         )
         .where(link.run_id == run.id, link.binding_id == binding.id)
     )
-    # A stray native run can have advanced the checkpoint even if no assignment
-    # observer saw it. It cannot authorize inheriting this conversation.
     unsafe = select(run.id).where(
         run.conversation_id == binding.conversation_id,
         or_(

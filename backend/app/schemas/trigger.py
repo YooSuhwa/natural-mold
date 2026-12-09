@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 class TriggerCreate(BaseModel):
     name: str | None = None
-    trigger_type: str  # "interval" | "cron" | "one_time"
+    trigger_type: str
     schedule_config: dict[str, Any]
     input_message: str
     timezone: str | None = None
@@ -17,9 +17,7 @@ class TriggerCreate(BaseModel):
     target_conversation_id: uuid.UUID | None = None
     max_runs: int | None = None
     end_at: datetime | None = None
-    # 17.3: consecutive failures pause a schedule by default (``null``: never).
     auto_pause_after_failures: int | None = 10
-    # 17.3 / D27: what a call needing approval does in this schedule's runs.
     approval_policy: Literal["inbox", "blocked"] = "inbox"
 
 
@@ -31,7 +29,7 @@ class TriggerUpdate(BaseModel):
     timezone: str | None = None
     conversation_policy: str | None = None
     target_conversation_id: uuid.UUID | None = None
-    status: str | None = None  # "active" | "paused" | "completed" | "error"
+    status: str | None = None
     max_runs: int | None = None
     end_at: datetime | None = None
     auto_pause_after_failures: int | None = None

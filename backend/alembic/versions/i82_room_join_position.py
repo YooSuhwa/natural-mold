@@ -27,7 +27,6 @@ def upgrade() -> None:
     )
     op.execute(f"UPDATE room_member_periods AS p SET joined_seq = {_HISTORICAL}")
     if pg:
-        # Old application versions can still confirm a new period during a rolling deploy.
         schema = db.dialect.identifier_preparer.quote_identifier(
             str(db.scalar(sa.text("SELECT current_schema()")))
         )

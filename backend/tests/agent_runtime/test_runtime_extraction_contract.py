@@ -151,7 +151,6 @@ def test_factory_wrappers_preserve_legacy_patch_points(
             "name",
             "subagents",
         }
-        # What the patch points returned, behind the summarizer's refusal copy (A2).
         assert kwargs["middleware"][0] is retained
         assert [item.name for item in kwargs["middleware"][1:]] == ["SummarizationMiddleware"]
         assert kwargs["subagents"] == normalized

@@ -55,11 +55,6 @@ def _slugify(value: str) -> str:
     return cleaned or "skill"
 
 
-# ---------------------------------------------------------------------------
-# Origin derivation (Spec §7.5 — call site for new installs)
-# ---------------------------------------------------------------------------
-
-
 def _derive_origin(item: MarketplaceItem, user: CurrentUser) -> tuple[str, uuid.UUID | None]:
     """Compute ``(origin_kind, origin_user_id)`` for a freshly installed
     skill row. Maps directly to Spec §7.5.

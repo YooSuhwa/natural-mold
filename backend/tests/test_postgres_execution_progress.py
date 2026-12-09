@@ -29,7 +29,6 @@ def _child_environment(receipt: Path) -> dict[str, str]:
         {
             "MOLDY_DISABLE_ENV_FILE": "true",
             "PYTHON_DOTENV_DISABLED": "1",
-            # The child runs a synthetic synchronous test with the explicit receipt plugin.
             "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
             "MOLDY_PG_TEST_RECEIPT": str(receipt),
             "DUMMY_PROGRESS_SECRET": _SECRET,
@@ -57,7 +56,7 @@ def test_completed_child_preserves_normal_receipt_contract(tmp_path: Path) -> No
     receipt = tmp_path / "complete-receipt.json"
     test_file.write_text("def test_complete():\n    assert True\n", encoding="utf-8")
 
-    child = subprocess.run(  # noqa: S603 - fixed interpreter and pytest arguments
+    child = subprocess.run(
         _pytest_command(test_file),
         cwd=BACKEND_ROOT,
         env=_child_environment(receipt),
@@ -93,7 +92,7 @@ def test_terminated_child_retains_atomic_call_progress_without_values(tmp_path: 
     )
     parent_end, child_end = socket.socketpair()
     with parent_end, child_end:
-        child = subprocess.Popen(  # noqa: S603 - fixed interpreter and pytest arguments
+        child = subprocess.Popen(
             _pytest_command(test_file),
             cwd=BACKEND_ROOT,
             env={**_child_environment(receipt), "READY_FD": str(child_end.fileno())},
@@ -103,7 +102,6 @@ def test_terminated_child_retains_atomic_call_progress_without_values(tmp_path: 
         )
         child_end.close()
         try:
-            # The running test signals independently of the receipt we are verifying.
             parent_end.settimeout(20)
             assert parent_end.recv(1) == b"R", "pytest child exited before the call phase"
             child.terminate()

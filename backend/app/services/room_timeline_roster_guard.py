@@ -42,7 +42,6 @@ from app.models.room import RoomAgent
 from app.models.user import User
 from app.services.room_timeline_stream import RoomStreamKey
 
-# Oversized or time-conditional inputs require a fresh exact decision.
 _MAX_INPUTS = 2048
 
 
@@ -70,7 +69,6 @@ def _roster_query(postgres: bool, multiplayer: bool) -> CompoundSelect[tuple[str
     paths = room_member_paths(
         tenant_id, org_id, stamp, room_id=room_id, include_shared=multiplayer
     ).subquery()
-    # Use native SQL types for filtering. Serialize only the narrow change inputs.
     periods = active_room_periods(tenant_id, org_id, room_id, stamp).subquery()
     people = (
         select(
@@ -211,7 +209,6 @@ def _roster_query(postgres: bool, multiplayer: bool) -> CompoundSelect[tuple[str
                 ),
             ),
         )
-        # Projection completion can change a BatchCheck before another source write.
         target = AuthzOutbox.tuple["object"].as_string()
         group_refs = select(
             literal("group:") + func.replace(cast(candidates.c.principal_id, String), "-", "")
@@ -271,7 +268,6 @@ async def read_room_roster_guard(
                 ):
                     roles[user_id] = UUID(period), role, bool(operator)
         elif data[0] == "pending" or (data[0] == "grant" and data[6] is not None):
-            # An arbitrary FGA condition may change as wall time advances.
             return None, {}
         atoms.append(orjson.dumps(data))
     atoms.sort()

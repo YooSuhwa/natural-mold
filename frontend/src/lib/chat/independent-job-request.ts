@@ -1,6 +1,5 @@
 import { currentOrgScope, isOrgScopeCurrent } from '@/lib/org-scope/org-scope-signal'
 
-// Store only a fingerprint and request ID so a lost response can be retried after reload.
 export async function pendingJobRequest(
   runId: string,
   targetId: string,
@@ -20,9 +19,7 @@ export async function pendingJobRequest(
   try {
     id = sessionStorage.getItem(key) ?? id
     sessionStorage.setItem(key, id)
-  } catch {
-    // Browsers with blocked site data still deduplicate retries in the open form.
-  }
+  } catch {}
   pending.set(key, id)
   return {
     id,
@@ -30,9 +27,7 @@ export async function pendingJobRequest(
       pending.delete(key)
       try {
         sessionStorage.removeItem(key)
-      } catch {
-        // The in-memory receipt has already been cleared.
-      }
+      } catch {}
     },
   }
 }

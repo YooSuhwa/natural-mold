@@ -99,7 +99,6 @@ def test_per_user_agents_act_as_the_person_who_started_the_workflow() -> None:
     )
     with pytest.raises(AgentIdentityError):
         _identity(AGENT_IDENTITY_PER_USER, AgentRunSource.WORKFLOW, caller=None)
-    # A schedule still never borrows a person's connections.
     with pytest.raises(AgentIdentityError):
         _identity(AGENT_IDENTITY_PER_USER, AgentRunSource.TRIGGER)
 
@@ -126,7 +125,6 @@ def test_attribution_bills_the_runner_as_a_person() -> None:
     assert fixed.credential_subject_user_id == OWNER
     child = attribute_child(run, _agent(AGENT_IDENTITY_PER_USER))
     assert (child.run_source, child.credential_subject_user_id) == ("SUBAGENT", RUNNER)
-    # Unchanged: a schedule is not a person.
     assert attribute_run("trigger", context, _agent(AGENT_IDENTITY_PER_USER)).invoker_type == (
         "schedule"
     )

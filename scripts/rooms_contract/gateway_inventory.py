@@ -15,11 +15,7 @@ ROOM_TEXT_MODELS = frozenset(
     {"RoomMessage", "RoomMessageVersion", "RoomInstructionVersion", "RoomSupplement"}
 )
 
-# Standard ui/draft sends, continuations, and pinned retries keep their private
-# web policy. A room has a separate first-write owner and recipient projection.
 EXPECTED: dict[str, set[str]] = {
-    # The private web adapter checks its own path. Room lookup returns room_ingress for every
-    # profile.
     "web_input_path": {
         "conversation_gate/metadata:VisibleTitles.for_list",
         "guardrails/pinning:queue_admission_policy",
@@ -30,14 +26,12 @@ EXPECTED: dict[str, set[str]] = {
         "services/conversation_continuation_gate:_require_unprotected_web_policy",
         "services/conversation_run_queue_persistence:enqueue_input_with_result",
     },
-    # The private inbox, preview and encrypted delivery each require their own purpose.
     "GateScope": {
         "conversation_runs/inbox:inbox_gate_value",
         "security/ag_ui_delivery_envelope:_scope",
         "services/ag_ui_web_gate:prepare_web_intake",
         "services/agent_execution_acceptance:_preview_value",
     },
-    # A company policy is shared, while the Room ingress/output rollout has its own switch.
     "product_path_integrated": {
         "conversation_gate/ingress:_compatibility_available",
         "conversation_gate/policy:GatePolicy.path_status",
@@ -50,7 +44,6 @@ EXPECTED: dict[str, set[str]] = {
         "services/conversation_gate_admin:_view",
         "services/conversation_gate_preview:_result",
     },
-    # The inbox, envelope and preview check scope and body. Queue pins verify authenticity.
     "require_admitted": {
         "conversation_runs/inbox:post_to_inbox",
         "security/ag_ui_delivery_envelope:seal_delivery",
@@ -60,12 +53,9 @@ EXPECTED: dict[str, set[str]] = {
         "conversation_gate/ingress:require_admitted",
         "guardrails/pinning:pin_admission_guardrails",
     },
-    # The private web first writer rechecks publication under lock. Rooms needs its own writer.
     "recheck_web_versions": {
         "services/conversation_run_queue_persistence:enqueue_input_with_result",
     },
-    # Private worker capability, input pin restoration and takeover do not establish room
-    # membership.
     "require_gate_capable_workers": {
         "services/ag_ui_web_gate:check_new_web_post",
         "services/conversation_gate_admin:_view",
@@ -77,7 +67,6 @@ EXPECTED: dict[str, set[str]] = {
         "services/conversation_run_queue_launch:_launch_claimed_input",
         "services/conversation_run_queue_mutations:require_unprotected_input",
         "services/conversation_run_queue_promotion:promote_pending_input",
-        # A recovered room run must restore its own claimed input's current policy.
         "services/conversation_run_recovery:_require_room_recovery_admission",
     },
     "restore_admission_policy": {
@@ -87,15 +76,12 @@ EXPECTED: dict[str, set[str]] = {
     "guardrails_for_takeover": {
         "services/conversation_run_recovery:_recover",
     },
-    # A private execution pin gates native storage. Each room recipient requires new checks.
     "execution_output_policy": {
         "agent_runtime/langgraph_stream_execution:_stream_langgraph_body",
     },
     "NativeOutputGate": {
         "agent_runtime/langgraph_event_delivery:ProtocolEventDelivery.__init__",
     },
-    # Private snapshot and live projection resolve the current viewer. Room readers require
-    # separate grants.
     "resolve_web_read_policy": {
         "services/ag_ui_read_target:conversation_output_policy",
         "services/ag_ui_read_target:resolve_read_target",
@@ -106,8 +92,6 @@ EXPECTED: dict[str, set[str]] = {
         "services/ag_ui_read:_Reader.check_delivery",
         "services/ag_ui_read_target:resolve_web_read_policy",
     },
-    # Private live and snapshot cursors bind identical disclosure grants. A room cursor needs
-    # its reader.
     "cursor_scope_for": {
         "services/ag_ui_read_target:resolve_read_target",
         "services/ag_ui_snapshot_targets:load_completed_root_targets",
@@ -115,8 +99,6 @@ EXPECTED: dict[str, set[str]] = {
     "RecipientPublication": {
         "services/ag_ui_read_projection:CommittedProjection.__init__",
     },
-    # Actual text is inspected before it is staged, then verified beneath the write lock.
-    # Account erasure only clears the author's retained display name.
     "RoomMessage": {
         "services/room_message_commands:apply_message",
         "services/user_service:delete_user",
@@ -240,7 +222,6 @@ EXPECTED: dict[str, set[str]] = {
         "services/rooms_participants:invite_agent",
         "services/rooms_participants:prepare_agent_label",
     },
-    # Existing v4 jobs can drain. All new agent-facing writes require v5 control workers.
     "require_room_text_capable_workers": set(),
     "require_room_control_capable_workers": {
         "conversation_gate/room_text:require_room_control_workers",
@@ -262,8 +243,6 @@ EXPECTED: dict[str, set[str]] = {
         "agent_runtime/room_text_surface:configure_room_text",
         "conversation_gate/room_delivery:_check_product_agents",
     },
-    # The original i72 digest accepts exactly the synthetic fixture. Product inputs and
-    # retries restore a keyed receipt for the admitted immutable message revision.
     "room_message_digest": {"conversation_gate/room_message_source:read_execution_text"},
     "read_execution_text": {
         "approvals/room_product_tool_resume:product_wait_policy",
@@ -279,8 +258,6 @@ EXPECTED: dict[str, set[str]] = {
         "services/room_followups:apply_room_followup",
         "services/room_task_controls:_check_control_source",
     },
-    # A semantic pin includes the actual rules and detector. Only a recorded subsequent
-    # command may accept an unrelated company settings revision.
     "room_policy_semantic_digest": {
         "services/room_handoffs:checked_handoff",
         "agent_runtime/room_peer_tool:peer_targets",
@@ -410,8 +387,6 @@ EXPECTED: dict[str, set[str]] = {
         "services/rooms_participants:participants",
         "services/rooms_participants:prepare_agent_label",
     },
-    # Filename and bytes must pass the same direction-specific inspection. A file
-    # reference carries the inspected version and exact content hash into object storage.
     "RoomFileScope": {
         "conversation_gate/room_run_files:read_room_run_file",
         "conversation_gate/room_run_files:write_room_run_file",
@@ -441,8 +416,6 @@ EXPECTED: dict[str, set[str]] = {
         "services/room_file_access:inspect_stored_file",
         "services/room_file_objects:stage_file_object",
     },
-    # Check the entire persisted field in the current recipient's direction. Snapshot
-    # and stream issue cursors for the same viewer, membership period, and disclosure scope.
     "checked_message_text": {
         "services/room_automations:create",
         "services/room_handoffs:checked_handoff",
@@ -474,7 +447,6 @@ EXPECTED: dict[str, set[str]] = {
         "services/room_result_release_access:prepare_room_publish_access",
         "services/room_timeline_messages:_display_text",
     },
-    # Only registered controls on the compiled v5 graph can reach the private journal.
     "room_controls_enabled": {
         "agent_runtime/room_peer_tool:configure_room_peers",
         "agent_runtime/room_peer_tool:RoomPeerTool.for_config",
@@ -582,8 +554,6 @@ EXPECTED: dict[str, set[str]] = {
     "read_room_answer_slot": {
         "services/room_timeline_answers:pending_wait_controls",
     },
-    # Supplements enter provider input only after checking their stored receipt, exact
-    # assignment and remaining authority on both direct and prepared dispatch.
     "verify_room_supplement": {"conversation_gate/room_supplements:_verify_source"},
     "_verify_source": {
         "conversation_gate/room_supplements:read_room_supplement",
@@ -663,8 +633,6 @@ EXPECTED: dict[str, set[str]] = {
     },
     "check_deferred_room_message": {"services/room_work_commands:advance_room_work_command"},
     "require_admitted_room_message": {"services/room_work:admit_room_request"},
-    # The assignment inbox carries only IDs. Both first admission and recovery
-    # derive their payload and policy from the request and its exact recipient.
     "RoomAssignmentInput": {"services/room_assignment_inbox:deliver_room_input"},
     "record_room_input": {"conversation_runs/inbox:post_to_inbox"},
     "verify_room_input": {
@@ -672,7 +640,6 @@ EXPECTED: dict[str, set[str]] = {
         "services/room_run_admission:issue_room_run_admission",
     },
     "admit_room_input_execution": {"services/conversation_run_queue_claim:claim_next_input"},
-    # A resume carries one sealed, finite answer to the same physical interrupt.
     "RoomResumeInput": {"services/room_work_resume:admit_room_resume"},
     "record_room_resume_input": {"conversation_runs/inbox:post_to_inbox"},
     "verify_room_resume_input": {
@@ -693,7 +660,6 @@ EXPECTED: dict[str, set[str]] = {
         "services/room_work_resume:admit_room_resume",
         "services/room_work_dispatch_denial:settle_queued_dispatch_denial",
     },
-    # The transaction's room lock must be accompanied by this exact input or wait capability.
     "RoomRunAdmission": {"services/room_run_admission:issue_room_run_admission"},
     "issue_room_run_admission": {"services/agent_execution_acceptance:_admit_room_execution"},
     "_accept_execution": {
@@ -703,8 +669,6 @@ EXPECTED: dict[str, set[str]] = {
     "require_room_run_admission": {
         "services/conversation_run_creation:create_run_from_locked_proof"
     },
-    # These opens return private commands or requester-only control decisions.
-    # Room approval and connection answers bind their own purpose, attempt and interrupt.
     "DeliveryIdentity": {
         "services/room_automation_grants:instruction_identity",
         "services/room_peer_child:current_peer_question",
@@ -766,11 +730,10 @@ class _GateReferences(ast.NodeVisitor):
         self.model_aliases = enclosing
         self.owner.pop()
 
-    visit_AsyncFunctionDef = visit_FunctionDef  # noqa: N815 - ast.NodeVisitor dispatch
-    visit_ClassDef = visit_FunctionDef  # noqa: N815 - ast.NodeVisitor dispatch
+    visit_AsyncFunctionDef = visit_FunctionDef
+    visit_ClassDef = visit_FunctionDef
 
     def visit_Assign(self, node: ast.Assign) -> None:
-        # Queries often give mapped tables a local name, including in UPDATE statements.
         value = self._name(node.value)
         self.generic_visit(node)
         for target in node.targets:
@@ -781,7 +744,6 @@ class _GateReferences(ast.NodeVisitor):
                     self.model_aliases.pop(target.id, None)
 
     def visit_Call(self, node: ast.Call) -> None:
-        # Count constructors (and their named constructor) without type annotations.
         if isinstance(node.func, ast.Attribute) and node.func.attr == "from_context":
             self._record(self._name(node.func.value))
         if self._name(node.func) in {

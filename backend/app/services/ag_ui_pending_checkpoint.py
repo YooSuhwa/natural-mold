@@ -51,8 +51,6 @@ class PendingCheckpoint:
     approval_run_ids: dict[str, tuple[UUID, ...]] = field(default_factory=dict)
     root_task_ids: dict[str, str] = field(default_factory=dict)
     legacy_child_bindings: dict[str, LegacyChildBinding | None] = field(default_factory=dict)
-    # Resume uses the command envelope in interrupts. Readers also need the
-    # typed, public fields of questions and connection prompts issued by the graph.
     native_prompt_values: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
@@ -98,8 +96,6 @@ async def _selected_head(
         expected = _root_id(current.parent_config, thread_id)
         if expected is None:
             return None
-        # Resuming an older sibling in LangGraph would replay it as a fork, including
-        # already finished tasks. Only a selection on this live head's path can resume.
         current = await saver.aget_tuple(
             {"configurable": {**root["configurable"], "checkpoint_id": expected}}
         )
@@ -160,8 +156,6 @@ def decode_pending_checkpoint(
 async def _run_lineage(
     db: AsyncSession, parent_id: UUID, conversation_id: UUID, agent_id: UUID, context: OrgContext
 ) -> set[UUID]:
-    # A partial parallel resume can leave an original approval on the same checkpoint,
-    # even when a later physical run recorded a second approval for that interrupt.
     columns = (ConversationRun.id, ConversationRun.parent_run_id, ConversationRun.source)
     scoped = select(*columns).where(
         ConversationRun.conversation_id == conversation_id,
@@ -251,8 +245,6 @@ async def _journal_namespaces(
         ns = data.get("namespace") or event.get("namespace") or []
         if not isinstance(ns, list) or not all(isinstance(n, str) for n in ns):
             return None
-        # A child and the root can both report its interrupt. An empty root namespace
-        # does not erase the child attribution. Conflicting child origins are ambiguous.
         if ns and namespaces.get(ident) and ns != namespaces[ident]:
             return None
         namespaces[ident] = ns or namespaces.get(ident, [])
@@ -277,7 +269,6 @@ def _narrow_review_config(item: ThreadInterrupt, recorded: Any) -> bool:
         name = action.get("name")
         if not isinstance(name, str) or not isinstance(rule, dict):
             return False
-        # Standard middleware may reuse one review config for several calls of a tool.
         config = configs[index] if index < len(configs) else None
         if not isinstance(config, dict) or config.get("action_name") != name:
             config = next(
@@ -409,7 +400,6 @@ async def read_pending_checkpoint(
             ):
                 return None
         thread = str(cid)
-        # Authorize the conversation before the native saver's separate pool is opened.
         saver_factory = await conversation_checkpointer(
             thread, context, db=db, saver=deferred_saver
         )
@@ -418,13 +408,11 @@ async def read_pending_checkpoint(
             saved = await _selected_head(saver, thread, context.tenant_id, selected)
             if saved is None:
                 return None
-        except Exception as exc:  # noqa: BLE001 - an unavailable graph cannot authorize a decision
+        except Exception as exc:
             return _unavailable(exc, rid, raise_on_unavailable)
         try:
             pending = decode_pending_checkpoint(saved, builder=source == AGENT_BUILDER_SOURCE)
         except (TypeError, ValueError, AttributeError):
-            # A malformed stored write has no actionable proof. Retrying that log
-            # cannot establish the identity of an interrupt.
             return None
         if pending is None:
             return None
@@ -465,6 +453,6 @@ async def read_pending_checkpoint(
                         lineage=lineage,
                     )
                 )
-            except Exception as exc:  # noqa: BLE001 - an unreadable child cannot authorize a resume
+            except Exception as exc:
                 return _unavailable(exc, rid, raise_on_unavailable)
         return pending

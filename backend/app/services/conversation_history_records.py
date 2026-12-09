@@ -28,8 +28,6 @@ async def build_event_projections(
             .order_by(MessageEvent.created_at, MessageEvent.assistant_msg_id)
         )
     )
-    # Group positions once. The legacy history loader already handles inline
-    # prefixes and deduplicates retried IDs; keep its data and sanitation policy.
     positions: dict[tuple[UUID, str], list[tuple[int, int, int]]] = defaultdict(list)
     chunk = MessageEventChunk
     parts = await db.execute(
@@ -71,8 +69,6 @@ def _retained_spans(
     previous_end = prefix_size
     for first, last, count in chunks:
         if first <= previous_end or count < 1 or count != last - first + 1:
-            # The old history payload remains readable, but no cursor may
-            # replay an overlap or inconsistent source as a contiguous turn.
             return [(1, event_count)]
         if spans and first == previous_end + 1:
             start, length = spans[-1]
@@ -81,7 +77,6 @@ def _retained_spans(
             spans.append((first - 1, count))
         previous_end = last
     if sum(length for _, length in spans) != event_count:
-        # A historical retry with duplicate IDs was removed by load_events.
         return [(1, event_count)]
     return spans or [(0, 0)]
 

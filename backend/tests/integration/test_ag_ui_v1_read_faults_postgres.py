@@ -106,8 +106,6 @@ async def _tab(chat: ActiveChat, stream_url: str) -> AsyncIterator[asyncio.Task[
 
 
 async def _terminate_writer(chat: ActiveChat, writer: AsyncConnection, pid: int) -> None:
-    # The caller holds this physical connection checked out, including after commit.
-    # The controlling connection is a different session in the protected disposable lane.
     async with chat.sessions() as admin:
         assert await admin.scalar(text("SELECT pg_terminate_backend(:pid, 5000)"), {"pid": pid})
     await writer.invalidate()
@@ -171,7 +169,6 @@ async def test_two_sse_readers_recover_commits_across_writer_termination(
             )
         )
 
-    # A dedicated writer pool cannot accidentally terminate a reader after committing.
     _, writer_engine = _postgres_session_factory()
     try:
         async with (

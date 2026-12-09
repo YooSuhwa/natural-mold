@@ -92,14 +92,14 @@ async def references_room_execution(
 
 async def _row_scope(db: object, model: Any, row_id: UUID) -> Scoped | None:
     """Scope columns only: a loaded row from the identity map, else a 2-column select."""
-    if not isinstance(db, AsyncSession):  # unit-test doubles carry no rows
+    if not isinstance(db, AsyncSession):
         return None
-    org_attr = "id" if model is Organization else "org_id"  # an organization is its own org
+    org_attr = "id" if model is Organization else "org_id"
     loaded = db.sync_session.identity_map.get(identity_key(model, row_id))
-    loaded_columns = {} if loaded is None else inspect(loaded).dict  # never triggers a load
-    if "tenant_id" in loaded_columns and org_attr in loaded_columns:  # expired rows: select
+    loaded_columns = {} if loaded is None else inspect(loaded).dict
+    if "tenant_id" in loaded_columns and org_attr in loaded_columns:
         return loaded_columns["tenant_id"], loaded_columns[org_attr]
-    with db.no_autoflush:  # never flush the caller; never load private payload columns
+    with db.no_autoflush:
         query = select(model.tenant_id, getattr(model, org_attr)).where(model.id == row_id)
         row = (await db.execute(query)).first()
     return None if row is None else (row[0], row[1])

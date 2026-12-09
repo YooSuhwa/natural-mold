@@ -19,18 +19,15 @@ import { GuardrailTemplateVersions } from './guardrail-template-versions'
 
 interface GuardrailTemplatesCardProps {
   tenantId: string
-  /** Templates a new one can be copied from (built-in and published company ones). */
   choices: GuardrailTemplateChoice[]
 }
 
-/** Company templates: drafted, published as versions, archived (company admins only). */
 export function GuardrailTemplatesCard({ tenantId, choices }: GuardrailTemplatesCardProps) {
   const t = useTranslations('guardrails.templates')
   const errorMessage = useGuardrailErrorMessage()
   const templates = useGuardrailTemplates(tenantId, true)
   const { publish, archive } = useGuardrailTemplateMutations(tenantId)
   const [creating, setCreating] = useState(false)
-  // Ids, not snapshots: the dialogs read the current list after a refetch.
   const [editingId, setEditingId] = useState<string | null>(null)
   const [archivingId, setArchivingId] = useState<string | null>(null)
   const [versionsId, setVersionsId] = useState<string | null>(null)
@@ -152,7 +149,6 @@ export function GuardrailTemplatesCard({ tenantId, choices }: GuardrailTemplates
       ) : null}
       {editing ? (
         <GuardrailTemplateEditor
-          // By id: a refetch after saving must not remount it before it closes.
           key={editing.id}
           tenantId={tenantId}
           template={editing}

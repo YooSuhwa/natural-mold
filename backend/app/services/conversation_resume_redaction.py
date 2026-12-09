@@ -56,18 +56,9 @@ def restore_redacted_response(
         if unresolved:
             raise RedactedResumeArgsUnavailable()
         restored_edited_action = {**dict(edited_action), "args": restored_args}
-        # 권위적 name 채우기: langchain ``HumanInTheLoopMiddleware``는 decision↔
-        # action을 positional index로 매칭하고 ``edited_action["name"]``을 hard
-        # subscript로 읽는다. 프론트가 도구 이름을 몰라도(생략/오류) 백엔드가
-        # pending action의 이름으로 덮어쓴다. 매칭 raw action이 없으면(방어)
-        # 프론트값을 그대로 둔다.
         raw_name = raw_action.get("name") if isinstance(raw_action, Mapping) else None
         if isinstance(raw_name, str):
             restored_edited_action["name"] = raw_name
-        # langchain reads ``edited_action["name"]`` as a hard subscript. The
-        # frontend may omit name (backend fills by index); if neither the pending
-        # action nor the client supplied one, fail closed rather than let the
-        # resume crash with a KeyError deep in the middleware.
         if not isinstance(restored_edited_action.get("name"), str):
             raise RedactedResumeArgsUnavailable()
         restored_decisions.append({**dict(decision), "edited_action": restored_edited_action})

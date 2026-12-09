@@ -146,7 +146,6 @@ def test_interleaved_parallel_chunk_indices_keep_their_own_arguments() -> None:
             ],
         ]
     ):
-        # AIMessageChunk supplies best-effort parsed tool_calls alongside raw chunks.
         data = {
             "type": "AIMessageChunk",
             "tool_call_chunks": chunks,
@@ -648,7 +647,6 @@ def test_successful_ordinary_tool_preserves_its_authored_result() -> None:
 def test_mcp_tool_exception_cannot_publish_the_sdk_binary_block_representation() -> None:
     calls = PublicToolCalls("run", _allow)
     calls.message(_proposal(name="mcp_image"), owner=None, parent_id="issuer", event_id="call")
-    # app.mcp.sdk.as_langchain_tool uses str(blocks) when an error result has no text.
     blocks = [{"type": "image", "base64": "private-binary-body", "mime_type": "image/png"}]
     error = ToolException(str(blocks))
     events = calls.tool(

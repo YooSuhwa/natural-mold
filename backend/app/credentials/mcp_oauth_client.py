@@ -175,7 +175,6 @@ def build_authorization_url(
         params["code_challenge"] = code_challenge
         params["code_challenge_method"] = "S256"
     if resource:
-        # RFC 8707: the MCP server's canonical URI (plan 11.4.1).
         params["resource"] = resource
     return f"{authorization_endpoint}?{urlencode(params)}"
 

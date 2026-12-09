@@ -1,6 +1,5 @@
 """Exercise the migrated Rooms work policies through the API's unprivileged PG login."""
 
-# ruff: noqa: S101 -- assertions are acceptance criteria.
 from uuid import UUID
 
 import psycopg
@@ -52,8 +51,6 @@ def verify_work_rls(
     with psycopg.connect(app_dsn, autocommit=True, connect_timeout=5) as db:
         tables = (*WORK_TABLES, *TAGGED)
         role = verify_policy_catalog(db, tables)
-        # Some scenarios produce no approval or router row. Check that even empty tables
-        # enforce the very same tenant predicate we exercise on a populated request below.
         policies = db.execute(
             "SELECT DISTINCT cmd, qual, with_check FROM pg_policies "
             "WHERE schemaname = 'public' AND policyname = 'tenant_boundary' "

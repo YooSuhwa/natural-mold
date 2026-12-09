@@ -20,7 +20,6 @@ async def test_queue_routes_edit_reorder_delete_pending_inputs(
     client: AsyncClient,
     db: AsyncSession,
 ) -> None:
-    # Given two durable pending inputs owned by the current user.
     conversation_id = await seed_conversation_with_agent()
     first = await conversation_run_queue_service.enqueue_input(
         db,
@@ -46,7 +45,6 @@ async def test_queue_routes_edit_reorder_delete_pending_inputs(
     )
     await db.commit()
 
-    # When the owner edits, reorders, then removes through the HTTP contract.
     edited = await client.patch(
         f"/api/conversations/{conversation_id}/run-inputs/{second.id}",
         json={
@@ -66,7 +64,6 @@ async def test_queue_routes_edit_reorder_delete_pending_inputs(
         params={"expected_revision": 2},
     )
 
-    # Then each revisioned mutation is durable and list order is authoritative.
     assert edited.status_code == 200
     assert reordered.status_code == 200
     assert removed.status_code == 200
@@ -79,13 +76,10 @@ async def test_queue_routes_edit_reorder_delete_pending_inputs(
 
 @pytest.mark.asyncio
 async def test_queue_routes_hide_foreign_or_missing_conversation(client: AsyncClient) -> None:
-    # Given an unowned conversation identifier.
     missing_id = uuid.uuid4()
 
-    # When queue state is requested.
     response = await client.get(f"/api/conversations/{missing_id}/run-inputs")
 
-    # Then the response is enumeration-safe.
     assert response.status_code == 404
 
 
@@ -171,7 +165,6 @@ async def test_stop_pauses_dispatch_until_owner_resumes(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given an active run and a normal pending follow-up.
     conversation_id = await seed_conversation_with_agent()
     conversation = await db.get(Conversation, conversation_id)
     assert conversation is not None
@@ -197,7 +190,6 @@ async def test_stop_pauses_dispatch_until_owner_resumes(
     )
     await db.commit()
 
-    # When stop is requested and the queue is later resumed.
     stopped = await client.post(f"/api/conversations/{conversation_id}/runs/{run.id}/cancel")
     dispatched: list[uuid.UUID] = []
 
@@ -210,7 +202,6 @@ async def test_stop_pauses_dispatch_until_owner_resumes(
     )
     resumed = await client.post(f"/api/conversations/{conversation_id}/run-inputs/resume")
 
-    # Then stop is durable pause and resume explicitly re-enables dispatch.
     assert stopped.json()["status"] == "canceling"
     assert stopped.json()["cancel_reason"] == "stop"
     assert resumed.status_code == 200

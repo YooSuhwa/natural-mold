@@ -137,8 +137,6 @@ try {
     assert.equal(response.status(), 200)
     await expect(form).toContainText('룸에 보냈어요.', wait)
     const data = response.request().postDataJSON()
-    // Replaying the exact observed browser command verifies a stable server receipt.
-    // Playwright may discard a consumed streaming response body after UI updates.
     const sent = { data, receipt: await write(data) }
     return sent
   }
@@ -292,7 +290,6 @@ try {
   }
 
   if (mode === 'all') {
-    // In mention-only mode the accepted request really has no assignment yet.
     await enterOffice(page, room, origin)
     await openScene()
     await expect.poll(counts, wait).toEqual([{ id: agent, count: 0 }])
@@ -435,8 +432,6 @@ try {
         headers, data: { agent_id: id, role: 'member' },
       })).status(), 201)
     }
-    // Keep the first six seats busy using the scripted model's normal question wait.
-    // This prevents the normal work-priority seat rotation from immediately seating the seventh.
     const occupied = await write(command(otherRoom, 'room_post', {
       text: '여섯 직원 업무 대기 E2E_ASK_USER_TEXT',
       recipientIds: staffIds.slice(0, 6).map(id => ({ kind: 'agent', id })),
@@ -462,8 +457,6 @@ try {
     await check('courier-deliveries', 0)
     await focusReception()
     await shot('05-seven-mailboxes')
-    // Remove another member while the seventh's envelope is still waiting. Its ID
-    // and count must never migrate to whichever slot occupies the old coordinates.
     const removed = staffIds[0]
     assert.notEqual(removed, standing)
     const removedMember = await context.request.delete(staffPath + '/agents/' + removed, { headers })

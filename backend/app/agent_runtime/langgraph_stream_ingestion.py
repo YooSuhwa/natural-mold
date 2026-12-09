@@ -86,8 +86,6 @@ async def iter_ingested_protocol_events(
         except (AttributeError, NotImplementedError):
             stream = await open_stream_mode_fallback(agent, input_, config)
             source = "stream-mode"
-        # v3's context manager aborts in-flight graph work on early exit. The
-        # fallback is an async generator whose aclose() carries cancellation.
         if isinstance(stream, AbstractAsyncContextManager):
             await stack.enter_async_context(stream)
         elif isinstance(stream, AsyncGenerator):

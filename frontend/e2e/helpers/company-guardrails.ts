@@ -2,9 +2,6 @@ import type { APIRequestContext } from '@playwright/test'
 
 import { API_BASE, apiGetJson, apiJson, isRecord, loginApi } from '../fixtures'
 
-// The company guardrail policy is shared by every spec on the same backend. A spec that
-// changes it saves it first and puts it back after, so the next spec (hitl-approval,
-// document viewers) still sees the policy it was written for, whatever order they run in.
 
 export async function companyPolicyUrl(request: APIRequestContext): Promise<string> {
   const rows = await apiGetJson(request, `${API_BASE}/api/me/organizations`)
@@ -37,7 +34,7 @@ export async function restoreCompanyPolicy(
   request: APIRequestContext,
   saved: SavedCompanyPolicy,
 ): Promise<void> {
-  const csrf = await loginApi(request) // a fresh login: afterAll has its own CSRF cookie
+  const csrf = await loginApi(request)
   const current = await apiGetJson(request, saved.url)
   const version = isRecord(current) ? String(current.updated_at) : ''
   await apiJson(

@@ -75,7 +75,6 @@ it('shows each component graded against the profile, and the job queue', async (
   expect(storage).toHaveTextContent('파일 저장소')
   expect(storage).toHaveTextContent('STORAGE_BACKEND=s3')
   expect(storage?.querySelector('[data-verdict]')).toHaveAttribute('data-verdict', 'error')
-  // Optional and off is fine.
   const detector = document.querySelector('[data-component="pii_detector"]')
   expect(detector).toHaveTextContent('꺼짐')
   expect(detector?.querySelector('[data-verdict]')).toHaveAttribute('data-verdict', 'ok')

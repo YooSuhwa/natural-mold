@@ -72,8 +72,6 @@ def verify_option_receipt(
     period: UUID,
     decision: Mapping[str, object],
 ) -> None:
-    # Reconstruct the whole submitted structured request, including its zero-based
-    # index and display token, without recovering any original user text.
     if slot.kind == "options":
         indices = decision.get("optionIndices")
         label = selected_labels(slot, indices)

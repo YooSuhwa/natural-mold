@@ -59,8 +59,6 @@ async def test_authorization_loss_fences_next_dispatch_and_explicit_cancel_inter
         effects.append(f"ack:{source}")
         return f"receipt {source}"
 
-    # Observe progress through two complete worker polls after the command commits.
-    # The graph is parked in submit; no other runtime code is opening DB sessions.
     changed = False
     remaining_polls = 2
     polled = asyncio.Event()

@@ -57,7 +57,6 @@ export function SideChatToolbar({ agentId }: { readonly agentId: string }) {
         label: t('title'),
       },
     })
-    // On a narrow viewport the dialog must release focus to the main composer.
     if (window.matchMedia('(max-width: 1279px)').matches) workspace.close()
   }
   return (

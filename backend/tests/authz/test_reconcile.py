@@ -23,7 +23,7 @@ from tests.conftest import TestSession
 async def _bootstrapped(db: AsyncSession) -> Fixture:
     fx = await seed_fixture(db)
     report = await reconcile_store(TestSession, fx.store, mode="fill", drain=True, now=START)
-    assert report.extra == 0 and report.changed == 0  # the outbox projected exactly 7.2
+    assert report.extra == 0 and report.changed == 0
     assert report.queued == report.missing > 0 and report.failed == 0
     await age_activity(db)
     return fx
@@ -80,10 +80,10 @@ async def test_daily_job_queues_every_repair_in_the_outbox(db: AsyncSession):
     calls = len(fx.store.calls)
     report = await run_reconcile_job(TestSession, fx.store, now=START)
     assert report.mode == "repair" and len(report.outbox_ids) == 3
-    assert len(fx.store.calls) == calls  # nothing written outside the outbox
+    assert len(fx.store.calls) == calls
     rows = [r for r in await outbox_rows(db) if r.id in set(report.outbox_ids)]
     assert {r.source_table for r in rows} == {SOURCE_TABLE}
-    assert [r.op for r in rows] == ["delete", "write", "write"]  # extra, changed, missing
+    assert [r.op for r in rows] == ["delete", "write", "write"]
     run = await process_outbox(TestSession, fx.store, ids=report.outbox_ids, now=START)
     assert set(run.processed) == set(report.outbox_ids)
     assert fx.store.stored() == expected
@@ -110,7 +110,7 @@ async def test_marker_pending_or_finalized_during_the_run_blocks_the_rewrite(
     assert (report.missing, report.held, report.queued) == (0, 1, 0)
     assert report.sample_held == [f"{fx.share.user} viewer {fx.share.object}"]
     assert fx.share not in fx.store.stored()
-    await age_activity(db)  # a marker finalized long before the run no longer blocks
+    await age_activity(db)
     later = await reconcile_store(TestSession, fx.store, now=START + timedelta(days=1))
     assert later.held == (0 if finalized else 1)
 
@@ -129,7 +129,7 @@ async def test_in_flight_outbox_key_is_neither_deleted_nor_rewritten(db: AsyncSe
 
 async def test_scoped_runs_see_only_their_company_or_organization(db: AsyncSession):
     fx = await _bootstrapped(db)
-    other = await seed_fixture(db)  # second company, its store is separate
+    other = await seed_fixture(db)
     fx.store.tuples.update(other.store.tuples)
     tenant = other.world.tenant
     fill = await reconcile_store(
@@ -150,8 +150,8 @@ async def test_scoped_runs_see_only_their_company_or_organization(db: AsyncSessi
     assert (mine, theirs) == (3, 0)
     org, org_expected = await diff(org_id=fx.world.ctx.org_id)
     assert (org, (await diff(org_id=fx.world.other_ctx.org_id))[0]) == (3, 0)
-    assert org_expected < mine_expected  # tenant-level tuples are outside an org scope
-    assert (await diff())[0] == 3  # store-wide: every company, then the platform partition
+    assert org_expected < mine_expected
+    assert (await diff())[0] == 3
     with pytest.raises(ValueError, match="not found"):
         await diff(tenant_id=tenant, org_id=fx.world.ctx.org_id)
 
@@ -180,8 +180,8 @@ async def test_store_read_failure_aborts_without_writes(db: AsyncSession):
 async def test_activity_since_the_hold_window_started_holds_the_key(db: AsyncSession, column: str):
     fx = await _bootstrapped(db)
     drift(fx)
-    recent = {column: START - timedelta(seconds=30)}  # inside the 60 s margin
+    recent = {column: START - timedelta(seconds=30)}
     await db.execute(update(AuthzOutbox).values(**recent))
     await db.commit()
     report = await reconcile_store(TestSession, fx.store, now=START)
-    assert report.held == 2 and report.missing == 0  # share + expiring keys had grant rows
+    assert report.held == 2 and report.missing == 0

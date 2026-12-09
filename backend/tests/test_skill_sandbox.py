@@ -53,7 +53,6 @@ class FakeSandbox:
     outputs: dict[str, bytes] = field(default_factory=dict)
     listing: str | None = None
     hang: bool = False
-    # Set when a hanging command has started, so a test cancels only once it is in flight.
     hanging: asyncio.Event = field(default_factory=asyncio.Event)
     id: str = "fake-sandbox"
     written: dict[str, bytes] = field(default_factory=dict)
@@ -182,7 +181,7 @@ async def test_command_runs_in_the_sandbox_and_its_outputs_come_back(
     command, opts = fake.user_command
     assert command == "python scripts/run.py --out /workspace/outputs/a.png"
     assert (opts.uid, opts.gid, opts.working_directory) == (1000, 1000, "/workspace/skill")
-    assert opts.envs["OPENAI_API_KEY"] == SECRET  # per command, never at create time
+    assert opts.envs["OPENAI_API_KEY"] == SECRET
     assert opts.envs["OUTPUTS_DIR"] == "/workspace/outputs" and "PATH" not in opts.envs
     assert fake.written["/workspace/skill/scripts/run.py"] == b"print('hi')\n"
     assert fake.written["/workspace/outputs/earlier.txt"] == b"from an earlier turn"
@@ -295,8 +294,6 @@ async def test_a_cancelled_run_still_deletes_its_sandbox(fake: FakeSandbox, tmp_
     fake.hang = True
     tool, _ = _tool(tmp_path)
     task = asyncio.create_task(_invoke(tool))
-    # Wait for the command itself, not a fixed number of loop turns: the run first does real
-    # IO (database, thread offload) that a busy CI runner can make slower than any count.
     hanging = asyncio.create_task(fake.hanging.wait())
     await asyncio.wait({task, hanging}, timeout=30, return_when=asyncio.FIRST_COMPLETED)
     hanging.cancel()

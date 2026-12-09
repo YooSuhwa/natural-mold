@@ -30,8 +30,8 @@ class GrantCreate(BaseModel):
 
     principal: PrincipalRef
     level: ShareLevel
-    expires_at: datetime | None = None  # agent consumer and room shares
-    confirm_delegation: bool = False  # D17: delegated account resources acknowledged
+    expires_at: datetime | None = None
+    confirm_delegation: bool = False
 
 
 class GrantView(BaseModel):
@@ -73,13 +73,13 @@ class DelegatedAccount(BaseModel):
     name: str
     credential_id: UUID
     credential_name: str
-    owner_name: str | None = None  # ``None``: a company credential, or an unknown owner
+    owner_name: str | None = None
 
 
 class AccessList(BaseModel):
     items: list[AccessEntry]
     my_permissions: list[SharePermission]
-    delegations: list[DelegatedAccount] = []  # agents only: shown before sharing (E-06)
+    delegations: list[DelegatedAccount] = []
 
 
 class OwnershipTransfer(BaseModel):
@@ -87,7 +87,7 @@ class OwnershipTransfer(BaseModel):
 
     new_owner_id: UUID
     reason: str | None = Field(default=None, max_length=500)
-    keep_manager: bool = False  # leave the previous owner a manager grant (S17)
+    keep_manager: bool = False
 
 
 class OwnershipTransferResult(BaseModel):

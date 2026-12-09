@@ -298,7 +298,6 @@ async def test_missing_projection_coalesces_repairs_after_a_completed_generation
     unit = memory_embedder.normalized([1, 0, 0])
     embedding = AsyncMock(return_value=[unit])
     monkeypatch.setattr(memory_embedder.OpenAIShapedEmbedder, "embed", embedding)
-    # A pre-upgrade generation may have a raw model-name backfill in the same queue.
     legacy = await jobs.enqueue(
         db,
         context,

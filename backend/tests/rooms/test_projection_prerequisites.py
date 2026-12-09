@@ -42,7 +42,7 @@ async def test_only_pending_room_and_directory_edges_delay_confirmation(
     group_ref = f"group:{group.id}"
     retry_at = NOW + timedelta(minutes=5)
     cases = [
-        (other, "editor", f"room:{room.id}", True),  # Former grantee absent from current paths.
+        (other, "editor", f"room:{room.id}", True),
         (user, "owner", f"room:{uuid4()}", False),
         (user, "member", org, True),
         (user, "builder", org, True),

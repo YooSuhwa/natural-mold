@@ -15,7 +15,6 @@ from sqlalchemy.sql.elements import TextClause
 async def test_leader_health_releases_connection_when_advisory_lock_is_lost(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given a live PostgreSQL connection whose advisory lock is no longer held.
     import app.scheduler as scheduler
 
     result = MagicMock()
@@ -26,10 +25,8 @@ async def test_leader_health_releases_connection_when_advisory_lock_is_lost(
     monkeypatch.setattr(scheduler, "engine", postgres_engine)
     monkeypatch.setattr(scheduler, "_scheduler_leader_connection", connection)
 
-    # When the leader validates its lock ownership.
     is_healthy = await scheduler.scheduler_leader_is_healthy()
 
-    # Then leadership is rejected and the stale connection is released.
     assert is_healthy is False
     connection.commit.assert_awaited_once()
     connection.close.assert_awaited_once()
@@ -40,7 +37,6 @@ async def test_leader_health_releases_connection_when_advisory_lock_is_lost(
 async def test_leader_acquisition_retries_after_temporary_connect_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given PostgreSQL is temporarily unreachable during a takeover attempt.
     import app.scheduler as scheduler
 
     postgres_engine = SimpleNamespace(
@@ -50,10 +46,8 @@ async def test_leader_acquisition_retries_after_temporary_connect_failure(
     monkeypatch.setattr(scheduler, "engine", postgres_engine)
     monkeypatch.setattr(scheduler, "_scheduler_leader_connection", None)
 
-    # When this process tries to acquire scheduler leadership.
     acquired = await scheduler.try_acquire_scheduler_leader()
 
-    # Then it stays a nonleader so the monitor can retry on its next tick.
     assert acquired is False
     assert scheduler._scheduler_leader_connection is None
 
@@ -62,7 +56,6 @@ async def test_leader_acquisition_retries_after_temporary_connect_failure(
 async def test_concurrent_leader_health_checks_share_connection_serially(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given monitor and scheduled-trigger checks targeting the same leader connection.
     import app.scheduler as scheduler
 
     first_entered = anyio.Event()
@@ -109,5 +102,4 @@ async def test_concurrent_leader_health_checks_share_connection_serially(
         await second_started.wait()
         release_queries.set()
 
-    # Then SQLAlchemy never receives concurrent operations on one AsyncConnection.
     assert max_active_queries == 1

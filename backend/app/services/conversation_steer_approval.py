@@ -38,8 +38,6 @@ async def pending_approval_ids(
             if state == "pending"
             and (deadline if deadline.tzinfo else deadline.replace(tzinfo=UTC)) > now
         )
-    # A native interrupt may have no approval inbox record. The checkpoint interrupt
-    # identifier on its interrupted run is the same one validated during resume.
     return [interrupt_id] if status == "interrupted" and interrupt_id else []
 
 

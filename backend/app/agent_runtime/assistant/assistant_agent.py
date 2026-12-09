@@ -32,9 +32,6 @@ from app.services.system_credential_resolver import resolve_system_model
 
 logger = logging.getLogger(__name__)
 
-# Assistant 시스템 프롬프트 파일 경로
-# __file__ = backend/app/agent_runtime/assistant/assistant_agent.py
-# .parent = assistant/ (prompt.md와 같은 디렉토리)
 _PROMPT_PATH = Path(__file__).resolve().parent / "prompt.md"
 
 
@@ -76,9 +73,6 @@ async def build_assistant_agent(
     Returns:
         CompiledStateGraph — build_agent의 반환값
     """
-    # ADR-019: the assistant text model is the operator-selected ``text_primary``
-    # role. Raises ``SystemModelNotConfiguredError`` if unset (surfaced by the
-    # caller) — no silent ``.env`` fallback.
     if await get_agent_with_eager_load(db, agent_id, context, permission=WRITE) is None:
         raise agent_not_found()
     resolved = await resolve_system_model(db, "text_primary")

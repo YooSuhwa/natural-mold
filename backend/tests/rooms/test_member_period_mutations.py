@@ -48,7 +48,6 @@ pytest_plugins = ["tests.authz.org_context_fixture", "tests.authz.tenant_members
 
 @pytest.fixture
 def projection(monkeypatch: pytest.MonkeyPatch) -> Projection:
-    # Keep post-commit delivery under test control, as when the FGA writer is offline.
     monkeypatch.setattr(runtime, "_current", AuthzService(FakeAuthz(), mode="enforce"))
     return Projection()
 

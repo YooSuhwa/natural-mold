@@ -1,5 +1,3 @@
-/** Notification contracts (plan 14.2, S25; backend `app/schemas/notification.py`). */
-
 export type NotificationKind =
   | 'access_request.created'
   | 'access_request.decided'
@@ -30,7 +28,6 @@ export type WorkNotificationKind =
   | 'chat_goal.blocked'
   | 'chat_task.completed'
 
-/** Resolved on click against the recipient's current organization and file permissions. */
 export interface WorkNotificationDestination {
   conversation_id: string
   agent_id: string | null
@@ -42,7 +39,6 @@ export interface WorkNotificationDestination {
   filename: string | null
 }
 
-/** `accessible: false` — the recipient lost access; the server withholds id and name. */
 export interface NotificationTarget {
   type: string
   id: string | null
@@ -57,7 +53,6 @@ export interface NotificationActor {
 
 export interface NotificationView {
   id: string
-  /** A kind this client does not know yet falls back to a generic line. */
   kind: string
   org_id: string | null
   target: NotificationTarget | null

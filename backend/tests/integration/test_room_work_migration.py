@@ -15,9 +15,9 @@ from app.models.approval_request import ApprovalRequest
 from app.models.token_usage import TokenUsage
 from tests.authz.head_template_database import alembic_config
 from tests.authz.i06_rls_lab import async_url, rls_lab
-from tests.authz.test_goal_rls_integration import _actor, _conversation  # noqa: PLC2701
+from tests.authz.test_goal_rls_integration import _actor, _conversation
 from tests.integration.room_work_graph import WORK_TABLES, insert_work_graph
-from tests.integration.test_room_schema_migration import _reject  # noqa: PLC2701
+from tests.integration.test_room_schema_migration import _reject
 
 BEFORE = "i71_room_member_confirmation"
 TARGET = "i72_room_work"
@@ -97,7 +97,6 @@ def test_i72_preserves_i71_rows_and_refuses_lossy_downgrade(
         with lab.admin.begin() as db:
             old_tables = set(sa.inspect(db).get_table_names())
             legacy = _seed_i71(db, lab.tenant_a)
-            # These queries select only the historical columns, in their original types.
             queries = {}
             for name, row_id in legacy.items():
                 table = _reflect(db, name)
@@ -132,7 +131,6 @@ def test_i72_preserves_i71_rows_and_refuses_lossy_downgrade(
         with lab.admin.begin() as db:
             assert db.scalar(sa.select(rooms.c.spend_cap_usd).where(existing)) == Decimal("2.50")
             db.execute(rooms.update().where(existing).values(spend_cap_usd=None, work_generation=1))
-        # A room can be archived and restored before its first assignment.
         with pytest.raises(RuntimeError, match=TARGET):
             command.downgrade(cfg, BEFORE)
         with lab.admin.begin() as db:
@@ -188,7 +186,6 @@ def test_work_tables_force_tenant_isolation_on_reads_and_writes() -> None:
                         foreign = table.c.id == rows[1 - i][name]
                         change = table.update().where(foreign).values(id=table.c.id)
                         if name == "room_execution_bindings":
-                            # i80 makes bindings immutable for the application role.
                             with pytest.raises(ProgrammingError) as error, db.begin_nested():
                                 db.execute(change)
                             assert getattr(error.value.orig, "sqlstate", None) == "42501"
@@ -263,8 +260,6 @@ def test_i72_approvals_and_usage_cannot_cross_room_or_request() -> None:
         ):
             _reject(db, posting.values(**invalid), "23503")
         _reject(db, posting.values(room_request_id=None), "23514")
-        # Routing can be measured before an assignment exists. One physical run
-        # can also have several separately measured auxiliary calls.
         db.execute(posting)
         measured = posting.values(
             room_assignment_id=assigned, conversation_id=first["conversations"]

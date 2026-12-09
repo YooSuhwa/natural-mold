@@ -42,7 +42,6 @@ class StalledProducer:
             self.waiting.set()
             await asyncio.Event().wait()
         finally:
-            # The task that opened the graph must also close it.
             context.reset(token)
             self.closed.set()
 

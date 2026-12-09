@@ -69,7 +69,6 @@ class UserMemorySettingsUpdate(BaseModel):
     memory_write_policy: MemoryWritePolicy | None = None
     allowed_scopes: AllowedMemoryScopes | None = None
     trigger_memory_write_policy: TriggerMemoryWritePolicy | None = None
-    # Plan 15 (5.11): the approval preset; ``custom`` also takes ``approval_axes``.
     approval_mode: ApprovalMode | None = None
     approval_axes: ApprovalAxes | None = None
     consolidation_enabled: bool | None = None
@@ -99,7 +98,7 @@ class MemoryPolicyOut(BaseModel):
     axes: ApprovalAxes
     allowed_modes: list[ApprovalMode]
     default_mode: ApprovalMode
-    consolidation_enabled: bool  # the tenant's switch and the person's both on
+    consolidation_enabled: bool
     tenant_consolidation_enabled: bool
 
 
@@ -107,8 +106,6 @@ class AgentMemorySettingsOut(BaseModel):
     memory_policy_override: AgentMemoryPolicyOverride
     memory_scopes_override: AgentMemoryScopesOverride
     trigger_memory_policy_override: AgentTriggerMemoryPolicyOverride
-    # The widest new-memory handling the company allows (``auto`` / ``approve`` / ``off``):
-    # an override past it is refused (``AGENT_MEMORY_OVERRIDE_EXCEEDS_COMPANY``).
     company_records_ceiling: Literal["auto", "approve", "off"] = "auto"
 
     model_config = ConfigDict(from_attributes=True)
@@ -310,12 +307,10 @@ class MemoryProposalOut(BaseModel):
     flags: dict[str, Any] = Field(default_factory=dict)
     action: str = "create"
     record_id: uuid.UUID | None = None
-    # Plan 15 (5.6): what a consolidation proposal changes, for the before/after view.
     target_record_id: uuid.UUID | None = None
     source_ids: list[str] | None = None
     profile_change: dict[str, Any] | None = None
     sources: list[MemoryProposalSourceOut] = Field(default_factory=list)
-    # Why it cannot be approved in bulk (None: it can).
     bulk_block: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
@@ -370,7 +365,6 @@ class MemoryProposalEditApprove(BaseModel):
 
 class MemoryProposalApprovalOut(BaseModel):
     proposal: MemoryProposalOut
-    # None for a profile line change (no memory row is made or changed).
     memory: MemoryRecordOut | None = None
 
 
@@ -392,15 +386,11 @@ class MemoryActivityOut(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
-# Plan 15 (PR-B2): profile documents (5.12) and the recall preview (5.9).
-
-
 class MemoryProfileLineIn(BaseModel):
     """``id`` keeps an existing line (and its sources) when its text is unchanged."""
 
     id: str | None = Field(default=None, max_length=64)
     text: str = Field(min_length=1, max_length=300)
-    # A schedule memo's section (Q13); other documents leave it out.
     section: Literal["recent", "basics", "tips"] | None = None
 
 
@@ -408,7 +398,6 @@ class MemoryProfileUpdate(BaseModel):
     agent_id: uuid.UUID | None = None
     trigger_id: uuid.UUID | None = None
     lines: list[MemoryProfileLineIn] = Field(default_factory=list, max_length=60)
-    # The version the person edited; a newer one on the server refuses the write.
     version: int | None = Field(default=None, ge=0)
 
 
@@ -417,7 +406,6 @@ class MemoryProfileLineOut(BaseModel):
     text: str
     origin: Literal["user", "pinned", "consolidation", "schedule"]
     sources: list[str] = Field(default_factory=list)
-    # False: a source was revoked or deleted, so runs skip the line.
     readable: bool
     section: Literal["recent", "basics", "tips"] | None = None
 
@@ -441,7 +429,6 @@ class MemoryProfilesOut(BaseModel):
 class MemoryRecallPreviewIn(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     agent_id: uuid.UUID | None = None
-    # Earlier user messages of the imagined conversation, latest first (at most two).
     previous: list[str] = Field(default_factory=list, max_length=2)
 
 
@@ -455,22 +442,17 @@ class MemoryRecallPreviewItem(BaseModel):
     search: float
     final: float
     included: bool
-    # Why a passing memory stays out: the token budget or its scope's ceiling.
     left_out: Literal["budget", "scope_cap"] | None = None
 
 
 class MemoryRecallPreviewOut(BaseModel):
     mode: Literal["fresh", "skipped", "reference"]
     analyzer: str
-    # on: vectors used; unmeasured: a model without a measured floor; off: no model.
     vector: Literal["on", "unmeasured", "off"]
     profile_lines: list[str] = Field(default_factory=list)
     items: list[MemoryRecallPreviewItem] = Field(default_factory=list)
     tokens: int = 0
     budget_tokens: int
-
-
-# Plan 15 Q14: the company's memory vector model.
 
 
 class MemoryVectorModelOut(BaseModel):
@@ -490,7 +472,6 @@ class MemoryVectorStatusOut(BaseModel):
     other_vectors: int
     job_state: str | None = None
     job_progress: int | None = None
-    # False: the chosen model has no measured floor, so recall still uses keywords only.
     floor_measured: bool
     quality_floor: float | None = None
     recall_mode: Literal["off", "shadow", "serve"] = "off"
@@ -500,8 +481,6 @@ class MemoryVectorStatusOut(BaseModel):
 class MemoryVectorUpdate(BaseModel):
     expected_org_id: uuid.UUID | None = None
     model_id: uuid.UUID | None = None
-    # The number of memories the screen said would be embedded again.
     confirm_count: int = Field(ge=0)
-    # Turning off: also remove the stored vectors (kept by default).
     drop_vectors: bool = False
     recall_mode: Literal["off", "shadow", "serve"] | None = None

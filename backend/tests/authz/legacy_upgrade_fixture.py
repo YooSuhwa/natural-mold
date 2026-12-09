@@ -31,7 +31,7 @@ from app.auth.password import hash_password
 from app.security import cipher
 
 BACKEND = Path(__file__).resolve().parents[2]
-BASELINE_REVISION = "m77_side_chat_link"  # head of origin/main 9657ca60, before org-authz
+BASELINE_REVISION = "m77_side_chat_link"
 PASSWORD = "legacy upgrade password 42"
 API_KEY = "sk-legacy-upgrade-0000"
 ENCRYPTION_KEY = "5a" * 32
@@ -173,7 +173,7 @@ def live_backend(url: URL, run_root: Path) -> Iterator[str]:
     )
     log_path = run_root / "backend.log"
     with log_path.open("wb") as log:
-        process = subprocess.Popen(  # noqa: S603 - fixed interpreter and module
+        process = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port)],
             cwd=BACKEND,
             env=env,

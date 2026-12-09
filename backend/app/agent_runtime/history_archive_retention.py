@@ -20,7 +20,6 @@ def archive_deadline(checkpoint_id: str, days: int) -> int:
     checkpoint = UUID(checkpoint_id)
     if checkpoint.version != 6 or not 1 <= days <= 3650:
         raise ValueError("invalid bounded archive checkpoint or retention period")
-    # LangGraph v6 checkpoint time is measured in 100 ns intervals since October 1582.
     unix_seconds = (checkpoint.time - 0x01B21DD213814000) // 10_000_000
     return unix_seconds + days * 86_400
 

@@ -39,7 +39,6 @@ async function login(ctx, actor) {
 }
 
 async function changeAuditor(ctx, tenant, actor, assign) {
-  // A fresh directory view obtains the current company If-Match after the previous mutation.
   await ctx.page.goto('/settings/company/members')
   const label = assign ? actor.name + ' 님을 회사 감사자로 지정' : actor.name + ' 님의 회사 감사자 해제'
   const [response] = await Promise.all([
@@ -94,7 +93,6 @@ export default async function run(ctx) {
   const api = '/api/tenants/' + tenant + '/audit-events'
   const reader = await register(ctx, 'Auditor ' + randomUUID().slice(0, 8), company, 'member')
   const target = await register(ctx, 'Org admin ' + randomUUID().slice(0, 8), company, 'admin')
-  // An uninvited signup gets its own company in the multi-tenant, personal-registration lane.
   const foreign = await register(ctx, 'Other company ' + randomUUID().slice(0, 8))
   const controller = await ctx.context.browser().newContext({
     baseURL: ctx.appUrl, locale: 'ko-KR', storageState: await ctx.context.storageState(),

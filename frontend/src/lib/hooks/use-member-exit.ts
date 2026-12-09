@@ -17,17 +17,11 @@ export function useMemberExitPreview(orgId: string, userId: string) {
   return useQuery({
     queryKey: memberExitQueryKeys.preview(orgId, userId),
     queryFn: () => memberExitApi.preview(orgId, userId),
-    // A stale preview would settle the wrong resources: always re-read on open.
     staleTime: 0,
     retry: false,
   })
 }
 
-/**
- * Removal transfers resources and revokes grants, so on success and failure
- * (stale_version, a late share) the org subtree, resource lists and the
- * caller's own organization list are refetched.
- */
 export function useRemoveMemberWithSettlement(orgId: string, userId: string) {
   const qc = useQueryClient()
   return useMutation({

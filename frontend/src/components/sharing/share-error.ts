@@ -30,7 +30,6 @@ const SIMPLE_CODES = new Set([
   'personal_account_shared',
 ])
 
-/** One user-facing sentence for a sharing API failure (plan 13.12.1 action column). */
 export function shareErrorMessage(error: unknown, t: Translate): string {
   if (!(error instanceof ApiError)) return t('errors.generic')
   if (error.code === 'grant_invalid') {
@@ -53,7 +52,6 @@ export interface PersonalAccountUse {
   definitionKey: string
 }
 
-/** E-05 `personal_account_shared` → `details.personal_accounts` (one row per carrier). */
 export function personalAccountUses(error: unknown): PersonalAccountUse[] {
   if (!(error instanceof ApiError) || error.code !== 'personal_account_shared') return []
   const raw = error.details?.personal_accounts
@@ -82,7 +80,6 @@ const BLOCKER_KINDS: readonly TransferBlocker['kind'][] = [
   'credentials',
 ]
 
-/** `transfer_blocked` details → what the owner has to clean up first. */
 export function transferBlockers(error: unknown): TransferBlocker[] {
   if (!(error instanceof ApiError) || error.code !== 'transfer_blocked') return []
   const details = error.details ?? {}

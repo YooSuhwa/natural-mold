@@ -232,7 +232,6 @@ async def test_unchecked_source_requires_the_unpublished_compatibility_path(
     _publish(lab, owner.context.tenant_id, "off")
     async with tenant_session(owner.context, maker=sessions) as db:
         original = await _original(db, owner)
-        # Rows created before i68 carried the receipt and payload but none of the four pin columns.
         await db.execute(
             sa.update(ConversationRunInput)
             .where(ConversationRunInput.id == original)

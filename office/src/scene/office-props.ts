@@ -62,7 +62,6 @@ export function archive(k: ModelKit, g: Group) {
   books(k, files, 4);
 }
 
-// The record cabinet's concentric grille and curved rails distinguish it from the arcade.
 export function jukebox(k: ModelKit, g: Group) {
   k.box(g, walnut, 1.28, 1.31, 0.8, 0, 0.69, 0, 0.14);
   k.oval(g, walnut, 0.64, 0.63, 0.4, 0, 1.27, 0);

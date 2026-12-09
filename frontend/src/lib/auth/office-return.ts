@@ -2,7 +2,6 @@ const pendingKey = 'moldy.office.oidc-return'
 const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}'
 const officeRoute = new RegExp('^/office(?:/rooms(?:/' + uuid + ')?|/studio)?/?$', 'i')
 
-/** Only the separate Office app needs a full document navigation after authentication. */
 export function officeReturnPath(value: string | null): string | null {
   if (!value || !value.startsWith('/office/') || value.includes('\\') || /[\r\n\t]/.test(value))
     return null
@@ -22,9 +21,7 @@ export function rememberOfficeReturn(value: string | null) {
   try {
     if (target) window.sessionStorage.setItem(pendingKey, target)
     else window.sessionStorage.removeItem(pendingKey)
-  } catch {
-    // Browsers with storage disabled can still complete their ordinary login.
-  }
+  } catch {}
 }
 
 export function takeOfficeReturn(): string | null {

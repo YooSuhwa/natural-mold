@@ -76,7 +76,6 @@ async def test_measured_charge_is_scoped_and_posts_once_after_access_changes(
             receipt_id = claim.receipt_id
             settlement_token = claim.settlement_token
             assert receipt_id is not None and settlement_token is not None
-            # Polling clients know the receipt id, never the settlement capability.
             pending = await reserve_description(db, **request)
             assert pending.status == "pending" and pending.settlement_token is None
 

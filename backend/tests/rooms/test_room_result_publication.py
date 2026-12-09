@@ -324,8 +324,6 @@ async def test_delayed_worker_result_stays_on_completed_physical_predecessor(
     rows = case.rows
     new = await next_room_attempt(db, rows)
     await db.commit()
-    # The previous worker already committed a checked completion. Its publishing sweep
-    # runs after the next assignment is active, possibly in the same hidden conversation.
     result_id = await recover_room_result(rows.actor, rows.run.id)
     assert result_id is not None
     async with tenant_session(rows.actor, maker=TestSession) as verify:
@@ -445,7 +443,6 @@ async def test_root_and_answer_checks_run_with_detached_command_session_on_relea
         assert seen == ["Inspect the shared draft, revision 1.", "Checked Room answer."]
         seen.clear()
         await submit_room_command(session, rows.actor, case.authz, rows.room.id, wire)
-        # Even the body-free receipt links a public result; both fields must still be visible.
         assert seen == ["Inspect the shared draft, revision 1.", "Checked Room answer."]
 
 
@@ -482,7 +479,6 @@ async def test_committed_root_edit_invalidates_inflight_publication_proof(
             nonlocal changed
             if scoped is command_session:
                 assert not changed and not scoped.in_transaction()
-                # A separate authenticated command commits revision 2 in the precise gap.
                 await _publish(actor, authz, room_id, edit)
                 changed = True
             return await lock(scoped, actor, room_id)

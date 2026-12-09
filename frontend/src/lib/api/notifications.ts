@@ -7,7 +7,6 @@ import type {
 
 const BASE = '/api/notifications'
 
-/** Notification API (plan 14.2, S25; H-02). Rows are the caller's own, current org only. */
 export const notificationsApi = {
   list: (limit = 20) =>
     apiFetch<NotificationPage>(`${BASE}?${new URLSearchParams({ limit: String(limit) })}`),

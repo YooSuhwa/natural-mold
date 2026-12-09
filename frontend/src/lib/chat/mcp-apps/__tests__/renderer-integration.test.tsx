@@ -130,7 +130,6 @@ describe('Moldy MCP App renderer integration', () => {
   })
 
   it('loads and mounts a valid resource through the installed renderer and scoped endpoint', async () => {
-    // Given a valid backend-owned MCP App tool part and resource response.
     vi.mocked(apiFetch).mockResolvedValue({
       uri: 'ui://maps/route.html',
       mimeType: 'text/html;profile=mcp-app',
@@ -138,10 +137,8 @@ describe('Moldy MCP App renderer integration', () => {
       meta: { prefersBorder: true },
     })
 
-    // When the actual assistant-ui Tools resource renders the part.
     const view = render(<Harness />)
 
-    // Then the official renderer mounts its sandbox host and uses the immutable proxy path.
     await waitFor(() =>
       expect(view.container.querySelector('[data-mcp-app-resource]')).toHaveAttribute(
         'data-mcp-app-resource',
@@ -157,40 +154,33 @@ describe('Moldy MCP App renderer integration', () => {
   it.each([403, 409])(
     'keeps the standard fallback when authority rejects with %s',
     async (status) => {
-      // Given the backend rejects a revoked or stale invocation binding.
       vi.mocked(apiFetch).mockRejectedValue(
         Object.assign(new Error('MCP App unavailable'), { status }),
       )
 
-      // When the official renderer tries to load the bound resource.
       const view = render(<Harness />)
       await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(1))
 
-      // Then the ordinary tool UI remains visible and no untrusted document is mounted.
       expect(view.getByTestId('standard-fallback')).toBeInTheDocument()
       expect(view.container.querySelector('[data-mcp-app-resource]')).toBeNull()
     },
   )
 
   it('uses the standard fallback for a malformed resource response', async () => {
-    // Given a host response that does not contain renderable HTML.
     vi.mocked(apiFetch).mockResolvedValue({
       uri: 'ui://maps/route.html',
       mimeType: 'text/html;profile=mcp-app',
       html: '',
     })
 
-    // When the official RemoteHost validates it.
     const view = render(<Harness />)
     await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(1))
 
-    // Then the app cannot mount and the ordinary tool fallback remains.
     expect(view.getByTestId('standard-fallback')).toBeInTheDocument()
     expect(view.container.querySelector('[data-mcp-app-resource]')).toBeNull()
   })
 
   it('denies browser actions after the app completes the real bridge handshake', async () => {
-    // Given a loaded app frame whose initialized bridge has answered the widget.
     vi.mocked(apiFetch).mockResolvedValue(APP_RESOURCE_RESPONSE)
     const view = render(<Harness />)
     const { frameWindow, origin, postMessage } = await initializeAppFrame(view.container)
@@ -205,7 +195,6 @@ describe('Moldy MCP App renderer integration', () => {
       }),
     )
 
-    // When the initialized widget requests the two browser actions denied by Moldy.
     const openWindow = vi.spyOn(window, 'open')
     for (const request of [
       { id: 'open-link', method: 'ui/open-link', params: { url: 'https://attacker.invalid' } },
@@ -220,7 +209,6 @@ describe('Moldy MCP App renderer integration', () => {
       )
     }
 
-    // Then both calls return policy errors without opening a URL or appending a message.
     await waitFor(() => {
       for (const id of ['open-link', 'send-message']) {
         expect(postMessage.mock.calls.map(([message]) => message)).toContainEqual(
@@ -237,7 +225,6 @@ describe('Moldy MCP App renderer integration', () => {
   })
 
   it('rejects a forged postMessage after a legitimate bridge call succeeds', async () => {
-    // Given an initialized app frame with one proven legitimate data-plane call.
     vi.mocked(apiFetch).mockResolvedValue(APP_RESOURCE_RESPONSE)
     const view = render(<Harness />)
     const { frameWindow, origin } = await initializeAppFrame(view.container)
@@ -265,7 +252,6 @@ describe('Moldy MCP App renderer integration', () => {
       }),
     )
 
-    // When an attacker forges the same bridge method from the top-level window.
     window.dispatchEvent(
       new MessageEvent('message', {
         origin: 'https://attacker.invalid',
@@ -279,7 +265,6 @@ describe('Moldy MCP App renderer integration', () => {
       }),
     )
 
-    // Then source/origin validation prevents any additional host request.
     await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(2))
   })
 })

@@ -60,8 +60,6 @@ def _metadata_for_run(cfg: Any, *, run_id: str, source: str) -> dict[str, Any]:
         "moldy_source": source,
     }
     if protect_chat_observability(cfg, source=source):
-        # These operator-supplied labels are free text. Scope ids and model timing
-        # are sufficient to locate a protected chat's trace.
         metadata.pop("moldy_agent_name")
         metadata.pop("moldy_model_id")
     return metadata

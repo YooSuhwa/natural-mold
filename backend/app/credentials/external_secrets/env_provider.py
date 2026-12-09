@@ -30,7 +30,6 @@ class EnvSecretsProvider(SecretsProvider):
         self.state = ProviderState.INITIAL
 
     async def connect(self) -> None:
-        # Nothing to connect — env is always available.
         self.state = ProviderState.CONNECTED
 
     async def disconnect(self) -> None:
@@ -47,11 +46,7 @@ class EnvSecretsProvider(SecretsProvider):
         return bool(os.environ.get(self._key(name)))
 
     async def list_secrets(self) -> list[str]:
-        return [
-            key[len(self._prefix) :]
-            for key in os.environ
-            if key.startswith(self._prefix)
-        ]
+        return [key[len(self._prefix) :] for key in os.environ if key.startswith(self._prefix)]
 
     async def test(self) -> tuple[bool, str | None]:
         return True, None

@@ -15,7 +15,6 @@ function statusKey(type: RegistrationResourceType, id: string) {
     : toolQueryKeys.registration(id)
 }
 
-/** Whether a tool or MCP server may be used yet (its editors only: `enabled`). */
 export function useRegistrationStatus(
   type: RegistrationResourceType,
   id: string,
@@ -28,7 +27,6 @@ export function useRegistrationStatus(
   })
 }
 
-/** Ask the administrators again (after a rejection, or when no request stands). */
 export function useRequestRegistration(type: RegistrationResourceType, id: string) {
   const qc = useQueryClient()
   return useMutation({

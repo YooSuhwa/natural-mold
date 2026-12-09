@@ -46,7 +46,6 @@ class PublicationChildren:
                 await inspect_text(self._policy, parent, identifier="runtime", direction="egress")
                 event["parentMessageId"] = parent
             self._issuers[scope] = parent
-            # Continue to identify a delegation, including when its argument body is private.
             event["toolCallName"] = (
                 DELEGATION_TOOL if frame.get("toolCallName") == DELEGATION_TOOL else "tool"
             )

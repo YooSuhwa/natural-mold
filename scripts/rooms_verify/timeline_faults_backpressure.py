@@ -133,10 +133,8 @@ async def _stall(
         finally:
             await obs.resume_writes(0, tag)
         async with asyncio.timeout(8):
-            while not lagging.closed_ns:  # noqa: ASYNC110 -- read task closes at the server's EOF
+            while not lagging.closed_ns:
                 await asyncio.sleep(0.05)
-        # A previously in-flight frame can complete as the fault is released. Use the
-        # actual last acknowledged group at EOF, and demand that recovery has work to do.
         applied_before_close = set(lagging.applied)
         applied_cursor = lagging.cursor
         if (
@@ -180,7 +178,6 @@ async def verify(fixture: WorkFixture, stack: TimelineStack, output: Path) -> di
                 replace(fixture, api_base=stack.api_bases[1]).client(role)
             )
             users.append(_User((a, b)))
-        # One same-replica healthy peer and one peer following the other replica continue reading.
         actors = [users[0], users[1], users[1]]
         readers = await readers_for(actors, [fixture.room_id] * len(actors))
         posts, already_applied, acknowledged, report = await _stall(

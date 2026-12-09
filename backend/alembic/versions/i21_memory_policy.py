@@ -175,7 +175,7 @@ def upgrade() -> None:
             ["id"],
             ondelete="SET NULL",
         )
-        batch.drop_constraint("ck_memory_records_status", type_="check")  # m56: active/deleted
+        batch.drop_constraint("ck_memory_records_status", type_="check")
         batch.create_check_constraint("ck_memory_records_status", _in("status", _STATUSES))
         batch.create_check_constraint("ck_memory_records_kind", _in("kind", _KINDS))
         batch.create_check_constraint(
@@ -306,7 +306,6 @@ def downgrade() -> None:
         ):
             batch.drop_column(column)
     op.drop_index("ix_memory_records_topic", table_name="memory_records")
-    # m56 knows only active/deleted: superseded and revoked rows stop being served.
     op.execute(
         sa.text(
             "UPDATE memory_records SET status = 'deleted' WHERE status IN ('superseded', 'revoked')"

@@ -58,8 +58,6 @@ async def test_old_physical_run_and_auxiliary_receipts_settle_after_reassignment
     current = await next_room_attempt(db, old)
     assert current.conversation.id == old.conversation.id
     assert not old.assignment.is_current and current.assignment.is_current
-    # One open primary for the new attempt and two open auxiliary receipts for the old run.
-    # Cancellation without reported usage is still a separate, unmeasured event.
     assert await room_spend(db, room_id=old.room.id) == RoomSpend(Decimal(0), 1, 3, 0)
     for outside_scope in (
         replace(old.actor, org_id=uuid4()),
@@ -164,7 +162,6 @@ async def test_resume_posts_distinct_bill_for_same_assignment_and_frozen_identit
         )
     )
     await db.flush()
-    # A later identity change must not replace the accepted credential subject.
     rows.agent.identity_mode = "per_user" if mode == "fixed" else "fixed"
     for run, sample in ((rows.run, _metered(None, "interrupted")), (resume, _metered(0.11))):
         await persist_run_metrics_and_usage(db, run=run, snapshot=sample, model_name="chat")

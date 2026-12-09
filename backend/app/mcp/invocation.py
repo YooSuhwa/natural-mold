@@ -39,7 +39,7 @@ async def call_mcp_tool_once(
             tool_name,
             arguments,
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         return {"success": False, "error": str(exc)}
     return {
         "success": True,
@@ -79,7 +79,7 @@ async def read_mcp_resource_once(
             ),
             resource_uri,
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         return {"success": False, "error": str(exc)}
     return {"success": True, "contents": _jsonable(contents)}
 

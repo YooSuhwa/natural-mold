@@ -49,9 +49,6 @@ export const credentialsApi = {
   oauth2CallbackUrl: () => `${API_BASE}/api/oauth2-credential/callback`,
 }
 
-// Operator-managed system credentials (Fix Agent / builder / image gen).
-// Same shape as user credentials but separate endpoints + storage flag so
-// the user-facing pickers never accidentally surface them.
 export const systemCredentialsApi = {
   list: () => apiFetch<Credential[]>('/api/system-credentials'),
   get: (id: string) => apiFetch<Credential>(`/api/system-credentials/${id}`),

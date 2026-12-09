@@ -54,7 +54,6 @@ export async function openOfficeDrawer(page, kind, activate = target => target.c
   const toggle = page.locator(selector)
   if (kind === 'roster') {
     await expect(page.locator('main[data-office-room-status]')).toHaveAttribute('data-office-room-status', 'ready', { timeout: 45_000 })
-    // The fallback already displays the directory without a toggle.
     if (!(await page.locator('.real-office-room').count())) return
   }
   await expect(toggle).toBeVisible({ timeout: 45_000 })

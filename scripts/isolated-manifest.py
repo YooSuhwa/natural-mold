@@ -1,7 +1,5 @@
-#!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = []
 # ///
 
 """Create and finalize one identity-bound isolated-run manifest."""
@@ -68,7 +66,7 @@ def _validate_path_scope(path: Path) -> None:
             raise OSError("final attempt binding is stale") from error
     finally:
         os.close(root_fd)
-    current = subprocess.run(  # noqa: S603 - fixed read-only Git query
+    current = subprocess.run(
         ["/usr/bin/git", "rev-parse", "HEAD"],
         cwd=REPO_ROOT,
         capture_output=True,

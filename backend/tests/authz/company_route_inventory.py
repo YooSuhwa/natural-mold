@@ -29,7 +29,7 @@ class CompanyRoute:
     policy: str
     status: int
     if_match: bool
-    saas_only: bool = True  # SUPER: SaaS operator gate; False = super user in both modes
+    saas_only: bool = True
 
 
 _T: Final = "/api/tenants/{tenant_id}"
@@ -60,7 +60,6 @@ B11_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"POST {_T}/invitations/{{invitation_id}}/resend": CompanyRoute("SELF", 201, True),
     f"DELETE {_T}/invitations/{{invitation_id}}": CompanyRoute("SELF", 204, True),
 }
-# B12 reads If-Match from the request inside platform_mutation, so OpenAPI has no header.
 B12_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_A}": CompanyRoute("SUPER", 200, False),
     f"POST {_A}": CompanyRoute("SUPER", 201, False),
@@ -69,7 +68,6 @@ B12_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"POST {_A}/{{tenant_id}}/suspend": CompanyRoute("SUPER", 200, False),
     f"POST {_A}/{{tenant_id}}/resume": CompanyRoute("SUPER", 200, False),
 }
-# E-09 company publication policy and approval queue (9.7, S05).
 E09_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_T}/policies": CompanyRoute("SELF", 200, False),
     f"PUT {_T}/policies": CompanyRoute("GOVERNANCE", 200, True),
@@ -77,7 +75,6 @@ E09_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"POST {_T}/publication-requests/{{item_id}}/approve": CompanyRoute("GOVERNANCE", 200, False),
     f"POST {_T}/publication-requests/{{item_id}}/reject": CompanyRoute("GOVERNANCE", 200, False),
 }
-# E-07 company settings tier: models, shared credentials, catalog policy, service LLM.
 _G: Final = "GOVERNANCE"
 E07_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_T}/catalog-policy": CompanyRoute(_G, 200, False),
@@ -94,21 +91,17 @@ E07_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"PATCH {_T}/credentials/{{credential_id}}": CompanyRoute(_G, 200, False),
     f"DELETE {_T}/credentials/{{credential_id}}": CompanyRoute(_G, 204, False),
 }
-# E-08 organization retention policy (9.7, S08); audit retention rides E-09 /policies.
 E08_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_R}": CompanyRoute("SELF", 200, False),
     f"PUT {_R}": CompanyRoute("GOVERNANCE", 200, True),
 }
-# Registered feature settings the company turns on or off (``app.feature_settings``).
 FEATURE_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_T}/features": CompanyRoute("SELF", 200, False),
     f"PUT {_T}/features/{{key}}": CompanyRoute("GOVERNANCE", 200, True),
 }
-# H-03 company activity (9.7, 14.1, S26); daily export stays later work.
 H03_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_T}/audit-events": CompanyRoute("SELF", 200, False),
 }
-# H-06 usage limits and company usage (8.7, 9.7, S08·S10·S26).
 H06_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_T}/usage": CompanyRoute("SELF", 200, False),
     f"GET {_T}/limits": CompanyRoute("SELF", 200, False),
@@ -118,7 +111,6 @@ H06_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_L}": CompanyRoute("SELF", 200, False),
     f"PUT {_L}": CompanyRoute("GOVERNANCE", 200, True),
 }
-# H-08 company SSO (9.7, 10.10, S30): admin settings and the PUBLIC email-first login.
 _D: Final = f"{_T}/domains"
 _C: Final = f"{_T}/sso-connections"
 H08_ROUTES: Final[dict[str, CompanyRoute]] = {
@@ -140,7 +132,6 @@ H08_ROUTES: Final[dict[str, CompanyRoute]] = {
     "GET /auth/callback/{connection_id}": CompanyRoute("PUBLIC", 302, False),
     "POST /api/auth/ldap/{connection_id}/login": CompanyRoute("PUBLIC", 200, False),
 }
-# H-04 operator authorization sync (14.3, S27): super user in both deployment modes.
 H04_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_Z}/status": CompanyRoute("SUPER", 200, False, saas_only=False),
     f"GET {_Z}/failures": CompanyRoute("SUPER", 200, False, saas_only=False),
@@ -148,7 +139,6 @@ H04_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"POST {_Z}/reconcile": CompanyRoute("SUPER", 202, False, saas_only=False),
     f"GET {_Z}/reconcile/{{job_id}}": CompanyRoute("SUPER", 200, False, saas_only=False),
 }
-# I-07 company export, deletion schedule and download (9.7, S04).
 I07_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"POST {_A}/{{tenant_id}}/export": CompanyRoute("SUPER", 202, False),
     f"GET {_A}/{{tenant_id}}/exports": CompanyRoute("SUPER", 200, False),
@@ -156,12 +146,10 @@ I07_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"POST {_A}/{{tenant_id}}/schedule-deletion": CompanyRoute("SUPER", 200, False),
     f"POST {_A}/{{tenant_id}}/cancel-deletion": CompanyRoute("SUPER", 200, False),
 }
-# U-01 operator company limits and deletion state reads (S03/S04).
 U01_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_A}/{{tenant_id}}/limits": CompanyRoute("SUPER", 200, False),
     f"GET {_A}/{{tenant_id}}/deletion": CompanyRoute("SUPER", 200, False),
 }
-# Guardrail policy and templates (guardrail-minimum-plan.md §3.4).
 _GR: Final = f"{_T}/guardrails"
 GUARDRAIL_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_GR}": CompanyRoute("SELF", 200, False),
@@ -176,16 +164,13 @@ GUARDRAIL_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"POST {_GR}/templates/{{template_id}}/archive": CompanyRoute("GOVERNANCE", 200, True),
     f"GET {_GR}/templates/{{template_id}}/versions": CompanyRoute("SELF", 200, False),
     f"POST {_GR}/templates/{{template_id}}/revert": CompanyRoute("GOVERNANCE", 200, True),
-    # Who may register (tool-governance-plan 3.6): the tenant lock like the policy.
     f"GET {_GR}/registration": CompanyRoute("SELF", 200, False),
     f"PUT {_GR}/registration": CompanyRoute("GOVERNANCE", 200, True),
-    # Company policy per tool (tool-governance-plan 3.4): one row a write, no shared lock.
     f"GET {_GR}/tool-policies": CompanyRoute("SELF", 200, False),
     f"GET {_GR}/tool-policies/targets": CompanyRoute("GOVERNANCE", 200, False),
     f"PUT {_GR}/tool-policies/{{resource_key}}": CompanyRoute("GOVERNANCE", 200, False),
     f"POST {_GR}/tool-policies/{{resource_key}}/impact": CompanyRoute("GOVERNANCE", 200, False),
 }
-# File downloads stream the archive and have no JSON response model.
 FILE_ROUTES: Final = frozenset({f"GET {_A}/{{tenant_id}}/exports/{{export_id}}/download"})
 COMPANY_ROUTES: Final = {
     **B11_ROUTES,
@@ -202,11 +187,6 @@ COMPANY_ROUTES: Final = {
     **U01_ROUTES,
     **GUARDRAIL_ROUTES,
 }
-# Later-task paths from the contract's route-level crosswalk (rows 7-8, 24-35, 38-57),
-# owned by C05/E07/E08/E09/H03. Matched app-wide by path, with parameter
-# names erased, at the path itself or below it (CRUD collection/item routes).
-# None left: H-04 and I-07 moved their paths to reviewed routes; the tests patch in a
-# placeholder to keep the deferral scan itself covered.
 DEFERRED_PATHS: Final[frozenset[str]] = frozenset()
 _PARAM: Final = re.compile(r"\{[^}]*\}")
 _OPERATOR_CONTENT: Final[frozenset[Callable[..., object]]] = frozenset(
@@ -256,7 +236,6 @@ def _route_violations(identity: str, route: APIRoute, expected: CompanyRoute) ->
         and identity not in FILE_ROUTES
     ):
         found.append(f"response_model:{identity}")
-    # PUBLIC login routes carry a login CSRF token / OIDC state instead (9.7).
     if method != "GET" and expected.policy != "PUBLIC" and verify_csrf not in calls:
         found.append(f"csrf:{identity}")
     if expected.if_match and "If-Match" not in _headers(route.dependant):

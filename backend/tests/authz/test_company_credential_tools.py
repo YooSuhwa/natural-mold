@@ -60,7 +60,7 @@ async def _designate(db: AsyncSession, credential: Credential, orgs: tuple[UUID,
     await db.commit()
 
 
-async def _shared_tool_agent(db: AsyncSession, credential: Credential):  # noqa: ANN202
+async def _shared_tool_agent(db: AsyncSession, credential: Credential):
     agent = await add_agent(db, owner=CALLER)
     tool = await add_tool(db, owner=CALLER)
     tool.credential_mode, tool.credential_id = "shared", credential.id
@@ -138,7 +138,7 @@ async def test_mcp_discovery_accepts_only_a_designated_company_credential(
         await require_mcp_probe_scope(db, server, elsewhere.id)
 
 
-async def test_tool_responses_report_the_credential_mode(client, db: AsyncSession) -> None:  # noqa: ANN001
+async def test_tool_responses_report_the_credential_mode(client, db: AsyncSession) -> None:
     company = await _company(db, "a", orgs=(TEST_ORG_ID,))
     created = await client.post(
         "/api/tools",
@@ -154,7 +154,7 @@ async def test_tool_responses_report_the_credential_mode(client, db: AsyncSessio
 
 
 async def test_members_list_only_company_credentials_designated_to_their_org(
-    client,  # noqa: ANN001
+    client,
     db: AsyncSession,
 ) -> None:
     designated = await _company(db, "a", orgs=(TEST_ORG_ID,))

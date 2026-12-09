@@ -87,3 +87,27 @@ PR #139 회귀 추적에서 드러난 두 갈래의 누적 부채:
 
 - ADR-015 후보: provider quirk 가 5개 이상 누적되면 strategy 클래스로 승격
 - `model_test.py:_provider_wire_shape` 도 helper 호출 패턴으로 정렬 (별도 PR — scope 외)
+
+## 모델 호출마다 확인할 계정과 목적지
+
+에이전트에 연결된 키는 지정된 공급자와 주소에만 사용한다. 미들웨어의 모델 설정도 인증된 모델 경로로 해석해야 SDK의 환경 키로 요청이 나가는 일을 막을 수 있다. 첨부 이미지 설명은 별도의 유료 호출이므로 모델·자격증명·첨부 접근을 다시 확인한 뒤 그 호출에 사용할 키를 연다. 공식 키는 공식 주소로만 보내고, 호환 서비스는 자격증명에 연결된 주소를 사용한다. [미들웨어 설정](../../backend/app/agent_runtime/middleware_registry.py) · [그래프 준비](../../backend/app/agent_runtime/runtime_preparation.py) · [이미지 설명 호출](../../backend/app/services/chat/image_description_provider.py)
+
+## 모델별 입력 창과 추론 토큰
+
+입력 창의 기준은 등록된 모델의 `context_window`다. 작성 화면의 사용량과 그래프의 요약 시점이 같은 한도를 따르도록 모델 프로필에 주입하고, 클라이언트 캐시에도 이 값을 포함한다. 기존 모델의 값을 보충할 때는 비어 있는 행만 채워 운영자가 정한 한도를 보존한다.
+
+내부 추론에 토큰을 쓰는 모델은 응답이 성공해도 화면에 표시할 텍스트가 없을 수 있다. 연결 검사와 실제 대화에서 각각 사용할 기본 출력 예산을 정하고, 해당 OpenAI 모델에는 SDK가 전송하는 최상위 `max_completion_tokens` 인자로 한도를 전달한다. [입력 창과 캐시](../../backend/app/agent_runtime/model_client_cache.py) · [기본 모델 한도](../../backend/app/seed/default_models.py) · [기존 행 보충](../../backend/app/main.py) · [출력 예산 검증](../../backend/tests/test_model_factory.py)
+
+## 스트림을 다시 보내는 조건
+
+일시적인 전송·공급자 오류만 저장된 순서대로 다음 후보에 넘긴다. 후보가 없거나 코드 자체의 오류라면 원래 실패를 전달한다. 직접 스트리밍할 때는 SDK별 전송을 한 번으로 제한하고, 비동기 재시도 계층에서 아직 출력이 노출되지 않았는지와 실행 권한·예산·목적지를 다시 확인한다. 동기 호출은 한 번만 보내고, 자식 모델의 실패로 이미 도구를 호출했을 수 있는 위임 작업 전체를 다시 시작하지 않는다.
+
+열린 스트림 안에서 게이트웨이가 보낸 오류는 알려진 형식과 일관된 상태 정보가 모두 맞아야 재전송 대상으로 인정한다. 다른 공급자로 넘어간 뒤에도 그 주소의 허용 여부를 별도로 확인한다. 비교에 쓰는 최초 목적지는 클라이언트 내부에만 두어 추적 메타데이터와 직렬화 결과에 나타나지 않게 한다. [대체 후보](../../backend/app/agent_runtime/model_fallback_factory.py) · [전송 횟수 검증](../../backend/tests/agent_runtime/test_direct_stream_retry.py) · [오류 판정](../../backend/tests/test_chat_gateway_retry_frames.py) · [목적지 검증](../../backend/tests/test_chat_gateway_retry_origins.py)
+
+## 공급자가 요청을 거절한 뒤의 처리
+
+공급자의 정책 거절은 빈 응답과 일시 장애보다 먼저 판정한다. 회사가 허용한 예외에 한해서만 후보의 실제 공급자를 확인하고 다시 보낸다. 거절이 남으면 안내 메시지로 마친다. 자식 호출의 거절은 위임 경계에서 처리해 부모 그래프에는 대응하는 도구 결과가 남는다. 도구 응답 뒤에 일어난 거절은 사용자의 원문만 원인으로 지목할 수 없다. 이후 모델 요청에서 해당 턴의 민감한 내용을 가리되 도구 호출과 응답의 짝은 유지한다. [거절 정책](../../backend/app/agent_runtime/runtime/model_refusal.py) · [자식 도구 처리](../../backend/app/agent_runtime/prepared_task_tool_handler.py) · [거절 후 대화 기록](../../backend/tests/test_model_refusal.py)
+
+## 대화 단위 프롬프트 캐시
+
+공식 OpenAI 채팅의 프롬프트 캐시는 회사가 선택한 조직에서 사용한다. 회사가 목록을 설정하기 전에는 설치 기본값을 따른다. 워커들이 같은 대화에 같은 라우팅 키를 쓰도록 활성 키와 회사·조직·대화 식별자로 계산한다. 활성 키를 교체하면 새 라우팅 키가 생긴다. 실행이 끝나면 스코프가 가진 값을 지워 오래 살아 있는 자식 태스크에도 남지 않게 한다. [대화별 라우팅](../../backend/app/agent_runtime/openai_prompt_cache.py) · [회사 설정](../../backend/app/services/tenants/prompt_cache.py)

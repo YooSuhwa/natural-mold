@@ -83,7 +83,6 @@ def load_row(path: Path, check: Callable[[dict], dict], issues: dict) -> dict | 
     try:
         return check(json.loads(path.read_text()))
     except (TypeError, KeyError, ValueError, IndexError, ArithmeticError) as error:
-        # Public evidence contains protocol names only; parsing exceptions can carry field values.
         issues["invalid"].append({"row": path.stem, "reason": type(error).__name__})
         return None
 
@@ -99,7 +98,6 @@ def check_stream(row: dict, policy: str, n: int, arrival: str, rep: int) -> dict
     if row["seconds_per_phase"] != SECONDS or row["max_opening_handshakes"] != 4:
         raise ValueError("different sampling protocol")
     http = row["http"]
-    # Copy status codes from this controlled vocabulary only.
     if any(
         code != "no_headers" and not (code.isascii() and code.isdigit() and len(code) == 3)
         for code in http
@@ -130,7 +128,6 @@ def check_stream(row: dict, policy: str, n: int, arrival: str, rep: int) -> dict
         sample = row[metric]
         if (sample["n"] > 0) != (sample["p95"] is not None):
             raise ValueError("inconsistent quantile and sample size")
-    # Read each used sampler field here so a damaged input is isolated to its row.
     for phase in row["phase_metrics"].values():
         if phase["seconds"] <= 0 or phase["connections"]["poll_interval_ms"] != 250:
             raise ValueError("invalid phase interval")

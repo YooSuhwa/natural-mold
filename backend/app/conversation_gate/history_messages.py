@@ -20,8 +20,6 @@ def tool_history_text(message: BaseMessage) -> str:
         or isinstance(message.content, str)
     ):
         return message_text(message)
-    # Some providers repeat the typed call envelope inside the same content array.
-    # Keep the accompanying prose. The historical call below has no executable arguments.
     text = [
         block
         for block in message.content
@@ -70,8 +68,6 @@ async def safe_history_message(
             update={
                 "content": tool_history_text(message),
                 "tool_calls": [],
-                # A legacy arguments refusal accompanies the tool-call envelope. All arguments
-                # have been removed, including each provider's duplicate representation.
                 "response_metadata": {
                     k: v
                     for k, v in message.response_metadata.items()

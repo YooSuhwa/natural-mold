@@ -36,7 +36,7 @@ async def _scope(db: AsyncSession) -> None:
     await seed(db)
 
 
-def _can_run(agent) -> tuple[str, str, str]:  # noqa: ANN001
+def _can_run(agent) -> tuple[str, str, str]:
     return (ME, "can_run", f"agent:{agent.id}")
 
 
@@ -86,7 +86,7 @@ async def test_a_connection_whose_credential_lost_can_use_fails_closed(db: Async
     await add_member(db, THIRD_USER_ID)
     agent = await shared_agent(db)
     tool = await per_user_tool(db, agent)
-    lent = await secret(db, THIRD_USER_ID, "third-token")  # was shared to the caller
+    lent = await secret(db, THIRD_USER_ID, "third-token")
     await bind(db, CALLER, "tool", tool.id, lent)
     still = (ME, "can_use", f"credential:{lent.id}")
     base = (_can_run(agent), (ME, "can_use", f"tool:{tool.id}"))
@@ -120,7 +120,7 @@ async def test_a_fixed_run_refuses_the_connection_of_an_owner_who_left(db: Async
     agent = await shared_agent(db, mode="fixed")
     tool = await per_user_tool(db, agent)
     await bind(db, OWNER, "tool", tool.id, await secret(db, OWNER, "owner-token"))
-    fetched = await loaded(db, agent)  # loaded before the owner left
+    fetched = await loaded(db, agent)
     member = await db.get(OrganizationMember, (TEST_ORG_ID, OWNER))
     assert member is not None
     await db.delete(member)
@@ -161,7 +161,7 @@ async def test_legacy_keeps_shared_agents_out_and_owner_runs_working(db: AsyncSe
 async def test_read_only_masking_collects_connections_without_deciding(db: AsyncSession) -> None:
     agent = await shared_agent(db)
     tool = await per_user_tool(db, agent)
-    await per_user_server(db, agent)  # no connection: skipped, no error
+    await per_user_server(db, agent)
     await bind(db, CALLER, "tool", tool.id, await secret(db, CALLER, "caller-token"))
     entries = await run_config(db, agent, enforce(_can_run(agent)), read_only=True)
     assert [e["credentials"] for e in entries] == [

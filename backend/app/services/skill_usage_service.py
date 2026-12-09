@@ -145,7 +145,7 @@ async def record_chat_execution_nonfatal(
                 agent_id=agent_id,
             )
             await db.commit()
-    except Exception:  # noqa: BLE001 — accounting must never fail the tool call
+    except Exception:
         logger.warning(
             "skill usage chat-execution write failed skill=%s thread=%s",
             skill_id,

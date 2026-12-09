@@ -1,4 +1,3 @@
-// Run from delegation_approval.py while the existing two frontends serve the same suspended room.
 const fs = require('node:fs')
 const path = require('node:path')
 const { createRequire } = require('node:module')
@@ -36,7 +35,6 @@ function matchesResume(body, f) {
 }
 
 async function observeStream(page, commandPath) {
-  // Chromium may release SSE bytes before response.body(). Tee the actual fetch without consuming it.
   await page.addInitScript((pathname) => {
     const fetch = window.fetch.bind(window)
     window.approvalStreams = new Map()
@@ -61,7 +59,6 @@ async function observeStream(page, commandPath) {
             record.text += decoder.decode(value, { stream: true })
           }
         } catch {
-          // The parent validates all retained frames, including the mandatory terminal, with the SDK.
         } finally {
           record.text += decoder.decode()
           record.done = true

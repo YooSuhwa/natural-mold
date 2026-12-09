@@ -193,7 +193,6 @@ async function editTwo(context, fixture, output) {
     let editor = await chooseEmployee(page, fixture, a);
     assert.equal(new URL(page.url()).searchParams.get("studioRoom"), room);
 
-    // A repeated run in the same disposable lane must still measure the real ID default.
     let initial = await record(context, room, a);
     if (initial.appearance !== null) {
       await button(editor, "기본 외형으로").click();
@@ -281,8 +280,6 @@ async function concurrentEdits(context, fixture, output) {
       const draft = { ...looks[1], tint: keepDraft ? "#c57a93" : "#d5aa6a" };
       await setLook(editor, winner);
       await setLook(stale, draft);
-      // Let the second tab submit its draft before its next background refresh.
-      // Both writes and the conflict recovery read still hit the actual server.
       const selectedPath = appearanceUrl(otherRoom, agent);
       const matchesAgent = (url) => url.pathname === selectedPath;
       const barrier = Promise.withResolvers();
@@ -430,7 +427,6 @@ async function run(fixture) {
   );
   const output = fixture.output;
   mkdirSync(output, { recursive: true });
-  // Playwright's default headless shell renders both 3D views in software on macOS.
   const browser = await chromium.launch(
     process.platform === "darwin"
       ? { channel: "chromium", args: ["--use-gl=angle", "--use-angle=metal"] }

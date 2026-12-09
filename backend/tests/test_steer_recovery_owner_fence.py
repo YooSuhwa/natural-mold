@@ -24,7 +24,6 @@ async def test_replaced_worker_cannot_claim_or_confirm_a_steer(db: AsyncSession)
     await db.commit()
     conversation_id, run_id = run.conversation_id, run.id
 
-    # Keep the original session's stale ORM row. A new process may reuse the worker name.
     async with TestSession() as other:
         locked = await other.get(ConversationRun, run_id, with_for_update=True)
         assert locked is not None

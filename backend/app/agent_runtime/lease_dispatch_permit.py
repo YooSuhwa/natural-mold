@@ -159,7 +159,7 @@ async def open_dispatch_permit(
             raise DispatchDeniedError(error.code) from None
         permit = DispatchPermit(kind, descriptor_id, proof.archived_bypass)
         if reserved:
-            await db.commit()  # A Room follow-up is spent at this specific provider boundary.
+            await db.commit()
         else:
             await db.rollback()
     yield permit

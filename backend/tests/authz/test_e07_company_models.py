@@ -54,12 +54,11 @@ async def test_admin_creates_a_designated_company_model(
     row = await db.get(Model, UUID(body["id"]), populate_existing=True)
     assert row is not None and row.tenant_id == TEST_TENANT_ID
     listed = {item["id"]: item for item in (await client.get(MODELS)).json()["items"]}
-    assert str(foreign.id) not in listed  # never another company's models
-    assert listed[str(platform.id)]["allowed_org_ids"] is None  # platform: every org
+    assert str(foreign.id) not in listed
+    assert listed[str(platform.id)]["allowed_org_ids"] is None
     assert listed[body["id"]]["company_enabled"] is True
     events = [e.action for e in await actions(body["id"])]
     assert events == ["tenant.catalog_update"]
-    # The company model is never listed or resolved on platform-wide paths.
     assert body["id"] not in {str(m["id"]) for m in await model_service.list_models(db)}
     assert await model_service.resolve_model(db, "사내 Qwen", strict=True) is None
 
@@ -119,7 +118,6 @@ async def test_enforced_create_fans_out_to_designated_org_only(
         obj = f"llm_model:{created.json()['id']}"
         assert (f"organization:{TEST_ORG_ID}#member", "consumer", obj) in stored(store)
         assert (f"organization:{OTHER_ORG_ID}#member", "consumer", obj) not in stored(store)
-        # Re-designating to the sibling organization moves the grant.
         moved = await client.patch(
             f"{MODELS}/{created.json()['id']}", json={"allowed_org_ids": [str(OTHER_ORG_ID)]}
         )

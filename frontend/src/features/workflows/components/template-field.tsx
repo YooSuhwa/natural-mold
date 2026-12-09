@@ -20,11 +20,6 @@ import type { UpstreamValue } from '../lib/upstream-values'
 
 export type LabelOf = (node: string, path: string) => string
 
-/**
- * Text with values from earlier steps. Type ``{{`` or press the button to pick a value;
- * the box shows ``{{node.field}}`` and the draft stores reference segments. Committed on
- * blur so one edit is one undo step.
- */
 export function TemplateField({
   label,
   value,

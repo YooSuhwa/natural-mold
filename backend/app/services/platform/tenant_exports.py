@@ -146,15 +146,13 @@ async def run_export(export_id: UUID, *, now: datetime | None = None) -> None:
             target = local_path(relative)
             if target is None:
                 raise ValueError("export path escapes data_root")
-            # The refusal decision and every exported row must come from the same
-            # snapshot. Use a separate reader while progress commits on the job session.
             async with platform_session("tenant_lifecycle.export", maker=async_session) as reader:
                 if reader.get_bind().dialect.name == "postgresql":
                     await reader.connection(
                         execution_options={"isolation_level": "REPEATABLE READ"}
                     )
                 summary = await write_archive(reader, tenant_id, target, progress)
-        except Exception:  # noqa: BLE001 - the job row carries the failure
+        except Exception:
             logger.exception("tenant export %s failed", export_id)
             await db.rollback()
             done = datetime.now(UTC)

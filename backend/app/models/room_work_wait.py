@@ -91,6 +91,5 @@ class RoomQuestionWait(_RoomChild, Timestamps, Base):
     status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending")
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # Keep the admitted answer only between the decision and the deferred resume.
     answer_encrypted: Mapped[str | None] = mapped_column(Text)
     resumed_run_id: Mapped[UUID | None] = mapped_column()

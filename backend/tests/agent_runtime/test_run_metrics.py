@@ -58,12 +58,10 @@ def _tool_event(
 
 
 def test_accumulates_cumulative_model_usage_without_replay_inflation() -> None:
-    # Given: two real messages events, including a repeated cumulative model snapshot.
     clock = FakeMonotonicClock(12.0)
     accumulator = RunMetricsAccumulator(started_at=10.0, monotonic=clock)
     accumulator.start_model_generation()
 
-    # When: the stored protocol stream is replayed through the accumulator.
     accumulator.observe(
         _message_event(
             seq=1,
@@ -104,7 +102,6 @@ def test_accumulates_cumulative_model_usage_without_replay_inflation() -> None:
     accumulator.finish_model_generation()
     snapshot = accumulator.finalize("completed")
 
-    # Then: totals are the latest cumulative value for each model message, not sum of replays.
     assert snapshot.prompt_tokens == 30
     assert snapshot.completion_tokens == 12
     assert snapshot.estimated_cost == 0.33
@@ -115,11 +112,9 @@ def test_accumulates_cumulative_model_usage_without_replay_inflation() -> None:
 
 
 def test_measures_active_model_generation_without_counting_tool_waits() -> None:
-    # Given: two model intervals separated by a long tool wait.
     clock = FakeMonotonicClock(1.0)
     accumulator = RunMetricsAccumulator(started_at=0.0, monotonic=clock)
 
-    # When: the lifecycle integration marks actual model start/finish boundaries.
     accumulator.start_model_generation()
     clock.now = 2.0
     accumulator.observe(
@@ -150,7 +145,6 @@ def test_measures_active_model_generation_without_counting_tool_waits() -> None:
     clock.now = 20.0
     snapshot = accumulator.finalize("completed")
 
-    # Then: wall duration retains the wait, while generation/TPS use only model intervals.
     assert snapshot.elapsed_ms == 20_000.0
     assert snapshot.ttft_ms == 2_000.0
     assert snapshot.generation_ms == 4_000.0
@@ -158,7 +152,6 @@ def test_measures_active_model_generation_without_counting_tool_waits() -> None:
 
 
 def test_preserves_known_usage_when_later_model_message_is_canceled_without_usage() -> None:
-    # Given: one model response has provider usage before a second response starts.
     clock = FakeMonotonicClock(1.0)
     accumulator = RunMetricsAccumulator(started_at=0.0, monotonic=clock)
     accumulator.observe(
@@ -177,27 +170,22 @@ def test_preserves_known_usage_when_later_model_message_is_canceled_without_usag
         )
     )
 
-    # When: the run is canceled before the second provider usage snapshot arrives.
     snapshot = accumulator.finalize("canceled")
 
-    # Then: known usage survives, while its incomplete coverage is explicit.
     assert snapshot.prompt_tokens == 8
     assert snapshot.completion_tokens == 4
     assert snapshot.usage_complete is False
 
 
 def test_preserves_generation_duration_when_failure_precedes_first_token() -> None:
-    # Given: a provider call begins but fails before producing output content.
     clock = FakeMonotonicClock(1.0)
     accumulator = RunMetricsAccumulator(started_at=0.0, monotonic=clock)
     accumulator.start_model_generation("failed-model")
     clock.now = 3.0
     accumulator.finish_model_generation("failed-model")
 
-    # When: failure metrics are finalized.
     snapshot = accumulator.finalize("failed")
 
-    # Then: model time is known, while first-token and throughput remain unknown.
     assert snapshot.generation_ms == 2_000.0
     assert snapshot.ttft_ms is None
     assert snapshot.tokens_per_second is None
@@ -205,7 +193,6 @@ def test_preserves_generation_duration_when_failure_precedes_first_token() -> No
 
 
 def test_empty_provider_usage_remains_unknown_and_incomplete() -> None:
-    # Given: a model invocation emits content but only an empty provider usage mapping.
     clock = FakeMonotonicClock(1.0)
     accumulator = RunMetricsAccumulator(started_at=0.0, monotonic=clock)
     accumulator.start_model_generation("model-empty-usage")
@@ -220,10 +207,8 @@ def test_empty_provider_usage_remains_unknown_and_incomplete() -> None:
     clock.now = 2.0
     accumulator.finish_model_generation("model-empty-usage")
 
-    # When: the run finalizes without a real token report.
     snapshot = accumulator.finalize("completed")
 
-    # Then: no token zero is invented and coverage is explicitly incomplete.
     assert snapshot.prompt_tokens is None
     assert snapshot.completion_tokens is None
     assert snapshot.cache_creation_tokens is None
@@ -233,7 +218,6 @@ def test_empty_provider_usage_remains_unknown_and_incomplete() -> None:
 
 
 def test_freezes_terminal_snapshot_and_ignores_late_protocol_events() -> None:
-    # Given: a run with measured usage reaches a terminal state.
     clock = FakeMonotonicClock(1.0)
     accumulator = RunMetricsAccumulator(started_at=0.0, monotonic=clock)
     accumulator.observe(
@@ -246,7 +230,6 @@ def test_freezes_terminal_snapshot_and_ignores_late_protocol_events() -> None:
     clock.now = 5.0
     frozen = accumulator.finalize("completed")
 
-    # When: time advances and both a late replay and additional apparent usage arrive.
     clock.now = 30.0
     accumulator.observe(
         _message_event(
@@ -263,14 +246,12 @@ def test_freezes_terminal_snapshot_and_ignores_late_protocol_events() -> None:
         )
     )
 
-    # Then: terminal metrics and activity cannot drift after finalization.
     assert accumulator.snapshot() == frozen
     assert frozen.elapsed_ms == 5_000.0
     assert frozen.completion_tokens == 5
 
 
 def test_excludes_baseline_checkpoint_messages_but_keeps_current_final_only_usage() -> None:
-    # Given: a values snapshot contains a checkpoint message and this run's final-only message.
     event = stored_protocol_event(
         run_id="run-1",
         thread_id="thread-1",
@@ -297,24 +278,20 @@ def test_excludes_baseline_checkpoint_messages_but_keeps_current_final_only_usag
         baseline_message_identities={((), "before-run")},
     )
 
-    # When: the full checkpoint values event is consumed.
     accumulator.observe(event)
     snapshot = accumulator.finalize("completed")
 
-    # Then: only current-run final usage enters the run total.
     assert snapshot.prompt_tokens == 10
     assert snapshot.completion_tokens == 5
 
 
 def test_compacts_activity_to_one_model_entry_per_message_and_a_bounded_tail() -> None:
-    # Given: repeated cumulative model snapshots plus more activity than the retention cap.
     accumulator = RunMetricsAccumulator(
         started_at=0.0,
         monotonic=FakeMonotonicClock(1.0),
         activity_limit=2,
     )
 
-    # When: actual events are consumed.
     accumulator.observe(
         _message_event(
             seq=1,
@@ -333,17 +310,14 @@ def test_compacts_activity_to_one_model_entry_per_message_and_a_bounded_tail() -
     accumulator.observe(_tool_event(seq=4, call_id="tool-2", name="fetch"))
     snapshot = accumulator.finalize("completed")
 
-    # Then: usage snapshots collapse to one activity and the retained timeline is bounded.
     assert snapshot.activity_truncated is True
     assert [activity.call_id for activity in snapshot.activity] == ["tool-1", "tool-2"]
 
 
 def test_tracks_tool_and_subagent_calls_by_namespace_and_call_id() -> None:
-    # Given: root and descendant calls reuse IDs, and task discovery repeats its triggering call.
     clock = FakeMonotonicClock(1.0)
     accumulator = RunMetricsAccumulator(started_at=0.0, monotonic=clock)
 
-    # When: synthesized protocol tool/task events arrive, including replayed starts.
     accumulator.observe(_tool_event(seq=1, call_id="shared", name="search"))
     accumulator.observe(_tool_event(seq=2, call_id="shared", name="search"))
     accumulator.observe(
@@ -364,7 +338,6 @@ def test_tracks_tool_and_subagent_calls_by_namespace_and_call_id() -> None:
     )
     snapshot = accumulator.finalize("completed")
 
-    # Then: namespace prevents collisions, while task discovery does not double-count its call.
     assert snapshot.root_tool_calls == 2
     assert snapshot.descendant_tool_calls == 2
     assert snapshot.root_subagent_calls == 1
@@ -372,7 +345,6 @@ def test_tracks_tool_and_subagent_calls_by_namespace_and_call_id() -> None:
 
 
 def test_reads_usage_nested_in_v3_messages_stream_metadata() -> None:
-    # Given: the actual v3 adapter shape where metadata is nested under the message envelope.
     event = adapt_v3_protocol_event(
         {
             "type": "event",
@@ -393,24 +365,19 @@ def test_reads_usage_nested_in_v3_messages_stream_metadata() -> None:
     )
     accumulator = RunMetricsAccumulator(started_at=0.0, monotonic=FakeMonotonicClock(1.0))
 
-    # When: that adapted event reaches the collector.
     accumulator.observe(event)
     snapshot = accumulator.finalize("completed")
 
-    # Then: the parent assistant message ID binds the nested cumulative usage.
     assert snapshot.prompt_tokens == 30
     assert snapshot.completion_tokens == 12
 
 
 def test_records_canceled_partial_run_without_inventing_first_token_or_usage() -> None:
-    # Given: a run is canceled before any model event or first content token.
     clock = FakeMonotonicClock(9.0)
     accumulator = RunMetricsAccumulator(started_at=5.0, monotonic=clock)
 
-    # When: its terminal state is recorded.
     snapshot = accumulator.finalize("canceled")
 
-    # Then: known event counts remain zero, while provider/timing measurements remain unavailable.
     assert snapshot.terminal_state == "canceled"
     assert snapshot.elapsed_ms == 4_000.0
     assert snapshot.prompt_tokens is None
@@ -424,17 +391,14 @@ def test_records_canceled_partial_run_without_inventing_first_token_or_usage() -
 
 
 def test_keeps_historical_metrics_unknown_when_complete_event_capture_is_unavailable() -> None:
-    # Given: an older run has terminal status but never had a complete protocol capture.
     accumulator = RunMetricsAccumulator(
         started_at=None,
         monotonic=FakeMonotonicClock(50.0),
         complete_event_capture=False,
     )
 
-    # When: the historical terminal state is represented for persistence.
     snapshot = accumulator.finalize("failed")
 
-    # Then: no absent measurement is represented as a zero.
     assert snapshot.terminal_state == "failed"
     assert snapshot.elapsed_ms is None
     assert snapshot.prompt_tokens is None

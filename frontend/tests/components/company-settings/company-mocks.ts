@@ -1,6 +1,5 @@
 import type { TenantOverviewDetail } from '@/lib/types/tenant-admin'
 
-/** `vi.mock` factories for the company settings APIs (S05–S07). */
 export const tenantAdminApiMock = {
   tenantAdminApi: {
     rename: vi.fn(),
@@ -65,7 +64,6 @@ export function makeOverview(
   }
 }
 
-/** A promise that never settles: keeps a query in its loading state. */
 export function pending<T>(): Promise<T> {
   return new Promise<T>(() => undefined)
 }

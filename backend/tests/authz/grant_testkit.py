@@ -37,9 +37,9 @@ class Clock:
 @dataclass(frozen=True, slots=True)
 class World:
     ctx: OrgContext
-    other_ctx: OrgContext  # second organization of the same company
+    other_ctx: OrgContext
     member: UUID
-    outsider: UUID  # active user of the other organization only
+    outsider: UUID
     group: UUID
     agent: UUID
     tenant: UUID

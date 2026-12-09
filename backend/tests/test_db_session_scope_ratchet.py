@@ -17,7 +17,6 @@ from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1] / "app"
 DATABASE = APP / "database.py"
-# ``company_session`` (H-07) picks tenant_session or platform_session for a skill's company.
 SCOPED = frozenset(
     {
         "tenant_session",
@@ -27,13 +26,9 @@ SCOPED = frozenset(
         "company_session",
     }
 )
-# I-06: ``platform_scope`` (one pre-company lookup) and ``bind_platform`` (verified
-# operator request sessions) carry pinned reasons like the platform factories.
 SESSION_BINDERS = frozenset({"platform_scope", "bind_platform"})
 PLATFORM = frozenset({"platform_session", "platform_sessions"}) | SESSION_BINDERS
 
-# reason -> plan anchor. 8.9 rows are platform by design; "interim" rows are
-# platform today because the per-row tenant split belongs to the named task.
 PLATFORM_REASONS: dict[str, str] = {
     "seed.startup": "8.9 start-up data: platform data only at boot",
     "scheduler.trigger_reconcile": "8.9 scheduler: leader reads job definitions",
@@ -69,8 +64,6 @@ PLATFORM_REASONS: dict[str, str] = {
     "each is handled in its own company session",
     "scheduler.mcp_health": "8.9 MCP poll: lists companies, polls catalog rows (I-06)",
     "marketplace.k_skill_sync": "8.9 marketplace system items, K-skill sync",
-    # TODO(8.9 company overrides): once system_llm_settings gains tenant rows,
-    # this read must filter ``tenant_id IS NULL`` (or move to a tenant session).
     "system_llm.resolve": "8.9 system LLM: platform default (company override later)",
     "memory.embedding_model": "순번 15 Q14: a company's memory embedding model may be a "
     "platform model with a platform credential",
@@ -113,18 +106,12 @@ PLATFORM_REASONS: dict[str, str] = {
     "oauth.callback_state": "I-06 OAuth callback state row picks its credential's company",
 }
 
-# Unbound company sessions fail closed under RLS. The request session is bound
-# by ``get_org_context``; the rest are derived reads whose company is not yet
-# threaded through and must be bound before I-06 enables policies.
 UNBOUND_TENANT_SITES: Counter[str] = Counter(
     {
         "dependencies.py": 1,
     }
 )
 
-# (file, call) -> count. 8.8: advisory-lock leader election and migrations. The wake
-# listener holds one connection per process for LISTEN: it reads no table and its payload
-# is a key, never data.
 ENGINE_ALLOWLIST: Counter[tuple[str, str]] = Counter(
     {
         ("scheduler.py", "engine.connect"): 1,
@@ -139,8 +126,6 @@ ENGINE_ALLOWLIST: Counter[tuple[str, str]] = Counter(
 ENGINE_CALLS = frozenset(
     {"AsyncSession", "Session", "async_sessionmaker", "sessionmaker", "create_async_engine"}
 )
-# SQL text: is_local must be the literal ``true`` (not ``false`` nor a bind
-# parameter); ``SET [LOCAL] app.*`` is never used.
 SESSION_SETTING = re.compile(
     r"set_config\(\s*'[^']*'\s*,[^,)]*,(?!\s*true\s*\))[^)]*\)|\bSET\s+(LOCAL\s+)?app\.", re.I
 )
@@ -173,7 +158,7 @@ def _is_raw(node: ast.AST, raw: frozenset[str]) -> bool:
         return node.id in raw
     if isinstance(node, ast.Attribute):
         return node.attr in raw
-    if isinstance(node, ast.Call):  # call-time lookups: stream_attr("async_session")
+    if isinstance(node, ast.Call):
         return any(isinstance(a, ast.Constant) and a.value in raw for a in node.args)
     return False
 
@@ -185,7 +170,7 @@ def _callee(node: ast.Call) -> str:
 
 def _violations(rel: str, tree: ast.Module, raw: frozenset[str]) -> list[str]:
     allowed: set[int] = set()
-    for node in tree.body:  # module-level patch-surface aliases
+    for node in tree.body:
         if isinstance(node, ast.Assign | ast.AnnAssign) and node.value is not None:
             allowed.add(id(node.value))
     for node in ast.walk(tree):
@@ -217,7 +202,7 @@ def test_platform_sessions_name_a_documented_reason() -> None:
     for rel, tree, _source in _sources():
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and _callee(node) in PLATFORM:
-                index = 1 if _callee(node) in SESSION_BINDERS else 0  # (session, reason)
+                index = 1 if _callee(node) in SESSION_BINDERS else 0
                 reason = node.args[index] if len(node.args) > index else None
                 if not (isinstance(reason, ast.Constant) and reason.value in PLATFORM_REASONS):
                     found.append(f"{rel}:{node.lineno}: {ast.unparse(node)}")

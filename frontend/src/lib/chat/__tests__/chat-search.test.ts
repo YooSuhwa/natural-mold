@@ -10,9 +10,7 @@ describe('collectMatchRanges', () => {
     `
     const map = collectMatchRanges('회의')
     expect(Array.from(map.keys())).toEqual(['m1'])
-    // "회의"가 한 텍스트 노드에 2번 등장 → Range 2개.
     expect(map.get('m1')?.length).toBe(2)
-    // 대소문자 무시.
     expect(Array.from(collectMatchRanges('world').keys())).toEqual(['m2'])
   })
 
@@ -25,7 +23,6 @@ describe('collectMatchRanges', () => {
       </div>
     `
     const map = collectMatchRanges('회의')
-    // 본문의 "회의" 1개만 — 메타행/sr-only의 "회의"는 제외.
     expect(map.get('m1')?.length).toBe(1)
   })
 

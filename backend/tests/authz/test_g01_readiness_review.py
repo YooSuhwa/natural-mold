@@ -53,7 +53,7 @@ async def test_each_item_is_shown_by_its_own_agents_visibility(
         (f"user:{OWNER}", "can_use", f"llm_model:{child.model_id}"),
     )
     readiness = await assess(db, root, authz)
-    assert readiness.visible == frozenset({root.id})  # I may run the child, not view it
+    assert readiness.visible == frozenset({root.id})
     body = readiness_service.present(readiness)
     shown = {item.get("id") for item in body["items"]}
     assert str(mine.id) in shown and str(child.id) in shown
@@ -65,10 +65,10 @@ async def test_readiness_uses_the_planners_effective_required(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     agent = await shared_agent(db, mode="fixed")
-    lent = await link_tool(db, agent, await add_tool(db, owner=THIRD_USER_ID))  # optional
+    lent = await link_tool(db, agent, await add_tool(db, owner=THIRD_USER_ID))
     client = RecordingClient(allowed=frozenset(runnable(agent)))
-    types = frozenset({"agent", "llm_model"})  # tools not enforced yet: the run is refused
-    authz = AuthzService(client, mode="enforce", enforce_types=types)  # type: ignore[arg-type]
+    types = frozenset({"agent", "llm_model"})
+    authz = AuthzService(client, mode="enforce", enforce_types=types)
     monkeypatch.setattr(runtime, "_current", authz)
     readiness = await assess(db, agent, authz)
     assert results(readiness)[("tool", lent.id)] == ("no_permission", True)
@@ -126,12 +126,12 @@ async def test_summary_caches_hidden_agents_and_skips_visibility_checks(
         response = await client.post("/api/agents/readiness-summary", json=body)
         assert response.status_code == 200, response.text
         assert list(response.json()) == [str(mine.id)]
-    assert calls == [{"with_visibility": False}] * 2  # second round: both cached
+    assert calls == [{"with_visibility": False}] * 2
 
 
 def test_summary_is_rate_limited_per_caller() -> None:
     name = f"{readiness_summary.__module__}.{readiness_summary.__name__}"
-    assert name in limiter._route_limits  # noqa: SLF001 - slowapi registry
+    assert name in limiter._route_limits
 
 
 async def test_status_only_columns_do_not_flush_the_cache(db: AsyncSession) -> None:

@@ -44,8 +44,6 @@ def _transcript_entry(
     if name == event_names.MESSAGE_START:
         if data.get("id") != record.assistant_msg_id or data.keys() - {"id", "role", "input"}:
             return None
-        # The historical UI submitted a string. Expanded file blocks and captions
-        # in model input do not establish what the user typed into the composer.
         payload = data.get("input")
         inputs = payload.get("messages") if isinstance(payload, dict) else None
         if payload is not None:
@@ -65,8 +63,6 @@ def _transcript_entry(
             if not users:
                 return None
     if name == event_names.MESSAGE_END:
-        # The original root emitter did not include owner or branch fields. A
-        # newer enriched envelope cannot be recovered through this unlinked path.
         if data.keys() - {"usage", "content", "status"}:
             return None
         events = legacy_journal_events(record, raw, ordinal, secrets)
@@ -76,8 +72,6 @@ def _transcript_entry(
         if status not in ("completed", "failed"):
             return None
         return _TranscriptEntry(ordinal, source_id, events, terminal_status=str(status))
-    # Early streams coalesced tokens into a single final string. If the turn
-    # delegated, that string cannot distinguish parent and child contributions.
     delegated = name in {event_names.TOOL_CALL_START, event_names.TOOL_CALL_RESULT} and (
         data.get("tool_name") == "task"
     )
@@ -125,7 +119,6 @@ async def _turn_messages(
             users.extend(entry.legacy_users)
             delegated |= isinstance(entry, _TranscriptEntry) and entry.delegated
             for event in entry.events:
-                # Only the complete, redacted message_end can produce an event.
                 data = event["data"]
                 if assistant is not None or not isinstance(data.get("content"), str):
                     return []
@@ -162,8 +155,6 @@ async def read_unlinked_legacy_transcript(
         )
         page_query = query
         while rows := (await db.execute(page_query)).all():
-            # Writers generated canonical str(uuid4()) trace keys. An arbitrary
-            # database string cannot be treated as evidence of a public turn.
             ids: dict[str, UUID] = {}
             for _, key, _ in rows:
                 try:
@@ -172,8 +163,6 @@ async def read_unlinked_legacy_transcript(
                     continue
                 if str(ident) == key:
                     ids[key] = ident
-            # Exclude even inaccessible physical runs. An inaccessible turn
-            # must never reappear through the historical, conversation-only path.
             physical = set(
                 await db.scalars(
                     select(ConversationRun.id).where(ConversationRun.id.in_(ids.values()))

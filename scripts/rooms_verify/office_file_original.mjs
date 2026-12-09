@@ -6,8 +6,6 @@ import { expect } from './office_live_session.mjs'
 
 const timing = { timeout: 45_000 }
 
-// The caller follows the result link. Inspect the original Rooms preview without
-// navigating again, so an incorrect Office link cannot be masked by this check.
 export async function verifyOpenedRoomFile(page, { roomId, version, origin, output, captureName }) {
   const number = version.number ?? version.version
   assert.ok(Number.isSafeInteger(number) && number > 0)

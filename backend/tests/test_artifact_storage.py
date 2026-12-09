@@ -77,7 +77,6 @@ async def test_disconnected_writer_cannot_overwrite_a_committed_version(tmp_path
         )
         return await storage.local_path(object_key=stored.object_key)
 
-    # The old worker's transaction rolled back and both owners allocated v2.
     committed = await put("current worker")
     discarded = await put("disconnected worker")
     assert discarded != committed

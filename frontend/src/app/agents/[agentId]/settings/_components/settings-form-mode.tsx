@@ -12,7 +12,6 @@ interface SettingsFormModeProps {
   actions: AgentSettingsDraftActions
 }
 
-/** The settings form bound to the draft; read-only without `can_edit` (plan 13.9 row 2). */
 export function SettingsFormMode({ agentId, draft, actions }: SettingsFormModeProps) {
   const { canEdit } = useAgentAccess()
   return (

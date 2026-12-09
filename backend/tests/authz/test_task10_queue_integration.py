@@ -112,7 +112,6 @@ async def test_native_archive_first_blocks_claim_and_cancels_pending_input(
     response, claimed = await finish(archive), await finish(claim)
 
     assert response.status_code == 200
-    # Whichever refusal the claim path raises, nothing is bound or launched.
     assert claimed in {None, "organization_unavailable", "http_404"}
     row = await _input(task10_lane, input_id)
     assert (row.status, row.run_id, row.revision) == ("canceled", None, before.revision + 1)
@@ -130,7 +129,6 @@ async def test_native_restart_terminalizes_lost_lease_without_reconstruction(
     task10_lane.rebind()
     task10_lane.track(run_id)
     admin = await task10_lane.admin(harness.seeded.graph.context)
-    # Archive leaves the paired (lease-owned) run alone; recovery owns it.
     assert (await task10_lane.lifecycle(admin, "archive")).status_code == 200
     assert (await task10_lane.run(run_id)).status == "running"
     worker = conversation_run_worker.get_run_task_registry().worker_instance_id
@@ -182,8 +180,6 @@ async def test_native_restore_never_replays_canceled_input(
     assert kit.SENDS == [] and harness.leases == []
     calls = task10_lane.scheduler_calls
     assert calls["add_trigger_job"] == calls["resume_trigger_job"] == []
-    # The lane database is shared: settle the fresh input so a later test's global
-    # queue-recovery sweep does not dispatch this test's leftover.
     async with task10_lane.sessions() as db:
         await db.execute(
             update(ConversationRunInput)

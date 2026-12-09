@@ -53,7 +53,6 @@ from app.models.tool import Tool
 
 logger = logging.getLogger(__name__)
 Resource = Tool | McpServer
-# ``auth_needed`` keeps the existing flow: OAuth refresh is attempted and fails as before.
 USABLE_STATUSES = frozenset({"active", "auth_needed"})
 
 
@@ -99,7 +98,6 @@ class RunCredentialResolver:
         decided: frozenset[str] = frozenset(),
     ) -> None:
         self.db, self.subject = db, subject
-        # Objects ``RuntimeAccessPlanner`` already confirmed for this subject (F-06).
         self.decided = decided
         self.authz = authz or runtime_authz()
         self.read_only = subject.read_only or db is None
@@ -122,14 +120,14 @@ class RunCredentialResolver:
     async def _require(
         self, principal: Principal, obj: str, org_id: uuid.UUID | None, not_found: AppError
     ) -> None:
-        await require_decided(  # memoized: a lease decides before its locks (F-06)
+        await require_decided(
             self.authz,
             principal,
             "can_use",
             obj,
             min_visible="can_use",
             resource_org_id=org_id,
-            legacy=Verdict.NOT_FOUND,  # legacy runs never reach another owner's row
+            legacy=Verdict.NOT_FOUND,
             not_found=not_found,
         )
 
@@ -171,7 +169,7 @@ class RunCredentialResolver:
 
     async def _company(self, credential: Credential) -> Credential:
         """A shared company credential reaches the run only through its organization."""
-        if self.read_only:  # masking: never narrower than the run
+        if self.read_only:
             return credential
         ctx = self.subject.context
         if self.db is None or not await company_credential_usable(
@@ -189,7 +187,7 @@ class RunCredentialResolver:
     async def bound(
         self, row: Resource, kind: str, *, metadata_only: bool = False
     ) -> Credential | None:
-        if self.db is None:  # read-only masking without a session: nothing to resolve
+        if self.db is None:
             return None
         ctx, account = self.subject.context, self.subject.account_user_id
         query = (
@@ -255,7 +253,7 @@ class RunCredentialResolver:
                     if self.read_only
                     else open_values(credential, "run")
                 )
-            except Exception:  # noqa: BLE001 — surface as missing creds, never crash chat
+            except Exception:
                 logger.exception("credential decryption failed for credential %s", credential.id)
                 self._opened[credential.id] = None
         return self._opened[credential.id]
@@ -298,7 +296,7 @@ class RunCredentialResolver:
     async def mcp(self, server: McpServer) -> McpResolution | None:
         """``None`` for a server without URL (not emitted by the runtime)."""
         await self.require_resource(server, "mcp_server", mcp_server_not_found())
-        if not server.url:  # never emitted: no binding required, but the shared edge is checked
+        if not server.url:
             if server.credential_mode != "per_user":
                 await self._shared(server)
             return None

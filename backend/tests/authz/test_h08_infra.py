@@ -96,7 +96,7 @@ async def test_competing_pending_claims_and_verification(
     db.add(TenantDomain(tenant_id=OTHER, domain="race.example", txt_token="x"))
     await db.commit()
     added = await client.post(f"{TENANT}/domains", json={"domain": "race.example"})
-    assert added.status_code == 201, added.text  # another company's claim is not revealed
+    assert added.status_code == 201, added.text
     txt.records["race.example"] = [added.json()["txt_record"]]
     assert (await client.post(f"{TENANT}/domains/{added.json()['id']}/verify")).status_code == 200
     assert [status for _, status in await _domains("race.example")] == ["verified"]
@@ -127,7 +127,7 @@ async def test_jwks_is_cached_and_refetched_for_an_unknown_kid(
             raw_client.cookies.clear()
         assert idp.fetched.count("/jwks") == 1
         assert idp.fetched.count("/.well-known/openid-configuration") == 1
-        idp.kid = "k2"  # the IdP rotated its signing key
+        idp.kid = "k2"
         assert sso_error_of(await oidc_login(raw_client, idp, connection)) is None
         assert idp.fetched.count("/jwks") == 2
 

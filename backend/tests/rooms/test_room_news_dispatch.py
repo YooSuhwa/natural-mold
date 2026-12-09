@@ -104,7 +104,6 @@ async def _reviewed_tool(
 async def _temporarily_change(
     model: type[Base], row_id: UUID, field: str, value: object
 ) -> AsyncIterator[None]:
-    # The leaf opens its own short-lived transaction for every call.
     async with TestSession() as db:
         row = await db.get_one(model, row_id)
         previous = getattr(row, field)
@@ -134,7 +133,6 @@ async def test_only_exact_audited_call_can_send_one_news_request(
 ) -> None:
     source = await _start_news_run(scene, client, test_app, monkeypatch, expire=False)
     tool, fence, approval_id, audit_id = await _reviewed_tool(source, client, monkeypatch, decision)
-    # Keep the application's scoped SQL reads and provider's authenticated request builder.
     monkeypatch.setattr("app.database.async_session", TestSession)
     seen: list[httpx.Request] = []
 
@@ -166,7 +164,6 @@ async def test_only_exact_audited_call_can_send_one_news_request(
         assert not seen
         return
     if supplier_timeout:
-        # Even when the remote outcome is unknown, a resumed worker cannot repeat the GET.
         with pytest.raises(AppError) as failure:
             await invoke()
         assert "supplier-private-error" not in str(failure.value)

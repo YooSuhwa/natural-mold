@@ -115,7 +115,7 @@ async def test_an_allowed_call_goes_through_with_the_sealed_headers_only(
         names = {tool.name for tool in await client.list_tools()}
         result = await client.call_tool("send", {"to": "a@example.com"})
 
-    assert names == {"send", "delete_all"}  # listing is allowed; calling is not
+    assert names == {"send", "delete_all"}
     assert result.content[0].text == "sent to a@example.com"  # type: ignore[union-attr]
     assert mail.calls == ["send:a@example.com"]  # type: ignore[attr-defined]
     assert {h.get("authorization") for h in SEEN} == {"Bearer upstream-secret"}
@@ -158,7 +158,6 @@ async def test_an_sse_server_works_through_the_rewritten_endpoint(
 
     async with Client(_via(runtime_url, "/legacy/sse", token, sse=True)) as client:
         result = await client.call_tool("send", {"to": "b@example.com"})
-        # The relay renames a refused call: the server cannot run it and answers on the stream.
         with pytest.raises(ToolError, match="moldy-gateway-blocked:delete_all"):
             await client.call_tool("delete_all", {})
 

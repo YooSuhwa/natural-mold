@@ -47,7 +47,6 @@ describe('auth_required interrupts', () => {
     expect(call.name).toBe('moldy_auth_required')
     expect(call.id).toBe('int-1:0#1')
     expect(call.args).toMatchObject({ reason: 'expired', attempt: 1, hitl_action_index: 0 })
-    // The OAuth connect needs the credential id to survive display redaction.
     expect(authRequiredItems(call.args)[0]).toMatchObject({
       credentialId: 'c1',
       connectKind: 'oauth',
@@ -76,7 +75,7 @@ describe('auth_required interrupts', () => {
     const [firstCall] = standardInterruptToToolCalls(first)
     const [secondCall] = standardInterruptToToolCalls(second)
     expect(secondCall.id).not.toBe(firstCall.id)
-    expect(secondCall.args.hitl_interrupt_id).toBe('int-1') // resume still targets the real id
+    expect(secondCall.args.hitl_interrupt_id).toBe('int-1')
   })
 
   it('parses items defensively (streaming or malformed args never throw)', () => {
@@ -101,7 +100,6 @@ describe('auth_required interrupts', () => {
     expect(authRequiredItems(undefined)).toEqual([])
   })
 
-  // G-05: legacy SSE / AG-UI / reconnect synthesis carry the raw value with its kind.
   it('normalizes the discriminated wire payload of the legacy and reconnect paths', () => {
     const wire = {
       ...value,
@@ -125,7 +123,6 @@ describe('auth_required interrupts', () => {
   })
 
   it('keeps the newest attempt when reload state and a replayed stream disagree', () => {
-    // The thread state says attempt 2 (reload); a replay still carries attempt 1.
     const payloads = standardPayloadsFromInterrupts([
       { id: 'int-1', value: { ...value, attempt: 2 } },
       { id: 'int-1', value: { ...value, attempt: 1 } },

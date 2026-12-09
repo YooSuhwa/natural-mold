@@ -190,9 +190,6 @@ async def delete_webhook(
     return Response(status_code=204)
 
 
-# --- the outside system's routes --------------------------------------------------------
-
-
 def _bearer(authorization: str | None) -> str | None:
     if authorization and authorization.lower().startswith("bearer "):
         return authorization[7:].strip()

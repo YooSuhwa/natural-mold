@@ -57,8 +57,6 @@ async def upsert_feedback(
 ) -> MessageFeedback:
     """Create or replace the current user's rating for ``message_id``."""
 
-    # ``owned_conversation`` reads a path ``conversation_id``; here it is in the body,
-    # so the same private loader and 404 run inline (after CSRF).
     conversation = await load_private_conversation(db, data.conversation_id, context)
     if conversation is None:
         raise conversation_not_found()
@@ -119,7 +117,7 @@ async def clear_feedback(
 @router.get(
     "/api/conversations/{conversation_id}/feedback",
     response_model=list[MessageFeedbackResponse],
-    dependencies=[Depends(owned_conversation)],  # I-05: foreign/unknown conversation -> 404
+    dependencies=[Depends(owned_conversation)],
 )
 @authz_policy(PRIVATE("conversations", param="conversation_id"))
 async def list_feedback_for_conversation(

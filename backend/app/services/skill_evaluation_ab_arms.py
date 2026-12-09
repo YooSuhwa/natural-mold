@@ -33,7 +33,6 @@ from app.services.skill_evaluation_usage import LlmUsageCollector
 
 type JsonObject = dict[str, JsonValue]
 
-# Stable first lines double as detection markers for the E2E scripted model.
 WITH_ARM_SYSTEM_PROMPT: Final = "\n".join(
     (
         "You are Moldy's skill evaluation with-skill arm.",

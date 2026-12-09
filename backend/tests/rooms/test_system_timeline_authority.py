@@ -20,8 +20,6 @@ def test_the_replica_reader_never_selects_an_event_body_or_a_recipient() -> None
         return [ast.unparse(arg) for arg in columns.args] == ["RoomEvent.seq", "RoomEvent.id"]
 
     assert references_only()
-    # Tenant, org, room and watermark predicates are still intact. Changing only the projection
-    # to an ORM entity would load the recipient, origin, status and other private fields.
     columns.args[1] = ast.Name(id="RoomEvent", ctx=ast.Load())
     assert not references_only()
 
@@ -129,22 +127,18 @@ def test_stream_checks_each_frame_for_this_subscription_before_sending_it() -> N
     guard.args[1] = ast.Name(id="different_subscription", ctx=ast.Load())
     assert not _checks_before_yield(loop)
     guard.args[1] = original
-    # An awaited private reprojection must finish before the final subscriber check.
     [reproject] = [stmt for stmt in loop.body if named_calls([stmt], "_guard_private")]
     [final_check] = [stmt for stmt in loop.body if named_calls([stmt], "for_frame")]
     loop.body.remove(reproject)
     loop.body.insert(loop.body.index(final_check) + 1, reproject)
     assert not _checks_before_yield(loop)
     loop.body.remove(reproject)
-    # A guard that executes after a frame was sent cannot protect that frame.
     loop.body.insert(0, ast.Expr(value=ast.Yield(value=ast.Name(id="frame", ctx=ast.Load()))))
     assert not _checks_before_yield(loop)
 
 
 def test_unknown_or_changed_roster_hints_require_the_same_viewers_exact_projection() -> None:
     batch = source_function(APP, "services.room_timeline_audience.RoomTimelineAudience.batch")
-    # Exact projection can be skipped when both the room and assigned work are unchanged.
-    # A private send with an active detector still needs a freshly checked public root.
     detail = (
         "assignment is None or (viewer.detail_hint is not None "
         "and viewer.detail_hint == details.get(assignment) "
@@ -178,8 +172,6 @@ def test_unknown_or_changed_roster_hints_require_the_same_viewers_exact_projecti
     known.ops[0] = ast.Is()
     assert not matching_uses(batch.body, skip)
 
-    # Merely running a new projection cannot authorize a group whose original recipient
-    # would now see different authors. The verdict must compare their visibility digests.
     verdict = "None if fresh.visibility_digest == viewer.scope.visibility_digest else RESET"
     [decision] = matching_uses(batch.body, verdict)
     assert isinstance(decision, ast.IfExp)
@@ -206,8 +198,6 @@ def test_only_historical_waits_may_use_historical_authority() -> None:
         for branch in ast.walk(wait)
         if isinstance(branch, ast.If) and ast.unparse(branch.test) == "event.status == 'pending'"
     ]
-    # Both original resolvers and their row arguments survive. Reversing just their status
-    # branches would let a pending decision call the history-only resolver.
     classification.body, classification.orelse = classification.orelse, classification.body
     assert not selects_current_audience()
 
@@ -308,8 +298,6 @@ def test_answer_controls_only_appear_on_the_original_pending_event() -> None:
     [answer] = [kw.value for kw in card.keywords if kw.arg == "answer"]
     assert ast.unparse(answer) == "controls.answer"
     assert isinstance(branch.test, ast.BoolOp)
-    # The pending status is still valid in this mutation, but a later version of that
-    # journal event would also acquire the original input control.
     del branch.test.values[1]
     assert ast.dump(branch.test) != expected
 

@@ -196,7 +196,6 @@ async def append_message_version(
     db.add(revision)
     await db.flush()
     message.current_version = revision.version
-    # The original i72 row remains the admission identity for work already in flight.
     await db.flush()
     return revision
 

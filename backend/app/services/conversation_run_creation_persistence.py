@@ -117,7 +117,6 @@ def _unstarted_independent_handoff() -> ColumnElement[bool]:
             item.source == "chat",
             item.claimed_at.is_not(None),
             item.checkpoint_id.is_(None),
-            # The launch input's key is str(job.id). SQLite stores UUID columns as hex.
             item.client_request_id.like("________-____-____-____-____________"),
             func.replace(item.client_request_id, "-", "")
             == func.replace(cast(job.id, String), "-", ""),
@@ -245,8 +244,6 @@ async def mark_stale_active_runs(
         ~_unstarted_room_handoff(),
     ]
     if worker_run_id is None:
-        # An expired worker cannot acknowledge a cancellation. Once no live worker
-        # holds the job, release that slot as stale without manufacturing an ACK.
         conditions.append(
             or_(
                 ConversationRun.status != "canceling",
@@ -255,8 +252,6 @@ async def mark_stale_active_runs(
         )
         conditions.append(~accepted_worker_delivery())
     else:
-        # Use the queue's conversation -> run lock order. Only pause pending inputs
-        # after the stale heartbeat was rechecked under the run lock.
         await db.scalar(
             select(Conversation.id)
             .where(
@@ -274,8 +269,6 @@ async def mark_stale_active_runs(
                 ConversationRun.runtime_materialized_at.is_(None),
             )
         )
-    # Enrolled owners and their cancellation state belong to the fenced recovery sweep,
-    # including the first sweep after an administrator disables new takeovers.
     conditions.append(ConversationRun.owner_generation == 0)
     if include_workerless:
         from app.services.ag_ui_delivery_scope import recoverable_private_delivery
@@ -310,8 +303,6 @@ async def mark_stale_active_runs(
                 error_message="Run heartbeat exceeded the stale threshold.",
             )
         except ValueError:
-            # 다른 경로(worker finalize/cancel)가 먼저 terminal 전이를 끝낸 run.
-            # 한 run 의 경합이 같은 배치의 나머지 sweep 을 막지 않도록 skip.
             logger.warning(
                 "skipping stale sweep for run %s: already transitioned to %s",
                 run.id,
@@ -422,14 +413,12 @@ async def sweep_stale_conversation_runs(
 
     BE-S9 — 본문은 ``app.scheduler``에서 이관. keep-cron-alive try/except 포함.
     """
-    # conversation_run_worker imports this module — keep the import call-local.
     from app.services.conversation_run_worker import get_run_task_registry
 
     stale_before = datetime.now(UTC).replace(tzinfo=None) - timedelta(
         seconds=settings.chat_run_stale_after_seconds
     )
     try:
-        # Task 10 I19: orphaned paired runs fail ``prepared_run_lease_missing``.
         from app.services.conversation_run_prepared_recovery import (
             terminalize_orphaned_prepared_runs,
         )
@@ -440,8 +429,6 @@ async def sweep_stale_conversation_runs(
         from app.chat_recovery.timing import takeover_before
         from app.services.conversation_run_recovery import recover_stale_chat_runs
 
-        # Enrolled chats have their own, shorter threshold. Everything below (ordinary
-        # runs, prepared runs, runs a worker holds) keeps the general one.
         await recover_stale_chat_runs(
             session_factory=session_factory, stale_before=takeover_before()
         )
@@ -466,13 +453,11 @@ async def sweep_stale_conversation_runs(
                 stale_resumes=stale_resumes,
             )
             await db.commit()
-        # With no run worker the API sweep owns these transitions. The waiter opens
-        # its own tenant session, so the terminal state must already be committed.
         from app.approvals.waiters import settle_best_effort
 
         for run_id, context in stale_resumes:
             await settle_best_effort(run_id, "stale", context)
         if marked:
             logger.warning("Marked %d stale conversation run(s)", marked)
-    except Exception:  # noqa: BLE001 — keep cron alive
+    except Exception:
         logger.exception("Conversation run stale sweep failed; will retry next run")

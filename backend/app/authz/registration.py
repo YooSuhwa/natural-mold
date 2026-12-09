@@ -39,7 +39,6 @@ CAPABILITY: Final = {
     "skill": "cap_create_skill",
     "agent": "cap_create_agent",
 }
-# Kinds whose rows carry a registration state (3.7); the others cannot be held for review.
 REVIEWED: Final = frozenset({"mcp_server", "tool"})
 WHO: Final = ("members", "granted")
 REVIEW: Final = ("off", "on")
@@ -121,8 +120,6 @@ async def holds(db: AsyncSession, ctx: OrgContext, kind: str) -> bool:
 
 async def admit(db: AsyncSession, ctx: OrgContext, kind: str) -> Registration:
     """Allow the creation or raise 403 ``capability_required``."""
-    # Reading the rule must not flush what the caller has staged: a creation refused
-    # later (a private binding, say) leaves the session as it found it.
     with db.no_autoflush:
         rule = await rule_for(db, ctx, kind)
         if rule == DEFAULT:

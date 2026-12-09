@@ -155,8 +155,6 @@ async def record_room_resume_input(db: AsyncSession, post: RoomResumeInput) -> C
         or not inserted_in_transaction(db, ConversationRun.__tablename__, post.run_id)
     ):
         raise _stale()
-    # The dispatcher authenticated the decision before creating its successor. A new object
-    # with the same IDs cannot transfer an answer, nor can the reference be replayed.
     transfer = db.info.pop(post, None)
     if transfer is None:
         raise _stale()
@@ -287,8 +285,6 @@ async def admit_room_resume(
             "connection",
             "cancel",
         ):
-            # The native guard jumps straight to END. A cancelled connection must
-            # never release supplemental text to this child or a later retry.
             await mark_followup_review(
                 db, assignment_id=assignment_id, source_run_id=parent.id, placement="held"
             )
@@ -303,7 +299,7 @@ async def admit_room_resume(
     child = await room_context_for_run(db, run.id, actor=context, input_id=queued.id)
     from app.conversation_runs.jobs import room_job_type
     from app.conversation_runs.site import runs_on_worker
-    from app.services.conversation_run_queue_worker import _session_factory  # noqa: PLC2701
+    from app.services.conversation_run_queue_worker import _session_factory
 
     job_type = room_job_type(
         queued.admission_detector_version,
@@ -312,7 +308,6 @@ async def admit_room_resume(
     )
     if await runs_on_worker(_session_factory(), job_type):
         await enqueue_run(db, child, run_id=run.id, input_id=queued.id)
-    # In local execution mode the ordinary queue sweep launches claimed inputs after commit.
     return run.id
 
 

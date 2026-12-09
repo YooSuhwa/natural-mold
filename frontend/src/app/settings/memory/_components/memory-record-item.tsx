@@ -35,7 +35,6 @@ import {
 import type { MemoryRecord } from '@/lib/types'
 import { formatDisplayDate, formatDisplayDateTime } from '@/lib/utils/display-format'
 
-/** Flag keys whose value is truthy, minus the one the sensitivity badge already shows. */
 function activeFlags(memory: MemoryRecord): string[] {
   return Object.entries(memory.flags ?? {})
     .filter(([key, value]) => Boolean(value) && key !== memory.sensitivity)

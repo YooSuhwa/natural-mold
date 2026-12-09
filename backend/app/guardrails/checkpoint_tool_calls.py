@@ -54,7 +54,6 @@ async def protect_tool_calls(guard: Guard, message: AIMessage) -> AIMessage:
 
     if not records:
         return message
-    # Anthropic content blocks and OpenAI's original JSON may duplicate parsed arguments.
     for slot, text in message_texts(0, message):
         if slot.kind == "block" and isinstance(message.content, list):
             block = message.content[slot.key[0]]
@@ -84,7 +83,6 @@ def pending_call_refusal(request: Any) -> ToolMessage | None:
     for message in reversed(messages):
         if not isinstance(message, AIMessage):
             continue
-        # A call ID may reappear on a later turn. Only its current issuer may deny it.
         if not any(t.get("id") == call["id"] for t in message.tool_calls):
             return None
         records = message.response_metadata.get(CHECKPOINT_TOOL_BLOCK_MARKER)

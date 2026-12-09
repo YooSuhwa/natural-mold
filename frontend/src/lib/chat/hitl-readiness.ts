@@ -19,7 +19,6 @@ export function canRespondToAction(hitl: HiTLContextValue | null, args: unknown)
   return hitl?.canRespondTo?.(id, index) ?? true
 }
 
-/** Keep a submitted answer visible while the next committed checkpoint is being read. */
 export function useApprovalGeneration(hitl: HiTLContextValue | null): string | null {
   const verified = hitl?.approvalGeneration ?? null
   const [last, setLast] = useState(verified)

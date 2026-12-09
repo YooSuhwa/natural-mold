@@ -201,7 +201,7 @@ async def test_the_caller_reads_the_answer_once_the_resumed_run_ends(
 
     monkeypatch.setattr(api_runs, "final_answer", answer)
     child = await _resume(await _request(), "approve", "approve")
-    await api_runs.settle(child, "interrupted", CONTEXT)  # waiting again: no change
+    await api_runs.settle(child, "interrupted", CONTEXT)
     assert (await _api_run(body["id"])).status == "waiting"
     await api_runs.settle(child, "completed", CONTEXT)
 
@@ -270,7 +270,7 @@ async def test_completed_resume_commits_only_its_masked_api_result_with_the_run(
 async def test_an_expired_request_fails_the_api_run(client, db, monkeypatch) -> None:
     body, headers, _seen = await _wait(client, db, monkeypatch)
     child = await _resume(await _request(), "reject", "reject", channel="expiry")
-    async with TestSession() as check:  # the sweep marks it expired as it resumes
+    async with TestSession() as check:
         row = await check.get(ApprovalRequest, (await _request()).id)
         assert row is not None
         row.status = "expired"
@@ -393,7 +393,6 @@ async def test_the_answer_is_the_last_message_with_its_secrets_masked(
 
     async with TestSession() as check:
         answer = await api_runs.final_answer(check, CONTEXT, conversation_id, ["sk-live-123"])
-        # The company gate: another company's thread is not read.
         other = OrgContext(org_id=uuid.uuid4(), tenant_id=uuid.uuid4(), user_id=TEST_USER_ID)
         with pytest.raises(NotFoundError):
             await api_runs.final_answer(check, other, conversation_id, [])
@@ -451,4 +450,4 @@ async def test_the_owner_decides_an_api_request_in_the_inbox(client, db, monkeyp
     assert (decided.json()["status"], decided.json()["channel"]) == ("approved", "inbox")
     [start_call] = started
     assert start_call["moldy_source"] == "resume"
-    assert (await _api_run(body["id"])).status == "waiting"  # until the resumed run ends
+    assert (await _api_run(body["id"])).status == "waiting"

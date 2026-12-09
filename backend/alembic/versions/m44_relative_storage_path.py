@@ -34,28 +34,15 @@ branch_labels = None
 depends_on = None
 
 
-# Tables whose rows may transitively reference an about-to-be-deleted
-# skill or marketplace_version. We clean them in dependency order before
-# deleting the parent so FK CASCADE / RESTRICT both behave.
-_ABSOLUTE_PREDICATE = (
-    "storage_path LIKE '/%' OR storage_path LIKE '%/worktrees/%'"
-)
+_ABSOLUTE_PREDICATE = "storage_path LIKE '/%' OR storage_path LIKE '%/worktrees/%'"
 
 
 def upgrade() -> None:
     bind = op.get_bind()
 
-    # 1. Drop marketplace activity that references doomed versions/skills.
-    #    These tables exist only when m40~m43 applied — guard with a
-    #    table check to keep the migration runnable on partial schemas.
     inspector = sa.inspect(bind)
     tables = set(inspector.get_table_names())
 
-    # marketplace_installations.installed_skill_id → skills.id (CASCADE)
-    # marketplace_publication_links.source_skill_id → skills.id (CASCADE)
-    # marketplace_item_acl, marketplace_versions, marketplace_items have
-    # no skills FK but their snapshots live on the same broken filesystem
-    # — wipe everything per ADR-018 §3.3 "clean slate" decision.
     if "marketplace_installations" in tables:
         bind.execute(sa.text("DELETE FROM marketplace_installations"))
     if "marketplace_publication_links" in tables:
@@ -67,8 +54,6 @@ def upgrade() -> None:
     if "marketplace_items" in tables:
         bind.execute(sa.text("DELETE FROM marketplace_items"))
 
-    # skill_credential_bindings is per-skill; clean the doomed skills'
-    # bindings explicitly so CASCADE doesn't have to.
     if "skill_credential_bindings" in tables:
         bind.execute(
             sa.text(
@@ -81,8 +66,6 @@ def upgrade() -> None:
             )
         )
 
-    # agent_skills.skill_id → skills.id (CASCADE) — DELETE on skills
-    # will follow, but doing it here keeps the SQL self-documenting.
     if "agent_skills" in tables:
         bind.execute(
             sa.text(
@@ -95,11 +78,9 @@ def upgrade() -> None:
             )
         )
 
-    # 2. Finally drop the skill rows themselves.
     if "skills" in tables:
         bind.execute(sa.text(f"DELETE FROM skills WHERE {_ABSOLUTE_PREDICATE}"))
 
 
 def downgrade() -> None:
-    # ADR-018 §7 — deleted rows cannot be reconstructed. No-op.
     pass

@@ -1,5 +1,3 @@
-// Skill domain types — mirrors backend `app/schemas/skill.py`.
-
 import type {
   ExecutionProfile,
   InstallationSummary,
@@ -36,7 +34,6 @@ export interface Skill {
   package_metadata: Record<string, unknown> | null
   credential_requirements?: readonly SkillCredentialRequirement[] | null
   execution_profile: ExecutionProfile | null
-  /** The skill's own approval default (skill editors set it). */
   approval_default?: ToolApprovalToolV1 | null
   current_revision_id?: string | null
   latest_evaluation_summary?: SkillLatestEvaluationSummary | null
@@ -44,7 +41,6 @@ export interface Skill {
   last_modified_at: string
   created_at: string
   updated_at: string
-  // ADR-017 Slice A — origin/publication/installation summaries
   origin_summary?: ResourceOriginSummary | null
   publication_summary?: ResourcePublicationSummary | null
   installation?: InstallationSummary | null

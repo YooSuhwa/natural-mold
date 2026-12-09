@@ -47,8 +47,6 @@ def collect_failure(
                 cls = re.search(r"^([\w.]+(?:Error|Exception))(?:\s*:\s*(.*))?", line)
                 if cls:
                     errors.append(cls[1])
-                    # PostgreSQL's relation and constraint names identify a broken migration/
-                    # scope. Leave SQL parameters and value-bearing exception text in temp logs.
                     name = re.search(
                         r'(?:table|relation|constraint|column) "([a-z_][a-z0-9_]{0,63})"',
                         cls[2] or "",
@@ -81,7 +79,6 @@ def _opaque_id(value: str) -> str:
     try:
         return str(UUID(value))
     except ValueError:
-        # Protocol-visible IDs can be opaque. Retain equality without storing arbitrary text.
         return "sha256:" + hashlib.sha256(value.encode()).hexdigest()
 
 
@@ -158,7 +155,6 @@ def cutover_attachments(results: list[dict], owned_root: Path) -> dict:
             if name in captured or att.get("contentType") != "application/json":
                 raise ValueError("Duplicate or invalid cutover attachment")
             body = _attachment_body(att, owned_root, "cutover")
-            # Export only the known identifier, status and digest fields. Extra input is dropped.
             captured[name] = (
                 schemas[name].model_validate_json(body).model_dump(mode="json", by_alias=True)
             )
@@ -195,7 +191,6 @@ def _specs(
 
 
 def _error_source(result: dict, spec: str) -> dict:
-    # Assertion messages can contain raw expected/received text, selectors and credentials.
     error = result.get("error") or {}
     for location in (error.get("location"), result.get("errorLocation")):
         if not isinstance(location, dict):
@@ -209,8 +204,6 @@ def _error_source(result: dict, spec: str) -> dict:
 
 
 def _assertion_shape(error: dict) -> dict:
-    # Playwright's result.error contains a colorized message, snippet and stack. Preserve the
-    # matcher and operand types while keeping actual values, browser text and URLs private.
     message = re.sub(r"\x1b\[[0-9;]*m", "", (error.get("message") or "")[:16000])
     matcher = re.search(r"expect\([^\n]{0,90}\)\.(?:not\.)?(to[A-Z][A-Za-z]+)\(", message)
     names = {
@@ -259,7 +252,6 @@ def _assertion_shape(error: dict) -> dict:
     return diagnostic
 
 
-# Route labels are fixed literals. Playwright annotations can contain IDs and private URLs.
 _RELOAD_ROUTES = {
     r"/api/conversations/[^/?#]+/ag-ui/(snapshot|stream|runs|events)": "ag_ui",
     (
@@ -343,8 +335,6 @@ def _perf_metrics(result: dict) -> dict | None:
 
 def _within_perf_bounds(metrics: dict) -> bool:
     ttft, total, spread = (metrics[key] for key in ("ttft_ms", "total_ms", "spread_ms"))
-    # The spec asserts strict bounds on unrounded times. Math.round can place a passing
-    # sample exactly on a bound and round(total - ttft) can differ by a millisecond.
     return ttft <= 20_000 and total <= 40_000 and spread >= 1500 and abs(total - ttft - spread) <= 1
 
 
@@ -495,8 +485,6 @@ def _waterfall_attachment(result: dict, owned_root: Path, expected_mode: str) ->
     missing = {key: [row["ordinal"] for row in rows if row[key] is None] for key in _PHASES}
     if any(missing.values()):
         errors.add("incomplete_phase_observations")
-    # One transaction, network packet or DOM mutation may deliver several ordinal values together.
-    # V3 can publish before a journal transaction commits, so commit -> network is a signed delta.
     for key in _PHASES:
         present = [row[key] for row in rows if row[key] is not None]
         if present != sorted(present):

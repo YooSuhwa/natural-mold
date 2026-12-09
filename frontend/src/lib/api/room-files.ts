@@ -16,9 +16,7 @@ function decodeText(bytes: ArrayBuffer): string {
   try {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
     if (!text.includes('\0')) return text
-  } catch {
-    // Reject undecodable bytes even when the OS labeled the file as text.
-  }
+  } catch {}
   throw new ApiError(415, 'ROOM_FILE_UNSUPPORTED', 'Invalid UTF-8 text')
 }
 

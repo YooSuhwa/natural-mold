@@ -28,7 +28,6 @@ def _safe_id(value: str) -> str:
     try:
         return str(UUID(value))
     except ValueError:
-        # Protocol and model IDs are opaque. Keep equality across captures without exposing text.
         return "sha256:" + hashlib.sha256(value.encode()).hexdigest()
 
 
@@ -124,8 +123,6 @@ def typescript_receipts(root: Path, output: Path, env: dict[str, str], logs: Pat
         return rows
 
     if node and version and available:
-        # The verifier exits on the first invalid capture. Replay independently to retain all
-        # successful checks and still record the batch failure.
         batch = verify(node, available)
         if batch is None:
             errors.append("sdk_batch_failed")

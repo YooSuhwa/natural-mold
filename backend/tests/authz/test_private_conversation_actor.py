@@ -30,11 +30,8 @@ pytest_plugins = ["tests.authz.private_scope_fixture"]
 async def test_service_reader_does_not_return_other_company_history(
     db: AsyncSession, private_scopes: PrivateScopes, retained_conversation: Conversation
 ) -> None:
-    # Given a retained company-A conversation and the same user's company-B scope.
     assert private_scopes.second.org_id != retained_conversation.org_id
-    # When the compatibility service reader is called for that foreign ID.
     row = await get_conversation(db, retained_conversation.id, private_scopes.second)
-    # Then private content remains absent outside its declared organization.
     assert row is None
 
 

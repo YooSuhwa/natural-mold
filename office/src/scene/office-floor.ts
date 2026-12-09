@@ -25,7 +25,6 @@ export function officeFloor(room: ReturnType<typeof createRoom>) {
   const loungeBoxes = room.lounge.footprint().map(bounds);
   boxes.push(...loungeBoxes);
   const limits = { left: -17.625, right: 14, back: -9, front: 9 };
-  // Prevent walking off the landing or greenhouse into the gap beside the building.
   for (const [back, front] of [
     [-9, -1.2],
     [1.2, 3.25],
@@ -57,8 +56,6 @@ export function officeFloor(room: ReturnType<typeof createRoom>) {
   function standing(id: string, use: Vector3): Place {
     return { id, use, approach: use };
   }
-  // Leave room for a large employee between the bookcase-side waiting place
-  // and the server rack directly behind it.
   const meetingWait = [[-5.35, -2.65], [-3.35, -3.85]].map(([x, z], i) =>
     standing(
       "meeting-wait-" + i,
@@ -70,8 +67,6 @@ export function officeFloor(room: ReturnType<typeof createRoom>) {
     p.x -= 1.7 * i;
     return standing("approval-" + i, p);
   });
-  // The route planner can reserve a passage through either automatic door.
-  // Each simulated step is then stopped at the closed leaves by OfficeTraffic.
   const doorways = {
     entrance: room.doors.entrance.group.localToWorld(new Vector3(0, 0, 0.25)),
     greenhouse: room.doors.greenhouse.group.localToWorld(

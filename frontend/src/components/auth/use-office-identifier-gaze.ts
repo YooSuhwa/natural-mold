@@ -1,7 +1,6 @@
 import { useContext, useRef, type DOMAttributes } from 'react'
 import { OfficeSproutSignals } from './office-sprout-signals'
 
-/** Read the public identifier's caret inside its form. The portrait receives screen coordinates. */
 export function useOfficeIdentifierGaze(): DOMAttributes<HTMLInputElement> | undefined {
   const sprout = useContext(OfficeSproutSignals)
   const measure = useRef<CanvasRenderingContext2D | null>(null)
@@ -24,8 +23,6 @@ export function useOfficeIdentifierGaze(): DOMAttributes<HTMLInputElement> | und
       return
     }
     ctx.font = style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily
-    // Native email inputs do not expose selectionStart. Track public-field pointer,
-    // text edits and caret keys here; only bounded screen coordinates leave the form.
     const text = input.value
     let offset = Math.max(
       0,
@@ -47,7 +44,6 @@ export function useOfficeIdentifierGaze(): DOMAttributes<HTMLInputElement> | und
     if (navigation === 'End') offset = text.length
     if (navigation === 'ArrowLeft') offset = Math.max(0, offset - 1)
     if (navigation === 'ArrowRight') offset = Math.min(text.length, offset + 1)
-    // LDAP identifiers use a native text input and expose the exact selection.
     offset = input.selectionStart ?? offset
     caret.current = { offset, length: text.length }
     sprout.lookAt(

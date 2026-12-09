@@ -37,7 +37,6 @@ from app.agent_runtime.run_secrets import reset_run_secrets, set_run_secrets
 from app.agent_runtime.runtime_config import PreparedRunBinding, PreparedRunLease
 from app.agent_runtime.runtime_hydration_guard import post_marker_execution
 
-# ``stream_input`` default: feed the lease's frozen converted messages.
 USE_LEASE_MESSAGES: Any = object()
 
 

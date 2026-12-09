@@ -166,4 +166,3 @@ class RunTaskRegistry:
                     "timed out waiting for %d conversation run task(s) during shutdown",
                     len(tasks),
                 )
-        # Each task removes its own registration. A run may have started during shutdown.

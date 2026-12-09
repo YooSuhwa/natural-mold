@@ -26,7 +26,6 @@ async def test_a_refused_schedule_request_feeds_no_memo_and_no_preview(refused: 
 
     async def invoke(cfg: Any, messages: list[dict[str, str]], **_kwargs: Any) -> str:
         if refused:
-            # What the guardrail or RefusalNoticeMiddleware records inside the root graph.
             with patch.object(
                 history, "get_config", lambda: {"configurable": {"checkpoint_ns": ""}}
             ):

@@ -17,7 +17,6 @@ from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.message_event import MessageEvent, MessageEventChunk
 
-# Keep one extra character so the evidence view can report truncation.
 _PUBLIC_PREFIX = 1501
 _INPUT_PREVIEW = 500
 
@@ -40,8 +39,6 @@ class ArchivePublicText:
             len(public) == _PUBLIC_PREFIX and archive_text.startswith(public)
         ):
             return public
-        # Only the write-time redacted copy can be returned. Validate its visible
-        # anchors in sequence so reusing a different message's ID is not evidence.
         parts = public.split(REDACTED_SENSITIVE_FIELD)
         if len(parts) == 1 or not archive_text.startswith(parts[0]):
             return None
@@ -124,8 +121,6 @@ def _boundaries(
     conversation: Conversation,
     source: type[MessageEvent] | type[MessageEventChunk],
 ) -> Select:
-    # Filter on the database. Trace batches also contain tool bodies, many deltas
-    # and checkpoints, none of which the evidence reader needs to load.
     elements = _event_items(db, source)
     event = elements.c.value
     data = event["data"]
@@ -190,7 +185,6 @@ async def load_archive_public_text(
         if preview:
             result.user_previews.add(preview)
     pending: dict[tuple[str, str], _PublishedMessage] = {}
-    # Legacy header batches precede subsequently appended chunk batches in replay.
     for source in (MessageEvent, MessageEventChunk):
         rows = await db.stream(
             _boundaries(db, conversation, source).execution_options(yield_per=100)

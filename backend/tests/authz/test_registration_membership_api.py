@@ -26,13 +26,11 @@ pytest_plugins = ["tests.authz.org_context_fixture"]
 async def test_default_builder_policy_grants_builder_without_operator_or_company_admin(
     db: AsyncSession, raw_client: AsyncClient
 ) -> None:
-    # Given: the default org grants builder to new members and first-admin promotion is off.
     organization = await seed_registration_default(db)
     organization.settings = {"default_member_role": "builder"}
     await db.commit()
     with pytest.MonkeyPatch.context() as options:
         options.setattr(settings, "allow_first_user_as_admin", False)
-        # When: the account signs up.
         result = await raw_client.post(
             "/api/auth/register",
             json={
@@ -41,7 +39,6 @@ async def test_default_builder_policy_grants_builder_without_operator_or_company
                 "name": "Builder",
             },
         )
-    # Then: the org role grants creation capability without company/platform authority.
     assert result.status_code == 201
     user_id = UUID(result.json()["user"]["id"])
     assert result.json()["user"]["is_super_user"] is False
@@ -63,7 +60,6 @@ async def test_default_builder_policy_grants_builder_without_operator_or_company
 async def test_group_removed_after_issuance_rolls_back_new_account_and_invitation_consumption(
     db: AsyncSession, raw_client: AsyncClient, org_fixture: OrgFixture
 ) -> None:
-    # Given: an invitation referring to a group which is later removed.
     await grant_admin(db, org_fixture)
     group = await db.scalar(select(Group).where(Group.org_id == org_fixture.first))
     assert group is not None
@@ -77,7 +73,6 @@ async def test_group_removed_after_issuance_rolls_back_new_account_and_invitatio
     await db.commit()
     with pytest.MonkeyPatch.context() as options:
         options.setattr(settings, "registration_policy", "invite_only")
-        # When: signup creates the account but the invitation's group preflight fails.
         result = await raw_client.post(
             "/api/auth/register",
             json={
@@ -87,7 +82,6 @@ async def test_group_removed_after_issuance_rolls_back_new_account_and_invitatio
                 "invitation_token": created.json()["token"],
             },
         )
-    # Then: the flushed account is rolled back and the link is not consumed.
     assert result.status_code == 409
     assert result.json()["error"]["code"] == "invitation_group_unavailable"
     assert await db.scalar(select(User.id).where(User.email == "late-failure@example.com")) is None
@@ -98,7 +92,6 @@ async def test_group_removed_after_issuance_rolls_back_new_account_and_invitatio
 async def test_closed_registration_refuses_even_a_valid_invitation(
     db: AsyncSession, raw_client: AsyncClient, org_fixture: OrgFixture
 ) -> None:
-    # Given: a valid invitation issued before account signup was closed.
     await grant_admin(db, org_fixture)
     created = await raw_client.post(
         f"/api/orgs/{org_fixture.first}/invitations",
@@ -108,7 +101,6 @@ async def test_closed_registration_refuses_even_a_valid_invitation(
     assert created.status_code == 201
     with pytest.MonkeyPatch.context() as options:
         options.setattr(settings, "registration_policy", "closed")
-        # When: the invited email attempts account creation.
         result = await raw_client.post(
             "/api/auth/register",
             json={
@@ -118,7 +110,6 @@ async def test_closed_registration_refuses_even_a_valid_invitation(
                 "invitation_token": created.json()["token"],
             },
         )
-    # Then: the invitation cannot reopen closed account creation or consume the link.
     assert result.status_code == 403
     assert (
         await db.scalar(select(User.id).where(User.email == "closed-valid-link@example.com"))

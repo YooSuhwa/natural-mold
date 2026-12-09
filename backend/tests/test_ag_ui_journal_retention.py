@@ -41,7 +41,6 @@ async def test_agent_purge_retains_gap_in_authenticated_source_sequence(
                 db, conversation_id=cid, assistant_msg_id=str(rid), events_chunk=[_raw(n, rid, cid)]
             )
             await db.flush()
-        # A terminal flush survived but the batch immediately before it was lost.
         await db.execute(
             update(MessageEventChunk)
             .where(MessageEventChunk.assistant_msg_id == str(rid), MessageEventChunk.seq_start == 2)
@@ -71,8 +70,6 @@ async def test_agent_purge_retains_gap_in_authenticated_source_sequence(
             db, conversation=conversation, physical_run_id=rid, after=1
         )
         assert missing.gap and not missing.entries
-        # Tampering with a retained range while preserving the event checksum
-        # cannot make the archive pass the transaction-B verification.
         records[1].sequence_start = records[1].sequence_end = 1
         await db.flush()
         assert not await verify_history_manifest(db, manifest)

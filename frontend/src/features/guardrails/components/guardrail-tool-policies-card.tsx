@@ -44,11 +44,6 @@ interface Editing {
   saved: ToolPolicy | null
 }
 
-/**
- * Company policy per tool or MCP server (tool-governance-plan 3.4): switch it off, limit
- * the approval modes agents may pick and set the mode it starts from. Members read the
- * list; company admins edit it, and see which agent settings stop applying before saving.
- */
 export function GuardrailToolPoliciesCard({
   tenantId,
   isAdmin,
@@ -214,7 +209,6 @@ function ToolPolicyEditor({
       }
     : EMPTY
   const [draft, setDraft] = useState<ToolPolicyUpdate>(start)
-  // What saving would undo, for the draft it was asked about.
   const [preview, setPreview] = useState<ToolPolicyImpact | null>(null)
 
   const allowed = draft.allowed_modes ?? MODES
@@ -241,7 +235,6 @@ function ToolPolicyEditor({
     const keeps = draft.default_mode && next.includes(draft.default_mode)
     change({
       allowed_modes: next.length === MODES.length ? null : next,
-      // One allowed mode is the default; a default outside the allowed modes goes.
       default_mode: next.length === 1 ? next[0] : keeps ? draft.default_mode : null,
       rule:
         (next.length === 1 ? next[0] : keeps ? draft.default_mode : null) === 'when'

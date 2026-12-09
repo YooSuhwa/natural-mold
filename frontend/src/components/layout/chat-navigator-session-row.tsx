@@ -62,14 +62,11 @@ export function ChatNavigatorSessionRow({
   const tRunStatus = useTranslations('sidebar.agents.session.status')
   const runtimeStatuses = useAtomValue(conversationRuntimeStatusAtom)
   const shortcutPreviewActive = useAtomValue(shortcutPreviewActiveAtom)
-  // 서버 진실(active_run, 1초 폴링) + 같은 탭 스트리밍의 즉시 오버레이(atom)
   const runStatus = conversation.active_run?.status
   const isRunning = isActiveRunStatus(runStatus) || runtimeStatuses[conversation.id] === 'running'
   const needsAttention = !isRunning && isInterruptedRunStatus(runStatus)
   const href = `/agents/${conversation.agent_id}/conversations/${conversation.id}`
   const unreadCount = conversation.unread_count ?? 0
-  // 스케줄 트리거가 마지막으로 활동한 대화 — "밤샘 다이제스트" 배지.
-  // 주의: 목록 필터용 origin 컬럼(source, 항상 "ui")과 다른 필드다.
   const isScheduleActivity = conversation.last_activity_source === 'schedule'
 
   function handleSessionClick() {
@@ -119,7 +116,6 @@ export function ChatNavigatorSessionRow({
               }
             >
               <AgentAvatar imageUrl={agent.image_url} name={agent.name} size="xs" />
-              {/* 툴팁은 hover 전용이라 스크린리더용 이름을 DOM에 남긴다 */}
               <span className="sr-only">{agent.name}</span>
             </TooltipTrigger>
             <TooltipContent side="top">{agent.name}</TooltipContent>

@@ -14,8 +14,6 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
 function recordPublicRun(timing: Timing, route: Route, value: unknown) {
   if (typeof value !== 'string' || !value.length || value.length > 1024) return
-  // AG-UI public IDs are opaque and may contain arbitrary text. Preserve
-  // equality between the header and RUN_STARTED without storing that text.
   const id = uuid.test(value)
     ? value.toLowerCase()
     : 'sha256:' + createHash('sha256').update(value).digest('hex')
@@ -232,8 +230,6 @@ export async function installStreamPerfTiming(
       return
     }
     try {
-      // CDP reads a native copy. The application's original fetch and stream
-      // consumer retain their original buffering, cancellation, and backpressure.
       const { bufferedData } = await cdp.send('Network.streamResourceContent', {
         requestId: event.requestId,
       })
@@ -245,8 +241,6 @@ export async function installStreamPerfTiming(
         position = end
       }
       if (position < buffered.length) {
-        // No dataReceived timestamp for the rest of the initial buffer: headers
-        // were observed but an exact timestamp for those bytes is unavailable.
         stream.feed(buffered.subarray(position), null)
       }
       for (const item of stream.earlyBytes) stream.feed(item.data, item.at)

@@ -62,8 +62,6 @@ async def with_compaction_starts(
                 yield item
         return
 
-    # The graph runs in one task for its entire lifetime. A single pending graph
-    # event plus the one-shot notification bound the queue even for a slow reader.
     queue: asyncio.Queue[IngestedProtocolEvent | SummaryStart | None] = asyncio.Queue()
     consumed = asyncio.Event()
     started = False

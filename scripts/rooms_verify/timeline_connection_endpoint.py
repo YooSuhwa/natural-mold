@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 
 FIXTURE_CLIENT_ID = "rooms-connection-probe-client"
-FIXTURE_CLIENT_SECRET = "rooms-connection-probe-dummy"  # noqa: S105
+FIXTURE_CLIENT_SECRET = "rooms-connection-probe-dummy"
 _ORIGIN_ENV = "ROOMS_CONNECTION_FIXTURE_ORIGIN"
 _PATH = "/v1/search/news.json"
 _QUERY = {"query": "Room reports", "display": "1", "start": "1", "sort": "sim"}
@@ -82,8 +82,6 @@ class _NewsTransport(httpx.AsyncHTTPTransport):
             raise AssertionError(
                 "Unexpected news destination, search parameters or test credential"
             )
-        # Preserve the request constructed by the registered tool, including authentication.
-        # Only the transport destination changes; no proxy or public DNS lookup is used.
         local = self.origin.copy_with(path=_PATH, query=request.url.query)
         return await super().handle_async_request(
             httpx.Request(
@@ -151,7 +149,7 @@ async def connection_endpoint(stack: TimelineStack) -> AsyncIterator[NewsEndpoin
         await worker.stop()
         try:
             worker.env[_ORIGIN_ENV] = endpoint.origin
-            await worker._start(  # noqa: SLF001 -- same worker lifecycle and native heartbeats
+            await worker._start(
                 "worker", ["timeline_connection_endpoint", "--types", ",".join(worker.job_types)]
             )
             yield endpoint

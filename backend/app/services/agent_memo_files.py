@@ -31,7 +31,6 @@ def _read_text(path: Path) -> str:
     try:
         return path.read_text(encoding="utf-8")
     except FileNotFoundError:
-        # An editor may have cleared the memo while this request was reading it.
         return ""
 
 
@@ -73,8 +72,6 @@ async def commit_then_write(
                 tmp.replace(path)
 
         try:
-            # Keep the memo locked through publication if a client disconnects
-            # while the database commit is in flight.
             await finish_then_cancel(publish())
         finally:
             if tmp is not None:

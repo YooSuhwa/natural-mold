@@ -13,23 +13,16 @@ import type { TenantOverviewDetail } from '@/lib/types/tenant-admin'
 export interface CompanyScope {
   tenantId: string
   overview: TenantOverviewDetail
-  /** Company admin (`can_manage_tenant` + `can_manage_tenant_catalog`). */
   isAdmin: boolean
 }
 
 interface CompanyAdminGateProps {
   title: string
   description: string
-  /** Admin-only screens (S06, S07) show nothing else to members and auditors. */
   requireAdmin?: boolean
   children: (scope: CompanyScope) => ReactNode
 }
 
-/**
- * Company settings frame (S05–S07). Fails closed: nothing renders until the caller's
- * company authority (`GET /api/tenants/{id}` `access`) has loaded, and a load error
- * shows the shared error state instead of controls. The server still enforces every call.
- */
 export function CompanyAdminGate({
   title,
   description,

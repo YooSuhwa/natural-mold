@@ -25,7 +25,6 @@ import { OrgPageFrame } from './org-page-frame'
 const BOXES: readonly RequestBox[] = ['inbox', 'outbox', 'handled']
 const DAY_MS = 86_400_000
 
-/** S18 요청함: received (approve/deny), sent (cancel) and handled requests (plan 10.9). */
 export function OrgAccessRequestsContent() {
   const t = useTranslations('orgAdmin.requests')
   return (
@@ -85,7 +84,7 @@ function RequestRow({ request, box }: { request: AccessRequestView; box: Request
   const tLevel = useTranslations('sharing.level')
   const decide = useDecideAccessRequest()
   const pending = request.status === 'pending'
-  const [now] = useState(() => Date.now()) // render-stable "today" for the expiry countdown
+  const [now] = useState(() => Date.now())
   const days = Math.max(0, Math.ceil((Date.parse(request.expires_at) - now) / DAY_MS))
 
   const run = (decision: AccessDecision, done: 'approved' | 'denied' | 'cancelled') =>

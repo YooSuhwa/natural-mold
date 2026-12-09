@@ -22,7 +22,7 @@ def _grant(number: int, resource_type: str, relation: str, principal_type: str, 
 
 
 def _snapshot(*grants: rows.GrantRow, **changes: object) -> rows.Snapshot:
-    return replace(SNAPSHOT, grants=grants, **changes)  # type: ignore[arg-type]
+    return replace(SNAPSHOT, grants=grants, **changes)
 
 
 def _key(produced, user: str, relation: str, obj: str):
@@ -90,7 +90,7 @@ def test_run_sources_are_unioned_in_canonical_order():
                 condition_name="allowed_run_source",
                 condition_context=_sources("CHAT"),
             ),
-        ),  # fmt: skip
+        ),
         now=NOW,
     )
     assert _key(produced, ref("agent", A), "consumer", ref("mcp_server", mcp)) == [

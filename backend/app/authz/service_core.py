@@ -139,12 +139,10 @@ class AuthzDecisions:
         unique = list(dict.fromkeys(checks))
         if not unique:
             return set()
-        # Evaluate every conditional grant in a simultaneous batch at the same instant.
         evaluated_at = self._clock()
         queries = [self._query(*item, at=evaluated_at) for item in unique]
         timeout = None if deadline is None else max(0.0, deadline - anyio.current_time())
         try:
-            # A receipt may time out the external service without cancelling a database transaction.
             with anyio.fail_after(timeout):
                 decisions = await self._consulted().batch_check(queries, consistency=consistency)
         except TimeoutError as error:
@@ -206,7 +204,7 @@ class AuthzDecisions:
     async def shadow_decide(self, sample: ShadowSample) -> ShadowDecision:
         """C-06 recorder: the overlaid OpenFGA verdict, flagging revocation-only vetoes."""
         p, obj, visible = sample.principal, sample.obj, sample.min_visible
-        if sample.resource_org_id != p.org_id:  # missing (None) or foreign
+        if sample.resource_org_id != p.org_id:
             return ShadowDecision(Verdict.NOT_FOUND)
         items = [(visible, obj)] if visible else []
         raw = await self._fga_batch(p, [*items, (sample.permission, obj)])

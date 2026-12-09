@@ -137,10 +137,8 @@ async def ingest_changed_files(
     fence: RunFence | None = None,
     goal_output_receipt: bool = False,
 ) -> list[dict[str, object]]:
-    # Call-time facade lookup: see snapshot_output_dir.
     from app.services.artifact_service import _sha256_file
 
-    # Hold the run row through the blob write, version insert and caller's commit.
     fence = fence or current_run_fence()
     if fence is not None:
         run = await lock_run_fence(db, fence)

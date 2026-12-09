@@ -117,7 +117,6 @@ class AgentGuardrailBinding(Base):
     )
     mode: Mapped[str] = mapped_column(String(20), default="inherit")
     template_ref: Mapped[str | None] = mapped_column(String(80))
-    # {rule_id: {"enabled": bool, "action": str}}; locked rules ignore it.
     rule_overrides: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     updated_by: Mapped[UUID | None] = mapped_column(
         ForeignKey(

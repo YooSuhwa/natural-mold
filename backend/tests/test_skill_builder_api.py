@@ -87,10 +87,8 @@ async def test_start_create_session(client: AsyncClient, db: AsyncSession, tmp_p
     assert response.status_code == 201, response.text
     body = response.json()
     assert body["mode"] == "create"
-    # v2: 세션은 빌더 챗 상태 기계의 ACTIVE로 시작한다.
     assert body["status"] == "active"
     assert body["source_skill_id"] is None
-    # v2: 히든 에이전트의 draft conversation + 워크스페이스가 붙는다.
     assert body["conversation_id"] is not None
     assert body["agent_id"] is not None
     assert (tmp_path / "skill-drafts" / body["id"]).is_dir()
@@ -127,7 +125,6 @@ async def test_start_lazy_seeds_hidden_agent_once(client: AsyncClient, db: Async
     assert len(hidden_agents) == 1
     assert str(hidden_agents[0].id) == first.json()["agent_id"]
 
-    # 히든 에이전트는 에이전트 목록에 노출되지 않는다.
     agents = await client.get("/api/agents")
     assert first.json()["agent_id"] not in {a["id"] for a in agents.json()}
 
@@ -236,7 +233,6 @@ async def test_start_improve_session_snapshots_owned_skill(
     assert body["source_skill_id"] == str(skill.id)
     assert body["base_content_hash"] == skill.content_hash
     assert body["base_snapshot"]["files"][0]["path"] == "SKILL.md"
-    # v2: improve 시드 — 원본 스킬 파일이 워크스페이스로 복사된다.
     seeded = tmp_path / "skill-drafts" / body["id"] / "SKILL.md"
     assert seeded.is_file()
     assert seeded.read_text() == _skill_content()

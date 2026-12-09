@@ -47,7 +47,7 @@ export function useDecideAccessRequest() {
     },
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: accessRequestQueryKeys.all })
-      await qc.invalidateQueries({ queryKey: grantQueryKeys.all }) // an approval adds a grant
+      await qc.invalidateQueries({ queryKey: grantQueryKeys.all })
     },
   })
 }

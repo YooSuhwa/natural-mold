@@ -52,8 +52,6 @@ def checkpoint_channel_values(checkpoint_tuple: CheckpointTuple) -> dict[str, Js
     channel_values = checkpoint.get("channel_values")
     if not isinstance(channel_values, Mapping):
         return {}
-    # START holds pending graph input (including fork Overwrite operations) until the first step.
-    # Only committed channel values belong in a public snapshot.
     return {
         str(key): serialize_checkpoint_value(value)
         for key, value in channel_values.items()

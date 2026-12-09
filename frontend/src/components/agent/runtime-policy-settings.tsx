@@ -32,7 +32,6 @@ export interface RuntimePolicySettingsProps {
   readonly contextWindow: number | null
   readonly surface: RuntimePolicySettingsSurface
   readonly collapsible?: boolean
-  /** The agent's connected subagents: each can be allowed to run in the background. */
   readonly subAgents?: readonly LinkedSubAgent[]
 }
 
@@ -67,8 +66,6 @@ function updateTodo(policy: RuntimePolicyV1, enabled: boolean): RuntimePolicyV1 
 }
 
 function updateReference(policy: RuntimePolicyV1, change: ReferencePolicyV1): RuntimePolicyV1 {
-  // Only what differs from the default is stored: past conversations are connected and
-  // requests to other conversations are not, so those keys are removed instead of set.
   const pastConversations =
     change.past_conversations ?? policy.reference?.past_conversations ?? true
   const conversationMessages =
@@ -85,14 +82,12 @@ function updateReference(policy: RuntimePolicyV1, change: ReferencePolicyV1): Ru
   }
 }
 
-/** Goals allowed is the default: the section is stored only to turn them off. */
 function updateGoals(policy: RuntimePolicyV1, enabled: boolean): RuntimePolicyV1 {
   const rest = { ...policy }
   delete rest.goals
   return enabled ? rest : { ...rest, goals: { enabled: false } }
 }
 
-/** `null` takes the subagent out; the section goes with its last subagent. */
 function updateAsyncSubagent(
   policy: RuntimePolicyV1,
   agentId: string,
@@ -128,8 +123,6 @@ export function RuntimePolicySettings({
   const invalidBalancedSelection = balancedSelected && !contextWindowAvailable
   const controlDisabled = isRecommended
   const balancedHelpId = 'runtime-policy-balanced-help'
-  // A feature the organization does not have on: the control is locked and says why, and the
-  // agent's saved value stays as it is so it works again once the feature is turned on.
   const pastBlock = useMySettingBlock(CHAT_PAST_CONVERSATIONS, 'agent')
   const messagesBlock = useMySettingBlock(CHAT_CONVERSATION_MESSAGES, 'agent')
   const asyncBlock = useMySettingBlock(AGENTS_ASYNC_SUBAGENTS, 'agent')

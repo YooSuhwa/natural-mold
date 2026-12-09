@@ -139,7 +139,6 @@ export default function RealRoomCanvas(props: RealRoomCanvasProps) {
   useLayoutEffect(() => {
     const element = host.current;
     if (!element) return;
-    // Each effect lifetime gets a fresh WebGL context, including StrictMode replay.
     const canvas = document.createElement("canvas");
     canvas.setAttribute("role", "img");
     canvas.setAttribute("aria-label", latest.current.label);
@@ -220,8 +219,6 @@ export default function RealRoomCanvas(props: RealRoomCanvasProps) {
       event.preventDefault();
       latest.current.onAvailable(false);
     }
-    // The reader drops its snapshot on pagehide. Save the camera before that
-    // invalidates the cast, then require a fresh membership check on Back.
     function leave() {
       remember();
       scope.current = null;

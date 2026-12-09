@@ -116,7 +116,6 @@ async def test_two_immutable_skills_share_only_the_private_document(tmp_path: Pa
 
     stages: list[benchmark.Package] = []
     for role in ("edit", "verify"):
-        # Same path, different bytes. Either stage fails if it receives the other package.
         script = f"import sys\nassert sys.argv[1] == {role!r}\n".encode() + benchmark.SCRIPT
         files = {"step.py": script}
         stages.append(

@@ -22,7 +22,6 @@ pytestmark = pytest.mark.integration
 async def test_bootstrap_empty_store_then_reuses_exact_model(
     openfga_url: str, dialect: str
 ) -> None:
-    # Given: a unique OpenFGA store and empty source version table.
     settings = AuthzSettings(
         openfga_api_url=openfga_url,
         openfga_api_token=SecretStr("p0-sdk-local-dummy"),
@@ -46,12 +45,10 @@ async def test_bootstrap_empty_store_then_reuses_exact_model(
         async with OpenFgaClient(sdk_configuration(settings)) as sdk:
             try:
                 async with AsyncSession(engine) as db:
-                    # When: a first bootstrap deploys the canonical model.
                     first = await bootstrap(db, sdk, settings)
                     await db.commit()
                     settings.openfga_store_id = first.store_id
                     assert first.changed
-                    # Then: the model ID is durable, and a repeat creates no new version.
                     second = await bootstrap(db, sdk, settings)
                     await db.commit()
                     assert second.model_id == first.model_id

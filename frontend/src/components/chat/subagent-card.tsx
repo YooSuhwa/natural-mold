@@ -83,7 +83,6 @@ function scopedMessageKey(message: BaseMessage, subagentId: string, index: numbe
 
 const OUTPUT_SUMMARY_MAX_CHARS = 140
 
-/** 완료된 서브에이전트의 output 첫 의미 줄 — 접힌 pill에서도 결과가 보이게. */
 function outputSummaryLine(output: string): string {
   const line = output
     .split('\n')

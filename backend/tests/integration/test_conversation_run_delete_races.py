@@ -391,8 +391,6 @@ async def test_run_first_user_delete_refuses_resource_transfer_and_preserves_gra
                     tasks.start_soon(remove)
                     with anyio.fail_after(5):
                         await attempted.wait()
-                    # E-02 (fcdcda1c): owned resources refuse before any account lock, so
-                    # the uncommitted run no longer blocks the delete; it answers 409 at once.
                     with anyio.fail_after(5):
                         await finished.wait()
                     await create_db.commit()
@@ -454,8 +452,6 @@ async def test_run_creation_user_fence_allows_memory_settings_insert_before_comm
     ``KEY SHARE`` foreign-key lock on that user row. The create fence must be
     compatible with that insert while still blocking a delete.
     """
-    # A blocked insert waits forever, so the memory session gets a lock_timeout
-    # instead of a wall-clock deadline: only a lock wait fails the test, not a slow runner.
     bind = pg_factory.kw["bind"]
     memory_engine = create_async_engine(
         bind.url, connect_args={"server_settings": {"lock_timeout": "2s"}}
@@ -463,12 +459,8 @@ async def test_run_creation_user_fence_allows_memory_settings_insert_before_comm
     memory_factory = async_sessionmaker(memory_engine, expire_on_commit=False)
     try:
         async with pg_factory() as create_db, memory_factory() as memory_db:
-            # Given: create_run has acquired its user/conversation fences but has
-            # not committed the new run yet.
             await _create_run(create_db, graph)
 
-            # When: the separately scoped runtime-memory session resolves its
-            # policy, lazily creating default user settings.
             with anyio.fail_after(30):
                 policy = await memory_service.resolve_effective_policy(
                     memory_db,
@@ -476,7 +468,6 @@ async def test_run_creation_user_fence_allows_memory_settings_insert_before_comm
                     agent_id=graph.agent_id,
                 )
 
-            # Then: the FK-backed insert completes before create_run commits.
             assert policy.read_enabled is True
             await create_db.rollback()
     finally:
@@ -504,7 +495,6 @@ async def test_prepared_recall_shares_the_locked_runs_transaction(
             await reader.execute(text("SET LOCAL lock_timeout = '2s'"))
             yield reader
 
-    # The default test sessions point to SQLite. Exercise every read and write on PostgreSQL.
     monkeypatch.setattr(memory_context, "recall_session", reader_for)
     monkeypatch.setattr(memory_embedder, "async_session", pg_factory)
     if ranking_timeout:
@@ -557,15 +547,12 @@ async def test_prepared_recall_shares_the_locked_runs_transaction(
         proof = live_proof(owner)
         assert proof is not None
         await owner.execute(text("SET LOCAL statement_timeout = '23s'"))
-        # A separate insert needs a foreign-key lock on this already locked conversation.
         with anyio.fail_after(15):
             _, briefs = await memory_context.load_memory_context_in(cfg, owner)
         expected_ids = [] if ranking_timeout else [str(record.id)]
         assert [brief["id"] for brief in briefs] == expected_ids
         assert (fact in (cfg.memory_recall_block or "")) is (not ranking_timeout)
         if commit and not ranking_timeout:
-            # The reader cannot see pending writes. A second prepare in this transaction
-            # must still re-use the exact selected record and its original receipt.
             _, repeated = await memory_context.load_memory_context_in(cfg, owner)
             assert repeated == briefs
             await conversation_run_service.transition_run(owner, locked_run, "running")

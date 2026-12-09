@@ -74,10 +74,10 @@ class DelegationReport:
     broken: list[BrokenLink] = field(default_factory=list)
     repaired: list[DelegatedLink] = field(default_factory=list)
     deferred: list[DelegatedLink] = field(default_factory=list)
-    unenforced: list[BrokenLink] = field(default_factory=list)  # would break; not acted on
-    failed: list[DelegatedLink] = field(default_factory=list)  # skipped, logged
+    unenforced: list[BrokenLink] = field(default_factory=list)
+    failed: list[DelegatedLink] = field(default_factory=list)
     revoked_grant_ids: list[UUID] = field(default_factory=list)
-    manager_cache: dict[UUID, set[UUID]] = field(default_factory=dict, repr=False)  # H-02
+    manager_cache: dict[UUID, set[UUID]] = field(default_factory=dict, repr=False)
     change: LifecycleChange = field(default_factory=LifecycleChange)
 
 
@@ -95,7 +95,7 @@ async def validate_delegations(
     org = await db.get(Organization, scope.org_id)
     if authz.mode == "legacy" or org is None:
         return report
-    if not dry_run:  # E-02 order: the org row before any link/grant read we act on
+    if not dry_run:
         await lock_delegations(db, OrgContext(org.id, org.tenant_id, user_id=org.id))
     links = await delegated_links(db, scope, org.tenant_id)
     held = {
@@ -114,16 +114,16 @@ async def validate_delegations(
         elif verdict == "lost" and (has_grant or link.table in _COLUMNS):
             report.broken.append(BrokenLink(link, reason))
         elif verdict == "ok" and not has_grant and link.table in _COLUMNS:
-            report.repaired.append(link)  # never the model credential: no silent re-grant
+            report.repaired.append(link)
     if dry_run:
         return report
     grants = service or GrantService()
     outbox: list[UUID] = []
     for item in list(report.broken):
         try:
-            async with db.begin_nested():  # one bad link must not stop the organization
+            async with db.begin_nested():
                 outbox += await _break(db, item, trigger, org, held, grants, report)
-        except Exception:  # noqa: BLE001 - logged; retried by the next run
+        except Exception:
             logger.exception("delegation_break_failed", extra={"agent_id": str(item.link.agent_id)})
             report.broken.remove(item)
             report.failed.append(item.link)
@@ -154,17 +154,17 @@ async def _break(
         result = await db.execute(
             update(model)
             .where(agent_col == link.agent_id, link_col == link.link_id)
-            .where(model.link_status == "active")  # type: ignore[attr-defined]
-            .where(model.delegated_by.is_not_distinct_from(link.delegator))  # type: ignore[attr-defined]
+            .where(model.link_status == "active")
+            .where(model.delegated_by.is_not_distinct_from(link.delegator))
             .values(link_status="broken", broken_reason=item.reason)
             .execution_options(synchronize_session=False)
         )
         if not getattr(result, "rowcount", 1):
-            return []  # changed meanwhile (re-attached, broken, removed): not ours to break
+            return []
     await audit_service.record_event(
         db,
         actor_type="system",
-        tenant_id=tenant_id,  # platform sessions (daily job) carry no company scope
+        tenant_id=tenant_id,
         action=DELEGATION_BROKEN,
         target_type="agent",
         target_id=link.agent_id,
@@ -193,7 +193,7 @@ async def _break(
     if grant is None or await _still_linked(db, link):
         return []
     audit = {"reason": item.reason, "trigger": trigger, "link": link.table}
-    closed = await grants.revoke_as_system(db, grant.id, audit=audit)  # re-read, locked
+    closed = await grants.revoke_as_system(db, grant.id, audit=audit)
     if closed is None:
         return []
     report.revoked_grant_ids.append(grant.id)
@@ -203,7 +203,7 @@ async def _break(
 async def _still_linked(db: AsyncSession, link: DelegatedLink) -> bool:
     """Another active link of the agent still uses the object (MCP: same server)."""
     if link.table != "agent_mcp_tools":
-        return False  # one link per (agent, object); the model credential has one too
+        return False
     found = await db.scalar(
         select(AgentMcpToolLink.mcp_tool_id)
         .join(McpTool, McpTool.id == AgentMcpToolLink.mcp_tool_id)
@@ -233,7 +233,7 @@ async def _repair(
         try:
             async with db.begin_nested():
                 change = await grants.grant(db, ctx, GrantTarget(*link.obj), request)
-        except Exception:  # noqa: BLE001 - logged; retried by the next run
+        except Exception:
             logger.exception("delegation_repair_failed", extra={"agent_id": str(link.agent_id)})
             report.repaired.remove(link)
             report.failed.append(link)

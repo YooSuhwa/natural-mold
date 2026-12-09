@@ -31,9 +31,8 @@ class TriggerConfigSource:
     runtime_policy: ResolvedRuntimePolicy
     api_key: str | None
     fallback_chain: list[dict[str, Any]] | None
-    access_plan: RuntimeAccessPlan | None = None  # F-06: children follow the parent plan
+    access_plan: RuntimeAccessPlan | None = None
     llm_credential_scope: str | None = None
-    # The schedule's approval policy (17.3): "inbox" waits for a decision, else BLOCKED.
     approval_policy: str = "blocked"
 
 

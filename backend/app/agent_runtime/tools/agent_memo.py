@@ -77,7 +77,7 @@ def build_agent_memo_tool(
                     reason=note,
                     conversation_id=conversation_id,
                 )
-            except AppError as exc:  # secret, disabled memo, pending cap, integrity
+            except AppError as exc:
                 await db.rollback()
                 return _payload(event_names.MEMORY_REJECTED, content, exc.code, **ids)
             if proposal is None:

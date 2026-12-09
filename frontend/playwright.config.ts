@@ -81,8 +81,6 @@ const runtimeWebServers = [
     ? []
     : [
         {
-          // SKILL_EVALUATION_ENABLED 기본 false(기존 계약 — eval worker 소음 차단).
-          // Phase 3 평가 런 투어만 E2E_SKILL_EVALUATION_ENABLED=true로 켠다.
           command: buildBackendWebServerCommand(
             e2eLane,
             process.env.E2E_SKILL_EVALUATION_ENABLED === 'true',
@@ -97,7 +95,6 @@ const runtimeWebServers = [
           reuseExistingServer: false,
           timeout: webServerTimeout,
         },
-        // Match Compose: run workers and general background workers have separate slots.
         ...[false, true].map((runWorker) => ({
           command: buildJobWorkerCommand(e2eLane, runWorker),
           cwd: backendSourceRoot,
@@ -132,7 +129,6 @@ const runtimePolicyCaptureSpecGlobs = [
 ]
 const scriptedFullIgnore = [
   ...(independentJobEnv ? [] : [`**/${path.posix.basename(INDEPENDENT_JOB_SPEC)}`]),
-  // Its runner provisions a historical skill catalog and local search providers.
   '**/deep-research-upgrade-fallback.spec.ts',
   ...LIVE_E2E_SPEC_GLOBS,
   ...legacyCaptureSpecGlobs,

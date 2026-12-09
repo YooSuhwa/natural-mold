@@ -20,7 +20,6 @@ type RecallMode = Literal["off", "shadow", "serve"]
 
 logger = logging.getLogger(__name__)
 SCHEMA: Final = "moldy.memory-recall.quality.v1"
-# SHA-256 of the reviewed independent Korean report set (including its gold labels).
 CORPUS_SHA256: Final = "9eb543ed3fff0302cfabb55a7ea127534cc34eca663c5fdd06319f38b578898a"
 CATEGORIES: Final = ("same_word", "particle", "paraphrase", "time", "multi_turn", "unrelated")
 _MAX_REPORT_BYTES: Final = 8 * 1024 * 1024

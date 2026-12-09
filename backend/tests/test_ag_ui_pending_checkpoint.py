@@ -141,7 +141,6 @@ async def test_parallel_partial_resume_excludes_finished_task_on_same_checkpoint
     await graph.ainvoke(Command(resume={left: "answered"}), config)
     saved = await chat.saver.aget_tuple(config)
     assert saved is not None
-    # The old interrupt still occurs verbatim in the saver's raw writes.
     assert left in {
         item.id
         for _, channel, writes in saved.pending_writes or ()
@@ -267,7 +266,6 @@ async def test_selected_ancestor_resolves_to_leaf_but_missing_and_sibling_refuse
     await chat.set_selection(str(uuid4()))
     assert await chat.read(raise_on_unavailable=True) is None
 
-    # Fork directly from the same ancestor for a different physical run.
     other_run = uuid4()
     fork: RunnableConfig = {
         "configurable": {
@@ -331,7 +329,6 @@ async def test_legacy_checkpoint_requires_actual_matching_parent_evidence(chat: 
     pending = await chat.read()
     assert pending is not None and [item["id"] for item in pending.interrupts] == [iid]
 
-    # An old journal can supply a missing namespace, but cannot invent another live slot.
     ids = (iid, "retired")
     chat.db.add(
         MessageEvent(
@@ -389,8 +386,6 @@ async def test_unknown_and_workflow_interrupts_do_not_supply_client_approval_for
         item = next(item for item in saved.interrupts if item["id"] == slot.id)
         assert item["value"] == {"type": expected}
 
-    # The SDK can deserialize an old write without a unique ID into an Interrupt
-    # with its default placeholder. Even a genuine approval payload cannot repair it.
     config = chat.config()
     snapshot = await graph.aget_state(config)
     task = next(task for task in snapshot.tasks if task.name == "mixed")
@@ -459,7 +454,6 @@ async def test_partial_parallel_approval_preserves_the_original_decider_digest_a
     assert inherited.approval_run_ids[right] == (chat.run.id,)
     assert inherited.expires_at[right].replace(tzinfo=UTC) == deadline
 
-    # A later recorder may create another row for the same still-unanswered slot.
     (later,) = await record_pending(
         chat.db, child, [PendingInterrupt(right, payload)], origin=RunOrigin()
     )
@@ -573,7 +567,6 @@ async def test_session_consent_offer_requires_the_current_journal_action_at_the_
         data={"interrupt_id": "retired" if evidence == "old_id" else ident, "payload": display},
     )
     annotate_session_consent_eligibility(journal, ["test_skill_draft"])
-    # Even a persisted flag on an ineligible action cannot grant durable consent.
     for entry in display["review_configs"]:
         if entry["action_name"] == "finalize_skill":
             entry["session_consent_eligible"] = True

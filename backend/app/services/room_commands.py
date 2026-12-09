@@ -121,13 +121,11 @@ def _payload(command: Command) -> dict[str, object]:
         isinstance(command, RoomInstructionsCommand)
         and "file_version_ids" not in command.model_fields_set
     ):
-        # Missing keeps the previous version's material. An explicit [] removes it.
         fields.pop("fileVersionIds")
     if isinstance(command, RoomPost):
         if command.builder_return_session_id is None:
             fields.pop("builderReturnSessionId")
         if not command.request_agent:
-            # Existing post receipts were signed before this optional intent existed.
             fields.pop("requestAgent")
         fields["recipientIds"] = [
             r.model_dump(mode="json")
@@ -304,8 +302,6 @@ async def submit_room_command(
         try:
             apply = await _prepare(db, actor, authz, room_id, command, digest, refs)
         except AppError:
-            # A concurrent copy may have satisfied this very intent and changed its
-            # target version or closed its wait after our first authorized lookup.
             await db.rollback()
             if await _authorize(db, actor, authz, room_id, command, refs) != period_id:
                 raise room_not_found() from None
@@ -313,8 +309,6 @@ async def submit_room_command(
             if receipt is None:
                 raise
             completed_during_preflight = True
-    # Replay references can reveal a thread or a private wait; recheck them
-    # under the same lock used by edits, moderation and policy publication.
     if (
         apply is not None
         or completed_during_preflight
@@ -322,7 +316,6 @@ async def submit_room_command(
         or refs.publish is not None
         or refs.answer is not None
     ):
-        # Also release preflight read transactions for body-free commands.
         if db.in_transaction():
             await db.rollback()
         await lock_room_command(db, actor, room_id)

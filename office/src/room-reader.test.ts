@@ -309,7 +309,7 @@ describe("real-room office reader", () => {
       endings: [],
       replacingRoster: true,
     });
-    timeline.clear("retrying"); // A subsequent 503 also cancels the pending selection.
+    timeline.clear("retrying");
     expect(reader.getSnapshot().replacingRoster).toBe(false);
     expect(reader.getSnapshot().staff).toBeUndefined();
     vi.mocked(readOfficeRoster).mockResolvedValueOnce(roster(false));
@@ -363,14 +363,14 @@ describe("real-room office reader", () => {
 
   it("retains the last snapshot on stream admission 429 and purges it on 503, then rechecks current membership", async () => {
     await enter();
-    timeline.setStatus("retrying"); // The room client retains its cursor on 429.
+    timeline.setStatus("retrying");
     expect(reader.getSnapshot()).toMatchObject({
       status: "retrying",
       workKnown: true,
       staff: { employees: [{ agentId }], assignments: [active] },
       deliveries: [],
     });
-    timeline.clear("retrying"); // A 503 clears the cursor and all private room data.
+    timeline.clear("retrying");
     expect(reader.getSnapshot().staff).toBeUndefined();
     expect(reader.getSnapshot()).toMatchObject({
       workKnown: false,

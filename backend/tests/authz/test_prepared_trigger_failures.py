@@ -42,7 +42,6 @@ async def test_credential_lost_after_acceptance_fails_run_and_next_fire_proceeds
     restore = credential_resolution.resolve_llm_api_key_for_agent
 
     async def deleted(*_a: Any, **_k: Any) -> str:
-        # The credential is deleted between acceptance and the locked config build.
         raise LLMCredentialRequiredError()
 
     monkeypatch.setattr(credential_resolution, "resolve_llm_api_key_for_agent", deleted)
@@ -98,7 +97,6 @@ async def test_app_error_during_dispatch_takes_the_legacy_app_error_branch(
     await tkit.execute(seeded)
 
     (run,) = await tkit.trigger_runs(seeded)
-    # Legacy ``except AppError``: no finish_trigger_run, only the run projection.
     assert (run.status, run.error_message, run.finished_at) == ("failed", None, None)
     conversation_run = await tkit.conversation_run(run.conversation_run_id)
     assert conversation_run.status == "failed"
@@ -157,7 +155,6 @@ async def test_unsupported_fallback_with_child_runs_legacy(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prepared: bool
 ) -> None:
     seeded = await tkit.seed_trigger(db, stored_policy=False, with_child=True)
-    # A missing stored policy is supported. Force a genuinely unsupported root option.
     agent = await db.get(Agent, seeded.graph.agent_id)
     assert agent is not None
     agent.model_params = {"recursion_limit": 50}

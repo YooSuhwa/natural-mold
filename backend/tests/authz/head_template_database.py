@@ -26,7 +26,6 @@ from alembic import command
 from app.config import settings
 
 BACKEND = Path(__file__).resolve().parents[2]
-# Every file whose bytes can change what ``alembic upgrade head`` builds.
 SCHEMA_INPUTS = (
     BACKEND / "alembic" / "versions",
     BACKEND / "alembic" / "env.py",
@@ -70,7 +69,6 @@ def _head(config: Config) -> str:
 
 
 def _upgrade_head(config: Config) -> None:
-    # env.py drives asyncio.run; keep it off any running event loop.
     with ThreadPoolExecutor(1) as pool:
         pool.submit(command.upgrade, config, "head").result()
 
@@ -93,7 +91,6 @@ def _terminate(connection: sa.Connection, database: str) -> None:
 def _build_template(admin: sa.Engine, source: URL, template: str, head: str) -> None:
     build = template + "_build"
     with admin.connect() as connection:
-        # A half-built leftover (interrupted earlier build) is never reused.
         for stale in (build, template):
             connection.execute(sa.text(f"DROP DATABASE IF EXISTS {_quote(stale)} WITH (FORCE)"))
         connection.execute(sa.text(f"CREATE DATABASE {_quote(build)}"))
@@ -108,8 +105,6 @@ def _build_template(admin: sa.Engine, source: URL, template: str, head: str) -> 
             probe.dispose()
         assert current == head, (current, head)
         with admin.connect() as connection:
-            # A template must have no other sessions: close anything Alembic left behind,
-            # then refuse new connections so no later test can hold the template open.
             _terminate(connection, build)
             connection.execute(
                 sa.text(f"ALTER DATABASE {_quote(build)} RENAME TO {_quote(template)}")
@@ -147,7 +142,6 @@ def _ensure_template(admin: sa.Engine, source: URL) -> str:
 
 def create_head_database(source: URL, database: str) -> None:
     """Create ``database`` as an empty database already at the Alembic head."""
-    # A separate app role changes what the chain grants (I-06), so it is never templated.
     assert not settings.migration_database_url, "migration-role labs must run real migrations"
     admin = sa.create_engine(source, isolation_level="AUTOCOMMIT", poolclass=sa.NullPool)
     try:

@@ -151,8 +151,6 @@ it("hands the water outlet to its waiting employee when the current owner leaves
 });
 
 it("selects another automatic break immediately when the preferred water outlet is occupied", () => {
-  // After the scheduler delay and employee offset, the water candidate draws
-  // the shortest weighted delay, then stretch. Other candidates draw longer delays.
   const draws = [0, 0, 0.001, 1, 0.001, 0.001, 0.99];
   const { director, traffic, breaks } = actorsAtDesks(
     () => draws.shift() ?? 0.001,

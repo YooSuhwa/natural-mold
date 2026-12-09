@@ -56,20 +56,17 @@ def build_skill_dependency_tool_configs(
     if not dependencies:
         return []
 
-    # The model sees normalized registry names and the selected MCP server's
-    # actual tool names. Check those names before injecting or reusing a tool.
     existing_names: set[str] = set()
     for config in existing_tool_configs:
         key = str(config.get("definition_key") or "")
         if config.get("mcp_server_url"):
             name = config.get("mcp_tool_name") or config.get("name")
         elif key.startswith("builtin:"):
-            # Built-in tools have fixed names independent of their display alias.
             continue
         else:
             definition = registry.get(key)
             if definition is None or definition.runner is None:
-                continue  # The runtime skips unregistered or non-executable tools.
+                continue
             raw_name = config.get("name") or definition.display_name
             name = _safe_tool_name(str(raw_name), fallback=key)
         if name in dependencies:

@@ -27,7 +27,7 @@ describe('collectUserHistory', () => {
     const messages = [
       { role: 'user', content: '첫 질문' },
       { role: 'assistant', content: '답' },
-      { role: 'user', content: '첫 질문' }, // 직전과 중복 아님? assistant 사이 → 히스토리상 연속
+      { role: 'user', content: '첫 질문' },
       { role: 'user', content: '   ' },
       { role: 'user', content: '둘째 질문' },
     ]
@@ -72,7 +72,6 @@ describe('caret line 판정', () => {
     expect(caretOnFirstLine(value, value.length)).toBe(false)
     expect(caretOnLastLine(value, value.length)).toBe(true)
     expect(caretOnLastLine(value, 1)).toBe(false)
-    // 빈 입력은 첫/마지막 줄 동시 성립.
     expect(caretOnFirstLine('', 0)).toBe(true)
     expect(caretOnLastLine('', 0)).toBe(true)
   })

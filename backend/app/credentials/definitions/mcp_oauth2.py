@@ -52,7 +52,7 @@ def _resource(credentials: dict[str, Any]) -> str | None:
     """RFC 8707 ``resource`` for every token request (plan 11.4.1)."""
 
     server_url = credentials.get("server_url")
-    if server_url:  # derived, so a server_url change can never send a stale resource
+    if server_url:
         return canonical_resource_uri(str(server_url))
     return str(credentials["resource"]) if credentials.get("resource") else None
 
@@ -115,7 +115,7 @@ async def _refresh(credentials: dict[str, Any]) -> dict[str, Any]:
 
 definition = CredentialDefinition(
     key="mcp_oauth2",
-    personal=True,  # 10.4: personal by default; the "조직 공용 계정" marking is not built yet
+    personal=True,
     display_name="MCP OAuth2 Client",
     icon_id="plug",
     category="mcp",
@@ -137,7 +137,6 @@ definition = CredentialDefinition(
             default=True,
         ),
         FieldDef(
-            # F-15: lets a manual (non-DCR) config still verify RFC 9207 ``iss``.
             name="authorization_server_url",
             display_name="Authorization Server URL (issuer)",
             kind=FieldKind.STRING,

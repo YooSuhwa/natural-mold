@@ -1,4 +1,3 @@
-// The original 3d-moldy sewn cushion and felt coaster. The drinking cup belongs to its scene action.
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 const felt = {
@@ -69,8 +68,6 @@ export function buildCompanionProp(kit, id) {
     return add(parent, geo, material);
   }
 
-  // The pale peas and the green shell are sewn panels of ONE inflated form. At
-  // the middle, a fabric dart pinches the two humps together underneath the piping.
   function pod() {
     const g = new THREE.Group(),
       rings = 48,
@@ -102,8 +99,6 @@ export function buildCompanionProp(kit, id) {
     for (let i = 0; i <= rings; i++) {
       const u = -Math.cos((Math.PI * i) / rings),
         end = Math.abs(u);
-      // Wrapped tips rise around the filling. A lower lip on one side keeps the
-      // two plush bulges readable without turning the front into a rigid bowl.
       const gather = end * end * end;
       const frontRim = -0.17 + 0.99 * gather + 0.12 * u,
         backRim = 2.95 - 0.78 * gather;
@@ -146,8 +141,6 @@ export function buildCompanionProp(kit, id) {
       ...felt,
       vertexColors: true,
     });
-    // A fine knitted nap is only apparent in close-up. Mipmapping averages the
-    // fibers at office scale; the stitched outline still reads from across the room.
     const w = 48,
       h = 48,
       data = new Uint8Array(w * h * 4);
@@ -171,7 +164,6 @@ export function buildCompanionProp(kit, id) {
     cloth.bumpScale = 0.00064;
     cloth.specularIntensity = 0.11;
     cloth.sheenColor.set("#a1c8a7");
-    // Felt keeps a little of its green in the warm room even under the actor's arms.
     cloth.emissive.set("#376b4b");
     cloth.emissiveIntensity = 0.28;
     add(g, geometry, cloth);

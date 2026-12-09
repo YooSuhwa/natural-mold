@@ -62,7 +62,7 @@ async def _linked(agent_id: uuid.UUID) -> set[uuid.UUID]:
         return set(rows)
 
 
-def _put(client: AsyncClient, agent: Agent, tools: list[Tool], **extra: object):  # noqa: ANN202
+def _put(client: AsyncClient, agent: Agent, tools: list[Tool], **extra: object):
     body = {"tool_ids": [str(t.id) for t in tools], **extra}
     return client.put(f"/api/agents/{agent.id}", json=body)
 
@@ -86,7 +86,7 @@ async def test_a_shared_agent_confirms_a_new_account_tool(
             "owner_name": "Test User",
         }
     ]
-    assert await _linked(agent.id) == set()  # nothing was written
+    assert await _linked(agent.id) == set()
     confirmed = await _put(client, agent, [tool], confirm_delegation=True)
     assert confirmed.status_code == 200, confirmed.text
     assert await _linked(agent.id) == {tool.id}
@@ -100,7 +100,7 @@ async def test_a_shared_agent_confirms_a_new_account_tool(
             }
         ]
     }
-    again = await _put(client, agent, [tool])  # the carrier is not new any more
+    again = await _put(client, agent, [tool])
     assert again.status_code == 200, again.text
     assert len(await _events(agent.id, "agent.delegation_confirm")) == 1
 
@@ -165,7 +165,7 @@ async def test_the_assistant_never_confirms_for_a_shared_agent(db: AsyncSession)
     tool = await _account_tool(db)
     await _share(db, shared)
 
-    def add_tool_tool(agent: Agent):  # noqa: ANN202
+    def add_tool_tool(agent: Agent):
         tools = build_write_tools(None, agent.id, unit_context(TEST_USER_ID))  # type: ignore[arg-type]
         return next(t for t in tools if t.name == "add_tool_to_agent")
 

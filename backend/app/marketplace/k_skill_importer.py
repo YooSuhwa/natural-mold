@@ -59,14 +59,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------------------
-# Discovery
-# ---------------------------------------------------------------------------
-
-
-# Spec §5.3 — directory names we never recurse into. Mirrors upstream's
-# own ``.skillignore`` plus the local meta dirs that may appear when an
-# operator clones the repo with their own editor / CI configs in place.
 _EXCLUDED_DIRS: frozenset[str] = frozenset(
     {
         ".git",
@@ -107,8 +99,6 @@ def discover_skills(repo_dir: Path) -> list[Path]:
         if not entry.is_file():
             continue
         skill_dir = entry.parent
-        # Reject any path component that lives under an excluded dir
-        # — protects against deeply-nested SKILL.md inside ``docs/``.
         try:
             rel_parts = skill_dir.relative_to(repo_dir).parts
         except ValueError:
@@ -117,11 +107,6 @@ def discover_skills(repo_dir: Path) -> list[Path]:
             continue
         candidates.append(skill_dir)
     return candidates
-
-
-# ---------------------------------------------------------------------------
-# Validation
-# ---------------------------------------------------------------------------
 
 
 def validate_skill(skill_dir: Path) -> tuple[bool, dict[str, Any] | None, str | None]:
@@ -143,7 +128,7 @@ def validate_skill(skill_dir: Path) -> tuple[bool, dict[str, Any] | None, str | 
         parsed = parse_skill_md(md.read_bytes(), require_metadata=True)
     except SkillMetadataError as exc:
         return False, None, str(exc)
-    except Exception as exc:  # noqa: BLE001 — frontmatter library throws broadly
+    except Exception as exc:
         return False, None, f"frontmatter parse failed: {exc}"
     metadata = parsed.get("metadata") or {}
     name = str(metadata.get("name") or "").strip()
@@ -152,11 +137,6 @@ def validate_skill(skill_dir: Path) -> tuple[bool, dict[str, Any] | None, str | 
     if name != skill_dir.name:
         return False, None, (f"name '{name}' does not match directory '{skill_dir.name}'")
     return True, metadata, None
-
-
-# ---------------------------------------------------------------------------
-# Hashing
-# ---------------------------------------------------------------------------
 
 
 def compute_content_hash(skill_dir: Path) -> str:
@@ -181,11 +161,6 @@ def compute_content_hash(skill_dir: Path) -> str:
         except OSError:
             continue
     return hasher.hexdigest()
-
-
-# ---------------------------------------------------------------------------
-# Execution profile inference (Spec §5.7)
-# ---------------------------------------------------------------------------
 
 
 _PROFILE_READY_PYTHON_HINTS = ("requirements.txt", "pyproject.toml")
@@ -219,10 +194,6 @@ def infer_execution_profile(skill_dir: Path) -> dict[str, Any]:
         runners.append("ready_python")
         support_level = "ready_python"
     else:
-        # Pure SKILL.md skills (instructions only) — LLM이 read_file로
-        # SKILL.md를 직접 따라가는 케이스라 marketplace 관점에서는 "ready".
-        # 외부 앱/브라우저 로그인이 필요한 진짜 manual 케이스는 curated
-        # map에서 명시적으로 ``manual_only``로 지정한다.
         support_level = "ready_python"
 
     return {
@@ -232,11 +203,6 @@ def infer_execution_profile(skill_dir: Path) -> dict[str, Any]:
         "requires_node": requires_node,
         "requires_proxy": requires_proxy,
     }
-
-
-# ---------------------------------------------------------------------------
-# Slug / hint helpers
-# ---------------------------------------------------------------------------
 
 
 def _slugify(name: str) -> str:
@@ -270,11 +236,6 @@ def collect_regex_hints(skill_dir: Path) -> list[str]:
             for match in pattern.findall(text):
                 hits.add(str(match))
     return sorted(hits)
-
-
-# ---------------------------------------------------------------------------
-# Action + report types
-# ---------------------------------------------------------------------------
 
 
 class ImportAction(StrEnum):
@@ -364,11 +325,6 @@ class SyncReport:
         }
 
 
-# ---------------------------------------------------------------------------
-# Per-skill import
-# ---------------------------------------------------------------------------
-
-
 def _now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
@@ -454,8 +410,6 @@ async def import_skill(
             detail=reason or "validation failed",
         )
 
-    # Secret scan BEFORE we touch storage / DB so a leak doesn't leave
-    # a partial copy behind.
     findings = scan_package(skill_dir)
     if findings:
         summary = ", ".join(f"{f.path} ({f.kind})" for f in findings[:5])
@@ -489,7 +443,7 @@ async def import_skill(
             org_id=None,
             tenant_id=None,
             is_system=True,
-            is_listed=True,  # System imports list immediately.
+            is_listed=True,
             name=str(metadata.get("display_name") or upstream_name),
             slug=_slugify(upstream_name),
             description=str(metadata.get("description") or "")[:1024] or None,
@@ -506,9 +460,6 @@ async def import_skill(
             db.add(item)
             await db.flush()
     else:
-        # Re-publish: nudge metadata fields that the upstream may have
-        # updated. Description + name kept in sync; visibility stays
-        # ``system`` regardless of what frontmatter claims.
         if metadata.get("description"):
             item.description = str(metadata["description"])[:1024]
         if metadata.get("display_name"):
@@ -516,7 +467,6 @@ async def import_skill(
         if metadata.get("category"):
             item.categories = [str(metadata["category"])]
 
-    # Reuse an existing version when content hash matches — Spec §5.4.
     existing_version: MarketplaceVersion | None = None
     if not is_new_item:
         existing_version = (
@@ -530,7 +480,6 @@ async def import_skill(
         ).scalar_one_or_none()
 
     if existing_version is not None:
-        # Only metadata moved. Skip version + storage writes.
         item.updated_at = _now()
         return ImportResult(
             name=upstream_name,
@@ -540,7 +489,6 @@ async def import_skill(
             hints=hints,
         )
 
-    # New version path — copy bytes into the system storage tree.
     import asyncio
 
     version_id = uuid.uuid4()
@@ -579,8 +527,6 @@ async def import_skill(
     )
 
     if dry_run:
-        # Discard the version row but report the would-be IDs so the
-        # operator can see what the real run would do.
         return ImportResult(
             name=upstream_name,
             action=ImportAction.CREATED if is_new_item else ImportAction.NEW_VERSION,
@@ -604,11 +550,6 @@ async def import_skill(
         version_id=version.id,
         hints=hints,
     )
-
-
-# ---------------------------------------------------------------------------
-# Orchestration
-# ---------------------------------------------------------------------------
 
 
 async def run_sync(
@@ -649,7 +590,7 @@ async def run_sync(
                 db=db,
                 dry_run=dry_run,
             )
-        except Exception as exc:  # noqa: BLE001 — single skill must not abort
+        except Exception as exc:
             logger.exception("k-skill import failed unexpectedly: %s", skill_dir)
             result = ImportResult(
                 name=skill_dir.name,
@@ -658,9 +599,6 @@ async def run_sync(
             )
         report.results.append(result)
 
-    # Deprecation pass — any pre-existing k-skill item whose upstream
-    # source disappeared. ``only`` filtering disables the pass so a
-    # partial sync doesn't deprecate the rest of the world.
     if not only:
         existing = (
             (
@@ -681,21 +619,11 @@ async def run_sync(
                 item.updated_at = _now()
                 report.deprecated.append(upstream_name)
             elif keep_deprecated and item.status == "published":
-                # Soft-deprecate but keep listing for backwards-compat.
-                # No state change — just record it in the report.
                 report.deprecated.append(upstream_name)
 
     return report
 
 
-# ---------------------------------------------------------------------------
-# Side-effect-free helpers reused by tests
-# ---------------------------------------------------------------------------
-
-
-# Re-export ``MarketplacePublicationLink`` only so future Slice F2 work
-# (linking a published skill back into an upstream pin) can grab the
-# import without re-deriving the module path.
 _PUB_LINK_HINT = MarketplacePublicationLink
 
 __all__ = [

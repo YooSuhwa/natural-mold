@@ -42,16 +42,13 @@ def upgrade() -> None:
     bind = op.get_bind()
     is_sqlite = bind.dialect.name == "sqlite"
 
-    # 1) tools.mcp_server_id FK + 컬럼 drop
     if not is_sqlite:
         op.drop_constraint("tools_mcp_server_id_fkey", "tools", type_="foreignkey")
     op.drop_column("tools", "mcp_server_id")
 
-    # 2) mcp_servers.credential_id FK drop (m6_add_credentials에서 add)
     if not is_sqlite:
         op.drop_constraint("fk_mcp_servers_credential_id", "mcp_servers", type_="foreignkey")
 
-    # 3) mcp_servers 테이블 drop
     op.drop_table("mcp_servers")
 
 
@@ -78,8 +75,7 @@ def _assert_no_stale_legacy_rows() -> None:
     for label, sql in checks:
         try:
             count = bind.execute(sa.text(sql)).scalar() or 0
-        except Exception:  # noqa: BLE001
-            # 테이블이 이미 사라진 sqlite 시나리오 등 — 다음 체크로 진행.
+        except Exception:
             continue
         if count:
             errors.append(f"  - {label}: {count} row(s)")
@@ -92,7 +88,6 @@ def _assert_no_stale_legacy_rows() -> None:
 
 
 def downgrade() -> None:
-    # downgrade: structure only — DATA LOSS IS PERMANENT.
     op.create_table(
         "mcp_servers",
         sa.Column("id", sa.Uuid(), nullable=False),

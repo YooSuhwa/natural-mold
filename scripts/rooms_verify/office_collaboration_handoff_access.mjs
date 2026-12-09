@@ -13,7 +13,6 @@ const row = (page, target) => page.locator(
 )
 const meshCount = (page, target) => page.evaluate(selection => window.officeObjectCount(selection), target)
 
-/** The caller supplies the specific consumer grant of a disposable, completed handoff. */
 export async function run({ browser, base, fixture, output, consumerGrantId }) {
   const { roomId, handoff, publicFileVersions } = fixture.versions
   const targetAgent = handoff.toAgentId

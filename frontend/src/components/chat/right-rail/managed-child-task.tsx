@@ -32,8 +32,6 @@ export function ManagedChildTask({ conversationId, taskId }: ManagedChildProps) 
   if (list.isPending) return <p role="status">{t('loading')}</p>
   const listed = list.tasks.some((item) => item.id === taskId)
   if (!listed && !list.hasNextPage) return <p role="status">{t('unavailable')}</p>
-  // A row can move to a later page or its authorization can be revoked.
-  // A transition off the loaded pages must pass a fresh exact-UUID read.
   return (
     <SelectedTaskDetail
       key={`${taskId}:${listed}`}
@@ -103,7 +101,6 @@ function TaskDetails({
     event.preventDefault()
     const value = text.trim()
     if (!mayChangeTask || !canSend || !value || send.isPending) return
-    // A lost acknowledgement can be retried with the same id until the draft changes.
     if (submission.current?.text !== value) {
       submission.current = { client_request_id: crypto.randomUUID(), text: value }
     }

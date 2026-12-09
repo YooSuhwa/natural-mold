@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+IFS= read -r subject < "$1" || test -n "$subject"
+case "$subject" in
+  "Merge "*|"Revert \""*|"fixup! "*|"squash! "*|"amend! "*) exit 0 ;;
+esac
+if ! printf '%s\n' "$subject" | LC_ALL=C grep -Eq '^[a-z]+(\([[:alnum:]_./-]+\))?!?: [^[:space:]].*$'; then
+  echo 'Expected a conventional commit subject, e.g. fix(chat): preserve message order' >&2
+  exit 1
+fi

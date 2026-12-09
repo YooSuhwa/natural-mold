@@ -53,7 +53,6 @@ async def test_admin_creates_a_company_credential_without_echoing_values(
     )
     listed = (await client.get(CREDENTIALS)).json()
     assert [item["id"] for item in listed] == [body["id"]] and SECRET not in str(listed)
-    # Never a platform credential nor a member's credential.
     assert all(c.id != row.id for c in await credential_service.list_system(db))
     assert await credential_service.get_system(db, row.id) is None
     assert await credential_service.find_system_by_definition(db, "openai") is None

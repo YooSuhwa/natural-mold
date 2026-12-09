@@ -1,6 +1,5 @@
 """Exercise real, isolated POSIX process groups without a database or browser."""
 
-# ruff: noqa: PT009, PT027 -- these also run on stock Python images without pytest.
 from __future__ import annotations
 
 import os

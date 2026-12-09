@@ -86,8 +86,6 @@ async def test_only_steers_seen_by_the_model_get_durable_delivery_receipts(
             wrapper_calls.append(behavior)
             if behavior == "synthetic":
                 return AIMessage(content="cached result")
-            # A wrapper may preserve the same message ID but alter its content.
-            # The other admitted steer must still earn its own receipt.
             modified: list[AnyMessage] = []
             for message in request.messages:
                 if message.id != steer.steer_message_id(rows[0].id):
@@ -129,8 +127,6 @@ async def test_only_steers_seen_by_the_model_get_durable_delivery_receipts(
     )
     assert proof == expected
 
-    # Recover as a new worker after the checkpoint was already persisted. Any
-    # attempted instruction absent from the actual call stays ambiguous.
     monkeypatch.setattr(
         conversation_run_steer_rollover, "conversation_checkpointer", AsyncMock(return_value=saver)
     )

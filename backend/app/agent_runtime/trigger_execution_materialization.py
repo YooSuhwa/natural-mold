@@ -51,8 +51,6 @@ class TriggerMaterialized:
     conversation: Conversation
     runtime_policy: ResolvedRuntimePolicy
     access_plan: RuntimeAccessPlan | None = None
-    # Tools that need a person (17.3): their calls wait for the inbox or answer BLOCKED,
-    # which only the unleased path carries (``unattended_approval`` lease fallback).
     needs_approval: bool = False
 
 
@@ -103,10 +101,10 @@ async def materialize_trigger_run(
         await db.refresh(run)
         return TriggerOutcome(run)
 
-    if claim.blocked_links:  # F-03 (10.6): a required link is broken
+    if claim.blocked_links:
         reason = blocked_reason(claim.blocked_links)
         logger.warning("Trigger %s blocked: %s", trigger_id, reason)
-        await trigger_service.finish_blocked_trigger_run(  # F-08: reason_code + run.blocked audit
+        await trigger_service.finish_blocked_trigger_run(
             db, trigger=trigger, run=run, reason="delegation_broken", message=reason
         )
         await db.refresh(run)

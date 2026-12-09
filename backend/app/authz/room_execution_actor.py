@@ -49,8 +49,6 @@ async def require_room_revocations_clear(
     db: AsyncSession, actor: OrgContext, objects: tuple[str, ...]
 ) -> None:
     principal = Principal.for_user(actor)
-    # Check markers in this transaction. A freshly committed revocation must also veto
-    # work in another replica before that process refreshes the overlay's pending hint.
     markers = await db.execute(
         select(AuthzRevocation.scope, AuthzRevocation.subject, AuthzRevocation.object).where(
             AuthzRevocation.org_id == actor.org_id,
@@ -59,8 +57,6 @@ async def require_room_revocations_clear(
         )
     )
     if blocked_objects(markers.tuples().all(), principal, objects):
-        # A group change can mark the whole room while this person's independent
-        # access remains live. A delayed projection may suspend, never settle, work.
         raise denials.authz_unavailable()
 
 

@@ -142,8 +142,6 @@ async def test_rejected_checkpoints_and_pending_writes_leave_no_partial_record(
     }
     with pytest.raises(GateRejected):
         await saver.aput_writes(exact, [("__error__", "already safe")], str(uuid4()))
-    # After an earlier put fails, LangGraph may schedule a task for the subsequent checkpoint
-    # without ever calling its put. Refuse this unproven ID as well.
     orphan: RunnableConfig = {
         "configurable": {"thread_id": saver.thread_id, "checkpoint_id": str(uuid4())}
     }

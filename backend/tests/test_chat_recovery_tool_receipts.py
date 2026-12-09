@@ -207,7 +207,6 @@ async def test_old_worker_cannot_dispatch_an_external_call_after_committing_inte
 
 
 async def test_unacknowledged_external_write_is_never_sent_twice(claim: Takeover) -> None:
-    # The tool's user-selected name matches a trusted builtin; the implementation does not.
     async def external_send() -> str:
         """Send the request to the external destination."""
         return "sent"

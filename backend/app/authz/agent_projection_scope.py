@@ -61,9 +61,6 @@ def projection_options(context: OrgContext) -> tuple[LoaderOption, ...]:
         ),
         selectinload(Agent.skill_links.and_(skill_scope)).selectinload(AgentSkillLink.skill),
     )
-    # A child can also be a root in the same list. Refresh its direct
-    # relationships with the same scope so joined population cannot leave
-    # that root with expired presentation attributes in the async serializer.
     return (
         *direct,
         selectinload(Agent.sub_agent_links.and_(subagent_scope))

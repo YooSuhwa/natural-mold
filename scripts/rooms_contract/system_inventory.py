@@ -35,7 +35,6 @@ POLICIES = {
     ),
 }
 
-# Each value is (policy, observed hooks[, entry-specific constraint]).
 ENTRIES = {
     "main._lifespan_started": (
         "dispatch",
@@ -272,7 +271,6 @@ ENTRIES = {
         "Claim Job",
         "A lease routes a job but does not authorize its input or output.",
     ),
-    # A platform sweep discovers work. Each tenant session rechecks its persisted references.
     "services.room_work_lifecycle.recover_room_assignment_lifecycle": (
         "dispatch",
         "platform_session tenant_session reconcile_room_assignment_lifecycle",
@@ -393,7 +391,6 @@ ENTRIES = {
         "physical_output_eligible ROOM_CONTROL_METADATA_KEY ROOM_CONTROL_VERSION",
         "Debit and persist one physical run link under the request and room limits.",
     ),
-    # The write gate, current attempt and physical run are bound before dispatch.
     "approvals.room_native_peer.pending_peer_review": (
         "approval",
         "room_context_for_approval room_checkpoint_interrupts peer_wait_reason "
@@ -611,7 +608,6 @@ ENTRIES = {
         "terminal",
         "park_room_interrupt _unconfirmed_effect finish_requested_stop",
     ),
-    # These independently registered handlers cannot consume an internal room conversation.
     "conversation_runs.triggers.register_jobs": ("personal", "job:TRIGGER_JOB/run_trigger_job"),
     "conversation_runs.triggers.run_trigger_job": ("personal", "execute_trigger"),
     "agent_api.run_jobs.register_jobs": ("personal", "job:API_JOB/run_wait_job"),

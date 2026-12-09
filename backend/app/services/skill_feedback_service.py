@@ -36,11 +36,6 @@ class SkillFeedbackSummary:
     mine: SkillFeedback | None
 
 
-# ---------------------------------------------------------------------------
-# Skill-level feedback
-# ---------------------------------------------------------------------------
-
-
 async def get_skill_feedback_summary(
     db: AsyncSession,
     *,
@@ -122,11 +117,6 @@ async def delete_skill_feedback(
     await db.delete(row)
     await db.flush()
     return True
-
-
-# ---------------------------------------------------------------------------
-# Per-case feedback on an evaluation run
-# ---------------------------------------------------------------------------
 
 
 async def list_case_feedback(

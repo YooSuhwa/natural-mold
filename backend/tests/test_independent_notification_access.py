@@ -111,8 +111,6 @@ async def test_independent_result_requires_its_parent_and_completed_resume_chain
     monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "storage"))
     run.status, run.is_active = "completed", False
     if invalidation == "wrong_run":
-        # A later message from the same actor in the same conversation has every
-        # scope ID in common, but isn't a continuation of the independent job.
         run = ConversationRun(
             user_id=context.user_id,
             org_id=context.org_id,
@@ -266,7 +264,6 @@ async def test_authz_outage_retries_pending_delivery_and_masks_existing_result(
     assert receipt.status == "pending" and receipt.attempt_count == 1
     assert receipt.notification_id is None and receipt.finished_at is None
     assert await db.scalar(select(Notification.id)) is None
-    # Move the stored next attempt into the past instead of sleeping through the retry delay.
     receipt.available_at = datetime.now(UTC) - timedelta(seconds=1)
     await db.commit()
 

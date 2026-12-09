@@ -49,11 +49,6 @@ from app.services.spend_flush import flush_by_tenant
 logger = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------------------
-# SpendEntry
-# ---------------------------------------------------------------------------
-
-
 @dataclass
 class SpendEntry:
     """Single accounting event produced by :class:`SpendHook`.
@@ -70,9 +65,7 @@ class SpendEntry:
     agent_id: uuid.UUID | None = None
     model_id: uuid.UUID | None = None
     request_count: int = 1
-    # F-14 (6.2, 8.7): the run's organization/company; aggregates are keyed by org.
     org_id: uuid.UUID | None = None
-    # H-07 (8.8): queue items always name their company; flushes never mix companies.
     tenant_id: uuid.UUID = field(kw_only=True)
 
     def __post_init__(self) -> None:
@@ -95,11 +88,6 @@ def collect_run_spend(tenant_id: uuid.UUID, entries: list[SpendEntry]) -> Iterat
         _terminal_spend.reset(token)
 
 
-# ---------------------------------------------------------------------------
-# DailySpendUpdateQueue
-# ---------------------------------------------------------------------------
-
-
 class DailySpendUpdateQueue:
     """In-process buffer + background drainer for spend aggregates.
 
@@ -117,13 +105,9 @@ class DailySpendUpdateQueue:
         self._flush_interval = flush_interval_sec
         self._batch_size = batch_size
         self._max_queue_size = max_queue_size
-        # ``Queue`` is created lazily so module import doesn't bind to a loop.
         self._queue: asyncio.Queue[SpendEntry] | None = None
         self._task: asyncio.Task[None] | None = None
-        # Tests mock this with their own ``async_sessionmaker``.
         self._session_factory: Callable[[], AsyncSession] | None = None
-
-    # -- producer side -------------------------------------------------------
 
     def add(self, entry: SpendEntry) -> None:
         """Enqueue an entry without awaiting.
@@ -154,8 +138,6 @@ class DailySpendUpdateQueue:
                 self._max_queue_size,
             )
 
-    # -- lifecycle -----------------------------------------------------------
-
     async def start(self) -> None:
         """Begin the background drain loop. Idempotent."""
 
@@ -182,18 +164,14 @@ class DailySpendUpdateQueue:
             self._task = None
         try:
             await self._flush_remaining()
-        except Exception:  # noqa: BLE001 — shutdown path
+        except Exception:
             logger.warning("final spend flush raised", exc_info=True)
         if self._queue is not None and self._queue.empty():
             self._queue = None
         logger.info("spend writer stopped")
 
-    # -- private -------------------------------------------------------------
-
     def _ensure_queue(self) -> asyncio.Queue[SpendEntry]:
         if self._queue is None:
-            # Touching ``get_running_loop`` here surfaces a useful error when a
-            # caller tries to enqueue before lifespan has started.
             asyncio.get_running_loop()
             self._queue = asyncio.Queue(maxsize=self._max_queue_size)
         return self._queue
@@ -205,7 +183,6 @@ class DailySpendUpdateQueue:
         while True:
             entries: list[SpendEntry] = []
             try:
-                # Wait for at least one entry, bounded by the flush interval.
                 first = await asyncio.wait_for(self._queue.get(), timeout=self._flush_interval)
                 entries.append(first)
             except TimeoutError:
@@ -213,7 +190,6 @@ class DailySpendUpdateQueue:
             except asyncio.CancelledError:
                 break
 
-            # Greedy drain up to batch_size — short-circuits the next sleep.
             while len(entries) < self._batch_size:
                 try:
                     entries.append(self._queue.get_nowait())
@@ -222,7 +198,7 @@ class DailySpendUpdateQueue:
 
             try:
                 await self._flush_dequeued(entries)
-            except Exception:  # noqa: BLE001 — preserve the loop
+            except Exception:
                 logger.warning("spend batch flush raised", exc_info=True)
 
     async def _flush_remaining(self) -> None:
@@ -255,7 +231,6 @@ class DailySpendUpdateQueue:
             await flush_by_tenant(entries, self._session_factory)
 
 
-# Module-global singleton — imported by hooks + lifespan.
 spend_queue = DailySpendUpdateQueue()
 
 

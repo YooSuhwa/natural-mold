@@ -90,7 +90,7 @@ async def test_call_401_is_not_retried_and_asks_for_auth(monkeypatch, marked) ->
 
     payload = _auth_payload(await tool.ainvoke(CALL))
 
-    assert server.calls("tools/call") == 1  # the bounded retry never re-sends a 401
+    assert server.calls("tools/call") == 1
     assert payload["kind"] == "auth_required" and payload["status_code"] == 401
     assert payload["interrupt"] == {
         "type": "auth_required",
@@ -125,7 +125,7 @@ async def test_401_only_flips_the_actors_own_credential_on_invalid_token(
         monkeypatch, MockMcpServer(call=status(401, INVALID)), credential_id=None
     )
     _auth_payload(await unbound.ainvoke(CALL))
-    assert marked == []  # typed error only: no write to a row the actor does not own
+    assert marked == []
 
 
 @pytest.mark.asyncio
@@ -156,7 +156,6 @@ async def test_insufficient_scope_steps_up_twice_then_fails(monkeypatch, marked)
     server = MockMcpServer(call=status(403, SCOPE))
     tool = await _tools(monkeypatch, server)
     payloads = [_auth_payload(await tool.ainvoke(CALL)) for _ in range(2)]
-    # A ``retry`` resume rebuilds the runtime; the budget still holds per conversation.
     rebuilt = await _tools(monkeypatch, server)
     final = _auth_payload(await rebuilt.ainvoke(CALL))
 
@@ -239,4 +238,4 @@ async def test_direct_invoke_without_call_id_returns_text(marked) -> None:
     result = await wrapped.ainvoke({})
 
     assert result.startswith("[MCP Auth Error] t: auth_required (HTTP 401)")
-    assert marked == []  # no context: nothing to mark
+    assert marked == []

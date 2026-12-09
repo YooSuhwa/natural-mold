@@ -72,7 +72,7 @@ def _codes(result: dict[str, Any]) -> dict[str, str]:
 
 
 async def test_cancel_is_honoured_when_the_connection_was_repaired_meanwhile() -> None:
-    ledger = Ledger(flip_after=1)  # broken when asked, active by the time the user answers
+    ledger = Ledger(flip_after=1)
     run = _run(ledger)
     await run.start()
     done = await run.resume(respond("cancel"))
@@ -92,7 +92,7 @@ async def test_skip_is_honoured_when_the_connection_was_repaired_meanwhile() -> 
 
 
 async def test_the_latest_answer_wins_after_a_still_broken_retry() -> None:
-    ledger = Ledger(flip_after=3)  # start, re-run, retry read: broken; then repaired
+    ledger = Ledger(flip_after=3)
     run = _run(ledger)
     await run.start()
     again = await run.resume(respond("retry"))
@@ -146,7 +146,7 @@ async def test_ag_ui_retry_re_resolves_the_run_and_records_the_answer(
     )
 
     assert result.status_code == 200, result.json()
-    assert resolved == [conversation.id]  # the resumed agent (and its credentials) is rebuilt
+    assert resolved == [conversation.id]
     assert started["input_payload"] == {iid: answer} and started["moldy_source"] == "resume"
     (run,) = await resume_runs(db, conversation)
     assert run.metadata_json is not None

@@ -49,13 +49,6 @@ from app.guardrails.history import has_refusal_record
 
 logger = logging.getLogger(__name__)
 
-# Default rank for a sibling whose checkpoint isn't in ``checkpoint_rank_by_id``.
-# Real ranks are list indices (>= 0, 0 = newest), and the sort key negates them
-# (``-rank``), so every real sibling has a key <= 0. A negative default makes an
-# unranked sibling's key strictly positive => it sorts deterministically LAST.
-# In practice this is unreachable (every sibling checkpoint_id comes from the
-# chain/leaf set that built the rank map), but the explicit sentinel documents
-# the ordering instead of leaving a bare ``-1`` magic number (ADR-021 review).
 _UNRANKED_SIBLING_RANK = -1
 
 
@@ -114,16 +107,8 @@ class MessageTreeNode:
 
     message: BaseMessage
     parent_id: str | None
-    # checkpoint that introduced this message — used by `setMessages` callback
-    # on the frontend to flip the active branch.
     introduced_by_checkpoint_id: str
-    # 0-based index of *this* (active) message within its sibling list, when
-    # there are siblings. ``None`` for messages with no siblings. Frontend uses
-    # this directly to render ``<N/M>`` so it doesn't need to indexOf the
-    # active message id.
     branch_index: int | None = None
-    # Total siblings at this position (>= 2 when ``branch_index`` is set,
-    # otherwise ``None``).
     branch_total: int | None = None
 
 
@@ -132,9 +117,6 @@ class MessageTree:
     nodes: list[MessageTreeNode]
     active_tip_message_id: str | None
     active_checkpoint_id: str | None
-    # message_id → list of all sibling BranchSiblings at this branch point
-    # (including the active one itself, so frontend can compute current_index).
-    # Populated only for messages that actually have siblings.
     branches_by_message: dict[str, list[BranchSibling]] = field(default_factory=dict)
     refusal_records: list[BaseMessage] = field(default_factory=list)
 
@@ -163,7 +145,6 @@ async def _collect_checkpoints(
 
     raw = await _collect_checkpoint_headers(checkpointer, thread_id)
 
-    # Phase 2: materialize DeltaChannel messages for checkpoints that need it.
     out: list[_CheckpointSlim] = []
     for header in raw:
         msgs = await _messages_for_header(checkpointer, thread_id, header)
@@ -253,7 +234,6 @@ async def materialize_messages_at_checkpoint(
     try:
         histories = await checkpointer.aget_delta_channel_history(config=cfg, channels=["messages"])
     except (AttributeError, NotImplementedError):
-        # Pre-DeltaChannel saver (테스트 fake) — fall back to channel_values.
         tup = await checkpointer.aget_tuple(cfg)
         if tup is None:
             return []
@@ -262,7 +242,7 @@ async def materialize_messages_at_checkpoint(
             cv_msgs,
             source=f"checkpoint {checkpoint_id} fallback channel value",
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.warning(
             "aget_delta_channel_history failed for checkpoint %s", checkpoint_id, exc_info=True
         )
@@ -317,7 +297,7 @@ async def build_fork_overwrite_input(
             pre_msgs = await materialize_messages_at_checkpoint(
                 checkpointer, thread_id, checkpoint_id
             )
-        except Exception:  # noqa: BLE001
+        except Exception:
             pre_msgs = []
     if drop_trailing_assistant:
         pre_msgs = without_trailing_assistant_messages(pre_msgs)
@@ -349,8 +329,6 @@ def _message_id(msg: BaseMessage, fallback_idx: int) -> str:
     raw = getattr(msg, "id", None)
     if raw:
         return str(raw)
-    # LangChain occasionally emits messages without ids (system/tool stubs).
-    # Fall back to a deterministic synthetic id derived from index.
     return f"synthetic-{fallback_idx}"
 
 
@@ -378,11 +356,9 @@ def _resolve_active_leaf(
     """
 
     if active_checkpoint_id:
-        # Direct hit on a leaf.
         for leaf in leaves:
             if leaf.checkpoint_id == active_checkpoint_id:
                 return leaf
-        # Otherwise: find a leaf whose ancestor chain contains it.
         by_id = {c.checkpoint_id: c for c in checkpoints}
         for leaf in leaves:
             cur: _CheckpointSlim | None = leaf
@@ -393,7 +369,6 @@ def _resolve_active_leaf(
                     break
                 cur = by_id.get(cur.parent_checkpoint_id)
 
-    # Fallback — newest leaf wins.
     return leaves[0]
 
 
@@ -471,7 +446,6 @@ def _build_tree_from_checkpoints(
 
     leaves = [c for c in checkpoints if _is_leaf(c.checkpoint_id, parent_ids)]
     if not leaves:
-        # Defensive — every checkpoint has a child (cycle?). Use newest.
         leaves = [checkpoints[0]]
     checkpoint_rank_by_id = {
         checkpoint.checkpoint_id: index for index, checkpoint in enumerate(checkpoints)
@@ -479,16 +453,11 @@ def _build_tree_from_checkpoints(
 
     active = _resolve_active_leaf(checkpoints, leaves, active_checkpoint_id)
 
-    # P0-D: pre-build root→leaf chain for every leaf once. Both the active-chain
-    # walk and the per-message sibling discovery hit these chains, so caching
-    # cuts the worst case from O(L × D × M) ancestor walks down to O(L × D)
-    # build + O(M × L) lookups.
     chains_by_leaf: dict[str, list[_CheckpointSlim]] = {
         leaf.checkpoint_id: _build_leaf_chain(leaf, by_id) for leaf in leaves
     }
     active_chain = chains_by_leaf[active.checkpoint_id]
 
-    # ---------- Active chain → nodes ----------
     nodes: list[MessageTreeNode] = []
     active_msg_ids: list[str] = []
     prev_id: str | None = None
@@ -505,13 +474,6 @@ def _build_tree_from_checkpoints(
         active_msg_ids.append(mid)
         prev_id = mid
 
-    # ---------- Sibling discovery across other leaves ----------
-    # For each idx in active_msg_ids, gather alternative messages from sibling
-    # leaves. Two messages are siblings iff:
-    #   - they sit at the same idx
-    #   - they share the same parent message id (active_msg_ids[idx-1] for
-    #     idx>0, or None for idx=0)
-    #   - they have different ids
     branches_by_message: dict[str, list[BranchSibling]] = {}
 
     expected_parent_key: tuple[str, str] | None = None
@@ -538,7 +500,6 @@ def _build_tree_from_checkpoints(
             if idx >= len(msgs):
                 continue
             this_mid = _message_id(msgs[idx], idx)
-            # Verify same parent — pair-compared (msg_id, introducing_ck).
             this_parent_key: tuple[str, str] | None = None
             if idx > 0:
                 parent_mid = _message_id(msgs[idx - 1], idx - 1)
@@ -572,9 +533,6 @@ def _build_tree_from_checkpoints(
             )
             branches_by_message[active_mid] = siblings
 
-            # Stamp the active node with its position in the sibling list so
-            # the frontend gets ``branch_index/branch_total`` for free —
-            # avoids a second indexOf round-trip and the index-bug it caused.
             active_pos = next(
                 (i for i, s in enumerate(siblings) if s.checkpoint_id == active_ck),
                 0,
@@ -811,14 +769,9 @@ async def rewind_to_checkpoint_before_message(
 
     by_id = {c.checkpoint_id: c for c in checkpoints}
 
-    # Find a checkpoint that contains target_message_id and locate its parent.
     for ck in checkpoints:
         for idx, msg in enumerate(ck.messages):
             if _message_id(msg, idx) == target_message_id:
-                # The checkpoint *before* target_message_id was added is the
-                # one we need to invoke from. We walk parent chain back until
-                # the parent's messages length < idx + 1 OR the parent doesn't
-                # contain target_message_id at this index.
                 parent_id = ck.parent_checkpoint_id
                 while parent_id is not None:
                     parent = by_id.get(parent_id)
@@ -831,9 +784,6 @@ async def rewind_to_checkpoint_before_message(
                     if not has_target:
                         return parent.checkpoint_id
                     parent_id = parent.parent_checkpoint_id
-                # No parent found — target was the very first message; fork
-                # from the empty root by returning None (caller treats None as
-                # "start fresh from an empty thread state").
                 return None
 
     return None

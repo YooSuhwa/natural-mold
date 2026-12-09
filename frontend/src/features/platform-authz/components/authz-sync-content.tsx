@@ -175,7 +175,6 @@ function ActiveRun({ status }: { status: AuthzOpsStatus }) {
   )
 }
 
-/** S27 권한 동기화 상태 (plan 14.3; H-04): super user, both deployment modes. */
 export function AuthzSyncContent() {
   const t = useTranslations('appSettings.authzOps')
   const { data: status, isLoading, isError } = useAuthzOpsStatus()

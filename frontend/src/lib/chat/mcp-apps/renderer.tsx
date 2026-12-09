@@ -32,7 +32,6 @@ function McpAppStandardToolFallback() {
   )
 }
 
-/** One thread-wide renderer whose RemoteHost dispatches by renderer-issued part tokens. */
 export function createMoldyMcpAppRenderer({
   conversationId,
   fallback,
@@ -40,9 +39,6 @@ export function createMoldyMcpAppRenderer({
   const resolvedFallback = fallback ?? <McpAppStandardToolFallback />
   return McpAppRenderer({
     host: McpAppsRemoteHost({
-      // The URL is an identity key for the official resource; the scoped fetch
-      // performs the real request. Including the conversation prevents a
-      // same-URL host instance from retaining another thread's fetch closure.
       url: `/api/mcp-apps/scoped/${encodeURIComponent(conversationId)}`,
       fetch: createMcpAppsScopedFetch(conversationId),
     }),

@@ -1,19 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect } from '../fixtures'
 
-/**
- * Reusable DOM-stability observers for chat E2E specs.
- *
- * These wrap a `MutationObserver` (injected via `page.evaluate`) that records a
- * "ready" timestamp once a target condition first holds, then captures any
- * later regression of that condition. `expectNo*` then polls for a stable
- * window (no regressions for `durationMs`) and asserts nothing was captured.
- *
- * The mechanism is lifted from the proven inline observers in
- * `draft-conversation-langgraph-v3.spec.ts`; that spec keeps its own copies for
- * now and should migrate to this helper in a follow-up. Window keys are
- * namespaced (`__moldySh*`) so importing both never collides.
- */
 
 type StabilityWindow = Window & {
   __moldyShUserTextObserver?: MutationObserver
@@ -22,11 +9,6 @@ type StabilityWindow = Window & {
   __moldyShUserTextExpected?: string[]
 }
 
-/**
- * Start observing that every text in `texts` (a user message) STAYS visible.
- * Call before the action that streams an assistant reply, then assert with
- * {@link expectNoUserTextFlicker}.
- */
 export async function installUserTextStabilityObserver(
   page: Page,
   texts: readonly string[],
@@ -65,10 +47,6 @@ export async function installUserTextStabilityObserver(
   }, texts)
 }
 
-/**
- * Assert the user message text never disappeared/flickered for `durationMs`
- * after first becoming fully visible. Fails with the captured frames.
- */
 export async function expectNoUserTextFlicker(page: Page, durationMs = 1500): Promise<void> {
   await page.waitForFunction(
     (stableDurationMs) => {

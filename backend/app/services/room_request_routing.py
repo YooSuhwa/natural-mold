@@ -84,7 +84,6 @@ async def _assign_selected(
     *,
     profile: str | None = None,
 ) -> None:
-    # A worker or membership change leaves the committed decision available for confirmation.
     await db.commit()
     await require_room_control_workers()
     room = await lock_room_command(db, actor, scope.room_id)
@@ -225,7 +224,6 @@ async def route_request(
     except (AppError, RoomBudgetExceeded):
         await db.commit()
         return
-    # A replay sees the manual fallback even if this process dies during the model call.
     await db.commit()
     if not reserved:
         return
@@ -236,7 +234,6 @@ async def route_request(
         else:
             result = await ask_router(system, text, candidates, tasks)
     except Exception:
-        # Provider errors can include prompt content. Keep the existing manual choice.
         result = fallback
     elapsed = round((time.monotonic() - start) * 1000)
     await settle_room_router_call(
@@ -287,7 +284,6 @@ async def recommend_after_commit(
     try:
         await route_request(db, actor, authz, room_id, task_id)
     except (AppError, RoomBudgetExceeded):
-        # The accepted post and manual selection survive a later policy or budget refusal.
         await db.rollback()
     finally:
         if db.in_transaction():

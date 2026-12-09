@@ -51,7 +51,6 @@ class _Queue:
 
 
 def _cfg(requester: uuid.UUID) -> AgentConfig:
-    # Trigger/API configs carry the agent owner as ``user_id``; the context is the requester.
     return AgentConfig(
         org_context=OrgContext(org_id=ORG, tenant_id=TENANT, user_id=requester),
         provider="openai",
@@ -81,7 +80,7 @@ async def test_spend_hook_bills_the_run_requester_in_the_run_org(
 
 async def test_aggregates_split_by_organization_and_accumulate_within_one() -> None:
     queue = DailySpendUpdateQueue()
-    queue._session_factory = TestSession  # type: ignore[assignment]
+    queue._session_factory = TestSession
 
     def entry(org: uuid.UUID) -> SpendEntry:
         day = date(2026, 10, 1)

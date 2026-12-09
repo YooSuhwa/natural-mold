@@ -64,7 +64,6 @@ def check_request(target: GrantTarget, request: GrantRequest) -> None:
         if request.relation not in ROOM_GRANT_LEVELS:
             raise invalid("relation")
         if request.condition_name is not None or request.condition_context is not None:
-            # Room membership intervals derive their expiry from the durable expires_at.
             raise invalid("condition")
         if request.source_link is not None:
             raise invalid("source_link")
@@ -92,7 +91,7 @@ async def check_principal(
 ) -> None:
     principal = request.principal_id
     match request.principal_type:
-        case "user":  # FOR SHARE: serializes with a member removal (E-02, FOR UPDATE)
+        case "user":
             query = (
                 select(OrganizationMember.user_id)
                 .where(
@@ -168,5 +167,5 @@ def desired_row(
     if not projected:
         raise invalid("expired")
     if before is not None and replace(before, granted_at=now) == row:
-        return before  # unchanged re-share keeps its original grant time
+        return before
     return row

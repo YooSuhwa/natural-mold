@@ -15,11 +15,6 @@ interface SkillCreateDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   initialTab?: TabKey
-  /**
-   * Called after successful creation. Receives the new skill id so the caller
-   * can immediately open the detail dialog (especially useful for Package /
-   * From-scratch flows that produce multi-file skills).
-   */
   onCreated?: (skillId: string) => void
   onStartChat?: (request: string) => void
 }

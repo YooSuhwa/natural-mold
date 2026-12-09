@@ -109,8 +109,6 @@ async def observe_message_delivery(
         handlers = list(callbacks or [])
         updated = AsyncCallbackManager(handlers=handlers.copy(), inheritable_handlers=handlers)
     updated.add_handler(observer, inherit=True)
-    # Attach only to the current model invocation. Keep stream callbacks and the
-    # graph's task context intact, including when a nested wrapper selects a model.
     with set_config_context(patch_config(config, callbacks=updated)) as ctx:
         response = await ctx.run(asyncio.ensure_future, handler(request))
     confirmed = {

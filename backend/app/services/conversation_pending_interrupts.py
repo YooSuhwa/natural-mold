@@ -107,7 +107,6 @@ async def require_allowed_rest_resume(
 
     user_id = context.user_id
     tasks = await load_pending_interrupt_tasks(db, conversation, user_id=user_id, context=context)
-    # A legacy trace resume has no interrupted run row: read the checkpoint directly.
     pending = interrupts_from_tasks(tasks) or await _checkpoint_interrupts(
         conversation, db, context
     )

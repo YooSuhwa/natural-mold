@@ -124,7 +124,7 @@ def budget_scope(context: McpAuthContext, run_id: str | None) -> str:
         return f"conversation:{context.conversation_id}"
     if run_id:
         return f"run:{run_id}"
-    return f"call:{uuid.uuid4()}"  # no run id: this call alone
+    return f"call:{uuid.uuid4()}"
 
 
 def _scope_too_large(scope: str) -> bool:
@@ -165,7 +165,7 @@ def _step_up(
     if challenge is None:
         return None
     if _scope_too_large(merge_scopes(context.granted_scope, challenge.scope)):
-        return None  # an oversized challenged scope is refused, never stored or relayed
+        return None
     planned = plan_scope_step_up(
         credential_data={"scope": context.granted_scope},
         challenge=challenge,
@@ -241,7 +241,7 @@ async def mark_credential_auth_needed(context: McpAuthContext) -> None:
     from app.agent_runtime.mcp_tool_cache import invalidate_mcp_tool_cache
 
     invalidate_mcp_tool_cache(credential_id=str(credential_id))
-    scope = SessionTenant(tenant_id)  # the credential may be another member's (shared)
+    scope = SessionTenant(tenant_id)
     try:
         async with tenant_session(scope, maker=async_session) as db:
             await db.execute(
@@ -250,7 +250,7 @@ async def mark_credential_auth_needed(context: McpAuthContext) -> None:
                 .values(status="auth_needed")
             )
             await db.commit()
-    except Exception:  # noqa: BLE001 - the error ToolMessage still reaches the run
+    except Exception:
         logger.warning("could not mark MCP credential %s auth_needed", credential_id)
 
 

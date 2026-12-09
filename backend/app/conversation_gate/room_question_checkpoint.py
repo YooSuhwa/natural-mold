@@ -17,7 +17,6 @@ from app.conversation_gate.room_question_fields import (
 )
 from app.conversation_gate.stream_text import checked_message_text
 
-# The compiled tool node receives one Send for the one permitted call on the root graph.
 QUESTION_TASK_PATH = "~__pregel_push, 0000000000, 0000000000"
 
 
@@ -56,7 +55,6 @@ async def checked_question_channel(policy: GatePolicy, key: str, value: Any) -> 
     if not room_question_runtime_enabled(policy):
         raise _invalid()
     if key == TASKS:
-        # Pending writes carry a Send; the checkpoint carries a list of Sends.
         if type(value) is list and len(value) == 1:
             return [await _send(policy, value[0])]
         return await _send(policy, value)

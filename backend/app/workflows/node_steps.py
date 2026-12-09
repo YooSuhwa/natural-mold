@@ -58,7 +58,6 @@ class ModelReply:
     tokens_out: int = 0
 
 
-# ``(system, prompt, schema) -> reply``; tests pass a fake.
 ModelCall = Callable[[list[Any], dict[str, Any]], Awaitable[ModelReply]]
 
 

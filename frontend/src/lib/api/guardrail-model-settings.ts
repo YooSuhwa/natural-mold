@@ -7,7 +7,6 @@ import type {
   RequiredDetectorReadiness,
 } from '@/lib/types/guardrail-model-setting'
 
-// Operator-only (super_user). Mutations need CSRF — `apiFetch` injects `X-CSRF-Token`.
 const BASE = '/api/guardrail-model-settings'
 
 export const guardrailModelSettingsApi = {

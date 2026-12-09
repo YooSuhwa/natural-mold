@@ -83,8 +83,6 @@ async def gateway(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Gateway]:
     def reject_network(*_args: Any, **_kwargs: Any) -> Any:
         pytest.fail("provider test attempted to connect outside its mock wire")
 
-    # SDKs can create separate clients for helpers such as moderation. Fail
-    # before socket I/O even if a future provider does not use the injected client.
     for library in (httpx, httpx2):
         monkeypatch.setattr(library.AsyncHTTPTransport, "handle_async_request", reject_network)
         monkeypatch.setattr(library.HTTPTransport, "handle_request", reject_network)
@@ -285,8 +283,6 @@ async def test_stop_before_retry_does_not_send_again(gateway: Gateway) -> None:
 
 
 async def test_gateway_exhaustion_honors_configured_total_across_fallback(gateway: Gateway) -> None:
-    # A real HTTP 429 also exercises the SDK's built-in retry if it was left
-    # enabled. Two application attempts means exactly two wire sends in all.
     gateway.respond = lambda: httpx.Response(
         429, json={"error": {"type": "rate_limit_exceeded", "message": "Too many requests"}}
     )
@@ -539,8 +535,6 @@ async def test_retry_preflight_logs_only_the_request_actually_sent(
         async for _ in _messages(graph, [{"role": "user", "content": "Hi"}]):
             pass
 
-    # LangGraph records a cancellation raised by an individual node as a
-    # NodeCancelledError; a caller-cancelled stream still raises CancelledError.
     expected = NodeCancelledError if stop is asyncio.CancelledError else stop
     with pytest.raises(expected) as result:
         await consume()
@@ -604,8 +598,6 @@ async def test_unverified_origin_stops_sse_retry(
             }
         ]
     if mode == "redirect":
-        # Ordinary egress pins redirect-following off. Force it on for this
-        # client to check that the SDK reports the final response's origin.
         client = model_provider_builders.outbound_http_client(timeout=5.0)
         monkeypatch.setattr(client, "follow_redirects", True)
 
@@ -638,12 +630,9 @@ async def test_mutated_or_unpinned_client_does_not_retry_known_frame(
     cfg = _config()
     cfg.base_url = f"https://{original_host or 'gateway.test'}/v1"
     primary, fallback = _build_model_candidates(cfg)
-    # The original origin must stay out of LangChain run metadata and Pydantic
-    # serialization, which are observable to tracers and other middleware.
     assert "_moldy_stream_retry_origin" not in primary.model_dump()
     assert "_moldy_stream_retry_origin" not in (primary.metadata or {})
     if original_host is None:
-        # An externally supplied or previously created client has no origin pin.
         object.__delattr__(primary, "_moldy_stream_retry_origin")
     else:
         assert isinstance(primary, ChatOpenAI)
@@ -731,7 +720,6 @@ async def test_origin_change_during_stream_backoff_denies_the_pending_send(
             fallback.async_client = replacement.async_client
         else:
             changed_model = primary if change == "source_moved" else fallback
-            # This host is also allowlisted, but it differs from the model's pinned origin.
             changed_model.root_async_client.base_url = "https://child.test/v1"
 
     graph = create_agent(

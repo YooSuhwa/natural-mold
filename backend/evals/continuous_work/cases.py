@@ -100,8 +100,6 @@ SCENARIOS = (
     Scenario("empty_file", "", ""),
 )
 
-# Additional document counterexamples for the direct evidence verifier. They are
-# separate from the registered goals measured through the ordinary chat worker.
 DOCUMENT_CASES: dict[str, str | None] = {
     "exact": _VALID,
     "order": as_csv(REFERENCE[::-1]),

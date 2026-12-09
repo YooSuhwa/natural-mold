@@ -29,7 +29,6 @@ def test_revision_preserves_tools_list():
         revision_default="다시",
         clear_field="tools",
     )
-    # tools 키가 결과에 없어야 — LangGraph TypedDict 미포함 = 기존 state 유지
     assert "tools" not in result
     assert result["last_revision_message"] == "이것만 있으면 될 것 같아"
 
@@ -37,7 +36,7 @@ def test_revision_preserves_tools_list():
 def test_revision_preserves_middlewares_list():
     """phase4 middlewares 도 동일 보존 (한정 표현 처리 일관성)."""
     result = build_approval_result(
-        state={"middlewares": [{"middleware_name": "y"}]},  # type: ignore[arg-type]
+        state={"middlewares": [{"middleware_name": "y"}]},
         approved=False,
         revision="A 빼고",
         pending_tc_id="tc-2",
@@ -55,7 +54,7 @@ def test_revision_preserves_middlewares_list():
 def test_revision_clears_text_field():
     """텍스트 필드 (system_prompt) 는 강제 재생성을 위해 ``None`` 으로 clear."""
     result = build_approval_result(
-        state={"system_prompt": "old prompt"},  # type: ignore[arg-type]
+        state={"system_prompt": "old prompt"},
         approved=False,
         revision="다시 써줘",
         pending_tc_id="tc-3",
@@ -72,7 +71,7 @@ def test_revision_clears_text_field():
 def test_approval_advances_phase():
     """승인 시 next_phase 로 전진 + revision message 비움."""
     result = build_approval_result(
-        state={},  # type: ignore[arg-type]
+        state={},
         approved=True,
         revision="",
         pending_tc_id="tc-4",
@@ -85,4 +84,4 @@ def test_approval_advances_phase():
     )
     assert result["current_phase"] == 4
     assert result["last_revision_message"] is None
-    assert "tools" not in result  # 승인 시도 list 필드 보존
+    assert "tools" not in result

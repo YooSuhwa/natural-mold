@@ -66,7 +66,6 @@ def test_an_enrolled_run_beats_within_a_third_of_its_takeover_threshold(
 ) -> None:
     assert conversation_run_transitions._heartbeat_interval_seconds() == 30
     assert conversation_run_transitions._enrolled_heartbeat_seconds(30) == 25
-    # A shorter general interval (a test, a worker lease) is never lengthened.
     assert conversation_run_transitions._enrolled_heartbeat_seconds(0.01) == 0.01
     monkeypatch.setattr(settings, "chat_run_recovery_stale_after_seconds", 15)
     assert conversation_run_transitions._enrolled_heartbeat_seconds(30) == 5
@@ -76,7 +75,6 @@ def test_an_enrolled_run_beats_within_a_third_of_its_takeover_threshold(
 async def test_the_stale_sweep_judges_only_enrolled_chats_on_the_takeover_threshold(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # An ordinary run that last beat 100 s ago: past the takeover threshold, not stale.
     run, _agent, _conversation = await seed_runtime_run()
     await _running(run.id, beat=_ago(100))
     seen: list[datetime] = []
@@ -93,7 +91,6 @@ async def test_the_stale_sweep_judges_only_enrolled_chats_on_the_takeover_thresh
     (recovery_before,) = seen
     assert _ago(80) < recovery_before < _ago(70)
 
-    # The same run past the general threshold goes stale as before.
     await _running(run.id, beat=_ago(400))
     await conversation_run_service.sweep_stale_conversation_runs(session_factory=TestSession)
     assert (await _status(run.id))[0] == "stale"
@@ -113,7 +110,6 @@ async def test_the_short_sweep_takes_over_an_enrolled_chat_and_leaves_other_runs
 
     monkeypatch.setattr(conversation_run_recovery, "_recover", recover)
 
-    # Not enrolled: the short sweep does not see it.
     await conversation_run_recovery.sweep_recoverable_chat_runs(session_factory=TestSession)
     assert taken == []
 
@@ -123,7 +119,6 @@ async def test_the_short_sweep_takes_over_an_enrolled_chat_and_leaves_other_runs
         row.owner_generation, row.owner_token = 1, uuid.uuid4()
         row.heartbeat_at = _ago(50)
         await db.commit()
-    # Enrolled and still beating within the threshold: left to its owner.
     await conversation_run_recovery.sweep_recoverable_chat_runs(session_factory=TestSession)
     assert taken == []
 
@@ -165,7 +160,6 @@ async def test_the_short_sweep_is_scheduled_only_while_recovery_is_on(
             general = local.get_job(scheduler.CONVERSATION_RUN_STALE_SWEEP_JOB_ID)
             assert general is not None and general.trigger.interval.total_seconds() == 60
 
-            # Switched off again: a job left in a persistent store is removed.
             monkeypatch.setattr(settings, "chat_run_recovery_enabled", False)
             scheduler.register_conversation_run_stale_sweep_job()
             assert local.get_job(scheduler.CHAT_RUN_RECOVERY_SWEEP_JOB_ID) is None

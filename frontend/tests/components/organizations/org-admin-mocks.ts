@@ -86,7 +86,6 @@ export function makeLimitView(overrides: Partial<UsageLimitView> = {}): Versione
   }
 }
 
-/** Defaults for screens that render governance sections next to the one under test. */
 export function resetGovernanceMocks(): void {
   const api = governanceApiMock.orgGovernanceApi
   api.getResearchSearch.mockResolvedValue({ policy: null, updated_at: '2026-10-16T00:00:00Z' })

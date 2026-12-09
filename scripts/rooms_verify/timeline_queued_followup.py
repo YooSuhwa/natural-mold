@@ -1,6 +1,5 @@
 """R13: a protected supplement reaches the first worker run of one already queued task."""
 
-# ruff: noqa: S101 -- these assertions define the acceptance gate.
 from __future__ import annotations
 
 import asyncio

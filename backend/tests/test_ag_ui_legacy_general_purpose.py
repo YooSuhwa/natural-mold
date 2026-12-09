@@ -231,8 +231,6 @@ async def test_default_child_rechecks_origin_policy_and_requires_a_unique_produc
     case.run.runtime_policy_hash = "f" * 64
     await db.commit()
     for producer in (case.run.id, continuation.id):
-        # A later graph can issue another task. It still inherits the original
-        # root's execution policy rather than a new grant from the continuation.
         with pytest.raises(AppError) as changed_origin:
             await replace(
                 next_case, binding=replace(case.binding, producer_run_id=producer)

@@ -26,7 +26,6 @@ try{
   const selected=page.locator('[data-notification-id="'+notice+'"]')
   await expect(selected).toBeVisible()
   assert.equal(ack.length,0)
-  // Hold the authorized history response until after navigation. No mark may precede rendering.
   let release
   const held=new Promise(resolve=>{release=resolve})
   const match=u=>u.pathname.endsWith('/history') && u.searchParams.get('around')===message

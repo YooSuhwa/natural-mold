@@ -113,5 +113,5 @@ async def upload_package_skill(
         result=preparation_result,
     )
     await db.commit()
-    await apply_lifecycle(created, authz)  # read-your-writes before responding (8.6)
+    await apply_lifecycle(created, authz)
     return await serialize_skill(db, skill, ResourceViewContext(user, context))

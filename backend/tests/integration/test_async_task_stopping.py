@@ -32,7 +32,6 @@ async def test_cancel_a_follow_up_between_runs(
         await transition_run(db, run, "running", worker_instance_id="worker-a")
         await transition_run(db, run, "completed")
         await db.commit()
-        # A completed run still owes its parent a result. Canceling that run is a no-op.
         await service.cancel_task(db, family.scope, job.id)
         await db.commit()
         assert job.result_owed and job.cancel_requested_at is None
@@ -42,8 +41,6 @@ async def test_cancel_a_follow_up_between_runs(
         record_property("job_id", str(job.id))
         record_property("completed_run_id", str(run.id))
         record_property("pending_input_id", str(receipt.queued.id))
-        # Hold the same job lock taken by the cancel endpoint, and wait until a second
-        # PostgreSQL session is demonstrably blocked trying to claim its queued input.
         await service.get_task(db, family.scope, job.id, lock=True)
 
         contender_pid: asyncio.Future[int] = asyncio.get_running_loop().create_future()
@@ -92,7 +89,6 @@ async def test_time_limit_counts_execution_across_follow_up_runs(
         assert first is not None
         await transition_run(db, first, "running", worker_instance_id="worker-a")
         await transition_run(db, first, "completed")
-        # A one-hour idle gap is outside the task's execution budget.
         job.created_at = now - timedelta(hours=2)
         previous_start = (now - timedelta(minutes=85)).replace(tzinfo=None)
         first.created_at = previous_start
@@ -154,6 +150,4 @@ async def test_unsent_instructions_leave_the_inbox_when_the_task_stops(
         await db.commit()
         await db.refresh(receipt.given)
         assert receipt.given.status == "needs_review" and receipt.given.delivery_started_at is None
-        # The receipt still proves what happened to this delivery key. It is no longer
-        # pending and must not present the user with something to review or resend.
         assert await list_inbox(db, child.conversation_id, ctx) == []

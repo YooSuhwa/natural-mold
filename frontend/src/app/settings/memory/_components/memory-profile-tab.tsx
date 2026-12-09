@@ -23,19 +23,15 @@ import { SelectField, type MemoryAgentOption } from './memory-form-fields'
 
 const NONE_AGENT = '__none__'
 const NONE_TRIGGER = '__none__'
-/** Mirrors the backend's per-line limit (`MEMORY_PROFILE_LINE_TOO_LONG`). */
 const LINE_MAX_CHARS = 300
 
 interface DraftLine {
-  /** Local React key; stable across edits. */
   key: string
-  /** The saved line this draft started from (`null` for a new line). */
   id: string | null
   text: string
   savedText: string | null
   origin: MemoryProfileLineOrigin
   readable: boolean
-  /** Trigger memos only (Q13); `null` for the other documents. */
   section: MemoryProfileSection | null
 }
 
@@ -55,7 +51,6 @@ function toDraft(profile: MemoryProfile): DraftLine[] {
   }))
 }
 
-/** What the server state looks like to the editor; a change re-seeds a clean draft. */
 function profileSignature(profile: MemoryProfile): string {
   return [
     profile.version,
@@ -75,7 +70,6 @@ function isDirty(draft: DraftLine[], profile: MemoryProfile): boolean {
   })
 }
 
-/** Payload lines: blank drafts are dropped; saved lines keep their id (5.12). */
 function profileLinesPayload(draft: DraftLine[]): MemoryProfileLineInput[] {
   return draft
     .map((line) => ({
@@ -86,11 +80,6 @@ function profileLinesPayload(draft: DraftLine[]): MemoryProfileLineInput[] {
     .filter((line) => line.text.length > 0)
 }
 
-/**
- * 내 프로필 탭 (plan 15, 5.9 / 5.12): 내 프로필 문서와 에이전트별 작업 메모 편집.
- * 줄마다 출처(직접 씀 / 프로필에 올림 / 정리 작업)를 보이고, 근거 기억이 철회·삭제돼
- * 실행에서 빠지는 줄을 표시한다. 저장은 편집을 시작한 판(version)을 함께 보낸다.
- */
 export function MemoryProfileTab({ agents }: { agents: MemoryAgentOption[] }) {
   const t = useTranslations('appSettings.memory.profile')
   const [agentId, setAgentId] = useState<string | null>(null)
@@ -128,7 +117,6 @@ export function MemoryProfileTab({ agents }: { agents: MemoryAgentOption[] }) {
   )
 }
 
-/** 예약 메모 (Q13): one schedule's memo, read only by that schedule's runs. */
 function TriggerMemoCard({ agentId }: { agentId: string }) {
   const t = useTranslations('appSettings.memory.profile')
   const triggers = useTriggers(agentId)
@@ -205,8 +193,6 @@ function ProfileEditor({
   const [nextKey, setNextKey] = useState(0)
   const dirty = isDirty(draft, seed)
 
-  // Server content moved on (a pin, another tab, a revoked source): re-seed a clean draft,
-  // but never overwrite the person's unsaved edits.
   if (profileSignature(profile) !== profileSignature(seed) && !dirty) {
     setSeed(profile)
     setDraft(toDraft(profile))

@@ -103,8 +103,6 @@ async def read_agent_tree(db: AsyncSession, root_agent_id: UUID) -> AgentTreeSna
             tree, AgentSubAgentLink.parent_agent_id == tree.c.agent_id
         )
     )
-    # Read vertices and outgoing edges from a single database snapshot. The recursive
-    # UNION (not UNION ALL) visits even a cyclic or multiply linked agent only once.
     rows = await db.execute(
         select(
             tree.c.agent_id,

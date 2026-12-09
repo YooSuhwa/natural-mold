@@ -75,12 +75,12 @@ describe('ReadinessDialog (S21) and the per-user connection dialog (S23)', () =>
     )
     await userEvent.click(await screen.findByRole('button', { name: '연결하기' }))
     expect(await screen.findByText('내 Slack')).toBeInTheDocument()
-    expect(screen.queryByText('다른 키')).not.toBeInTheDocument() // other type filtered out
+    expect(screen.queryByText('다른 키')).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '내 Slack 연결' }))
     await waitFor(() => expect(bindings.bind).toHaveBeenCalledWith('mcp_server', 'srv-1', 'c-1'))
     expect(toast.success).toHaveBeenCalledWith('연결했어요')
     expect(onConnected).toHaveBeenCalled()
-    await waitFor(() => expect(readiness.get).toHaveBeenCalledTimes(2)) // re-checked
+    await waitFor(() => expect(readiness.get).toHaveBeenCalledTimes(2))
   })
 
   it('notifies the owner once and requests access for counted items via the agent', async () => {
@@ -164,7 +164,7 @@ describe('ReadinessDialog (S21) and the per-user connection dialog (S23)', () =>
         '서버가 더 이상 제공하지 않는 도구예요: crawl, fetch. MCP 서버 화면에서 도구를 새로고침하거나 에이전트에서 빼야 해요 · 필수',
       ),
     ).toBeInTheDocument()
-    const jira = await row('Jira') // a server that is down keeps the administrator text
+    const jira = await row('Jira')
     expect(jira.getByText(/관리자 점검을 기다리고 있어요/)).toBeInTheDocument()
   })
 
@@ -228,7 +228,6 @@ describe('ReadinessDialog (S21) and the per-user connection dialog (S23)', () =>
 
   it('keeps rows without an agent id apart when the settings are hidden', async () => {
     const error = vi.spyOn(console, 'error')
-    // A parent and its subagent both ask the caller to connect one per-user server.
     readiness.get.mockResolvedValue({ ...body, items: [body.items[0], body.items[0]] })
     render(<ReadinessDialog open onOpenChange={vi.fn()} agentId="agent-1" />)
 

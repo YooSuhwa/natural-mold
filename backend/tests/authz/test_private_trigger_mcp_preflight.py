@@ -155,7 +155,6 @@ async def test_platform_mcp_keeps_required_creator_and_explicit_null_scope(
     db.expunge_all()
     child = await get_agent_with_tools(db, case.child.id, case.context)
     assert child is not None
-    # m83 deliberately retains a required creator FK on platform MCP rows.
     assert case.server.user_id != case.context.user_id
     configs = await build_tools_config(child, context=case.context, db=db)
     assert len(configs) == 1 and configs[0]["mcp_server_id"] == str(case.server.id)

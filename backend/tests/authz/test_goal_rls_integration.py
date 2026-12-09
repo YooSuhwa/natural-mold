@@ -110,8 +110,6 @@ def _goal(rows: ConversationRows, goal_id: UUID) -> sa.Insert:
 
 
 def _assert_rls_rejects(db: Connection, statement: sa.Insert | sa.Update) -> None:
-    # The nested transaction rolls back only this attempted write. The SQLSTATE distinguishes
-    # a policy denial from incidental foreign-key/uniqueness violations.
     with pytest.raises(DBAPIError) as error, db.begin_nested():
         db.execute(statement)
     assert getattr(error.value.orig, "sqlstate", None) == "42501"
@@ -127,7 +125,6 @@ def test_goal_and_receipts_require_their_exact_conversation_and_owner(lab: RlsLa
         sibling = _conversation(db, _actor(db, lab.tenant_a))
         foreign = _conversation(db, _actor(db, lab.tenant_b))
         db.execute(_goal(foreign, foreign_id))
-        # Real FK-valid but inconsistent links from older/platform writers must remain unusable.
         wrong_run = uuid4()
         db.execute(
             sa.insert(ConversationRun).values(

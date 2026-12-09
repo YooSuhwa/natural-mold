@@ -78,7 +78,6 @@ async def test_callback_aborts_before_exchange_when_actor_boundary_is_revoked(
     callback_case: CallbackCase, boundary: Literal["company", "membership", "account"]
 ) -> None:
     client, db = callback_case.client, callback_case.db
-    # Given: an unconsumed OAuth state whose company, membership or account is revoked.
     tenant = await db.get(Tenant, TEST_TENANT_ID)
     member = await db.get(TenantMember, (TEST_TENANT_ID, TEST_USER_ID))
     user = await db.get(User, TEST_USER_ID)
@@ -93,12 +92,10 @@ async def test_callback_aborts_before_exchange_when_actor_boundary_is_revoked(
         case unreachable:
             assert_never(unreachable)
     await db.commit()
-    # When: the valid state attempts to complete through the public callback.
     response = await client.get(
         "/api/oauth2-credential/callback",
         params={"state": "dummy-scoped-state", "code": "dummy-code"},
     )
-    # Then: no token is exchanged and the state remains unconsumed.
     assert response.status_code in (403, 404)
     assert callback_case.exchanges == []
     state = await db.scalar(

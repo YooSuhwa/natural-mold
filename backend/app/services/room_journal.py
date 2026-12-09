@@ -582,8 +582,6 @@ async def append_event(
                     identity,
                 )
             )
-            # One requester also sees the public status frame. Graded versions keep
-            # their private state newer without exposing its change count to peers.
             if kind == "assignment.status":
                 object_version = (
                     maximum + 2 if maximum is not None else 1 if audience == "room" else 2
@@ -598,7 +596,6 @@ async def append_event(
         "message.deleted",
         "file.revoked",
     }
-    # Counter changes alone must not update the room's visible activity or timestamps.
     seq = (
         await db.execute(
             update(Room)

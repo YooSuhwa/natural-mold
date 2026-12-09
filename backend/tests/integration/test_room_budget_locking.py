@@ -133,8 +133,6 @@ async def test_overlapping_room_run_admission(
             )
         else:
             other = insert_work_graph(seed, lab.tenant_a, same_room=first)
-            # Both assignees have an explicit pre-call quote. The still-unsettled
-            # first run is the only reason to hold the second one.
             models = select(Agent.model_id).where(Agent.id.in_((first["agents"], other["agents"])))
             seed.execute(
                 update(Model)

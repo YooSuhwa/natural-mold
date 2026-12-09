@@ -28,9 +28,6 @@ Operation = tuple[str, str]
 SNAPSHOT = Path(__file__).with_name("entry_http.tsv")
 ID_NAME = re.compile(r"(?:conversation|thread|conv|chat)ids?$", re.IGNORECASE)
 
-# Some private routes accept a related row, a share token, or no identifier at all.
-# Their result shape can be an untyped stream, a file, a count, or an empty response.
-# Include every method on these resource families even without typed IDs in the response.
 RELATED = re.compile(
     r"^/api/(?:artifacts|shares|jobs|approvals|notifications)(?:/|$)"
     r"|^/api/uploads/\{upload_id\}"
@@ -38,12 +35,9 @@ RELATED = re.compile(
     r"|^/api/(?:agents/\{agent_id\}/)?triggers(?:/|$)"
     r"|^/api/(?:workflow-runs|memories/export|agents/summary)(?:/|$)"
 )
-# An ID with a generic property name immediately below a conversation/thread collection.
 ID_SEGMENT = re.compile(r"/(?:conversations|threads)/\{([^}]+)\}(?:/|$)")
 
 
-# Personal agent metadata can carry counts and timestamps even when its schema
-# contains no conversation identifier. Register only these GET projections.
 AGENT_ACTIVITY = {
     ("GET", "/api/agents"),
     ("GET", "/api/agents/{agent_id}"),
@@ -88,7 +82,6 @@ AUDIT_ACTIVITY = {
     ("GET", "/api/tenants/{tenant_id}/audit-events"),
 }
 
-# In addition to the native command, the directory and ACL routes accept these writes.
 ROOM_MANAGEMENT_WRITES = {
     ("POST", "/api/rooms/{room_id}/automations"),
     ("POST", "/api/rooms/{room_id}/automations/{automation_id}/stop"),
@@ -128,7 +121,6 @@ def room_reads(app: FastAPI) -> set[str]:
     }
 
 
-# Include binary, opaque, and identifier-free responses as well as typed projections.
 ROOM_READ_PATHS = {
     "/api/rooms/{room_id}/automations",
     "/api/rooms/{room_id}/automations/agents",
@@ -343,9 +335,6 @@ def discover(app: FastAPI) -> dict[Operation, frozenset[str]]:
                 inputs.add("related")
             room_route = is_room_management(path)
             if not inputs or room_route:
-                # Discover extra indirect surfaces even when the API is in a different
-                # domain (e.g. workflow launches or a new memory projection).
-                # A Room projection may leak a physical run without naming its conversation.
                 match = is_room_execution_id if room_route else is_id
                 for status, response in operation["responses"].items():
                     if not status.startswith("2"):

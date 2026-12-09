@@ -38,7 +38,6 @@ class QueueTextMessage(BaseModel):
     role: Literal["user"]
     id: str | None = None
     content: str | list[_TextPart]
-    # assistant-ui's native queue editor includes an empty custom-metadata object.
     metadata: dict[str, JsonValue] = Field(default_factory=dict, max_length=0)
 
     @property
@@ -137,8 +136,6 @@ async def validate_ag_ui_queue_delivery(
         and queued.checkpoint_id is None
         and not await claimed_default_branch(db, context, queued)
     ):
-        # Older workers could claim a selected branch without recording its head.
-        # A fresh user retry can choose the current leaf after validating the stored turn.
         raise ConflictError(
             "queue_branch_unpinned", "The queued run has no recorded branch checkpoint"
         )

@@ -34,7 +34,6 @@ export const ORG_CAPABILITIES: readonly OrgCapability[] = [
   'cap_share_org_wide',
   'cap_publish_marketplace',
 ]
-/** Backend `CapabilityAssignment.valid_targets`: these need a user or group principal. */
 const NON_ORG_CAPABILITIES: readonly OrgCapability[] = [
   'cap_connect_database',
   'cap_share_org_wide',
@@ -48,7 +47,6 @@ interface PrincipalGrants<Value extends string> {
   values: Value[]
 }
 
-/** Server-reported principal names of a grant page, keyed like the picker's names. */
 export function grantPrincipalNames(
   items: readonly { principal: Principal; principal_name?: string | null }[] | undefined,
 ): Record<string, string> {
@@ -59,7 +57,6 @@ export function grantPrincipalNames(
   return names
 }
 
-/** Group a grant page by principal (one row per grant on the wire). */
 export function groupGrantsByPrincipal<Value extends string>(
   items: readonly { principal: Principal; value: Value }[],
 ): PrincipalGrants<Value>[] {

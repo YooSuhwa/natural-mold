@@ -11,10 +11,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-from e2e_runner_contract import build_e2e_dsns  # noqa: E402
-from e2e_runner_runtime import E2eResources  # noqa: E402
-from e2e_runner_scenario import secrets_from_environment  # noqa: E402
-from postgres_runner_runtime import OwnedContainer  # noqa: E402
+from e2e_runner_contract import build_e2e_dsns
+from e2e_runner_runtime import E2eResources
+from e2e_runner_scenario import secrets_from_environment
+from postgres_runner_runtime import OwnedContainer
 
 
 def _resources(tmp_path: Path, password: str) -> E2eResources:

@@ -213,14 +213,12 @@ async def test_an_instruction_is_taken_only_where_the_feature_is_on(
             json=steer_envelope(conversation_id, run_id, text="국내 사례만"),
         )
 
-    # A company has it off until its administrator turns it on.
     assert (await send()).status_code == 404
     await _allow(db, company=True, organization=None)
     denied = await send()
     assert denied.status_code == 409 and "STEER_RUN_INACTIVE" in denied.text
     active = await client.get(f"/api/conversations/{conversation_id}/runs/active")
     assert active.json()["steer_enabled"] is False
-    # The new run captures the enabled setting. Its admission still honors later restrictions.
     conversation_id, run_id = await active_run(db)
     assert (await send()).status_code == 200
     await _allow(db, company=True, organization=False)
@@ -234,7 +232,6 @@ async def test_a_run_is_built_to_take_instructions_only_where_the_feature_is_on(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings, "chat_steer_enabled", True)
-    # The user's own instructions alone: agents' inbox entries also give a run the store.
     monkeypatch.setattr(settings, "inbox_agent_sources_enabled", False)
     conversation_id = await seed_conversation_with_agent()
     context = unit_context(TEST_USER_ID)

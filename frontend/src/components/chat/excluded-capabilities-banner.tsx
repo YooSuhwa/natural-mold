@@ -36,16 +36,10 @@ function GroupLabel({ group }: { readonly group: ExcludedCapabilityGroup }) {
   )
 }
 
-/**
- * ExcludedCapabilitiesBanner — one dismissible line at the top of the transcript when the
- * run's access plan left out optional capabilities (F-06 / plan 13.6). Data comes from the
- * `moldy.excluded_capabilities` run-start event (counts per type and reason, no ids).
- */
 export function ExcludedCapabilitiesBanner() {
   const t = useTranslations('chat.excludedCapabilities')
   const conversationId = useChatConversationId()
   const scope = excludedCapabilitiesScope(conversationId)
-  // Subscribe to this conversation's notice only (not every conversation's run churn).
   const noticeAtom = useMemo(
     () => selectAtom(chatExcludedCapabilitiesAtom, (state) => state[scope]?.notice ?? null),
     [scope],
@@ -53,8 +47,6 @@ export function ExcludedCapabilitiesBanner() {
   const notice = useAtomValue(noticeAtom)
   const dismiss = useSetAtom(dismissExcludedCapabilitiesAtom)
 
-  // Defensive against partial state (blanket `useAtomValue` test mocks, stale shapes):
-  // anything without a groups array renders nothing instead of crashing the thread.
   const groups = notice && !notice.dismissed && Array.isArray(notice.groups) ? notice.groups : []
   if (groups.length === 0) return null
   const hasDenied = groups.some((group) => group.reason === 'denied')

@@ -59,7 +59,7 @@ def sqlite_trigger_sql() -> tuple[str, ...]:
         f"wait_reason ON room_assignments WHEN {coarse} OR ({_reason('OLD')}) "
         f"IS NOT ({_reason('NEW')}) BEGIN {_capture(coarse)} END",
         "CREATE TRIGGER discard_room_status_sources AFTER DELETE ON rooms BEGIN "  # noqa: S608 - immutable DDL
-        f"DELETE FROM {TABLE} WHERE room_id=OLD.id AND tenant_id=OLD.tenant_id; END",  # noqa: S608 - immutable DDL
+        f"DELETE FROM {TABLE} WHERE room_id=OLD.id AND tenant_id=OLD.tenant_id; END",
     )
 
 

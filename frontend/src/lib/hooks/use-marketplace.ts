@@ -80,7 +80,6 @@ export function useModerationQueue(enabled = true) {
   return useQuery({
     queryKey: marketplaceQueryKeys.moderation,
     queryFn: () => marketplaceApi.moderationQueue(),
-    // Owners/operators can read disabled items; those are not approval candidates.
     select: (items) => items.filter((item) => item.status === 'published'),
     enabled,
     staleTime: 15_000,
@@ -96,10 +95,7 @@ export function useKSkillSyncStatus(enabled = true) {
   })
 }
 
-// ---------- Mutations ----------
-
 function invalidateAllItems(qc: ReturnType<typeof useQueryClient>) {
-  // Item `my_permissions` (H-05) follow every share/manage/install change.
   qc.invalidateQueries({ queryKey: grantQueryKeys.type('marketplace_item') })
   qc.invalidateQueries({ queryKey: marketplaceQueryKeys.items })
   qc.invalidateQueries({ queryKey: skillQueryKeys.all })

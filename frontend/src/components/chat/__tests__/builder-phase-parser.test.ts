@@ -24,7 +24,6 @@ describe('parsePhaseNarration', () => {
       '이제 사용자 의도를 분석하겠습니다.'
 
     const segs = parsePhaseNarration(text)
-    // 첫 인사 + Phase 1 시작 + Phase 1 완료 + Phase 2 시작 + 나머지 narration
     expect(segs).toEqual([
       { kind: 'text', text: '에이전트를 만들어드리겠습니다!' },
       { kind: 'event', phaseId: 1, transition: 'started' },

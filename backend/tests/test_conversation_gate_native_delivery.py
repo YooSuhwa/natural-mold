@@ -46,7 +46,6 @@ def test_output_policy_uses_the_original_business_path_and_pinned_tenant(
         org_context=OrgContext(org_id=uuid4(), tenant_id=_TENANT, user_id=uuid4()),
         conversation_gate=_POLICY,
     )
-    # A rollout change after receipt creation must not remove the original protection.
     assert execution_output_policy(cfg, "chat") is _POLICY
     channel = replace(cfg, run_path="channel")
     assert execution_output_policy(channel, "channel") is _POLICY
@@ -141,7 +140,6 @@ async def test_pinned_message_is_checked_before_all_event_sinks_and_reconnect(fe
         frames.extend(shifted)
         for seq, part in enumerate(_PARTS, 2):
             frames.extend(await capture.send(_delta(seq, part)))
-        # The complete native block repeats its deltas, including the synthetic address.
         frames.extend(
             await capture.send(
                 _event(

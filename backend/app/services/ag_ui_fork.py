@@ -246,8 +246,6 @@ async def prepare_fork_delivery(
         if operation == "regenerate"
         else None
     )
-    # The dispatcher commits this under its conversation lock before the
-    # physical claim. Only an authenticated, still-owned delivery enters here.
     run.metadata_json = {
         **(run.metadata_json or {}),
         FORK_SELECTION_KEY: conversation.active_branch_checkpoint_id,

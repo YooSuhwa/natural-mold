@@ -70,7 +70,6 @@ describe('SubagentTeamStrip', () => {
     renderStrip()
     expect(screen.getByText('agent_a')).toBeInTheDocument()
     expect(screen.getByText('agent_b')).toBeInTheDocument()
-    // 진행 중이 있으면 runningMeta 우선.
     expect(screen.getByText('runningMeta(1)')).toBeInTheDocument()
     expect(document.querySelector('[data-moldy-team-chip="running"]')).not.toBeNull()
     expect(document.querySelector('[data-moldy-team-chip="complete"]')).not.toBeNull()

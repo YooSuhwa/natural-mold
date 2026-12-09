@@ -74,9 +74,6 @@ async def _restorable_legacy_rows(
     checkpoint: PendingCheckpoint,
     verified_legacy_ids: frozenset[str],
 ) -> frozenset[UUID]:
-    # A historical native delegation may still be waiting after losing both its
-    # card and approval row. Keep replacement displays masked; only the original
-    # checkpoint's choice, confirmed against the fresh grant, can be recorded.
     sources: dict[UUID, UUID] = {}
     for row in created:
         binding = checkpoint.legacy_child_bindings.get(row.interrupt_id)
@@ -92,8 +89,6 @@ async def _restorable_legacy_rows(
             sources[row.id] = binding.producer_run_id or parent.id
     if not sources:
         return frozenset()
-    # Today's SDK builtin also has no child-task row. Only a pre-enrollment
-    # participant pin authorizes reconstructing a decision from the old transport.
     original_runs = set(
         await db.scalars(
             select(ConversationRunAgent.run_id).where(
@@ -126,9 +121,6 @@ async def _lock_approval_rows(
     ]
     reconstructed: frozenset[UUID] = frozenset()
     if tool_slots:
-        # The recorder and resume can race after an interrupt is published. Its native
-        # uniqueness/parent lock binds any missing current approval to this same run.
-        # None keeps raw credentials out of displays when no redacted event was retained.
         created = await approvals.record_pending(
             db,
             parent,
@@ -207,8 +199,6 @@ async def verify_ag_ui_resume(
         db, conversation=conversation, context=context, parent_run=parent, pending=checkpoint
     )
 
-    # The standard requires one answer for each open interrupt. Use native order and
-    # native namespaces for reproducible digests and for child graph dispatch.
     submitted = tuple(
         SubmittedInterruptResponse(
             ident,
@@ -246,8 +236,6 @@ async def verify_ag_ui_resume(
     )
     if any(answers[ident].status != "cancelled" for ident in expired):
         raise _stale()
-    # Scope processing mutates the decision dictionaries in-place before dispatch.
-    # Keep both native representations bound to exactly the restored response objects.
     representative = (
         parent.interrupt_id if parent.interrupt_id in slots else submitted[0].interrupt_id
     )
@@ -279,9 +267,6 @@ async def claim_verified_resume(
     """Claim decisions together with their child run, receipt and session consent."""
     if actor_id != verified.parent_run.user_id:
         raise _stale()
-    # Historical transports could answer just one parallel sibling. The waiting
-    # sibling may therefore have an approval on both its original and current run.
-    # Both rows represent one decision, under the earliest of their deadlines.
     by_run = {**verified.approval_rows_by_run}
     by_run.setdefault(verified.parent_run.id, {})
     for run_id, bound in by_run.items():
@@ -321,8 +306,6 @@ async def claim_verified_resume(
                 raise _stale()
             for row in claimed:
                 if row.id in verified.reconstructed_legacy_rows:
-                    # Record exactly what the native checkpoint permitted and the
-                    # owner decided. The row has already been consumed by this child.
                     row.actions = [
                         {**action, "allowed_decisions": [choice]}
                         for action, choice in zip(row.actions, types[row.interrupt_id], strict=True)

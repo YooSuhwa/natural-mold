@@ -171,8 +171,6 @@ class RoomTimelineTransport:
         async with self._work_reader(actor, expires, room_id) as (db, scope):
             await office_writable(db, actor)
             projection = await read_office_collaboration(db, actor, scope, assignment_ids)
-        # An office or membership change during a repeatable-read projection
-        # becomes visible only after leaving that transaction.
         async with self._section(actor) as db:
             await office_writable(db, actor)
             await authorize_room(db, actor, room_id, authz=scope.authz)
@@ -254,8 +252,6 @@ class RoomTimelineTransport:
                     around=around,
                     after=after,
                 )
-        # Resolve the recipient again at the serving boundary. Private items/grants can
-        # disappear without any room-visible epoch changing.
         async with self._section(actor) as db:
             await roster_guard_snapshot(db)
             fresh = await timeline_scope(
@@ -287,7 +283,6 @@ class RoomTimelineTransport:
                 await issue_read_window(db, actor, fresh, page, through) if read_evidence else None
             )
             _live_session(expires)
-        # Pre-3-4 clients accept only nextCursor in their history schema.
         if not bidirectional:
             page.next_after = None
         response = snapshot_response(actor, fresh, page, through)
@@ -324,8 +319,6 @@ class RoomTimelineTransport:
             sub = await owned.enter_async_context(
                 self.hub.subscribe(key, user_id=actor.user_id, assignment_id=assignment_id)
             )
-            # The listener is installed before reading the watermark. The durable keyset
-            # still catches commits missed while PostgreSQL's notification channel is down.
             if after is None:
                 raise snapshot_required()
             start = open_position(
@@ -370,8 +363,6 @@ class RoomTimelineTransport:
         try:
             while True:
                 refs = await sub.next_candidates()
-                # The journal retains historical rows. Materialize the next replay group only
-                # after sending the preceding group, keeping live queue limits for new commits.
                 first_live = 0
                 for ref in refs:
                     if ref.seq > opened_through:
@@ -384,7 +375,7 @@ class RoomTimelineTransport:
             pass
         except AppError as exc:
             sub.close(_close_code(exc))
-        except Exception:  # noqa: BLE001 -- a failed projection can never fall back to raw rows
+        except Exception:
             _log.warning("Room observation projection unavailable", exc_info=False)
             sub.close(UNAVAILABLE)
 
@@ -408,8 +399,6 @@ class RoomTimelineTransport:
         if denial := await self.audience.for_frame(key, sub.member):
             sub.close(denial)
             return
-        # A fresh recipient check covers the roster, permissions, period and policy.
-        # Event-specific readers still validate the signed source and requester rights.
         queued = False
         async with self._section(actor) as db:
             events = (await db.scalars(_candidates(scope, [ref.event_id for ref in refs]))).all()
@@ -432,14 +421,12 @@ class RoomTimelineTransport:
                     )
 
         if queued and replay_sent is not None:
-            # The consumer acknowledges the group after its final frame. No DB slot is held.
             await replay_sent.wait()
 
     async def _guard_private(
         self, actor: OrgContext, scope: TimelineScope, group: OutgoingGroup
     ) -> None:
         async with self._section(actor) as db:
-            # Verify the recipient and every source reference against one committed view.
             await roster_guard_snapshot(db)
             fresh = await timeline_scope(
                 db, actor, room_id=scope.room_id, assignment_id=scope.assignment_id
@@ -488,8 +475,6 @@ class RoomTimelineTransport:
                     _live_session(expires)
                     sub.ensure_open()
                     if live_provenance and group.seq > opened_through:
-                        # Deliver both SSE events in the same authorized ASGI write. A hidden
-                        # event or a replayed group must not announce the live boundary.
                         frame = (
                             encode_frame(
                                 {
@@ -514,7 +499,7 @@ class RoomTimelineTransport:
                 yield terminal(exc.code)
         except AppError as exc:
             yield terminal(_close_code(exc))
-        except Exception:  # noqa: BLE001 -- all observation faults terminate without content
+        except Exception:
             _log.warning("Room observation delivery unavailable", exc_info=False)
             yield terminal(UNAVAILABLE)
         finally:

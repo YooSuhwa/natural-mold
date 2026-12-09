@@ -38,8 +38,6 @@ def _tagged_models(
         else:
             yield node
 
-    # A Pydantic named union can map every discriminator value to the same union reference.
-    # Match the literal on the actual reachable model, not the fields of all its siblings.
     key = schema["discriminator"]["propertyName"]
     for value, ref in schema["discriminator"]["mapping"].items():
         matching = [
@@ -62,7 +60,6 @@ def command_fields(schema: dict[str, Any]) -> dict[str, set[str]]:
     }
 
 
-# A change inside one command must be reviewed even if a sibling already accepts the same field.
 _COMMON = {"operation", "clientRequestId"}
 _REVISION = {"messageId", "expectedVersion"}
 _TASK = {"taskId", "expectedAssignmentId"}

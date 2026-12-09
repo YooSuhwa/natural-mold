@@ -1,13 +1,8 @@
-// Guardrail model service settings — mirrors backend
-// `app/schemas/guardrail_model_setting.py` (guardrail-minimum-plan.md §2.1).
-
-/** Credential definition_key the optional service key must use. */
 export const GUARDRAIL_MODEL_CREDENTIAL_KEY = 'http_bearer'
 
 export interface GuardrailModelSettingOut {
   enabled: boolean
   url: string
-  /** `environment`: nothing saved, GUARDRAIL_PII_MODEL_URL applies. */
   source: 'environment' | 'saved'
   environment_url: string
   credential_id: string | null

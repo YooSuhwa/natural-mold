@@ -139,7 +139,6 @@ async def _require_child(
             raise room_not_found()
         return
 
-    # The parent delegates under CHAT; the child's own capability decisions use SUBAGENT.
     principal = (
         Principal.for_user(ctx)
         if root.identity_mode == "per_user"

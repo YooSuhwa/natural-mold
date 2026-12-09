@@ -89,8 +89,6 @@ export function useRoomObject(
 
   useLayoutEffect(() => {
     if (!ready || !checkingApproval || !approvals?.complete) return;
-    // A history entry can point to an approval the user had paged into view.
-    // Read only as far as the list previously shown in this scope.
     const offset = approvals.items.length;
     if (requestedPage.current === offset) return;
     requestedPage.current = offset;

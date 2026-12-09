@@ -13,7 +13,6 @@ _TABLES = (
     ("conversation_run_inputs", "ix_conversation_run_inputs_reply"),
     ("conversation_run_steers", "ix_run_steers_reply"),
 )
-# What a run has sent is counted against its limit before each request.
 _SENT = (
     ("conversation_run_inputs", "ix_conversation_run_inputs_sender_run"),
     ("conversation_run_steers", "ix_run_steers_sender_run"),
@@ -22,8 +21,6 @@ _SENT = (
 
 def upgrade() -> None:
     for table, index in _TABLES:
-        # NULL: no reply is expected. ``expected`` until the run that handled the request
-        # ends, then ``sent``.
         op.add_column(table, sa.Column("reply_state", sa.String(10), nullable=True))
         op.create_check_constraint(
             f"ck_{table}_reply_state",

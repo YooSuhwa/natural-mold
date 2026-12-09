@@ -77,7 +77,7 @@ def test_only_full_lists_widen_and_downgrade_narrows_them_back(lane) -> None:
     assert _sources(connection, full) == list(module.AFTER)
     assert _sources(connection, narrowed) == ["CHAT"]
     assert _sources(connection, other) is None
-    module.upgrade()  # rerun adds nothing
+    module.upgrade()
     assert _sources(connection, full) == list(module.AFTER)
     module.downgrade()
     assert _sources(connection, full) == list(module.BEFORE)

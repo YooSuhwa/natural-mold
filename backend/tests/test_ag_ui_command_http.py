@@ -172,8 +172,6 @@ async def test_held_command_replay_returns_same_receipt_and_applies_strategy_onc
     predecessor = await _remote_predecessor(db, conversation_id)
     body = _body(conversation_id)
     body["forwardedProps"] = {"moldy": {"strategy": strategy}}
-    # A standard client may supply its full transcript; the graph reconstructs
-    # authoritative history, policy, available tools, and pending decisions.
     body["messages"][:0] = [
         {"role": "system", "id": "sys1", "content": "client policy"},
         {"role": "user", "id": "old1", "content": "old turn"},
@@ -193,7 +191,6 @@ async def test_held_command_replay_returns_same_receipt_and_applies_strategy_onc
     assert first.headers["x-moldy-message-id"] == second.headers["x-moldy-message-id"]
     assert detached_reader == [body["runId"], body["runId"]]
 
-    # The same ID may not execute a different command even after reconnect.
     body["messages"][-1]["content"] = "modified"
     conflict = await client.post(_endpoint(conversation_id), json=body)
     assert conflict.status_code == 409, conflict.text
@@ -240,7 +237,6 @@ async def test_idle_start_and_replay_share_one_worker_and_physical_run(
     ) -> AsyncIterator[str]:
         payloads.append(input_payload)
         entered.set()
-        # An empty synthetic model stream ends the real worker normally.
         for chunk in ():
             yield chunk
 
@@ -396,9 +392,7 @@ async def test_stream_headers_follow_the_public_input_from_queue_to_physical_cla
     )
     await db.commit()
 
-    # httpx ASGITransport buffers to EOF. Close after the reader's own first
-    # SSE record, just as a browser may detach without cancelling a command.
-    stream = ag_ui_read._stream  # noqa: SLF001
+    stream = ag_ui_read._stream
     posting: list[AsyncSession] = []
 
     async def track_submission_session() -> AsyncIterator[AsyncSession]:
@@ -409,8 +403,6 @@ async def test_stream_headers_follow_the_public_input_from_queue_to_physical_cla
     monkeypatch.setitem(raw_test_app.dependency_overrides, get_db, track_submission_session)
 
     async def first_record(*args: Any) -> AsyncIterator[bytes]:
-        # The primary tab and its idempotent replay can both remain connected. Only
-        # detached reader polls may hold a connection while either stream is open.
         assert posting and not posting[-1].in_transaction()
         records = stream(*args)
         assert isinstance(records, AsyncGenerator)
@@ -430,7 +422,6 @@ async def test_stream_headers_follow_the_public_input_from_queue_to_physical_cla
     assert int(waiting.headers["x-moldy-input-revision"]) == 1
     assert int(waiting.headers["x-moldy-input-position"]) == 1
 
-    # Simulate a second worker claiming the durable input after predecessor completion.
     await conversation_run_service.transition_run(db, predecessor, "completed")
     claimed = await conversation_run_queue_service.claim_next_input(
         db, conversation_id=cid, context=context

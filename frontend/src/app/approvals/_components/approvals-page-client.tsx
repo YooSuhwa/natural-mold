@@ -22,7 +22,6 @@ export type ApprovalTab = 'pending' | 'done' | 'runs' | 'stops'
 const TABS: readonly ApprovalTab[] = ['pending', 'done', 'runs', 'stops']
 const RUN_STATES: readonly RunState[] = ['running', 'waiting', 'failed']
 
-/** 승인함 (plan 17.2): requests from every run, the run status tab and emergency stops. */
 export function ApprovalsPageClient({ initialTab = 'pending' }: { initialTab?: ApprovalTab }) {
   const t = useTranslations('approvals')
   const [tab, setTab] = useState<ApprovalTab>(initialTab)

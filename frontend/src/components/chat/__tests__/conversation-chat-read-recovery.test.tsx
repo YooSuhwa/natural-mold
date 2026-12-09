@@ -28,8 +28,6 @@ it('restores saved bubbles after a protected history read reenables the mounted 
     const refresh = session.refreshRepository
     session.refreshRepository = async (selection) => {
       const repository = await refresh(selection)
-      // React may commit the newly authorized display (and its writable composer)
-      // before the awaiting SDK lifecycle resumes to import this same repository.
       if (stage === 'recovered') await resumeImport.promise
       return repository
     }

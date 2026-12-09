@@ -97,7 +97,6 @@ async def _tool_results(agent: Any, config: RunnableConfig) -> dict[str, ToolMes
 def test_the_unattended_policy_has_nobody_to_ask() -> None:
     policy = _trigger_policy(_tools([]))
     assert "ask_user" not in policy and "send_mail" in policy
-    # Deep Agents' own file tools at their default are left to the run (scheduled reports).
     assert strip_builtin_defaults(policy) == {"send_mail": policy["send_mail"]}
 
 
@@ -115,7 +114,7 @@ async def test_block_answers_blocked_for_that_call_and_the_rest_of_the_run_goes_
     assert results["send_mail"].status == "error"
     assert results["lookup"].content == "found"
     state = await agent.aget_state(config)
-    assert not state.next  # finished, nothing waits
+    assert not state.next
     assert state.values["messages"][-1].content == "끝"
 
 
@@ -178,7 +177,7 @@ def test_children_follow_the_mode_with_their_own_policy() -> None:
     assert [m.policy for m in middleware] == [root]
     mailer, general, compiled = children
     assert "interrupt_on" not in mailer and mailer["middleware"][-1].policy == child_policy
-    assert general["middleware"][-1].policy == root  # inherits the root's approvals
+    assert general["middleware"][-1].policy == root
     assert compiled is specs[2]
     waiting, _, kept = apply_unattended("wait", interrupt_on=root, middleware=[], subagents=specs)
     assert waiting == root and kept[0]["interrupt_on"] == child_policy

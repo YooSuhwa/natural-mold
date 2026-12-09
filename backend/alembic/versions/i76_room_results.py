@@ -69,8 +69,6 @@ def _protect_result() -> None:
         )
     if op.get_bind().dialect.name != "postgresql":
         return
-    # Validate deferred command receipts in the same commit. Only the original requester
-    # can release a restricted preview, even when another actor can manage the room.
     db = op.get_bind()
     schema = db.dialect.identifier_preparer.quote_identifier(
         db.execute(sa.text("SELECT current_schema()")).scalar_one()

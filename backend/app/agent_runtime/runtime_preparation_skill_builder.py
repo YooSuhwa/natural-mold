@@ -69,7 +69,7 @@ async def prepare_skill_builder_components_impl(
         selected_skill_slugs=[],
         agent_runtime_name=cfg.agent_runtime_name,
         draft_workspace_path=workspace_path or None,
-        agent_memory_file=not memo_governed(),  # F-09: no run writes AGENTS.md (11.8)
+        agent_memory_file=not memo_governed(),
     )
 
     if include_ask_user and not is_trigger_mode:

@@ -17,17 +17,12 @@ from app.agent_runtime.middleware_registry import (
     get_provider_middleware,
 )
 
-# ---------------------------------------------------------------------------
-# get_middleware_registry
-# ---------------------------------------------------------------------------
-
 
 def test_get_middleware_registry():
     """Returns full catalog with type keys."""
     result = get_middleware_registry()
     assert isinstance(result, list)
     assert len(result) == len(MIDDLEWARE_REGISTRY)
-    # Each entry should have 'type' key
     types = {item["type"] for item in result}
     assert "summarization" in types
     assert "tool_retry" in types
@@ -80,11 +75,6 @@ def test_deepagent_builtin_types_is_union_of_auto_compat_and_explicit():
     assert "human_in_the_loop" not in DEEPAGENT_AUTO_INJECTED_TYPES
 
 
-# ---------------------------------------------------------------------------
-# _coerce_tuple_params
-# ---------------------------------------------------------------------------
-
-
 def test_coerce_tuple_params():
     """Lists in tuple-type params are converted to tuples."""
     config_schema = {
@@ -108,11 +98,6 @@ def test_coerce_tuple_params_no_conversion_needed():
     assert result["max_retries"] == 5
 
 
-# ---------------------------------------------------------------------------
-# _resolve_middleware_class
-# ---------------------------------------------------------------------------
-
-
 def test_resolve_middleware_class_unknown_type():
     """Unknown middleware type returns None."""
     result = _resolve_middleware_class("totally_nonexistent_type_xyz")
@@ -128,9 +113,7 @@ def test_resolve_middleware_class_import_failure():
 
 def test_resolve_middleware_class_llm_tool_selector():
     """llm_tool_selector uses patched class."""
-    # This will return None if langchain.agents.middleware is not installed
     result = _resolve_middleware_class("llm_tool_selector")
-    # Either None (not installed) or a class
     assert result is None or isinstance(result, type)
 
 
@@ -148,11 +131,6 @@ def test_resolve_provider_specific_anthropic_text_editor_class():
     assert result is not None
     assert result.__module__.startswith("langchain_anthropic.middleware")
     assert result.__name__ == "StateClaudeTextEditorMiddleware"
-
-
-# ---------------------------------------------------------------------------
-# build_middleware_instances
-# ---------------------------------------------------------------------------
 
 
 def test_build_middleware_instances_empty():
@@ -211,11 +189,6 @@ def test_build_middleware_instances_applies_model_call_limit_default():
 
     assert len(result) == 1
     assert mock_cls.call_args.kwargs["thread_limit"] == 100
-
-
-# ---------------------------------------------------------------------------
-# get_provider_middleware
-# ---------------------------------------------------------------------------
 
 
 def test_get_provider_middleware_unknown():

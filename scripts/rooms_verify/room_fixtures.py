@@ -1,7 +1,5 @@
 """Initial identities for a fresh Rooms acceptance stack. Room state is created by clients."""
 
-# ruff: noqa: S101 -- assertions are the acceptance criteria for this test.
-
 import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
@@ -247,8 +245,7 @@ def prepare_fixtures(owner_url: str, auth_env: dict[str, str], api_url: str) -> 
     database = make_url(owner_url)
     local = {"127.0.0.1", "localhost", "::1"}
     host = database.query.get("host", database.host)
-    # The native_postgres harness creates this private socket inside a 0700 directory.
-    local_socket = isinstance(host, str) and Path(host).match("/tmp/moldy-agui-pg-*/sock")  # noqa: S108
+    local_socket = isinstance(host, str) and Path(host).match("/tmp/moldy-agui-pg-*/sock")
     if (
         database.get_backend_name() != "postgresql"
         or (host not in local and not local_socket)

@@ -12,11 +12,6 @@ import {
 
 import { DelegationConfirm } from './delegation-confirm'
 
-/**
- * D17 (E-06): asks before an agent settings save lends new accounts to the people the
- * agent is shared with (`409 confirm_required` on `PUT /api/agents/{id}`). Mounted once
- * in the root layout; `useUpdateAgent` resends with `confirm_delegation` on confirm.
- */
 export function DelegationConfirmHost() {
   const t = useTranslations('sharing.delegation')
   const [request, setRequest] = useState<DelegationConfirmRequest | null>(null)

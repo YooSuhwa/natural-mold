@@ -84,7 +84,6 @@ async function checkDetail({ session, owner, links, messages, roomId, apiBase, r
     assert.equal(item.requestId, link.requestId)
     assert.equal(item.messageId, messages[i])
     assert.equal(item.attemptNo, 1)
-    // Both users retain their membership and agent grants throughout these two requests.
     assert.equal(item.detailAllowed, i === owner)
     const open = assignmentCard(roomRow(page, messages[i])).locator('[data-room-action="open-assignment"]')
     const base = `/api/rooms/${roomId}/assignments/${item.id}`
@@ -136,7 +135,6 @@ export async function assignments({ requester, manager, state, expect, roomRow, 
   assert.notEqual(...assignmentIds)
   assert.notEqual(...requestIds)
 
-  // Observe the two distinct live cards before navigation and keep the detail panel closed.
   await Promise.all(sessions.flatMap(({ page }, viewer) => directMessageIds.map(async (id, author) => {
     const row = roomRow(page, id)
     await checkAuthor(row, sessions[author].account.id, 'user', viewer === author ? 'self' : 'other', expect)

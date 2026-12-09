@@ -36,8 +36,6 @@ function interruptBatch(slots: readonly AgUiInterrupt[]) {
     if (!payload || (slot.expiresAt !== undefined && !(Date.parse(slot.expiresAt) > Date.now()))) {
       return null
     }
-    // The resume protocol commits the entire set. Even a change in another child's
-    // requested decision invalidates a form captured before that change.
     const key = hashKey([
       slot.id,
       slot.subagentRunId,
@@ -185,8 +183,6 @@ function currentApprovalBatch(
   state: AgUiChatSessionState,
   pending: readonly AgUiInterrupt[],
 ) {
-  // A terminal event alone does not prove that the worker committed a pause.
-  // Only refreshRepository publishes the selected snapshot and its slot array together.
   if (
     state.readDenied ||
     state.activeRunId ||

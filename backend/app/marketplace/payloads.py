@@ -17,10 +17,6 @@ from app.marketplace.secret_scan import SECRET_CONTENT_PATTERNS
 
 _PLACEHOLDER_RE = re.compile(r"^\s*=?\s*(?:Bearer\s+)?\{\{\s*\$credentials\.[^}]+\}\}\s*$")
 
-# Key names are matched on ``_``/``-`` separated *segments* so that
-# ``DATABASE_PASS`` or ``X-Api-Key`` trip the scanner while substrings
-# inside a segment (``passenger``, ``compass``, ``oauth``) and benign
-# config keys (``LOG_LEVEL``, ``BASE_URL``, ``Content-Type``) do not.
 _SECRET_KEY_RE = re.compile(
     r"(?:^|[-_])(?:"
     r"api[-_]?key|private[-_]?key|"
@@ -30,9 +26,6 @@ _SECRET_KEY_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Marketplace schema fields whose name contains a secret-looking segment
-# but whose value is a public identifier (a credential *definition* key
-# such as ``mcp_oauth2``), never a secret value.
 _SAFE_KEY_ALLOWLIST = frozenset({"credential_definition_key"})
 
 
@@ -82,7 +75,7 @@ def _scan_string(*, path: str, key: str | None, value: str) -> list[PayloadSecre
 
     if (
         key is not None
-        and value.strip()  # empty values carry no secret
+        and value.strip()
         and key.strip().lower() not in _SAFE_KEY_ALLOWLIST
         and _SECRET_KEY_RE.search(key)
     ):

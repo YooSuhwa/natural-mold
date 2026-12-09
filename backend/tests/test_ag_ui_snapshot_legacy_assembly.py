@@ -131,7 +131,6 @@ def test_timestamp_ties_and_undated_turns_preserve_persisted_order_and_compare_i
 def test_old_id_cannot_alias_an_existing_identity_or_adopt_its_reply(collision: str) -> None:
     run = _run(2)
     public_target = uuid4()
-    # Alternate UUID spellings still identify the same protected resource.
     aliases = {
         "wire": "modern",
         "ui": public_target.hex.upper(),

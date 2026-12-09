@@ -130,6 +130,16 @@ Downgrade는 noop (데이터 복원 불가, schema 변경도 없음).
 
 ---
 
+### 회사별 파일 위치와 기존 대화 정리
+
+스킬, 리비전, 빌더 초안, 마켓플레이스 버전의 위치는 데이터 루트를 옮겨도 읽을 수 있도록 상대 경로로 저장한다. 회사 소유 경로는 실행·설치 주체의 회사 범위를 확인한 뒤 해석하며, 삭제할 때도 같은 경계를 확인한다. 대화 삭제 시에는 회사별 저장 경로가 생기기 전에 작성된 파일까지 지울 수 있도록 예전 대화 루트도 함께 정리한다. [설치 스냅샷](../../backend/app/marketplace/install/snapshot.py) · [리비전 경로](../../backend/app/services/skill_revision_storage.py) · [대화 보존 처리](../../backend/app/services/retention/conversations.py)
+
+### 파일 쓰기와 게시가 끝나는 시점
+
+리비전 ZIP은 최종 경로와 같은 디렉터리의 임시 파일에 완성한 뒤 교체한다. 실행 결과 파일은 시도별 객체에 쓰고 커밋한 버전 행을 통해 공개한다. 디렉터리 기준 열기를 사용할 수 없는 환경에서도 실제로 연 파일의 신원을 검증한다. 작성자가 연결을 끊어도 복사가 계속될 수 있으므로, 부분 파일이나 철회한 시도의 결과가 공개 경로를 덮어쓰지 않게 한다. [리비전 저장](../../backend/app/services/skill_revision_storage.py) · [결과 파일 저장 검증](../../backend/tests/test_artifact_storage.py)
+
+룸 파일은 외부 저장소에 바이트를 쓰기 전에 룸 명령의 잠금을 해제한다. 파일 쓰기 리스는 취소된 I/O까지 끝난 뒤에 놓는다. 커밋 확인이 유실되면 영속 소유권을 다시 조회하고, 구형 스키마나 저장소 장애로 소유권을 판별할 수 없는 객체는 정리 작업이 다시 확인한다. [룸 파일 객체](../../backend/app/services/room_file_objects.py)
+
 ## 4. Consequences
 
 ### 4.1 Positive

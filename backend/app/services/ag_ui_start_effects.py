@@ -150,7 +150,7 @@ async def materialize_builder_attachments(
     context = target.conversation.context
     await require_private_conversation(db, conversation_id, context)
     if await load_public_run_id(db, context, conversation_id, target.run_id) is None:
-        return  # Existing protocol materialized the inputs on admission.
+        return
     with fresh_run_decision_scope():
         await require_agent_run(context, target.conversation.agent_id)
         run = await lock_executable_run(db, target)

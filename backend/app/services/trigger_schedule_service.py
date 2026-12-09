@@ -22,7 +22,6 @@ VALID_TRIGGER_TYPES = {"interval", "cron", "one_time"}
 VALID_STATUSES = {"active", "paused", "completed", "error"}
 VALID_CONVERSATION_POLICIES = {"schedule_thread", "new_per_run", "selected_conversation"}
 REQUIRES_FIXED_IDENTITY_MESSAGE = "agent identity_mode must be fixed for trigger execution"
-# 17.3 schedule rules: shared by validation and the router's error mapping.
 TOO_FREQUENT_MESSAGE = "schedule repeats more often than the minimum interval"
 LIMIT_MESSAGE = "schedule limit per user reached"
 
@@ -156,7 +155,6 @@ async def sync_scheduler_for_trigger(db: AsyncSession, trigger: AgentTrigger) ->
 async def refresh_next_run_at(db: AsyncSession, trigger: AgentTrigger) -> None:
     from app.scheduler import get_trigger_job_next_run_at, scheduler_leader_is_healthy
 
-    # A worker or follower has no authoritative schedule in its local APScheduler.
     if not await scheduler_leader_is_healthy():
         return
     trigger.next_run_at = await asyncio.to_thread(get_trigger_job_next_run_at, trigger.id)
@@ -178,7 +176,6 @@ async def find_in_flight_run(db: AsyncSession, trigger_id: uuid.UUID) -> AgentTr
         select(AgentTriggerRun)
         .where(
             AgentTriggerRun.trigger_id == trigger_id,
-            # A run waiting for the approval inbox holds the next firing back (17.3).
             AgentTriggerRun.status.in_(("queued", "running", "canceling", "waiting")),
         )
         .order_by(AgentTriggerRun.started_at.desc())
@@ -265,7 +262,7 @@ async def finish_trigger_run(
             trigger.status = "paused"
             trigger.next_run_at = None
     if status == "success" and not refused:
-        from app.services import memory_trigger_memo  # it imports the memory stack
+        from app.services import memory_trigger_memo
 
         await memory_trigger_memo.maybe_schedule(db, trigger, run)
     await db.commit()

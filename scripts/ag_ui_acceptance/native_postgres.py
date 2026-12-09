@@ -122,7 +122,6 @@ def native_postgres(
     """Yield isolated app and migration DSNs and remove only this process's cluster."""
     env = {"PATH": os.defpath, "LC_ALL": "C"}
     binaries = _pg16_bin(env)
-    # Private socket paths must fit sockaddr_un even on macOS.
     with tempfile.TemporaryDirectory(prefix="moldy-agui-pg-", dir="/tmp") as root:
         folder = Path(root)
         data = folder / "data"
@@ -208,7 +207,6 @@ def native_postgres(
                     time.sleep(0.1)
 
                 password = secrets.token_hex(24)
-                # Secrets travel on stdin; the command line and error messages omit them.
                 sql = (
                     f"CREATE ROLE {_APP} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '{password}';\n"
                     f"CREATE DATABASE {name} ENCODING 'UTF8';\n"

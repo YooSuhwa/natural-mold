@@ -24,7 +24,7 @@ from tests.authz.matrix_support import (
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, TestSession
 
-__all__ = ["matrix"]  # fixture re-export
+__all__ = ["matrix"]
 RUN = RES("agent", "can_run", param="agent_id", min_visible="can_run")
 VIEW_CONFIG = RES("agent", "can_view_config", param="agent_id", min_visible="can_run")
 
@@ -72,14 +72,10 @@ async def test_private_rows_answer_alike_in_every_mode(
     )
 
 
-# F-06: someone else's agent loads under the caller's ``agent#can_run`` once ``agent`` is
-# enforced (``run_agent_loader``); the owner's own agent stays the private fast path, so the
-# owner never reaches OpenFGA on these routes (``down`` answers like legacy).
 OWNER_FAST_PATH = {("owner", "down"): 200}
 AGENT_PROBES = (
     Probe("POST /api/agents/{agent_id}/conversations", {"title": "x"}, 201, gate=RUN),
     Probe("POST /api/agents/{agent_id}/conversations/draft", None, 201, gate=RUN),
-    # Listing my conversations under an agent: no re-check for the owner (9.3).
     Probe("GET /api/agents/{agent_id}/conversations", known=OWNER_FAST_PATH, gate=RUN),
 )
 
@@ -93,8 +89,6 @@ async def test_agent_scoped_conversation_routes_recheck_can_run(
     await matrix.check(client, probe, actor, mode, target)
 
 
-# Legacy keeps the conversation owner's access (D-01). A conversation and its agent share
-# an organization by construction, so ``foreign`` is covered by the PRIVATE table above.
 LEGACY_OWNER = {(actor, "legacy"): 200 for actor in ("granted", "visible", "stranger")}
 TRACES = Probe(
     "GET /api/conversations/{conversation_id}/debug/traces", known=LEGACY_OWNER, gate=VIEW_CONFIG

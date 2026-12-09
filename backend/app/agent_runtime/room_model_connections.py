@@ -38,7 +38,6 @@ from app.models.model import Model
 from app.models.organization import Organization, Tenant
 from app.outbound.hosts import host_allowed, host_of
 
-# SQLAlchemy identity-map namespace for these metadata-only reads within a session.
 _POLICY_PROJECTION = "room_model_policy"
 
 
@@ -47,7 +46,6 @@ def _uuid(value: str | None) -> UUID | None:
 
 
 def _route(tenant_id: UUID, base_url: str | None) -> str:
-    # Configured URLs can carry private paths, query parameters or userinfo.
     return recovery_digest(tenant_id, "room-model-route", base_url)
 
 
@@ -69,7 +67,7 @@ def room_model_connections(cfg: AgentConfig) -> tuple[RoomModelConnection, ...]:
     for entry in cfg.model_fallback_chain or ():
         inherited = "api_key" not in entry and same_route(cfg.provider, cfg.base_url, entry)
         if not inherited and not entry.get("api_key"):
-            continue  # _candidate_key excludes this unavailable route before graph construction.
+            continue
         if not entry.get("model_id") or (not inherited and not entry.get("resolved_credential_id")):
             raise agent_not_found()
         credential = primary.credential_id if inherited else UUID(entry["resolved_credential_id"])
@@ -240,7 +238,7 @@ async def recheck_model_connections(
                 {"provider": model.provider, "base_url": model.base_url},
             ):
                 raise agent_not_found()
-            continue  # The primary's credential grant was checked immediately above.
+            continue
         if _credential_owned_by_subject(cred, access.subject_context):
             continue
         if is_company_credential(cred, access.context.tenant_id):

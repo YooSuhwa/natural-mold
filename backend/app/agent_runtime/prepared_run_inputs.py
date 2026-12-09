@@ -117,23 +117,14 @@ class PreparationInputs:
     tools: tuple[BaseTool, ...] = ()
     tool_origins: tuple[ToolOrigin, ...] = ()
     mcp_configs: tuple[dict[str, Any], ...] = ()
-    # Declarative child specs; a child ``model`` must be a ``LeaseModelSpec``.
     subagents: tuple[Mapping[str, Any], ...] = ()
-    # Only linked chat children identified by the locked service adapter can be steered.
     child_task_agents: Mapping[str, uuid.UUID] = field(default_factory=dict)
-    # Stored policy: child ID -> allowed tool names (models are lease-owned).
     child_tools: Mapping[str, frozenset[str]] = field(default_factory=dict)
     custom_middleware: tuple[AgentMiddleware[Any, Any, Any], ...] = ()
-    # The root agent's own model-call middleware, never handed to children (plan 15,
-    # 5.4-4: the one-off recall block).
     root_middleware: tuple[AgentMiddleware[Any, Any, Any], ...] = ()
     preloaded_resources: Mapping[str, Iterable[str]] = field(default_factory=dict)
     interrupt_on: dict[str, Any] | None = None
-    # Interactive (non-trigger) runs: merge each discovered MCP tool's required
-    # approval policy into ``interrupt_on`` before compile and digest.
     mcp_interrupts: bool = False
-    # The root's ``human_in_the_loop`` entries as saved: ``mcp_interrupt_on`` puts an ask
-    # saved for an MCP tool under the name the lease gave it.
     saved_interrupt_on: Mapping[str, Any] = field(default_factory=dict)
     skills: list[str] | None = None
     memory: list[str] | None = None
@@ -143,9 +134,7 @@ class PreparationInputs:
     versions: Mapping[str, str] = field(default_factory=dict)
     secret_values: frozenset[str] = field(default_factory=frozenset, repr=False)
     secret_reference_ids: tuple[str, ...] = ()
-    # Guardrail middleware and tool risk actions for the root and every child (plan P1).
     guardrails: PreparedGuardrails | None = None
-    # Transient preparation resources closed before the marker is written.
     transient_closers: tuple[Closer, ...] = ()
     conversation_gate: GatePolicy | None = field(default=None, kw_only=True)
     private_summary_history: bool = field(default=False, kw_only=True)
@@ -158,14 +147,13 @@ class PreparationInputs:
 class MaterializerSeams:
     model_factory: ModelFactory = default_model_factory
     mcp_discover: DiscoverTools = default_discover
-    # Discovery holds the materialization locks: bounded by small settings values.
     mcp_per_server_timeout: float = field(
         default_factory=lambda: settings.prepared_mcp_discovery_server_timeout_seconds
     )
     mcp_total_timeout: float = field(
         default_factory=lambda: settings.prepared_mcp_discovery_total_timeout_seconds
     )
-    mcp_call_timeout: float = 10.0  # post-marker per-call bound (no locks held)
+    mcp_call_timeout: float = 10.0
     lease_checkpointer: Callable[..., Awaitable[tuple[Any, CheckpointSeed]]] = (
         default_lease_checkpointer
     )

@@ -1,3 +1,4 @@
+import { userMessageBubble } from './message-bubble'
 import { scriptedModelId } from './helpers/scripted-model'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -179,7 +180,7 @@ test.describe('Live chat surface captures', () => {
     const prompt = 'Create an agent named SurfaceBot that summarizes product feedback.'
     await page.goto(`/agents/new/conversational?initialMessage=${encodeURIComponent(prompt)}`)
     await expect(page.getByText(/세션 #/)).toBeVisible({ timeout: 30_000 })
-    await expect(page.getByText(prompt).first()).toBeVisible()
+    await expect(userMessageBubble(page, prompt).first()).toBeVisible()
 
     await waitForBodySignal(
       page,
@@ -203,7 +204,7 @@ test.describe('Live chat surface captures', () => {
       await page.goto(`/agents/${agentId}/settings`)
       const prompt = '현재 에이전트 설정을 읽고 개선할 점을 한 문장으로 알려줘.'
       await fillAndSendComposer(page, prompt)
-      await expect(page.getByText(prompt).first()).toBeVisible()
+      await expect(userMessageBubble(page, prompt).first()).toBeVisible()
 
       await waitForBodySignal(
         page,

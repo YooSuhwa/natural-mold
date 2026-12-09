@@ -189,8 +189,6 @@ async def test_checkpoint_interrupt_releases_slot_once_across_reacquisition(
     ).all()
     assert wait_id == pending.id
 
-    # The dispatcher has granted this assignment the slot again. Its new
-    # physical run will be inserted in a later transaction.
     rows.assignment.status = "running"
     rows.assignment.wait_reason = None
     await worker.commit()
@@ -399,7 +397,6 @@ async def test_checkpoint_outage_retains_physical_interrupt_and_retries_once(
     policy = (rows.assignment.policy_version, rows.assignment.policy_hash)
     await worker.commit()
     monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", lambda: memory)
-    # After a restart the observer only has the assignment ID and its company.
     for _ in range(2):
         async with tenant_session(rows.actor, maker=TestSession) as sweep:
             current = await sweep.get_one(RoomAssignment, assignment_id, with_for_update=True)

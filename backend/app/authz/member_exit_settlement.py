@@ -102,7 +102,7 @@ class MemberExitSettlement:
     authz: AuthzService
     context: OrgControlContext
     user_id: UUID
-    removal: MemberRemoval | None = None  # None: plain DELETE, grants only
+    removal: MemberRemoval | None = None
     service: GrantService | None = None
     result: ExitSettlementResult = field(default_factory=ExitSettlementResult)
 
@@ -117,7 +117,7 @@ class MemberExitSettlement:
             else:
                 await self._transfer(ctx, item, row)
         await self.revoke_held()
-        await cancel_member_requests(self.db, ctx, self.user_id)  # H-01, audited
+        await cancel_member_requests(self.db, ctx, self.user_id)
 
     @property
     def _reason(self) -> str | None:

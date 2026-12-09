@@ -33,7 +33,6 @@ _PRESETS: Final[dict[str, dict[str, Axis]]] = {
     "partial_auto": {"records": "auto", "profile": "approve", "consolidation": "auto"},
     "auto_notify": {"records": "auto", "profile": "auto", "consolidation": "auto"},
 }
-# Marks that keep a write for a person under ``partial_auto`` (5.11 "표시 붙은 것").
 REVIEW_FLAGS: Final = frozenset({"sensitive", "other_person", "instruction_like"})
 REVIEW_ORIGINS: Final = frozenset({"tool_derived", "legacy", "consolidation"})
 
@@ -45,7 +44,6 @@ class TenantMemoryPolicy:
     consolidation_enabled: bool
     channel_personal_memory: bool
     contacts_allowed: bool
-    # Whether a run may propose a change to an agent's shared memo (never write it).
     shared_memo_proposals: bool = True
 
 
@@ -129,7 +127,6 @@ def records_ceiling(tenant: TenantMemoryPolicy) -> Axis:
     return "approve" if "approve" in reach else "off"
 
 
-# What an agent's own override needs from the company (5.2 "회사 정책 범위 안").
 _OVERRIDE_NEEDS: Final[dict[str, frozenset[str]]] = {
     "auto": frozenset({"auto"}),
     "ask": frozenset({"auto", "approve"}),
@@ -150,7 +147,7 @@ def mode_axes(mode: str, custom: Mapping[str, Any] | None = None) -> dict[str, A
         axes: dict[str, Axis] = {}
         for axis in AXES:
             value = (custom or {}).get(axis)
-            axes[axis] = value if value in MEMORY_AXIS_VALUES else "approve"  # type: ignore[assignment]
+            axes[axis] = value if value in MEMORY_AXIS_VALUES else "approve"
         return axes
     return dict(_PRESETS.get(mode, _PRESETS["approve_all"]))
 
@@ -159,7 +156,7 @@ def mode_axes(mode: str, custom: Mapping[str, Any] | None = None) -> dict[str, A
 class WriteDecision:
     outcome: WriteOutcome
     reason: str | None = None
-    review_later: bool = False  # ``auto_notify``: saved, listed under "나중에 검토"
+    review_later: bool = False
 
 
 def decide_record_write(
@@ -174,9 +171,8 @@ def decide_record_write(
     """A new record from a model tool call or the memory screens (5.2 write table)."""
     marks = frozenset(flags)
     if origin == "user_stated":
-        return WriteDecision("save")  # typed by a person on the memory screens
+        return WriteDecision("save")
     if run_path == "trigger":
-        # A schedule never saves on its own (5.2): its owner approves.
         if not trigger_writes_enabled:
             return WriteDecision("reject", "memory_write_disabled")
         return WriteDecision("propose")
@@ -186,7 +182,7 @@ def decide_record_write(
     if axis == "off":
         return WriteDecision("reject", "memory_write_disabled")
     if "instruction_like" in marks:
-        return WriteDecision("propose")  # floor: every mode asks a person
+        return WriteDecision("propose")
     if axis == "approve":
         return WriteDecision("propose")
     flagged = bool(marks & REVIEW_FLAGS) or origin in REVIEW_ORIGINS

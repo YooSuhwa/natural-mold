@@ -22,14 +22,11 @@ export function QueryProvider({ children }: { children: ReactNode }) {
       }),
   )
 
-  // Wire the API client's 401-after-refresh hook to our toast + redirect.
   useEffect(() => {
     const handler = () => {
       try {
         queryClient.clear()
-      } catch {
-        // ignore
-      }
+      } catch {}
       showSessionExpiredToast({
         title: t('sessionExpired'),
         description: t('sessionExpiredDesc'),
@@ -39,10 +36,6 @@ export function QueryProvider({ children }: { children: ReactNode }) {
         const isAuthRoute = path.startsWith('/login') || path.startsWith('/register')
         if (!isAuthRoute) {
           const callback = encodeURIComponent(path)
-          // Hard reload — same AppLayout shell is shared across all routes,
-          // so SPA push leaves mounted hooks refetching against empty cookies,
-          // which prevents navigation from completing. (Same reason useLogout
-          // uses window.location.href.)
           window.location.href = `/login?callbackUrl=${callback}`
         }
       }

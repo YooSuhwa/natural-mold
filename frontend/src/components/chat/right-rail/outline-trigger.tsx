@@ -14,11 +14,6 @@ interface Props {
   label?: string
 }
 
-/**
- * Reusable trigger that opens the right rail in `outline` mode for a message.
- * Designed so other workers (P0-1 message-meta-row) can drop it into their
- * message action menu without touching this component.
- */
 export function OutlineTrigger({
   messageId,
   content,

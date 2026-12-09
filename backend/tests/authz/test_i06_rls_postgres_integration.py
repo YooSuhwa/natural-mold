@@ -43,7 +43,6 @@ def rls_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 async def app_maker(lab: RlsLab) -> AsyncIterator[Maker]:
-    # One pooled connection: values must not survive into the next session.
     engine = create_async_engine(async_url(lab.app_url), pool_size=1, max_overflow=0)
     try:
         yield async_sessionmaker(engine, class_=database.ShieldedAsyncSession)
@@ -90,7 +89,7 @@ async def test_3_policy_applies_after_commit_and_rollback(lab: RlsLab, app_maker
 
 async def _derived_record(ctx: SessionTenant, maker: Maker, tenant_id: UUID) -> UUID:
     """Derived work: receives the starting context explicitly, never via contextvars."""
-    row_id = uuid4()  # kept outside the row: commit expires it and the session detaches it
+    row_id = uuid4()
     row = TenantDomain(
         id=row_id, tenant_id=tenant_id, domain=f"{uuid4().hex[:12]}.d.test", txt_token="t"
     )
@@ -114,7 +113,6 @@ async def test_4_derived_work_records_under_the_original_company(
     assert stored == lab.tenant_a
     async with tenant_session(_company(lab.tenant_b), maker=app_maker) as db:
         assert await db.get(TenantDomain, row_id) is None
-    # WITH CHECK: work started for company A cannot write a company B row.
     with pytest.raises(DBAPIError, match="row-level security"):
         await _derived_record(ctx, app_maker, lab.tenant_b)
 

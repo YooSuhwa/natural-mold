@@ -53,8 +53,6 @@ async def goal_tables(db: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> tupl
     goals, attempts = policy._goal_tables()
     if goals is not None and attempts is not None:
         return goals, attempts
-    # An installation may run F12 against a separately registered F01 schema.
-    # Exercise the same UUID/version joins in SQLite without registering fake ORM models.
     metadata = MetaData()
     goals = Table(
         "policy_test_goals",
@@ -80,7 +78,6 @@ async def goal_tables(db: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> tupl
     )
     conn = await db.connection()
     await conn.run_sync(metadata.create_all)
-    # Only these temporary test tables can survive the ordinary ORM teardown.
     await db.execute(attempts.delete())
     await db.execute(goals.delete())
     await db.commit()
@@ -266,7 +263,6 @@ async def test_goal_changes_keep_the_conversation_workspace(
     await db.commit()
     assert await policy.goal_scope_is_current(db, scope)
     await db.commit()
-    # A legacy goal workspace still recovers only while its goal version is active.
     assert await policy.goal_scope_is_current(db, legacy) is (
         change in ("attempt_completed", "other_attempt")
     )

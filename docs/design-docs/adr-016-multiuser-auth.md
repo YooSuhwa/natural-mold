@@ -170,9 +170,9 @@ ALTER TABLE credentials ADD CONSTRAINT ck_credentials_system_user_null
 
 ### 4.6 마이그레이션 파일
 
-- `backend/alembic/versions/m22_multiuser_auth.py` (신규).
-- 순서: ① `users` 컬럼 추가 → ② `refresh_tokens` 신설 → ③ `tools.is_system` / `credentials.is_system` 추가 + CHECK → ④ `agents`/`builder_sessions`/`agent_triggers` FK drop+recreate (CASCADE) → ⑤ 데이터 백필 (mock user → super_user, `user_id IS NULL` tools/credentials → `is_system=TRUE`).
-- `oauth_accounts`는 본 마이그레이션에서 **만들지 않는다**.
+M36은 기존 도구 중 소유자가 없는 행을 시스템 도구로 승격한다. 자격증명은 M24에서 이미 시스템 여부를 기록했으므로, 시스템 자격증명에 남은 운영자 `user_id`를 먼저 비운 뒤 PostgreSQL에 소유권 제약을 건다. 다운그레이드할 때도 이 행들을 보존하려고 자격증명 소유 열은 NULL을 허용한다. 예전 NOT NULL 제약이 필요하면 운영자가 소유자를 먼저 지정해야 한다. [M36 마이그레이션](../../backend/alembic/versions/m36_multiuser_auth.py)
+
+이 마이그레이션은 사용자 인증 열과 갱신 토큰 테이블을 추가하고, 사용자 소유 리소스의 외래 키를 갱신하며, 기존 모의 사용자를 운영자로 승격한다. OAuth 계정 테이블은 별도 마이그레이션에서 다룬다.
 
 ---
 
@@ -296,6 +296,10 @@ async def verify_csrf(request: Request) -> None:
 
 ### 6.2 라우터 적용 규칙
 
+대화 소유권 의존성을 쓰는 변경 요청은 본문 검증과 소유권 조회에 앞서 CSRF를 검사한다. 따라서 다른 사용자의 대화라도 CSRF 토큰이 빠지면 403이고, 유효한 토큰을 보낸 뒤에야 대화의 존재를 감추는 404를 반환한다.
+
+스트림 커서, 대화에 속한 하위 리소스, 큐의 원자적 변경처럼 권한 확인이 조회나 변경과 한 트랜잭션을 이뤄야 하는 경로는 서비스에서 확인한다. `test_multiuser_isolation.py`는 이렇게 검토한 예외를 라우트 단위로 고정한다. 같은 핸들러에 경로를 하나 더 등록해도 별도 검토가 필요하다.
+
 - 모든 도메인 라우터: `Depends(get_current_user)` + `Depends(verify_csrf)`(mutation에 한함).
 - `templates`, `models`의 create/update/delete: `Depends(require_super_user)`로 교체.
 - `health`, `/api/auth/login|register|refresh`, `shares/{token}/...`: 인증 의존성 없음.
@@ -376,6 +380,50 @@ LLM 키를 등록해 조직에 지정할 수 있다. 에이전트 채팅의 키 
 - **플랫폼(운영자) 키는 계속 에이전트 채팅에 쓰지 않는다.** 위 비용 안전 결정(§3, §8)은 그대로다.
 - 비용은 지금처럼 요청자(트리거·Agent API는 에이전트 소유자) 기준으로 집계하고 회사·조직·사용자 한도를
   적용한다.
+
+## 인증 쿠키와 브라우저 세션 복구
+
+접근·갱신 쿠키에는 HttpOnly를 설정한다. CSRF 쿠키는 SPA가 새 문서의 첫 변경 요청에서도 같은 값을 헤더에 담을 수 있도록 자바스크립트에서 읽을 수 있게 둔다. 쿠키를 동반한 교차 출처 요청에는 허용할 출처를 명시한다. [쿠키 발급](../../backend/app/auth/cookies.py) · [CSRF 토큰 복원](../../packages/room-client/src/csrf.ts) · [CORS 설정](../../backend/app/config.py)
+
+페이지 프록시는 인증 쿠키가 없을 때만 보호 화면에서 로그인 화면으로 보낸다. 남아 있는 쿠키의 유효성은 세션 API가 확인한다. 로그인 화면의 세션 조회와 공개 SSO 요청은 인증 갱신을 시작하지 않는다. 만료된 쿠키가 남거나 로그인 전 조회가 401을 받아도 로그인 화면과 홈 사이를 반복 이동하지 않도록 한 결정이다. [페이지 프록시](../../frontend/src/proxy.ts) · [로그인 화면 세션 조회](../../frontend/src/lib/auth/auth-page-session.ts) · [공개 SSO 요청](../../frontend/src/lib/api/sso.ts)
+
+보호 요청이 인증 거절을 받으면 한 번만 갱신한 뒤 재전송한다. 쓰기 재전송은 서버가 리소스를 변경하기 전에 인증을 거절한다는 전제에 의존한다. 인증 API 자체는 자동 갱신 대상에서 제외하고 로그아웃에도 CSRF를 적용한다. 동시에 여러 요청이 실패하면 진행 중인 갱신을 먼저 등록하고 구독자에게 알린다. 따라서 첫 구독자가 조회를 취소해도 다른 요청이 같은 갱신을 기다릴 수 있다. [공유 API 클라이언트](../../packages/room-client/src/api-client.ts)
+
+갱신 실패 알림은 세션당 한 번 표시하고 다음 로그인에 초기화한다. 로그아웃은 진행 중인 조회를 취소하고 서버 응답과 관계없이 로컬 상태를 비운 다음 로그인 문서를 다시 연다. 공유 레이아웃이 이전 사용자 데이터로 조회를 재시작하는 일을 막는다. [만료 알림](../../packages/room-client/src/session-gate.ts) · [로그인·로그아웃 처리](../../frontend/src/lib/hooks/useAuth.ts)
+
+## 로그인 검증과 배포 설정
+
+bcrypt 4.1부터 사라진 버전 속성을 passlib 1.7.4가 초기화 중에 읽으면서 불필요한 오류를 기록한다. 해당 속성이 없을 때만 passlib을 불러오기 전에 버전 정보를 보완한다. [비밀번호 해시 초기화](../../backend/app/auth/password.py)
+
+운영 환경에서는 인스턴스가 공유할 서명 키, HTTPS용 쿠키, 최초 운영자 부여 설정을 기동 시 검증한다. 외부 Agent API 키 해시에는 운영용 비밀키를 별도로 요구한다. 개발 환경에서는 로컬 HTTP와 프로세스별 임시 서명 키를 허용하며, 이 경우 재시작하면 이전 토큰은 만료된다. [운영 설정 검사](../../backend/app/security/production_check.py) · [JWT 서명 키](../../backend/app/auth/jwt.py)
+
+등록되지 않은 이메일에도 비밀번호 해시 검증에 준하는 연산을 수행해 응답 시간으로 가입 여부를 구분하기 어렵게 한다. 로그인 실패 횟수와 재사용된 갱신 토큰의 철회는 오류를 반환하기 전에 커밋한다. 요청 트랜잭션이 되돌아가도 잠금과 철회는 효력이 있어야 한다. 기존 비밀번호 검증에 쓰는 passlib 1.7.4의 초기 호환성 검사가 bcrypt 5에서 실패하므로 bcrypt 버전은 5 미만으로 제한한다. [인증 서비스](../../backend/app/services/auth_service.py) · [로그인 검증](../../backend/tests/test_auth_login.py) · [의존성 범위](../../backend/pyproject.toml)
+
+bcrypt의 연산 비용을 높이기 전에는 운영 환경과 같은 CPU에서 로그인 지연을 측정한다. [비밀번호 해시 설정](../../backend/app/auth/password.py)
+
+## 회사 SSO의 신원 확인과 브라우저 왕복
+
+회사 SSO로 계정을 처음 연결할 때 회사가 이메일 도메인을 검증했는지 확인한다. 도메인별 한 건만 허용하던 스키마로 되돌릴 때도 검증된 소유권만 보존한다. 기존 계정을 이메일로 연결할 때 제공자의 검증 결과가 명시적으로 거짓이면 거절한다. 검증 여부를 제공하지 않는 제공자는 운영자가 해당 연결에서 이메일을 신뢰하도록 설정한 경우에만 허용한다. 플랫폼 운영자는 회사 SSO에 자동 연결하지 않고, 기존 계정에 신원을 연결하면 이전 갱신 토큰을 철회한다. 회사의 신원 제공자가 플랫폼 관리권이나 종전 세션까지 이어받지 않게 하기 위해서다. [계정 연결](../../backend/app/auth/sso/provisioning.py) · [도메인 제약 전환](../../backend/alembic/versions/h08_sso_hardening.py)
+
+LDAP는 빈 비밀번호가 익명 바인드로 처리될 수 있어 연결 전에 거절한다. 로그인 거절 응답으로 계정의 존재나 실패 원인을 구분할 수 없게 한다. OIDC 토큰 교환은 제공자가 지원하는 경우 인코딩한 클라이언트 자격증명을 HTTP Basic으로 보낸다. Basic 없이 본문 인증만 명시한 제공자에는 본문 방식을 쓴다. 브라우저의 SSO 거래 쿠키에는 SameSite=Lax를 적용해 제공자에서 돌아오는 최상위 GET이 로그인 요청을 이어받을 수 있게 한다. [LDAP 로그인](../../backend/app/auth/sso/ldap_login.py) · [SSO 응답](../../backend/app/routers/auth_sso.py) · [OIDC 교환](../../backend/app/auth/sso/oidc.py) · [거래 쿠키](../../backend/app/auth/sso/state.py)
+
+도구 자격증명을 연결하는 OAuth 팝업은 시작 요청에 묶인 허용 출처로만 완료를 알린다. 기록된 출처가 없으면 설정에 등록된 앱 출처를 사용한다. 교환에 실패해도 이미 소비한 상태는 커밋해 같은 거래가 다시 처리되지 않게 한다. [자격증명 OAuth 콜백](../../backend/app/routers/credential_oauth.py)
+
+## 계정·회사 멤버십의 생성과 정리
+
+기본 회사 가입 정책은 그 회사로 가입하는 요청에 적용한다. 개인 회사를 새로 만드는 가입은 별도로 처리하고, 설치 최초 계정은 기본 회사 관리를 맡는다. 한 회사를 떠나더라도 다른 회사의 멤버십이 남으면 갱신 토큰을 유지한다. 어느 회사에 들어갈 수 있는지는 이후 요청마다 다시 확인한다. 갱신과 탈퇴가 동시에 일어나도 두 경로 모두 사용자 행을 먼저 잠근 다음 토큰을 처리한다. [가입 범위](../../backend/app/services/registration_policy.py) · [탈퇴 후 세션 검증](../../backend/tests/authz/test_session_revocation.py)
+
+계정 삭제는 실행 생성과 같은 순서로 사용자와 대화를 잠근 뒤 진행 중인 실행이 있는지 확인한다. 정리를 시작한 뒤에 새 실행이 끼어드는 일을 막는다. 외부 체크포인트 저장소를 정리할 수 없어도 DB 접근 철회와 계정 삭제는 진행한다. 시스템 도구와 운영자 공용 자격증명은 사용자 소유자를 두지 않는다. 공용 자격증명은 관리 경로에서만 다루므로 개인 선택 목록이나 해당 운영자의 계정 수명에 종속되지 않는다. 이전 기본 계정을 이관할 때도 개인 리소스만 새 사용자에게 넘기고 기존 계정에 직접 묶인 기록은 계정 제거 전에 정리한다. [계정 삭제](../../backend/app/services/user_service.py) · [저장소 장애 검증](../../backend/tests/test_user_cleanup.py) · [자격증명 경로](../../backend/app/routers/credentials.py) · [기본 계정 이관](../../backend/scripts/migrate_mock_to_real_user.py)
+
+## 공유와 소유권 확인의 응답
+
+공용 템플릿은 특정 사용자가 소유하지 않지만 카탈로그 조회에는 로그인이 필요하다. 개인 대화 변경은 본문 검증 전에 대화 소유권을 확인한다. 타인의 대화 공유나 스킬 자격증명 연결은 존재하지 않는 리소스와 같은 404로 응답해 입력 오류로 소유 여부를 짐작할 수 없게 한다. [템플릿 조회](../../backend/app/routers/templates.py) · [대화 격리 검증](../../backend/tests/test_multiuser_isolation.py) · [자격증명 연결 검증](../../backend/tests/test_skill_bindings.py)
+
+이미 공유 중인 대화를 다시 열면 기존 링크를 돌려줘 수신자가 받은 주소가 계속 유효하도록 한다. 스킬 자격증명 연결을 삭제할 때도 연결이 이미 없으면 204를 반환한다. 같은 요청을 반복할 수 있고 이전 연결 여부도 드러나지 않는다. [공유 링크 검증](../../backend/tests/test_shares_router.py) · [연결 해제 검증](../../backend/tests/test_skill_bindings.py)
+
+## 로그인 화면의 입력 신호
+
+로그인 캐릭터가 식별자 입력을 따라볼 때 폼 안에서 커서 위치를 화면 좌표로 바꿔 전달한다. 비밀번호 입력에서는 표시 여부만 전달한다. 네이티브 이메일 입력이 커서 위치를 제공하지 않아도 캐릭터가 입력한 문자열을 읽을 필요가 없도록 한 경계다. [시선 좌표 계산](../../frontend/src/components/auth/use-office-identifier-gaze.ts) · [캐릭터 신호](../../frontend/src/components/auth/office-sprout-signals.ts)
 
 ## Appendix A — 검증 체크리스트
 

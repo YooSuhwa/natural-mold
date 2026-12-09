@@ -20,7 +20,6 @@ function object(value: unknown): Record<string, unknown> {
     : {}
 }
 
-/** Collect bounded protocol facts without initiating requests or retaining message content. */
 export function observeBranch(page: Page, api: string) {
   const summary = {
     stage: branchStage.startingTurn as Stage,

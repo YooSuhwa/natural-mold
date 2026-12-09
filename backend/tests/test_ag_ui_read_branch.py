@@ -55,7 +55,6 @@ async def test_fork_accepts_only_its_last_stamped_root_checkpoint(
     await db.commit()
     assert await accepts_fork_handoff(db, room, actor, run)
 
-    # Selecting an older checkpoint from the same fork changes the user-visible branch.
     room.active_branch_checkpoint_id = own_heads[1]
     await db.commit()
     assert not await accepts_fork_handoff(db, room, actor, run)

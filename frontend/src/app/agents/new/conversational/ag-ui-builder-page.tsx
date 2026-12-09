@@ -49,9 +49,7 @@ export function AgUiBuilderPage({ params }: { readonly params: BuilderPageParams
         const target = await roomBuilderActions.roomReturn(roomSessionId)
         if (target.agent_id === agentId)
           destination = `/projects/${target.room_id}?panel=work&builderSession=${roomSessionId}`
-      } catch {
-        // A former Room member can still open the agent they just created.
-      }
+      } catch {}
       if (atBuilder()) router.replace(destination)
     },
     [router, sessionId],

@@ -104,7 +104,6 @@ it("an invalidated reader and its late org-scoped 401 cannot replay or start ano
   });
   vi.stubGlobal("fetch", fetcher);
   const outdated = apiFetchResponse("/api/rooms/late");
-  // Organization-independent requests are still bound to the caller's own signal.
   const first = apiFetchResponse("/api/auth/me", { signal: controller.signal });
   await expect(first).rejects.toMatchObject({ name: "AbortError" });
   expect(states).toEqual(["refreshing", "recovered"]);

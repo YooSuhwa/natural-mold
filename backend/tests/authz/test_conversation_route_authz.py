@@ -148,7 +148,7 @@ async def test_create_conversation_enforces_agent_can_run(client: AsyncClient, i
     allowed = await client.post(f"/api/agents/{agent_id}/conversations", json={"title": "x"})
     assert allowed.status_code == 201
     listed = await client.get(f"/api/agents/{agent_id}/conversations")
-    assert [row["title"] for row in listed.json()] == ["x"]  # the denied create rolled back
+    assert [row["title"] for row in listed.json()] == ["x"]
 
 
 @pytest.mark.asyncio
@@ -167,7 +167,7 @@ async def test_shadow_answers_legacy_and_records_the_run_sample(
 ) -> None:
     agent_id, _ = await _seed_agent()
     samples: list[ShadowSample] = []
-    install(_service("shadow", samples=samples))  # OpenFGA would deny everything
+    install(_service("shadow", samples=samples))
     response = await client.post(f"/api/agents/{agent_id}/conversations", json={"title": "s"})
     assert response.status_code == 201
     assert [(s.permission, s.obj, s.legacy) for s in samples] == [
@@ -217,7 +217,7 @@ async def test_agent_memory_settings_require_can_edit(client: AsyncClient, insta
     install(_service("enforce", {(USER, "can_run", obj), (USER, "can_edit", obj)}))
     current = await client.get(url)
     assert current.status_code == 200
-    assert current.json()["memory_policy_override"] == "inherit"  # denied PATCH never wrote
+    assert current.json()["memory_policy_override"] == "inherit"
 
 
 @pytest.mark.asyncio

@@ -1,6 +1,5 @@
 """Request a decision before starting a peer, with real inbox and queue processes."""
 
-# ruff: noqa: S101 -- product acceptance assertions.
 import asyncio
 import json
 import tempfile

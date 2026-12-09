@@ -45,9 +45,6 @@ async def get_usage_summary(
     user_id: uuid.UUID,
     period: str | None = None,
 ) -> dict:
-    # Totals come from ``daily_spend_user`` so summary numbers match the daily
-    # chart/table. The legacy ``token_usages`` rows are still written but the
-    # spend writer (m21) is now the single source of truth for aggregate views.
     from app.models.daily_spend_user import DailySpendUser
 
     spend_query = select(
@@ -64,8 +61,6 @@ async def get_usage_summary(
     spend_result = await db.execute(spend_query)
     totals = spend_result.one()
 
-    # F-14: the breakdown is the user's own billed usage per agent (owned or shared), so
-    # it adds up to the totals above and never shows other callers' cost on owned agents.
     by_agent = await own_usage_by_agent(db, user_id)
 
     return {

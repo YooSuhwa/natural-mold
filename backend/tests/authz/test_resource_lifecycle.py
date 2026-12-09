@@ -63,10 +63,10 @@ async def test_legacy_mode_queues_nothing_and_never_flushes(db: AsyncSession):
     agent = Agent(name="n", system_prompt="p", user_id=world.ctx.user_id, model_id=world.model)
     agent.org_id, agent.tenant_id = world.ctx.org_id, world.tenant
     db.add(agent)
-    for mode in ("legacy", None):  # explicit and the default AUTHZ_MODE=legacy
+    for mode in ("legacy", None):
         assert await on_resource_created(db, agent, mode=mode) == LifecycleChange()
         assert await on_resource_deleted(db, agent, mode=mode) == LifecycleChange()
-    assert agent in db.new  # legacy hooks did not even flush the pending row
+    assert agent in db.new
     await db.commit()
     assert await count(db, AuthzOutbox) == 0
     store = FakeTupleStore()
@@ -111,7 +111,7 @@ async def test_delete_removes_own_and_grant_tuples_behind_a_resource_marker(db: 
     await db.commit()
     marker = await db.scalar(select(AuthzRevocation).where(AuthzRevocation.scope == "resource"))
     assert marker is not None and marker.object == f"agent:{agent.id}" and marker.subject == "*"
-    assert len(change.outbox_ids) == 4 and len(store.stored()) == 4  # nothing until drained
+    assert len(change.outbox_ids) == 4 and len(store.stored()) == 4
     await process_outbox(TestSession, store)
     assert store.stored() == set()
     grant = await db.get(ResourceGrant, shared.grant.id, populate_existing=True)

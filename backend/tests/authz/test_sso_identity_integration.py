@@ -70,8 +70,6 @@ async def test_two_tenant_shared_issuer_identity_survives_origin_connection_remo
                     subject="stable-subject",
                 )
             )
-            # The current connection's verified issuer supplies identity lookup;
-            # historical connection_id never controls tenant B's acceptance.
             lookup = (
                 select(identities.c.user_id)
                 .join(connections, connections.c.issuer == identities.c.issuer)

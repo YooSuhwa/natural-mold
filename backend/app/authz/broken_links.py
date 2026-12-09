@@ -29,7 +29,7 @@ from app.models.skill import AgentSkillLink
 from app.models.tool import AgentToolLink
 
 RUNTIME_VIEW = "authz.runtime_link_view"
-INCLUDE_BROKEN = "authz_include_broken"  # execution option: see broken links anyway
+INCLUDE_BROKEN = "authz_include_broken"
 _LINKS: tuple[tuple[str, Any, Any, Any], ...] = (
     ("tool", AgentToolLink, AgentToolLink.agent_id, AgentToolLink.tool_id),
     ("mcp_tool", AgentMcpToolLink, AgentMcpToolLink.agent_id, AgentMcpToolLink.mcp_tool_id),
@@ -53,7 +53,7 @@ def _active_links_only(state: ORMExecuteState) -> None:
     if not state.session.info.get(RUNTIME_VIEW) or not state.is_select:
         return
     if state.is_column_load or state.is_relationship_load:
-        return  # criteria added to the top-level statement propagate to these loads
+        return
     if state.execution_options.get(INCLUDE_BROKEN):
         return
     state.statement = state.statement.options(
@@ -96,7 +96,6 @@ async def require_runnable_links(db: AsyncSession, agent_id: UUID) -> None:
     """``409 agent_not_ready`` when a required link in the one-hop tree is broken."""
     items = await broken_required(db, agent_id)
     if items:
-        # F-06 L2: the runner may not see the linked rows, so the response carries no ids.
         shown = [{key: value for key, value in item.items() if key != "id"} for item in items]
         raise agent_not_ready(shown)
 

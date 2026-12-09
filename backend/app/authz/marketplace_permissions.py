@@ -74,7 +74,7 @@ async def marketplace_item_permissions(
     ids: Sequence[UUID],
 ) -> list[tuple[UUID, list[str]]]:
     """``(id, my_permissions)`` for the visible items among ``ids``, in request order."""
-    await require_private_actor(db, ctx)  # like the catalog list and ItemGate, every mode
+    await require_private_actor(db, ctx)
     unique = list(dict.fromkeys(ids))
     if not unique:
         return []

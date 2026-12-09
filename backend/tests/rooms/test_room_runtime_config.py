@@ -106,7 +106,6 @@ async def test_room_and_private_config_for_same_requester_and_agent(
             db, rows.conversation.id, replace(user, id=uuid4()), context=scope
         )
 
-    # Even when every other graph input is identical, personal recovery cannot reuse a room pin.
     pinned = replace(cfg, guardrail_resolved=True, resolved_model_credential_id=str(uuid4()))
     private_pin = recovery_runtime_digest(replace(pinned, org_context=actor))
     room_pin = recovery_runtime_digest(pinned)

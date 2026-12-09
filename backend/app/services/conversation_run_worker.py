@@ -153,7 +153,7 @@ async def _prepare_run_metrics(
             str(conversation_id),
             active_checkpoint_id=active_checkpoint_id,
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.warning(
             "run metrics checkpoint baseline unavailable conversation_id=%s",
             conversation_id,
@@ -255,8 +255,6 @@ async def start_conversation_run(
             except Exception as exc:
                 if not protect_chat_observability(cfg, source=moldy_source):
                     raise
-                # Teardown itself can fail after closing the trace scope. The registry
-                # logs uncaught task errors, including their exception chain.
                 safe = protected_stream_error(exc)
             raise safe
 
@@ -273,7 +271,6 @@ __all__ = [
     "reset_run_task_registry_for_tests",
     "start_conversation_run",
 ]
-# Compatibility re-exports: names this module exposed before the I4 split.
 __all__ += ["AgentStreamExecutor", "CancelReason", "_CANCEL_POLL_SECONDS", "StreamCtx"]
 __all__ += ["BrokeredEvent", "EventBroker", "REDACTED_SENSITIVE_FIELD", "RunMetricsAccumulator"]
 __all__ += ["baseline_completed_tool_call_source_identities", "baseline_message_identities"]

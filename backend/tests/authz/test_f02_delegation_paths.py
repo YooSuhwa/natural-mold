@@ -52,7 +52,7 @@ async def _objects(agent_id: uuid.UUID) -> set[tuple[str, uuid.UUID]]:
         return {(g.resource_type, g.resource_id) for g in rows}
 
 
-def _tool(agent: Agent, name: str):  # noqa: ANN202
+def _tool(agent: Agent, name: str):
     tools = build_write_tools(None, agent.id, CTX)  # type: ignore[arg-type]
     return next(t for t in tools if t.name == name)
 
@@ -87,7 +87,7 @@ async def test_assistant_subagent_add_and_remove(db: AsyncSession) -> None:
 
 async def test_builder_confirm_records_delegations(db: AsyncSession) -> None:
     tool = await add_tool(db, name="Builder Tool")
-    await add_agent(db)  # seeds a model for the builder
+    await add_agent(db)
     session = await create_session(db, CTX, "봇")
     session.status = BuilderStatus.PREVIEW
     session.draft_config = {"name": "B", "system_prompt": "p", "tools": ["Builder Tool"]}
@@ -106,7 +106,7 @@ async def test_model_credential_grant_follows_llm_credential_id(db: AsyncSession
     agent.llm_credential_id = second.id
     await sync_agent_delegations(db, CTX, agent.id, added={("credential", second.id)})
     await db.commit()
-    assert await _objects(agent.id) == {("credential", second.id)}  # first one revoked
+    assert await _objects(agent.id) == {("credential", second.id)}
     agent.llm_credential_id = None
     await sync_agent_delegations(db, CTX, agent.id)
     await db.commit()
@@ -125,7 +125,7 @@ async def test_only_added_objects_are_granted_and_foreign_grants_are_skipped(
     )
     await sync_agent_delegations(db, CTX, agent.id, added={("tool", new.id)})
     await db.commit()
-    assert await _objects(agent.id) == {("tool", new.id)}  # the kept link: F-03 reports it
+    assert await _objects(agent.id) == {("tool", new.id)}
     foreign = ResourceGrant(
         org_id=OTHER_ORG_ID,
         tenant_id=TEST_TENANT_ID,
@@ -139,7 +139,7 @@ async def test_only_added_objects_are_granted_and_foreign_grants_are_skipped(
     )
     db.add(foreign)
     await db.commit()
-    await sync_agent_delegations(db, CTX, agent.id)  # unlinked but foreign: left alone
+    await sync_agent_delegations(db, CTX, agent.id)
     await db.commit()
     assert ("skill", foreign.resource_id) in await _objects(agent.id)
 
@@ -175,7 +175,7 @@ async def test_commit_and_apply_hands_queued_rows_to_the_writer(db: AsyncSession
         await commit_and_apply(db, object(), extra)  # type: ignore[arg-type]
         await commit_and_apply(db, object())  # type: ignore[arg-type]
     assert applied[0].outbox_ids == (*extra.outbox_ids, *change.outbox_ids)
-    assert applied[1].outbox_ids == ()  # the queue is cleared once handed over
+    assert applied[1].outbox_ids == ()
 
 
 async def test_d17_list_reads_grants_batched_and_lists_the_model_credential_once(
@@ -208,7 +208,7 @@ async def test_blueprint_create_agent_delegates_the_bound_model_credential(
     async def bound(session: AsyncSession, **_: object) -> Agent:
         found = await session.get(Agent, agent.id)
         assert found is not None
-        found.llm_credential_id = credential.id  # what the blueprint's ``llm`` binding does
+        found.llm_credential_id = credential.id
         await session.flush()
         return found
 

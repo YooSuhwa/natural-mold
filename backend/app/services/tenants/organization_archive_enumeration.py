@@ -111,7 +111,6 @@ async def lock_archive_scope(db: AsyncSession, organization: Organization) -> Ar
             locker.held(LockClass.AGENT_LIFECYCLE, agent_id)
         await agent_lifecycle_locks.acquire_agent_lifecycle_locks(db, agent_ids)
         if await _agent_ids(db, organization) != agent_ids:
-            # Gated creators wait on the Organization lock; drift means an ungated writer.
             raise ExecutionProofError("agent_tree_changed")
         scoped = (AgentTrigger.org_id == organization.id, AgentTrigger.status == "active")
         triggers = await locker.rows(

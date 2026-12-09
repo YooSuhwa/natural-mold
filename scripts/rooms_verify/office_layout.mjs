@@ -1,4 +1,3 @@
-/** Check the visible and walkable entrances on the Office Vite demo's actual scene. */
 import { officeStudioUrl } from "./office_studio_url.mjs";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -22,13 +21,11 @@ try {
     viewport: { width: 1440, height: 900 },
   });
 
-  // Keep the first rendered frame's module versions when other checks rebuild Vite.
   await page.routeWebSocket(
     (socket) => socket.pathname.startsWith("/office/"),
     () => {},
   );
 
-  // Observe the real app's room after construction, including all employees and cutaway walls.
   await page.route("**/src/scene/room.ts*", async (route) => {
     const source = new URL(route.request().url());
     if (source.searchParams.has("layout-source")) return route.continue();
@@ -135,8 +132,6 @@ try {
 
       return samples;
     }
-    // Test the closed entrance as seen on first load, then move its two real
-    // leaves aside to check the aperture. Furniture and foliage remain present.
     const closedDoor = entranceSightlines();
     room.doors.greenhouse.setOpen(1);
     room.root.updateMatrixWorld(true);
@@ -192,8 +187,6 @@ try {
         .footprint()[0],
     ).left;
     const aquariumBack = modelBounds(room.aquarium).max.x;
-    // Local +z is the operating face on both devices. Check the rendered back
-    // as well as the fixture's axis: a single close corner is not a flush back.
     const wallEquipment = [room.arcade, room.water].map((item) => {
       const forward = item.group
         .localToWorld(new Vector3(0, 0, 1))

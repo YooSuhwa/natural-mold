@@ -59,9 +59,6 @@ def server_candidates(context: OrgContext) -> ColumnElement[bool]:
     return candidate_predicate(McpServer, "mcp_server", context, platform=True)
 
 
-# -- Queries -------------------------------------------------------------------
-
-
 async def load_owned(
     db: AsyncSession,
     server_id: uuid.UUID,
@@ -185,9 +182,7 @@ async def list_all_tools(
             context,
         )
     )
-    # D11: only reviewed tools can be attached (pending ones show on the server screen).
     stmt = stmt.where(McpTool.review_state == "approved")
-    # 3.7: nor the tools of a server still waiting for an administrator.
     stmt = stmt.where(McpServer.registration_state == "approved")
     rows = [
         (tool, server_name)
@@ -203,9 +198,6 @@ async def list_all_tools(
     return await gate_list(authz, context, "mcp_tool", "can_invoke", rows, lambda row: row[0].id)
 
 
-# -- Validation ------------------------------------------------------------------
-
-
 def validate_payload_consistency(
     transport: str | None,
     url: str | None,
@@ -213,7 +205,7 @@ def validate_payload_consistency(
     credential_id: uuid.UUID | None = None,
 ) -> None:
     if credential_id is not None and url:
-        require_credentialed_url(url)  # 11.9: checked at registration and at run time
+        require_credentialed_url(url)
     if transport in {"sse", "streamable_http"} and not url:
         raise HTTPException(
             status_code=422,
@@ -224,9 +216,6 @@ def validate_payload_consistency(
             status_code=422,
             detail="stdio transport requires command",
         )
-
-
-# -- Mutations -------------------------------------------------------------------
 
 
 async def create_server(
@@ -357,7 +346,6 @@ async def update_server(
     if "status" in fields_set and data.status is not None:
         server.status = data.status
 
-    # 11.9: re-check https only when the URL or credential changes (other PATCHes pass).
     changed = server.credential_id if {"url", "credential_id"} & fields_set else None
     validate_payload_consistency(server.transport, server.url, server.command, changed)
     await remember_server_host(db, server.credential_id, server.url, context.user_id)
@@ -369,7 +357,6 @@ async def update_server(
 async def delete_server(
     db: AsyncSession, *, server: McpServer, context: OrgContext, authz: AuthzService | None = None
 ) -> None:
-    # Manual cascade for SQLite tests where ondelete=CASCADE isn't enforced.
     server = await _reload(db, server.id, context, authz)
     for row in await load_tools_for(db, server.id, context, authz=authz):
         await db.delete(row)
@@ -398,14 +385,11 @@ async def import_servers(
     result = McpImportResult()
     user_id = context.user_id
 
-    # Pre-load existing servers by name so we don't re-query inside the loop.
     existing_rows = (
         (await db.execute(private_scoped(select(McpServer), McpServer, context))).scalars().all()
     )
     by_name: dict[str, McpServer] = {row.name: row for row in existing_rows}
 
-    # Validate referenced credentials up-front (a 400 is friendlier than
-    # silently committing rows with a dangling FK).
     referenced_creds: set[uuid.UUID] = {
         e.credential_id for e in data.mcpServers.values() if e.credential_id is not None
     }
@@ -438,8 +422,6 @@ async def import_servers(
                 )
                 continue
 
-            # Mirror create-server validation so import doesn't smuggle in
-            # rows that wouldn't survive POST /api/mcp-servers.
             if transport in {"sse", "streamable_http"} and not entry.url:
                 result.errors.append(
                     McpImportError(
@@ -506,7 +488,7 @@ async def import_servers(
                 existing.headers = dict(entry.headers or {})
                 existing.credential_id = credential_id
                 result.updated += 1
-        except Exception as exc:  # noqa: BLE001 — record + continue
+        except Exception as exc:
             result.errors.append(McpImportError(name=name, reason=str(exc)))
 
     await db.flush()
@@ -517,13 +499,7 @@ async def import_servers(
     return result
 
 
-# -- Side effects ----------------------------------------------------------------
-
-
 async def invalidate_runtime_mcp_cache() -> None:
-    # Deferred import — app.agent_runtime pulls in the full runtime stack and
-    # importing it at module load would create a services <-> agent_runtime
-    # cycle (BE-S4 tracks the root cause).
     from app.agent_runtime.mcp_cache import clear_mcp_tool_cache
 
     await clear_mcp_tool_cache()
@@ -637,9 +613,6 @@ async def record_import_audit(
             "overwrite": overwrite,
         },
     )
-
-
-# -- Tool review (D11, app.mcp.review) -------------------------------------------------
 
 
 async def server_tool(db: AsyncSession, server: McpServer, tool_id: uuid.UUID) -> McpTool:

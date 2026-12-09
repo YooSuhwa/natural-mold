@@ -63,7 +63,6 @@ from app.models.authz import ResourceGrant
 from app.models.room import Room
 from app.schemas.grant import GrantCreate, GrantView, PrincipalRef
 
-# Grants this API shows and manages; delegation/system_fanout rows have their own owners.
 SHARE_KINDS = ("share", "migration")
 SHARE_PRINCIPALS = ("user", "group", "organization")
 
@@ -136,7 +135,6 @@ async def share(
     principal = (body.principal.type, body.principal.id)
     request = GrantRequest(body.level, *principal, expires_at=body.expires_at)
     if isinstance(row, Room):
-        # Validate current membership even for an idempotent re-share of an old grant.
         await check_principal(db, ctx, request, resource_type=kind.name)
     held = [
         g
@@ -146,19 +144,18 @@ async def share(
     if not is_owner(row, ctx):
         check_self(ctx, body, held)
     await require_org_wide(db, authz, ctx, body)
-    await registration.require_shareable(db, ctx, kind.name)  # member_sharing (3.6)
-    await require_no_personal_accounts(db, row)  # 10.4, E-05: before any confirmation
+    await registration.require_shareable(db, ctx, kind.name)
+    await require_no_personal_accounts(db, row)
     await require_delegation_confirmed(db, kind, row, body, held)
     same = [g for g in held if g.relation == body.level]
     others = [g for g in held if g.relation != body.level]
     if same and not others and utc(same[0].expires_at) == utc(body.expires_at):
         return ShareResult(same[0], created=False, change=LifecycleChange())
-    await lock_org_row(db, ctx.org_id)  # before check_principal's member row (E-02)
+    await lock_org_row(db, ctx.org_id)
     grants = service or GrantService(authz=authz)
     outbox: list[UUID] = []
-    for stale in others:  # a level change: revoke, then create (both audited)
+    for stale in others:
         if isinstance(row, Room):
-            # Only the final effective role changes a person's membership interval.
             closed = await grants.revoke(db, ctx, stale.id, reconcile_members=False)
         else:
             closed = await grants.revoke(db, ctx, stale.id)
@@ -175,7 +172,7 @@ async def share(
         change = await grants.grant(db, ctx, target, request)
     outbox += change.outbox_ids
     await recheck_owner(db, kind, row.id, owner)
-    if notify and not same and body.principal.type == "user":  # new level, user targets
+    if notify and not same and body.principal.type == "user":
         await grant_received(db, ctx, kind.name, row, body.principal.id, body.level)
     return ShareResult(change.grant, created=not same, change=LifecycleChange(tuple(outbox)))
 
@@ -206,7 +203,6 @@ async def revoke_share(
     ):
         raise denials.not_found()
     own = (grant.principal_type, grant.principal_id) == ("user", ctx.user_id)
-    # Legacy grants on hidden runtimes can be withdrawn by their ID.
     if kind.name == "room":
         permission = "can_view" if own else "can_revoke"
         try:
@@ -222,7 +218,6 @@ async def revoke_share(
             )
         except AppError as error:
             if error.status == 404:
-                # The untyped grant URL must not disclose that an unseen ID belongs to a room.
                 raise denials.not_found() from error
             raise
     else:

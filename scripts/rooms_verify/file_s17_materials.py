@@ -1,6 +1,5 @@
 """Verify selected input bytes over real model HTTP before and after a file revocation."""
 
-# ruff: noqa: S101 -- assertions are the acceptance criteria.
 from __future__ import annotations
 
 import asyncio
@@ -58,7 +57,6 @@ async def verify_materials(fx: WorkFixture, workers: WorkProcesses, provider: Fi
         assert status == "completed"
         assert provider.model_sends == [1, 2, 3]
         contacts = provider.contacts
-        # Keep the real worker registered, then resume it only after revocation commits.
         [worker] = [p for p in workers.history if p["role"] == "worker" and not p.get("stopped")]
         os.kill(worker["pid"], signal.SIGSTOP)
         try:

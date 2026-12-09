@@ -41,8 +41,6 @@ def upgrade() -> None:
             sa.Column(
                 "credential_id",
                 sa.Uuid(),
-                # SET NULL — deleting the credential transitions the slot to an
-                # unconfigured state, surfacing a clear error on next use.
                 sa.ForeignKey("credentials.id", ondelete="SET NULL"),
                 nullable=True,
             ),
@@ -59,7 +57,6 @@ def upgrade() -> None:
             ),
             sa.UniqueConstraint("role", name="uq_system_llm_settings_role"),
         )
-        # Idempotent seed: one row per role with NULL credential/model.
         op.bulk_insert(
             table,
             [

@@ -85,9 +85,6 @@ async def _end_as_worker(db: AsyncSession, run_id: uuid.UUID, status: str = "com
     await db.commit()
 
 
-# --- the settings themselves -------------------------------------------------------------
-
-
 def test_the_installation_offers_the_features_unless_it_is_told_to_stop() -> None:
     fields = Settings.model_fields
     for flag in (
@@ -96,7 +93,6 @@ def test_the_installation_offers_the_features_unless_it_is_told_to_stop() -> Non
         "inbox_agent_sources_enabled",
     ):
         assert fields[flag].default is True, flag
-    # Not part of this switch-over.
     assert fields["child_tasks_enabled"].default is False
 
 
@@ -111,7 +107,6 @@ def test_a_company_chooses_background_work_and_its_notices_apart(
     assert decide(TASKS, stored).value is tasks
     assert decide(NOTICES, stored).value is notices
     assert decide(ASYNC_USER_STARTED, stored).value is tasks
-    # Either can be switched whatever the other says.
     for key in (TASKS, NOTICES):
         assert allowed_above(REGISTRY[key], "company", stored)
         assert check_storable(key, "company", True, stored) is True
@@ -121,7 +116,6 @@ def test_only_real_dependencies_are_registered() -> None:
     needs = {key: setting.requires for key, setting in REGISTRY.items() if setting.requires}
     assert needs == {
         ASYNC_USER_STARTED: (TASKS,),
-        # F04 instructions to a running child live under the same company switch (C1).
         "agents.async_subagents.child_instructions": (TASKS,),
         "chat.conversation_messages.receive": (CONVERSATION_MESSAGES,),
     }
@@ -139,7 +133,6 @@ def test_child_instructions_follow_the_company_switch_and_the_emergency_stop(
     monkeypatch.setattr(settings, "child_tasks_enabled", stop)
     stored = Stored(kind="company", company={TASKS: tasks})
     assert decide(ASYNC_CHILD_INSTRUCTIONS, stored).value is allowed
-    # A personal tenant has background work on by default, so only the stop decides.
     assert decide(ASYNC_CHILD_INSTRUCTIONS, Stored(kind="personal")).value is stop
     independent = (CHAT_STEER, CHAT_GOALS, CHAT_PAST_CONVERSATIONS, NOTICES, TASKS)
     assert all(not REGISTRY[key].requires for key in independent)
@@ -162,7 +155,6 @@ def test_an_installation_stop_reaches_its_own_feature_only(
     assert (state.value, state.blocked_by, state.reason) == (False, "operator", "operator_stop")
     assert decide(kept, stored).value is True
     assert not allowed_above(REGISTRY[stopped], "company", stored)
-    # What the company stored is untouched: the feature is back when the stop is lifted.
     monkeypatch.setattr(settings, flag, True)
     assert decide(stopped, stored).value is True
 
@@ -175,7 +167,6 @@ def test_a_stored_choice_survives_the_layer_above_going_off_and_on() -> None:
     blocked = decide(TASKS, off)
     assert (blocked.value, blocked.blocked_by, blocked.reason) == (False, "company", "company_off")
     assert not allowed_above(REGISTRY[TASKS], "organization", off)
-    # The organization's own rows are read from what it stored, not from what applies.
     [row] = [row for row in _rows("organization", off) if row.key == TASKS]
     assert (row.stored, row.own, row.allowed_above) == (True, True, False)
     again = replace(off, company={TASKS: True})
@@ -191,7 +182,6 @@ def test_a_layer_that_has_a_feature_off_can_still_turn_it_on_itself() -> None:
     assert (row.value, row.blocked_by, row.reason) == (False, "organization", "organization_off")
     assert row.allowed_above is True
     assert check_storable(TASKS, "organization", True, stored) is True
-    # What depends on it says so, and names the layer that can change it.
     [needs] = [row for row in _rows("organization", stored) if row.key == ASYNC_USER_STARTED]
     assert (needs.allowed_above, needs.blocked_by, needs.reason) == (
         False,
@@ -212,14 +202,12 @@ def test_a_limit_names_the_feature_it_belongs_to_and_whether_it_is_in_use() -> N
     assert {key: row.applies_to for key, row in rows.items()} == expected
     assert all(not row.active for row in rows.values())
     waiting = rows[ASYNC_MAX_OPEN]
-    # Kept as stored; only not in use, because the company has the feature off.
     assert (waiting.stored, waiting.value) == ("10", "10")
     assert (waiting.blocked_by, waiting.reason) == ("company", f"requires:{TASKS}")
 
     on = replace(off, company={TASKS: True})
     enabled = [row for row in _limits("organization", on) if row.key in expected]
     assert all(row.active and row.reason is None for row in enabled)
-    # The runs a result may start also follow requests between conversations.
     messages_only = Stored(kind="company", company={TASKS: False, CONVERSATION_MESSAGES: True})
     in_use = {
         row.key: row.active for row in _limits("company", messages_only) if row.key in expected
@@ -230,9 +218,6 @@ def test_a_limit_names_the_feature_it_belongs_to_and_whether_it_is_in_use() -> N
         ASYNC_MAX_MINUTES: False,
         ASYNC_PARENT_AUTO_RUNS: True,
     }
-
-
-# --- accepting work ----------------------------------------------------------------------
 
 
 async def test_tasks_are_accepted_and_reported_to_the_parent_with_the_notices_off(
@@ -247,7 +232,6 @@ async def test_tasks_are_accepted_and_reported_to_the_parent_with_the_notices_of
 
     jobs = await _many(db, parent, 10)
     assert len(await _working(db, parent)) == 3
-    # One of them stops for a mail the user has to allow; the others go on without it.
     mail, *others = jobs
     row = await _ask(db, mail, monkeypatch)
     for job in others:
@@ -263,7 +247,6 @@ async def test_tasks_are_accepted_and_reported_to_the_parent_with_the_notices_of
     inputs, steers = await _inbox(db, parent.scope.conversation_id)
     given = sorted((entry.sender_task_id for entry in [*inputs, *steers]), key=str)
     assert given == sorted((job.id for job in jobs), key=str)
-    # Ten results in the conversation, nothing for the notification inbox.
     assert await _notices(db) == []
     assert (
         list(await db.scalars(select(Notification.id).where(Notification.kind.like("chat_%"))))
@@ -292,7 +275,7 @@ async def test_a_cancelled_and_a_timed_out_task_still_settle_with_the_notices_of
 
     inputs, steers = await _inbox(db, parent.scope.conversation_id)
     by_task = {entry.sender_task_id: entry.text for entry in [*inputs, *steers]}
-    assert set(by_task) == {overdue.id, done.id}  # a cancelled task reports nothing
+    assert set(by_task) == {overdue.id, done.id}
     assert "<status>timeout</status>" in by_task[overdue.id]
     assert await _notices(db) == []
 
@@ -307,7 +290,6 @@ async def test_work_notices_are_sent_without_background_work_being_allowed(
         async with db.begin_nested():
             await _start(db, parent, call="after-switch-off")
     assert not await jobs_allowed(db, OWNER, user_started=False)
-    # The notices are someone else's choice: work that ends still announces itself.
     assert await work_notices_permitted(db, OWNER)
     await _end_as_worker(db, job.child_run_id)
     assert [row.source_id for row in await _notices(db)] == [job.id]
@@ -338,7 +320,6 @@ async def test_a_notice_waiting_to_be_sent_is_dropped_when_the_notices_go_off(
     [pending] = await _notices(db)
     assert pending.status == "pending"
 
-    # Switched off after the task was accepted and its notice queued.
     _company_default(monkeypatch, NOTICES, False)
     await _end_as_worker(db, second.child_run_id)
     assert await drain_chat_notification_outbox(db, tenant_id=OWNER.tenant_id) == 1
@@ -360,7 +341,7 @@ async def test_giving_the_parent_a_result_is_not_a_notice_to_the_user(
     from app.async_tasks import results
 
     job = await _start(db, parent)
-    await _finish(db, job.child_run_id)  # the turn and the parent's result, no notice step
+    await _finish(db, job.child_run_id)
     await results.deliver_job_result(job.id, OWNER)
 
     inputs, steers = await _inbox(db, parent.scope.conversation_id)
@@ -380,7 +361,6 @@ async def test_the_installations_notice_stop_leaves_the_work_alone(
 
     inputs, steers = await _inbox(db, parent.scope.conversation_id)
     assert len(inputs) + len(steers) == 4
-    # Also for work accepted while the stop was on: nothing new is queued for anyone.
     assert await _notices(db) == []
 
 
@@ -444,7 +424,6 @@ async def test_a_user_starts_work_from_the_chat_screen_with_the_notices_off(
     created = await client.post(job_request.create_path, json=job_request.payload())
     assert created.status_code == 201, created.text
 
-    # The user's own start has its own switch, which still follows background work.
     _company_default(monkeypatch, ASYNC_USER_STARTED, False)
     refused = await client.post(
         job_request.create_path, json={**job_request.payload(), "request_id": str(uuid.uuid4())}
@@ -470,13 +449,9 @@ async def test_an_organizations_change_applies_from_the_next_request(
             await _start(db, parent, call="organization-off")
     await db.commit()
 
-    # Following the company again is clearing the organization's own value.
     organization.settings = {**(organization.settings or {}), "features": {}}
     await db.commit()
     assert (await _start(db, parent, call="organization-follows")).id != first.id
-
-
-# --- i59: which existing companies keep the work ------------------------------------------
 
 
 def _i59() -> Any:
@@ -491,11 +466,11 @@ def _i59() -> Any:
 @pytest.mark.parametrize(
     ("jobs", "notices", "scope"),
     [
-        (True, True, "all"),  # an installation that used the work names both on
-        (None, None, "used"),  # nothing named: today's default says nothing about the past
+        (True, True, "all"),
+        (None, None, "used"),
         (True, None, "used"),
         (None, True, "used"),
-        (False, True, "none"),  # a named stop
+        (False, True, "none"),
         (True, False, "none"),
         (False, None, "none"),
         (None, False, "none"),
@@ -526,7 +501,7 @@ def test_i59_reads_a_switch_as_named_only_when_the_environment_names_it(
 async def test_i59_keeps_what_a_company_stored_and_adds_only_what_is_missing(
     db: AsyncSession, parent: Parent, only_used: bool
 ) -> None:
-    await _start(db, parent)  # the test company has such work stored
+    await _start(db, parent)
     used = await db.get(Tenant, OWNER.tenant_id)
     assert used is not None
     used.settings = {"unrelated": 4, "features": {NOTICES: False}}
@@ -550,7 +525,6 @@ async def test_i59_keeps_what_a_company_stored_and_adds_only_what_is_missing(
         .execution_options(populate_existing=True)
     )
     stored = dict(rows.tuples().all())
-    # A stored "off" stays off; only the missing key is added.
     assert stored[used.id] == {"unrelated": 4, "features": {NOTICES: False, TASKS: True}}
     assert stored[personal.id] == {"kind": "personal"}
     assert stored[unused.id] == (

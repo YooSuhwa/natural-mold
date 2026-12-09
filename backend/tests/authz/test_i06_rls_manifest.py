@@ -38,7 +38,6 @@ from app.migrations.org_authz_v1.rls_policies import (
 TABLES = Base.metadata.tables
 COLUMNS = {name: [column.name for column in table.c] for name, table in TABLES.items()}
 QUOTE = postgresql.dialect().identifier_preparer.quote
-# Physical tables that exist outside the ORM metadata (runtime stores, history).
 EXTERNAL = RUNTIME_EXEMPT | {
     "_m11_dedup_connection_snapshot",
     "_m11_dedup_tool_remap",
@@ -67,7 +66,6 @@ def test_every_tenant_id_table_uses_the_direct_company_policy() -> None:
     with_tenant = {name for name, table in TABLES.items() if "tenant_id" in table.c}
     assert with_tenant == DIRECT_TENANT
     nullable = {name for name in with_tenant if TABLES[name].c.tenant_id.nullable}
-    # Platform rows (tenant_id NULL) are readable catalog data only where reviewed.
     assert nullable >= PLATFORM_CATALOG
 
 
@@ -104,8 +102,6 @@ def test_direct_and_child_policies_bind_writes_to_the_session_company() -> None:
 
 
 def test_request_scopes_only_enqueue_into_the_authz_outbox() -> None:
-    # Signup (identity) and company sessions enqueue their own tuple changes; only the
-    # platform drain reads (and so updates or deletes) queue rows.
     queue = table_policy(QUOTE, "authz_outbox")
     assert queue.read == "current_setting('app.scope', true) = 'platform'"
     assert "current_setting('app.scope', true) = 'identity'" in queue.write

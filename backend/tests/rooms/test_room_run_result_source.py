@@ -71,8 +71,6 @@ async def test_only_completed_bound_room_journal_has_result_source(
             )
         )
     trace.append(_event(rid, cid, len(trace), {"event": "completed"}, method="lifecycle"))
-    # Drive the protected native writer. Its finish can expand one source frame into
-    # a checked text tail and a separately positioned finish in the durable journal.
     stamped: list[dict[str, Any]] = []
     writer = ProtocolEventDelivery(
         run_id=str(rid), thread_id=str(cid), output_policy=policy, trace_sink=stamped
@@ -94,7 +92,6 @@ async def test_only_completed_bound_room_journal_has_result_source(
         db, run_id=rid, assignment_id=rows.assignment.id
     )
     assert result == source.RoomRunResultSource(record.id, position, 0, "room-token-result")
-    # A credential that becomes active after the trace write still needs masking.
     model = await db.get_one(Model, rows.agent.model_id)
     model.base_url = "https://test:room-token-result@example.invalid"
     await db.flush()

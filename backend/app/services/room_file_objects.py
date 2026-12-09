@@ -83,7 +83,6 @@ async def retain_staged_object(db: AsyncSession, item: RoomFileObject) -> None:
 
 async def _discard_unlinked(db: AsyncSession, tenant_id: UUID, item_id: UUID) -> bool:
     row = await _lock_lease(db, tenant_id, item_id)
-    # Use a fresh statement after waiting on an in-flight writer's row lock.
     unlinked = row is not None and await db.scalar(
         select(RoomFileObject.id).where(RoomFileObject.id == item_id, *_unlinked())
     )
@@ -99,8 +98,6 @@ async def _discard_unlinked(db: AsyncSession, tenant_id: UUID, item_id: UUID) ->
 
 
 async def _put_checked(key: str, checked: InspectedRoomFile) -> None:
-    # Both local and S3 adapters can complete native I/O after cancellation.
-    # Keep the lease locked until the writer can no longer recreate the object.
     write = asyncio.create_task(
         get_object_store().put_bytes(key, checked.content, content_type=checked.media_type)
     )
@@ -142,8 +139,6 @@ async def stage_file_object(
     interrupted = False
     try:
         await before_put()
-        # This is a private write permit. Release the tenant and Room command locks
-        # before external storage; the caller reacquires them to commit a publication.
         await db.commit()
         await retain_staged_object(db, item)
         await _put_checked(key, checked)
@@ -156,8 +151,6 @@ async def stage_file_object(
     except (ObjectStoreError, OSError) as error:
         raise _unavailable() from error
     finally:
-        # Requery durable ownership even when commit acknowledgement was lost.
-        # Cancellation or an unavailable store leaves the lease to the retention sweep.
         await db.rollback()
         if not interrupted:
             try:
@@ -185,7 +178,6 @@ def candidate_result_exists() -> Exists:
 
 
 async def _has_result_table(db: AsyncSession) -> bool:
-    # i74 file leases predate i76 result records. Missing DDL is not evidence of deletion.
     connection = await db.connection()
     return await connection.run_sync(
         lambda conn: inspect(conn).has_table(RoomAssignmentResult.__tablename__)
@@ -257,7 +249,6 @@ async def sweep_unlinked_files(db: AsyncSession, *, tenant_id: UUID, limit: int 
             deleted += int(await _discard_unlinked(db, tenant_id, item_id))
         except (ObjectStoreError, OSError):
             await db.rollback()
-            # Retry after older pending objects, including those beyond this batch.
             await db.execute(
                 update(RoomFileObject)
                 .where(

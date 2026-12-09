@@ -84,7 +84,6 @@ export function resolveBoardSource(
     let page = await readRoomHistory(thread, around, signal, { limit: 100 });
     if (!readableMessage(page, row.messageId)) return null;
     let parent = page.assignments.find((a) => a.id === row.assignmentId);
-    // Work begins after its request message and may follow many other thread events.
     const visited = new Set<string>();
     while (!parent && page.afterCursor && !visited.has(page.afterCursor)) {
       const cursor = page.afterCursor;
@@ -109,7 +108,6 @@ export function resolveBoardSource(
     const exchange = parent.peerExchanges?.find((peer) => peer.id === row.id);
     if (!exchange) return null;
 
-    // A private selection must still point at the same permitted child.
     if (row.detailAssignmentId) {
       if (exchange.detailAssignmentId !== row.detailAssignmentId) return null;
       const detail = await readAssignmentSource(

@@ -59,8 +59,6 @@ def upgrade() -> None:
         "skill_usage_events",
         ["evaluation_run_id"],
     )
-    # Index the referential-action FK columns so account (user CASCADE) and
-    # conversation (SET NULL) deletion don't full-scan this growing ledger.
     op.create_index(
         "ix_skill_usage_events_user",
         "skill_usage_events",

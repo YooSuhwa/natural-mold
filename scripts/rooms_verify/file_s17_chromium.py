@@ -37,7 +37,6 @@ class BrowserJourney:
                 await process.stdin.drain()
             reply = await process.stdout.readline()
         if not reply:
-            # Playwright's assertion text can include the whole authenticated page.
             with self.log.open(errors="replace") as source:
                 sites = {
                     match.group(0)

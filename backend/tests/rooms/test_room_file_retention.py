@@ -37,7 +37,6 @@ from tests.integration.room_work_graph import insert_work_graph
 
 @pytest.fixture
 def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> LocalObjectStore:
-    # An object-store root may deliberately overlap a scanned company data folder.
     root = tmp_path / "data"
     store = LocalObjectStore(root)
     monkeypatch.setattr(settings, "data_root", str(root))
@@ -258,7 +257,6 @@ async def test_result_retention_retires_only_the_private_copy(
         await db.flush()
         result = (await db.scalars(select(RoomAssignmentResult))).one()
         await db.delete(result)
-        # The source can expire before an object's initial staging TTL.
         private.cleanup_after = public.cleanup_after = datetime.now(UTC) + timedelta(hours=2)
         await db.commit()
     monkeypatch.setattr(scheduler, "async_session", TestSession)
@@ -290,7 +288,6 @@ async def test_export_with_overlapping_store_and_purge_receipt_retry(
         tenant.deletion_due_at = datetime.now(UTC) - timedelta(days=1)
         await db.commit()
 
-    # Same Room/object ids in a different tenant cannot be affected even by a resumed purge.
     other_key = room_file_object_key(other.tenant_id, private.room_id, private.id)
     await store.put_bytes(other_key, b"other tenant")
     tracked_path = store.root / room_file_objects.object_key(unlinked)
@@ -300,7 +297,6 @@ async def test_export_with_overlapping_store_and_purge_receipt_retry(
     ordinary.parent.mkdir(parents=True)
     ordinary.write_bytes(b"ordinary content")
     target = tmp_path / "company.zip"
-    # An older object root can still overlap the company tree after reconfiguration.
     monkeypatch.setattr(settings, "storage_local_root", str(tmp_path / "moved-store"))
     async with TestSession() as db:
         await write_archive(db, company.tenant_id, target)

@@ -74,7 +74,7 @@ def test_default_deep_agent_and_app_guard_middleware_are_accepted() -> None:
         AnthropicPromptCachingMiddleware(),
         HumanInTheLoopMiddleware(interrupt_on={}),
         _guard(),
-        FilesystemMiddleware(backend=StateBackend()),  # allowed inside the guard
+        FilesystemMiddleware(backend=StateBackend()),
     ]
     census = _census(accepted)
     assert [d.kind for d in census.descriptors] == ["middleware"] * len(accepted)
@@ -102,7 +102,7 @@ def test_tool_wrappers_inside_the_guard_reject_unless_allowed(monkeypatch) -> No
         "app.agent_runtime.lease_middleware_policy.LEASE_MIDDLEWARE_ALLOWLIST",
         LEASE_MIDDLEWARE_ALLOWLIST | {qualname},
     )
-    assert _census([inner, _guard()]).participant == "root"  # outside the guard: accepted
+    assert _census([inner, _guard()]).participant == "root"
     with pytest.raises(CapabilityCensusError) as inside:
         _census([_guard(), inner])
     assert inside.value.code == "capability_middleware_unsupported"

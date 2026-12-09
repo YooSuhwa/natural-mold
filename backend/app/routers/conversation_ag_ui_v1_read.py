@@ -32,8 +32,6 @@ router = APIRouter(prefix="/api/conversations/{conversation_id}/ag-ui", tags=["c
 async def _stream_context(
     request: Request, db: AsyncSession = Depends(get_db, scope="function")
 ) -> OrgContext:
-    # Release the initial authentication connection before streaming. Long-lived
-    # subscribers resolve permissions using independent short transactions.
     user = await get_current_user(request, db)
     return await get_org_context(request, user, db)
 
@@ -65,7 +63,6 @@ async def read_snapshot(
             public_run_id=public_id,
             include_display=display,
         )
-        # A large history may outlive the incoming credential.
         current = await require_read_conversation(
             db, request=request, context=context, conversation_id=conversation_id
         )

@@ -18,7 +18,6 @@ from app.services.room_membership import reconcile_room_members
 
 
 async def _reconcile(db: AsyncSession, rooms: Select[tuple[Room]], now: datetime | None) -> None:
-    # Membership and grant writers take the organization lock before the room locks.
     rooms = rooms.options(load_only(Room.id, Room.org_id, Room.tenant_id)).order_by(Room.id)
     for room in await db.scalars(rooms):
         await reconcile_room_members(db, room, now=now)

@@ -444,8 +444,6 @@ async def test_shared_fixed_parent_requires_current_delegation_on_child_history(
             db, {job.id: (job.child_conversation_id, job.child_run_id)}, context
         ) == ({job.id} if expected else set())
 
-    # Ownership of the published child and even full agent grants do not give
-    # its author access to the private history of the user who submitted it.
     other_context = replace(context, user_id=publisher.id)
     publisher_grants = frozenset(
         (f"user:{publisher.id}", "can_run", target) for target in (parent_object, child_object)

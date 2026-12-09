@@ -9,7 +9,6 @@ import { createRoom } from "./room";
 import { OfficeTraffic } from "./traffic";
 
 beforeEach(() => {
-  // Room surfaces paint textures, but this check uses only the world geometry.
   const gradient = { addColorStop() {} };
   const paint = new Proxy({
     createLinearGradient: () => gradient,

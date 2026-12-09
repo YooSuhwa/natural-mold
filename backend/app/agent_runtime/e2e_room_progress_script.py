@@ -3,8 +3,6 @@
 ROOM_PROGRESS_MARKER = "E2E_ROOM_PROGRESSIVE_TEXT"
 ROOM_PROGRESS_EMAIL = "fixture.progress@example.invalid"
 
-# Each three-sentence chunk extends past the checked reader's right-context window.
-# Put the split address near the end so approved progress is observable beforehand.
 _SECTIONS = (
     "The cedar trail follows the edge of the valley.",
     "The alder trail begins beside the shaded meadow.",

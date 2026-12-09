@@ -37,7 +37,7 @@ from tests.conftest import TestSession
 from tests.rooms.direct_work_fixture import direct_work_authz
 from tests.rooms.member_period_fixture import seed_confirmed_membership
 from tests.rooms.room_execution_fixture import ExecutionRows, seed_unit_room_execution
-from tests.rooms.test_room_run_progress_source import _open  # noqa: PLC2701
+from tests.rooms.test_room_run_progress_source import _open
 from tests.rooms.test_room_work_audience import add_reader
 from tests.rooms.timeline_work_fixture import admit_room_execution_text
 

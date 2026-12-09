@@ -14,7 +14,6 @@ from tests.authz.f15_mock_as import MockAuthorizationServer, ensure_user, mcp_cr
 async def test_dcr_only_server_registers_a_client(
     db: AsyncSession, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # CIMD is configured on our side, but the server does not advertise it.
     monkeypatch.setattr(settings, "mcp_oauth_client_metadata_base_url", "https://moldy.example")
     await ensure_user(db)
     server = MockAuthorizationServer(registration=True, cimd=False)

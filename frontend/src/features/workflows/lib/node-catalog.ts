@@ -37,7 +37,6 @@ export const NODE_ICONS: Record<WorkflowNodeType, LucideIcon> = {
   tool: WrenchIcon,
 }
 
-/** The order node kinds are offered in the add dialog (agents get their own list). */
 export const ADDABLE_KINDS: readonly AddableType[] = [
   'decision_bool',
   'switch',
@@ -53,7 +52,6 @@ export const ADDABLE_KINDS: readonly AddableType[] = [
   'fail',
 ]
 
-/** An exit's label: a fixed exit's translation, or a switch case's own name. */
 export function branchLabel(t: (key: string) => string, when: EdgeWhen): string {
   return (FIXED_EXITS as readonly string[]).includes(when) ? t(`branch.${when}`) : when
 }

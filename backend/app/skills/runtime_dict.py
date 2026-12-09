@@ -24,6 +24,5 @@ def to_runtime_dict(skill: Skill) -> dict[str, Any]:
         "description": skill.description or "",
     }
     if skill.approval_default:
-        # Absent when unset, so a dict without one is what it was before defaults existed.
         found["approval_default"] = dict(skill.approval_default)
     return found

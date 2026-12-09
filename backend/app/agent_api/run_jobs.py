@@ -70,20 +70,16 @@ from app.services.spend_writer import SpendEntry, collect_run_spend
 FAILED = "AGENT_API_RUN_FAILED"
 STREAM_FAILED = "AGENT_API_STREAM_FAILED"
 STREAM_MODES: Final = frozenset({"stream", "openai_stream"})
-# The frames the stream adapters read; nothing else of the run's events is stored.
 _STORED_EVENTS: Final = frozenset(
     {"content_delta", "tool_call_start", "tool_call_result", "interrupt"}
 )
 _STARTED: Final = "run_started"
 _FINISHED: Final = "run_finished"
 _ERROR: Final = "error"
-# The worker's closing frames: the request's stream ends with one of them.
 _CLOSING: Final = frozenset({_FINISHED, _ERROR})
-# Stored frames are committed when this many wait, or this long after the first of them.
 _FLUSH_EVENTS: Final = 32
 _FLUSH_SECONDS: Final = 0.25
 _STOPPED: Final = "Agent run was stopped"
-# Between two looks at a job nobody has claimed yet.
 _CLAIM_UNHEARD: Final = 0.25
 _CLAIM_HEARD: Final = 1.0
 
@@ -104,11 +100,8 @@ async def enqueue_wait(
         service.EnqueueRequest(
             API_JOB,
             {"api_run_id": str(run.id), "native": native},
-            # The execution run: the stale sweep leaves a run alone while its job can
-            # still be taken by a worker (``site.runs_held_by_workers``).
             resource_id=str(run.conversation_run_id),
             idempotency_key=str(run.id),
-            # A second claim only finds out what the first one did (module docstring).
             max_attempts=2,
         ),
         actor_id=principal.user_id,
@@ -152,11 +145,8 @@ class Handoff:
         if job is None:
             raise RuntimeError("the run's job was not issued")
         platform = platform_sessions("conversation_run.queue", maker=async_session)
-        # The worker's first stored frame wakes this wait; the timer covers a lost wake.
         with wake.Waiter(wake.job_key(job.id), run.conversation_id) as woken:
             while True:
-                # SSE disconnects can cancel every await in the response task. Let this
-                # short transaction return its connection (including pool pre-ping).
                 with anyio.CancelScope(shield=True):
                     await self._db.refresh(job)
                     if job.state == "queued":
@@ -242,7 +232,6 @@ async def prepare_accepted_wait(
         principal=principal,
         deployment=deployment,
         conversation=run.conversation_id,
-        # A stateless caller's display identifier is not used for execution or authorization.
         external_user=external_user,
         required_scope="stream" if streaming else "invoke",
         authorized=authorized,
@@ -346,7 +335,6 @@ class _Frames:
         self._buffer.append(self._event(name, data))
         if self._first_text and name == "content_delta":
             self._first_text = False
-            # Later frames are batched. A remote reader can display the first one immediately.
             with contextlib.suppress(SQLAlchemyError):
                 await self._flush()
             if not self._buffer:
@@ -358,15 +346,11 @@ class _Frames:
 
     async def _later(self) -> None:
         await asyncio.sleep(_FLUSH_SECONDS)
-        self._timer = None  # from here on the flush is not cancelled by ``_close``
+        self._timer = None
         with contextlib.suppress(SQLAlchemyError, StreamClaimLost):
-            # A failed timed flush keeps its frames: the next flush stores them, and a
-            # failure that lasts fails the run there.
             await self._flush()
 
     async def require_attempt(self, db: AsyncSession) -> None:
-        # Serialize each publication with claim transfer. A suspended writer can resume
-        # after its job was reclaimed; it must not append even a failure to the old log.
         attempt = await db.scalar(
             select(Job.attempts).where(Job.id == self._context.job_id).with_for_update(read=True)
         )
@@ -383,8 +367,6 @@ class _Frames:
                 conversation_id=self._conversation_id,
                 assistant_msg_id=self._trace_id,
                 events_chunk=events,
-                # IDs are unique within this attempt. After an ambiguous commit
-                # the pending prefix may already be durable; check its stored IDs.
                 known_event_ids=None if self._uncertain_flush else set(),
             )
         if end is not None:
@@ -397,8 +379,6 @@ class _Frames:
             events = list(self._buffer)
             if not events and end is None:
                 return
-            # Clear only after both the commit and session exit have succeeded.
-            # Cancellation or a lost acknowledgement leaves the buffer for retry.
             try:
                 async with self._context.session() as db:
                     await self._write(db, events, end)
@@ -420,8 +400,6 @@ class _Frames:
         """Publish the tail and closing frame in the owner's successful terminal transaction."""
         await self._stop_timer()
         async with self._lock:
-            # Keep the pending frames if the owner's transaction rolls back. The failure
-            # path can then persist them together with the actual error.
             events = [*self._buffer, self._event(_FINISHED, {})]
             await self._write(db, events, "completed")
 
@@ -497,8 +475,6 @@ class StreamSource:
     """Where a streaming call's frames come from."""
 
     frames: AsyncGenerator[str, None]
-    # A worker executes the run and records its end; this request only reads. Known once
-    # the first frame has been asked for.
     stored: bool = False
 
 
@@ -545,12 +521,11 @@ def open_stream(
         if await handoff.started(run):
             stream = stored_stream(principal, run)
         else:
-            # Nobody can take the job. The wait outlived the request's authorization.
             source.stored = False
             try:
                 with fresh_decision_scope():
                     taken_back = await prepare_accepted_wait(db, principal, run, native=False)
-                await db.commit()  # the executor reacquires the authorization locks itself
+                await db.commit()
             except AppError:
                 await close_unstarted(db, run.conversation_run_id)
                 raise
@@ -567,7 +542,7 @@ def open_stream(
 
 async def _no_frames() -> AsyncGenerator[str, None]:
     return
-    yield ""  # pragma: no cover - makes this an async generator
+    yield ""
 
 
 async def stop_stream(principal: ApiKeyPrincipal, execution_id: uuid.UUID | None) -> None:
@@ -584,7 +559,6 @@ async def stop_stream(principal: ApiKeyPrincipal, execution_id: uuid.UUID | None
             unowned = execution.status == "queued" and execution.worker_instance_id is None
             await request_cancel_run(db, execution)
             if unowned:
-                # The caller can leave after admission but before any executor starts.
                 await transition_run(
                     db, execution, "canceled", allow_workerless_cancellation_ack=True
                 )
@@ -625,7 +599,6 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
         if run is None:
             return {"status": "missing"}
         if run.status != "pending":
-            # It began under an earlier claim: report it, never start it over.
             if (
                 context.attempt > 1
                 and run.mode in STREAM_MODES
@@ -633,7 +606,7 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
             ):
                 await _finish_lost_stream(db, run)
             return {"status": run.status, "repeated": True}
-        execution_id = run.conversation_run_id  # read now: a rollback expires the row
+        execution_id = run.conversation_run_id
         frames = None
         if run.mode in STREAM_MODES and run.conversation_id and execution_id:
             frames = _Frames(context, run.conversation_id, str(execution_id))
@@ -648,7 +621,7 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
                 native=bool(context.payload.get("native")),
                 principal_is_current=True,
             )
-            await db.commit()  # nothing is held open while the agent works
+            await db.commit()
             if frames is None:
                 await runtime_service.execute_owned_wait(execution)
                 await db.refresh(run)
@@ -663,20 +636,16 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
                 if run.status == "canceled":
                     await frames.fail(_STOPPED)
         except asyncio.CancelledError:
-            # The run was stopped and recorded its own end. The job reports it now instead
-            # of holding its lease until it expires.
             status = await asyncio.shield(_status(context, run_id))
             if status == "succeeded":
-                # Cancellation may interrupt the acknowledgement of a successful commit.
                 return {"status": status}
             if frames is not None:
                 with contextlib.suppress(StreamClaimLost):
                     await asyncio.shield(frames.fail(_STOPPED))
             return {"status": status, "stopped": True}
         except (RuntimeOwnershipConflict, StreamClaimLost):
-            # Another process executes this run (it took it while this claim prepared).
             return {"status": await _status(context, run_id), "repeated": True}
-        except Exception as error:  # noqa: BLE001 - the run records its failure; the job reports it
+        except Exception as error:
             await db.rollback()
             if frames is not None:
                 try:
@@ -685,19 +654,15 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
                     return {"status": await _status(context, run_id), "repeated": True}
                 await db.refresh(run)
                 if run.status == "succeeded":
-                    # The completion may have committed even if its acknowledgement was lost.
                     return {"status": run.status}
             failure = _failure(error)
             await close_unstarted(db, execution_id)
-            # The stored message is the error's own text, as the request path stored it.
             message = failure["message"] if isinstance(error, AppError) else str(error)
             if frames is None:
                 await runtime_service.mark_run_failed(
                     db, run, code=failure["code"], message=message
                 )
             else:
-                # The request used to answer with the error's own text. A storage error
-                # of this handler is not the run's error and is not shown.
                 text = "Agent run failed" if isinstance(error, SQLAlchemyError) else str(error)
                 await runtime_service.mark_run_failed(db, run, code=STREAM_FAILED, message=text)
                 await frames.fail(text)

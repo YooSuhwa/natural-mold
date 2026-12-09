@@ -25,7 +25,6 @@ logger = logging.getLogger("app.agent_runtime.model_factory")
 
 _MODEL_CACHE_MAXSIZE = 64
 _MODEL_CACHE: OrderedDict[tuple[Any, ...], BaseChatModel] = OrderedDict()
-# Keyed by (key fingerprint, base URL), never by the key itself.
 _MODERATION_CLIENTS: OrderedDict[tuple[str | None, str], tuple[OpenAI, AsyncOpenAI]] = OrderedDict()
 
 
@@ -64,10 +63,6 @@ def _model_cache_key(
         model_name,
         base_url,
         _api_key_fingerprint(resolved_key),
-        # ``context_window`` is injected post-construction into ``model.profile``
-        # (not a constructor kwarg), so it must be part of the key to keep
-        # models built with different windows in distinct cache slots — a
-        # tiny-window test build must not poison the production instance.
         context_window,
         json.dumps(_jsonable(key_kwargs), sort_keys=True, separators=(",", ":")),
     )
@@ -86,7 +81,7 @@ def _close_maybe_async(value: Any) -> None:
             continue
         try:
             result = method()
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.debug("model cache client close failed", exc_info=True)
             continue
         if inspect.isawaitable(result):
@@ -111,7 +106,7 @@ def _aclose_on(loop: asyncio.AbstractEventLoop, http: httpx.AsyncClient) -> None
     on another thread, inside another loop or outside any. Once that loop has closed there is
     nothing to close the pool on; its sockets go with their transports.
     """
-    with contextlib.suppress(RuntimeError):  # the loop has closed
+    with contextlib.suppress(RuntimeError):
         loop.call_soon_threadsafe(lambda: loop.create_task(http.aclose()))
 
 
@@ -130,7 +125,6 @@ def moderation_clients(api_key: str, base_url: str) -> tuple[OpenAI, AsyncOpenAI
         return cached
     from openai import AsyncOpenAI, OpenAI
 
-    # Call-time lookup so a test that replaces the outbound constructors sees them.
     from app.outbound.client import outbound_http_client, outbound_sync_http_client
 
     sync_http = outbound_sync_http_client(timeout=5.0)
@@ -139,9 +133,8 @@ def moderation_clients(api_key: str, base_url: str) -> tuple[OpenAI, AsyncOpenAI
         OpenAI(api_key=api_key, base_url=base_url, http_client=sync_http),
         AsyncOpenAI(api_key=api_key, base_url=base_url, http_client=async_http),
     )
-    # The finalizers hold the pools, never the SDK clients, and do not run at exit.
     weakref.finalize(clients[0], sync_http.close).atexit = False
-    with contextlib.suppress(RuntimeError):  # made outside a loop: no loop owns its pool
+    with contextlib.suppress(RuntimeError):
         loop = asyncio.get_running_loop()
         weakref.finalize(clients[1], _aclose_on, loop, async_http).atexit = False
     _MODERATION_CLIENTS[slot] = clients

@@ -9,8 +9,6 @@ export async function withUser(browser, fixture, role, visit, options = {}) {
   const loginOrigin = options.loginOrigin || baseURL
   const context = await loginOfficeContext(browser, { ...fixture, app_url: loginOrigin }, role)
   try {
-    // When the access token is deliberately short-lived, only login uses the short-TTL issuer.
-    // Relative browser/request URLs still navigate through the canonical production gateway.
     if (loginOrigin !== baseURL) {
       assert.equal(new URL(loginOrigin).hostname, new URL(baseURL).hostname)
       const browserContext = await browser.newContext({

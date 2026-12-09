@@ -57,7 +57,6 @@ async def test_input_then_output_rechecks_before_sending_and_sync_is_denied(
         route=route,
         model_name=model_name,
     )
-    # The middleware accepts these two SDK-shaped resources as its runtime clients.
     options: dict[str, Any] = {"client": client, "async_client": async_room_client}
     middleware = OpenAIModerationMiddleware(**options)
     assert await middleware.abefore_model({"messages": [HumanMessage("hi")]}, Runtime()) is None

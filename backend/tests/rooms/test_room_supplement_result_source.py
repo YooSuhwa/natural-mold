@@ -137,7 +137,6 @@ async def _finish(
     await emit("lifecycle", {"event": "running"})
     await emit("values", {"messages": [{"type": "human", "content": "Private provider history"}]})
     for index, reply_id in enumerate(reply_ids):
-        # A restarted writer can carry an ID used by a previous owner of this same trace.
         if restart_last and index == len(reply_ids) - 1:
             writer = publisher()
         body = f"Checked answer {index + 1}."

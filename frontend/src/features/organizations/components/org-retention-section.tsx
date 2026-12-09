@@ -22,7 +22,6 @@ import type {
 } from '@/lib/types/org-governance'
 import { useOrgErrorMessage } from '../lib/error-message'
 
-/** Backend `app/schemas/retention.py` bounds. */
 const BOUNDS = {
   conversation_days: [30, 3650],
   archive_days: [0, 3650],
@@ -33,7 +32,6 @@ const BOUNDS = {
 
 type DayField = keyof typeof BOUNDS
 type InputField = Exclude<DayField, 'experience_memory_days'>
-/** How the experience-memory period is set: tenant default, unlimited or a day count. */
 type ExperienceMode = 'default' | 'unlimited' | 'days'
 const EXPERIENCE_MODES: readonly ExperienceMode[] = ['default', 'unlimited', 'days']
 
@@ -48,7 +46,6 @@ function inRange(field: DayField, value: string): boolean {
   return days >= BOUNDS[field][0] && days <= BOUNDS[field][1]
 }
 
-/** S08 "보존 정책" (`GET|PUT /api/orgs/{id}/retention`); shortening previews deletions first. */
 export function OrgRetentionSection({ orgId, canEdit }: { orgId: string; canEdit: boolean }) {
   const t = useTranslations('orgAdmin.settings.retention')
   const retention = useOrgRetention(orgId)

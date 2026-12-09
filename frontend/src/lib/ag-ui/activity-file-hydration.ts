@@ -4,8 +4,6 @@ import { artifactKeys, listConversationArtifacts } from '@/lib/api/artifacts'
 import { fileActivityPointer, fileActivitySummary } from './activity-values'
 import type { AgUiActivitySnapshot } from './chat-history-types'
 
-/** The transcript carries references. Only the current viewer's authorized REST
- * read supplies the descriptor used by the file card and preview. */
 export function useMoldyAgUiFileActivities(
   conversationId: string,
   activities: readonly AgUiActivitySnapshot[],

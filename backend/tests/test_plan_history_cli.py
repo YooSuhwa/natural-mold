@@ -39,11 +39,11 @@ def test_seal_parser_requires_attempt_root() -> None:
     parser = _parser()
     option_strings = {
         option
-        for action in parser._actions  # noqa: SLF001
-        if isinstance(action, argparse._SubParsersAction)  # noqa: SLF001
+        for action in parser._actions
+        if isinstance(action, argparse._SubParsersAction)
         for choice in action.choices.values()
         if choice.prog.endswith(" seal")
-        for item in choice._actions  # noqa: SLF001
+        for item in choice._actions
         for option in item.option_strings
     }
     assert "--attempt-root" in option_strings

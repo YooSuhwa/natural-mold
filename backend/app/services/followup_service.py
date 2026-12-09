@@ -29,8 +29,6 @@ from app.services.system_credential_resolver import (
 
 logger = logging.getLogger(__name__)
 
-# E2E scripted 배포에선 system credential 없이도 파이프라인 전체(엔드포인트 →
-# 훅 → 고스트 → 수락)를 결정적으로 검증할 수 있도록 고정 제안을 돌려준다.
 E2E_FOLLOWUP_SUGGESTION = "방금 답변을 표로 정리해줘"
 
 _MAX_TAIL_MESSAGES = 6
@@ -72,7 +70,6 @@ def _sanitize_suggestion(raw: str) -> str | None:
         if not text or text.startswith("```"):
             continue
         text = text.lstrip("-*•").strip()
-        # "1. " / "1) " 류 번호 접두 제거.
         head = text.split(" ", 1)
         if len(head) == 2 and head[0].rstrip(".)").isdigit():
             text = head[1].strip()
@@ -170,6 +167,6 @@ async def generate_followup_suggestion(
             ]
         )
         return _sanitize_suggestion(_content_text(getattr(result, "content", "")))
-    except Exception:  # noqa: BLE001 — 제안은 nice-to-have; 채팅을 막지 않는다.
+    except Exception:
         logger.warning("followup suggestion generation failed", exc_info=True)
         return None

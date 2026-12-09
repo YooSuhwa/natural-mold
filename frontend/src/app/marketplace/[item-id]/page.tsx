@@ -60,7 +60,6 @@ export default function MarketplaceItemDetailPage({ params }: PageProps) {
     return <MarketplaceDetailError error={error} />
   }
 
-  // Plan 13.9: the server's `my_permissions` decide; management stays hidden until answered.
   const { canManage, canInstall } = access.accessOf(item.id)
   const cta = derivePrimaryCta(item, canInstall)
 

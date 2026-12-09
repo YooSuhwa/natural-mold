@@ -100,8 +100,6 @@ describe('useBrowserDictation', () => {
       expect(onSpeech).toHaveBeenNthCalledWith(1, { isFinal: false, transcript: 'partial' })
       expect(onSpeech).toHaveBeenNthCalledWith(2, { isFinal: true, transcript: 'final' })
     } finally {
-      // A final result doesn't end continuous recognition; close the owned
-      // session before Vitest disposes its browser globals.
       await session?.stop()
     }
   })
@@ -135,9 +133,7 @@ describe('useBrowserDictation', () => {
     act(() => {
       try {
         result.current.adapter?.listen()
-      } catch {
-        // The official Web Speech adapter rethrows a browser start failure.
-      }
+      } catch {}
     })
 
     expect(result.current.availability).toBe('failed')

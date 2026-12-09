@@ -356,7 +356,6 @@ async def check_resumed_room_intent(
         )
     )
     if run.status in RUN_ACTIVE_STATUSES:
-        # discard_command removes the envelope at completion. Keep valid terminal provenance.
         command = command.where(queued.input_payload["sealed"].as_string() != "")
     if await db.scalar(command.execution_options(autoflush=False)) is None:
         raise room_not_found()

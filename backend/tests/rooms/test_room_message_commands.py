@@ -434,7 +434,6 @@ async def test_moderator_can_hide_and_replay_after_the_authors_account_is_erased
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     writer = await _manager_room(client, db, authz)
-    # Account erasure runs outside HTTP and uses the process authority.
     service = await test_app.dependency_overrides[get_authz]()
     monkeypatch.setattr("app.authz.conversation_agent_checks.runtime_authz", lambda: service)
     with acting_as(test_app, OTHER_USER_ID):
@@ -536,7 +535,6 @@ async def test_protected_post_and_edit_never_bind_original_to_a_storage_write(
         )
         assert edit["messageVersion"] == 2
         assert await writer.accept("room_post", key=key, text=f"Inspect {forbidden[0]}") == first
-        # The two submitted values produce identical redacted text but distinct user intents.
         conflict = await writer.send("room_post", key=key, text=f"Inspect {forbidden[1]}")
         assert conflict.status_code == 409 and all(
             value not in conflict.text for value in forbidden
@@ -608,7 +606,6 @@ async def test_rejoining_can_reply_to_public_history_without_reusing_an_old_priv
         payload=revision,
         member_period_id=current.member_period_id,
     )
-    # The persistence layer also rejects a new-period receipt presented directly.
     with pytest.raises(NotFoundError):
         await append_message_version(
             db,
@@ -646,7 +643,6 @@ async def test_author_rename_during_detached_inspection_does_not_store_a_stale_s
     async def rename(policy: GatePolicy, values: Iterable[str]) -> dict[str, str | None]:
         names = list(values)
         checks.append(names)
-        # The independent write lands while the command is waiting for its detector.
         await db.execute(
             update(User)
             .where(User.id == UUID(member.body["user"]["id"]))
@@ -694,7 +690,6 @@ async def test_exact_retry_committed_after_lookup_while_preparing_a_versioned_ed
         refs: room_commands._CommandReferences,
     ) -> room_commands.Apply:
         if not paused.is_set():
-            # Release the first HTTP reader exactly as during an external policy check.
             await session.rollback()
             paused.set()
             await resume.wait()

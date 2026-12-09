@@ -21,7 +21,6 @@ _INSERT_DELETE = (
     "room_message_files",
 )
 
-# UPDATE also covers SELECT FOR UPDATE and the nullable foreign keys detached by company purge.
 _UPDATE = (
     "room_agents",
     "room_assignment_results",
@@ -71,8 +70,6 @@ def upgrade() -> None:
     db.exec_driver_sql(f"GRANT UPDATE ON TABLE {updated} TO {quote(role)}")
     db.exec_driver_sql(f"GRANT USAGE ON SEQUENCE {sequence} TO {quote(role)}")
 
-    # TRUNCATE applies to the whole table without evaluating row policies. Other unexpected
-    # privileges are reported to the operator who owns the deployment's shared role grants.
     excess = db.execute(
         sa.text("""
             SELECT c.relname, CASE WHEN c.relkind IN ('r','p')

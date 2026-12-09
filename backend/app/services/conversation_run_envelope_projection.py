@@ -37,7 +37,6 @@ def api_status_for_run(status: str) -> str:
         "canceling": "canceling",
         "completed": "succeeded",
         "canceled": "canceled",
-        # 17.3: paused for the deployment owner's inbox; the resumed run settles it.
         "interrupted": "waiting",
     }.get(status, "failed")
 
@@ -49,7 +48,6 @@ def trigger_status_for_run(status: str) -> str:
         "canceling": "canceling",
         "completed": "success",
         "canceled": "canceled",
-        # 17.3: paused for the approval inbox; the resumed run settles it.
         "interrupted": "waiting",
     }.get(status, "failed")
 
@@ -121,12 +119,9 @@ async def project_owned_envelopes(
         if run.status == "completed" and (
             api_answer is not None or api_run.mode in {"stream", "openai_stream"}
         ):
-            # A caller can observe success as soon as this transaction commits.
             api_run.output = {"answer": api_answer} if api_answer is not None else {}
             api_run.finished_at = run.completed_at
         if run.status == "canceled":
-            # A canceled run needs no worker slot to report its outcome to the HTTP waiter.
-            # A worker that already took the job settles its own claim.
             job_id = await db.scalar(
                 update(Job)
                 .where(

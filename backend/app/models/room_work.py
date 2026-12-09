@@ -92,7 +92,6 @@ class RoomMessage(_RoomChild, Timestamps, Base):
     reply_to_message_id: Mapped[UUID | None] = mapped_column()
     current_version: Mapped[int | None] = mapped_column()
     thread_id: Mapped[UUID] = mapped_column()
-    # Identity snapshots survive account purge; execution revalidates live membership.
     author_user_id: Mapped[UUID] = mapped_column()
     member_period_id: Mapped[UUID | None] = mapped_column()
     client_request_id: Mapped[str] = mapped_column(String(200))
@@ -100,7 +99,6 @@ class RoomMessage(_RoomChild, Timestamps, Base):
     target_agent_ids: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
     body_digest: Mapped[str | None] = mapped_column(String(64))
     policy_version: Mapped[str | None] = mapped_column(String(64))
-    # Distinguish changes in detector policy from unrelated tenant edits on explicit retry.
     policy_semantic_digest: Mapped[str | None] = mapped_column(String(64))
     detector_version: Mapped[str | None] = mapped_column(String(128))
 
@@ -189,9 +187,7 @@ class RoomRequest(_RoomChild, Timestamps, Base):
     routing_disposition: Mapped[str | None] = mapped_column(String(12))
     initial_input_consumed: Mapped[bool] = mapped_column(Boolean, server_default=false())
     auto_run_streak: Mapped[int] = mapped_column(server_default="0")
-    # Monotonic while the request survives, including physical run retention.
     run_count: Mapped[int] = mapped_column(server_default="0")
-    # Aggregate rows removed by physical run retention under this request's lock.
     retained_priced_usd: Mapped[Decimal] = mapped_column(Numeric(24, 6), server_default="0")
     retained_tokens: Mapped[int] = mapped_column(BigInteger, server_default="0")
     retained_unpriced_count: Mapped[int] = mapped_column(BigInteger, server_default="0")
@@ -356,7 +352,6 @@ class RoomAssignment(_RoomChild, Timestamps, Base):
     room_work_generation: Mapped[int] = mapped_column(server_default="0")
     instruction_version_id: Mapped[UUID | None] = mapped_column()
     room_output_public_eligible: Mapped[bool] = mapped_column(server_default=false())
-    # Invitations may be removed and recreated. A new invitation cannot take over this attempt.
     room_agent_id: Mapped[UUID] = mapped_column()
     agent_id: Mapped[UUID] = mapped_column()
     identity_mode: Mapped[str] = mapped_column(String(16))

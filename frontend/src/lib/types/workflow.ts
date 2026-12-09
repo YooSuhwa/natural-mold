@@ -1,5 +1,3 @@
-/** Workflows (feature plan v2 순번 23): the `moldy.workflow.v1` definition and the API shapes. */
-
 export type WorkflowNodeType =
   | 'start'
   | 'agent'
@@ -16,7 +14,6 @@ export type WorkflowNodeType =
   | 'parallel'
   | 'tool'
 
-/** The fixed exits; ``limit`` is a loop's exit once its rounds run out (workflow-loop-plan). */
 export type FixedExit =
   | 'true'
   | 'false'
@@ -26,7 +23,6 @@ export type FixedExit =
   | 'answered'
   | 'timeout'
   | 'default'
-/** A fixed exit, or a switch case name (workflow-nodes-plan 3.2). */
 export type EdgeWhen = FixedExit | (string & {})
 
 export const FIXED_EXITS: readonly FixedExit[] = [
@@ -40,9 +36,7 @@ export const FIXED_EXITS: readonly FixedExit[] = [
   'default',
 ]
 
-/** A template is a list of segments: literal text or a reference to an earlier value. */
 export type TextSegment = { text: string }
-/** ``previous``: in a loop, the last round's value of a later step (workflow-loop-plan 3.1). */
 export type RefSegment = { ref: { node: string; path: string; previous?: boolean } }
 export type TemplateSegment = TextSegment | RefSegment
 
@@ -75,11 +69,9 @@ export type WorkflowNode =
     })
   | (NodeBase & {
       type: 'decision_bool'
-      /** ``rule`` compares values (``condition``); ``llm`` asks the system model ``question``. */
       evaluator?: 'rule' | 'llm'
       condition?: Condition | null
       question?: TemplateSegment[] | null
-      /** Set when an exit leads back (a loop); rounds include the first. */
       repeat?: { max_rounds: number } | null
     })
   | (NodeBase & {
@@ -87,7 +79,6 @@ export type WorkflowNode =
       title: TemplateSegment[]
       body?: TemplateSegment[]
       timeout_minutes?: number | null
-      /** Who decides; the runner when unset (workflow-starts-sharing-plan 3.4). */
       approver?: WorkflowApprover | null
     })
   | (NodeBase & {
@@ -140,7 +131,6 @@ export interface ParallelBranch {
 
 export type WorkflowToolName = 'web_search' | 'web_scraper' | 'current_datetime'
 
-/** The arguments each read-only tool takes (workflow-nodes-plan N7). */
 export const TOOL_ARGS: Record<WorkflowToolName, readonly string[]> = {
   web_search: ['query'],
   web_scraper: ['url'],
@@ -159,7 +149,6 @@ export interface WorkflowEdge {
 
 export interface WorkflowInput {
   name: string
-  /** ``file``: an upload id; agent steps that reference it get the file attached. */
   type: 'string' | 'number' | 'integer' | 'boolean' | 'file'
   required: boolean
   label?: string | null
@@ -186,7 +175,6 @@ export interface WorkflowSummary {
 
 export interface WorkflowDetail extends WorkflowSummary {
   draft_definition: WorkflowDefinition
-  /** Sharing: what the caller may do (can_run, can_edit, can_share, can_delete). */
   my_permissions?: string[]
   is_owner?: boolean
 }
@@ -236,15 +224,12 @@ export interface WorkflowRunSummary {
   created_at: string
   started_at: string | null
   finished_at: string | null
-  /** Started by a chat's workflow tool: the conversation it came from (workflow-tool-plan). */
   parent_conversation_id?: string | null
-  /** How it started (workflow-starts-sharing-plan). */
   started_from?: WorkflowRunStart
 }
 
 export type WorkflowRunStart = 'manual' | 'chat_tool' | 'schedule' | 'webhook'
 
-/** A schedule: fixed inputs at a time or interval; its maker is the runner. */
 export interface WorkflowSchedule {
   id: string
   workflow_id: string
@@ -267,7 +252,6 @@ export type WorkflowScheduleInput = Pick<
   'name' | 'kind' | 'config' | 'timezone' | 'inputs'
 >
 
-/** A webhook an outside system starts runs with (its token is shown once). */
 export interface WorkflowWebhook {
   id: string
   workflow_id: string
@@ -283,7 +267,6 @@ export interface WorkflowWebhookCreated extends WorkflowWebhook {
   token: string
 }
 
-/** A published workflow an agent may call as a chat tool (workflow-tool-plan 3.1). */
 export interface AgentWorkflowTool {
   workflow_id: string
   name: string
@@ -307,7 +290,6 @@ export interface WorkflowStepRun {
   position: number
   node_id: string
   node_type: WorkflowNodeType
-  /** 1, then +1 each time a loop runs the node again. */
   round: number
   status: WorkflowStepStatus
   branch: EdgeWhen | null
@@ -317,13 +299,11 @@ export interface WorkflowStepRun {
   conversation_id: string | null
   started_at: string | null
   finished_at: string | null
-  /** A child row: one agent of a for_each/parallel step (item index or branch name). */
   parent_step_id?: string | null
   branch_key?: string | null
 }
 
 export interface WorkflowRunDetail extends WorkflowRunSummary {
-  /** The agent of the chat that started it, for the link back (workflow-tool-plan 3.5). */
   parent_agent_id?: string | null
   input: Record<string, unknown>
   output: Record<string, unknown> | null
@@ -341,7 +321,6 @@ export interface WorkflowAgentUsage {
 
 export const RUN_TERMINAL: readonly WorkflowRunStatus[] = ['completed', 'failed', 'canceled']
 
-/** AI editing (W5): a question back, or a proposed draft that is not saved yet. */
 export interface WorkflowAssistTurn {
   role: 'user' | 'assistant'
   text: string

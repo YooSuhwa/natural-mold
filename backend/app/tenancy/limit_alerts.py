@@ -66,7 +66,7 @@ def due_alerts(
     due: list[tuple[LimitState, int, list[UUID]]] = []
     for state in states:
         if state.limit is None or state.limit <= 0:
-            continue  # a zero limit blocks every run; nothing to warn about
+            continue
         crossed = [t for t in THRESHOLDS if state.used * 100 >= state.limit * Decimal(t)]
         targets = [alert_target(state, t, subject) for t in crossed]
         if crossed and (state.scope == "user" or any(target not in _SENT for target in targets)):
@@ -92,11 +92,9 @@ async def _write(due: list[tuple[LimitState, int, list[UUID]]], subject: Subject
             org_id = None if state.scope in ("tenant", "org") else subject.org_id
             candidates = sorted(await recipients(db, state, subject))
             for user_id in candidates:
-                # All thresholds of one recipient and period share this lock.
                 await lock_notification_key(db, KIND, user_id, alert_target(state, 100, subject))
             already = [alert_target(state, t, subject) for t in THRESHOLDS if t >= threshold]
             if state.scope == "user" and state.period.kind == "month":
-                # The old monthly key did not distinguish two memberships of the same user.
                 already.extend(alert_target(state, t) for t in THRESHOLDS if t >= threshold)
             sent = set(
                 await db.scalars(
@@ -140,7 +138,7 @@ async def send_alerts(states: Iterable[LimitState], subject: Subject) -> None:
         return
     try:
         await asyncio.wait_for(_write(due, subject), ALERT_TIMEOUT)
-    except Exception:  # noqa: BLE001 - a warning never blocks or fails a run
+    except Exception:
         logger.warning("usage limit alert failed tenant=%s", subject.tenant_id, exc_info=True)
         return
     for state, _, targets in due:

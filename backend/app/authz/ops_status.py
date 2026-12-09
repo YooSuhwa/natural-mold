@@ -121,7 +121,7 @@ async def ops_status(
     db: AsyncSession, app: Settings, *, opener: Opener | None = None
 ) -> AuthzOpsStatus:
     now = datetime.now(UTC)
-    naive_day = (now - DAY).replace(tzinfo=None)  # audit_events.created_at is naive UTC
+    naive_day = (now - DAY).replace(tzinfo=None)
     outbox, oldest = await _outbox(db, now)
     health = await fga_health(app, opener=opener)
     return AuthzOpsStatus(

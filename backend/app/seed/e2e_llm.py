@@ -97,7 +97,6 @@ async def seed_e2e_llm(db: AsyncSession) -> Model | None:
     if not (base_url and api_key and model_name):
         return None
 
-    # 1) system credential -> Builder / Assistant (system models).
     system_cred = await _upsert_credential(
         db,
         CredentialCreation(
@@ -109,7 +108,6 @@ async def seed_e2e_llm(db: AsyncSession) -> Model | None:
         PlatformScope(),
     )
 
-    # 2) user-owned credential for the seeded E2E user -> user agents / chat.
     e2e_user = (
         await db.execute(select(User).where(User.email == settings.e2e_user_email).limit(1))
     ).scalar_one_or_none()
@@ -133,8 +131,6 @@ async def seed_e2e_llm(db: AsyncSession) -> Model | None:
             context,
         )
 
-    # 3) Model row. Default credential = the user one when available so the E2E
-    # user's agents resolve via tier-2 without a per-agent binding.
     default_credential_id = user_cred.id if user_cred is not None else system_cred.id
     model = (
         await db.execute(
@@ -169,7 +165,6 @@ async def seed_e2e_llm(db: AsyncSession) -> Model | None:
         model.is_visible = True
         await db.flush()
 
-    # 4) System LLM text_primary + text_fallback -> system credential + model.
     for role in _E2E_LLM_ROLES:
         setting = (
             await db.execute(

@@ -1,7 +1,5 @@
 """S16 on PostgreSQL, OpenFGA, the scheduler process and the chat worker process."""
 
-# ruff: noqa: S101 -- these assertions define the acceptance gate.
-
 from __future__ import annotations
 
 import asyncio
@@ -30,7 +28,6 @@ if TYPE_CHECKING:
 
 
 async def successor(fx: WorkFixture, root: UUID, command_id: UUID, previous: Attempt) -> Attempt:
-    # Wait for the API leader to advance the committed stop receipt in its own transaction.
     async with asyncio.timeout(60):
         while True:
             async with fx.db() as db:
@@ -57,7 +54,6 @@ async def successor(fx: WorkFixture, root: UUID, command_id: UUID, previous: Att
 
 @contextmanager
 def hold_next_job() -> Iterator[Path]:
-    # An observed, isolated worker holds its first claimed job until the flag is removed.
     directory = Path(os.environ["ROOMS_WORK_OBSERVATIONS"])
     armed = directory / "hold-next-claimed-job"
     with armed.open("x"):
@@ -144,7 +140,6 @@ async def run(fx: WorkFixture, workers: WorkProcesses) -> tuple[list[Attempt], d
         assert replacement.status != "completed"
         assert replacement.input is not None
         held_run = await wait_for_claim(trace, replacement.input, workers)
-        # Deliver an actual terminal notification again after its bound attempt was superseded.
         assert original.run is not None
         async with fx.db() as db:
             old_run = await db.get(ConversationRun, original.run)
@@ -161,7 +156,6 @@ async def run(fx: WorkFixture, workers: WorkProcesses) -> tuple[list[Attempt], d
             raise AssertionError(
                 "A superseded physical run obtained fresh room execution authority"
             )
-        # Only the worker can complete B; the API may already have queued its physical run.
         current = await attempts(fx, root)
         assert [r for r in current if r.task == research.task] == [research]
         [unchanged] = [r for r in current if r.task == original.task and r.current]

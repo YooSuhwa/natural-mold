@@ -320,7 +320,7 @@ def validate_live_absence(payload: dict[str, object]) -> None:
                 "live_run_root",
             )
         process_id = _integer(scenario.get("process_id"), "process_id")
-        process = subprocess.run(  # noqa: S603 - parsed integer PID
+        process = subprocess.run(
             [_PS, "-p", str(process_id), "-o", "lstart=,command="],
             capture_output=True,
             text=True,

@@ -16,7 +16,6 @@ from app.schemas.memory import (
 )
 
 MAX_AGENT_MEMO_LENGTH = 20000
-# Shown when proposing: the agent's editors read the proposed text (11.8).
 MEMO_PROPOSAL_AUDIENCE: Literal["agent_editors"] = "agent_editors"
 
 
@@ -36,7 +35,7 @@ def _strip(value: str | None) -> str | None:
 class AgentMemoOut(BaseModel):
     agent_id: uuid.UUID
     content: str
-    enabled: bool  # served to runs (11.8 per-agent switch; new agents start off)
+    enabled: bool
 
     @computed_field
     @property

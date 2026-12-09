@@ -87,9 +87,7 @@ async def test_scoped_role_history_survives_upgrade_and_role_revocation(
         try:
             company = await seed_admin_race(sessions)
             other = await seed_admin_race(sessions)
-            # Seed with the current ORM before exercising the historical audit schema.
             await asyncio.to_thread(command.downgrade, config, "i68_conversation_gate")
-            # Both actors in the other company's PUT also belonged to a third company.
             async with maker.begin() as db:
                 db.add_all(
                     TenantMember(tenant_id=lab.tenant_b, user_id=user.id) for user in other.actors
@@ -109,8 +107,6 @@ async def test_scoped_role_history_survives_upgrade_and_role_revocation(
                         )
                     ).all()
                     assert len(original) == 4
-                    # Recreate the i68 writer's missing assignment on the actual audit rows.
-                    # Membership, tuple outbox, actor, target, action and timestamps stay intact.
                     for row in original:
                         row.tenant_id = row.org_id = None
                     managed = [r for r in original if r.actor_user_id == company.actors[0].id]
@@ -126,7 +122,6 @@ async def test_scoped_role_history_survives_upgrade_and_role_revocation(
                         "action": _GRANT,
                     }
                     legacy_metadata = {"tenant_id": str(company.tenant_id), "roles": ["auditor"]}
-                    # A claimed company, an unfamiliar payload, and a stale tuple each lack proof.
                     for metadata, when in (
                         (
                             {**legacy_metadata, "tenant_id": str(other.tenant_id)},
@@ -168,7 +163,6 @@ async def test_scoped_role_history_survives_upgrade_and_role_revocation(
                             f"/api/tenants/{company.tenant_id}/audit-events?view=summary"
                         )
                     ).status_code == 404
-                # Revoke the auditor's last company role. Org-admin grants remain intact.
                 app_engine = create_async_engine(async_url(lab.app_url))
                 app_maker = async_sessionmaker(app_engine, expire_on_commit=False)
                 try:

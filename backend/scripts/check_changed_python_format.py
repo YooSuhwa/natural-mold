@@ -33,6 +33,7 @@ def _run_ruff(paths: tuple[Path, ...]) -> int:
                 "--check",
                 "--config",
                 str(backend / "pyproject.toml"),
+                "--force-exclude",
                 "--",
                 *map(str, paths),
             ],

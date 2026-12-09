@@ -492,7 +492,7 @@ def test_public_usage_requires_a_real_post_visibility_receipt_in_both_journal_fo
         return result
 
     hidden_result = receipt(hidden)
-    hidden_result["namespace"] = []  # forged root re-envelope after the source was denied
+    hidden_result["namespace"] = []
     assert stream.project(hidden_result) == []
     real = receipt(visible)
     payload = real["data"]["payload"]
@@ -506,8 +506,7 @@ def test_public_usage_requires_a_real_post_visibility_receipt_in_both_journal_fo
     [card] = stream.project(real)
     assert card.model_dump(by_alias=True)["content"]["public_message_id"] == "visible-model"
     legacy = _event("custom:usage", payload, event_id=real["id"])
-    assert stream.project(legacy) == []  # duplicate public snapshot
-    # A fresh stream reading only the historical method gets the identical public card.
+    assert stream.project(legacy) == []
     restored = AgUiV1Projector(thread_id=THREAD, run_id=PUBLIC, source_run_id=PHYSICAL)
     restored.project(visible)
     assert restored.project(legacy) == [card]

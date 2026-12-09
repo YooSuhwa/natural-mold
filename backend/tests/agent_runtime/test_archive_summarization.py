@@ -109,8 +109,6 @@ async def test_real_root_checkpoints_restore_after_save_failure_on_both_policies
     assert not state.values.get("_summarization_event")
     assert sum(isinstance(m, AIMessage) for m in state.values["messages"]) == 1
 
-    # Retry the failed checkpoint unchanged, then continue the same chat. The archive
-    # restores exactly the state messages below its latest cutoff, including metadata.
     await agent.ainvoke(None, config)
     await agent.ainvoke(_input(3), config)
     state = await agent.aget_state(config)
@@ -168,7 +166,6 @@ def test_archiving_only_replaces_trusted_root_slot(
     for mode in (True, False, None):
         _agent(backend, InMemorySaver(), stored=stored, archive=mode)
         args = captured.call_args.kwargs
-        # Every run reads the summarizer's input through the refusal copy (A2).
         root = [
             m.inner
             for m in args["middleware"]
@@ -259,7 +256,6 @@ async def test_a_refused_request_is_archived_as_its_placeholder(tmp_path: Path) 
     archived = b"".join(backend.iter_archive_bytes(state["_summarization_event"]["file_path"]))
     assert "원문-1".encode() not in archived
     assert REFUSED_INPUT_TEXT.encode() in archived
-    # The checkpoint keeps what the user wrote.
     assert state["messages"][0].content.startswith("원문-1")
 
 

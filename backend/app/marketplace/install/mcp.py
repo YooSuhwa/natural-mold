@@ -81,9 +81,6 @@ async def _install_mcp_item(
         server = await db.scalar(
             private_scoped(select(McpServer).where(McpServer.id == server_id), McpServer, context)
         )
-        # Re-validate ownership before mutating (mirror
-        # ``_overwrite_mcp_installation``) — collapse to 404 per the
-        # enumeration-safety convention.
         if server is None or server.user_id != user.id:
             raise marketplace_item_not_found()
         before = registrations.fingerprint(server)
@@ -132,9 +129,6 @@ async def _install_mcp_item(
                 context,
             )
         )
-        # Re-validate ownership before mutating (mirror
-        # ``_overwrite_mcp_installation``) — collapse to 404 per the
-        # enumeration-safety convention.
         if server is None or server.user_id != user.id:
             raise marketplace_item_not_found()
         before = registrations.fingerprint(server)
@@ -153,7 +147,6 @@ async def _install_mcp_item(
         await db.flush()
         return existing
 
-    # Installing makes a server row: the company's registration rule decides (plan 3.6).
     admitted = await registration.admit(db, context, "mcp_server")
     server = McpServer(
         id=uuid.uuid4(),
@@ -175,7 +168,7 @@ async def _install_mcp_item(
     db.add(server)
     await db.flush()
     await _materialize_mcp_tool_snapshot(db, server=server, payload=payload)
-    if admitted.needs_review:  # an install under review waits like any registration (3.7)
+    if admitted.needs_review:
         await registrations.hold(db, server, actor_id=context.user_id)
 
     installation = MarketplaceInstallation(

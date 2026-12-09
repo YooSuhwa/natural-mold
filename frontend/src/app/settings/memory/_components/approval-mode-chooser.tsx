@@ -37,11 +37,6 @@ interface ApprovalModeChooserProps {
   idPrefix: string
 }
 
-/**
- * Plan 15 (5.11) preset cards. A mode the tenant does not allow is disabled; the tenant
- * default is labelled. Same screen for company and personal tenants (Q9): `tenant_kind`
- * only names which default applies.
- */
 export function ApprovalModeChooser(props: ApprovalModeChooserProps) {
   const { settings, policy } = props
   return (

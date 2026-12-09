@@ -22,7 +22,6 @@ FILE_TABLES = {
 
 
 def _seed_pre_file_keys(db: Connection) -> None:
-    # These are the i73 parent keys referenced by i74. Seed two distinct rooms.
     for ddl in (
         "organizations(id TEXT, tenant_id TEXT, UNIQUE(id,tenant_id))",
         "rooms(id TEXT PRIMARY KEY, org_id TEXT, tenant_id TEXT, UNIQUE(id,org_id,tenant_id))",

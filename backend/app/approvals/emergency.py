@@ -289,7 +289,7 @@ async def stop(
         effects={},
     )
     db.add(row)
-    await db.flush()  # the block itself, before anything else is touched
+    await db.flush()
     agents = target.agent_ids
     trigger_ids = await _pause_schedules(db, agents)
     run_ids = await _cancel_runs(db, agents)
@@ -310,7 +310,6 @@ async def stop(
     await db.commit()
     _cancel_local_tasks(row.effects["run_ids"])
     await _sync_schedules(db, trigger_ids)
-    # Nothing resumes a canceled request: the runs waiting on them end now.
     await abandon_best_effort(SessionTenant(context.tenant_id), canceled)
     await db.refresh(row)
     return row
@@ -402,9 +401,6 @@ async def visible_stops(
         for row in rows
         if row.stopped_by == context.user_id or me in (row.effects or {}).get("owners", [])
     ]
-
-
-# --- enforcement ----------------------------------------------------------------------
 
 
 async def stop_for_agent(

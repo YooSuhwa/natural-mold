@@ -40,8 +40,6 @@ def _approval_interrupt(interrupt_id: str) -> SimpleNamespace:
 
 
 def _real_approval_interrupt(interrupt_id: str) -> Interrupt:
-    # A genuine LangGraph Interrupt (slots: value, id) — no ns/namespace attribute,
-    # exactly what state.tasks and checkpointer recovery yield.
     return Interrupt(value=dict(_APPROVAL_VALUE), id=interrupt_id)
 
 
@@ -60,10 +58,6 @@ class _PendingWritesCheckpointer:
 
 @pytest.mark.asyncio
 async def test_pending_input_events_empty_namespace_for_real_task_path() -> None:
-    # Real ``PregelTask.path`` is ``('__pregel_pull', 'tools')`` (verified against
-    # LangGraph 1.2.5) — there is NO ``node:task_id`` segment to recover a subgraph
-    # namespace from, so the emitted namespace is empty. This locks in the actual
-    # behavior so nobody re-adds a false "namespace is recovered from path" claim.
     state = SimpleNamespace(
         interrupts=[],
         tasks=[
@@ -113,16 +107,11 @@ async def test_pending_input_events_reads_checkpointer_pending_writes(
     assert events[0]["method"] == "input.requested"
     assert events[0]["data"]["interrupt_id"] == "intr-checkpoint"
     assert events[0]["data"]["payload"]["action_requests"][0]["name"] == "execute_in_skill"
-    # Checkpointer-recovered interrupts carry an empty namespace — validated by the
-    # resume round-trip and intentional (see _interrupt_payloads_from_pending_writes).
     assert events[0]["namespace"] == []
     assert events[0]["data"]["namespace"] == []
 
 
 def test_pending_writes_real_interrupt_has_empty_namespace() -> None:
-    # A real langgraph Interrupt exposes NO ns/namespace attr, and pending_writes carry
-    # only (task_id, channel, value) — there is no path segment to recover a namespace
-    # from. The recovered namespace must therefore be ``[]`` (root-level resume default).
     payloads = _interrupt_payloads_from_pending_writes(
         [("task-1", "__interrupt__", [_real_approval_interrupt("intr-real")])]
     )
@@ -133,11 +122,7 @@ def test_pending_writes_real_interrupt_has_empty_namespace() -> None:
 
 
 def test_pending_writes_idless_interrupts_get_distinct_synthetic_ids() -> None:
-    # ADR-021 re-review #8 — id-less interrupts across SEPARATE pending_writes
-    # entries must get DISTINCT synthetic ids (monotonic across the whole scan).
-    # A per-write enumerate gave both ``interrupt-1`` → id-based dedup downstream
-    # dropped one interrupt on checkpointer recovery.
-    idless_a = SimpleNamespace(value=dict(_APPROVAL_VALUE))  # no id attr → fallback fires
+    idless_a = SimpleNamespace(value=dict(_APPROVAL_VALUE))
     idless_b = SimpleNamespace(value=dict(_APPROVAL_VALUE))
     payloads = _interrupt_payloads_from_pending_writes(
         [
@@ -148,7 +133,7 @@ def test_pending_writes_idless_interrupts_get_distinct_synthetic_ids() -> None:
 
     ids = [p["interrupt_id"] for p in payloads]
     assert len(payloads) == 2
-    assert len(set(ids)) == 2  # no collision
+    assert len(set(ids)) == 2
     assert ids == ["interrupt-1", "interrupt-2"]
 
 
@@ -156,8 +141,6 @@ def test_pending_writes_idless_interrupts_get_distinct_synthetic_ids() -> None:
 async def test_pending_input_events_skips_checkpointer_when_state_has_interrupts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The normal path already has interrupts in state.tasks; the checkpointer fallback
-    # (a second aget_tuple DB read) must NOT be queried.
     state = SimpleNamespace(
         interrupts=[],
         tasks=[
@@ -232,7 +215,7 @@ class _ForkedAgent:
         self,
         config: dict[str, Any],
         *,
-        filter: dict[str, str],  # noqa: A002 - LangGraph signature
+        filter: dict[str, str],
         limit: int,
     ) -> AsyncIterator[StateSnapshot]:
         assert config["configurable"]["thread_id"] == "thread-1"

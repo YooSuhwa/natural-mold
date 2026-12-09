@@ -10,7 +10,6 @@ CLOCK = "app.agent_runtime.room_clock_approval"
 NEWS = "app.agent_runtime.room_news_connection"
 TOKEN = f"{CONTEXT}._ISSUER"
 MINT = f"{RESOLVER}._resolve"
-# An explicit import also makes the token accessible on the importing module.
 TOKEN_PATHS = {TOKEN, f"{RESOLVER}._ISSUER"}
 TOOL_SYMBOLS = {
     f"{CLOCK}._SELECTION": "clock selection",
@@ -73,7 +72,6 @@ def issuer_sites(module: str, source: str) -> list[tuple[str, str, str]]:
             continue
         if resolved == MINT:
             if isinstance(parent, ast.Call) and parent.func is node:
-                # A kwargs expansion can also supply local_only.
                 modes = [
                     ast.unparse(kw) for kw in parent.keywords if kw.arg in (None, "local_only")
                 ]

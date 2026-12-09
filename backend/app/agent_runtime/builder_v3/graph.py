@@ -63,10 +63,6 @@ from app.agent_runtime.builder_v3.nodes.phase8_build import phase8_build_wait, p
 from app.agent_runtime.builder_v3.nodes.router import router
 from app.agent_runtime.builder_v3.state import BuilderState
 
-# ---------------------------------------------------------------------------
-# Routing functions (conditional_edges) — named for readability
-# ---------------------------------------------------------------------------
-
 
 def _route_after_phase2_analyze(state: BuilderState) -> str:
     """intent_confirmed=True면 phase3로, 아니면 ask_user wait로."""
@@ -106,7 +102,6 @@ def _route_after_phase8_build_wait(state: BuilderState) -> str:
     if state.get("completed"):
         return END
     if state.get("error_message"):
-        # confirm 실패 등 — router로 가지 않고 END (frontend가 error 표시)
         return END
     return "router"
 
@@ -115,7 +110,6 @@ def build_graph() -> StateGraph:
     """8-phase StateGraph (uncompiled). 테스트용."""
     g: StateGraph = StateGraph(BuilderState)
 
-    # 모든 노드 dict-only (Command 사용 X). 라우팅은 conditional_edges가 결정.
     g.add_node("phase1_init", phase1_init)
     g.add_node("phase2_analyze_intent", phase2_analyze_intent)
     g.add_node("phase2_intent_wait", phase2_intent_wait)
@@ -132,7 +126,6 @@ def build_graph() -> StateGraph:
     g.add_node("phase7_save", phase7_save)
     g.add_node("phase8_propose", phase8_propose)
     g.add_node("phase8_build_wait", phase8_build_wait)
-    # router는 여전히 Command 사용 (5-way 분기) — destinations 명시
     g.add_node(
         "router",
         router,
@@ -145,11 +138,9 @@ def build_graph() -> StateGraph:
         ),
     )
 
-    # Fixed edges
     g.add_edge(START, "phase1_init")
     g.add_edge("phase1_init", "phase2_analyze_intent")
 
-    # Phase 2
     g.add_conditional_edges(
         "phase2_analyze_intent",
         _route_after_phase2_analyze,
@@ -157,7 +148,6 @@ def build_graph() -> StateGraph:
     )
     g.add_edge("phase2_intent_wait", "phase2_analyze_intent")
 
-    # Phase 3/4/5: approval은 같은 패턴 (last_revision_message로 재진입 or 다음 phase)
     g.add_edge("phase3_recommend_tools", "phase3_approval")
     g.add_conditional_edges(
         "phase3_approval",
@@ -179,7 +169,6 @@ def build_graph() -> StateGraph:
         ["phase5_generate_prompt", "phase6_choice_propose"],
     )
 
-    # Phase 6
     g.add_conditional_edges(
         "phase6_choice_propose",
         _route_after_phase6_choice_propose,
@@ -199,7 +188,6 @@ def build_graph() -> StateGraph:
 
     g.add_edge("phase7_save", "phase8_propose")
     g.add_edge("phase8_propose", "phase8_build_wait")
-    # Phase 8: completed=True or error → END, 수정 요청 → router
     g.add_conditional_edges(
         "phase8_build_wait",
         _route_after_phase8_build_wait,

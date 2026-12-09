@@ -74,7 +74,7 @@ async def test_legacy_runs_touch_neither_openfga_nor_the_database(
 async def test_drain_job_applies_queued_rows(db: AsyncSession, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr("app.database.async_session", TestSession)
     clock = Clock()
-    clock.now -= timedelta(days=365)  # the job runs on the wall clock
+    clock.now -= timedelta(days=365)
     _world, change = await _queued(db, clock)
     store = FakeTupleStore()
 
@@ -103,13 +103,13 @@ async def test_handoff_mid_batch_reapplies_idempotently_and_once(db: AsyncSessio
     with pytest.raises(asyncio.CancelledError):
         await jobs.drain_outbox(TestSession, old, now=clock.tick())
     [row] = await outbox_rows(db)
-    assert row.processed_at is None and row.attempts == 0  # rolled back with the old leader
+    assert row.processed_at is None and row.attempts == 0
     new = FakeTupleStore(tuples=dict(old.tuples))
     run = await jobs.drain_outbox(TestSession, new, now=clock.tick())
     assert run.processed == change.outbox_ids and new.stored() == old.stored()
     processed_at = (await outbox_rows(db))[0].processed_at
     again = await jobs.drain_outbox(TestSession, new, now=clock.tick())
-    assert again.processed == () and len(new.calls) == 1  # nothing processed twice
+    assert again.processed == () and len(new.calls) == 1
     assert (await outbox_rows(db))[0].processed_at == processed_at
 
 
@@ -142,7 +142,7 @@ async def test_expiry_failure_leaves_grant_for_the_next_tick(db: AsyncSession):
     clock = Clock()
     _world, change = await _queued(db, clock, expires=timedelta(hours=1))
     await jobs.drain_outbox(TestSession, FakeTupleStore(), now=clock.now)
-    store = FakeTupleStore(fail_calls=1)  # immediate apply fails; the drain retries later
+    store = FakeTupleStore(fail_calls=1)
     later = clock.tick(7200)
     assert await jobs.expire_grants(TestSession, store, now=later) == [change.grant.id]
     grant = await db.get(ResourceGrant, change.grant.id, populate_existing=True)
@@ -156,7 +156,7 @@ async def test_prune_keeps_pending_and_recent_history(db: AsyncSession):
     clock = Clock()
     world, _change = await _queued(db, clock)
     await jobs.drain_outbox(TestSession, FakeTupleStore(), now=clock.now)
-    await _queued(db, clock)  # a second, still pending row
+    await _queued(db, clock)
     marker = await record_revocation(
         db, org_id=world.ctx.org_id, tenant_id=world.tenant, scope="grant", subject="u", object="o"
     )
@@ -259,4 +259,4 @@ async def test_expire_leaves_an_unexpired_grant_untouched(db: AsyncSession):
     clock = Clock()
     _world, change = await _queued(db, clock, expires=timedelta(hours=1))
     assert await service(FakeTupleStore(), clock).expire(db, change.grant.id) is None
-    assert await count(db, AuthzRevocation) == 0  # no marker, no epoch bump, no org lock
+    assert await count(db, AuthzRevocation) == 0

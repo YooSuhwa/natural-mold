@@ -113,7 +113,7 @@ async def test_public_share_reads_stop_when_the_org_disables_links(client: Async
         "app.routers.shares.chat_service.list_messages_from_checkpointer",
         new=AsyncMock(return_value=[]),
     ):
-        assert (await client.get(f"/api/shares/{token}")).status_code == 200  # warms the cache
+        assert (await client.get(f"/api/shares/{token}")).status_code == 200
         await _disable_public_links(db)
         view = await client.get(f"/api/shares/{token}")
         messages = await client.get(f"/api/shares/{token}/messages")

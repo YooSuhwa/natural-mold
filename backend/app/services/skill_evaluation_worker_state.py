@@ -75,7 +75,7 @@ async def build_context(
     db: AsyncSession,
     run: SkillEvaluationRun,
 ) -> SkillEvaluationContext:
-    planner = SkillEvaluationAccessPlanner()  # F-13: re-decided when the run executes
+    planner = SkillEvaluationAccessPlanner()
     target = await planner.authorize(db, run)
     result = await db.execute(
         private_parent_scoped(

@@ -38,7 +38,6 @@ def test_prepared_control_descriptors_follow_admitted_children(tmp_path: Path, m
         messages_history=[],
         data_dir=tmp_path / "data",
         run_root=tmp_path / "run",
-        # Present a genuine linked source, even for previously prepared inputs.
         children=(
             PreparedChildSource("researcher", "Researcher", "", "", model, agent_id=child_id),
         ),

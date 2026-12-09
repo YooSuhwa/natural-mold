@@ -155,7 +155,6 @@ export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
                   ))}
                 </div>
 
-                {/* Model params — collapsible */}
                 <details className="group border-t border-border">
                   <summary className="flex cursor-pointer items-center justify-between px-3 py-2.5 text-xs font-medium text-muted-foreground select-none hover:bg-muted/30">
                     {ts('modelParams')}
@@ -213,7 +212,6 @@ export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
                   </div>
                 </details>
 
-                {/* Manage models link */}
                 <div className="border-t border-border px-3 py-2">
                   <Link
                     href="/settings/models"

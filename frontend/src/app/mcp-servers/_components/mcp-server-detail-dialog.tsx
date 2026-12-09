@@ -61,8 +61,6 @@ function McpServerDetailDialogInner({ serverId, open, onOpenChange }: Props) {
   const errorMessage = useApiErrorMessage()
   const rows = useMemo(() => (server ? [server] : []), [server])
   const access = useResourceAccess('mcp_server', rows)
-  // Plan 13.9: test, tool refresh, credential and health check need can_edit (hidden
-  // from runners), deletion can_delete.
   const canEdit = access.can(server, 'can_edit')
   const { data: credentialTypes } = useCredentialTypes()
   const credentialTypeKeys = useMemo(
@@ -70,7 +68,6 @@ function McpServerDetailDialogInner({ serverId, open, onOpenChange }: Props) {
     [credentialTypes],
   )
   const canDelete = access.can(server, 'can_delete')
-  // Plan G13: reviewing a tool's definition and blocking people from it are the managers'.
   const canManage = access.can(server, 'can_share')
   const registration = useRegistrationStatus('mcp_server', serverId ?? '', canEdit)
   const administratorsReview = registration.data?.administrators_review_tools === true
@@ -112,7 +109,6 @@ function McpServerDetailDialogInner({ serverId, open, onOpenChange }: Props) {
       await review.mutateAsync({ toolId, decision, fingerprint })
       toast.success(decision === 'approve' ? t('toast.toolApproved') : t('toast.toolRejected'))
     } catch (e) {
-      // 409: the server changed the tool again; the refreshed row shows the newer version.
       toast.error(errorMessage(e, t('toast.reviewFailed')))
     }
   }

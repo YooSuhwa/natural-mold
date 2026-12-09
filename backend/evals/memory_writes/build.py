@@ -85,7 +85,6 @@ def _cases(pid: str, who: str, agent: str) -> list[dict]:
     out = []
     for i, row in enumerate(rows, start=1):
         messages = list(row["messages"])
-        # The turn under test is the last user message; a reply the author added after it goes.
         while messages and messages[-1]["role"] != "user":
             messages.pop()
         _check(bool(messages), row)

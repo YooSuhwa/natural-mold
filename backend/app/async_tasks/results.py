@@ -92,8 +92,6 @@ async def _next_result(
         ConversationRunSteer.sender_task_id == job.id,
         ConversationRunSteer.status.in_(("pending", "held")),
     )
-    # A queue claim replaces a pending input with a bound run in one commit.
-    # Consult both in the same snapshot so the task cannot close in between.
     query = (
         select(run, or_(history.c.later.is_not(None), queued.exists(), held.exists()))
         .join(history, history.c.id == run.id)
@@ -120,8 +118,6 @@ async def deliver_result(
     if not stopped and await _next_result(db, job, context) is None:
         return None
 
-    # Parent cancellation takes the execution proof before the task row. Use
-    # the same order; holding the job while entering the inbox can deadlock.
     can_post = job.notify_parent and not stopped
     if can_post:
         try:
@@ -148,15 +144,12 @@ async def deliver_result(
         await db.flush()
         return None
 
-    # Another courier may have advanced the cursor or a user may have queued a
-    # follow-up while this transaction waited for locks.
     ready = await _next_result(db, job, context)
     if ready is None:
         return None
     run, follow_up = ready
     receipt: InboxReceipt | None = None
     if can_post:
-        # A run that finished before the stop reached it is reported as it ended.
         timed_out = job.timed_out_at is not None and run.status == "canceled" and not follow_up
         status = "timeout" if timed_out else _ENDED[run.status]
         if status == "success":
@@ -192,8 +185,6 @@ async def deliver_result(
             code = refused.status if isinstance(refused, AppError) else refused.status_code
             if code >= 500:
                 raise
-            # The parent can no longer be given anything (deleted, or its owner lost the
-            # agent). The user's notice of the finished work is left by the job itself.
             logger.info("task result not deliverable job_id=%s status=%s", job.id, code)
     job.result_owed = follow_up
     job.result_delivered_run_id = run.id
@@ -244,7 +235,7 @@ async def deliver_after_run(run_id: uuid.UUID, context: OrgContext) -> None:
             )
         if job_id is not None:
             await deliver_job_result(job_id, context)
-    except Exception:  # noqa: BLE001 - the queue recovery delivers what is still owed
+    except Exception:
         logger.warning("task result delivery deferred run_id=%s", run_id, exc_info=True)
 
 
@@ -253,13 +244,11 @@ async def _stop_overdue(db: AsyncSession, job: IndependentChatJob, context: OrgC
     run = await current_job_run(db, job, context)
     if run is None or not run.is_active or run.status not in ("queued", "running"):
         return
-    # ConversationRun timestamps are UTC without timezone; job creation uses timestamptz.
     now = datetime.now(UTC).replace(tzinfo=None)
     begun = run.started_at
     if begun is None:
         from app.async_tasks.slots import turn_taken_at
 
-        # Waiting for a turn among the parent's tasks uses none of the task's time.
         turn = await turn_taken_at(db, context, run.id)
         if turn is None:
             return
@@ -268,8 +257,6 @@ async def _stop_overdue(db: AsyncSession, job: IndependentChatJob, context: OrgC
     if elapsed < budget:
         if now - job.created_at.replace(tzinfo=None) < budget:
             return
-        # A resume or follow-up must not reset the task's budget. Count execution in its
-        # earlier runs, excluding idle gaps between them (including approval waits).
         chain = job_run_lineage(context, [job.id])
         intervals = await db.execute(
             select(ConversationRun.started_at, ConversationRun.completed_at)
@@ -338,7 +325,7 @@ _scan_after: uuid.UUID | None = None
 
 async def recover_task_results() -> None:
     """Deliver what is still owed and stop tasks that ran longer than allowed."""
-    global _scan_after  # noqa: PLW0603 - where this process's scan of open tasks resumes
+    global _scan_after
     if not settings.inbox_agent_sources_enabled:
         return
     query = (
@@ -356,18 +343,14 @@ async def recover_task_results() -> None:
         query = query.where(IndependentChatJob.id > _scan_after)
     async with platform_session("scheduler.async_task_results", maker=async_session) as platform:
         owed = (await platform.execute(query)).all()
-    # Tasks that stay open (an approval nobody decides) never keep later ones from a turn.
     _scan_after = owed[-1][0] if len(owed) == _SCAN else None
     by_owner: dict[OrgContext, list[uuid.UUID]] = defaultdict(list)
     for job_id, org_id, tenant_id, user_id in owed:
         by_owner[OrgContext(org_id=org_id, tenant_id=tenant_id, user_id=user_id)].append(job_id)
     for context, job_ids in by_owner.items():
-        # A run finishing after this read is delivered by its worker or the next scan.
-        # Every other task keeps the per-job lock and recheck, including an active follow-up
-        # whose predecessor's result has not yet been delivered.
         try:
             deferred = await _running_initial_tasks(context, job_ids)
-        except Exception:  # noqa: BLE001 - a failed optimization must not disable delivery
+        except Exception:
             logger.exception("could not preselect running tasks for recovery")
             deferred = set()
         for job_id in job_ids:
@@ -388,5 +371,5 @@ async def _recover_job(job_id: uuid.UUID, context: OrgContext) -> None:
                 await _stop_overdue(db, job, context)
                 await db.commit()
         await deliver_job_result(job_id, context)
-    except Exception:  # noqa: BLE001 - one task must not stop the others
+    except Exception:
         logger.exception("task result recovery failed job_id=%s", job_id)

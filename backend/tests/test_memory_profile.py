@@ -64,7 +64,6 @@ async def test_profile_lines_reach_the_prompt_by_path(db: AsyncSession) -> None:
     chat, chat_briefs = await load_memory_context_in(_cfg(agent_id), db)
     assert "존댓말로 답한다" in chat and "표는 마크다운으로" in chat
     assert {b["path"] for b in chat_briefs} == {"profile"}
-    # A schedule reads the work memo but never the personal profile (5.0).
     trigger, _ = await load_memory_context_in(_cfg(agent_id, "trigger"), db)
     assert "표는 마크다운으로" in trigger and "존댓말로 답한다" not in trigger
     api, _ = await load_memory_context_in(_cfg(agent_id, "api"), db)
@@ -149,11 +148,9 @@ async def test_a_pinned_memory_is_a_sourced_line_and_leaves_recall(db: AsyncSess
     cfg = _cfg(agent_id)
     cfg.memory_run_id = str(run.id)
     prompt, briefs = await load_memory_context_in(cfg, db)
-    # In the profile, so not recalled a second time (5.4-3).
     assert "회의록은 항상 요약부터 쓴다" in prompt and not cfg.memory_recall_block
     assert [b["path"] for b in briefs] == ["profile"] and briefs[0]["id"] == str(record.id)
 
-    # Editing the text makes the line the person's own (no source); unpin then has no line.
     edited = await memory_profile.replace_lines(
         db,
         context,

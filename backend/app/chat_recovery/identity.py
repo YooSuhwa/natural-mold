@@ -87,8 +87,6 @@ def _scope(cfg: AgentConfig) -> dict[str, Any] | None:
     }
 
 
-# All other AgentConfig fields travel as their resolved values, including credentials
-# and tool arguments, inside the keyed digest. Unknown opaque values disable recovery.
 _SEPARATE_FIELDS = frozenset(
     {
         "org_context",
@@ -104,14 +102,11 @@ _SEPARATE_FIELDS = frozenset(
         "guardrail_rules",
         "conversation_gate",
         "tool_risk",
-        # LangGraph selects and independently validates the new cursor. Memory is
-        # rebuilt against the same run id and pinned at the materialization boundary.
         "checkpoint_id",
         "memory_run_id",
         "memory_search_scopes",
         "memory_recall_block",
         "recalled_memories",
-        # Implementation bound by the server; authorization runs again on every claim.
         "steer_store",
     }
 )
@@ -129,14 +124,13 @@ def recovery_runtime_digest(cfg: AgentConfig) -> str | None:
         or cfg.user_id != str(cfg.org_context.user_id)
         or not cfg.model_id
         or not cfg.resolved_model_credential_id
-        or not cfg.api_key  # An SDK could select an unpinned environment credential.
+        or not cfg.api_key
         or (attachments is not None and (attachments.files or attachments.load is None))
         or cfg.subagents_config
         or cfg.agent_skills
         or cfg.workflow_tools
-        or cfg.past_conversations  # their reads are not recorded as replay-safe
-        or cfg.conversation_messages  # a request it sent is not recorded as replay-safe
-        # A stored type that never runs (unknown or disabled) installs nothing to replay.
+        or cfg.past_conversations
+        or cfg.conversation_messages
         or any(not never_runs(str(config.get("type"))) for config in cfg.middleware_configs or ())
         or cfg.model_fallback_chain
         or any(
@@ -156,14 +150,9 @@ def recovery_runtime_digest(cfg: AgentConfig) -> str | None:
         if field.name not in _SEPARATE_FIELDS
     }
     if cfg.room_instructions is not None:
-        # Older turns did not include an instruction field in their recoverable configuration.
         values["room_instructions"] = cfg.room_instructions
     if attachments is not None:
-        # Only the application's scoped, lazy upload reader can be reconstructed.
-        # Keep legacy digests (where attachment_inputs is None) byte for byte.
         values["attachment_inputs"] = {"steer_loader": 1, "vision": attachments.supports_vision}
-    # A missing delivery backend changes an eligible graph. Preserve existing pins
-    # for real chats, which have always had the database-backed implementation.
     if settings.chat_steer_enabled and cfg.steer_store is None:
         values["steer_delivery_unavailable"] = True
     context = cfg.org_context
@@ -188,9 +177,6 @@ def recovery_runtime_digest(cfg: AgentConfig) -> str | None:
             "model_default_credential_id": cfg.model_default_credential_id,
             "credential_version": cfg.resolved_model_credential_version,
         }
-    # Eligibility above excludes fallback chains and custom middleware. Pin
-    # whether this root provider requires a durable send budget. A policy
-    # change or a pre-reservation worker must not resume an uncounted call.
     if stream_retry_enabled(cfg.provider):
         material["model_attempt_budget_version"] = 1
     try:
@@ -252,8 +238,6 @@ async def verify_prepared_recovery_inputs(
         }
         digest = recovery_digest(cfg.org_context.tenant_id, "preparation", material)
     except (TypeError, ValueError, OSError):
-        # The initial run can proceed normally. Without the materialization pin
-        # the sweeper will refuse to reconstruct it after worker loss.
         if fence.generation == 1:
             return
         raise RecoveryPolicyChanged from None

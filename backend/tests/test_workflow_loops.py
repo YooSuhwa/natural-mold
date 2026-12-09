@@ -93,9 +93,6 @@ def _node(raw: dict[str, Any], node_id: str) -> dict[str, Any]:
     return next(node for node in raw["nodes"] if node["id"] == node_id)
 
 
-# --- publish checks -------------------------------------------------------------------
-
-
 def test_a_bounded_loop_from_a_decision_is_clean() -> None:
     raw = rewrite_until_passed()
     assert _codes(raw) == []
@@ -119,7 +116,6 @@ def test_loop_settings_without_a_loop_are_refused() -> None:
         {"from": "passed", "to": "stop", "when": "false"} if edge.get("when") == "false" else edge
         for edge in raw["edges"]
     ]
-    # Without the loop the draft's previous-round reference has no loop to read from either.
     assert _codes(raw) == ["loop_settings_without_loop", "ref_previous_scope"]
 
 
@@ -201,19 +197,18 @@ def test_loops_may_not_overlap() -> None:
 
 def test_previous_round_values_only_inside_the_loop_and_only_from_later_steps() -> None:
     raw = rewrite_until_passed()
-    # Without ``previous`` the reviewer's feedback is not upstream of the draft.
     _node(raw, "draft")["prompt"][3] = ref("review", "/feedback")
     assert _codes(raw) == ["ref_not_upstream"]
     raw = rewrite_until_passed()
     _node(raw, "review")["prompt"][1] = {
         "ref": {"node": "draft", "path": "/text", "previous": True}
     }
-    assert _codes(raw) == ["ref_previous_scope"]  # draft already ran in this round
+    assert _codes(raw) == ["ref_previous_scope"]
     raw = rewrite_until_passed()
     _node(raw, "done")["fields"]["why"] = [
         {"ref": {"node": "review", "path": "/feedback", "previous": True}}
     ]
-    assert _codes(raw) == ["ref_previous_scope"]  # done is outside the loop
+    assert _codes(raw) == ["ref_previous_scope"]
 
 
 def test_stored_definitions_keep_their_shape() -> None:
@@ -225,9 +220,6 @@ def test_stored_definitions_keep_their_shape() -> None:
     plain = copy.deepcopy(rewrite_until_passed())
     del _node(plain, "passed")["repeat"]
     assert "repeat" not in WorkflowDefinition.model_validate(plain).dump()["nodes"][3]
-
-
-# --- running ---------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -288,13 +280,11 @@ async def test_a_failed_review_runs_the_loop_again_with_the_previous_feedback(
         ("passed", 2, "true"),
         ("done", 1, None),
     ]
-    # Round 1 is kept; the output reads the last round.
     assert [s["output"] for s in detail["steps"] if s["node_id"] == "draft"] == [
         {"text": "초안 1"},
         {"text": "초안 2"},
     ]
     assert detail["output"] == {"text": "초안 2"}
-    # The rewrite saw the review of the round before; the first draft saw nothing.
     drafts = [prompt for _, prompt in fake.calls[::2]]
     assert "<data></data>" in drafts[0] and "<data>근거를 더하세요</data>" in drafts[1]
     decision = next(s for s in detail["steps"] if s["node_id"] == "passed")
@@ -316,7 +306,7 @@ async def test_the_limit_exit_after_the_last_round_is_audited(
     assert await _job(run_id) == {"outcome": "failed"}
     detail = (await client.get(f"/api/workflow-runs/{run_id}")).json()
     assert _trail(detail)[-2:] == [("passed", 2, "limit"), ("stop", 1, None)]
-    assert len(fake.calls) == 4  # two rounds, never a third
+    assert len(fake.calls) == 4
     last = detail["steps"][-2]["output"]
     assert (last["limit_reached"], last["reason"], last["round"]) == (True, "max_rounds", 2)
     (event,) = (
@@ -372,7 +362,7 @@ async def test_a_worker_dying_mid_round_resumes_that_round_once(
     async def dies_in_round_two(*args: Any) -> Any:
         seen["n"] += 1
         if seen["n"] == 2:
-            raise Crash  # round 2's review is stored, its decision is not
+            raise Crash
         return await real_decision(*args)
 
     monkeypatch.setattr(runner, "_decision_branch", dies_in_round_two)
@@ -382,4 +372,4 @@ async def test_a_worker_dying_mid_round_resumes_that_round_once(
     assert await _job(run_id) == {"outcome": "completed"}
     detail = (await client.get(f"/api/workflow-runs/{run_id}")).json()
     assert [(n, r) for n, r, _ in _trail(detail)].count(("review", 2)) == 1
-    assert len(fake.calls) == 4  # nothing ran twice
+    assert len(fake.calls) == 4

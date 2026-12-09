@@ -74,7 +74,7 @@ async def _assistant_manifest(monkeypatch: pytest.MonkeyPatch) -> dict[str, JSON
     )
     monkeypatch.setattr(assistant_agent, "get_checkpointer", lambda: None)
 
-    async def open_gate(*_args: object, saver: Any) -> object:  # mocked DB: no agent row
+    async def open_gate(*_args: object, saver: Any) -> object:
         return saver()
 
     monkeypatch.setattr(assistant_agent, "assistant_checkpointer", open_gate)

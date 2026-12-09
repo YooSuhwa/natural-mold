@@ -86,8 +86,6 @@ async def test_real_concurrent_installers_reuse_only_their_exact_company(
         )
         assert published.status_code == 201, published.text
         item_id = UUID(published.json()["id"])
-        # Only platform items reach every company (an org's public item stops at its own
-        # company, as in enforced mode), so promote the fixture to a platform item.
         async with stack.sessions() as db:
             item = await db.get(MarketplaceItem, item_id)
             assert item is not None
@@ -117,8 +115,6 @@ async def test_real_concurrent_installers_reuse_only_their_exact_company(
             )
             replies.append(InstallReply(context, response))
 
-        # Hold the actual PG lock until all four HTTP requests reach their real
-        # lock seam. The observer does not replace locking or inject existing rows.
         async with stack.sessions() as holder:
             await holder.scalar(
                 select(MarketplaceItem).where(MarketplaceItem.id == item_id).with_for_update()

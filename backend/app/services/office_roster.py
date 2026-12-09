@@ -95,8 +95,6 @@ async def read(
     name = room.name
     read_only = room.archived_at is not None or not writable
     permissions = await room_permissions(db, actor, room, authz=authz)
-    # Historical admissions keep their snapshot name for the text roster. Their
-    # agent and outfit must disappear from the scene as soon as the live binding ends.
     members = (
         select(
             RoomAgent.agent_id_snapshot,
@@ -127,8 +125,6 @@ async def read(
         db, actor, room, authz, posted_names=labels, permissions=frozenset(permissions)
     )
     current = await authorize_room(db, actor, room_id, authz=authz)
-    # Standalone directory publication releases the connection for text inspection.
-    # Revalidate office-only inputs (including membership and the outfit version).
     if name != current.name or source != (await db.execute(members)).all():
         raise GateRejected(GateReason.STALE_POLICY)
     live = {

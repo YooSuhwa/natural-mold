@@ -37,7 +37,7 @@ from app.models.user import User
 Layer = Literal["operator", "company", "organization", "user"]
 TenantKind = Literal["company", "personal"]
 Value = bool | str
-FEATURES_KEY: Final = "features"  # in ``tenants.settings`` and ``organizations.settings``
+FEATURES_KEY: Final = "features"
 _STORED_LAYERS: Final[tuple[Layer, ...]] = ("company", "organization", "user")
 _SWITCH: Final[tuple[Value, ...]] = (False, True)
 
@@ -45,15 +45,14 @@ _SWITCH: Final[tuple[Value, ...]] = (False, True)
 @dataclass(frozen=True, slots=True)
 class Setting:
     key: str
-    layers: tuple[Layer, ...]  # where a value may be stored, top first
+    layers: tuple[Layer, ...]
     defaults: Mapping[TenantKind, Value]
     choices: tuple[Value, ...] = _SWITCH
-    requires: tuple[str, ...] = ()  # switches that must be on for this one to be on
-    stop_flag: str | None = None  # ``config.settings`` flag: false stops it everywhere
+    requires: tuple[str, ...] = ()
+    stop_flag: str | None = None
     prerequisite_flag: str | None = None
-    is_limit: bool = False  # numeric choices the organization may only narrow
-    operator_ceiling: str | None = None  # ``config.settings`` numeric cap for an org-only limit
-    # The switches a limit belongs to: it is in use while one of them is on.
+    is_limit: bool = False
+    operator_ceiling: str | None = None
     applies_to: tuple[str, ...] = ()
     enforced_while_draining: bool = False
 
@@ -153,8 +152,6 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             ("1", "5", "10", "20", "50", "100", "500"),
             enforced_while_draining=True,
         ),
-        # An admitted run may drain after Rooms is disabled. Its current cost policy
-        # remains independently configurable by the company and organization.
         Setting(
             ROOM_ALLOW_UNMEASURED_COST,
             layers=("company", "organization"),
@@ -166,24 +163,17 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             defaults={"personal": True, "company": False},
             stop_flag="chat_steer_enabled",
         ),
-        # The agent may look up the user's earlier conversations with it. The user can turn
-        # it off for themselves where the company and the organization allow it.
         Setting(
             CHAT_PAST_CONVERSATIONS,
             layers=("company", "organization", "user"),
             defaults={"personal": True, "company": False},
         ),
-        # Goals with completion criteria and their automatic follow-up runs. Off until a
-        # company or organization administrator turns it on.
         Setting(
             CHAT_GOALS,
             layers=("company", "organization"),
             defaults={"personal": False, "company": False},
             stop_flag="conversation_goals_enabled",
         ),
-        # How far a goal goes on its own before it stops and asks the user: automatic
-        # follow-up runs, evaluations in a row without progress, and what its follow-ups
-        # may spend in total (USD). An organization picks within the company's cap.
         Setting(
             GOAL_MAX_FOLLOWUPS,
             layers=("company", "organization"),
@@ -233,32 +223,24 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             operator_ceiling="goal_sandbox_retention_seconds",
             applies_to=(CHAT_WORKSPACE,),
         ),
-        # A notice in the user's inbox when work they are not watching ends. Nothing else
-        # depends on it: with it off the work still runs and its result still reaches the
-        # conversation that started it.
         Setting(
             CHAT_WORK_NOTIFICATIONS,
             layers=("company", "organization"),
             defaults={"personal": True, "company": False},
             stop_flag="chat_work_notifications_enabled",
         ),
-        # Work that runs apart from the conversation that started it: an agent starts a
-        # connected subagent in the background and is given its result.
         Setting(
             AGENTS_ASYNC_SUBAGENTS,
             layers=("company", "organization"),
             defaults={"personal": True, "company": False},
             stop_flag="independent_chat_jobs_enabled",
         ),
-        # The user may start such work from the chat screen too.
         Setting(
             ASYNC_USER_STARTED,
             layers=("company", "organization"),
             defaults={"personal": True, "company": True},
             requires=(AGENTS_ASYNC_SUBAGENTS,),
         ),
-        # F04: the user sends an instruction to one running child of the parent's run. The
-        # installation's CHILD_TASKS_ENABLED stays its emergency stop.
         Setting(
             ASYNC_CHILD_INSTRUCTIONS,
             layers=("company", "organization"),
@@ -266,8 +248,6 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             requires=(AGENTS_ASYNC_SUBAGENTS,),
             stop_flag="child_tasks_enabled",
         ),
-        # Tasks of one conversation that work at the same time. More may be accepted: the
-        # rest wait their turn, and a task waiting for the user's approval gives its turn up.
         Setting(
             ASYNC_MAX_CONCURRENT,
             layers=("company", "organization"),
@@ -276,8 +256,6 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             is_limit=True,
             applies_to=(AGENTS_ASYNC_SUBAGENTS,),
         ),
-        # Unfinished tasks one conversation may keep: working, waiting for a turn and
-        # waiting for approval together. Past it the agent is refused a new task.
         Setting(
             ASYNC_MAX_OPEN,
             layers=("company", "organization"),
@@ -294,19 +272,14 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             is_limit=True,
             applies_to=(AGENTS_ASYNC_SUBAGENTS,),
         ),
-        # Runs the parent conversation may start in a row for results nobody typed for.
         Setting(
             ASYNC_PARENT_AUTO_RUNS,
             layers=("company", "organization"),
             defaults={"personal": "5", "company": "5"},
             choices=("1", "3", "5", "10"),
             is_limit=True,
-            # Results of background work and requests from other conversations both start
-            # runs nobody typed for.
             applies_to=(AGENTS_ASYNC_SUBAGENTS, CONVERSATION_MESSAGES),
         ),
-        # An agent may send a request to another conversation of the same user. The
-        # receiving side is the user's own choice.
         Setting(
             CONVERSATION_MESSAGES,
             layers=("company", "organization"),
@@ -319,16 +292,12 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             defaults={"personal": False, "company": False},
             requires=(CONVERSATION_MESSAGES,),
         ),
-        # Which work notices the user takes: all of them, only those that need the user (an
-        # approval asked for, a goal that is stuck), or none. The approval inbox keeps every
-        # request either way; this is about the notices in the user's inbox only.
         Setting(
             WORK_NOTICE_DELIVERY,
             layers=("user",),
             defaults={"personal": "all", "company": "all"},
             choices=("all", "needs_me", "off"),
         ),
-        # What Enter does while the agent is working; Cmd+Enter does the other one.
         Setting(
             CHAT_RUNNING_ENTER,
             layers=("user",),
@@ -353,7 +322,6 @@ class Stored:
         if layer not in setting.layers or layer == "operator":
             return None
         value = getattr(self, layer).get(setting.key)
-        # ``1 == True``: only a real bool or string is a stored value.
         return value if isinstance(value, (bool, str)) and value in setting.choices else None
 
 
@@ -361,9 +329,9 @@ class Stored:
 class Effective:
     key: str
     value: Value
-    source: Layer | Literal["default"]  # the layer whose value decided it
-    blocked_by: Layer | None = None  # for a switch that is off: the layer that turned it off
-    reason: str | None = None  # ``operator_stop`` | ``<layer>_off`` | ``requires:<key>``
+    source: Layer | Literal["default"]
+    blocked_by: Layer | None = None
+    reason: str | None = None
 
 
 def tenant_kind(tenant_settings: Mapping[str, object] | None) -> TenantKind:
@@ -386,7 +354,6 @@ def with_feature(
         features[key] = value
     updated = {**(container or {}), FEATURES_KEY: features}
     if key == CHAT_WORKSPACE:
-        # Mirror the saved value for older API/worker versions during a rollout.
         if isinstance(value, bool):
             updated[LEGACY_WORKSPACE_KEY] = value
         else:
@@ -486,7 +453,6 @@ def decide(
     if _operator_stopped(setting):
         return Effective(key, False, "operator", "operator", "operator_stop")
     for needed in setting.requires:
-        # A registry with a dependency loop is a programming error; stop instead of recursing.
         above = decide(needed, stored, registry=registry, _depth=_depth + 1) if _depth < 8 else None
         if above is None or above.value is not True:
             blocked = above.blocked_by if above is not None else None
@@ -575,7 +541,6 @@ async def child_instructions_allowed(db: AsyncSession, context: OrgContext) -> b
     return (await effective_setting(db, ASYNC_CHILD_INSTRUCTIONS, context)).value is True
 
 
-# Work notices that only report an end; the rest ask the user for something.
 _REPORT_ONLY_NOTICES: Final = frozenset({"chat_task.completed", "chat_goal.completed"})
 
 

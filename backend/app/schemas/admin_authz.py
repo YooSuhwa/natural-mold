@@ -27,14 +27,14 @@ class FgaHealthView(_Body):
 
 class OutboxStats(_Body):
     pending: int
-    retrying: int  # pending rows with at least one failed attempt
-    failed: int  # pending rows at or past the alert attempt count
+    retrying: int
+    failed: int
     lag_seconds: float
 
 
 class RevocationStats(_Body):
     pending: int
-    stuck: int  # pending past the 10-minute alert threshold
+    stuck: int
     oldest_seconds: float
 
 
@@ -48,8 +48,8 @@ class ReconcileCounts(_Body):
     queued: int = 0
     failed: int = 0
     diff: int = 0
-    repaired: int = 0  # queued rows the run itself applied (operator runs drain)
-    deferred: int = 0  # queued rows still pending (left to the outbox drain or failed)
+    repaired: int = 0
+    deferred: int = 0
 
 
 class ReconcileRunView(_Body):
@@ -73,8 +73,8 @@ class ReconcileStatus(_Body):
 
 class ShadowTypeCount(_Body):
     type: str
-    legacy_only: int  # legacy allowed, OpenFGA would deny
-    fga_only: int  # OpenFGA would allow, legacy denied
+    legacy_only: int
+    fga_only: int
 
 
 class DelegationStats(_Body):
@@ -97,7 +97,7 @@ class JobStatus(_Body):
 
 class AuthzOpsStatus(_Body):
     mode: str
-    sync_enabled: bool  # outside legacy with a pinned store and model (C-05 jobs)
+    sync_enabled: bool
     openfga: FgaHealthView
     outbox: OutboxStats
     revocations: RevocationStats

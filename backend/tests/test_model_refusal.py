@@ -93,9 +93,6 @@ async def _last(agent: Any, config: RunnableConfig) -> AIMessage:
     return (await agent.aget_state(config)).values["messages"][-1]
 
 
-# --- recognition ----------------------------------------------------------------------
-
-
 def test_an_explicit_refusal_is_recognized() -> None:
     assert classify_refusal(_refused()) == Refusal(
         "refusal", explanation="Model refused to produce the requested output"
@@ -157,9 +154,6 @@ def test_a_refusal_is_never_retried() -> None:
 def test_a_refusal_that_fails_a_run_has_its_own_error_code() -> None:
     assert run_error_code(_refused(), "runtime_error") == "model_refused"
     assert run_error_code(TimeoutError("slow"), "runtime_error") == "runtime_error"
-
-
-# --- the chain ------------------------------------------------------------------------
 
 
 async def test_a_refused_request_is_not_sent_to_the_fallback_model() -> None:
@@ -258,7 +252,6 @@ async def test_the_turn_after_a_refusal_does_not_resend_the_refused_request() ->
     assert "모델의 안전 정책에 따라 이 요청에는 답변하지 않았습니다" not in _text(sent)
     assert "안녕" in _text(sent)
     assert (await _last(agent, config)).content == "안녕하세요!"
-    # The user still sees what they asked and the notice.
     stored = (await agent.aget_state(config)).values["messages"]
     assert stored[0].content == REQUEST
 
@@ -323,9 +316,6 @@ async def test_protected_chat_does_not_resend_a_provider_refusal(
     assert answer.content == "안녕하세요!"
 
 
-# --- assembly -------------------------------------------------------------------------
-
-
 def test_the_notice_wraps_the_chain_and_the_response_check_is_innermost() -> None:
     primary, fallback = _model("anthropic"), _model("openai")
 
@@ -387,7 +377,6 @@ async def test_a_run_with_fallback_models_follows_the_company_policy(tmp_path: A
 
 
 def test_real_model_candidates_carry_their_provider() -> None:
-    # The company policy is decided by provider, so every built candidate must name its own.
     from app.agent_runtime.runtime.model_refusal import provider_of
     from app.agent_runtime.runtime.models import _build_model_candidates
     from tests.authz.test_f09_runtime_memo import _cfg
@@ -467,7 +456,6 @@ async def test_a_refusal_after_a_tool_result_leaves_the_whole_turn_out() -> None
 
     with watch_refused_input() as refused:
         await agent.ainvoke({"messages": [{"type": "human", "content": REQUEST}]}, config)
-    # The cause may be the tool result: the run does not treat its request as the refused part.
     assert not refused
 
     await agent.ainvoke({"messages": [{"type": "human", "content": "안녕"}]}, config)

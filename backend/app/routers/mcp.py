@@ -77,12 +77,7 @@ from app.services.mcp_server_view import (
 )
 
 router = APIRouter(prefix="/api/mcp-servers", tags=["mcp"])
-# Catalog of well-known MCP servers — separate prefix so router mount paths
-# stay parallel to the credentials catalog (``/api/credential-types``).
 catalog_router = APIRouter(prefix="/api/mcp-server-types", tags=["mcp"])
-
-
-# -- Helpers -----------------------------------------------------------------
 
 
 def _server_to_response(server: McpServer, readable: bool = True) -> McpServerResponse:
@@ -139,9 +134,6 @@ def _tool_to_response(tool: McpTool, server_url: str | None = None) -> McpToolRe
     )
 
 
-# -- CRUD --------------------------------------------------------------------
-
-
 @router.get("", response_model=list[McpServerResponse])
 @authz_policy(CANDIDATES("mcp_server", "can_use"))
 async def list_servers(
@@ -178,7 +170,7 @@ async def create_server(
         server=server,
     )
     await db.commit()
-    await apply_lifecycle(change, authz)  # read-your-writes before responding (8.6)
+    await apply_lifecycle(change, authz)
     await mcp_service.invalidate_runtime_mcp_cache()
     return _server_to_response(server)
 
@@ -291,7 +283,6 @@ async def probe_mcp_server(
         auth = await resolve_mcp_auth(
             db,
             credential_id=payload.credential_id,
-            # A company shared credential has no owner account.
             user_id=user.id if attached is None or attached.user_id is not None else None,
             static_headers=headers,
         )
@@ -370,11 +361,6 @@ async def list_all_user_mcp_tools(
         )
         for tool, server_name in rows
     ]
-
-
-# -- Import / Export ---------------------------------------------------------
-# NOTE: must be declared before ``/{server_id}`` so the literal path segments
-# don't get matched as a UUID and bounced with 422.
 
 
 @router.post("/import", response_model=McpImportResult)
@@ -537,9 +523,6 @@ async def delete_server(
     await mcp_service.invalidate_runtime_mcp_cache()
 
 
-# -- Connectivity probes ------------------------------------------------------
-
-
 @router.post("/{server_id}/test", response_model=McpTestResponse)
 @authz_policy(RES("mcp_server", "can_edit", param="server_id", min_visible="can_use"))
 async def test_server(
@@ -592,7 +575,6 @@ async def discover_server_tools(
         db, server_id, context, authz=authz, permission="can_edit"
     )
     probe, tools = await discovery.discover_tools(db, server)
-    # Upserted tools (re)queue their server tuple; tuple writes are idempotent.
     discovered = _merged([await on_resource_created(db, t, mode=authz.mode) for t in tools])
     await mcp_service.record_server_audit(
         db,
@@ -653,9 +635,6 @@ async def review_server_tool(
     return _tool_to_response(tool, server.url)
 
 
-# -- Registration review (tool-governance-plan 3.7) ---------------------------
-
-
 @router.get("/{server_id}/registration", response_model=RegistrationStatus)
 @authz_policy(RES("mcp_server", "can_edit", param="server_id", min_visible="can_use"))
 async def get_server_registration(
@@ -689,9 +668,6 @@ async def request_server_registration(
     await db.refresh(server)
     await mcp_service.invalidate_runtime_mcp_cache()
     return RegistrationStatus.model_validate(await registrations.status(db, server))
-
-
-# -- Approval defaults (tool-governance-plan 3.3) -----------------------------
 
 
 @router.put("/{server_id}/approval-default", response_model=McpServerResponse)
@@ -763,9 +739,6 @@ async def set_server_tool_approval_default(
     return _tool_to_response(tool, server.url)
 
 
-# -- Registry catalog --------------------------------------------------------
-
-
 @catalog_router.get("", response_model=list[McpRegistryEntry])
 @authz_policy(CATALOG)
 async def list_registry_entries() -> list[McpRegistryEntry]:
@@ -781,9 +754,6 @@ async def get_registry_entry(key: str) -> McpRegistryEntry:
     if entry is None:
         raise unknown_registry_entry(key)
     return McpRegistryEntry(**entry)
-
-
-# -- Blocking a tool for people or teams (tool-governance-plan 3.6) -----------
 
 
 def _block_view(block: tool_blocks.Block) -> McpToolBlockView:

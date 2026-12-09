@@ -140,7 +140,6 @@ export function ChatRightRail({ className, conversationId }: Props) {
 
   return (
     <>
-      {/* 넓은 데스크톱: inline split */}
       <aside
         ref={rightRailRef}
         data-slot="chat-right-rail"
@@ -176,7 +175,6 @@ export function ChatRightRail({ className, conversationId }: Props) {
         ) : null}
       </aside>
 
-      {/* mobile/tablet: artifact는 독립 full-screen layer, 그 외 rail은 기존 drawer */}
       {isOpen ? (
         <div
           className={cn('fixed inset-0 z-40', isInlineRailAvailable && 'xl:hidden')}

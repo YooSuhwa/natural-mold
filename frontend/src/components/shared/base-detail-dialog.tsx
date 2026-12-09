@@ -29,7 +29,6 @@ interface Props<T> {
 }
 
 export function BaseDetailDialog<T>(props: Props<T>) {
-  // Re-mount inner when id changes so internal state resets cleanly.
   return <BaseDetailDialogInner key={props.id ?? 'closed'} {...props} />
 }
 

@@ -138,16 +138,13 @@ class Guard:
 
     rules: RuleSet
     tenant_id: uuid.UUID | None
-    # Where records go (plan §3.5); None writes nothing (tests, previews).
     scope: RunScope | None = None
-    # False where nobody can answer an approval (scheduled runs): approval rules refuse.
     interactive: bool = True
     decisions: list[Decision] = field(default_factory=list)
     _cache: OrderedDict[str, list[Finding]] = field(default_factory=OrderedDict)
     _key: bytes | None = None
     _log: EventLog | None = None
     pseudonyms: Pseudonyms = field(init=False)
-    # Root and child may check the same input concurrently. Keep decisions, never input text.
     _input_decisions: dict[str, tuple[Decision, ...]] = field(default_factory=dict)
     _input_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
@@ -198,7 +195,6 @@ class Guard:
         for result in results:
             self.decisions.extend(result.decisions)
         if any(result.decisions for result in results):
-            # Rule ids, entities and actions only; the values never reach the log.
             logger.info(
                 "guardrail decisions stage=%s template=%s %s",
                 stage,
@@ -357,7 +353,6 @@ class Guard:
         ]
         if denied_inputs:
             note_refused_input(request.messages, denied_ids=denied_inputs)
-        # Later requests read the history through ``model_copy``, which leaves these texts out.
         notice = AIMessage(
             content=block_notice(decisions, "llm_send", self.rules),
             response_metadata={
@@ -429,7 +424,6 @@ class GuardrailMiddleware(AgentMiddleware):
                 slots = [
                     (slot, text) for slot, text in message_texts(0, message) if slot.kind != "arg"
                 ]
-                # Pseudonyms the model wrote come back as the values before the output check.
                 restored = [await self.guard.restore(text) for _, text in slots]
                 checked = await self.guard.check(
                     restored, "output", message_ids=[message.id] * len(restored)
@@ -485,7 +479,6 @@ class GuardrailMiddleware(AgentMiddleware):
                 tool_call_id=call["id"],
                 name=call.get("name"),
                 status="error",
-                # The model reads this refusal next; its copy of the call drops these leaves.
                 response_metadata={
                     BLOCKED_ARGS: [
                         list(path)
@@ -497,7 +490,6 @@ class GuardrailMiddleware(AgentMiddleware):
         if any(d.action == "approval" for d in decisions) and not (
             self.guard.interactive and approval_entities(self.guard.rules, call.get("args"))
         ):
-            # Nobody approved this call: a scheduled run, or a value only found here.
             return ToolMessage(
                 content=approval_refusal(decisions),
                 tool_call_id=call["id"],
@@ -509,7 +501,6 @@ class GuardrailMiddleware(AgentMiddleware):
             if result.text != text:
                 args = replace_leaf(args, path, result.text)
         if args is not call.get("args"):
-            # A new call: the dict in the state's AIMessage.tool_calls stays as the model wrote it.
             request = request.override(tool_call={**call, "args": args})
         return await self._guard_result(await handler(request))
 
@@ -578,7 +569,6 @@ class GuardedSummarizationMiddleware(AgentMiddleware):
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[Any]]
     ) -> Any:
         try:
-            # The summarizer records a cutoff as an index into the messages it was given.
             return await self.guard.guard_request(
                 request, lambda guarded: self.inner.awrap_model_call(guarded, handler), aligned=True
             )
@@ -625,7 +615,6 @@ class RefusalCopySummarizationMiddleware(AgentMiddleware):
 
     @staticmethod
     def _readable(request: ModelRequest) -> ModelRequest:
-        # Same length and order as the stored list: the summarizer's cutoff indexes it.
         return request.override(
             messages=cast(list[AnyMessage], model_copy(request.messages, aligned=True))
         )

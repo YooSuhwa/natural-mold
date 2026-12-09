@@ -84,8 +84,6 @@ async def with_room_activity(
     listed = {r.id: r for r in page.items}
     if page.pinned:
         listed.setdefault(page.pinned.id, page.pinned)
-    # The list already authorized and published these rows in a batch. Empty rooms
-    # need no recipient projections or individual OpenFGA requests.
     horizons = (
         dict(
             (
@@ -126,7 +124,6 @@ async def with_room_activity(
                 approved[rid] = listed[rid].model_copy(update={"activity": RoomActivity()})
                 continue
             room = await authorize_room(db, actor, rid, authz=authz)
-            # A room with no events cannot contain an admitted request, read or mention.
             activity = (
                 await _activity(db, actor, authz, room) if room.journal_seq else RoomActivity()
             )

@@ -131,8 +131,6 @@ async def settle_room_router_call(
         ) * completion_tokens
         if storable_cost(float(price)) is None:
             price = None
-    # The room request survives erasure of its original requester. A late receipt still
-    # belongs to that room. Lock a surviving account against deletion until we post it.
     live_user = await db.scalar(
         select(User.id)
         .where(User.id == charge.requester_user_id)
@@ -172,7 +170,6 @@ async def settle_room_router_call(
                 model_id=live_model,
                 tokens_in=prompt_tokens,
                 tokens_out=completion_tokens,
-                # The legacy daily aggregate stores a subtotal of known charges.
                 cost_usd=price or Decimal(0),
             )
         ],

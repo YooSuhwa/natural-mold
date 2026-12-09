@@ -11,10 +11,6 @@ import { useSkillContent, useUpdateSkillContent } from '@/lib/hooks/use-skills'
 
 import type { SkillDetailTabRender } from './skill-detail-tab-shell'
 
-/**
- * 소스 탭(텍스트) 에디터 — 저장(=리비전)만 소유한다. 삭제/자격증명은
- * 스튜디오 설정 탭 소관 (Phase 2 D1).
- */
 export function TextSkillEditor({
   children,
   skillId,
@@ -28,10 +24,6 @@ export function TextSkillEditor({
   const [editor, setEditor] = useState('')
   const [seeded, setSeeded] = useState<string | undefined>(undefined)
 
-  // 서버 콘텐츠가 바뀌면(예: 버전 탭 롤백 후 stale 캐시 → refetch 착지)
-  // 재시드한다 — hydrate-once는 롤백 전 캐시를 잠가 "롤백이 안 먹은" 화면과
-  // 저장 시 롤백을 되돌리는 새 리비전을 만든다 (R5). 단 dirty draft는 보호:
-  // 사용자가 마지막 시드에서 벗어났다면 편집 내용을 덮지 않는다.
   if (textContent?.content !== undefined && textContent.content !== seeded) {
     const previousSeed = seeded
     setSeeded(textContent.content)

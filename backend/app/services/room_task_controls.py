@@ -189,7 +189,6 @@ async def authorize_task_control(
             await authorize_room(db, actor, room_id, "can_request", authz=authz)
         return _ControlTarget(request, requester, task_id, attempt_id, agent_id)
     if isinstance(command, RoomConfirm) and command.decision == "failure":
-        # Settling an uncertain attempt as failed does not authorize another execution.
         return _ControlTarget(request, requester, task_id, attempt_id, agent_id)
     if isinstance(command, RoomAssign):
         agent_id = command.agent_id
@@ -234,8 +233,6 @@ async def _check_control_source(
     command: RoomTaskControl,
     authz: AuthzService | None,
 ) -> None:
-    # A display edit leaves the authorized attempt input immutable. A tombstone bars
-    # newly initiated actions from redisclosing that retained input to another runtime.
     request = target.request
     if target.agent_id is None:
         raise room_not_found()

@@ -23,9 +23,8 @@ class Decision(BaseModel):
     """
 
     type: Literal["approve", "edit", "reject", "respond"]
-    edited_action: dict[str, Any] | None = None  # type=edit 시 필수
-    message: str | None = None  # type=respond 시 필수, type=reject 시 선택
-    # auth_required only (G-06): the re-ask being answered, so a stale one is refused.
+    edited_action: dict[str, Any] | None = None
+    message: str | None = None
     attempt: int | None = None
 
     @model_validator(mode="after")

@@ -72,7 +72,6 @@ async def test_refresh_rotates_and_revokes_previous(raw_client: AsyncClient):
     assert new_rt
     assert new_rt != rt
 
-    # The old refresh row is now revoked.
     async with TestSession() as db:
         old = (
             await db.execute(
@@ -82,7 +81,6 @@ async def test_refresh_rotates_and_revokes_previous(raw_client: AsyncClient):
         assert old is not None
         assert old.revoked_at is not None
 
-        # The new refresh row is active.
         new_row = (
             await db.execute(
                 select(RefreshToken).where(RefreshToken.token_hash == hash_refresh_token(new_rt))
@@ -103,7 +101,6 @@ async def test_refresh_replay_logs_warning_and_returns_401(raw_client: AsyncClie
 
     rt = await _register_and_login(raw_client)
 
-    # First rotation succeeds (legit browser).
     first = await _post_refresh(
         raw_client,
         rt,
@@ -111,7 +108,6 @@ async def test_refresh_replay_logs_warning_and_returns_401(raw_client: AsyncClie
     )
     assert first.status_code == 200
 
-    # Replay the original from a different UA — must 401.
     replay = await _post_refresh(
         raw_client,
         rt,
@@ -153,7 +149,6 @@ async def test_refresh_replay_revokes_all_active(raw_client: AsyncClient):
 async def test_refresh_expired_returns_401(raw_client: AsyncClient):
     rt = await _register_and_login(raw_client)
 
-    # Force the row's ``expires_at`` into the past.
     async with TestSession() as db:
         row = (
             await db.execute(
@@ -192,7 +187,6 @@ async def test_refresh_race_within_grace_window_chains_instead_of_replay(
         raw_client, user_agent="Mozilla/5.0 (TabRaceTest)"
     )
 
-    # Tab B loses — same original cookie, same UA, well inside grace.
     second = await _post_refresh(raw_client, rt, headers=headers)
     assert second.status_code == 200, second.text
     rt_b = second.cookies[settings.cookie_name_refresh]
@@ -226,7 +220,6 @@ async def test_refresh_race_with_user_agent_mismatch_is_replay(
     )
     assert first.status_code == 200
 
-    # Same stale cookie from a different UA — treat as theft.
     replay = await _post_refresh(
         raw_client,
         rt,
@@ -248,7 +241,6 @@ async def test_refresh_race_outside_grace_window_is_replay(raw_client: AsyncClie
         raw_client, user_agent="Mozilla/5.0 (GraceWindowTest)"
     )
 
-    # Backdate the original row's revocation so it's outside grace.
     async with TestSession() as db:
         old = (
             await db.execute(
@@ -278,7 +270,6 @@ async def test_refresh_replay_after_replacement_revoked_is_replay(
         raw_client, user_agent="Mozilla/5.0 (RevokedHeadTest)"
     )
 
-    # Logout the replacement leg — chain head is now revoked.
     async with TestSession() as db:
         head = (
             await db.execute(
@@ -318,8 +309,6 @@ async def test_refresh_chain_walk_aborts_at_depth_limit(
         ).scalar_one()
         original_id = original.id
 
-    # Force every chain-walk hop to land back on the (revoked) original
-    # row so the loop never finds an active candidate.
     async def _always_return_original(db, row, request, now):
         return await db.get(RefreshToken, original_id)
 

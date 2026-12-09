@@ -9,7 +9,7 @@ from app.models.user import User
 from tests.authz.d04_support import AuthzSwitch, authz, seed_scope
 from tests.authz.d05_support import BASE, OTHER_USER_ID, TEST_USER_ID, add_item, regular_user
 
-__all__ = ["authz", "regular_user"]  # fixture re-exports
+__all__ = ["authz", "regular_user"]
 
 
 @pytest.fixture(autouse=True)
@@ -35,6 +35,5 @@ async def test_manager_sees_recipient_names_and_others_get_404(
             {"user_id": str(OTHER_USER_ID), "display_name": "이하은", "permission": "install"}
         ]
     }
-    # An install-only recipient does not manage the item: no recipient list.
     denied = await client.get(f"{BASE}/items/{theirs.id}/acl")
-    assert denied.status_code == 404  # legacy: same answer as the ACL write routes
+    assert denied.status_code == 404

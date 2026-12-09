@@ -73,7 +73,7 @@ async def flush_tenant(
         try:
             await write_daily_spend(db, entries)
             await db.commit()
-        except Exception:  # noqa: BLE001 — rolled back, re-raised to the caller
+        except Exception:
             await db.rollback()
             raise
 
@@ -86,7 +86,7 @@ async def flush_by_tenant(
     for tenant_id, tenant_entries in group_by_tenant(entries).items():
         try:
             await flush_tenant(tenant_id, tenant_entries, session_factory)
-        except Exception as exc:  # noqa: BLE001 — flush the remaining companies first
+        except Exception as exc:
             logger.warning("spend flush failed tenant_id=%s", tenant_id, exc_info=True)
             failure = failure or exc
     if failure is not None:

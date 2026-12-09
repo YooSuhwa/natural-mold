@@ -401,3 +401,29 @@ POST /api/skills (create)  |  PUT /api/skills/{id} (update)
 - [ ] 메모리 자동 관리 (요약, 정리, 만료)
 - [ ] StoreBackend 전환 검토 (cross-instance 메모리 공유 필요 시)
 - [ ] 스킬 스크립트 격리 실행 환경 (sandbox)
+
+## 에이전트에 연결된 스킬의 실행 권한
+
+실행할 스킬은 해당 에이전트에 연결된 패키지에서 찾는다. 파일 읽기와 명령 인자에 같은 경로 제한을 적용하고, 명령이 로컬 클라이언트 설정이나 전용 홈 파일을 통해 승인 범위를 바꾸지 못하게 한다. 샌드박스에서 작업하는 디렉터리와 외부로 전달할 결과를 구분하며, 룸 결과는 룸 권한을 확인하는 파일 도구로 작성한다.
+
+환경 변수에는 선택된 스킬에 연결된 자격 증명만 넣고, 실행 결과를 모델이나 사용자에게 돌려주기 전에 주입한 값을 가린다. 네트워크 정책에서는 내부 주소의 거부 규칙을 허용 도메인보다 먼저 적용한다. 승인받은 이름이 나중에 내부 주소를 가리키더라도 접근 범위를 유지하기 위해서다.
+
+[skill_executor.py](../../backend/app/agent_runtime/skill_executor.py) · [skill_execution_policy.py](../../backend/app/agent_runtime/skill_execution_policy.py) · [skill_sandbox.py](../../backend/app/agent_runtime/skill_sandbox.py)
+
+## 샌드박스 수명과 출력 복구
+
+일회성 실행은 취소 시 실행 중인 로컬 프로세스를 정리하고, 원격 샌드박스 삭제는 취소가 정리를 중단시키지 않도록 보호한다. 원격 자원 자체에도 만료 시간을 둬 백엔드가 종료된 뒤에도 회수할 수 있게 한다.
+
+작업공간 재사용은 직접 권한을 받은 소유자의 실행으로 제한한다. 이전 목표 단위 작업공간은 목표 버전을 포함해 지문을 재현한다. 대화 단위 작업공간은 목표 버전이 바뀌어도 재사용할 수 있다. 원격 준비를 마치고 명령을 보내기 전에 실행과 정책, 스킬 권한을 다시 확인한다.
+
+정비 잠금을 얻은 뒤 읽기 리스가 생겼는지 다시 확인한다. 중단된 작업은 검증된 기존 사본을 보존하고 결과가 불확실한 명령을 다시 실행하지 않는다. 출력 복구 시에는 현재 권한과 작업공간을 잠그고 기록된 해시와 일치하는 파일을 하나씩 원자적으로 게시한다. 권한 조회가 일시적으로 실패하면 정비를 미룬다. 다운로드는 로컬 사본에서 제공하며, 읽기 리스를 얻었다면 응답 전송이 끝날 때까지 유지한다. 전송 경로만 웹 서버에 넘길 경우 리스가 먼저 끝날 수 있어 이때는 청크로 보낸다.
+
+[skill_sandbox.py](../../backend/app/agent_runtime/skill_sandbox.py) · [goal_sandbox_policy.py](../../backend/app/services/goal_sandbox_policy.py) · [goal_sandbox_leases.py](../../backend/app/services/goal_sandbox_leases.py) · [goal_sandbox_maintenance.py](../../backend/app/services/goal_sandbox_maintenance.py) · [goal_sandbox_file_reads.py](../../backend/app/services/goal_sandbox_file_reads.py)
+
+## 리비전 열람과 원본 복원
+
+리비전은 접근 권한을 확인한 스킬에 속한다. 호환성 때문에 받은 사용자 ID로 작성자를 다시 제한하면 다른 작성자의 정상 이력이 사라진다. 보존 작업은 화면의 페이지 크기 제한을 풀어 오래된 스냅샷도 검사한다.
+
+파일 목록과 본문 조회는 같은 경로 길이 제한을 사용한다. 바이너리 파일은 목록에서 확인할 수 있지만 텍스트 본문을 제공하지 않는다. 이미 정리됐거나 손상돼 읽을 수 없는 스냅샷은 화면에서 원문을 불러올 수 없다고 표시한다. 복원할 때는 스냅샷 무결성과 스킬 메타데이터를 확인하고 임시 디렉터리에서 준비한 뒤 원본을 교체한다. 업로드와 복원에서 메타데이터 형식 오류는 일관되게 처리하되 실제 교체 과정의 I/O 오류까지 사전 검증 실패로 돌리지는 않는다.
+
+[skill_revision_retention.py](../../backend/app/services/skill_revision_retention.py) · [skill_revision_service.py](../../backend/app/services/skill_revision_service.py) · [skill_revisions.py](../../backend/app/routers/skill_revisions.py) · [inspector.py](../../backend/app/skills/inspector.py)

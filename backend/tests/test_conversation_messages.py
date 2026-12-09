@@ -57,7 +57,6 @@ def messages_on(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
         "app.services.chat.secrets.collect_conversation_secret_values",
         AsyncMock(return_value=set()),
     )
-    # Starting what was queued is the queue worker's business, covered by its own suite.
     dispatch = AsyncMock(return_value=None)
     monkeypatch.setattr(
         "app.services.conversation_run_queue_worker.dispatch_next_for_conversation", dispatch
@@ -193,10 +192,10 @@ async def test_a_request_starts_the_other_conversation_and_its_answer_comes_back
     await _finish(db, claimed.run)
 
     await service.reply_for_run(claimed.run.id, OWNER)
-    await service.reply_for_run(claimed.run.id, OWNER)  # repeated after a crash: nothing new
+    await service.reply_for_run(claimed.run.id, OWNER)
 
     (reply,) = await _replies(db, scope.conversation_id)
-    assert isinstance(reply, ConversationRunSteer)  # the sender is still working
+    assert isinstance(reply, ConversationRunSteer)
     assert (reply.run_id, reply.sender_conversation_id, reply.sender_run_id) == (
         scope.run_id,
         target,
@@ -205,7 +204,7 @@ async def test_a_request_starts_the_other_conversation_and_its_answer_comes_back
     assert reply.text.startswith("A conversation you sent a request to has answered.")
     assert ANSWER in reply.text and "<status>success</status>" in reply.text
     assert "Do not send another request in response to it." in reply.text
-    assert reply.reply_state is None  # a reply is never answered
+    assert reply.reply_state is None
     await db.refresh(queued)
     assert queued.reply_state == "sent"
     replied = (
@@ -223,7 +222,7 @@ async def test_send_returns_only_a_title_safe_for_another_conversation(db: Async
     _, title = await service.send(
         db, scope, target, "request", expect_reply=False, tool_call_id="1"
     )
-    assert title == ""  # An ordinary, untitled conversation is reachable.
+    assert title == ""
     await db.commit()
     room.title = "Protected title"
     await db.commit()
@@ -250,14 +249,12 @@ async def test_a_busy_conversation_takes_the_request_without_a_second_run(
     assert receipt.placement == ("running" if state == "working" else "held")
     assert (given.run_id, given.reply_state) == (busy.id, "expected")
     if state == "working":
-        # Once the run has taken it and ends, the answer goes back.
         given.status, given.applied_at = "applied", busy.started_at
         await db.commit()
         await _finish(db, busy)
         await service.reply_for_run(busy.id, OWNER)
         assert len(await _replies(db, scope.conversation_id)) == 1
     else:
-        # The approval still belongs to its run: nothing was started beside it.
         runs = await db.scalars(
             select(ConversationRun.id).where(ConversationRun.conversation_id == target)
         )
@@ -310,7 +307,6 @@ async def test_the_user_can_turn_requests_from_other_conversations_off(
     owner.preferences = {CONVERSATION_MESSAGES_RECEIVE: True}
     await db.commit()
     assert (await _send(db, scope, target)).created is True
-    # The organization's switch closes it for everyone in it.
     monkeypatch.setattr(settings, "inbox_agent_sources_enabled", False)
     with pytest.raises(SendRefused, match="turned off"):
         await _send(db, scope, target, call="call-2")
@@ -327,7 +323,6 @@ async def test_a_run_nobody_typed_for_cannot_send_requests_on(db: AsyncSession) 
     assert claimed.run.agent_id is not None
     automatic = SendScope(OWNER, claimed.run.agent_id, target, claimed.run.id)
 
-    # The run the request started would send it back: two conversations in a loop.
     with pytest.raises(SendRefused, match="cannot send requests"):
         await _send(db, automatic, scope.conversation_id)
 
@@ -380,7 +375,6 @@ async def test_a_run_sends_only_a_few_requests(db: AsyncSession) -> None:
     others = [await _sibling(db, target, f"세션 {index}") for index in range(MAX_SENDS_PER_RUN)]
     for index, other in enumerate(others):
         await _send(db, scope, other, call=f"call-{index}")
-    # The same call repeated is the request already sent, not another one.
     again = await _send(db, scope, others[0], call="call-0")
     assert again.created is False
 
@@ -452,7 +446,6 @@ def test_a_stored_policy_keeps_its_canonical_form() -> None:
     )
 
     assert plain.conversation_messages is False and "reference" not in runtime_policy_to_json(plain)
-    # A policy stored before the tool existed serializes, and hashes, as it did.
     assert runtime_policy_to_json(off)["reference"] == {"past_conversations": False}
     assert '"reference":{"past_conversations":false}' in canonical_runtime_policy_json(off)
     assert on.conversation_messages is True and on.past_conversations is True

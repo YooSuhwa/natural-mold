@@ -81,14 +81,11 @@ class RunSteerReceiptFeed:
         except AppError:
             return []
         except SQLAlchemyError as exc:
-            # Stream progress is independent of a transient receipt-read failure.
             logger.warning(
                 "Steer receipt read failed for run %s (%s)", self.run_id, type(exc).__name__
             )
             return []
 
-        # A single snapshot may cover both admission and application, even on hosts
-        # with different wall clocks. The per-conversation sequence orders each phase.
         admissions: list[tuple[UUID, str]] = []
         decisions: list[tuple[UUID, str]] = []
         for row in rows:

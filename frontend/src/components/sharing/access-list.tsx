@@ -27,11 +27,9 @@ interface AccessListProps {
   backend: ShareBackend
   labelledBy: string
   currentUserId: string | null
-  /** Called after the caller revoked their own grant (they can no longer see the list). */
   onLostAccess: () => void
 }
 
-/** Current access (`/access`): inherited rows are labelled, direct grants are revocable. */
 export function AccessList({ backend, labelledBy, currentUserId, onLostAccess }: AccessListProps) {
   const t = useTranslations('sharing')
   const [target, setTarget] = useState<ShareEntry | null>(null)
@@ -83,7 +81,6 @@ export function AccessList({ backend, labelledBy, currentUserId, onLostAccess }:
         {entries.map((entry) => {
           const name = entryName(entry, t)
           const self = entry.principal.type === 'user' && entry.principal.id === currentUserId
-          // A recipient may drop their own grant without can_revoke (E-01 R1).
           const revocable = entry.revocable && (backend.snapshot?.canRevoke || self)
           const editable =
             backend.surface === 'room' && entry.revokeId && backend.snapshot?.canShare

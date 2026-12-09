@@ -1,4 +1,3 @@
-/** Radial and vertical proportions from the four shapes in the Moldy wardrobe. */
 const shapes = {
   normal: [1, 1],
   tall: [0.9, 1.16],
@@ -14,7 +13,6 @@ export function bodyDimensions(shape: MoldyShape) {
   return {
     widthScale,
     heightScale: 1.32 * vertical,
-    // The lathed mesh profile reaches 0.52 model units at its widest point.
     radius: 0.52 * widthScale,
   };
 }

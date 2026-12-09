@@ -28,7 +28,6 @@ KEY_METADATA: Final = "moldy_resource"
 PARTS_METADATA: Final = "moldy_parts"
 SKILL_TOOL: Final = "execute_in_skill"
 DELEGATION_TOOL: Final = "task"
-# Starting, redirecting and stopping a child agent's background work (``app.async_tasks``).
 START_BACKGROUND_TOOL: Final = "start_async_task"
 BACKGROUND_DELEGATION_TOOLS: Final = frozenset(
     {START_BACKGROUND_TOOL, "update_async_task", "cancel_async_task"}
@@ -41,11 +40,9 @@ class ToolRef:
     """One tool as a setting sees it."""
 
     key: str
-    name: str  # the name before a run-time rename (what older settings were saved under)
-    server: str | None = None  # ``mcp_server:<id>`` for an MCP tool
-    # Where it comes from, for people (the MCP server's name); not part of its identity.
+    name: str
+    server: str | None = None
     source: str | None = field(default=None, compare=False)
-    # The tool's own approval default (``resolved_default``); a setting, not identity.
     default: Mapping[str, Any] | None = field(default=None, compare=False)
 
 
@@ -112,7 +109,7 @@ def attach_tool_ref(tool: BaseTool, ref: ToolRef) -> BaseTool:
     }
     try:
         tool.metadata = current
-    except Exception:  # noqa: BLE001 - pydantic model fallback (as ``attach_tool_risk``)
+    except Exception:
         object.__setattr__(tool, "metadata", current)
     return tool
 
@@ -164,7 +161,7 @@ def attach_parts(tool: BaseTool, parts: Mapping[str, ToolRef]) -> BaseTool:
     current[PARTS_METADATA] = dict(parts)
     try:
         tool.metadata = current
-    except Exception:  # noqa: BLE001 - pydantic model fallback (as ``attach_tool_risk``)
+    except Exception:
         object.__setattr__(tool, "metadata", current)
     return tool
 
@@ -186,7 +183,6 @@ def part_named(tool_name: str, args: Any) -> str | None:
         directory = args.get("skill_directory")
         if not isinstance(directory, str):
             return None
-        # The very expression ``execute_in_skill`` resolves the skill with.
         return Path(directory.strip("/")).name or None
     if tool_name in (DELEGATION_TOOL, START_BACKGROUND_TOOL):
         child = args.get("subagent_type")

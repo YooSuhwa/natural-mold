@@ -1,6 +1,5 @@
 """Match a terminal Room card's Chromium action to its two physical runs in PostgreSQL."""
 
-# ruff: noqa: S101 -- assertions define the acceptance contract.
 from __future__ import annotations
 
 import asyncio

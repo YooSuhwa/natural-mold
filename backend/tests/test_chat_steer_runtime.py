@@ -151,8 +151,6 @@ async def test_two_inflight_steers_are_delivered_in_order_and_survive_compaction
     for row in admissions:
         await db.refresh(row)
         assert row.status == "applied" and row.applied_at is not None
-    # Reopen the saved graph after dropping the previous model context. Removing
-    # message bodies must not remove the independent durable delivery receipts.
     await graph.aupdate_state(
         config,
         {"messages": [RemoveMessage(id=steer.steer_message_id(i)) for i in ids]},
@@ -202,7 +200,6 @@ async def test_an_instruction_sent_during_the_final_answer_is_applied_in_the_sam
         async def _agenerate(self, messages: list[BaseMessage], *args: Any, **kwargs: Any) -> Any:
             inputs.append([m for m in messages if m.type != "system"])
             if len(inputs) == 1:
-                # The user writes while the first answer is still being produced.
                 async with TestSession() as other:
                     row = await admit_steer(
                         other,
@@ -257,7 +254,6 @@ async def test_an_instruction_sent_during_the_final_answer_is_applied_in_the_sam
         "message_id": result["messages"][1].id,
         "offset": len("요약입니다."),
     }
-    # The first answer stays; the instruction follows it and gets its own answer.
     assert [(m.type, m.content) for m in result["messages"]] == [
         ("human", "요약해줘"),
         ("ai", "요약입니다."),
@@ -268,7 +264,6 @@ async def test_an_instruction_sent_during_the_final_answer_is_applied_in_the_sam
         ["요약해줘"],
         ["요약해줘", "요약입니다.", "표로 정리해줘"],
     ]
-    # Going back to the model must not let the first answer skip the other checks.
     assert checked == ["요약입니다.", "표입니다."]
     assert result["messages"][2].id == steer.steer_message_id(admitted[0])
     assert await confirmed_steer_ids(

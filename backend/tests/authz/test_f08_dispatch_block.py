@@ -30,7 +30,7 @@ def _not_ready(result: str) -> AppError:
         (authorization_error("organization_unavailable"), "org_archived"),
         (authorization_error("AGENT_ARCHIVED"), "agent_archived"),
         (AppError("CONVERSATION_NOT_FOUND", "x", 404), None),
-        (AppError("forbidden", "x", 403), None),  # owner_left only from owner resolution
+        (AppError("forbidden", "x", 403), None),
         (RuntimeError("boom"), None),
     ],
 )
@@ -57,7 +57,7 @@ def test_chain_prefers_the_detailed_not_ready_cause() -> None:
             raise Wrapped("agent_not_ready") from cause
     except Wrapped as wrapped:
         assert block_reason(wrapped) == "delegation_broken"
-    assert block_reason(Wrapped()) == "required_unavailable"  # no detailed cause
+    assert block_reason(Wrapped()) == "required_unavailable"
 
 
 def test_message_carries_only_machine_codes() -> None:

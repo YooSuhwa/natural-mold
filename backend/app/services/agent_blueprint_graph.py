@@ -127,7 +127,6 @@ async def resolve_subagents(
 
 
 async def plan_graph(db: AsyncSession, request: GraphRequest) -> GraphPlan:
-    # D17 (E-06): every bound credential (model, tool, MCP) is attached to the new agent.
     await require_attachable(db, request.context, credential_ids=request.bindings.values())
     subagents = await resolve_subagents(db, request.capabilities, request.context)
     tools = await plan_tools(db, request)
@@ -199,8 +198,6 @@ async def apply_graph(db: AsyncSession, plan: GraphPlan) -> None:
             .execution_options(autoflush=False)
         )
     await db.flush()
-    # Under review the imported tools and servers wait for an administrator (3.7): the
-    # agent keeps its links, and its runs load them once they are approved.
     held: list[tuple[type[Tool] | type[McpServer], Any]] = []
     if hold_tools:
         held += [(Tool, draft.id) for draft in plan.tools.creations]

@@ -61,7 +61,6 @@ def _observe_values(
 
 
 def test_excludes_completed_historical_tools_from_next_text_only_canceled_run() -> None:
-    # Given: the next run's first cumulative values state replays three completed tools.
     historical_messages: list[BaseMessage] = [
         AIMessage(
             content="",
@@ -86,20 +85,17 @@ def test_excludes_completed_historical_tools_from_next_text_only_canceled_run() 
         [*historical_messages, HumanMessage(content="new text-only run", id="human-current")]
     )
 
-    # When: the real adapter output and its synthesized tool events reach metrics.
     snapshot = _observe_values(
         event,
         historical_messages=historical_messages,
         terminal_state="canceled",
     )
 
-    # Then: completed checkpoint activity is not charged to the text-only run.
     assert snapshot.root_tool_calls == 0
     assert snapshot.root_subagent_calls == 0
 
 
 def test_counts_current_assistant_that_reuses_completed_historical_tool_id() -> None:
-    # Given: a new assistant reuses a fixed scripted call ID from completed history.
     historical_messages: list[BaseMessage] = [
         AIMessage(
             content="",
@@ -120,7 +116,6 @@ def test_counts_current_assistant_that_reuses_completed_historical_tool_id() -> 
         ]
     )
 
-    # When: cumulative values are adapted and synthesized.
     baseline = baseline_completed_tool_call_source_identities(historical_messages)
     tool_events = synthesize_tool_events_from_values(
         event,
@@ -136,7 +131,6 @@ def test_counts_current_assistant_that_reuses_completed_historical_tool_id() -> 
         accumulator.observe(tool_event)
     snapshot = accumulator.finalize("completed")
 
-    # Then: only this run's complete lifecycle is emitted and counted.
     assert [event["data"]["event"] for event in tool_events] == [
         "tool-started",
         "tool-finished",
@@ -147,7 +141,6 @@ def test_counts_current_assistant_that_reuses_completed_historical_tool_id() -> 
 
 
 def test_counts_pending_checkpoint_tool_that_has_no_completed_result() -> None:
-    # Given: a HiTL task call is pending at the pre-input checkpoint.
     pending_messages: list[BaseMessage] = [
         AIMessage(
             content="",
@@ -163,16 +156,13 @@ def test_counts_pending_checkpoint_tool_that_has_no_completed_result() -> None:
     ]
     event = _values_event(pending_messages)
 
-    # When: the resumed run observes the still-pending call from cumulative values.
     snapshot = _observe_values(event, historical_messages=pending_messages)
 
-    # Then: the incomplete call remains current work and counts as tool plus subagent.
     assert snapshot.root_tool_calls == 1
     assert snapshot.root_subagent_calls == 1
 
 
 def test_preserves_explicit_current_tool_event_with_completed_historical_call_id() -> None:
-    # Given: a historical result shares an ID with an explicit current tool event.
     historical_messages: list[BaseMessage] = [
         AIMessage(
             content="",
@@ -189,7 +179,6 @@ def test_preserves_explicit_current_tool_event_with_completed_historical_call_id
         ),
     )
 
-    # When: the runtime emits a direct current-run event rather than values synthesis.
     accumulator.observe(
         stored_protocol_event(
             run_id="run-current",
@@ -201,12 +190,10 @@ def test_preserves_explicit_current_tool_event_with_completed_historical_call_id
     )
     snapshot = accumulator.finalize("completed")
 
-    # Then: baseline filtering does not suppress explicit current execution.
     assert snapshot.root_tool_calls == 1
 
 
 def test_completed_root_identity_does_not_suppress_same_id_in_descendant_namespace() -> None:
-    # Given: only the root identity is completed before the run.
     historical_messages: list[BaseMessage] = [
         AIMessage(
             content="",
@@ -226,17 +213,14 @@ def test_completed_root_identity_does_not_suppress_same_id_in_descendant_namespa
         namespace=["task:current"],
     )
 
-    # When: a descendant emits the same opaque call ID.
     snapshot = _observe_values(event, historical_messages=historical_messages)
 
-    # Then: namespace remains part of the identity.
     assert snapshot.root_tool_calls == 0
     assert snapshot.descendant_tool_calls == 1
 
 
 @pytest.mark.asyncio
 async def test_stream_wires_completed_history_baseline_into_values_synthesis() -> None:
-    # Given: a real v3 stream replays one completed historical tool into a text-only run.
     historical_messages: list[BaseMessage] = [
         AIMessage(
             content="",
@@ -270,7 +254,6 @@ async def test_stream_wires_completed_history_baseline_into_values_synthesis() -
         ]
     )
 
-    # When: the production stream integration adapts, synthesizes, and observes the event.
     _chunks = [
         chunk
         async for chunk in stream_agent_response_langgraph(
@@ -283,6 +266,5 @@ async def test_stream_wires_completed_history_baseline_into_values_synthesis() -
     ]
     snapshot = metrics.finalize("canceled")
 
-    # Then: the stream-level wiring leaves the new text-only run at zero activity.
     assert snapshot.root_tool_calls == 0
     assert snapshot.root_subagent_calls == 0

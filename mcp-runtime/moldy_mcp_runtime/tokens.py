@@ -52,7 +52,6 @@ class RunClaims:
     org_id: str
     server: str
     token_id: str
-    # Relay tokens only: the sealed upstream (``open_upstream``).
     upstream: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
@@ -107,11 +106,6 @@ def verify(token: str, *, server: str, key: str | None = None) -> RunClaims:
     )
 
 
-# --- sealed upstream (relay tokens) --------------------------------------------------
-# The backend seals the upstream server's URL and headers (credentials included) so they
-# are never readable in the token: AES-256-GCM, a key derived from the shared secret
-# (HKDF-SHA256, its own ``info``), the token id as associated data. Same scheme as
-# ``app.mcp_runtime.tokens`` in the backend.
 _RELAY_INFO: Final = b"moldy-mcp-relay-v1"
 _NONCE_BYTES: Final = 12
 

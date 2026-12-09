@@ -24,8 +24,6 @@ def _invalid() -> GateRejected:
 
 
 def _describe_call(call: Mapping[str, Any], state: Any, runtime: Any) -> str:
-    # SDK's default description repeats the arguments and omits the call ID. The
-    # requester reviews one call, so two equal queries still have distinct approvals.
     return _DESCRIPTION + call["id"]
 
 

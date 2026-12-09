@@ -12,11 +12,6 @@ import { ApiError } from '@/lib/api/client'
 import { useDeleteMemoryScope, useMemoryScopeCount } from '@/lib/hooks/use-memory'
 import type { MemoryDeletionReceipt, MemoryScopeQuery } from '@/lib/types'
 
-/**
- * Plan 15 (5.7) 전체 삭제: fetch the current count for the scope, make the person type it,
- * send it as `confirm_count`, then show the deletion receipt (what stays elsewhere too).
- * Mount it with `active` while the person is confirming; `onClose` ends the flow.
- */
 export function MemoryBulkDeleteFlow({
   query,
   active,

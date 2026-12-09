@@ -143,7 +143,7 @@ async def process_agent_purge_cleanup(
         item.attempts += 1
         try:
             await _execute_cleanup_item(db, receipt, item)
-        except Exception:  # noqa: BLE001  # noqa: BROAD_EXCEPT_OK - durable external boundary
+        except Exception:
             logger.warning(
                 "Agent purge cleanup item failed receipt=%s kind=%s",
                 receipt.id,

@@ -115,7 +115,6 @@ async def _recoverable_cursor(
         _answer([f["event"] for f in frames]) == canonical,
         "persisted journal changed the public answer",
     )
-    # Resume in the middle of a single logical answer, not just after a run boundary.
     midpoint = len(ids) // 2
     suffix: list[str] = []
     after = ids[midpoint]
@@ -167,7 +166,6 @@ async def check_start_and_recover(gate: Gate) -> dict[str, object]:
         "denied writes accepted a command",
     )
 
-    # Both incoming POSTs target different processes with the same persisted request identity.
     ra, rb = await asyncio.gather(
         gate.owner_a.send("POST", path, request),
         gate.owner_b.send("POST", path, request),
@@ -265,7 +263,6 @@ async def check_start_and_recover(gate: Gate) -> dict[str, object]:
         "retry, recovery or denied read changed durable effect counts",
     )
 
-    # This synthetic capture also feeds the independent TS HttpAgent and React probes.
     expectation = {
         "threadId": tid,
         "runId": rid,
@@ -328,7 +325,6 @@ async def check_detach(gate: Gate) -> dict[str, object]:
             state["runStatus"] in {"queued", "running"},
             "run already ended before detach",
         )
-    # Exiting the creator's response cancels only its network read, and sends no stop command.
     full = checked_sse(await gate.owner_b.send("GET", f"{base}/runs/{public}/stream"))
     _public_events(full, thread, public, "never-publish-gate-test")
     _, output = _answer(full)
@@ -379,8 +375,6 @@ async def run(selected: list[str]) -> None:
                 httpx.HTTPError,
                 psycopg.Error,
             ) as exc:
-                # Cases create independent rooms. Preserve other outcomes even if this one
-                # fails, keeping arbitrary server/SDK values out of persistent diagnostics.
                 failures.append(name)
                 results[name] = {
                     "failure": str(exc) if isinstance(exc, GateFailure) else type(exc).__name__,

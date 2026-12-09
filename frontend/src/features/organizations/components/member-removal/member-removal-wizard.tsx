@@ -31,7 +31,6 @@ interface MemberRemovalWizardProps {
   orgId: string
   orgName: string
   member: RemovalTarget | null
-  /** Members page version (`DirectoryPage.updated_at`), echoed as `If-Match`. */
   version: string
   onClose: () => void
 }
@@ -39,7 +38,6 @@ interface MemberRemovalWizardProps {
 const STEPS = [1, 2, 3] as const
 type Step = (typeof STEPS)[number]
 
-/** S15 member removal wizard over the E-02 exit-preview and removal APIs. */
 export function MemberRemovalWizard({ member, onClose, ...rest }: MemberRemovalWizardProps) {
   const t = useTranslations('orgAdmin.memberRemoval')
   return (
@@ -111,8 +109,6 @@ function WizardBody({
         },
         onError: (err) => {
           setError(errorMessage(err))
-          // The server state moved (stale version, late share): the settled mutation
-          // re-reads the preview (org-admin subtree), so start again from step 1.
           setStep(1)
         },
       },
@@ -168,7 +164,6 @@ function WizardBody({
         )}
       </DialogShell.Body>
       <DialogShell.Footer>
-        {/* Risky action: the safe choice comes first and takes the initial focus (13.12.3). */}
         <Button variant="outline" autoFocus onClick={onClose}>
           {t('cancel')}
         </Button>

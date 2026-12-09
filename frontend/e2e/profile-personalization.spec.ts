@@ -99,7 +99,6 @@ test('avatar image upload, authenticated rendering and deletion persist', async 
   const uploaded = page.waitForResponse(
     (res) => res.url().endsWith('/api/auth/me/avatar-image') && res.request().method() === 'POST',
   )
-  // A real 1x1 PNG: no external image service or production user data.
   await page.locator('input[type="file"]').setInputFiles({
     name: 'avatar.png',
     mimeType: 'image/png',
@@ -112,8 +111,6 @@ test('avatar image upload, authenticated rendering and deletion persist', async 
     avatar_mode: 'image',
     avatar_image_url: expect.any(String),
   })
-  // The upload response precedes the browser's authenticated image GET.
-  // Finish that read before reload can cancel the previous document's image.
   await expectAvatarLoaded(page)
   await page.reload()
   await expectAvatarLoaded(page)

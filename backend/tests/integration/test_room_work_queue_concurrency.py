@@ -49,7 +49,6 @@ async def test_two_requesters_serialize_in_fifo_order_while_another_agent_runs(
     finally:
         await admin.dispose()
 
-    # Even the first worker to acquire the lock cannot jump the older request.
     async with tenant_session(peer, maker=sessions) as early:
         assert set(await early.scalars(ready_room_assignment_ids())) == {head.id, independent.id}
         assert not await claim_room_assignment_slot(early, next_up.id, context=peer)

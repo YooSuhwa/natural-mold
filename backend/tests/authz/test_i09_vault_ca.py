@@ -31,7 +31,7 @@ async def test_vault_client_verifies_with_private_ca(
     provider.init(
         types.SimpleNamespace(
             vault_url="https://vault.internal:8200",
-            vault_token="t",  # noqa: S106 — dummy token for a fake client
+            vault_token="t",
             vault_kv_mount="secret",
             vault_ca_cert=ca,
         )

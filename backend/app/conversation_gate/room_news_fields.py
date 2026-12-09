@@ -101,8 +101,6 @@ def checked_room_news_result(message: ToolMessage) -> str:
         return content
     if message.status != "error" or not is_room_news_rejection(content, message.tool_call_id):
         raise _unsupported()
-    # Native serializations can omit the artifact. When present, it must describe the
-    # exact typed refusal. Neither the artifact nor any provider body goes to the model.
     code = _guard_code(content)
     if message.artifact is not None and (
         code is None or message.artifact != {ARTIFACT_KEY: {"code": code}}

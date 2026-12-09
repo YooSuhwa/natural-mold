@@ -262,7 +262,6 @@ async def test_goal_links_to_verified_source_branch_and_pins_evidence(
     assert ref
     await _publish_done(db, goal_file, ref.logical_id, in_chunk=in_chunk)
 
-    # The active sibling contains a genuine archive too, but its run did not create the goal file.
     sibling_id = uuid4()
     await graph.ainvoke(
         {"question": "다른 분기의 자료", "compact": True}, _config(goal_file, sibling_id, fork)
@@ -303,8 +302,6 @@ async def test_goal_links_to_verified_source_branch_and_pins_evidence(
     ).json() == before
     assert await db.scalar(select(func.count()).select_from(ConversationRun)) == before_runs
 
-    # A fork replay can carry the same run metadata without being the delivered stream.
-    # Never present its archive via the file receipt, even if it is the latest run-tagged tip.
     await graph.ainvoke(
         {"question": "전달되지 않은 재생", "compact": True},
         _config(goal_file, goal_file.run_id, fork),

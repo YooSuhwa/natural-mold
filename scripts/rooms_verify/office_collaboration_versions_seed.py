@@ -166,8 +166,6 @@ async def seed(room: WorkFixture, stack: TimelineStack, folder: Path) -> dict:
         second = await _publish_file(requester, room, await successor_for(room, retry), 2)
         assert first["candidateFileId"] == second["candidateFileId"]
         assert first["sha256"] != second["sha256"]
-        # Approving a private candidate creates a new public file. The editor's normal
-        # replacement command creates revision two of the file pinned by the handoff.
         assert first["publicFileId"] != second["publicFileId"]
         replacement = (
             await upload(

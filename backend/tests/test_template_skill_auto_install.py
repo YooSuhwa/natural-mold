@@ -120,7 +120,6 @@ async def test_template_skill_reuses_existing_installation(
 
     assert len(first.skill_links) == 1
     assert len(second.skill_links) == 1
-    # reuse_or_update: 두 번째 생성은 새 Skill 사본을 만들지 않고 기존 설치를 재사용.
     assert first.skill_links[0].skill_id == second.skill_links[0].skill_id
 
     skills = (await db.execute(select(Skill).where(Skill.user_id == user.id))).scalars().all()

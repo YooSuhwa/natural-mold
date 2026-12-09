@@ -12,7 +12,6 @@ import { ApiError } from '@/lib/api/client'
 import { useCreateAccessRequest } from '@/lib/hooks/use-access-requests'
 import type { RequestLevel, RequestableType } from '@/lib/types/access-request'
 
-/** Levels a member may ask for: up to "edit"; "manage" is only given by the owner (S18). */
 export const REQUEST_LEVELS: readonly RequestLevel[] = ['viewer', 'editor']
 
 interface RequestAccessDialogProps {
@@ -20,7 +19,6 @@ interface RequestAccessDialogProps {
   onOpenChange: (open: boolean) => void
   resourceType: RequestableType
   resourceId: string
-  /** Omitted when the caller may not see the name ("이 에이전트의 관리자에게 요청"). */
   resourceName?: string | null
   levels?: readonly RequestLevel[]
 }
@@ -34,7 +32,6 @@ function errorKey(error: unknown): 'alreadyGranted' | 'rateLimited' | 'failed' {
   return 'failed'
 }
 
-/** S18 "권한 요청": level + reason, sent to the resource's managers (plan 10.9). */
 export function RequestAccessDialog({
   open,
   onOpenChange,
@@ -58,7 +55,6 @@ export function RequestAccessDialog({
       reason: reason.trim() || null,
     }
     create.mutate(body, {
-      // 202 (nothing revealed) and 201/200 read the same to the requester (plan 8.4).
       onSuccess: () => {
         toast.success(t('request.sent'))
         onOpenChange(false)

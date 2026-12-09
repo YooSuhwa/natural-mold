@@ -71,8 +71,6 @@ class Worker:
 
         register_room_files()
         self.worker_id = worker_id or f"{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:6]}"
-        # Chat runs have their own workers and concurrency budget, so they never take the
-        # slots of workflow and memory jobs: a worker serves them only when asked to.
         known = registry.names()
         self.types = (
             tuple(name for name in known if name not in RUN_JOBS)
@@ -83,7 +81,6 @@ class Worker:
             raise ValueError(f"unknown job types: {sorted(set(types) - set(known))}")
         self.concurrency = concurrency
         self.poll_seconds = poll_seconds
-        # Tests pass their own session maker; production uses the database module's.
         self._maker = maker
         self._running: set[asyncio.Task[None]] = set()
         self._stop = asyncio.Event()
@@ -145,7 +142,6 @@ class Worker:
         was_full = len(self._running) == self.concurrency
         self._running.discard(task)
         if was_full:
-            # An enqueue may have woken the loop while every slot was occupied.
             wake.wake_here(self._loop_key)
 
     async def drain(self) -> None:
@@ -170,10 +166,7 @@ class Worker:
                             raise
                         logger.warning("job claim connection lost: %s", type(error.orig).__name__)
                     except OSError as error:
-                        # Opening an asyncpg connection can surface the socket error directly.
                         logger.warning("job claim connection unavailable: %s", type(error).__name__)
-                    # An enqueue wakes the claim at once; the timer covers a missed wake,
-                    # jobs that become due later and leases that run out.
                     await woken.wait(self.poll_seconds)
         finally:
             await self.drain()
@@ -182,7 +175,6 @@ class Worker:
             logger.info("job worker %s stopped", self.worker_id)
 
     async def _beat_worker(self, db: AsyncSession | None = None) -> None:
-        # A full worker only advertises. Otherwise claim_batch commits both writes.
         try:
             async with self._platform() if db is None else contextlib.nullcontext(db) as session:
                 await service.record_worker(
@@ -196,7 +188,6 @@ class Worker:
         except Exception:
             logger.exception("job worker heartbeat failed")
             if db is not None:
-                # Preserve the independent claim attempt if only registration failed.
                 await db.rollback()
 
     async def _run(self, claim: service.Claim) -> None:
@@ -214,7 +205,7 @@ class Worker:
                 )
             )
             if payload is None:
-                return  # This process lost its claim before the handler started.
+                return
 
         loop = asyncio.get_running_loop()
         expiry: asyncio.TimerHandle | None = None
@@ -363,8 +354,6 @@ async def serve(worker: Worker) -> None:
         max_size=settings.checkpointer_pool_max_size,
     )
     register_default_hooks()
-    # What the API's lifespan starts for agent runs: the same authorization service the
-    # launch rechecks against, and the writer that drains the spend the runs record.
     from fastapi import FastAPI
 
     from app.authz.runtime import close_authz_runtime, open_authz_runtime

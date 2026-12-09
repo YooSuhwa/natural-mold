@@ -250,7 +250,7 @@ async def run_children(
                 stored = await db.get(WorkflowStepRun, row.id, with_for_update=True)
                 if stored is None:
                     continue
-                if outcome.status == "waiting":  # ``block`` never pauses; never wait silently
+                if outcome.status == "waiting":
                     outcome = agent_step.StepOutcome(
                         "failed", error_code="approval_blocked", error_message="승인이 필요한 도구"
                     )

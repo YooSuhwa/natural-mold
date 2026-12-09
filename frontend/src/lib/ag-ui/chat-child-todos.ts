@@ -40,8 +40,6 @@ function ownsActivity(
     return false
   if (!parent) return true
 
-  // An activity's parent can be a message *within* the child, or the public
-  // wire alias of the message containing the delegation.
   const owners = links.filter((link) => link.messageId === parent || link.uiMessageId === parent)
   if (!owners.length) return parent === child.parentMessageId || parent === child.subagentRunId
   const parentLane = child.namespace?.at(-2)
@@ -55,7 +53,6 @@ function ownsActivity(
   })
 }
 
-/** A missing update leaves the stored plan in place; an empty update clears it. */
 export function selectAgUiChildTodos(
   activities: readonly AgUiActivitySnapshot[],
   child: ChildOwner,

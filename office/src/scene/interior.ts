@@ -17,7 +17,6 @@ function drawnTexture(
   return texture;
 }
 
-/** One shared grain map keeps cabinet fronts, end rails and worktops in the same timber family. */
 export function timberGrain() {
   return drawnTexture(256, 128, (c) => {
     c.fillStyle = "#fff8e9";
@@ -39,7 +38,6 @@ export function timberGrain() {
   });
 }
 
-/** A botanical plate and an actual calendar grid for the two wall frames. */
 function wallPrint(calendar: boolean) {
   return drawnTexture(192, 240, (c) => {
     c.fillStyle = "#efe3c7";
@@ -81,7 +79,6 @@ function wallPrint(calendar: boolean) {
   });
 }
 
-/** Flat woven surfaces and contact shadows never change the walkable floor. */
 export function interiorSurfaces() {
   const weave = drawnTexture(512, 256, (c) => {
     c.clearRect(0, 0, 512, 256);
@@ -113,7 +110,6 @@ export function interiorSurfaces() {
     c.fillStyle = g;
     c.fillRect(0, 0, 128, 128);
   });
-  // Diffuse daylight projected through the four panes onto the varnished floor.
   const daylight = drawnTexture(384, 256, (c) => {
     c.filter = "blur(8px)";
     c.fillStyle = "rgba(255,226,163,.65)";

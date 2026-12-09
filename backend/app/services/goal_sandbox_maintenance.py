@@ -48,7 +48,6 @@ from app.services.goal_sandbox_profile import goal_sandbox_provider_fingerprint
 
 logger = logging.getLogger(__name__)
 _OPERATION_TTL = timedelta(minutes=3)
-# Leave ample time to commit/release the database fence after the provider returns.
 _PROVIDER_TIMEOUT = 75
 _PER_ORG_BATCH = 10
 
@@ -127,8 +126,6 @@ async def _recover(db: AsyncSession, claim: leases.SandboxClaim) -> None:
             if output_manifest(files) != expected:
                 await leases.mark_unresolved(db, claim, "corrupt_output")
                 return
-            # publish_outputs atomically links each file, verifying any replay;
-            # the workspace and current policy stay locked through publication.
             await finish_then_cancel(asyncio.to_thread(publish_outputs, directory, files))
         if manifest and claim.output_run_id is not None:
             await index_goal_outputs(
@@ -146,8 +143,6 @@ async def _recover(db: AsyncSession, claim: leases.SandboxClaim) -> None:
 
 async def _apply(db: AsyncSession, claim: leases.SandboxClaim) -> None:
     scope = claim.scope
-    # Keep the permission locks in the same order as a normal writer. A stale
-    # receipt must not recreate a deleted conversation or overwrite a new goal.
     scope_current = claim.action != "recover" or await goal_scope_is_current(db, scope)
     if not await leases.lock_operation(db, claim):
         return
@@ -242,8 +237,6 @@ async def _sweep_org(
 
 
 async def maintain_goal_sandboxes(*, maker: Callable[[], AsyncSession] | None = None) -> None:
-    # Read only identity pairs of workspaces needing attention at platform scope,
-    # so an installation using only per-call sandboxes does one empty lookup.
     listing_session = (
         platform_session("scheduler.retention_gc")
         if maker is None

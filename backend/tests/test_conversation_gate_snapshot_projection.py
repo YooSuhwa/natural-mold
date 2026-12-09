@@ -402,7 +402,6 @@ async def test_shared_run_metadata_retains_start_run_metrics_without_free_fields
 
 
 async def test_server_id_must_be_bound_to_the_appropriate_field() -> None:
-    # The run of digits straddles UUID fields and matches the local phone rule.
     value = "59843844-1701-4500-99fd-4d8cc3049d64"
     snapshot = AgUiSnapshot(thread_id=_public_id(0), checkpoint_id=value)
     policy = GatePolicy(tenant_id=uuid4(), mode="enforce")

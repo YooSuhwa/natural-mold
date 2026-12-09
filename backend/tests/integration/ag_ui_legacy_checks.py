@@ -80,7 +80,6 @@ async def assert_standard_resume(
     ):
         monkeypatch.setattr(module, "async_session", case.db)
     monkeypatch.setattr(settings, "e2e_scripted_model_enabled", True)
-    # The registry is initialized during collection, before this scoped setting takes effect.
     monkeypatch.setitem(PROVIDER_MAP, "e2e_scripted", E2EScriptedChatModel)
     monkeypatch.setattr(settings, "prepared_run_lease_enabled", False)
     effects: list[str] = []
@@ -103,8 +102,6 @@ async def assert_standard_resume(
             async with case.db() as db:
                 yield db
 
-        # Observe command authorization and the real worker independently of the
-        # projection consumer; the old and new graphs share only the PostgreSQL saver.
         async def empty_attachment(*_args: object) -> StreamingResponse:
             return StreamingResponse(iter(()), media_type="text/event-stream")
 

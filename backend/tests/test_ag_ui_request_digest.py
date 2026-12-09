@@ -100,7 +100,6 @@ async def test_cancelled_receipt_replay_cannot_introduce_a_null_payload_or_non_j
         "messages": [],
         "resume": [entry],
     }
-    # Hold the accepted continuation at the dispatch boundary to verify admission counts.
     dispatch = AsyncMock()
     monkeypatch.setattr("app.services.ag_ui_deferred_delivery.dispatch_ag_ui_run", dispatch)
     attach = AsyncMock(side_effect=lambda *_: StreamingResponse(iter([])))

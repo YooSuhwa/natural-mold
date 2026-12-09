@@ -27,7 +27,7 @@ from tests.authz.h03_support import (
 
 pytestmark = pytest.mark.asyncio
 BASE = f"/api/orgs/{TEST_ORG_ID}/usage"
-TODAY = date.today()  # noqa: DTZ011 - matches the server-local usage window
+TODAY = date.today()
 
 
 def _spend(table: type, org: UUID, cost: str, **target: UUID) -> object:
@@ -51,7 +51,7 @@ async def world_agent(db: AsyncSession) -> UUID:
         [
             _spend(DailySpendUser, TEST_ORG_ID, "1.5", user_id=ME.id),
             _spend(DailySpendUser, TEST_ORG_ID, "0.5", user_id=OTHER.id),
-            _spend(DailySpendUser, OTHER_ORG_ID, "9", user_id=ME.id),  # same user, other org
+            _spend(DailySpendUser, OTHER_ORG_ID, "9", user_id=ME.id),
             _spend(DailySpendAgent, TEST_ORG_ID, "2", agent_id=agent.id),
             _spend(DailySpendAgent, OTHER_ORG_ID, "7", agent_id=agent.id),
         ]
@@ -92,7 +92,7 @@ async def test_window_excludes_older_days(
 async def test_company_auditor_without_membership_may_view(
     client: AsyncClient, test_app: FastAPI, db: AsyncSession
 ) -> None:
-    await grant_company_role(db, FOREIGN.id, "auditor")  # member of the sibling org only
+    await grant_company_role(db, FOREIGN.id, "auditor")
     with acting_as(test_app, FOREIGN, OTHER_ORG_ID):
         response = await client.get(BASE)
     assert response.status_code == 200 and response.json()["total_cost_usd"] == 2.0

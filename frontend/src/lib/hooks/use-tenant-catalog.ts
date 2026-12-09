@@ -14,7 +14,6 @@ import type {
 } from '@/lib/types/tenant-admin'
 import { useTenantMutation } from './use-tenant-admin'
 
-/** S07 reads: company admins only (`can_manage_tenant_catalog`); no retry on 403/404. */
 export function useTenantModels(tenantId: string) {
   return useQuery({
     queryKey: tenantAdminKeys.models(tenantId),

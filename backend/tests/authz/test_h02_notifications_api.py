@@ -52,7 +52,7 @@ async def test_only_my_rows_of_the_current_org_are_listed_and_counted(
     assert items[0]["actor"] == {"id": str(OTHER_USER_ID), "display_name": "Other"}
     count = (await client.get(f"{PATH}/unread-count")).json()
     assert count == {"total": 1, "by_org": {str(TEST_ORG_ID): 1, str(OTHER_ORG_ID): 2}}
-    for row in (stranger, company):  # another user's row; company row for a non-admin
+    for row in (stranger, company):
         assert (await client.post(f"{PATH}/{row.id}/read")).status_code == 404
         assert (await client.delete(f"{PATH}/{row.id}")).status_code == 404
 
@@ -93,9 +93,7 @@ async def test_read_one_read_all_unread_filter_and_delete(
     unread = (await client.get(PATH, params={"unread": True})).json()["items"]
     assert [i["id"] for i in unread] == [str(two.id)]
     assert (await client.post(f"{PATH}/read-all")).json() == {"updated": 1}
-    assert (await client.get(f"{PATH}/unread-count")).json()["by_org"] == {
-        str(OTHER_ORG_ID): 1  # read-all stays in the current organization
-    }
+    assert (await client.get(f"{PATH}/unread-count")).json()["by_org"] == {str(OTHER_ORG_ID): 1}
     assert (await client.delete(f"{PATH}/{two.id}")).status_code == 204
     assert {row.id for row in await rows(TEST_USER_ID)} == {one.id, elsewhere.id}
 
@@ -105,10 +103,10 @@ async def test_targets_the_recipient_can_no_longer_see_are_masked(
 ) -> None:
     tool = await add_tool(db, owner=OTHER_USER_ID, name="영업 리포트")
     await push(db, target=Target("tool", tool.id, tool.name), actor=OTHER_USER_ID, level="viewer")
-    authz.use()  # enforce, no tuples: the tool is hidden from the recipient
+    authz.use()
     [hidden] = (await client.get(PATH)).json()["items"]
     assert hidden["target"] == {"type": "tool", "id": None, "name": None, "accessible": False}
-    assert hidden["actor"] is None  # who shared it is withheld too
+    assert hidden["actor"] is None
     assert (hidden["link"], hidden["payload"]) == (None, {"level": "viewer"})
     assert "영업" not in str(hidden)
     authz.use(allow(("can_use", f"tool:{tool.id}")))
@@ -121,7 +119,7 @@ async def test_targets_the_recipient_can_no_longer_see_are_masked(
     }
     assert shown["link"] == "/tools"
     assert shown["actor"]["id"] == str(OTHER_USER_ID)
-    authz.use(client=Unavailable())  # outage: masked, not a failing bell
+    authz.use(client=Unavailable())
     response = await client.get(PATH)
     assert response.status_code == 200
     assert response.json()["items"][0]["target"]["accessible"] is False

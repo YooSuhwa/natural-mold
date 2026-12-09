@@ -79,8 +79,6 @@ it('replaces the scoped cumulative prefix in one detail row and yields to the ca
   expect(preview).toHaveAttribute('data-room-progress-version', '2')
   expect(preview.querySelector('[data-room-progress-body]')?.textContent).toBe(cumulative)
 
-  // A final can arrive before the assignment status frame. The earlier stream
-  // projection must disappear in that render, including when the text matches.
   page.rerender(
     <RoomAssignmentDetail
       {...props}

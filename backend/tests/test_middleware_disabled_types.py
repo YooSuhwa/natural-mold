@@ -62,7 +62,6 @@ def test_the_catalog_keeps_disabled_entries_so_existing_agents_can_remove_them()
 @pytest.mark.parametrize(
     ("middleware_type", "params"),
     [
-        # Each of these builds when the disabled check is gone.
         ("shell_tool", {}),
         ("anthropic_bash_tool", {}),
         ("llm_tool_emulator", {}),
@@ -94,7 +93,7 @@ def test_stored_startup_commands_never_reach_a_host_shell(tmp_path: Path) -> Non
     agent.invoke({"messages": [{"role": "user", "content": "hi"}]})
 
     assert [type(m).__name__ for m in built] == ["ToolRetryMiddleware"]
-    assert not marker.exists()  # a ShellToolMiddleware would run it in before_agent
+    assert not marker.exists()
 
 
 def test_newly_disabled_types_keeps_what_the_agent_already_had() -> None:
@@ -185,7 +184,7 @@ async def test_an_agent_that_already_has_one_still_saves_and_can_drop_it(
     agent_id = created.json()["id"]
     agent = await db.get(Agent, uuid.UUID(agent_id))
     assert agent is not None
-    agent.middleware_configs = [{"type": "shell_tool", "params": {}}]  # saved before P0
+    agent.middleware_configs = [{"type": "shell_tool", "params": {}}]
     await db.commit()
 
     kept = await client.put(

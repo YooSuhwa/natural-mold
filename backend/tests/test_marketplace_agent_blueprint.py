@@ -657,11 +657,9 @@ async def test_create_agent_from_uninstalled_blueprint_is_blocked(
     uninstall_response = await client.delete(f"/api/marketplace/installations/{installation_id}")
     assert uninstall_response.status_code in (200, 204), uninstall_response.text
 
-    # Detail GET is hidden (404)…
     detail_response = await client.get(f"/api/agent-blueprints/{blueprint_id}")
     assert detail_response.status_code == 404, detail_response.text
 
-    # …and create-agent must agree rather than succeed.
     create_response = await client.post(
         f"/api/agent-blueprints/{blueprint_id}/create-agent",
         json={"name": "Should Not Exist", "model_id": str(model.id)},
@@ -2009,7 +2007,6 @@ async def test_agent_blueprint_list_after_uninstall_and_reinstall(
     delete_response = await client.delete(f"/api/marketplace/installations/{first_installation_id}")
     assert delete_response.status_code == 204, delete_response.text
 
-    # The soft-uninstalled blueprint must vanish from list + detail.
     after_uninstall = await client.get("/api/agent-blueprints")
     assert after_uninstall.status_code == 200, after_uninstall.text
     assert all(row["id"] != first_blueprint_id for row in after_uninstall.json())
@@ -2029,8 +2026,6 @@ async def test_agent_blueprint_list_after_uninstall_and_reinstall(
     assert list_response.status_code == 200, list_response.text
     rows = list_response.json()
     ids = [row["id"] for row in rows]
-    # Exactly one active blueprint, zero ghosts (the soft-uninstalled
-    # first copy is hidden).
     assert ids.count(second_blueprint_id) == 1
     assert first_blueprint_id not in ids
     assert all(row["install_status"] != "uninstalled" for row in rows)
@@ -2376,7 +2371,7 @@ async def test_tool_approval_settings_travel_by_name_and_land_on_the_new_rows(
     }
     capabilities = dict(payload["capabilities"])
     mcp_tool = dict(capabilities["mcp_tools"][0])
-    mcp_tool["server"] = {**mcp_tool["server"], "headers": {}}  # publishable without a bind
+    mcp_tool["server"] = {**mcp_tool["server"], "headers": {}}
     capabilities["mcp_tools"] = [mcp_tool]
     payload["capabilities"] = capabilities
     version.payload = payload

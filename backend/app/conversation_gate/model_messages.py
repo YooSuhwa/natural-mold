@@ -58,7 +58,6 @@ def message_text(message: BaseMessage) -> str:
         size += len(parts[-1])
         if size > MAX_QUEUE_INPUT_BYTES:
             raise GateRejected(GateReason.LIMIT_EXCEEDED)
-    # Offsets in each provider block do not constrain where an entity can start or end.
     return "".join(parts)
 
 
@@ -123,8 +122,6 @@ async def _refusal_metadata(
             ):
                 raise GateRejected(GateReason.POLICY_BLOCKED)
             ident = await checked_history_input_id(policy, ref["id"], direction=direction)
-            # Canonical messages have a single text field. Also retain the digest for legacy
-            # block-shaped history originally checkpointed before this policy was enabled.
             whole = {"id": ident, "kind": "content", "key": []}
             if whole not in safe[BLOCKED_SLOTS]:
                 safe[BLOCKED_SLOTS].append(whole)

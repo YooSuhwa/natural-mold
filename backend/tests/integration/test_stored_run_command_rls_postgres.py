@@ -163,7 +163,6 @@ async def test_first_commands_share_no_uncommitted_company_key(
                         text("select cardinality(pg_blocking_pids(:pid))"), {"pid": backend_pid}
                     ):
                         await asyncio.sleep(0.01)
-            # No key or command from this transaction can be reused after rollback.
             await first.rollback()
     run_id, input_id, _ = task.result()
     async with tenant_session(context, maker=maker) as reader:

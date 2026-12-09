@@ -34,7 +34,7 @@ def queue() -> DailySpendUpdateQueue:
     """Fresh queue per test, wired to the test session factory."""
 
     q = DailySpendUpdateQueue(flush_interval_sec=0.1, batch_size=50, max_queue_size=1000)
-    q._session_factory = TestSession  # type: ignore[assignment] — test-only override
+    q._session_factory = TestSession
     return q
 
 
@@ -56,7 +56,7 @@ def _entry(
         tokens_in=tokens_in,
         tokens_out=tokens_out,
         cost_usd=Decimal(cost),
-        org_id=ORG_ID,  # F-14: aggregates are keyed (org_id, date, target)
+        org_id=ORG_ID,
         tenant_id=TENANT_ID,
     )
 
@@ -129,7 +129,6 @@ async def test_loop_flushes_after_interval(queue: DailySpendUpdateQueue) -> None
     await queue.start()
     try:
         queue.add(_entry(user_id))
-        # Wait up to 1.5s for the loop to flush (interval is 0.1s).
         for _ in range(15):
             async with TestSession() as db:
                 rows = (await db.execute(select(DailySpendUser))).scalars().all()
@@ -147,13 +146,11 @@ async def test_stop_drains_remaining_entries(queue: DailySpendUpdateQueue) -> No
     """``stop`` flushes whatever is buffered before cancelling the task."""
 
     user_id = uuid.uuid4()
-    # Use a long flush interval so the loop won't fire on its own.
-    queue._flush_interval = 30.0  # type: ignore[assignment]
+    queue._flush_interval = 30.0
     await queue.start()
     try:
         for _ in range(5):
             queue.add(_entry(user_id, tokens_in=1, tokens_out=1, cost="0.0001"))
-        # Give the loop a beat to pick up the first entry.
         await asyncio.sleep(0.05)
     finally:
         await queue.stop()
@@ -211,7 +208,7 @@ async def test_distinct_dates_create_separate_rows(queue: DailySpendUpdateQueue)
     user_id = uuid.uuid4()
     yesterday = date_type.today().replace(day=max(1, date_type.today().day - 1))
     today = date_type.today()
-    if yesterday == today:  # first of month edge — skip
+    if yesterday == today:
         return
 
     await queue._flush_batch(
@@ -229,7 +226,6 @@ async def test_distinct_dates_create_separate_rows(queue: DailySpendUpdateQueue)
 @pytest.mark.asyncio
 async def test_decimal_cost_precision_preserved(queue: DailySpendUpdateQueue) -> None:
     user_id = uuid.uuid4()
-    # Sub-cent precision (Anthropic Haiku territory).
     await queue._flush_batch(
         [
             _entry(user_id, cost="0.00000037"),
@@ -239,7 +235,6 @@ async def test_decimal_cost_precision_preserved(queue: DailySpendUpdateQueue) ->
     async with TestSession() as db:
         rows = (await db.execute(select(DailySpendUser))).scalars().all()
         assert len(rows) == 1
-        # 0.00000037 + 0.00000063 = 0.00000100
         assert rows[0].total_cost_usd == Decimal("0.00000100")
 
 
@@ -262,7 +257,6 @@ async def test_stop_waits_for_an_in_flight_database_write(
     queue.add(_entry(user_id))
     await asyncio.wait_for(started.wait(), 5)
     stopping = asyncio.create_task(queue.stop())
-    # Let shutdown start while the entry is already out of the queue.
     await asyncio.sleep(0)
     release.set()
     await asyncio.wait_for(stopping, 5)

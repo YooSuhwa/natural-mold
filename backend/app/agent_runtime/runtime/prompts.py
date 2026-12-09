@@ -12,8 +12,6 @@ def _system_prompt_with_temporal_context(system_prompt: str) -> str:
 
     fence = current_run_fence()
     reference = fence.started_at if fence else None
-    # ConversationRun.started_at is UTC in a timezone-naive database column. A new
-    # worker must give "today" the meaning it had when this same run began.
     if reference is not None and reference.tzinfo is None:
         reference = reference.replace(tzinfo=UTC)
     block = build_temporal_context_prompt(now=reference).strip()
@@ -31,7 +29,6 @@ def _memory_tool_instruction_prompt(*, user_scope: bool = True) -> str:
             "preferences and `save_agent_memory` for this agent's operating notes.\n"
         )
     else:
-        # This run reaches only this agent's memory (a schedule): one tool.
         which = (
             "call `save_agent_memory` instead of only describing what you would do. This "
             "run cannot reach the user's personal memory.\n"

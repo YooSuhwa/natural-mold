@@ -55,7 +55,6 @@ class CommandWork:
         proposal: UUID | None = None,
         key: UUID | None = None,
     ) -> RoomCommandReceipt:
-        # Each call starts from the persisted state as a new command delivery would.
         async with TestSession() as db:
             receipt = await apply_room_work_command(
                 db,
@@ -133,7 +132,6 @@ async def make_command_work(db: AsyncSession, *, strict_cost: bool = False) -> C
         await db.scalars(select(RoomAssignment).where(RoomAssignment.request_id == request.id))
     ).one()
     ref = f"room:{room.id}"
-    # Only the requester holds can_run on either agent.
     rights = tuples(manager.user_id, ("can_view", ref), ("can_manage_work", ref)) | tuples(
         scene.actor.user_id, ("can_archive", ref)
     )

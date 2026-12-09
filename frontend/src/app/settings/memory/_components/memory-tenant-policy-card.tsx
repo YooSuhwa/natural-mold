@@ -28,7 +28,6 @@ type SwitchKey = (typeof SWITCHES)[number]
 type PolicyKey = keyof MemoryTenantPolicyValues
 const KEYS: readonly PolicyKey[] = ['default_mode', 'allowed_modes', ...SWITCHES]
 
-/** Allowed modes in the chooser's order, so order alone never reads as a change. */
 function ordered(modes: MemoryApprovalMode[]): MemoryApprovalMode[] {
   return APPROVAL_MODES.filter((mode) => modes.includes(mode))
 }
@@ -40,10 +39,6 @@ function sameValue(key: PolicyKey, a: MemoryTenantPolicyValues, b: MemoryTenantP
   return a[key] === b[key]
 }
 
-/**
- * The tenant memory policy (plan 15, 5.11, Q9): allowed and default approval modes and the
- * tenant switches. Company and personal tenants share the keys; only the defaults differ.
- */
 export function MemoryTenantPolicyCard() {
   const t = useTranslations('appSettings.memory.tenantPolicy')
   const tMode = useTranslations('appSettings.memory.mode')
@@ -101,7 +96,6 @@ function TenantPolicyForm({ policy }: { policy: MemoryTenantPolicy }) {
     return values[key] ? t('on') : t('off')
   }
 
-  /** "기본값: …" when the shown value differs from the tenant kind's default. */
   function defaultNote(key: PolicyKey): ReactNode {
     if (sameValue(key, shown, policy.defaults)) return null
     return (
@@ -114,7 +108,6 @@ function TenantPolicyForm({ policy }: { policy: MemoryTenantPolicy }) {
     )
   }
 
-  /** The shared memo reaches every user of the agent and is only reference for the model. */
   function notice(key: PolicyKey): ReactNode {
     if (key !== 'shared_memo_proposals') return null
     return (
@@ -143,7 +136,6 @@ function TenantPolicyForm({ policy }: { policy: MemoryTenantPolicy }) {
         checked ? [...prev.allowed_modes, mode] : prev.allowed_modes.filter((m) => m !== mode),
       )
       if (allowed.length === 0) return prev
-      // The default must stay among the allowed modes (MEMORY_POLICY_DEFAULT_NOT_ALLOWED).
       const defaultMode = allowed.includes(prev.default_mode) ? prev.default_mode : allowed[0]
       return { ...prev, allowed_modes: allowed, default_mode: defaultMode }
     })

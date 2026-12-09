@@ -119,7 +119,7 @@ async def resolve_agent_context(
     if agent is None or (room and agent.runtime_profile != AGENT_RUNTIME_PROFILE_STANDARD):
         raise agent_not_found()
 
-    agent = await runnable_agent(db, agent, context)  # F-03: no broken links (10.6)
+    agent = await runnable_agent(db, agent, context)
 
     try:
         runtime_policy = snapshot_from_conversation(conv)
@@ -239,7 +239,6 @@ async def resolve_agent_context(
     if not room:
         effective_prompt = stream_attr("with_user_display_name_context")(effective_prompt, user)
 
-    # Decided once per run: a run keeps the graph it was built with (``app.feature_settings``).
     steerable = not room and (
         settings.inbox_agent_sources_enabled
         or (
@@ -312,14 +311,11 @@ async def resolve_agent_context(
 
     if not room:
         cfg.workflow_tools = await specs_for_agent(db, context, agent.id)
-    # Ordinary conversations only: a side chat or the hidden room of independent work
-    # neither searches nor is found.
     cfg.past_conversations = (
         conv.source == "ui"
         and runtime_policy.effective.past_conversations
         and (await effective_setting(db, CHAT_PAST_CONVERSATIONS, context)).value is True
     )
-    # The same conversations the agent can look up; the target's side is the user's choice.
     cfg.conversation_messages = (
         conv.source == "ui"
         and runtime_policy.effective.conversation_messages
@@ -340,8 +336,6 @@ async def resolve_agent_context(
         cfg.async_subagents = await async_subagent_targets(
             db, conv, context, runtime_policy.effective, cfg.subagents_config
         )
-    # ``.update`` (not ``=``) so the subagent secrets already unioned into the
-    # set by ``build_subagents_config`` above survive (ADR-021 H1).
     cfg.secret_values.update(collect_cfg_secret_values(cfg))
     return cfg
 
@@ -375,11 +369,8 @@ async def _resolve_skill_builder_agent_context(
         raise conversation_not_found()
     await require_private_conversation(db, conv.id, context)
 
-    # F-13: session owner + target decision (skill can_edit / cap_create_skill).
     session = await load_skill_builder_run_session(db, conv.id, context)
     if session is None:
-        # 빌더 대화인데 매칭 세션이 없거나 남의 세션 — 접근 불가로 통일
-        # (enumeration-safe 404).
         raise conversation_not_found()
 
     if session.draft_workspace_path is not None and (
@@ -393,13 +384,9 @@ async def _resolve_skill_builder_agent_context(
         raise system_llm_not_configured() from exc
 
     if not session.draft_workspace_path:
-        # start v2가 항상 채우지만, 방어적으로 재생성 (멱등).
         session.draft_workspace_path = skill_draft_workspace.create_workspace(session.id)
         await db.flush()
 
-    # AD-4 — 세션 동의를 정책 제외 목록으로 스레딩. 드래프트가 지금
-    # ``requires_network`` 상태면 기록된 동의가 있어도 무시한다 (동의 이후
-    # 드래프트가 네트워크 요구로 바뀌었을 수 있음 — 매 resolve 재검증).
     from app.agent_runtime.skill_builder.tools import SESSION_CONSENT_ELIGIBLE_TOOLS
 
     consented_tools: list[str] = []
@@ -408,7 +395,6 @@ async def _resolve_skill_builder_agent_context(
         consented_tools = sorted(
             name for name in (session.tool_consents or {}) if name in SESSION_CONSENT_ELIGIBLE_TOOLS
         )
-        # 아직 동의되지 않은 eligible 도구 → 승인 카드에 동의 옵션 노출.
         consent_offer_tools = sorted(SESSION_CONSENT_ELIGIBLE_TOOLS - set(consented_tools))
 
     identity = resolve_agent_run_identity(
@@ -426,7 +412,6 @@ async def _resolve_skill_builder_agent_context(
         model_name=resolved.model_name,
         api_key=resolved.api_key,
         base_url=resolved.base_url,
-        # 자리표시자 — ``_prepare_skill_builder_components`` 가 prompt.md로 교체.
         system_prompt=agent.system_prompt,
         tools_config=[],
         thread_id=str(conv.id),

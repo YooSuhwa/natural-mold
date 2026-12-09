@@ -41,7 +41,6 @@ async def test_admitted_run_flushes_before_next_chunk_without_affecting_sibling(
             await asyncio.wait_for(active.wait(), timeout=1.0)
             assert len(active_ids) == 1
             assert not other.is_set()
-            # Advance both real stream writers through their normal final flush.
             async for _ in admitted:
                 pass
             async for _ in sibling:

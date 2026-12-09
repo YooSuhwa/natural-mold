@@ -51,7 +51,6 @@ from app.services.readiness_items import BLOCKING, LinkAssessor, ReadinessItem, 
 class Readiness:
     agent: Agent
     items: tuple[ReadinessItem, ...]
-    # Agents (root and one-hop children) whose configuration the caller may view.
     visible: frozenset[UUID] = frozenset()
 
     @property
@@ -119,7 +118,7 @@ async def agent_items(
     items += [assess.skill(link) for link in agent.skill_links]
     items += assess.middlewares()
     if not root:
-        return items  # runs are one hop deep
+        return items
     for link in agent.sub_agent_links:
         item = assess.sub_agent(link)
         items.append(item)
@@ -128,8 +127,6 @@ async def agent_items(
         child = link.sub_agent
         child_identity = derive_child_agent_run_identity(identity, child)
         for child_item in await agent_items(db, authz, context, child, child_identity, root=False):
-            # A child middleware that fails preparation fails the parent run, whatever the
-            # link: the child is prepared with the parent (subagents.build_subagents_config).
             fails_run = child_item.kind == "middleware" and child_item.required
             child_item.required = child_item.required and (item.required or fails_run)
             items.append(child_item)
@@ -182,7 +179,7 @@ def _shown(item: ReadinessItem, *, full: bool) -> dict[str, Any]:
     if item.credential is not None and (full or item.result == "connect_by_me"):
         body["credential"] = item.credential
     body["action"] = item.action
-    if item.missing_tools:  # ``unavailable``: itemized only for a caller who views settings
+    if item.missing_tools:
         body["missing_tools"] = sorted(item.missing_tools)
     return body
 
@@ -209,7 +206,7 @@ def present(readiness: Readiness) -> dict[str, Any]:
         "identity_mode": readiness.agent.identity_mode,
         "items": items,
     }
-    if readiness.can_view_config:  # G-04: the chat gate matches a 409 to its agent
+    if readiness.can_view_config:
         body["agent_id"] = str(readiness.agent.id)
     return body
 
@@ -234,7 +231,7 @@ async def summaries(
             except AppError as error:
                 if error.status not in (403, 404):
                     raise
-                cached = readiness_cache.HIDDEN  # cached too: same answer, same cost
+                cached = readiness_cache.HIDDEN
             readiness_cache.put(key, cached)
         if cached is not readiness_cache.HIDDEN:
             out[str(agent_id)] = cached

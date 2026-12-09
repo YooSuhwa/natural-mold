@@ -15,7 +15,7 @@ from app.models.message_event import MessageEventChunk
 from app.services.ag_ui_journal import JournalPage, read_journal_page
 from app.services.trace_storage import append_events
 from tests.authz.i06_rls_lab import async_url, rls_lab
-from tests.authz.test_goal_rls_integration import _actor, _conversation  # noqa: PLC2701
+from tests.authz.test_goal_rls_integration import _actor, _conversation
 
 pytestmark = pytest.mark.integration
 
@@ -100,7 +100,6 @@ async def test_journal_advances_only_on_committed_contiguous_events(
 
                 await _append(writer, own.conversation, own.run, 40)
                 await writer.commit()
-                # A retained tail beyond a missing chunk cannot be sent as a continuation.
                 with lab.admin.begin() as admin:
                     deleted = admin.execute(
                         sa.delete(MessageEventChunk).where(

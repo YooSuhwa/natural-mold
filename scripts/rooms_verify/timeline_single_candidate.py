@@ -1,6 +1,5 @@
 """Verify automatic Room assignment through real commands, roster changes, and worker delivery."""
 
-# ruff: noqa: S101 -- these receipts are acceptance criteria.
 import asyncio
 from dataclasses import replace
 from pathlib import Path

@@ -32,8 +32,6 @@ export function useResourceContextComposer(
   }>(() => ({ resetKey, refs: initialReferences }))
   const references = Object.is(selection.resetKey, resetKey) ? selection.refs : EMPTY_REFERENCES
   const runConfigCustom = useAuiState((state) => state.composer.runConfig.custom ?? EMPTY_CUSTOM)
-  // Zod rebuilds field order (and trims text). Compare the same canonical shape
-  // written to runConfig, otherwise equivalent refs can trigger an update loop.
   const selectedKey = JSON.stringify(
     references.length ? resourceContextMetadata(references).resource_context : [],
   )

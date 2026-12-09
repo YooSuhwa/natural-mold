@@ -80,7 +80,7 @@ async def test_probe_states_cache_and_down_alert(caplog: pytest.LogCaptureFixtur
     healthy = _Store()
     first = await ops_health.fga_health(_config(), opener=healthy.opener)
     again = await ops_health.fga_health(_config(), opener=healthy.opener)
-    assert (first.status, healthy.calls, again) == ("ok", 1, first)  # cached within TTL
+    assert (first.status, healthy.calls, again) == ("ok", 1, first)
     assert first.latency_ms is not None and first.last_success_at is not None
 
     ops_health.reset()
@@ -97,7 +97,7 @@ async def test_probe_states_cache_and_down_alert(caplog: pytest.LogCaptureFixtur
     ops_health._cached = cached.model_copy(update={"checked_at": expired})
     assert (await ops_health.fga_health(_config(), opener=down.opener)).status == "down"
     messages = [record.getMessage() for record in caplog.records]
-    assert messages.count("authz_openfga_down") == 1  # once per transition
+    assert messages.count("authz_openfga_down") == 1
     assert "authz_check_latency_ms" in messages
 
 

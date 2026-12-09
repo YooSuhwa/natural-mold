@@ -59,7 +59,6 @@ vi.mock('jotai', async (importOriginal) => {
   }
 })
 
-// Mock the sidebar UI components to avoid base-ui complexity
 vi.mock('@/components/ui/sidebar', () => ({
   Sidebar: ({ children, ...props }: { children: React.ReactNode }) => (
     <aside data-testid="sidebar" {...props}>
@@ -146,8 +145,6 @@ vi.mock('@/components/ui/dropdown-menu', () => ({
   DropdownMenuSeparator: () => <hr />,
 }))
 
-// The switcher needs OrgContextProvider (mounted by AppLayout); it has its own
-// tests in organization-switcher.test.tsx and org-switch-reset.test.tsx.
 vi.mock('@/components/layout/organization-switcher', () => ({
   OrganizationSwitcher: () => null,
 }))

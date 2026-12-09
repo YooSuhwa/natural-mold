@@ -68,8 +68,6 @@ function UploadForm({ roomId, versions, onChanged }: RoomFilesUploadProps) {
   }
   const currentHead = previous && heads.get(previous.file_id)
   const changedHead = previous && previous.id !== currentHead?.id
-  // A lost response might itself have advanced the head. Its retry must carry the exact
-  // client ID and the original expected version until the service returns its receipt.
   const needsSelection = feedback === 'conflict' || (changedHead && !busy && feedback !== 'failed')
   const options = [
     { value: 'new', label: t('newFile') },

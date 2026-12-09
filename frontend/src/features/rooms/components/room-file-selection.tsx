@@ -28,7 +28,6 @@ interface Selection {
 const RoomFileSelection = createContext<Selection | null>(null)
 export const useRoomFileSelection = () => useContext(RoomFileSelection)
 
-/** Mounted within one signed-in user's active organization and selected room. Only opaque intent survives resnapshot. */
 export function RoomFileSelectionProvider({ children }: { children: ReactNode }) {
   const [review, setReview] = useState<CandidateReview | null>(null)
   const open = useCallback((assignmentId: string, versionId: string) => {
@@ -40,7 +39,6 @@ export function RoomFileSelectionProvider({ children }: { children: ReactNode })
   return <RoomFileSelection.Provider value={value}>{children}</RoomFileSelection.Provider>
 }
 
-/** Reopen only after the server has bound the requester, original member period, task and exact private candidate. */
 export function RestoreRoomFileReview({
   roomId,
   assignments,

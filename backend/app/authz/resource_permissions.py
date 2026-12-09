@@ -31,7 +31,6 @@ from app.models.tool import Tool
 PermissionRow = Tool | McpServer | Credential | Skill
 
 _SHAREABLE: Final = ("can_use", "can_view", "can_edit", "can_share", "can_delete")
-# model.fga vocabulary per type (credentials have no separate ``can_view``).
 PERMISSIONS: Final[dict[str, tuple[str, ...]]] = {
     "tool": _SHAREABLE,
     "mcp_server": _SHAREABLE,
@@ -47,12 +46,10 @@ MODELS: Final[dict[str, type[PermissionRow]]] = {
 _PLATFORM_LEGACY: Final = frozenset({"can_use", "can_view"})
 MAX_IDS: Final = 100
 VISIBLE: Final = "can_use"
-# Shadow samples per request while the type is not enforced.
 SHADOW_SAMPLE_ROWS: Final = 3
 
 
 def _platform(kind: str) -> bool:
-    # System credentials stay behind the SUPER system-credential routes.
     return kind != "credential"
 
 

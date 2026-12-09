@@ -86,7 +86,6 @@ def test_an_organization_can_turn_off_what_the_company_allows() -> None:
 
 
 def test_an_organization_value_left_from_before_cannot_exceed_the_company() -> None:
-    # The company turned the feature off after the organization had turned it on.
     decided = decide(CHAT_STEER, stored_values(_on(False), _on(True)))
 
     assert (decided.value, decided.blocked_by, decided.reason) == (False, "company", "company_off")
@@ -129,7 +128,6 @@ def test_an_organization_cannot_save_more_than_the_company_allows() -> None:
     assert check_storable(CHAT_STEER, "organization", True, allowed) is True
     assert check_storable(CHAT_STEER, "organization", False, stored_values({})) is False
     assert check_storable(CHAT_STEER, "organization", None, stored_values({})) is None
-    # A personal tenant has it on by default, so its organization may keep it on.
     assert check_storable(CHAT_STEER, "organization", True, stored_values(PERSONAL)) is True
 
 
@@ -181,7 +179,6 @@ def test_a_feature_is_off_while_the_one_it_needs_is_off() -> None:
 
     stored = stored_values({"features": {"base": True}})
     assert decide("extra", stored, registry=registry).value is True
-    # The user may turn off what the company allows, never on.
     off = decide("extra", Stored(company={"base": True}, user={"extra": False}), registry=registry)
     assert (off.value, off.source, off.blocked_by) == (False, "user", "user")
     with pytest.raises(ValidationError):

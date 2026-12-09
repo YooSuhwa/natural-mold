@@ -100,7 +100,6 @@ function PolicyCard({ settings }: { settings: UserMemorySettings }) {
     trigger_memory_write_policy: settings.trigger_memory_write_policy,
   }))
 
-  // Only the changed fields: the approval mode keeps these in step on its own save.
   const changes: UserMemorySettingsUpdate = {}
   for (const field of LEGACY_FIELDS) {
     if (draft[field] !== settings[field]) Object.assign(changes, { [field]: draft[field] })
@@ -331,7 +330,6 @@ function BulkDeleteCard({ agents }: { agents: MemoryAgentOption[] }) {
   const t = useTranslations('appSettings.memory.bulkDelete')
   const [query, setQuery] = useState<MemoryScopeQuery>({ scope: 'all', agentId: null })
   const [active, setActive] = useState(false)
-  // Each check remounts the flow, so the count is fetched fresh every time.
   const [attempt, setAttempt] = useState(0)
   const ready = query.scope !== 'agent' || Boolean(query.agentId)
 

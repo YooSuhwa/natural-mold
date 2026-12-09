@@ -291,7 +291,6 @@ async def test_current_db_and_fga_allow_require_an_open_confirmed_period(
     assert await authorize_room(db, ACTOR, shared.id, "can_edit_room", authz=service) == shared
     assert await visible_rooms(db, ACTOR, authz=service) == [shared]
 
-    # A persisted interval without a confirmed source does not satisfy enforced access.
     period.confirmed_sources = None
     await db.flush()
     with pytest.raises(AppError) as unconfirmed:
@@ -299,7 +298,6 @@ async def test_current_db_and_fga_allow_require_an_open_confirmed_period(
     assert unconfirmed.value.status == 404
     assert await visible_rooms(db, ACTOR, authz=service) == []
 
-    # The earlier direct share expired. A newer group share has no confirmed period yet.
     before = datetime.now(UTC) - timedelta(days=2)
     deadline = before + timedelta(days=1)
     direct.granted_at, direct.expires_at = before, deadline
@@ -444,7 +442,6 @@ async def test_pagination_advances_through_equal_activity_timestamps(
     rows = [new_room() for _ in range(105)]
     db.add_all(rows)
     await seed_confirmed_membership(db, TEST_USER_ID, *rows)
-    # Normal creation uses the DB timestamp default, which can tie across a page boundary.
     ordered = sorted(rows, key=lambda row: (-row.last_activity_at.timestamp(), row.id))
     client = BatchRecorder(allow(*[("can_view", f"room:{row.id}") for row in rows]))
     service = AuthzService(client, mode="enforce")

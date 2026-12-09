@@ -47,22 +47,18 @@ describe('usePinnedConversationSummary', () => {
   })
 
   it('hydrates the server-persisted summary on mount', async () => {
-    // Given
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     vi.mocked(pinnedConversationSummaryApi.get).mockResolvedValue({ summary })
 
-    // When
     const { result } = renderHook(() => usePinnedConversationSummary('conversation-1'), {
       wrapper: createWrapper(queryClient),
     })
 
-    // Then
     await waitFor(() => expect(result.current.summary).toEqual(summary))
     expect(pinnedConversationSummaryApi.get).toHaveBeenCalledWith('conversation-1')
   })
 
   it('replaces the cached snapshot only after the pin request succeeds', async () => {
-    // Given
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     let serverSummary: PinnedConversationSummary | null = null
     vi.mocked(pinnedConversationSummaryApi.get).mockImplementation(async () => ({
@@ -77,10 +73,8 @@ describe('usePinnedConversationSummary', () => {
     })
     await waitFor(() => expect(result.current.isLoading).toBe(false))
 
-    // When
     act(() => result.current.pin('message-1'))
 
-    // Then
     await waitFor(() =>
       expect(
         queryClient.getQueryData(pinnedConversationSummaryKeys.detail('conversation-1')),
@@ -89,7 +83,6 @@ describe('usePinnedConversationSummary', () => {
   })
 
   it('retains the current snapshot when unpin is rejected', async () => {
-    // Given
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     queryClient.setQueryData(pinnedConversationSummaryKeys.detail('conversation-1'), { summary })
     vi.mocked(pinnedConversationSummaryApi.get).mockResolvedValue({ summary })
@@ -98,10 +91,8 @@ describe('usePinnedConversationSummary', () => {
       wrapper: createWrapper(queryClient),
     })
 
-    // When
     act(() => result.current.unpin())
 
-    // Then
     await waitFor(() => expect(pinnedConversationSummaryApi.unpin).toHaveBeenCalledOnce())
     expect(
       queryClient.getQueryData(pinnedConversationSummaryKeys.detail('conversation-1')),
@@ -109,7 +100,6 @@ describe('usePinnedConversationSummary', () => {
   })
 
   it('serializes independent consumers and converges from the authoritative final read', async () => {
-    // Given
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const pendingPin = deferred<PinnedConversationSummary>()
     let serverSummary: PinnedConversationSummary | null = null
@@ -133,13 +123,11 @@ describe('usePinnedConversationSummary', () => {
     )
     await waitFor(() => expect(result.current.first.isLoading).toBe(false))
 
-    // When: separate message/header consumers issue opposite mutations before pin resolves.
     act(() => {
       result.current.first.pin('message-1')
       result.current.second.unpin()
     })
 
-    // Then: the shared scope queues unpin, and the final GET agrees with persisted state.
     await waitFor(() => expect(pinnedConversationSummaryApi.pin).toHaveBeenCalledOnce())
     expect(pinnedConversationSummaryApi.unpin).not.toHaveBeenCalled()
     expect(result.current.first.isMutating).toBe(true)

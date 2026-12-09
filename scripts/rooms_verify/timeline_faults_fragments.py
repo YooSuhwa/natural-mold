@@ -1,6 +1,5 @@
 """Observe a real running worker's checked text in the requester's assignment detail."""
 
-# ruff: noqa: S101 -- assertions are the acceptance contract for this standalone probe.
 from __future__ import annotations
 
 import asyncio
@@ -140,7 +139,6 @@ def _check_summary(
             pending = True
         if prefix not in json.dumps(frame, ensure_ascii=False):
             continue
-        # A room-safe fixed agent's checked final may be public to both readers.
         if frame.get("name") == "moldy.room.item":
             item = frame["value"]["item"]
             assert (item["id"], item["body"]) == (result_id, expected)

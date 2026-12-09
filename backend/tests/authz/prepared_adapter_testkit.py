@@ -136,7 +136,6 @@ class Memory:
     """Fake memory reads; records ``(kind, read_through_locked_session)``."""
 
     policy: str = "off"
-    # Per-call write policies (root first, then each child); falls back to ``policy``.
     sequence: list[str] = field(default_factory=list)
     calls: list[tuple[str, bool]] = field(default_factory=list)
 

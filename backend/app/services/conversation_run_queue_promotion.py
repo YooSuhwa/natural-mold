@@ -98,7 +98,6 @@ async def apply_pending_input(
     from app.services.conversation_run_steers import lock_steer_conversation
 
     agent_id = await lock_steer_conversation(db, conversation_id, context)
-    # All queue writers and claimers take this conversation lock first.
     queued = await db.scalar(
         select(ConversationRunInput)
         .where(
@@ -189,8 +188,6 @@ async def promote_pending_input(
     if conversation.queue_paused:
         raise _conflict("Resume the conversation queue before steering")
 
-    # Canonical order locks the active Run before any Input row (the held
-    # Conversation lock already serializes both); validation order is unchanged.
     active = await conversation_run_service.get_active_run(
         db,
         conversation_id=conversation_id,
@@ -237,7 +234,6 @@ async def promote_pending_input(
         raise _conflict("Resolve the pending approval before steering")
 
     if active is not None:
-        # Do not interrupt working execution for a legacy input held by policy rollout.
         await queue_admission_policy(db, queued, context, conversation_source=conversation.source)
     queued.priority = _INTERRUPT_PRIORITY
     queued.revision += 1

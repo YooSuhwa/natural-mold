@@ -3,11 +3,6 @@ import type { APIRequestContext } from '@playwright/test'
 
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
-// workflow-starts-sharing-plan: schedules and webhooks on the runs page, end to end on the
-// keyless scripted model and the job worker. A schedule is made, paused and deleted on the page
-// (firing is covered by the backend tests: a sweep cannot be waited for here); a webhook is made
-// on the page and an outside caller starts a run with the token shown once, then reads its
-// result with the same token.
 const API =
   process.env.E2E_API_BASE_URL ?? `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8001'}`
 const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'
@@ -139,7 +134,6 @@ test.describe('workflow starts — schedules and webhooks', () => {
     await panel.getByRole('button', { name: '보관했어요' }).click()
     await expect(panel.getByTestId('webhook-token')).toHaveCount(0)
 
-    // The outside caller: no session, only the token.
     const outside = await request.post(`${API}/hooks/workflows/${publicId}/runs`, {
       headers: { Authorization: `Bearer ${token}` },
       data: { inputs: { topic: '배송 지연' } },

@@ -68,9 +68,8 @@ def _sources(tenant_id: UUID) -> list[Source]:
     for item in company_tables(tenant_id):
         where = item.where
         if item.table.name in {"room_file_objects", "room_file_candidates"}:
-            # Company exports have no requester identity for private previews or staged objects.
             where = false()
-        if item.table is acl:  # never another company's user ids
+        if item.table is acl:
             where = and_(where, acl.c.user_id.in_(members))
         found.append((item.table, where))
     return found

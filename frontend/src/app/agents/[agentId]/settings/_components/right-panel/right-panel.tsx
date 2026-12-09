@@ -31,16 +31,13 @@ interface RightPanelProps {
   savedAgentVersion?: string
   identityMode?: AgentIdentityMode
   onIdentityModeChange?: (mode: AgentIdentityMode) => void
-  /** Existing agents keep this state in the settings-page draft. */
   runtimePolicy?: RuntimePolicyV1 | null
   onRuntimePolicyChange?: (value: RuntimePolicyV1 | null) => void
   modelContextWindow?: number | null
-  /** The draft's connected subagents, for the background-run settings. */
   subAgentIds?: ReadonlySet<string>
   openerQuestions: string[]
   onOpenerQuestionsChange: (q: string[]) => void
   onRequestDeleteTrigger: (target: { id: string; description: string }) => void
-  /** 새 에이전트 만들기 모드 — agentId 의존 탭은 placeholder */
   createMode?: boolean
   onCreateModeFirstMessage?: (msg: string) => Promise<void>
   initialFixMessage?: string

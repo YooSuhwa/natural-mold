@@ -134,7 +134,7 @@ async def test_choosing_a_model_needs_the_confirmed_count_and_starts_a_reembeddi
 
     after = await memory_vectors.change(db, tenant, context, model_id=model.id, confirm_count=3)
     assert after.model is not None and after.model.id == model.id
-    assert not after.floor_measured  # no measured floor yet: keywords only
+    assert not after.floor_measured
     embedder = await memory_vectors.embedder_for(db, tenant)
     assert embedder is not None
     key = memory_index.backfill_key(memory_embedder.vector_model_key(embedder), 1024, 1)
@@ -142,7 +142,6 @@ async def test_choosing_a_model_needs_the_confirmed_count_and_starts_a_reembeddi
     assert job is not None and job.payload == {"all": True}
     assert after.job_state == job.state
 
-    # Choosing the same model again changes nothing; another choice is a new generation.
     again = await memory_vectors.change(db, tenant, context, model_id=model.id, confirm_count=0)
     assert memory_vectors.generation((await _tenant(db)).settings) == 1 and again.model
 
@@ -282,12 +281,11 @@ async def test_discovery_lists_one_kind(
     async def fake(_data: dict[str, Any]) -> list[model_discovery.DiscoveredModel]:
         return list(found)
 
-    monkeypatch.setitem(model_discovery._DISPATCH, "openai_compatible", (fake, "openai_compatible"))  # noqa: SLF001
+    monkeypatch.setitem(model_discovery._DISPATCH, "openai_compatible", (fake, "openai_compatible"))
     monkeypatch.setattr(model_discovery, "open_values", AsyncMock(return_value={}))
     credential: Any = SimpleNamespace(definition_key="openai_compatible")
     result = await model_discovery.discover_from_credential(db, credential, kind=kind)
     assert [m.model_name for m in result] == names
-    # Embedding models are only asked of providers with an OpenAI embeddings API.
     credential.definition_key = "anthropic"
     if kind == "embedding":
         assert await model_discovery.discover_from_credential(db, credential, kind=kind) == []

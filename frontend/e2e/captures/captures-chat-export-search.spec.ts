@@ -3,11 +3,6 @@ import { API_BASE, apiPostJson, expect, isRecord, test, type CsrfHeaders } from 
 import { sendMessage, setupLangGraphV3Agent } from '../langgraph-v3-helpers'
 import { capture, DESKTOP_VIEWPORT, settle, warmUpChatRoute } from './_capture-helpers'
 
-/**
- * Wave — chat export (G5) + in-conversation search (G6). Sends a message, then
- * screenshots the export dialog (navigator session menu → 내보내기) and the
- * Ctrl+F search overlay. Gated by E2E_CAPTURE_TOUR=1.
- */
 
 const WAVE = 'wave-chat-export-search'
 
@@ -61,9 +56,6 @@ test.describe('Chat export + search captures', () => {
 
     const conversationId = await freshConversation(request, csrfHeaders, agentId, '내보내기·검색 캡쳐')
     await gotoChat(page, agentId, conversationId)
-    // 여러 턴을 보낸다. "E2E"는 user 메시지 + scripted assistant 응답
-    // ("E2E scripted document model is ready.") 양쪽에 있어 user/LLM 답변 모두
-    // 검색·하이라이트되는 것을 시연한다.
     for (const text of [
       'E2E 회의 내용을 요약해줘',
       'E2E 회의 안건도 정리해줘',
@@ -73,7 +65,6 @@ test.describe('Chat export + search captures', () => {
       await settleStream(page)
     }
 
-    // G5 — navigator session menu (dropdown with the 내보내기 item) → export dialog.
     await page.getByRole('button', { name: '대화 메뉴' }).first().click()
     const exportItem = page.getByRole('menuitem', { name: '내보내기' })
     await expect(exportItem).toBeVisible({ timeout: 10_000 })
@@ -88,7 +79,6 @@ test.describe('Chat export + search captures', () => {
     await page.keyboard.press('Escape')
     await page.waitForTimeout(400)
 
-    // G6 — Ctrl/Cmd+F search overlay + a match.
     await page.locator('textarea[data-moldy-composer-input="true"]').last().click()
     await page.keyboard.press('ControlOrMeta+f')
     const overlay = page.getByRole('search')

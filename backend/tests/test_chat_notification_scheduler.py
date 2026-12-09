@@ -120,8 +120,6 @@ async def test_each_due_notice_is_attempted_once_with_previous_transaction_finis
     sessions: list[AsyncSession] = []
 
     async def deliver(session: AsyncSession, *, tenant_id: UUID, outbox_id: UUID) -> int:
-        # At a subsequent authorization check the previous delivery must have
-        # committed/rolled back, releasing any parent/goal/job SELECT FOR UPDATE locks.
         assert all(not earlier.in_transaction() for earlier in sessions)
         sessions.append(session)
         attempts.append(outbox_id)
@@ -131,7 +129,6 @@ async def test_each_due_notice_is_attempted_once_with_previous_transaction_finis
         await session.flush()
         if outbox_id == rows[1].id:
             raise RuntimeError("one delivery failed")
-        # Like a busy parent, keep the row eligible for a later tick.
         return 1
 
     monkeypatch.setattr(job, "async_session", TestSession)

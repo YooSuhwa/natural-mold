@@ -77,7 +77,6 @@ function withoutCollaboration(
   };
 }
 
-/** A timeline retains old grants. Only a current room-scoped read can republish historical collaboration. */
 export class OfficeHistoricalCollaboration {
   private request?: AbortController;
   private confirmed?: {
@@ -148,13 +147,8 @@ export class OfficeHistoricalCollaboration {
         : undefined;
     const assignments = timeline.assignments.map((row) => {
       if (!terminal(row) && activeIds.has(row.id)) return row;
-      // A completion received for an already-authorized active peer exchange
-      // can arrive before the historical read. Keep its current scoped summary
-      // during that transition so the scene can finish the reply.
       if (liveCompletions?.has(row) && activeIds.has(row.id))
         return { ...withoutCollaboration(row), peerExchanges: row.peerExchanges };
-      // The store replaces the assignment object on a new event. Even an equal-version
-      // replacement after a fresh snapshot must not inherit another projection's grant.
       if (sources.get(row.id) === row) {
         const current = rows?.get(row);
         if (current) return current;

@@ -80,7 +80,6 @@ def build_send_tool(scope: SendScope, *, session_factory: SessionFactory | None 
         name=SEND_TO_CONVERSATION,
         description=_DESCRIPTION,
         args_schema=_Send,
-        # Sending changes another conversation. Its own tool calls are governed separately.
         metadata={RISK_METADATA_KEY: risk_metadata_dict(ToolRiskLevel.WRITE_INTERNAL)},
     )
 

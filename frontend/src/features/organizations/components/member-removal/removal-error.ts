@@ -15,7 +15,6 @@ const REMOVAL_CODES = [
 
 const GRANT_INVALID_REASONS = ['not_owned', 'delete_unsupported', 'principal', 'self_transfer']
 
-/** One localized sentence for a failed removal (never the raw server text). */
 export function useRemovalErrorMessage(): (error: unknown) => string {
   const t = useTranslations('orgAdmin.memberRemoval.errors')
   const apiMessage = useApiErrorMessage()

@@ -33,7 +33,6 @@ def _display(slot: RoomAnswerSlot) -> RoomTimelineAnswer | None:
         return RoomTimelineConnectionAnswer(
             answer_token=slot.token, attempt=slot.attempt, actions=["retry", "skip", "cancel"]
         )
-    # Checked replacement text can be longer than the original bounded input.
     if not slot.prompt or len(slot.prompt) > MAX_QUESTION_CHARS:
         return None
     if slot.kind == "text":
@@ -142,7 +141,6 @@ async def pending_wait_controls(
         raise
     if (target.kind == "connection") != (slot.kind == "connection"):
         return WaitControls()
-    # Render synchronously after the issuer checks the current checkpoint and labels.
     answer = _display(slot)
     if answer is None:
         return WaitControls()

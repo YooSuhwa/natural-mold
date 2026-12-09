@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -15,10 +14,6 @@ const SKIP_PATH_PARTS = new Set([
   'test-results',
 ])
 
-// Screenshot tours deliberately pause on fixed delays so animations/streams
-// settle before each capture — waiting on a DOM condition would freeze the
-// exact frame the tour is trying to show. The other hygiene rules
-// (focused-test, unreviewed-skip, forced-action) still apply there.
 const FIXED_TIMEOUT_EXEMPT_RE = /^e2e\/captures\//
 
 function normalizePath(filePath) {
@@ -160,12 +155,53 @@ export function findE2eHygieneIssues(source, filePath) {
     }
   }
 
-  function visit(node) {
+  function visit(node, sent = new Set()) {
+    if (ts.isFunctionLike(node)) sent = new Set(sent)
     if (ts.isCallExpression(node)) {
       const expression = node.expression
 
+      if (
+        ts.isIdentifier(expression) &&
+        ['sendMessage', 'fillAndSendComposer'].includes(expression.text)
+      ) {
+        const message = node.arguments[1]
+        if (message)
+          sent.add(
+            isStringLiteralLike(message)
+              ? JSON.stringify(message.text)
+              : message.getText(sourceFile),
+          )
+      }
+
       if (ts.isPropertyAccessExpression(expression)) {
         const name = propertyName(expression)
+
+        const argument = node.arguments[0]
+        if (
+          name === 'getByText' &&
+          filePath.startsWith('e2e/') &&
+          ts.isIdentifier(expression.expression) &&
+          expression.expression.text === 'page' &&
+          argument &&
+          (sent.has(
+            isStringLiteralLike(argument)
+              ? JSON.stringify(argument.text)
+              : argument.getText(sourceFile),
+          ) ||
+            (ts.isIdentifier(argument) &&
+              /^(prompt|userMessage|messageText|userRequest|requestText)$/i.test(argument.text)))
+        ) {
+          issues.push(
+            issue(
+              sourceFile,
+              source,
+              filePath,
+              expression,
+              'unscoped-chat-message',
+              'assert sent text inside its message bubble',
+            ),
+          )
+        }
 
         if (
           filePath.startsWith('e2e/') &&
@@ -244,7 +280,7 @@ export function findE2eHygieneIssues(source, filePath) {
       )
     }
 
-    ts.forEachChild(node, visit)
+    ts.forEachChild(node, (child) => visit(child, sent))
   }
 
   visit(sourceFile)

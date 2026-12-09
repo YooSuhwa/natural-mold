@@ -76,7 +76,6 @@ async def list_agents(db: AsyncSession, context: OrgContext) -> list[Agent]:
         .outerjoin(last_used_subq, Agent.id == last_used_subq.c.agent_id)
         .where(
             private_scope_predicate(Agent, context),
-            # Hidden runtime rows (skill builder 등) never surface in lists.
             Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
             Agent.archived_at.is_(None),
         )
@@ -87,7 +86,6 @@ async def list_agents(db: AsyncSession, context: OrgContext) -> list[Agent]:
     rows = result.all()
     agents: list[Agent] = []
     for agent, last_used, unread_count in rows:
-        # Stash on the ORM instance — picked up by ``_agent_to_response``.
         agent._last_used_at = last_used  # noqa: SLF001 — deliberate stash, read by _agent_to_response
         agent._unread_count = int(unread_count or 0)  # noqa: SLF001
         agents.append(agent)

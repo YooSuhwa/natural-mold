@@ -117,8 +117,6 @@ async def finalize_workerless_cancel_before_start(
                 allow_workerless_cancellation_ack=True,
             )
             if bound_input is not None and conversation.source != ROOM_SOURCE:
-                # Room inputs retain their claim. Its physical run carries the canceled
-                # status, just as it does when cancellation arrives after execution starts.
                 bound_input.status = "canceled"
                 bound_input.run_id = None
                 bound_input.revision += 1
@@ -128,8 +126,6 @@ async def finalize_workerless_cancel_before_start(
                 "canceled",
                 append_terminal_event=True,
             )
-            # The owning worker's cancel-before-start path stores an empty snapshot;
-            # store the same one so a run reads alike whichever path finished it.
             await persist_run_metrics(
                 db,
                 run_id=run.id,

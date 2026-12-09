@@ -59,7 +59,7 @@ _FINISHED_RUN: Final = frozenset({"completed", "failed", "canceled"})
 
 @dataclass(frozen=True, slots=True)
 class StepOutcome:
-    status: str  # completed | failed | unknown | canceled | waiting
+    status: str
     output: dict[str, Any] | None = None
     error_code: str | None = None
     error_message: str | None = None
@@ -71,7 +71,6 @@ class PreparedStep:
     conversation_id: uuid.UUID
     config: Any
     prompt: str
-    # The input messages (the human message carries the attached files' references).
     messages: list[Any] = field(default_factory=list)
 
 
@@ -82,10 +81,7 @@ class StepAgent:
 
     agent_id: str
     output_schema: dict[str, Any]
-    # ``wait``: a tool that needs approval waits in the inbox (agent nodes, W2c). Child rows
-    # use ``block`` (the call is refused): their parent has no single resume point.
     unattended: Literal["wait", "block"] = "wait"
-    # ``file`` inputs the prompt references: ``[{"id", "filename"}]`` (N8).
     files: tuple[dict[str, str], ...] = ()
 
 
@@ -114,7 +110,6 @@ async def recover(db: AsyncSession, step: WorkflowStepRun) -> StepOutcome | None
         return StepOutcome("canceled", error_code="canceled")
     if status == "failed":
         return StepOutcome("failed", error_code="agent_failed", error_message="에이전트 실행 실패")
-    # Running, stale, or finished without a stored result: nobody can tell what the agent did.
     return StepOutcome(
         "unknown",
         error_code="step_outcome_unknown",
@@ -146,7 +141,6 @@ async def prepare(
         conversation = await db.get(Conversation, step.conversation_id)
         if conversation is None:
             return StepOutcome("failed", error_code="conversation_gone")
-        # The runner's own agent, or one shared to run (the same load as a chat run, F-06).
         agent = await chat_service.get_run_agent_with_tools(db, agent_id, context)
         if agent is None:
             return StepOutcome("failed", error_code="agent_unavailable")
@@ -163,7 +157,6 @@ async def prepare(
             runtime_policy=runtime_policy,
         )
         cfg.output_schema = node.output_schema
-        # A tool call that needs approval waits for the runner in the inbox (W2c).
         cfg.unattended_approval = node.unattended
         attachment_ids = await _attach_files(db, context, step, conversation.id, node.files)
         accepted = await accept_owned_execution(
@@ -288,7 +281,6 @@ async def execute(
             run_id=str(prepared.run_id),
             moldy_source="workflow",
         )
-        # The graph paused before a tool that needs a person: the step waits (W2c).
         waiting = await recording.waiting_interrupts(prepared.conversation_id)
         if waiting and await recording.pause(
             run_id=prepared.run_id,

@@ -29,7 +29,7 @@ from app.authz.service import AuthzService, Verdict
 from app.exceptions import NotFoundError
 from app.models.workflow import Workflow
 
-WORKFLOW_MIN_VISIBLE: Final = "can_run"  # consumer is the widest workflow relation
+WORKFLOW_MIN_VISIBLE: Final = "can_run"
 
 
 def workflow_not_found() -> NotFoundError:
@@ -79,7 +79,7 @@ async def authorize_workflow(
             obj,
             min_visible=WORKFLOW_MIN_VISIBLE,
             resource_org_id=found.org_id if found else None,
-            legacy=Verdict.NOT_FOUND,  # unused: the type is enforced
+            legacy=Verdict.NOT_FOUND,
             not_found=workflow_not_found(),
         )
         assert found is not None  # noqa: S101 - require raised for a missing row
@@ -87,7 +87,7 @@ async def authorize_workflow(
     owned = await _owned(db, workflow_id, context, for_update=for_update)
     sample = owned
     if owned is None and service.mode != "legacy":
-        sample = await _candidate(db, workflow_id, context, for_update=False)  # shadow only
+        sample = await _candidate(db, workflow_id, context, for_update=False)
     await service.require(
         Principal.for_user(context),
         permission,
@@ -137,7 +137,7 @@ async def visible_workflows(
     return [row for row in rows if f"workflow:{row.id}" in kept]
 
 
-def _ordered(stmt, include_archived: bool):  # type: ignore[no-untyped-def]
+def _ordered(stmt, include_archived: bool):
     if not include_archived:
         stmt = stmt.where(Workflow.archived_at.is_(None))
     return stmt.order_by(Workflow.updated_at.desc(), Workflow.id)

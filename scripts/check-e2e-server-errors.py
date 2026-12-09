@@ -19,7 +19,6 @@ def main() -> int:
         return 2
     errors = database_lifecycle_errors(stderr)
     if errors:
-        # Report stable codes only; raw logs can contain credential or user data.
         print("e2e_server_errors=" + ",".join(sorted(errors)), file=sys.stderr)
         return 1
     print("e2e_server_errors=none")

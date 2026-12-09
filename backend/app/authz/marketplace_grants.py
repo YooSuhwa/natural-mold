@@ -38,10 +38,9 @@ logger = logging.getLogger(__name__)
 
 RESOURCE_TYPE = "marketplace_item"
 ACL_RELATION = {"view": "viewer", "install": "installer", "manage": "manager"}
-# Principal kinds this mapping owns on an item; other grants (none today) are left alone.
 _MAPPED_PRINCIPALS = ("user", "organization")
 
-type GrantKey = tuple[str, str, UUID]  # (relation, principal_type, principal_id)
+type GrantKey = tuple[str, str, UUID]
 
 
 def expected_grants(
@@ -97,7 +96,7 @@ async def sync_item_grants(
     change is flushed, before commit); ``apply_lifecycle`` the result after commit."""
     if mode == "legacy" or item.is_system or item.org_id != ctx.org_id:
         return LifecycleChange()
-    if item.visibility == "system":  # org items cannot be system (PATCH schema rejects it)
+    if item.visibility == "system":
         logger.warning("marketplace grant sync skipped: org item %s is 'system'", item.id)
         return LifecycleChange()
     await db.flush()
@@ -116,7 +115,7 @@ async def sync_item_grants(
     target = GrantTarget(RESOURCE_TYPE, item.id)
     for relation, principal_type, principal_id in sorted(want - have.keys(), key=str):
         request = GrantRequest(relation, principal_type, principal_id)
-        try:  # shares stay inside the organization (D21); legacy ACL rows may name outsiders
+        try:
             await check_principal(db, ctx, request)
         except AppError:
             logger.warning(

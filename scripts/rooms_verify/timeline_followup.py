@@ -1,6 +1,5 @@
 """R13: process an original requester's protected supplement through the native worker."""
 
-# ruff: noqa: S101 -- these assertions define the acceptance gate.
 from __future__ import annotations
 
 import asyncio

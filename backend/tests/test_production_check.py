@@ -16,7 +16,7 @@ from app.security.production_check import (
     enforce_production_safety,
 )
 
-_LONG_ENOUGH_SECRET = "a" * 48  # >= 32 chars, opaque enough for the validator
+_LONG_ENOUGH_SECRET = "a" * 48
 _PROD_OVERRIDES = {
     "app_env": "production",
     "jwt_secret": _LONG_ENOUGH_SECRET,
@@ -25,7 +25,6 @@ _PROD_OVERRIDES = {
     "allow_first_user_as_admin": False,
     "cors_allowed_origins": "https://app.example.com",
     "encryption_keys": "00" * 32,
-    # I-09: internal hops use verified TLS (see tests/authz/test_i09_internal_tls_check.py).
     "database_url": "postgresql+asyncpg://moldy:moldy@db.internal:5432/moldy?ssl=verify-full",
     "database_url_sync": "postgresql://moldy:moldy@db.internal:5432/moldy?sslmode=verify-full",
     "openfga_api_url": "https://openfga.internal:8080",
@@ -51,7 +50,7 @@ def _make(**overrides: object) -> Settings:
 
 def test_clean_production_settings_pass() -> None:
     assert collect_production_warnings(_make()) == []
-    enforce_production_safety(_make())  # must not raise
+    enforce_production_safety(_make())
 
 
 @pytest.mark.parametrize(
@@ -77,7 +76,7 @@ def test_production_mode_refuses_to_boot_on_any_issue() -> None:
     with pytest.raises(RuntimeError) as exc:
         enforce_production_safety(settings)
     assert "COOKIE_SECURE" in str(exc.value)
-    assert "APP_ENV=dev" in str(exc.value)  # bypass hint preserved
+    assert "APP_ENV=dev" in str(exc.value)
 
 
 def test_dev_mode_logs_but_does_not_raise(caplog: pytest.LogCaptureFixture) -> None:

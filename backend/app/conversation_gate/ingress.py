@@ -190,21 +190,15 @@ def _runtime_postal_collision(text: str, finding: Finding) -> bool:
             break
     candidate = text[len(prefix) :]
     if prefix == "lc_run--":
-        # Non-streamed LangChain generations can append their result index.
         candidate = re.sub(r"-[0-9]{1,3}$", "", candidate)
     if finding.start + 3 - len(prefix) not in (8, 13, 18, 23):
         return False
-    # The native graph namespace is an xxh3 digest rendered with UUID separators;
-    # its fixed node prefix identifies this separate grammar.
     if prefix in ("model:", "tools:"):
         return bool(re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", candidate))
     return _canonical_runtime_uuid(candidate)
 
 
 def _scoped_uuid_numeric_collision(text: str, finding: Finding) -> bool:
-    # The caller proved this entire UUID against the authorized record. Schift
-    # can label digits on either side of its fixed group separators as private.
-    # Keep findings for other entities, arbitrary client IDs and company minimums.
     return (
         finding.pack == "kr_model"
         and finding.entity in {"ACCOUNT", "PHONE", "POSTAL_CODE"}
@@ -242,8 +236,6 @@ async def inspect_with_observations(
         raise GateRejected(GateReason.UNSUPPORTED_FIELD) from None
     if size > MAX_QUEUE_INPUT_BYTES:
         raise GateRejected(GateReason.LIMIT_EXCEEDED)
-    # Protocol identifiers must round-trip unchanged, including when an injected
-    # credential happens to look like a normal provider identifier.
     if identifier and direction == "egress" and is_private_egress_identifier(text):
         raise GateRejected(GateReason.POLICY_BLOCKED)
     try:
@@ -259,8 +251,6 @@ async def inspect_with_observations(
             contextual_names = not identifier and uses_contextual_name_rules(
                 policy.detector_version
             )
-            # Independent evidence for the same name anywhere in the complete message
-            # also protects an ambiguous occurrence, regardless of detection order.
             corroborated_names = {
                 text[f.start : f.end]
                 for f in found
@@ -279,8 +269,6 @@ async def inspect_with_observations(
                 ]
                 if "block" in required:
                     raise GateRejected(GateReason.POLICY_BLOCKED)
-                # A server-bound physical identity can coincide with a low-confidence
-                # local postal span. Company minimums always take precedence.
                 if not required and (
                     finding.pack not in active_packs
                     or (
@@ -310,8 +298,6 @@ async def inspect_with_observations(
                         raise GateRejected(GateReason.POLICY_BLOCKED)
                     redactions.append(finding)
                 elif finding.entity in PII_ENTITIES:
-                    # Deduplicate the same span returned by both rule and model packs.
-                    # Only the closed entity vocabulary and counts leave this inspection.
                     observed.add((finding.entity, finding.start, finding.end))
             counts = Counter(entity for entity, _, _ in observed)
             totals = tuple(
@@ -324,7 +310,6 @@ async def inspect_with_observations(
     except GateRejected:
         raise
     except Exception:
-        # Detector exceptions may contain the original text.
         raise GateRejected(GateReason.DETECTOR_UNAVAILABLE) from None
 
 
@@ -389,7 +374,6 @@ async def admit(
     if scope.tenant_id != policy.tenant_id:
         raise GateRejected(GateReason.STALE_POLICY)
     if scope.path in ROOM_GATE_PATHS:
-        # A personal web decision cannot attest a room command or its audience.
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     if policy.mode == "off":
         return value, _proof(scope, value, policy.version, "allowed", "not_required", None, policy)
@@ -429,7 +413,6 @@ async def admit(
                 ):
                     raise GateRejected(GateReason.INVALID_ADMISSION)
                 await inspect_public_run_id(policy, run_id)
-                # The retry source is the scoped database ID on the original command receipt.
                 identifiers = (None if retry_input_id else public_message_id, post.checkpoint_id)
             else:
                 identifiers = (post.client_request_id, post.checkpoint_id, message.id)

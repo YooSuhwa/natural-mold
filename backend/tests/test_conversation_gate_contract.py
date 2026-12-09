@@ -277,7 +277,7 @@ async def test_republished_template_refreshes_the_pin_without_releasing_the_lega
             .values(published_version=2)
         )
         await writer.commit()
-    assert template.published_version == 1  # the existing session still holds its old ORM row
+    assert template.published_version == 1
     refreshed = await read_admission_policy(db, tenant.id)
     assert refreshed.tenant_etag == first.tenant_etag
     assert refreshed.published_version == 2 and refreshed.version != first.version

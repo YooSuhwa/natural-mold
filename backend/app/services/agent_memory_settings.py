@@ -26,8 +26,6 @@ async def _owned_settings(
     await resolve_private_actor(
         db, PrivateResourceActor(context.user_id, context.org_id, context.tenant_id)
     )
-    # Only a key-share lock is needed: it fences DELETE without taking any
-    # conversation/run locks or blocking ordinary owner metadata updates.
     owner = await db.scalar(
         select(Agent.id)
         .where(Agent.id == agent_id, private_scope_predicate(Agent, context))
@@ -53,7 +51,6 @@ async def _recover_settings(
     await db.rollback()
     settings, created = await _owned_settings(db, agent_id, context)
     if created:
-        # An integrity error without a winning row is not a duplicate insert.
         await db.rollback()
     return settings, created
 
@@ -70,8 +67,6 @@ async def get_agent_settings(
         settings, missing_winner = await _recover_settings(db, agent_id, context)
         if missing_winner:
             raise
-    # expire_on_commit=False retains the INSERT's defaults. A refresh after
-    # commit would release the fence before querying a possibly deleted row.
     return settings
 
 

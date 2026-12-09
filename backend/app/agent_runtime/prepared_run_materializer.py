@@ -172,8 +172,6 @@ async def materialize_prepared_lease(
             "room": binding.room_context,
         }
         child_common = {**common, "parent_middleware": inputs.custom_middleware}
-        # Tool risk shapes the tool surface, so the probe applies it too; the guardrail
-        # middleware (records, checks) is installed in the final pass only.
         guarding = inputs.guardrails
         tool_risk = guarding.tool_risk if guarding is not None else None
         guard = (
@@ -247,7 +245,6 @@ async def materialize_prepared_lease(
         root_budget = await configured_guard(
             subject, sessions=session_factory, room=binding.room_context
         )
-        # A child bills the root subject, but only the root can stop the Room assignment.
         child_budget = (
             UsageLimitGuardMiddleware(subject, sessions=session_factory) if root_budget else None
         )
@@ -287,14 +284,11 @@ async def materialize_prepared_lease(
             for (child_id, _variant), runnable in runnables.items()
         ):
             raise PreparedCompileError("effective_surface_changed")
-        # I-06: the run's company lands in checkpoint metadata for the tenant cross-check.
         configurable = run_configurable(inputs.thread_id, binding.run_id, binding.tenant_id)
         if inputs.checkpoint_id:
             configurable["checkpoint_id"] = inputs.checkpoint_id
         lease = replace(
             lease,
-            # Later supersteps must not submit writes before the saver has
-            # received their checkpoint. LangGraph propagates this to subgraphs.
             runnable=root.bind(durability="sync"),
             child_runnables=runnables,
             messages=inputs.messages,

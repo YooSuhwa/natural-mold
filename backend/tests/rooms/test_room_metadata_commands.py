@@ -29,7 +29,7 @@ from tests.authz.d04_support import allow
 from tests.conftest import AuthSession
 from tests.rooms.direct_work_fixture import direct_work_authz, make_direct_work
 from tests.rooms.management_api_fixture import ROOMS, member, room_events
-from tests.rooms.test_room_file_publications import _authorize_client  # noqa: PLC2701
+from tests.rooms.test_room_file_publications import _authorize_client
 
 __all__ = ["member"]
 

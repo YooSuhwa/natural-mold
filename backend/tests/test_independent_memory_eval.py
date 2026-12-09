@@ -77,7 +77,6 @@ async def test_resolver_needs_the_exact_tenant_selection_and_binds_the_endpoint(
 async def test_evaluator_fails_the_hybrid_run_if_query_embedding_falls_back(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Deterministic unit test only; this model never generates a report.
     embedder = memory_embedder.OpenAIShapedEmbedder("probe", 2, None, "https://example.invalid")
     provider = AsyncMock(
         side_effect=[

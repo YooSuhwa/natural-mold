@@ -1,5 +1,4 @@
 # pyright: reportMissingImports=false
-# Runs in the pii-detector image (torch, schift-ko-pii), not the backend venv.
 """One-shot: download the pinned checkpoint into PII_MODEL_DIR unless it is already there.
 
 A failed download or a hash mismatch is reported and exits 0; pii-detector refuses any files
@@ -26,8 +25,6 @@ def main() -> int:
         for name in FILES:
             hf_hub_download(REPO_ID, name, revision=REVISION, local_dir=MODEL_DIR)
     except Exception as exc:  # noqa: BLE001 - any failure leaves the rules pack in use
-        # Exit 0 so `compose up` finishes; pii-detector then answers 503 and the backend
-        # uses its Korean rules pack (docs/docker-quickstart.md).
         print(f"pii-model-fetch: download failed ({type(exc).__name__}): {exc}", flush=True)
         return 0
     bad = mismatched(MODEL_DIR)

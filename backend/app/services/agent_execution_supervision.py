@@ -128,8 +128,6 @@ async def poll_cancel(runtime: Any, heartbeat: bool = False) -> None:
             if run is None:
                 return None
             if run.status == "interrupted" and run.worker_instance_id == runtime.worker_instance_id:
-                # Only the registered owner can publish its approval pause. Its task
-                # still needs to return the waiting result, even if the commit ACK is lost.
                 return None
             if run.status in RUN_TERMINAL_STATUSES or not run.is_active:
                 if not runtime.flags.finishing:

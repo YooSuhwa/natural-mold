@@ -36,7 +36,6 @@ function problem(error: unknown, fallback: string): string {
     : error.message
 }
 
-/** When a schedule fires, in words (the cron form is shown as written). */
 function timing(
   schedule: WorkflowSchedule,
   t: (key: string, v?: Record<string, string>) => string,
@@ -52,10 +51,6 @@ function timing(
   return t('cronAt', { expression: schedule.config.expression ?? '' })
 }
 
-/**
- * 예약 (workflow-starts-sharing-plan 3.1): fixed inputs at a time or interval. The person who
- * makes a schedule is the runner of its runs; three refused starts in a row pause it.
- */
 export function WorkflowSchedules({
   workflowId,
   versionNo,
@@ -165,7 +160,6 @@ function ScheduleForm({
   const [expression, setExpression] = useState('0 9 * * 1-5')
   const [at, setAt] = useState('')
   const [values, setValues] = useState<InputValues>({})
-  // File inputs cannot be given on a schedule (starts plan S4).
   const inputs = (version.data?.definition.inputs ?? []).filter((input) => input.type !== 'file')
   const build = (): WorkflowScheduleInput => {
     const base = {
@@ -268,10 +262,6 @@ function ScheduleForm({
   )
 }
 
-/**
- * 웹훅 (workflow-starts-sharing-plan 3.2): an address and a secret token an outside system
- * starts runs with. The token is shown once, right after it is made.
- */
 export function WorkflowWebhooks({ workflowId }: { workflowId: string }) {
   const t = useTranslations('workflows.starts')
   const hooks = useWorkflowWebhooks(workflowId)

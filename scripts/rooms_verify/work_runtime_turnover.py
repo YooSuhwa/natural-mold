@@ -1,7 +1,5 @@
 """Pause a real Rooms worker between calls and record the effects of permission changes."""
 
-# ruff: noqa: S101 -- these assertions are the acceptance criteria.
-
 from __future__ import annotations
 
 import asyncio
@@ -46,8 +44,8 @@ def observe_turnover(observations: Path) -> Iterator[None]:
     ):
         raise ValueError("Turnover observations require the isolated scripted worker")
 
-    model = E2EScriptedChatModel._generate.__code__  # noqa: SLF001 -- real provider entry
-    stream = E2EScriptedChatModel._stream.__code__  # noqa: SLF001 -- streaming provider entry
+    model = E2EScriptedChatModel._generate.__code__
+    stream = E2EScriptedChatModel._stream.__code__
     tools = {
         code: code.co_name
         for builder in (_build_current_datetime_tool, _build_resolve_relative_date_tool)
@@ -89,7 +87,7 @@ def observe_turnover(observations: Path) -> Iterator[None]:
         record(thread, "release")
 
     def enter(code: CodeType, _offset: int) -> None:
-        frame = sys._getframe(1)  # noqa: SLF001 -- frame observed by CPython
+        frame = sys._getframe(1)
         thread = graph_thread()
         if code in {model, stream}:
             match = next(
@@ -122,7 +120,6 @@ def observe_turnover(observations: Path) -> Iterator[None]:
                 if mode in {"tool", "member"}:
                     barrier(thread)
         elif code in tools:
-            # Check that the underlying builtins actually produced their temporal JSON.
             data = json.loads(value)
             if not isinstance(data, dict) or not data:
                 raise AssertionError("Temporal builtin returned no result")
@@ -134,12 +131,11 @@ def observe_turnover(observations: Path) -> Iterator[None]:
     def failed(code: CodeType, _offset: int, error: BaseException) -> None:
         if code is not guard or getattr(error, "status", None) != 404:
             return
-        frame = sys._getframe(1)  # noqa: SLF001 -- arguments of the rejected fresh check
+        frame = sys._getframe(1)
         args = frame.f_locals
         thread = str(args["context"].conversation_id)
         if thread in cases:
             boundary = "tool" if args["before_tool"] else "model" if args["before_model"] else None
-            # Ordinary model middleware can stop the turn before the provider's own callback.
             while boundary is None and frame.f_back is not None:
                 frame = frame.f_back
                 if frame.f_code.co_qualname == "RoomCallGuard.awrap_model_call":
@@ -169,14 +165,13 @@ def observe_turnover(observations: Path) -> Iterator[None]:
 def read_events(file: Path) -> list[dict]:
     if not file.exists():
         return []
-    # The observer appends one newline-terminated record per event in its worker process.
     with file.open(encoding="ascii") as stream:
         return [json.loads(line) for line in stream if line.endswith("\n")]
 
 
 async def wait_barrier(file: Path) -> None:
     async with asyncio.timeout(120):
-        while not any(row["event"] == "barrier" for row in read_events(file)):  # noqa: ASYNC110 -- separate process
+        while not any(row["event"] == "barrier" for row in read_events(file)):
             await asyncio.sleep(0.1)
 
 
@@ -193,7 +188,7 @@ async def _wait_for_revocation(actor: UUID, relation: str, resource: str) -> Non
         context={"current_time": datetime.now(UTC).isoformat()},
     )
     async with open_client(settings) as fga, asyncio.timeout(20):
-        while await fga.check(query, consistency="HIGHER_CONSISTENCY"):  # noqa: ASYNC110
+        while await fga.check(query, consistency="HIGHER_CONSISTENCY"):
             await asyncio.sleep(0.1)
 
 
@@ -207,7 +202,6 @@ async def verify(fixture: WorkFixture, workers: WorkProcesses, observations: Pat
     summaries = {}
     agent = fixture.agent_c
     for mode in ("control", "tool", "model", "member"):
-        # Closing the requester's membership ends its period. Use a fresh room for this case.
         case_fixture = await fixture.sibling_room() if mode == "member" else fixture
         path = f"/api/rooms/{case_fixture.room_id}/agents"
         sample = uuid4().hex

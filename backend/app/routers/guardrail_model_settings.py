@@ -38,7 +38,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/guardrail-model-settings", tags=["guardrail-model-settings"])
 
-# One message for a missing and a wrong-type credential (no enumeration of system credentials).
 _INVALID_CREDENTIAL = "credential_id must reference a system HTTP Bearer credential"
 
 
@@ -51,7 +50,6 @@ def _check_url(url: str, *, required: bool) -> None:
         return
     reason = model_settings.invalid_url_reason(url) if url else "missing"
     if reason is not None:
-        # The reason is a fixed word (missing, scheme_or_host, ...) the screen translates.
         raise ValidationError("GUARDRAIL_MODEL_INVALID_URL", reason)
 
 
@@ -133,7 +131,6 @@ async def conversation_detector_readiness(
         version = await korean_detector.pinned_detector_version(db)
     except GateRejected:
         version = korean_detector.NOT_AVAILABLE
-    # Release the read transaction before the bounded sidecar call.
     await db.rollback()
     ready = await korean_detector.required_detector_ready(version)
     return RequiredDetectorReadiness(

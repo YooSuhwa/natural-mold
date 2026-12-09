@@ -96,7 +96,7 @@ async def enqueue(
     One INSERT per row, so ``seq`` follows ``ops`` order on every dialect. No RETURNING:
     request scopes may insert queue rows under RLS but only the platform drain reads them.
     """
-    await db.flush()  # pending ORM rows first, so their tuples keep their place in the queue
+    await db.flush()
     ids: list[UUID] = []
     for op in ops:
         row_id = uuid4()
@@ -140,12 +140,11 @@ async def process_outbox(
             if authz is not None:
                 from app.authz.room_membership_wake import wake_projected_room_memberships
 
-                # Claim room rows before the grant rows below, matching source write order.
                 room_ids = await wake_projected_room_memberships(
                     db, (decode(row.op, row.tuple).tuple for row in landed), now=stamp
                 )
             done = {(row.source_table, row.source_id) for row in landed}
-            try:  # a completion bug must not lose the applied rows; markers stay pending
+            try:
                 async with db.begin_nested():
                     await complete_sources(db, done, now=stamp)
             except Exception:
@@ -154,13 +153,11 @@ async def process_outbox(
     if authz is not None and (ids is None or room_ids):
         from app.authz.room_membership_drain import drain_room_memberships
 
-        # A worker also drains durable pending rooms on an otherwise idle tick.
         try:
             await drain_room_memberships(
                 sessions, authz, now=now, room_ids=room_ids if ids is not None else None
             )
         except Exception:
-            # The tuple writes and room wakeups already committed. A later tick retries.
             logger.exception("room_membership_drain_failed")
     return run
 
@@ -187,7 +184,7 @@ async def apply_now(
                 sessions, writer, ids=ids, limit=len(ids), now=now, authz=authz
             )
         logger.warning("authz_outbox_immediate_timeout", extra={"rows": len(ids)})
-    except Exception as error:  # CancelledError is a BaseException and propagates
+    except Exception as error:
         logger.warning("authz_outbox_immediate_failed", extra={"error": type(error).__name__})
     return OutboxRun()
 
@@ -235,7 +232,7 @@ async def _apply(
             continue
         try:
             await _send(writer, decode(row.op, row.tuple))
-        except Exception as error:  # any failure: back off this row, hold its key
+        except Exception as error:
             _back_off(row, error, stamp)
             failed.append(row.id)
             blocked.add(key)
@@ -257,7 +254,7 @@ def _back_off(row: AuthzOutbox, error: Exception, stamp: datetime) -> None:
     row.attempts = (row.attempts or 0) + 1
     row.next_attempt_at = stamp + min(timedelta(seconds=2**row.attempts), _MAX_BACKOFF)
     row.last_error = f"{type(error).__name__}: {error}"[:_ERROR_WIDTH]
-    if row.attempts % ALERT_ATTEMPTS == 0:  # 8.6 item 6: alert at 10, 20, ... (C-05/S27)
+    if row.attempts % ALERT_ATTEMPTS == 0:
         logger.error(
             "authz_outbox_failed", extra={"outbox_id": str(row.id), "attempts": row.attempts}
         )

@@ -46,9 +46,6 @@ async def execute_agent_invoke(
     moldy_source: str = "trigger",
 ) -> str:
     """비스트리밍 실행 (트리거용). 최종 응답 텍스트만 반환."""
-    # ADR-021 H1 — install the run-scoped secret set so the lazy skill-credential
-    # union in ``_prepare_runtime_components`` works and any redaction during the
-    # invoke (langfuse mask, persistence) sees the run's real secrets.
     secret_token = stream_attr("set_run_secrets")(cfg.secret_values)
     try:
         return await stream_attr("_execute_agent_invoke_inner")(
@@ -180,7 +177,6 @@ async def _invoke_built_agent(
     )
     config = langfuse_ctx.configure_config(config)
 
-    # Prepared leases skip the DB-writing hooks (outside the I14 write capability).
     ctx = stream_attr("_hook_ctx_for_agent")(cfg) if hooks_enabled else None
     if ctx is not None:
         await stream_attr("hooks").run_pre(ctx)

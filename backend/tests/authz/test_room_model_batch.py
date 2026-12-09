@@ -76,7 +76,6 @@ async def test_batch_folds_only_proven_aliases_with_identical_input() -> None:
     assert options["authorization_model_id"] == "pin"
     assert options["consistency"] == "HIGHER_CONSISTENCY"
 
-    # No permission result crosses a call or a model pin change.
     sdk.get_authorization_model_id.return_value = "new-pin"
     await client.batch_check(queries, consistency="HIGHER_CONSISTENCY")
     assert len(sdk.batch_check.await_args.args[0].checks) == len(queries)

@@ -9,7 +9,6 @@ import { ApiError } from '@/lib/api/client'
 
 const MISSING = new ApiError(404, 'marketplace_item_not_found', '')
 
-/** Load failure of the item detail through the shared error display (plan 13.1). */
 export function MarketplaceDetailError({ error }: { error: unknown }) {
   const t = useTranslations('marketplace.detail')
   return (

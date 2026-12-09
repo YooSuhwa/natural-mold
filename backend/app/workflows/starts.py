@@ -65,9 +65,6 @@ def _invalid(message: str, **details: Any) -> AppError:
     return AppError("WORKFLOW_START_INVALID", message, status=422, details=details or None)
 
 
-# --- when a schedule fires -----------------------------------------------------------------
-
-
 def _zone(name: str) -> ZoneInfo:
     try:
         return ZoneInfo(name)
@@ -125,9 +122,6 @@ def next_fire(kind: str, config: dict[str, Any], timezone: str, after: datetime)
     return at if at > after else None
 
 
-# --- inputs ----------------------------------------------------------------------------------
-
-
 async def _published_inputs(
     db: AsyncSession, context: OrgContext, workflow_id: uuid.UUID
 ) -> list[WorkflowInput]:
@@ -160,9 +154,6 @@ def _check_inputs(inputs: list[WorkflowInput], values: dict[str, Any]) -> dict[s
             details={"problems": problems},
         )
     return dict(values)
-
-
-# --- schedules ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
@@ -430,9 +421,6 @@ async def fire_due() -> dict[str, int]:
     return counts
 
 
-# --- webhooks ------------------------------------------------------------------------------
-
-
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -440,7 +428,7 @@ def _hash(token: str) -> str:
 @dataclass(frozen=True, slots=True)
 class NewWebhook:
     row: WorkflowWebhook
-    token: str  # shown once
+    token: str
 
 
 async def list_webhooks(

@@ -1,10 +1,5 @@
 import { clearRoomLocations } from '@/lib/rooms/room-view-location'
 
-/**
- * Web-storage keys whose values hold org-scoped resource ids or content
- * (plan 13.11). They are cleared on organization switch; pure display
- * preferences (widths, sort order, toggles) stay global.
- */
 export const ORG_SCOPED_LOCAL_STORAGE_KEYS = [
   'moldy.chatNavigator.expandedAgentIds',
   'moldy.chatNavigator.collapsedAgentIds',
@@ -30,7 +25,5 @@ function removeKeys(getStorage: () => Storage, keys: readonly string[], prefix?:
         if (key?.startsWith(prefix)) storage.removeItem(key)
       }
     }
-  } catch {
-    // Storage can be unavailable (private mode, blocked site data).
-  }
+  } catch {}
 }

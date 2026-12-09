@@ -17,7 +17,6 @@ WebInputPath = Literal["web_ingress", "other_web_ingress", "room_ingress"]
 def web_input_path(conversation_source: str, runtime_profile: str) -> WebInputPath:
     if conversation_source == ROOM_SOURCE:
         return "room_ingress"
-    # The skill builder creates a draft and promotes it to ui like a normal chat.
     if conversation_source in ("ui", "draft") and runtime_profile == "standard":
         return "web_ingress"
     return "other_web_ingress"
@@ -34,5 +33,4 @@ CONVERSATION_REPLY: Final = "conversation_reply"
 AGENT_SOURCES: Final[frozenset[str]] = frozenset(
     {SUBAGENT_RESULT, PARENT_INSTRUCTION, CONVERSATION_MESSAGE, CONVERSATION_REPLY}
 )
-# Captured on a run when it is accepted: the run takes agent input at a model call.
 INBOX_DELIVERY: Final = "chat.inbox_delivery"

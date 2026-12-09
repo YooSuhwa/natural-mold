@@ -93,7 +93,6 @@ async def _complete_message(
     except ValidationError:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD) from None
 
-    # Envelope IDs also reach journals and cursors. A sensitive ID cannot be renamed.
     canonical_id = f"{event['run_id']}:protocol:{event['seq']:08d}"
     identifiers = [event["timestamp"], event["checkpoint_id"], event["checkpoint_ns"], message.id]
     identifiers.extend(

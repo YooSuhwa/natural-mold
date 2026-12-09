@@ -32,7 +32,7 @@ from tests.authz.d04_support import (
 from tests.authz.unit_scope_fixture import create_test_credential, unit_context
 from tests.conftest import TEST_USER_ID, engine
 
-__all__ = ["authz"]  # fixture re-export
+__all__ = ["authz"]
 SECRETS = {"headers": {"Authorization": "Bearer s"}, "env_vars": {"TOKEN": "v"}}
 
 
@@ -92,7 +92,6 @@ async def test_export_keeps_owned_and_granted_same_name_rows_apart(
 async def test_system_mcp_server_is_decided_by_catalog_fanout_when_enforced(
     client: AsyncClient, db, authz: AuthzSwitch
 ) -> None:
-    # E-03 resolved the D-04 deferral: OpenFGA (the org fanout) decides system servers.
     system = McpServer(
         user_id=OTHER_USER_ID, is_system=True, name="sys", transport="stdio", command="x"
     )
@@ -100,7 +99,7 @@ async def test_system_mcp_server_is_decided_by_catalog_fanout_when_enforced(
     await db.commit()
     obj = f"mcp_server:{system.id}"
     query = {"target_kind": "mcp_server", "target_id": str(system.id)}
-    authz.use(allow())  # catalog item off: no fanout tuple, hidden like a missing row
+    authz.use(allow())
     detail = await client.get(f"/api/mcp-servers/{system.id}")
     assert (detail.status_code, detail.json()["error"]["code"]) == (404, "MCP_SERVER_NOT_FOUND")
     assert (await client.get("/api/health/history", params=query)).status_code == 404
@@ -137,7 +136,7 @@ async def test_shadow_models_tolerate_a_caller_without_organization(
     authz.use(mode="shadow")
     assert (await client.get("/api/models")).status_code == 200
     assert authz.samples == []
-    authz.use()  # llm_model enforced: the organization is required
+    authz.use()
     assert (await client.get("/api/models")).status_code != 200
 
 

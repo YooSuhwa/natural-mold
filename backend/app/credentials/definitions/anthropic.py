@@ -31,11 +31,6 @@ definition = CredentialDefinition(
         }
     ),
     test=TestRequestSpec(
-        # ``/v1/models`` is a cheap auth probe — no token consumption, no
-        # per-model access gating. The earlier ``/v1/messages`` recipe with
-        # a hardcoded ``claude-3-5-haiku-latest`` would 404 / 403 for keys
-        # whose org doesn't have the Haiku family enabled, even when the
-        # key itself is valid.
         request={
             "method": "GET",
             "url": "https://api.anthropic.com/v1/models",

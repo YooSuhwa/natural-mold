@@ -118,7 +118,7 @@ async def create_text_skill(
         revision=revision,
     )
     await db.commit()
-    await apply_lifecycle(created, authz)  # read-your-writes before responding (8.6)
+    await apply_lifecycle(created, authz)
     return await serialize_skill(db, skill, ResourceViewContext(user, context))
 
 
@@ -346,7 +346,6 @@ async def delete_skill_feedback(
     authz: AuthzService = Depends(get_authz),
 ):
     skill = await authorize_skill(db, authz, context, skill_id, "can_use")
-    # Idempotent — deleting absent feedback is not an error.
     await skill_feedback_service.delete_skill_feedback(db, skill_id=skill.id, user_id=user.id)
     await db.commit()
 

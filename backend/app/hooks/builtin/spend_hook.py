@@ -38,7 +38,6 @@ class SpendHook(CustomHook):
             and (result.tokens_out or 0) == 0
             and (result.cost_usd or 0) == 0
         ):
-            # Streaming aborted before usage was reported (interrupt etc.).
             return
 
         try:
@@ -53,7 +52,6 @@ class SpendHook(CustomHook):
 
             entry = SpendEntry(
                 date=datetime.now(UTC).date(),
-                # F-14 (Q8): the requester pays, inside the run's organization.
                 user_id=ctx.billing_user_id or ctx.user_id,
                 org_id=ctx.org_id,
                 tenant_id=ctx.tenant_id,
@@ -64,17 +62,13 @@ class SpendHook(CustomHook):
                 cost_usd=cost_decimal,
             )
             spend_queue.add(entry)
-        except Exception:  # noqa: BLE001 — defensive; hook must not raise
+        except Exception:
             logger.warning(
                 "spend hook failed to enqueue entry (kind=%s req=%s)",
                 ctx.kind,
                 ctx.request_id,
                 exc_info=not private_chat_diagnostics(),
             )
-
-    # Failure path is intentionally ignored — failed calls don't book spend
-    # because providers usually don't bill them. Override here in the future
-    # if you want to record attempted-but-failed calls separately.
 
 
 __all__ = ["SpendHook"]

@@ -43,11 +43,8 @@ from app.tools.risk import (
     risk_from_tool_config,
 )
 
-# ``approval_relaxable``: asked by default, but an agent's tool approval settings may run it
-# without asking (approval-modes-plan Q2); ``approval`` stays forced.
 RiskAction = Literal["allow", "approval", "approval_relaxable", "block"]
 ApprovalMode = Literal["always", "when", "never"]
-# Strictest first: what a tool falls back to when its usual answer is not allowed.
 MODES: Final[tuple[ApprovalMode, ...]] = ("always", "when", "never")
 MAX_ALWAYS_ASK: Final = 200
 MAX_TOOL_POLICIES: Final = 500
@@ -57,7 +54,6 @@ SETTINGS_KEY: Final = "tool_risk"
 DEFAULT_ACTIONS: Final[Mapping[str, RiskAction]] = {
     level: ("allow" if level == ToolRiskLevel.READ_ONLY.value else "approval") for level in LEVELS
 }
-# Deep Agents' own tools, which carry no Moldy risk metadata.
 _BUILTIN_LEVELS: Final[Mapping[str, ToolRiskLevel]] = {
     "write_file": ToolRiskLevel.WRITE_INTERNAL,
     "edit_file": ToolRiskLevel.WRITE_INTERNAL,
@@ -77,7 +73,7 @@ class ToolPolicy:
     enabled: bool | None = None
     default_mode: ApprovalMode | None = None
     allowed: frozenset[str] | None = None
-    rule: Mapping[str, Any] | None = None  # the condition of a ``when`` default
+    rule: Mapping[str, Any] | None = None
 
     @property
     def is_empty(self) -> bool:
@@ -138,7 +134,7 @@ def _merged(own: ToolPolicy | None, server: ToolPolicy | None) -> ToolPolicy | N
         else (server.default_mode, server.rule)
     )
     if default is not None and allowed is not None and default not in allowed:
-        default, rule = None, None  # a server default the tool's own modes do not allow
+        default, rule = None, None
     return ToolPolicy(
         own.enabled if own.enabled is not None else server.enabled, default, allowed, rule
     )
@@ -147,9 +143,7 @@ def _merged(own: ToolPolicy | None, server: ToolPolicy | None) -> ToolPolicy | N
 @dataclass(frozen=True, slots=True)
 class ToolRiskPolicy:
     actions: Mapping[str, RiskAction]
-    # Tools a person always approves, whatever any agent setting says (plan Q2).
     always_ask: frozenset[str] = frozenset()
-    # Resource key (a tool's or an MCP server's) → the company's policy for it.
     tools: Mapping[str, ToolPolicy] = field(default_factory=dict)
 
     def action(self, level: ToolRiskLevel | str) -> RiskAction:
@@ -323,7 +317,7 @@ def config_blocked(policy: ToolRiskPolicy | None, config: Mapping[str, Any]) -> 
     """A stored tool config (agent tool row) the company blocks."""
     if policy is None:
         return False
-    from app.approvals.tool_grants import runtime_name  # the name a builtin's key is made of
+    from app.approvals.tool_grants import runtime_name
 
     ref = ref_from_config(config, name=runtime_name(dict(config)))
     return policy.blocks(ref, risk_from_tool_config(dict(config)).risk_level)
@@ -367,8 +361,6 @@ def interrupts_for(
             or company.always_asks(ref)
             or company.tool_asks(ref)
         ):
-            # Relaxable asks too; only the root agent's own settings may lift it afterwards
-            # (``app.approvals.tool_modes``), never a child's or the default.
             if not result.get(name):
                 result[name] = _approval_entry(tool)
         elif name in result and result[name] == _default_entry(tool):
@@ -384,7 +376,7 @@ class ToolRiskMiddleware(AgentMiddleware):
         self.blocked = blocked
 
     @property
-    def name(self) -> str:  # type: ignore[override]
+    def name(self) -> str:
         return "MoldyToolRiskMiddleware"
 
     def _visible(self, request: ModelRequest) -> ModelRequest:

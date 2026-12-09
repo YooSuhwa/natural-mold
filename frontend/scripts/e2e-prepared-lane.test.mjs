@@ -131,10 +131,8 @@ describe('prepared E2E lane boundary', () => {
   })
 
   it('rejects an unprepared isolated run root', () => {
-    // Given: a wrapper root without the required frontend component tree.
     const runRoot = mkdtempSync(path.join(frontendRoot, 'moldy-consumer-path-probe-'))
     try {
-      // When / Then: the lane contract fails before returning plain path strings.
       expect(() => getE2ERunPaths('scripted', { MOLDY_TEST_RUN_ROOT: runRoot })).toThrow()
     } finally {
       rmSync(runRoot, { recursive: true, force: true })
@@ -142,12 +140,10 @@ describe('prepared E2E lane boundary', () => {
   })
 
   it('rejects a prepared component replaced by a non-directory', () => {
-    // Given: a prepared run root whose auth directory is replaced by a regular file.
     const runRoot = preparedRoot()
     rmSync(path.join(runRoot, 'frontend/auth/scripted-full'), { recursive: true })
     writeFileSync(path.join(runRoot, 'frontend/auth/scripted-full'), 'not-a-directory')
     try {
-      // When / Then: consumer-time component validation rejects it.
       expect(() => getE2ERunPaths('scripted', { MOLDY_TEST_RUN_ROOT: runRoot })).toThrow()
     } finally {
       rmSync(runRoot, { recursive: true, force: true })
@@ -155,13 +151,10 @@ describe('prepared E2E lane boundary', () => {
   })
 
   it('returns only existing contained prepared directories', () => {
-    // Given: a fully prepared frontend lane tree.
     const runRoot = preparedRoot()
     try {
-      // When: the consumer resolves its run paths.
       const paths = getE2ERunPaths('scripted', { MOLDY_TEST_RUN_ROOT: runRoot })
 
-      // Then: parents for auth, build, and results already exist beneath the root.
       expect(path.dirname(paths.authStatePath)).toBe(
         path.join(runRoot, 'frontend/auth/scripted-full'),
       )
@@ -228,7 +221,6 @@ describe('prepared E2E lane boundary', () => {
   })
 
   it('namespaces isolated paths by project without changing local dev defaults', () => {
-    // Given: a prepared root with two scripted project directories.
     const runRoot = preparedRoot()
     for (const relative of [
       'frontend/auth/scripted-capture',
@@ -238,7 +230,6 @@ describe('prepared E2E lane boundary', () => {
       mkdirSync(path.join(runRoot, relative), { recursive: true })
     }
     try {
-      // When: the same lane resolves each supported project.
       const full = getE2ERunPaths('scripted', {
         MOLDY_TEST_RUN_ROOT: runRoot,
         E2E_PROJECT: 'scripted-full',
@@ -248,7 +239,6 @@ describe('prepared E2E lane boundary', () => {
         E2E_PROJECT: 'scripted-capture',
       })
 
-      // Then: isolated artifacts cannot collide while nonisolated compatibility remains unchanged.
       expect(full.resultsDir).not.toBe(capture.resultsDir)
       expect(getE2ERunPaths('scripted', {})).toEqual({
         authStatePath: './e2e/.auth/scripted-user.json',
@@ -284,7 +274,6 @@ describe('prepared E2E lane boundary', () => {
   }, 60_000)
 
   it('lists a named project without database or server lifecycle side effects', () => {
-    // Given: selection mode without database credentials or running web servers.
     const result = spawnSync(
       'pnpm',
       ['exec', 'playwright', 'test', '--list', '--project=scripted-smoke'],
@@ -300,25 +289,21 @@ describe('prepared E2E lane boundary', () => {
       },
     )
 
-    // When / Then: the project can be inspected without opening its normal runtime resources.
     expect(result.status, result.stderr).toBe(0)
     expect(result.stdout).toContain('[scripted-smoke]')
   }, 60_000)
 
   it('keeps the prepared artifact parent when Playwright clears its disposable output child', () => {
-    // Given: an isolated prepared root whose Playwright output child already exists.
     const runRoot = preparedRoot()
     const artifactRoot = path.join(runRoot, 'frontend/playwright-artifacts')
     const outputChild = path.join(artifactRoot, 'scripted-full')
     mkdirSync(outputChild, { recursive: true })
     try {
-      // When: the actual Playwright config loads through a resource-free project list.
       const result = listProject('scripted', 'scripted-full', [], {
         MOLDY_TEST_RUN_ROOT: runRoot,
         MOLDY_BACKEND_SOURCE_ROOT: path.resolve(frontendRoot, '../backend'),
       })
 
-      // Then: the prepared parent survives Playwright's output-directory lifecycle.
       expect(result.status, result.stderr).toBe(0)
       expect(existsSync(artifactRoot)).toBe(true)
     } finally {
@@ -327,7 +312,6 @@ describe('prepared E2E lane boundary', () => {
   }, 60_000)
 
   it('selects all and only the four configured projects with their exact topology', () => {
-    // Given: resource-free list requests for every supported lane project.
     const selections = new Map(
       [
         ['scripted', 'scripted-smoke'],
@@ -341,13 +325,11 @@ describe('prepared E2E lane boundary', () => {
       }),
     )
 
-    // When: the four project selections are observed through Playwright itself.
     const smoke = selections.get('scripted-smoke')
     const full = selections.get('scripted-full')
     const capture = selections.get('scripted-capture')
     const live = selections.get('live-manual')
 
-    // Then: each project has one identity and the configured file/title boundary.
     for (const [project, nodes] of selections) {
       expect(nodes).toBeDefined()
       expect(new Set(nodes.map((node) => node.project))).toEqual(new Set([project]))
@@ -426,13 +408,11 @@ describe('prepared E2E lane boundary', () => {
   }, 60_000)
 
   it('rejects unknown, cross-lane, and concurrency-changing CLI selections before resources start', () => {
-    // Given: invalid project and execution override requests in resource-free mode.
     const invalidProject = listProject('scripted', 'scripted-unlisted')
     const crossLaneProject = listProject('scripted', 'live-manual')
     const workerOverride = listProject('scripted', 'scripted-smoke', ['--workers=2'])
     const retryOverride = listProject('scripted', 'scripted-smoke', ['--retries=1'])
 
-    // When / Then: Playwright config rejects each invocation before web servers or setup run.
     expect(invalidProject.status).not.toBe(0)
     expect(crossLaneProject.status).not.toBe(0)
     expect(workerOverride.status).not.toBe(0)
@@ -442,12 +422,10 @@ describe('prepared E2E lane boundary', () => {
   }, 60_000)
 
   it('allows canonical scripted smoke narrowing but rejects traversal and live narrowing', () => {
-    // Given: one normalized scripted selector plus unsafe cross-boundary selectors.
     const smoke = listProject('scripted', 'scripted-smoke', ['e2e/smoke.spec.ts'])
     const traversal = listProject('scripted', 'scripted-smoke', ['e2e/../smoke.spec.ts'])
     const liveNarrowing = listProject('live', 'live-manual', ['e2e/builder.spec.ts'])
 
-    // When / Then: only the scoped scripted file reaches resource-free selection.
     expect(smoke.status, smoke.stderr).toBe(0)
     const smokeNodes = collectListedNodes(JSON.parse(smoke.stdout))
     expect(smokeNodes.length).toBeGreaterThan(0)

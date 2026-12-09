@@ -38,8 +38,6 @@ depends_on = None
 def upgrade() -> None:
     bind = op.get_bind()
 
-    # Find duplicate groups + their keeper. ``MAX(created_at)`` ties broken
-    # by ``MAX(id::text)`` so the result is reproducible across reruns.
     groups = bind.execute(
         sa.text(
             """
@@ -67,14 +65,9 @@ def upgrade() -> None:
         keeper_id = rows[0][0]
         loser_ids = [r[0] for r in rows[1:]]
 
-        # Re-point references that would otherwise be nulled by the
-        # ON DELETE SET NULL cascade. ``IN :losers`` with
-        # ``expanding=True`` works portably across asyncpg + aiosqlite,
-        # which is why we don't use ``= ANY(...)`` here.
         bind.execute(
             sa.text(
-                "UPDATE agents SET llm_credential_id = :keeper "
-                "WHERE llm_credential_id IN :losers"
+                "UPDATE agents SET llm_credential_id = :keeper WHERE llm_credential_id IN :losers"
             ).bindparams(sa.bindparam("losers", expanding=True)),
             {"keeper": keeper_id, "losers": loser_ids},
         )
@@ -87,17 +80,14 @@ def upgrade() -> None:
         )
 
         bind.execute(
-            sa.text(
-                "DELETE FROM credentials WHERE id IN :losers"
-            ).bindparams(sa.bindparam("losers", expanding=True)),
+            sa.text("DELETE FROM credentials WHERE id IN :losers").bindparams(
+                sa.bindparam("losers", expanding=True)
+            ),
             {"losers": loser_ids},
         )
 
 
 def downgrade() -> None:
-    # Data migration — duplicates cannot be reconstructed. Fail loudly
-    # so an accidental ``alembic downgrade`` doesn't silently succeed
-    # and mask the irreversibility from the operator.
     raise NotImplementedError(
         "m39 is a one-way data dedupe; deleted duplicate credentials "
         "cannot be reconstructed. Restore from backup if rollback is "

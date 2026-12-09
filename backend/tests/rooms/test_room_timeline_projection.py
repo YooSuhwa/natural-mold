@@ -76,7 +76,6 @@ async def test_page_and_around_use_visible_stable_positions_after_edits(
     with pytest.raises(AppError) as refused:
         await project_timeline_page(db, wrong, scope, through=6)
     assert refused.value.status == 404
-    # A guessed or not-yet-published assignment cannot return a detail bootstrap.
     with pytest.raises(AppError) as no_card:
         await project_timeline_page(db, actor, replace(scope, assignment_id=uuid4()), through=6)
     assert no_card.value.status == missing.value.status

@@ -50,7 +50,6 @@ export function ServerMessageQueueItem({
   readonly apply?: () => Promise<void>
   readonly sameRunLabel?: string
   readonly allowRestart?: boolean
-  /** Set for input an agent sent: it can be reordered or deleted, not edited or applied now. */
   readonly sourceLabel?: string
   readonly actions: 'runtime' | 'server' | 'promoted'
 }) {

@@ -47,7 +47,6 @@ def text_values(value: object) -> Iterator[str]:
     elif isinstance(value, Mapping):
         content = value.get("content")
         if isinstance(content, list):
-            # LangChain messages can deliver one visible word across consecutive text blocks.
             parts = (
                 part if isinstance(part, str) else part.get("text")
                 for part in content
@@ -65,7 +64,6 @@ def text_values(value: object) -> Iterator[str]:
     elif is_dataclass(value) and not isinstance(value, type):
         yield from text_values(asdict(value))
     elif value is not None:
-        # LangGraph's slots-based Send and snapshot wrappers can carry messages.
         yield repr(value)
 
 

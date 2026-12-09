@@ -30,7 +30,6 @@ export function ToolsPageClient() {
   const { data: tools, isLoading: isToolsLoading } = useTools()
   const { data: definitions, isLoading: isDefinitionsLoading } = useToolTypes()
   const { data: credentials } = useCredentials()
-  // Plan 13.9: the definition catalog (= creating a tool) needs cap_create_tool.
   const canCreate = useCapability('cap_create_tool')
   const [selectedTab, setActiveTab] = useState<string>(ALL_TAB)
   const activeTab = canCreate ? selectedTab : INSTALLED_TAB

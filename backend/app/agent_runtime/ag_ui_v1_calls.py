@@ -32,7 +32,6 @@ from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
 from app.agent_runtime.protocol_redaction import MEMORY_RESULT_TOOL_NAMES, REDACTED_MEMORY_FIELD
 from app.tools.keys import DELEGATION_TOOL
 
-# Tool exceptions may include stringified binary MCP blocks or provider diagnostics.
 PUBLIC_TOOL_FAILURE = "도구 실행에 실패했습니다."
 _FILESYSTEM_TOOLS = frozenset({"ls", "read_file", "write_file", "edit_file", "glob", "grep"})
 _PRIVATE_RESULTS = MEMORY_TOOL_NAMES | MEMORY_RESULT_TOOL_NAMES
@@ -198,8 +197,6 @@ class PublicToolCalls:
         self._model_sources: dict[tuple[str | None, str], str] = {}
         self._issuers: dict[tuple[str | None, str, str | None], _Call] = {}
         self._ambiguous: set[tuple[str | None, str]] = set()
-        # Multiple outstanding issuances under a provider-local ID are ambiguous.
-        # Only a unique, server-proven predecessor can supply its original identity.
         self._continuations: dict[tuple[str | None, str], ToolContinuation] = {}
         ambiguous: set[tuple[str | None, str]] = set()
         for continuation in tool_continuations:
@@ -277,15 +274,13 @@ class PublicToolCalls:
         if parent_id:
             issuer = (owner, raw_id, parent_id)
             if issuer in self._issuers and (not existing or existing.parent_id != parent_id):
-                return None, []  # A prior message snapshot arrived after the next issuance.
+                return None, []
             if (
                 existing
                 and existing.parent_id != parent_id
                 and (existing.result_sent or existing.parent_id)
             ):
                 if not existing.result_sent:
-                    # Without an identifying message, a native result cannot
-                    # choose between two simultaneously outstanding issuances.
                     self._ambiguous.add(key)
                 existing = None
                 self._denied.discard(key)
@@ -333,14 +328,10 @@ class PublicToolCalls:
         events: list[BaseEvent] = []
         if disclose:
             args = call.args if call.args is not _ABSENT else "".join(call.fragments)
-            # Buffer fragments until complete so splitting a secret across two model
-            # chunks does not defeat key- or value-based redaction.
             if isinstance(args, str) and args:
                 try:
                     args = json.loads(args)
                 except (ValueError, RecursionError):
-                    # Never publish partial argument strings that could contain a
-                    # sensitive field whose value cannot yet be parsed.
                     args = _ABSENT
             call.private_file |= private_memo_file_call(call.name, args)
             if call.private_file:
@@ -433,7 +424,6 @@ class PublicToolCalls:
             block = data.get("content", data.get("content_block"))
             if isinstance(block, Mapping) and block.get("type") in _TOOL_BLOCKS:
                 is_start = event == "content-block-start"
-                # An empty object at block-start is a skeleton, not the final args.
                 initial = {
                     k: v for k, v in block.items() if not (is_start and k == "args" and v == {})
                 }
@@ -489,7 +479,6 @@ class PublicToolCalls:
             if call:
                 args = data.get("args", data.get("input", _ABSENT))
                 if call.args_closed and args is not _ABSENT:
-                    # The executed path can differ from the model's proposal after review.
                     call.private_file |= private_memo_file_call(call.name, args)
                 elif not call.args_closed:
                     if args is not _ABSENT:
@@ -505,9 +494,6 @@ class PublicToolCalls:
             "tool-error",
             "error",
         ):
-            # Some graph versions resume directly with a ToolMessage. A matching
-            # current predecessor proof supplies the issuer; result content alone
-            # cannot establish a tool's identity.
             original = self._continuations.get((owner, raw_id))
             if original and (name is None or name == original.name):
                 call, opened = self._open(owner, raw_id, original.name, None)
@@ -547,8 +533,6 @@ class PublicToolCalls:
             _tool_message(value)
             or any(key in value for key in ("graph", "update", "resume", "goto"))
         ):
-            # Command updates may contain unrelated state, private child output and
-            # other calls' messages. Only the matching ToolMessage is attributable.
             return []
         events = self._end_args(call)
         if value is _ABSENT and call.output_deltas:
@@ -556,11 +540,8 @@ class PublicToolCalls:
         if value is _ABSENT and not failed:
             return events
         if failed and call.name in _FILESYSTEM_TOOLS and value == FILESYSTEM_PERMISSION_DENIED:
-            # The fixed denial has no path or file content even when the target is private.
             result = FILESYSTEM_PERMISSION_DENIED
         elif call.private_result:
-            # Memory writers return the original content and rationale inside JSON
-            # text. They remain private even when the engine only supplies a string.
             result = REDACTED_MEMORY_FIELD
         elif failed:
             result = PUBLIC_TOOL_FAILURE

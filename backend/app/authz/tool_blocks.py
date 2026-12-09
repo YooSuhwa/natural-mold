@@ -40,7 +40,6 @@ RESOURCE_TYPE: Final = "mcp_tool"
 RELATION: Final = "blocked"
 PRINCIPALS: Final = ("user", "group")
 
-# Why a call is refused, as recorded in the ``mcp.tool_call`` decision.
 TOOL_OFF: Final = "tool_disabled"
 NOT_REGISTERED: Final = "registration_not_approved"
 BLOCKED: Final = "tool_blocked"
@@ -184,7 +183,7 @@ async def call_refusal(
     blocked for this person are checked per call, so they stop a run already in progress.
     A tool row that is gone is left to the call itself.
     """
-    from app.approvals import emergency  # the session factory the per-call checks share
+    from app.approvals import emergency
 
     async with tenant_session(SessionTenant(tenant_id), maker=emergency.async_session) as db:
         tool = await db.get(McpTool, tool_id)

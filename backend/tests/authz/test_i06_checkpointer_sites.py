@@ -104,7 +104,7 @@ async def test_pinned_summary_sources_deny_a_foreign_context(
 ) -> None:
     async with TestSession() as db:
         with pytest.raises(NotFoundError):
-            await conversation_pinned_summaries._load_sources(  # noqa: SLF001
+            await conversation_pinned_summaries._load_sources(
                 seeded[1].id, None, db=db, context=ctx
             )
     assert pool == []
@@ -141,12 +141,12 @@ async def test_builder_thread_is_gated_by_its_session_row_and_company(
     async with tenant_session(own, maker=TestSession) as db:
         assert await builder_checkpointer(db, session_id, TEST_USER_ID, saver=_recording(calls))
         assert calls == ["pool"]
-        with pytest.raises(NotFoundError):  # another owner
+        with pytest.raises(NotFoundError):
             await builder_checkpointer(db, session_id, uuid.uuid4(), saver=_recording(calls))
-        with pytest.raises(NotFoundError):  # unknown session
+        with pytest.raises(NotFoundError):
             await builder_checkpointer(db, uuid.uuid4(), TEST_USER_ID, saver=_recording(calls))
     other_company = SessionTenant(uuid.uuid4(), TEST_USER_ID)
-    for scope in (other_company, None):  # another company / unbound fails closed
+    for scope in (other_company, None):
         async with tenant_session(scope, maker=TestSession) as db:
             with pytest.raises(NotFoundError):
                 await builder_checkpointer(db, session_id, TEST_USER_ID, saver=_recording(calls))
@@ -164,10 +164,10 @@ async def test_assistant_thread_is_gated_by_its_agent_and_company(
             assert await assistant_checkpointer(db, thread, agent_id, own, saver=_recording(calls))
         denied = [
             (f"assistant_{agent_id}", agent_id, SessionTenant(uuid.uuid4(), TEST_USER_ID)),
-            (f"assistant_{uuid.uuid4()}", agent_id, own),  # another agent's thread
-            (f"assistant_{agent_id}x", agent_id, own),  # prefix, not the agent's thread
-            (str(seeded[1].id), agent_id, own),  # a conversation thread
-            (f"assistant_{agent_id}", uuid.uuid4(), own),  # unknown agent
+            (f"assistant_{uuid.uuid4()}", agent_id, own),
+            (f"assistant_{agent_id}x", agent_id, own),
+            (str(seeded[1].id), agent_id, own),
+            (f"assistant_{agent_id}", uuid.uuid4(), own),
         ]
         for thread, target, ctx in denied:
             with pytest.raises(NotFoundError):

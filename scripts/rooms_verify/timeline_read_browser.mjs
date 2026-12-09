@@ -30,7 +30,6 @@ try {
   await page.waitForTimeout(1350)
   assert.equal(reports.length,0)
   await roomRegion(page).scrollIntoViewIfNeeded()
-  // Cover a small patch between the sampling points with a real painted element.
   const obscured = roomRow(page,state.ids[0])
   await obscured.evaluate(row=>{
     const rect=row.getBoundingClientRect()

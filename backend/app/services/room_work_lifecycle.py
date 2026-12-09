@@ -60,9 +60,6 @@ async def lock_room_assignment_for_maintenance(
     ids = (await db.execute(route)).one_or_none()
     if ids is None:
         return None
-    # Housekeeping takes the same parent order as a room command. It must still
-    # close canceled work after its requester or organization loses access.
-    # No execution proof or data key is issued in this transaction.
     await db.scalar(select(Tenant.id).where(Tenant.id == ids.tenant_id).with_for_update(read=True))
     await db.scalar(
         select(Organization.id)
@@ -101,9 +98,6 @@ async def lock_room_assignment_for_maintenance(
 
 
 async def _started_work(db: AsyncSession, assignment: RoomAssignment) -> bool:
-    # A logical reservation and even an already-published physical job do not
-    # authorize a fresh worker to start after rollout closes. A terminal run is
-    # left to its physical observer, which may still have a completion to settle.
     status = await db.scalar(
         select(ConversationRun.status)
         .join(RoomAssignmentRun, RoomAssignmentRun.run_id == ConversationRun.id)
@@ -119,12 +113,9 @@ async def _restore_wait(db: AsyncSession, assignment: RoomAssignment) -> None:
 
     prior = assignment.hold_reason
     if prior is None or prior == "confirmed_retry":
-        # Unknown-result retry opens another attempt through the durable human command.
         return
     ready = prior == "turn"
     if assignment.queue_priority > 0 and prior in {"turn", "approval", "question", "connection"}:
-        # The preference alone is not a decision. An unrelated wait or a sealed
-        # response from an earlier physical run cannot reopen this assignment.
         latest = (
             await db.execute(
                 select(ConversationRun.id, ConversationRun.status)
@@ -160,8 +151,6 @@ async def fail_unlaunched_work(
     )
     result = await stop_assignment(db, assignment)
     if result == "stopping":
-        # The physical observer may still hold a run/conversation lock; keep the
-        # eventual outcome attached to this attempt until cleanup obtains that lock.
         assignment.hold_reason = "stop_rejection" if rejected else "stop_failure"
         assignment.outcome = reason
     elif result == "stopped":
@@ -245,8 +234,6 @@ async def _check_lifecycle(
 
         await release_room_input_budget_hold(db, assignment)
     elif assignment.outcome in DISPATCH_WAIT_BUDGET_REASONS:
-        # A physical budget denial has consumed its input. Only a dispatcher
-        # that has not minted its input/run may yield this assignment to the queue.
         try:
             await check_waiting_budget(db, request, assignment_id=assignment.id)
         except RoomBudgetExceeded as error:
@@ -281,7 +268,7 @@ async def reconcile_room_assignment_lifecycle(
 
 async def recover_room_assignment_lifecycle() -> None:
     """Discover routing IDs only and recheck each original requester in its own transaction."""
-    global _scan_after  # noqa: PLW0603 - keyset cursor belongs to this scheduler leader
+    global _scan_after
     candidates = (
         select(RoomAssignment.id, RoomAssignment.tenant_id)
         .where(

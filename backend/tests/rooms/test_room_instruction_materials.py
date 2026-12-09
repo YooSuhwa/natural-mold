@@ -221,7 +221,6 @@ async def test_sixteen_distinct_files_can_be_shared_between_both_inputs(
     materials: Materials,
 ) -> None:
     versions = [await materials.upload(f"notes-{index}.txt") for index in range(17)]
-    # Both sets fit their own command limits; nine and eight selections overlap once.
     _result(await materials.instructions(0, versions[:9]))
     accepted = await _accepted(db, await materials.post(versions[8:16]))
     assert await assignment_file_ids(db, materials.actor, assignment=accepted) == tuple(

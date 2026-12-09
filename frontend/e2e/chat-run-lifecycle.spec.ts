@@ -111,7 +111,6 @@ test.describe('Chat run lifecycle API contract', () => {
       )
 
       await page.goto(`/agents/${agentId}/conversations/${conversationA}`)
-      // The row spinner shows optimistically; navigate only once the server owns the run.
       const runId = await sendMessageForRun(page, conversationA, 'E2E_SLOW_STREAM')
       await waitForRunStatus(request, conversationA, runId, 'running')
 
@@ -164,8 +163,6 @@ test.describe('Chat run lifecycle API contract', () => {
       const spinner = page.locator(`[data-moldy-run-spinner="${conversationId}"]`)
       await expect(spinner).toBeVisible({ timeout: 10_000 })
 
-      // F5 — durable run lifecycle 의 대표 시나리오: 새로고침 후에도 스피너가
-      // 복원되고, envelope 의 active_run 으로 스트림에 재attach 해 답변을 끝까지 받는다.
       await page.reload()
 
       await expect(spinner).toBeVisible({ timeout: 10_000 })

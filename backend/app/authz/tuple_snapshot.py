@@ -79,7 +79,6 @@ async def _resources(db: AsyncSession, tenant: Scope) -> tuple[rows.ResourceRow,
     for kind, model in (("skill", Skill), ("tool", Tool), ("mcp_server", McpServer)):
         query = select(model.id, model.org_id, model.user_id, model.is_system)
         found += await _stream(db, query, model.tenant_id, tenant, _resource(kind))
-    # Workflows (starts plan 3.3): org and owner, never platform rows.
     found += await _stream(
         db,
         select(Workflow.id, Workflow.org_id, Workflow.user_id),

@@ -141,7 +141,7 @@ def attach_tool_risk(tool: BaseTool, metadata: ToolRiskMetadata | dict[str, Any]
     )
     try:
         tool.metadata = current
-    except Exception:  # noqa: BLE001 - pydantic model fallback
+    except Exception:
         object.__setattr__(tool, "metadata", current)
     return tool
 
@@ -168,13 +168,7 @@ def builtin_tool_risk(definition_key: str) -> ToolRiskMetadata:
         "builtin:web_scraper",
         "builtin:current_datetime",
         "builtin:resolve_relative_date",
-        # E2E-only deterministic scripted search (gated by
-        # e2e_scripted_model_enabled). READ_ONLY like the real web_search so the
-        # search-group fixture streams to completion without a HITL interrupt.
         "builtin:e2e_scripted_search",
-        # E2E-only generative-UI demo tool (gated by e2e_scripted_model_enabled).
-        # READ_ONLY so the demo fixture streams to completion without a HITL
-        # interrupt (it only returns a JSON ui_data payload).
         "builtin:e2e_ui_data_demo",
     }:
         return coerce_tool_risk(risk_metadata_dict(ToolRiskLevel.READ_ONLY))

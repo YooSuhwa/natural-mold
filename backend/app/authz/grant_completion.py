@@ -101,7 +101,7 @@ async def _finalize_pair(db: AsyncSession, grant: ResourceGrant, now: datetime) 
             AuthzRevocation.subject == subject,
             AuthzRevocation.object == obj,
             AuthzRevocation.finalized_at.is_(None),
-            AuthzRevocation.id.not_in(_pending_sources(MARKERS_TABLE)),  # narrowing in flight
+            AuthzRevocation.id.not_in(_pending_sources(MARKERS_TABLE)),
         )
     )
     await finalize_revocations(db, list(markers), now=now)

@@ -23,7 +23,6 @@ from app.migrations.org_authz_v1.rls_manifest import protected_tables
 
 logger = logging.getLogger(__name__)
 
-# Attributes are not inherited, but a member can SET ROLE to a bypassing role.
 _ROLE = text(
     "SELECT coalesce(bool_or(rolsuper), false) AS rolsuper, "
     "coalesce(bool_or(rolbypassrls), false) AS rolbypassrls "

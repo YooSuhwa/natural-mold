@@ -14,7 +14,6 @@ async function checkReconnect(ctx) {
   const path = '/api/conversations/' + conversation.id + '/ag-ui/'
   const before = dbProof(ctx.state, conversation.id)
   const reader = await context.newPage()
-  // Keep an independent authenticated tab on the API origin for Last-Event-ID.
   await reader.goto(ctx.apiUrl + '/api/health')
   const postRequest = req => req.method() === 'POST' && new URL(req.url()).pathname === path + 'runs'
   const aborts = []

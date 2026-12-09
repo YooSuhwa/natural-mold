@@ -82,8 +82,6 @@ class UserIdentity(Identity, DraftBase):
     __tablename__ = "user_identities"
     __table_args__ = (UniqueConstraint("issuer", "subject"),)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    # Provenance only: current tenant acceptance is validated against the
-    # connection used for this login, never against this historical pointer.
     connection_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("sso_connections.id", ondelete="SET NULL")
     )

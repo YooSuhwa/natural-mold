@@ -50,8 +50,6 @@ export function useRoomGrantProjection(
       } catch (error) {
         if (signal.aborted) throw error
         if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
-          // A hidden grant can also mean the reader has lost the entire ACL. Drop its
-          // cached rows before starting another check of the dialog's permissions.
           discardWatch(client, roomId, grantId, grantedAt)
           void client.resetQueries({ queryKey: grantQueryKeys.access('room', roomId) })
           void client.invalidateQueries({ queryKey: roomQueryKeys.all })

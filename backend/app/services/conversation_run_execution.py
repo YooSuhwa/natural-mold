@@ -131,9 +131,6 @@ async def _run_conversation(
     interrupt_id: str | None = None
     heartbeat_task: asyncio.Task[None] | None = None
     compat_seq = 0
-    # 워커가 run 을 시작하지 못한 경우(소멸/이미 terminal)에는 finally 의
-    # trace finalize + terminal 전이를 건너뛴다 — 다른 경로가 이미 끝낸 run 을
-    # 다시 finalize 하지 않기 위함.
     finalize_needed = recovery_fence is not None
     workerless_cancel_before_start = False
     rejected_before_start = False
@@ -150,7 +147,6 @@ async def _run_conversation(
     run_audit = partial(_record_run_audit, user=user, tenant=cfg.org_context)
     protected = protect_chat_observability(cfg, source=moldy_source)
     start: prepared_start.PreparedRunStart | None = None
-    # All child graph tasks inherit the claimed generation. Every exit unwinds the scope.
     owner_context = contextlib.ExitStack()
     fence = recovery_fence
     owner_context.enter_context(run_fence_scope(fence))
@@ -184,8 +180,6 @@ async def _run_conversation(
         finalize_needed = True
         if not started:
             if run.status == "canceling" and run.worker_instance_id is None:
-                # Stop 요청이 워커 기동 전(queued)에 도착 — 실행 없이 canceled 로
-                # 종료한다. running 전이 실패를 failed 로 오분류하지 않는다.
                 final_status = "canceled"
                 workerless_cancel_before_start = True
                 await _publish_message_end(ctx, status="canceled")
@@ -250,7 +244,7 @@ async def _run_conversation(
             cfg=cfg,
             user=user,
             run_id=ctx.run_id,
-            output_dir=prepared_start.lease_output_dir(start),  # M1: index the lease output
+            output_dir=prepared_start.lease_output_dir(start),
         )
         configure_run_steering(run, cfg)
         cache_enabled = run_feature(run, PROMPT_CACHE)
@@ -303,9 +297,8 @@ async def _run_conversation(
     except Exception as exc:
         room_prestart = start is None and fence is None and cfg.room_execution is not None
         if room_prestart and isinstance(exc, AppError) and room_start_deferred(exc):
-            # No owner acquired the run. Release its local task so a fresh claim can resume it.
             return
-        registry.mark_finishing(run_id)  # the body ended: a later stop must not tear this
+        registry.mark_finishing(run_id)
         final_status = "failed"
         if isinstance(exc, GateRejected):
             protected = True
@@ -329,7 +322,6 @@ async def _run_conversation(
             await _publish_error(ctx, "에이전트 실행 중 오류가 발생했습니다.")
     finally:
         registry.mark_finishing(run_id)
-        # An activated lease the stream never claimed is closed (idempotent).
         await prepared_start.release_unclaimed(start)
         if heartbeat_task is not None:
             heartbeat_task.cancel()
@@ -338,8 +330,6 @@ async def _run_conversation(
             except asyncio.CancelledError:
                 pass
             except Exception:
-                # A failed poll must not skip closing the broker and the owner context.
-                # The terminal transaction rechecks ownership under its row lock.
                 logger.error(
                     "run heartbeat ended unexpectedly run_id=%s", run_id, exc_info=not protected
                 )
@@ -463,9 +453,6 @@ async def _run_conversation(
         try:
             if finalize_needed:
                 effective_status = final_status
-                # Interrupted runs still commit before trace finalization so resume can
-                # find the parent. Other runs keep trace first; a late cancellation is
-                # reconciled inside the subsequent locked transition before queue dispatch.
                 commit_first = (
                     fence is not None or final_status == "interrupted" or rejected_before_start
                 )
@@ -474,7 +461,6 @@ async def _run_conversation(
                     if rejected_before_start and terminal_status_committed:
                         await _publish_error(ctx, "에이전트 실행 중 오류가 발생했습니다.")
                     if effective_status == "interrupted":
-                        # The approval inbox's row for each approval interrupt (17.2).
                         await record_interrupted_run_best_effort(
                             run_id, cfg.org_context, secret_values=cfg.secret_values
                         )
@@ -493,7 +479,6 @@ async def _run_conversation(
 
                     await prepare_run_display_best_effort(conversation_id, run_id, cfg.org_context)
                 if private_callbacks and moldy_source == "resume" and terminal_status_committed:
-                    # Successful API/step outputs were masked in the terminal transaction.
                     await settle_best_effort(
                         run_id,
                         effective_status,
@@ -503,8 +488,6 @@ async def _run_conversation(
                     )
 
                 if refused_input or refused_input.steer_message_ids:
-                    # The run's own request was refused: the preview and an auto title must
-                    # not keep it. Best-effort, like the backfill below.
                     try:
                         await _forget_refused_input(
                             WorkerConversationTarget(conversation_id, cfg.org_context),
@@ -518,13 +501,6 @@ async def _run_conversation(
                         )
 
                 if attachment_ids:
-                    # M1 — stamp this send's uploads with the user message id the read
-                    # path will compute. Runs AFTER branch activation so it resolves
-                    # against the SAME active_branch_checkpoint_id the read path uses
-                    # (an edit/regenerate run forks a new leaf that's activated just
-                    # above; resolving before activation would walk the stale branch
-                    # and mis-link). Best-effort: a failure leaves message_id NULL
-                    # (orphan GC reaps it later) rather than breaking run teardown.
                     try:
                         await worker_attr("_backfill_turn_attachments")(
                             WorkerConversationTarget(conversation_id, cfg.org_context),
@@ -538,12 +514,9 @@ async def _run_conversation(
                         )
 
         except RunOwnershipLost:
-            # The replacement owns terminal decisions, approvals, artifacts and the queue.
             failure = None
             finalize_needed = False
         except Exception:
-            # A recovery sweep can retry after a failed ownership or terminal transaction.
-            # The local worker must not schedule further work on that assumption.
             if fence is None and not rejected_before_start:
                 raise
             finalize_needed = False
@@ -553,7 +526,7 @@ async def _run_conversation(
         finally:
             owner_context.close()
 
-        await prepared_start.remove_lease_run_root(start)  # after terminalization (M1)
+        await prepared_start.remove_lease_run_root(start)
         ctx.broker.close(error=failure)
         registry.discard(run_id)
         if finalize_needed:
@@ -565,12 +538,9 @@ async def _run_conversation(
                 run_id, conversation_id, cfg, has_goal=has_goal_attempt, protected=protected
             )
             if cfg.independent_job:
-                # The conversation that started this work is given its end (best effort
-                # here; the queue recovery settles what a stopped worker leaves).
                 from app.async_tasks.results import deliver_after_run
                 from app.async_tasks.slots import release_after_run
 
-                # Its turn is free, also when it stopped for the user's approval.
                 await release_after_run(run_id, cfg.org_context)
                 await deliver_after_run(run_id, cfg.org_context)
             await dispatch_next_for_conversation(conversation_id)

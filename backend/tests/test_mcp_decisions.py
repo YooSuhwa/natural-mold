@@ -92,7 +92,7 @@ async def test_a_successful_call_records_who_what_and_the_reviewed_version() -> 
     assert event.event_metadata["risk_level"] == "write"
     assert event.event_metadata["gateway"] is True
     assert event.event_metadata["argument_names"] == ["body", "to"]
-    assert "boss@example.com" not in str(event.event_metadata)  # names, never values
+    assert "boss@example.com" not in str(event.event_metadata)
 
 
 async def test_a_gateway_refusal_is_denied_and_never_retried() -> None:
@@ -150,14 +150,14 @@ async def test_the_default_and_the_lease_path_record_the_same_decision(
     config = {**CONFIG, "name": "send", "mcp_server_url": "https://mail.example.com/mcp"}
 
     async def load(*_args: Any) -> list[Any]:
-        return [_tool("ok", calls)._original_tool]  # noqa: SLF001 - the bare MCP tool
+        return [_tool("ok", calls)._original_tool]
 
     async def discover(*_args: Any) -> list[Any]:
         return await load()
 
     monkeypatch.setattr(mcp_tool_loader, "load_server_tools", load)
     await mcp_cache.clear_mcp_tool_cache()
-    [default] = await mcp_tool_loader._build_mcp_tools([dict(config)])  # noqa: SLF001
+    [default] = await mcp_tool_loader._build_mcp_tools([dict(config)])
     [strict] = await load_selected_mcp_tools_strict(
         [dict(config)], discover=discover, call_timeout_seconds=5
     )

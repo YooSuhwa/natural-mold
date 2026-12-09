@@ -1,8 +1,6 @@
 import * as THREE from 'three';
 import { radiusAt } from './surface';
 
-// The room's lights already change with time of day. A soft rim adds the thin,
-// back-lit jelly edge without putting the face or the palms in a transparent pass.
 export function createJellySkin(options = {}) {
   const material = new THREE.MeshPhongMaterial({
     color: 0xffffff,
@@ -37,7 +35,6 @@ export function createJellySkin(options = {}) {
   return material;
 }
 
-// Both poles and the whole silhouette belong to one rigid, rounded mitten.
 const LENGTH = .39;
 const RADIUS = .12;
 const EXPOSED = LENGTH - .065;
@@ -64,8 +61,6 @@ export function createJellyHand(material, side, character) {
   const rotation = new THREE.Quaternion(), scale = new THREE.Vector3();
   const inverse = new THREE.Matrix4();
   function aim(target, widthScale, reserve = 0) {
-    // Roll the joint around the side of the torso as the employee raises a hand
-    // or brings it in front. Keep the back of the mitten seated inside the skin.
     const y = THREE.MathUtils.clamp(target.y, .23, .95);
     const angle = THREE.MathUtils.clamp(Math.atan2(target.z, Math.max(.10, side * target.x)), -.65, 1.36);
     const radius = radiusAt(y);
@@ -90,7 +85,6 @@ export function createJellyHand(material, side, character) {
     base.copy(tip).addScaledVector(axis, -LENGTH * width);
     rotation.setFromUnitVectors(down, axis);
     mesh.matrix.compose(base, rotation, scale.setScalar(width));
-    // Cancel nonuniform body scaling so a tall body or a turn cannot elongate the hand.
     mesh.matrix.premultiply(inverse.copy(mount.matrixWorld).invert());
     mesh.matrixWorldNeedsUpdate = true;
   }

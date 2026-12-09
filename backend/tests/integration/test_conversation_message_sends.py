@@ -85,7 +85,7 @@ async def test_parallel_sends_to_different_conversations_share_the_callers_limit
 
     async def call(target: UUID) -> bool:
         async with tenant_session(graph.context, maker=sessions) as db:
-            await db.execute(text("SELECT 1"))  # Put each concurrent call on its own connection.
+            await db.execute(text("SELECT 1"))
             await barrier.wait()
             try:
                 await service.send(
@@ -114,7 +114,7 @@ async def test_parallel_sends_to_different_conversations_share_the_callers_limit
             expect_reply=True,
             tool_call_id=str(accepted[0]),
         )
-        assert not receipt.created  # Retrying the same request at capacity is safe.
+        assert not receipt.created
         await db.commit()
         other = next(t for t in targets if t not in accepted)
         with pytest.raises(SendRefused, match="already sent"):
@@ -134,7 +134,6 @@ async def test_parallel_sends_to_different_conversations_share_the_callers_limit
             )
         )
         assert len(list(events)) == len(accepted)
-        # Removing a destination cascades its inbox row, but the caller already sent it.
         await db.execute(delete(Conversation).where(Conversation.id == accepted[0]))
         await db.commit()
         with pytest.raises(SendRefused, match="no longer available"):

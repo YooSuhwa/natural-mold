@@ -6,7 +6,6 @@ import { useSession } from '@/lib/auth/session'
 
 import { hasPermission, type PermissionSource } from './permissions'
 
-/** `hasPermission` bound to the signed-in user (plan 13.1 `usePermission`). */
 export function usePermissionCheck(): (source: PermissionSource, permission: string) => boolean {
   const { data: user } = useSession()
   const userId = user?.id

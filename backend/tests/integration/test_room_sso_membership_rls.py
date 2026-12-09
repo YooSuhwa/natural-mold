@@ -51,8 +51,6 @@ async def test_mapped_sso_group_joins_only_its_room_then_restores_identity(
                     )
                 )
             admin.execute(sa.insert(Group).values(id=group_id, name="Editors", **scope))
-            # The returning account already belongs to the company. Its direct share
-            # is retained but cannot be projected until the SSO mapping admits it.
             admin.execute(
                 sa.insert(TenantMember).values(tenant_id=owner.tenant_id, user_id=newcomer.user_id)
             )

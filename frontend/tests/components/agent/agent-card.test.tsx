@@ -106,7 +106,6 @@ describe('AgentCard', () => {
 
   it('does not show tool section when no tools', () => {
     render(<AgentCard agent={inactiveAgent} />)
-    // Tool count badge should not appear
     const wrenchIcons = document.querySelectorAll('.lucide-wrench')
     expect(wrenchIcons.length).toBe(0)
   })

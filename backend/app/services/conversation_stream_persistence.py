@@ -89,11 +89,6 @@ def build_artifact_recorder(
 def build_persist_callback(
     conversation_id: uuid.UUID, run_id: str, *, tenant: TenantScoped
 ) -> Callable[[list[dict[str, Any]]], Awaitable[None]]:
-    # BE-P5(d): run-scoped persisted-event-id 캐시. append_events 는 partial
-    # flush 마다 누적 chunk 전체 id 를 재 SELECT 했다(긴 턴에서 O(T²/64)).
-    # 첫 flush 에서 DB 시드 후 증분 유지한다. 불변식: 캐시 ⊆ DB — commit
-    # 성공분만 반영하고, 실패 시 None 으로 리셋해 재시도 chunk 가 DB 재로드
-    # 경로로 dedup 되게 한다 (캐시가 DB 를 앞서면 재시도 이벤트가 유실된다).
     seen_event_ids: set[str] | None = None
     checked_room_owner: tuple[uuid.UUID, int] | None = None
 
@@ -107,7 +102,6 @@ def build_persist_callback(
             async with tenant_session(tenant, maker=stream_attr("async_session")) as session:
                 run = None
                 if fence is not None:
-                    # Cancellation and shutdown each have a final, owner-only marker.
                     allow_canceling = all(
                         event.get("event") == event_names.STALE
                         or (
@@ -123,8 +117,6 @@ def build_persist_callback(
                         run_id=run_id,
                         allow_canceling=allow_canceling,
                     )
-                # Only the currently locked owner may attest the generation of checked native
-                # events. Keep this stamp on private storage, outside both wire transports.
                 if any(ROOM_OWNER_GENERATION in row for row in events_chunk):
                     events_chunk = [
                         {k: v for k, v in row.items() if k != ROOM_OWNER_GENERATION}
@@ -202,8 +194,6 @@ def build_persist_callback(
             from app.services.room_progress_dispatcher import notify_room_progress
 
             notify_room_progress(fence.tenant, fence.run_id, fence.generation)
-        # commit 성공 후에만 캐시 갱신 — chunk id 는 known 과의 차집합이
-        # 곧 방금 persist 된 id 셋이므로 그대로 합류한다 (idempotent).
         known.update(
             event_id
             for evt in events_chunk

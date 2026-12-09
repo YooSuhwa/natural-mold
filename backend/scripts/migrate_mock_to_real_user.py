@@ -47,13 +47,8 @@ from app.services.user_service import cleanup_user_resources
 
 logger = logging.getLogger(__name__)
 
-# Legacy mock UUID — historically baked into ``app.config.settings.mock_user_id``
-# before S3 ripped that setting out. Any pre-multiuser install will have this
-# row as the owner of every agent/tool/credential/etc.
 DEFAULT_SOURCE_UUID = uuid.UUID("00000000-0000-0000-0000-000000000001")
 
-# (table, owner_column, extra_filter) — extra_filter excludes system rows
-# (``is_system=true``) which must stay with ``user_id IS NULL`` per ADR-016.
 _REASSIGN_TABLES: list[tuple[str, str, str]] = [
     ("agents", "user_id", ""),
     ("builder_sessions", "user_id", ""),
@@ -87,8 +82,6 @@ async def _validate(
     if target_row is None:
         raise SystemExit(f"target user {target} not found — register the real user first")
     if not target_row.is_super_user:
-        # Warning only — operators may legitimately migrate to a non-admin in
-        # weird recovery cases. Still highlight loudly.
         logger.warning(
             "target user %s is NOT is_super_user — proceed only if intentional",
             target,
@@ -144,9 +137,6 @@ async def _run(args: argparse.Namespace) -> None:
     )
 
     async with async_session() as db:
-        # Single autobegin transaction — every UPDATE / DELETE shares the
-        # same TX so a failure mid-way rolls back cleanly. We commit() once
-        # at the end (skipped when --dry-run).
         await _validate(db, source=source, target=target)
 
         stats = await _reassign(
@@ -161,13 +151,6 @@ async def _run(args: argparse.Namespace) -> None:
             logger.info("%s %d row(s) in %s", action, s.rows_changed, s.table)
 
         if args.delete_source and not args.dry_run:
-            # Defensive cleanup before User row removal. Reassignment moves
-            # agents/credentials/etc to the target user, so transitively-owned
-            # conversations follow automatically — but any artifact still tied
-            # directly to ``source`` (stray refresh tokens from a leaked
-            # session, LangGraph threads from edge-case schemas) must be torn
-            # down explicitly. ``cleanup_user_resources`` is idempotent and
-            # shares this transaction (no commit inside).
             await cleanup_user_resources(db, source)
             deleted = await _delete_source(db, source)
             logger.info("deleted %d row(s) from users", deleted)
@@ -239,7 +222,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         asyncio.run(_run(args))
     except SystemExit:
         raise
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.exception("migration failed")
         sys.exit(1)
 

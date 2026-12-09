@@ -31,7 +31,6 @@ from app.models.room_work_execution import RoomAssignmentRun
 from app.models.token_usage import TokenUsage
 from app.services.room_usage import room_spend
 
-# These conditions may clear when another run settles or the room's active policy changes.
 DISPATCH_WAIT_BUDGET_REASONS = frozenset(
     {
         "concurrent_runs",
@@ -136,8 +135,6 @@ async def _check_spend_and_time(
     if total.unpriced_count or total.pending_count:
         raise RoomBudgetExceeded("unmeasured_spend")
     if prospective_assignment_id is not None:
-        # Defer a primary with no firm quote at dispatch. A refused first call must
-        # not create a physical run wrongly attributed as missing provider usage.
         model_id = await db.scalar(
             select(Agent.model_id)
             .join(RoomAssignment, RoomAssignment.agent_id == Agent.id)
@@ -147,8 +144,6 @@ async def _check_spend_and_time(
             )
         )
     if before_model or prospective_assignment_id is not None:
-        # A per-token tariff alone gives no binding pre-call total for a paid stream.
-        # A model explicitly priced at zero in both directions needs no reservation.
         free_model = await db.scalar(
             select(Model.id).where(
                 Model.id == model_id,
@@ -215,13 +210,9 @@ async def _check_capacity(
             RoomAssignmentRun.request_id == request.id
         )
     )
-    # A retention purge may erase the latest hidden run. Its physical charge remains
-    # consumed by the root even if its conversation and provenance rows are removed.
     consumed = max(last_number or 0, request.run_count)
     if consumed >= _cap(stored, features.ROOM_MAX_RUNS, request.max_runs):
         raise RoomBudgetExceeded("run_limit")
-    # Count reservations before a queue claim creates its actual run. Include active runs
-    # finishing cancellation even if their old attempt has already lost its assignment slot.
     slots = select(RoomAssignment.id).where(
         RoomAssignment.request_id == request.id, RoomAssignment.status == "running"
     )
@@ -304,8 +295,6 @@ async def _turn_kind(
     *,
     consume: bool,
 ) -> str:
-    # The inbox authenticates the assignment and any requester command. Reopening
-    # an attempt reuses the admitted message, so it cannot reset the root a second time.
     if source == "resume":
         return "resume"
     if source == ROOM_HANDOFF:
@@ -331,8 +320,6 @@ async def _turn_kind(
 
         if await has_fresh_supplement(db, request, assignment):
             if consume:
-                # Persist with the physical claim. Run retention cannot make its
-                # already admitted human input reset another turn's streak.
                 assignment.requester_supplement_consumed = True
             return "requester"
     if assignment.attempt_no > 1:
@@ -360,8 +347,6 @@ async def _check_automatic_turn(
             .limit(request.auto_run_streak)
             .cte()
         )
-        # A purged run in this streak has no longer got a per-run cost ledger. It cannot
-        # be substituted by an earlier automatic turn, or silently charged as zero.
         first, count = (
             await db.execute(
                 select(func.min(recent.c.request_run_number), func.count()).select_from(recent)

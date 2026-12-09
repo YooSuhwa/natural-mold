@@ -57,9 +57,6 @@ def bind_recoverable_input(messages: list[BaseMessage], run_id: str | None) -> N
     human = messages[0]
     if human.id is None:
         human.id = recoverable_input_id(fence.run_id)
-    # The UI may already address this message by its client-generated id. Keep
-    # that identity. This server-written marker lives in response metadata,
-    # separate from the user's model-facing content and tool arguments.
     human.response_metadata = {**human.response_metadata, _INPUT_RUN_KEY: str(fence.run_id)}
 
 
@@ -79,8 +76,6 @@ async def bind_recoverable_state_input(
     supplied_id = messages[0].id if len(messages) == 1 else None
     bind_recoverable_input(messages, run_id)
     if supplied_id:
-        # add_messages replaces an existing id in place. An edit cannot prove
-        # that the tools following the replaced human belong to this run.
         before = await agent.aget_state(config)
         prior = (before.values or {}).get("messages", [])
         if any(message.id == supplied_id for message in prior):
@@ -115,9 +110,6 @@ def _verified_inputs(
     staged = receipt["staged"]
     if any(key not in resumable or claimed.get(key) != digest for key, digest in staged.items()):
         raise RecoveryCheckpointBlocked("recovery_steer_unconfirmed")
-    # SQL orders these rows by their admission sequence. Match that order to
-    # the graph receipt and then the actual model-facing message history.
-    # JSON object ordering is not a checkpoint contract. Use SQL order for staged siblings.
     staged_ids = [key for key in claimed if key in staged]
     if [*ids, *staged_ids] != list(claimed):
         raise RecoveryCheckpointBlocked("recovery_steer_unconfirmed")

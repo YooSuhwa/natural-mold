@@ -108,11 +108,9 @@ class TokenUsage(NullableOrgScope, Base):
         nullable=True,
         unique=True,
     )
-    # Multiple auxiliary model calls can contribute separate measured postings to one chat run.
     auxiliary_run_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("conversation_runs.id", ondelete="CASCADE"), nullable=True, index=True
     )
-    # NULL: a background job's model call (memory consolidation, ``invoker_type='job'``).
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("conversations.id", ondelete="CASCADE"), nullable=True, index=True
     )
@@ -124,13 +122,11 @@ class TokenUsage(NullableOrgScope, Base):
     completion_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
     total_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
     estimated_cost: Mapped[Decimal | None] = mapped_column(Numeric(10, 6))
-    # F-14 (11.10): copied from the run at write time (``tenancy.attribution``).
     caller_user_id: Mapped[uuid.UUID | None] = mapped_column(_user_fk(), nullable=True)
     resource_owner_user_id: Mapped[uuid.UUID | None] = mapped_column(_user_fk(), nullable=True)
     on_behalf_of_user_id: Mapped[uuid.UUID | None] = mapped_column(_user_fk(), nullable=True)
     credential_subject_user_id: Mapped[uuid.UUID | None] = mapped_column(_user_fk(), nullable=True)
     run_source: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    # "personal" (a user's own key) or "tenant" (a company shared key); NULL: keyless/older.
     llm_credential_scope: Mapped[str | None] = mapped_column(String(20), nullable=True)
     invoker_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
     created_at: Mapped[datetime] = mapped_column(

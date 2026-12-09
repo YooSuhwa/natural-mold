@@ -43,16 +43,11 @@ def conversation_trace_scope(cfg: AgentConfig, *, source: str) -> Iterator[None]
         yield
         return
 
-    # LangGraph debug prints graph state directly to stdout; the global switch cannot
-    # safely be changed for just one worker task.
     if get_debug() or get_verbose():
         from app.conversation_gate.decisions import GateReason, GateRejected
 
         raise GateRejected(GateReason.WORKER_INCOMPATIBLE)
 
-    # The provider clients log request options, malformed response chunks and
-    # validation exceptions. The graph retry logger interpolates the original error.
-    # Logger filters apply to the emitting logger (not its ancestors).
     for name in (
         "openai._base_client",
         "anthropic._base_client",
@@ -68,12 +63,8 @@ def conversation_trace_scope(cfg: AgentConfig, *, source: str) -> Iterator[None]
     private = _private.set(True)
     tracer = tracing_v2_callback_var.set(None)
     collector = run_collector_var.set(None)
-    # A worker is a new top-level graph. Its caller may already have installed a
-    # tracer on an inherited RunnableConfig, independently of the global tracer.
     parent_config = var_child_runnable_config.set(None)
     try:
-        # LangSmith's ambient tracer receives raw model deltas before output
-        # protection. Moldy's separate counts-only Langfuse and metrics callbacks stay on.
         with tracing_context(enabled=False, parent=False):
             yield
     finally:

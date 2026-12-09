@@ -9,11 +9,6 @@ import { buttonVariants } from '@/components/ui/button'
 import { usePlatformOperatorAccess } from '@/lib/hooks/use-platform-tenants'
 import { cn } from '@/lib/utils'
 
-/**
- * S03/S04 are shown only to the platform operator (super user in SaaS; plan 13.16).
- * Fail closed: while the capability is loading or unknown the screen stays hidden.
- * The backend gates every route again (`require_saas_platform_operator`).
- */
 export function PlatformOperatorGate({ children }: { children: ReactNode }) {
   const t = useTranslations('appSettings.platformTenants.gate')
   const { pending, allowed } = usePlatformOperatorAccess()

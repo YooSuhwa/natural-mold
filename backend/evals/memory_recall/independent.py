@@ -20,8 +20,6 @@ from urllib.parse import urlsplit
 import numpy as np
 from sqlalchemy.ext.asyncio import AsyncSession
 
-# Keep the standalone evaluator independent of a developer's .env, as in the old eval.
-# Import its test DB setup before any app module so settings load in the same isolated mode.
 from evals.memory_recall import run
 from evals.memory_recall.independent_corpus import validate_corpus
 from evals.memory_recall.run import _day
@@ -90,8 +88,6 @@ async def approved_candidate(
 
 
 async def _current_provider(candidate: Candidate) -> memory_embedder.OpenAIShapedEmbedder:
-    # A run issues many requests. Recheck the catalog, credential destination and selected
-    # model before embedding each persona and each question, including mid-run revocation.
     async with platform_session("memory.independent_evaluation.model") as db:
         actual, provider = await approved_candidate(
             db,
@@ -124,8 +120,6 @@ async def _seed_snapshot(
 ) -> tuple[uuid.UUID, dict[uuid.UUID, str]]:
     agent_id, _ = await _seed_agent(db)
     ids: dict[uuid.UUID, str] = {}
-    # Materialize already-approved synthetic ledger rows. Stable IDs resolve score ties;
-    # the fixed corpus clock avoids changes in recency between the two modes or reruns.
     for m in memories:
         rid = uuid.uuid5(uuid.NAMESPACE_URL, f"moldy:independent-recall:{m['id']}")
         ids[rid] = m["id"]
@@ -197,8 +191,6 @@ async def _measure(
     started = time.perf_counter()
     if embedder is not None and floor is None:
         raise ValueError("hybrid evaluation requires a preregistered cosine floor")
-    # Let rank perform each uncached embedding under the production timeout. A degraded
-    # keyword result cannot count toward the candidate's quality or latency.
     ranked = await memory_recall.rank(
         db,
         unit_context(TEST_USER_ID),
@@ -227,7 +219,7 @@ async def collect(data: dict, candidate: Candidate | None) -> dict[str, dict]:
     now = datetime.fromisoformat(data["today"] + "T12:00:00")
     await _ensure_schema()
     for person in data["people"]:
-        await _clear_database()  # tests.sqlite_test_engine is per-process, in-memory SQLite.
+        await _clear_database()
         mine = [m for m in data["memories"] if m["person"] == person["id"]]
         async with TestSession() as db:
             provider = await _current_provider(candidate) if candidate else None
@@ -271,7 +263,6 @@ def _estimate(
         raise ValueError("each metric needs one observation per question")
     point = statistic(array)
     if binary and len(groups) == len(array) and all(v in (0.0, 1.0) for v in values):
-        # Single independent Bernoulli targets, including all-success/all-failure results.
         z = NormalDist().inv_cdf(0.975)
         n = len(array)
         denom = 1 + z * z / n
@@ -337,7 +328,6 @@ async def evaluate(raw: bytes, historical: dict, args: argparse.Namespace) -> di
     validate_corpus(data, historical)
     candidate = None
     if args.approved_model_id is not None:
-        # The only non-fixture DB read is the operator-requested tenant/model configuration.
         if not os.environ.get("DATABASE_URL"):
             raise ValueError("supply DATABASE_URL for the approved model registry")
         async with platform_session("memory.independent_evaluation.model") as db:

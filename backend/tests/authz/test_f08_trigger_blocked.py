@@ -116,7 +116,7 @@ async def test_a_streak_of_the_same_reason_is_audited_once(db, monkeypatch) -> N
     await _fire(trigger)
     runs, fresh, audits = await _state(trigger.id)
     assert [run.reason_code for run in runs] == ["permission_revoked"] * 2
-    assert fresh.failure_count == 2 and len(audits) == 1  # recorded twice, announced once
+    assert fresh.failure_count == 2 and len(audits) == 1
 
 
 async def test_owner_who_left_the_org_is_owner_left(db, monkeypatch) -> None:
@@ -148,7 +148,7 @@ async def test_authz_unavailable_is_skipped_and_never_counts(db, monkeypatch) ->
 async def test_denied_required_subagent_is_required_unavailable(db, monkeypatch) -> None:
     await add_member(db, THIRD_USER_ID)
     agent = await add_agent(db)
-    child = await add_agent(db, owner=THIRD_USER_ID)  # agent:A has no can_run on it (11.1)
+    child = await add_agent(db, owner=THIRD_USER_ID)
     db.add(AgentSubAgentLink(parent_agent_id=agent.id, sub_agent_id=child.id, required=True))
     trigger = await _trigger(db, agent)
     _install(monkeypatch, "enforce", _runnable(agent))
@@ -203,10 +203,9 @@ async def test_permitted_child_of_another_member_runs(db, monkeypatch) -> None:
     trigger = await _trigger(db, agent)
     allowed = _runnable(agent) | {
         (f"agent:{agent.id}", "can_run", f"agent:{child.id}"),
-        (f"user:{THIRD_USER_ID}", "can_use", f"llm_model:{child.model_id}"),  # child's account
+        (f"user:{THIRD_USER_ID}", "can_use", f"llm_model:{child.model_id}"),
     }
     _install(monkeypatch, "enforce", allowed)
-    # Patched: this test pins the plan; the unpatched child build has its own test below.
     children = AsyncMock()
     monkeypatch.setattr("app.agent_runtime.trigger_executor._configure_trigger_subagents", children)
     (await _fire(trigger)).assert_called_once()
@@ -225,7 +224,7 @@ async def test_legacy_trigger_with_a_subagent_builds_the_child(db, monkeypatch) 
     db.add(AgentSubAgentLink(parent_agent_id=agent.id, sub_agent_id=child.id))
     trigger = await _trigger(db, agent)
     _install(monkeypatch, "legacy")
-    key = AsyncMock(return_value="sk-test")  # the child's LLM key (no credential seeded)
+    key = AsyncMock(return_value="sk-test")
     monkeypatch.setattr("app.agent_runtime.subagents.resolve_llm_api_key_for_agent", key)
     invoke = await _fire(trigger)
     invoke.assert_called_once()

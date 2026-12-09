@@ -70,8 +70,6 @@ it('saves one positive rating on a live reply while an older messages read is st
       .pathname
     const method = init?.method ?? 'GET'
     if (method === 'GET' && path.endsWith('/ag-ui/snapshot') && api.commands.length) {
-      // The browser has seen the SDK's terminal frame. The selected history that assigns
-      // a public UUID to the answer has not yet been delivered to the transcript.
       const response = await runApi(input, init)
       selectedHistoryArrived()
       await releaseSelectedHistory.promise
@@ -80,7 +78,6 @@ it('saves one positive rating on a live reply while an older messages read is st
     if (method === 'GET' && path === '/api/conversations/' + threadId + '/messages') {
       messageReads()
       if (messageReads.mock.calls.length === 1) {
-        // The page opened before this conversation had messages. Its earlier read is still returning.
         await oldRead.promise
         return Response.json({ messages: [] })
       }

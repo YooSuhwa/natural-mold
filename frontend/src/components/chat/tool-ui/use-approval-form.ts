@@ -16,11 +16,8 @@ export interface BuilderApprovalTarget {
 }
 
 export interface UseApprovalFormOptions {
-  /** revision 입력이 비어있을 때 사용할 메시지 */
   revisionFallback?: string
-  /** 승인 시 디스플레이 텍스트 */
   approveDisplay?: string
-  /** status.type 'complete' 여부 */
   isComplete: boolean
   target?: BuilderApprovalTarget
 }
@@ -35,7 +32,6 @@ export interface ApprovalFormState {
   handleRevision: () => Promise<void>
 }
 
-/** 공통 approval 폼 — revision 텍스트, submitted 결정, HiTL resume 송신. */
 export function useApprovalForm(options: UseApprovalFormOptions): ApprovalFormState {
   const t = useTranslations('chat.builderApproval')
   const approval = useTranslations('chat.approval')

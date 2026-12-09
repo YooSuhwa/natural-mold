@@ -27,7 +27,7 @@ from tests.test_conversation_reference import OWNER, _allow, _artifact, _convers
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 
-from rooms_contract.entry_tools import (  # noqa: E402
+from rooms_contract.entry_tools import (
     APP,
     CRON,
     REFERENCE,
@@ -192,8 +192,6 @@ async def test_room_source_cannot_be_a_personal_history_origin_or_target(
     await db.commit()
     private_file = await _artifact(earlier.id, agent.id, tmp_path, "private.txt")
     room_file = await _artifact(room.id, agent.id, tmp_path, "room.txt")
-    # Set the synthetic source only after creating its existing file. The private
-    # artifact writer itself closes once the conversation acquires the room source.
     room.source = "room"
     await db.commit()
 
@@ -205,7 +203,6 @@ async def test_room_source_cannot_be_a_personal_history_origin_or_target(
         await queries.read_conversation(db, private, room.id)
     with pytest.raises(ReferenceUnavailable):
         await queries.read_artifact(db, private, room_file)
-    # C3 resolves its destination through this same-owner query before posting any message.
     assert await queries.message_target(db, private, earlier.id) == earlier.title
     assert await queries.message_target(db, private, room.id) is None
 

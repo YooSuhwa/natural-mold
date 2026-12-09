@@ -29,7 +29,7 @@ from app.models.room_work_wait import RoomQuestionWait
 from app.services.room_work import dispatch_room_assignment
 from app.services.room_work_resume import verify_room_resume_input
 from tests.rooms.room_execution_fixture import seed_unit_room_execution
-from tests.rooms.test_room_wait_recording import (  # noqa: PLC2701
+from tests.rooms.test_room_wait_recording import (
     APPROVAL,
     CONNECT,
     _interrupt,
@@ -81,7 +81,6 @@ async def test_dispatch_restores_a_sealed_named_answer(
     await db.commit()
     monkeypatch.setattr(site, "runs_on_worker", AsyncMock(return_value=worker))
     if worker:
-        # A failed handoff rolls back the run, command, slot, budget and receipt consumption.
         identifiers = (rows.assignment.id, receipt.id)
         with monkeypatch.context() as patch:
             patch.setattr(
@@ -126,7 +125,6 @@ async def test_dispatch_restores_a_sealed_named_answer(
         [{"run_id": str(run.id), "input_id": str(queued.id)}] if worker else []
     )
     context = await room_context_for_run(db, run.id, input_id=queued.id)
-    # Worker claim reads status before reopening the sealed command in the same session.
     run_id = run.id
     db.expunge(run)
     run = (

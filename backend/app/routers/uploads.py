@@ -39,9 +39,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["uploads"])
 
-# MIME types accepted by the upload endpoint. Kept narrow on purpose for
-# the PoC — text, common images, PDF. Anything outside this list is rejected
-# with 422 to avoid surprising the LLM with unknown blobs.
 _ALLOWED_PREFIXES = ("image/", "text/")
 _ALLOWED_EXACT = {"application/pdf", "application/json"}
 
@@ -88,7 +85,6 @@ def _safe_extension(filename: str) -> str:
     """Return a sanitized extension (with leading dot) or empty string."""
 
     suffix = Path(filename).suffix
-    # Strip anything weird; keep ascii letters/digits up to 8 chars.
     cleaned = "".join(c for c in suffix if c.isalnum() or c == ".")
     return cleaned[:9]
 
@@ -140,8 +136,6 @@ async def create_upload(
             detail=f"unsupported mime type: {mime}",
         )
 
-    # Stream into memory under cap, then write atomically. UploadFile.read()
-    # without size buffers the entire body — fine for the 20 MiB cap.
     contents = await file.read(settings.upload_max_bytes + 1)
     if len(contents) > settings.upload_max_bytes:
         raise HTTPException(
@@ -195,17 +189,6 @@ async def get_upload(
     exists = await asyncio.to_thread(path.is_file)
     if not exists:
         raise file_not_found()
-    # Serve preview-safe types inline (PDF iframe, raster images) so the frontend
-    # renders them in-place. Anything that the browser could execute as active
-    # content in our own origin — ``text/html``, ``image/svg+xml`` — is forced to
-    # ``attachment`` so navigating to ``/api/uploads/{id}`` downloads instead of
-    # rendering+running it (the mime is client-supplied, so don't trust it for
-    # inline). ``nosniff`` also blocks content-type sniffing into a script.
-    #
-    # Normalize first: the mime is client-supplied, browsers match it
-    # case-insensitively and ignore ``; charset=...`` params, so an exact
-    # ``!= "image/svg+xml"`` compare against the raw value would let
-    # ``image/svg+XML`` / ``image/svg+xml; charset=utf-8`` slip through as inline.
     inline_ok = _is_inline_safe(row.mime_type)
     return FileResponse(
         path,
@@ -241,7 +224,6 @@ async def get_upload_content(
 
     max_bytes = settings.artifact_preview_max_text_bytes
     data = await asyncio.to_thread(_read_file_prefix, path, max_bytes + 1)
-    # Match get_upload — never let the JSON body be sniffed into something active.
     response.headers["X-Content-Type-Options"] = "nosniff"
     return ArtifactTextContent(
         text=data[:max_bytes].decode("utf-8", errors="replace"),

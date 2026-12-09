@@ -1,6 +1,3 @@
-# Greenfield credentials/tools/skills/mcp models — registered first so other
-# modules picking them up via ``Base.metadata`` see the new schema.
-# Existing domain models.
 from app.models.access_request import AccessRequest
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.agent import Agent

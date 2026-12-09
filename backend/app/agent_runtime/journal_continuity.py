@@ -32,6 +32,5 @@ def trim_journal_retry_buffer(events: list[dict[str, Any]], limit: int) -> int:
     if overflow <= 0:
         return 0
     del events[:overflow]
-    # The original dict can still belong to the live trace or broker.
     events[0] = {**events[0], JOURNAL_GAP_BEFORE: True}
     return overflow

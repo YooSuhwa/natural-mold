@@ -10,7 +10,6 @@ from app.services.skill_evaluation_file_adapter import (
 
 
 def test_normalizes_moldy_eval_file() -> None:
-    # Given: a Moldy-native eval file payload.
     payload: dict[str, JsonValue] = {
         "schema_version": 1,
         "name": "Smoke",
@@ -25,10 +24,8 @@ def test_normalizes_moldy_eval_file() -> None:
         ],
     }
 
-    # When: the payload is normalized for SkillEvaluationSet storage.
     normalized = normalize_evaluation_file_payload(payload)
 
-    # Then: Moldy fields are preserved.
     assert normalized == {
         "schema_version": 1,
         "name": "Smoke",
@@ -45,7 +42,6 @@ def test_normalizes_moldy_eval_file() -> None:
 
 
 def test_strips_execute_in_skill_from_moldy_eval_file_metadata() -> None:
-    # Given: a Moldy eval file imported from an untrusted package.
     payload: dict[str, JsonValue] = {
         "evals": [
             {
@@ -59,10 +55,8 @@ def test_strips_execute_in_skill_from_moldy_eval_file_metadata() -> None:
         ],
     }
 
-    # When: the payload is normalized for SkillEvaluationSet storage.
     normalized = normalize_evaluation_file_payload(payload)
 
-    # Then: portable metadata remains, but imported execution commands are removed.
     normalized_evals = normalized["evals"]
     assert isinstance(normalized_evals, list)
     normalized_case = normalized_evals[0]
@@ -73,7 +67,6 @@ def test_strips_execute_in_skill_from_moldy_eval_file_metadata() -> None:
 
 
 def test_normalizes_claude_skill_creator_eval_file() -> None:
-    # Given: a Claude Code skill-creator eval file payload.
     payload: dict[str, JsonValue] = {
         "skill_name": "meeting-notes",
         "evals": [
@@ -88,10 +81,8 @@ def test_normalizes_claude_skill_creator_eval_file() -> None:
         ],
     }
 
-    # When: the payload is normalized for Moldy.
     normalized = normalize_evaluation_file_payload(payload)
 
-    # Then: Claude fields are mapped into Moldy's eval case contract.
     assert normalized == {
         "schema_version": 1,
         "name": "meeting-notes imported evals",
@@ -113,25 +104,20 @@ def test_normalizes_claude_skill_creator_eval_file() -> None:
 
 
 def test_rejects_empty_eval_file() -> None:
-    # Given: an eval file with no cases.
     payload: dict[str, JsonValue] = {"evals": []}
 
-    # When/Then: normalization rejects it.
     with pytest.raises(SkillEvaluationFileAdapterError, match="at least one case"):
         normalize_evaluation_file_payload(payload)
 
 
 def test_rejects_eval_file_without_prompt_or_input() -> None:
-    # Given: a case that is neither Moldy nor Claude compatible.
     payload: dict[str, JsonValue] = {"evals": [{"expected": "A useful answer."}]}
 
-    # When/Then: normalization rejects the missing task input.
     with pytest.raises(SkillEvaluationFileAdapterError, match="input or prompt"):
         normalize_evaluation_file_payload(payload)
 
 
 def test_preserves_expectations_and_files_metadata() -> None:
-    # Given: a Claude eval case with file and expectation metadata.
     payload: dict[str, JsonValue] = {
         "skill_name": "research",
         "evals": [
@@ -145,10 +131,8 @@ def test_preserves_expectations_and_files_metadata() -> None:
         ],
     }
 
-    # When: the payload is normalized.
     normalized = normalize_evaluation_file_payload(payload)
 
-    # Then: portable metadata remains attached to the normalized case.
     normalized_evals = normalized["evals"]
     assert isinstance(normalized_evals, list)
     normalized_case = normalized_evals[0]

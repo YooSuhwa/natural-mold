@@ -41,7 +41,6 @@ _ROLES = {
     "system": "system",
     "systemmessage": "system",
 }
-# These optional announcements have no free-data contract for a plain text turn.
 _HELD_ANNOUNCEMENTS = (
     event_names.SUBAGENT_NAMES,
     event_names.SKILL_DRAFT,
@@ -88,8 +87,6 @@ async def _state_message(
             await checked_control_call(policy, calls[0], room_tools)
     result: dict[str, Any] = {"type": kind}
     if source.get("id") is not None:
-        # Tool result messages receive LangGraph runtime identities just like model
-        # messages. Their separate call ID remains subject to the ordinary identifier check.
         if kind == "human" and isinstance(source["id"], str) and 0 < len(source["id"]) <= 255:
             result["id"] = await checked_history_input_id(policy, source["id"], direction="egress")
         else:
@@ -105,7 +102,6 @@ async def _state_message(
         and isinstance(metadata, Mapping)
         and metadata.get(STEER_INPUT_MARKER) is True
     ):
-        # Recovery must scan past a steer for earlier output in the same turn.
         result["response_metadata"] = {STEER_INPUT_MARKER: True}
     if kind == "ai":
         result.update(await checked_usage_fields(policy, source))
@@ -137,7 +133,6 @@ async def _state_message(
         if tool_blocks and not any(text_parts):
             result["content"] = tool_blocks
             return result
-        # Adjacent display blocks form a single logical string for inspection.
         content = "".join(text_parts)
     if not isinstance(content, str):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
@@ -156,16 +151,12 @@ async def _state(
     for field in ("__interrupt__", "interrupts"):
         if slots := source.get(field):
             await check_state_slots(policy, slots, room_tools)
-    # Only the subsequent authenticated input.requested frame advances the run into a wait.
-    # Keeping slot IDs in this interim snapshot would suppress that final checkpoint probe.
     result: dict[str, Any] = {}
     if "messages" in source:
         result["messages"] = [
             await _state_message(message, policy, room_tools)
             for message in _items(source["messages"])
         ]
-    # Keep the empty containers used in ordinary checkpoint fingerprints. Files,
-    # tasks and other private graph state have no publishable body on this path.
     for field in ("__interrupt__", "todos", "files", "artifacts", "async_tasks", "tasks"):
         if field in source and source[field] in ([], {}):
             result[field] = [] if isinstance(source[field], list) else {}
@@ -179,8 +170,6 @@ async def _updates(
         return await _state(data, policy, room_tools)
     if "values" in data:
         return {"values": await _state(_fields(data["values"]), policy, room_tools)}
-    # Stream-mode fallback keys updates by dynamic node name. Only its state is
-    # public. Preserve the original organization for recovery's recursive proof.
     if len(data) > _MAX_ITEMS:
         raise GateRejected(GateReason.LIMIT_EXCEEDED)
     result: dict[str, Any] = {}

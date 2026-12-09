@@ -24,12 +24,10 @@ export interface ScheduleRequestOptions {
   autoPauseAfterFailures: string
   maxRunsLimited: boolean
   autoPauseEnabled: boolean
-  /** Plan 17.3: a call needing approval waits in the inbox or is skipped (BLOCKED). */
   approvalPolicy?: ApprovalPolicy
 }
 
 export type ApprovalPolicy = 'inbox' | 'blocked'
-/** New schedules pause themselves after this many failures in a row (plan 17.3). */
 export const DEFAULT_AUTO_PAUSE_AFTER_FAILURES = '10'
 
 export const WEEKDAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const

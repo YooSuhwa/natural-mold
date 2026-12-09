@@ -210,7 +210,6 @@ async def test_publish_agent_creates_portable_agent_spec(
     assert link.resource_type == "agent"
     assert link.source_agent_id == agent.id
 
-    # Audit row is committed together with the publish.
     audit_row = (
         await db.execute(select(AuditEvent).where(AuditEvent.action == "marketplace.publish"))
     ).scalar_one()

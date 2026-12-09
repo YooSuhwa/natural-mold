@@ -146,7 +146,6 @@ async def test_contending_completion_producers_store_one_company_scoped_intent(
         await enqueue(first)
         async with asyncio.timeout(10), asyncio.TaskGroup() as racers:
             racers.create_task(enqueue(second))
-            # Require database-observed lock contention rather than scheduler timing.
             while not await first.scalar(  # noqa: ASYNC110 - observed PostgreSQL lock
                 text("SELECT :first = ANY(pg_blocking_pids(:second))"),
                 {"first": first_pid, "second": second_pid},
@@ -275,9 +274,8 @@ async def test_the_installation_stop_queues_nothing_new_and_delivers_what_was_qu
             await producer.commit()
 
     await complete(queued_job)
-    await complete(queued_job)  # the same transition again is the same notice
+    await complete(queued_job)
     monkeypatch.setattr(settings, "chat_work_notifications_enabled", False)
-    # Work that ends while the stop is on leaves no notice, whenever it was accepted.
     await complete(later_job)
 
     worker_scope = SessionTenant(ctx.tenant_id)
@@ -372,7 +370,6 @@ async def test_goal_approval_worker_reuses_the_read_approval_across_rollback(
                 )
             )
         ).one()
-        # This notice is already read and beyond notify()'s one-hour merge window.
         canonical.created_at = read_at - timedelta(hours=2)
         canonical.read_at = read_at
         attempt = GoalAttempt(
@@ -621,7 +618,6 @@ async def test_goal_edit_waits_until_validated_notice_is_committed(
         worker_pid = await worker.scalar(text("SELECT pg_backend_pid()"))
         editor_pid = await editor.scalar(text("SELECT pg_backend_pid()"))
         assert gate_pid is not None and worker_pid is not None and editor_pid is not None
-        # Stop the real notifier just after target validation but before its INSERT.
         await lock_notification_key(gate, ctx.user_id, ref.kind, ref.id, ctx.tenant_id, ctx.org_id)
         async with asyncio.TaskGroup() as racers:
             delivery = racers.create_task(
@@ -692,8 +688,6 @@ async def test_access_removal_overlapping_delivery_retries_before_publishing(
         expected_id = ctx.user_id
     async with tenant_session(ctx, maker=sessions) as deleting:
         assert await deleting.scalar(removal) == expected_id
-        # The other connection sees the previous committed access while the
-        # writer owns the parent/job or organization membership row lock.
         async with tenant_session(worker, maker=sessions) as first:
             async with asyncio.timeout(4):
                 assert (
@@ -736,7 +730,6 @@ async def test_access_removal_overlapping_delivery_retries_before_publishing(
         notice_id = (await reader.scalars(notices)).one()
         assert receipt.status == "delivered" and receipt.notification_id == notice_id
 
-    # Readers use the committed snapshot without claiming publication locks.
     async with tenant_session(ctx, maker=sessions) as deleting:
         assert await deleting.scalar(removal) == expected_id
         async with tenant_session(ctx, maker=sessions) as reader, asyncio.timeout(4):
@@ -822,7 +815,6 @@ async def test_persisted_chat_input_sends_one_goal_notice_and_no_approval(
         await block_goal(db, goal, "approval_pending", attempt=attempt, interrupt_id=interrupt_id)
         await db.commit()
 
-    # A new worker may encounter the same committed terminal run again.
     async with tenant_session(ctx, maker=sessions) as restarted:
         restored_goal = await restarted.get(ConversationGoal, goal_id)
         restored_attempt = await restarted.get(GoalAttempt, attempt_id)

@@ -33,7 +33,7 @@ from tests.conftest import TestSession
 from tests.integration.room_work_graph import insert_work_graph
 
 NOW = datetime(2026, 10, 17, 12, tzinfo=UTC)
-GROWS = {"audit_events", "authz_outbox", "tenant_purges"}  # tenant.deleted, tuples, receipt
+GROWS = {"audit_events", "authz_outbox", "tenant_purges"}
 
 
 async def _counts(where_tenant: UUID | None = None) -> dict[str, int]:
@@ -73,8 +73,6 @@ async def test_purge_deletes_every_company_row_and_leaves_the_other_company(
 ) -> None:
     doomed, other = companies
     monkeypatch.setattr(settings, "authz_mode", "shadow")
-    # Each binding has source "room". Only its complete compound key points at a
-    # conversation in that company; a matching source is not an outside reference.
     async with TestSession() as db:
         connection = await db.connection()
         for company in (doomed, other):
@@ -99,7 +97,7 @@ async def test_purge_deletes_every_company_row_and_leaves_the_other_company(
         await _counts(other.tenant_id),
         await _counts(),
     )
-    assert sum(1 for count in doomed_rows.values() if count) >= 30  # a broad graph
+    assert sum(1 for count in doomed_rows.values() if count) >= 30
 
     results = await run_tenant_purge_job(maker=TestSession, now=NOW)
 
@@ -107,7 +105,7 @@ async def test_purge_deletes_every_company_row_and_leaves_the_other_company(
     assert results[0].tuples_queued > 0 and results[0].sessions_revoked == 1
     after = await _counts()
     for table in metadata().sorted_tables:
-        if "tenant_id" in table.c and table.name != "tenant_purges":  # the receipt stays
+        if "tenant_id" in table.c and table.name != "tenant_purges":
             async with TestSession() as db:
                 query = select(func.count()).select_from(table)
                 left = await db.scalar(query.where(table.c.tenant_id == doomed.tenant_id))
@@ -142,7 +140,7 @@ async def test_purge_leaves_only_tenant_deleted_and_cleans_files_and_sessions(
         live = select(RefreshToken.user_id).where(RefreshToken.revoked_at.is_(None))
         assert set(await db.scalars(live)) >= {shared, *other.owner_ids}
         assert only_member not in set(await db.scalars(live))
-        assert await db.get(User, only_member) is not None  # accounts are global
+        assert await db.get(User, only_member) is not None
         assert (await db.get(User, only_member)).last_active_org_id is None  # type: ignore[union-attr]
         assert int(await db.scalar(select(func.count()).select_from(AuthzOutbox)) or 0) == 0
     assert not doomed.skill_dir.exists() and not doomed.attachment_path.exists()
@@ -163,7 +161,7 @@ async def test_purge_waits_for_due_time_leadership_and_exports(
     async with TestSession() as db:
         db.add(TenantExport(tenant_id=doomed.tenant_id, status="running", progress=3))
         await db.commit()
-    assert await run_tenant_purge_job(maker=TestSession, now=NOW) == []  # export_in_progress
+    assert await run_tenant_purge_job(maker=TestSession, now=NOW) == []
     after = await _counts()
     assert after["tenant_exports"] == before["tenant_exports"] + 1
     assert {k: v for k, v in after.items() if k != "tenant_exports"} == {
@@ -182,13 +180,13 @@ async def test_cleanup_after_the_row_commit_resumes_and_is_idempotent(
     await _schedule(doomed, NOW - timedelta(hours=1))
     broken = AsyncMock(side_effect=OSError("disk gone"))
     monkeypatch.setattr(tenant_purge, "remove_company_files", broken)
-    assert await run_tenant_purge_job(maker=TestSession, now=NOW) == []  # cleanup failed
+    assert await run_tenant_purge_job(maker=TestSession, now=NOW) == []
     async with TestSession() as db:
-        assert await db.get(Tenant, doomed.tenant_id) is None  # rows committed
+        assert await db.get(Tenant, doomed.tenant_id) is None
         receipt = await db.get(TenantPurge, doomed.tenant_id)
         assert receipt is not None and receipt.status == "rows_deleted"
     assert sum((await _counts(doomed.tenant_id)).values()) == 0
-    assert doomed.skill_dir.exists()  # files wait for the cleanup
+    assert doomed.skill_dir.exists()
     monkeypatch.undo()
     assert await run_tenant_purge_job(maker=TestSession, now=NOW) == []
     async with TestSession() as db:

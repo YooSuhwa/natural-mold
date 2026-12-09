@@ -54,11 +54,11 @@ async def finish_blocked_trigger_run(
     conversation: Conversation | None = None,
     thread_id: str | None = None,
 ) -> None:
-    typed = not _legacy()  # legacy keeps the plain failed run (F-03 message only)
+    typed = not _legacy()
     status = "skipped" if reason in TRANSIENT else "failed"
     code = getattr(error, "code", None)
     announce = typed and status == "failed" and await _previous_reason(db, trigger, run) != reason
-    if announce:  # one audit + notification per streak of the same reason
+    if announce:
         await record_run_blocked(
             db,
             invoker="schedule",
@@ -113,11 +113,11 @@ async def record_blocked_claim(
     reason = dispatch_reason(error)
     if reason is None:
         return None
-    await db.rollback()  # nothing of the refused claim is kept (locks released)
+    await db.rollback()
     trigger = await db.scalar(
         select(AgentTrigger)
         .where(AgentTrigger.id == trigger_uuid)
-        .with_for_update()  # serialise with a concurrent fire/run-now before the check
+        .with_for_update()
         .execution_options(populate_existing=True)
     )
     if trigger is None or (trigger.status != "active" and not force):

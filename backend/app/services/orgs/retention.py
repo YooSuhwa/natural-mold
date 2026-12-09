@@ -55,7 +55,6 @@ async def update_org_retention(
     require_current_version(organization, mutation.expected_version)
     before = org_retention(organization.settings)
     submitted = payload.model_dump(exclude={"confirm"})
-    # Older full-replacement clients do not send the new field.
     if "archive_days" not in payload.model_fields_set:
         submitted["archive_days"] = before.archive_days
     after = OrgRetention.model_validate(submitted)
@@ -65,7 +64,7 @@ async def update_org_retention(
         scope = OrgIds(organization.id, organization.tenant_id)
         preview = await preview_org(db, scope, after, datetime.now(UTC))
         view = org_retention_view(organization)
-        await db.rollback()  # release the organization row lock; nothing was written
+        await db.rollback()
         return OrgRetentionWrite(saved=False, preview=preview, policy=view)
     organization.settings = {**(organization.settings or {}), ORG_SETTING: after.as_setting()}
     bump_version(organization)

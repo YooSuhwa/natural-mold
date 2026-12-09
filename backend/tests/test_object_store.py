@@ -45,13 +45,13 @@ async def store_contract(store: ObjectStore, tmp_path: Path) -> None:
     assert await store.list_prefix("tenants/t2/") == []
 
     await store.delete(KEY)
-    await store.delete(KEY)  # deleting a missing object is fine
+    await store.delete(KEY)
     assert not await store.exists(KEY)
     with pytest.raises(ObjectNotFoundError):
         await store.read_bytes(KEY)
     health = await store.health()
     assert health.ok, health.detail
-    assert await store.list_prefix("tmp/moldy-probe/") == []  # the probe cleans up
+    assert await store.list_prefix("tmp/moldy-probe/") == []
 
 
 async def test_the_local_store_meets_the_contract(tmp_path: Path) -> None:
@@ -59,7 +59,7 @@ async def test_the_local_store_meets_the_contract(tmp_path: Path) -> None:
 
     await store_contract(store, tmp_path)
 
-    assert await store.signed_url("tenants/t1/a") is None  # served through the backend
+    assert await store.signed_url("tenants/t1/a") is None
 
 
 @pytest.mark.parametrize(

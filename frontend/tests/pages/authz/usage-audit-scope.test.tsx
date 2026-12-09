@@ -4,8 +4,6 @@ import AdminAuditSettingsPage from '@/app/settings/admin-audit/page'
 import budget from '../../fixtures/member-usage-limits.json'
 import { render, screen, waitFor } from '../../test-utils'
 
-// Plan 13.9 row 12: /usage, /settings/usage, /settings/audit stay personal for every
-// member; organization scope lives on the can_view_usage / can_view_audit screens.
 const mocks = vi.hoisted(() => ({
   apiFetch: vi.fn(),
   auditFilters: vi.fn(),

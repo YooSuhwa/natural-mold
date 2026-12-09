@@ -70,7 +70,7 @@ async def revalidate_after(
         return DelegationReport()
     try:
         return await validate_in_session(authz, scope, tenant_id, trigger=trigger)
-    except Exception:  # noqa: BLE001 - the caller already committed; retried (module doc)
+    except Exception:
         logger.exception("delegation validation failed", extra={"trigger": trigger})
         return DelegationReport()
 
@@ -102,7 +102,7 @@ async def revalidate_outbox(
     try:
         async with _session(tenant_id, None) as db:
             rows = list(await db.scalars(query))
-    except Exception:  # noqa: BLE001 - best effort, as revalidate_after
+    except Exception:
         logger.exception("delegation validation failed", extra={"trigger": trigger})
         return DelegationReport()
     objects = {key for raw in rows if (key := _object_key(raw)) is not None}
@@ -126,7 +126,7 @@ def _object_key(tuple_key: str) -> Key | None:
 async def run_delegation_sweep(
     authz: AuthzDecisions,
     *,
-    maker: Maker | None = None,  # tests pass their session factory
+    maker: Maker | None = None,
     dry_run: bool = False,
 ) -> dict[object, DelegationReport]:
     """Validate every organization's delegations (one transaction per organization)."""
@@ -154,7 +154,7 @@ async def run_delegation_sweep(
                 maker=maker,
                 dry_run=dry_run,
             )
-        except Exception:  # noqa: BLE001 - keep the other organizations' sweep alive
+        except Exception:
             logger.exception("delegation sweep failed for org %s; retried tomorrow", org_id)
     return reports
 

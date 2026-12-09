@@ -31,7 +31,6 @@ function ended(
   );
 }
 
-/** One subscription's live posts and their already observed assignments. */
 export class OfficeDispatchTracker {
   private readonly posts = new Map<string, { receivedAt: string; seen: Set<string> }>();
   private readonly received = new Set<string>();
@@ -112,7 +111,6 @@ export class OfficeDispatchTracker {
     return confirmed;
   }
 
-  /** Only the current recipient's complete active work and roster may start a delivery. */
   take(
     assignments: readonly ActiveAssignment[],
     memberIds: ReadonlySet<string>,

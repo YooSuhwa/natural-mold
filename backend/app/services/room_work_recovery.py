@@ -17,7 +17,7 @@ _scan_after: UUID | None = None
 
 async def recover_waiting_room_assignments() -> None:
     """Discover routing IDs across companies and re-authorize each delivery independently."""
-    global _scan_after  # noqa: PLW0603 - the API leader resumes its bounded scan here
+    global _scan_after
     query = (
         ready_room_assignment_ids()
         .join(RoomRequest, RoomRequest.id == RoomAssignment.request_id)
@@ -29,7 +29,6 @@ async def recover_waiting_room_assignments() -> None:
         query = query.where(RoomAssignment.id > _scan_after)
     async with platform_session("rooms.assignment_recovery") as platform:
         rows = (await platform.execute(query)).all()
-    # A repeatedly failing lane cannot consume the whole batch on every tick.
     _scan_after = rows[-1][0] if len(rows) == _BATCH_SIZE else None
     for assignment_id, tenant_id, org_id, requester_id in rows:
         context = OrgContext(tenant_id=tenant_id, org_id=org_id, user_id=requester_id)
@@ -37,13 +36,13 @@ async def recover_waiting_room_assignments() -> None:
             async with tenant_session(context) as db:
                 await dispatch_room_assignment(db, assignment_id)
                 await db.commit()
-        except Exception as error:  # noqa: BLE001 - the failed admission has rolled back
+        except Exception as error:
             try:
                 async with tenant_session(context) as db:
                     if await settle_queued_dispatch_denial(db, context, assignment_id, error):
                         await db.commit()
                         continue
-            except Exception as settlement_error:  # noqa: BLE001 - isolate this lane
+            except Exception as settlement_error:
                 logger.warning(
                     "Room dispatch denial check failed assignment_id=%s error=%s",
                     assignment_id,

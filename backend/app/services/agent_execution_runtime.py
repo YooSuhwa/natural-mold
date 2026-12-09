@@ -59,7 +59,7 @@ async def _claim(request: RuntimeOwnershipRequest) -> OwnedRuntime:
 
 async def finish(runtime: OwnedRuntime, outcome: TerminalOutcome) -> bool:
     """Write the owner's terminal state; ``False`` when another worker owns the row."""
-    runtime.flags.finishing = True  # our own terminal write must not trip the poll
+    runtime.flags.finishing = True
     async with tenant_session(runtime.request.context, maker=async_session) as db:
         run = await db.get(ConversationRun, runtime.request.run_id, with_for_update=True)
         if run is None or run.status in RUN_TERMINAL_STATUSES:
@@ -93,8 +93,6 @@ async def _owned_runtime(request: RuntimeOwnershipRequest) -> AsyncIterator[Owne
     except (AppError, RuntimeOwnershipConflict):
         await ack_prestart_cancel(request)
         raise
-    # The stale sweep runs on the scheduler leader and protects only the leader's own
-    # tasks. A run in any other process (another API, a run worker) lives by its beat.
     async with supervise_owned_run(runtime, heartbeat=True):
         yield runtime
 
@@ -148,8 +146,6 @@ async def materialize_prepared_execution(
                     independent_job_unavailable,
                 )
 
-                # Lock both conversations in canonical order before the materializer
-                # locks the child run and performs any external MCP discovery.
                 if not await authorize_independent_job_execution(
                     db,
                     run_id=request.run_id,
@@ -171,6 +167,6 @@ async def materialize_prepared_execution(
                 seams=seams,
             )
     except BaseException:
-        if activated:  # idempotent if the transaction already closed it
+        if activated:
             await abandon_activated_lease(execution_target(request), activated[0].digest)
         raise

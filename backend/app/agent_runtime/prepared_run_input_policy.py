@@ -54,11 +54,6 @@ def unsupported(reason: str) -> PreparedRunUnsupportedError:
     return PreparedRunUnsupportedError(reason)
 
 
-# Reasons that describe a *legacy-runnable agent shape* the lease cannot carry
-# yet: an entry may fall back to the legacy path for exactly these (shared by
-# chat/queue, Agent API and trigger entries). Any other unsupported reason
-# (``inputs_unlocked``, ``skill_source_missing:*``, ...) is a preparation
-# failure and must fail the run instead of silently running unleased.
 LEGACY_FALLBACK_REASONS: frozenset[str] = frozenset(
     {
         "attachment_input",
@@ -165,11 +160,8 @@ def require_lease_supported(
 
     plan = plan_for(cfg)
     if plan is not None and plan.relaxes:
-        # Tool approval settings (approval-modes-plan 3.2): conditional asks are predicates.
         raise unsupported(f"{subject}tool_approval")
     if has_default(cfg.tools_config):
-        # A tool's own approval default (tool-governance-plan 3.3) is decided per run.
         raise unsupported(f"{subject}tool_default")
     if cfg.tool_risk is not None and cfg.tool_risk.tools:
-        # A company policy for one tool (tool-governance-plan 3.4) is decided per run.
         raise unsupported(f"{subject}tool_policy")

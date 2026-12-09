@@ -230,7 +230,6 @@ async def test_a_switched_off_child_agent_and_a_childs_switched_off_skill_stay_o
     assert names == {kept.runtime_name: "Kept"}
     assert [cfg.agent_id for cfg in prepared] == [str(kept.id)]
     assert prepared[0].agent_skills == [on_skill]
-    # The key the factory reads to ask before delegation is the child's own row.
     assert agent_ref(specs[0]["_moldy_actor_id"], "kept").key == f"agent:{kept.id}"
 
     prepared.clear()

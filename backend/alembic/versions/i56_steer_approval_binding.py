@@ -16,8 +16,6 @@ def upgrade() -> None:
     op.add_column(_TABLE, sa.Column("approval_run_id", sa.Uuid(), nullable=True))
     op.add_column(_TABLE, sa.Column("approval_interrupt_ids", sa.JSON(), nullable=True))
     op.add_column(_TABLE, sa.Column("refused_text_digest", sa.String(64), nullable=True))
-    # Reconstruct only the batch still waiting on its original run. An expired or
-    # missing approval cannot justify delivering an older instruction automatically.
     connection = op.get_bind()
     steers = sa.table(
         _TABLE,
@@ -49,8 +47,6 @@ def upgrade() -> None:
                 sa.and_(approvals.c.status == "pending", approvals.c.expires_at > sa.func.now()),
             ).where(approvals.c.run_id == run_id, approvals.c.kind == "tool")
         ).all()
-        # With no historical batch recorded, a retired sibling makes the original
-        # scope ambiguous even if another approval is still open.
         batch = sorted({key for key, _ in records}) if all(live for _, live in records) else []
         if status == "interrupted" and slot and not records:
             batch = [slot]

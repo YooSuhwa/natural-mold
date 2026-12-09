@@ -137,7 +137,6 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
 function ChatWithAgent(props: BoundOptions & { agentId: string }) {
   const agentQuery = useAgent(props.agentId)
   const agent = props.agent ?? agentQuery.data
-  // 채팅 도구 pill 아이콘용 — 이 에이전트 도구의 toolName → registry icon_id.
   const toolIconIds = useMemo<Record<string, string>>(() => {
     const map: Record<string, string> = {}
     for (const tool of agent?.tools ?? []) {
@@ -146,7 +145,6 @@ function ChatWithAgent(props: BoundOptions & { agentId: string }) {
     return map
   }, [agent?.tools])
 
-  // MCP 도구명 → 서버 표시명. 도구 pill의 플러그 아이콘 + 서버 배지 근거.
   const mcpServerNames = useMemo<Record<string, string>>(() => {
     const map: Record<string, string> = {}
     for (const mcpTool of agent?.mcp_tools ?? []) {

@@ -45,7 +45,6 @@ _ROOM_TABLES = (
     "room_message_file_outputs",
     "room_file_publications",
 )
-# These counts include unlinked inserts. A rejected command must not create a stray job or run.
 _EXECUTION_TABLES = (
     "conversations",
     "conversation_run_inputs",
@@ -89,7 +88,6 @@ def _snapshot(fx: WorkFixture) -> Iterator[psycopg.Connection[DictRow]]:
 def _counts(fx: WorkFixture) -> dict[str, int]:
     result = {}
     with _snapshot(fx) as db:
-        # The timeline gate provisions an entire cluster per scenario.
         for table in (*_ROOM_TABLES, *_EXECUTION_TABLES):
             query = sql.SQL("SELECT count(*) AS n FROM {}").format(sql.Identifier(table))
             result[table] = next(iter(db.execute(query)))["n"]
@@ -134,7 +132,6 @@ def _room_storage(fx: WorkFixture, markers: Sequence[str]) -> dict[str, int]:
             rows = [v["row"] for v in db.execute(query, (fx.room_id,))]
             _clean(name, rows, markers)
             counts[name] = len(rows)
-        # Denial audits may precede the creation of a Room work or a physical conversation ID.
         for name in ("audit_events", "guardrail_events"):
             query = sql.SQL("SELECT to_jsonb(t) AS row FROM {} t WHERE tenant_id=%s").format(
                 sql.Identifier(name)
@@ -165,8 +162,6 @@ def _checkpoint_storage(
     )
     if not checkpoints:
         raise AssertionError("Worker produced no physical checkpoints")
-    # Resolve immutable versions exactly as the Postgres saver does. Also scan unreferenced
-    # blobs, which would otherwise be invisible in a read through the LangGraph state API.
     blobs = {}
     for r in db.execute(
         "SELECT checkpoint_ns, channel, version, type, blob "
@@ -282,8 +277,6 @@ def _finished(fx: WorkFixture, message_id: UUID) -> tuple[UUID, UUID] | None:
 def _registered_text_source(
     db: psycopg.Connection[DictRow], fx: WorkFixture, run: UUID, observations: list[dict[str, Any]]
 ) -> None:
-    # The graph task registry and the jobs heartbeat use different instance IDs. Bind
-    # the heartbeat to the process that actually yielded this run's fixture output.
     pids = {r["pid"] for r in observations if r["kind"] == "model_fragment"}
     if len(pids) != 1:
         raise AssertionError("Expected one physical worker process for the inspected run")
@@ -322,8 +315,6 @@ def _registered_text_source(
 
 
 def _strict_progress(db: psycopg.Connection[DictRow], fx: WorkFixture, run: UUID) -> dict[str, int]:
-    # A complete-hold answer can become a final result, but even its last native
-    # frame is ineligible as an intermediate progress source.
     sources = db.execute(
         "SELECT progress_id FROM room_progress_sources WHERE run_id=%s", (run,)
     ).fetchall()
@@ -348,8 +339,6 @@ def _strict_progress(db: psycopg.Connection[DictRow], fx: WorkFixture, run: UUID
         for row in public_events
     ):
         raise AssertionError("Requester progress entered the public Room journal")
-    # A leaked identifier in a public post or ordinary status update remains a
-    # disclosure even if the writer labelled the event as an unrelated kind.
     private_ids = db.execute(
         """SELECT DISTINCT p.progress_id FROM room_progress_sources p
            JOIN room_assignment_runs link ON link.run_id=p.run_id WHERE link.room_id=%s""",

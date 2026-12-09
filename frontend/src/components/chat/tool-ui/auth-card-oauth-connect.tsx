@@ -15,11 +15,6 @@ interface AuthCardOAuthConnectProps {
   readonly onConnected: () => void
 }
 
-/**
- * The S22 card's "연결하기" for one of my OAuth connections (plan 11.5, 13.6): opens the
- * `POST /api/oauth2-credential/auth/{id}` popup and, once the shared receiver hears
- * `moldy.oauth.completed` for that credential, lets the card answer `retry`.
- */
 export function AuthCardOAuthConnect({
   credentialId,
   resourceName,

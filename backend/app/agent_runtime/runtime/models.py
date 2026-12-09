@@ -109,15 +109,11 @@ def _resolve_middleware_model_params(
     models: without it a gateway's key would reach the provider's default endpoint.
     """
     from app.agent_runtime.middleware_registry import never_runs
-
-    # Call-time facade lookup: 테스트가 runtime_component_builder.create_chat_model
-    # 을 patch 하므로 builder 모듈 경유로 조회해야 patch 가 유효하다 (monkeypatch 투명성).
     from app.agent_runtime.runtime_component_builder import create_chat_model
 
     resolved = []
     for config in configs:
         if never_runs(str(config.get("type"))):
-            # The build skips it; its stored model must not stop the run either.
             resolved.append(config)
             continue
         params = dict(config.get("params", {}))
@@ -198,8 +194,6 @@ def _model_constructor_params(cfg: AgentConfig) -> dict[str, Any]:
         params["allow_env_fallback"] = False
     if direct_stream_retry_for(cfg) or cfg.room_execution is not None:
         params["_moldy_single_send"] = True
-    # Forward the model context limit so ``create_chat_model`` injects it into
-    # ``model.profile`` (auto-summarization threshold = single source of truth).
     if cfg.context_window:
         params["context_window"] = cfg.context_window
     return params
@@ -240,9 +234,6 @@ def _build_model_candidates(cfg: AgentConfig) -> list[BaseChatModel]:
     """
 
     from app.agent_runtime.model_factory import _is_fallback_recoverable
-
-    # Call-time facade lookup: 테스트가 runtime_component_builder.create_chat_model
-    # 을 patch 하므로 builder 모듈 경유로 조회해야 patch 가 유효하다 (monkeypatch 투명성).
     from app.agent_runtime.runtime_component_builder import create_chat_model
 
     last_error: BaseException | None = None
@@ -259,7 +250,6 @@ def _build_model_candidates(cfg: AgentConfig) -> list[BaseChatModel]:
                 entry.get("base_url"),
                 **params,
             )
-            # The fallback chain decides by provider whether a refused request may move on.
             if isinstance(model, BaseChatModel):
                 model = model.model_copy(
                     update={"metadata": {**(model.metadata or {}), PROVIDER_TAG: entry["provider"]}}
@@ -267,7 +257,7 @@ def _build_model_candidates(cfg: AgentConfig) -> list[BaseChatModel]:
                 object.__setattr__(model, "_moldy_candidate_index", idx)
                 object.__setattr__(model, "_moldy_refusal_endpoint", entry.get("base_url"))
             candidates.append(model)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             last_error = exc
             if not candidates:
                 if idx == len(chain) - 1 or not _is_fallback_recoverable(exc):
@@ -333,7 +323,6 @@ def _is_retryable_model_error(exc: Exception) -> bool:
         or resending_refused_request.get()
         or classify_refusal(exc) is not None
     ):
-        # The provider declined the request; the same request gets the same answer.
         return False
     if _is_fallback_recoverable(exc):
         return True

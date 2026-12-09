@@ -29,7 +29,6 @@ import type { TenantModel } from '@/lib/types/tenant-admin'
 import { CompanyModelDialog } from './company-model-dialog'
 import { useOrgNames } from './org-multi-select'
 
-/** S07 "모델": platform models (company only narrows organizations) and company models. */
 export function CompanyModelsTab({ tenantId }: { tenantId: string }) {
   const t = useTranslations('orgAdmin.companySettings.models')
   const errorMessage = useOrgErrorMessage()

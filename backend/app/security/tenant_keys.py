@@ -106,7 +106,7 @@ async def _lock(db: AsyncSession, tenant_id: UUID) -> Tenant:
 
 
 async def _store(db: AsyncSession, tenant: Tenant, state: dict[str, Any]) -> None:
-    tenant.data_keys = state  # reassign so the JSON column change is tracked
+    tenant.data_keys = state
     await db.flush([tenant])
 
 
@@ -254,7 +254,7 @@ async def rewrap_all_tenants(session_factory: Callable[[], AsyncSession]) -> int
             async with session_factory() as db:
                 changed += await rewrap_keys(db, tenant_id)
                 await db.commit()
-        except Exception:  # noqa: BLE001 — isolate one company's failure
+        except Exception:
             logger.exception("company data key rewrap failed for tenant %s", tenant_id)
     return changed
 

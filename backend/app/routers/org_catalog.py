@@ -47,8 +47,8 @@ async def put_catalog_policy(
     authz: AuthzService = Depends(get_authz),
 ) -> JSONResponse:
     result, change = await update_catalog_policy(mutation, context, payload, mode=authz.mode)
-    await apply_lifecycle(change, authz)  # 8.6 item 2: before responding
-    org = context.organization  # catalog items turned off: their delegations (10.6)
+    await apply_lifecycle(change, authz)
+    org = context.organization
     await revalidate_outbox(authz, org.id, org.tenant_id, change.outbox_ids, trigger="catalog")
     return JSONResponse(
         content=result.model_dump(mode="json"), headers={"ETag": etag(result.updated_at)}

@@ -45,7 +45,6 @@ def _stream_safe_text(text: str, secrets: tuple[str, ...]) -> tuple[str, str]:
 @dataclass(slots=True)
 class _Message:
     public_id: str
-    # A value is visible only once an assistant emitted text or a visible tool call.
     visible: bool = False
     observed: bool = False
     opened: bool = False

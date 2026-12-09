@@ -41,7 +41,6 @@ from app.agent_runtime.identity import AGENT_IDENTITY_PER_USER
 logger = logging.getLogger(__name__)
 
 
-# fallback 라벨 (intent_analyzer.py가 파싱 실패 시 채우는 값)
 _FALLBACK_NAMES = {"Custom Agent", "맞춤 에이전트", ""}
 
 _ASK_QUESTION = "만들고 싶은 에이전트의 이름을 무엇으로 하시겠습니까?"
@@ -200,11 +199,6 @@ def _format_intent_summary(intent: dict[str, Any]) -> str:
     return f"- 에이전트 이름: {name}\n- 설명: {desc}"
 
 
-# ---------------------------------------------------------------------------
-# Node: phase2_analyze_intent
-# ---------------------------------------------------------------------------
-
-
 async def phase2_analyze_intent(state: BuilderState) -> dict:
     """LLM 분석 + ask_user pending 카드 emit. intent_confirmed=True면 완료 메시지만.
 
@@ -216,9 +210,6 @@ async def phase2_analyze_intent(state: BuilderState) -> dict:
             "error_message": "사용자 요청이 비어 있습니다.",
         }
 
-    # 사용자가 이미 이름을 확인한 경우 → 완료 메시지만 emit
-    # 단, last_revision_message가 set이면 (router로 phase 8에서 재진입한 경우)
-    # 다시 LLM 분석 + ask_user 흐름으로 (intent_confirmed=False로 reset)
     intent_dict = state.get("intent")
     if state.get("intent_confirmed") and intent_dict and not state.get("last_revision_message"):
         complete_msgs = build_phase_complete(
@@ -235,7 +226,6 @@ async def phase2_analyze_intent(state: BuilderState) -> dict:
 
     combined = _build_combined_request(state)
 
-    # LLM 2개 병렬 — 각 ~5-10초 호출 → 절반으로 단축
     try:
         intent_obj, name_options = await asyncio.gather(
             analyze_intent(combined),
@@ -253,11 +243,6 @@ async def phase2_analyze_intent(state: BuilderState) -> dict:
         name_options = [suggested] + name_options[:2]
     name_options = name_options[:3]
 
-    # ask_user pending 카드 emit (ToolMessage 없이 AIMessage tool_call만)
-    # → frontend UserInputUI가 result undefined로 인식하여 입력 폼 표시
-    # NOTE: "직접 입력" 옵션은 의도적으로 제외 — UserInputUI가 single_select 1개
-    # 질문에서 옵션 클릭 즉시 라벨 그대로 자동 제출하여 무한 루프가 발생하기 때문.
-    # 사용자가 다른 이름을 원하면 Phase 8 router에서 phase 2로 점프 가능.
     msgs, tool_call_id = make_pending_tool_card(
         "ask_user",
         _build_phase2_ask_user_payload(name_options),
@@ -266,16 +251,10 @@ async def phase2_analyze_intent(state: BuilderState) -> dict:
 
     return {
         "messages": msgs,
-        # intent는 임시 저장 (intent_confirmed=False 상태)
         "intent": intent_obj.model_dump(mode="json"),
         "phase2_name_options": name_options,
         "pending_tool_call_id": tool_call_id,
     }
-
-
-# ---------------------------------------------------------------------------
-# Node: phase2_intent_wait
-# ---------------------------------------------------------------------------
 
 
 async def phase2_intent_wait(state: BuilderState) -> dict:
@@ -292,7 +271,6 @@ async def phase2_intent_wait(state: BuilderState) -> dict:
     structured_answers, structured_labels = parse_question_flow_response(answer)
     pending_tc_id = state.get("pending_tool_call_id")
 
-    # 빈 응답 → intent_confirmed=False로 둠 (analyze 재진입)
     if not answer_text:
         close_msgs = close_pending_tool_card(pending_tc_id, "ask_user", "(응답 없음)")
         return {
@@ -341,6 +319,6 @@ async def phase2_intent_wait(state: BuilderState) -> dict:
         "intent": intent_dict,
         "intent_confirmed": True,
         "messages": [*close_msgs, HumanMessage(content=receipt_text)],
-        "last_revision_message": None,  # router로 들어왔던 revision 소비 완료
+        "last_revision_message": None,
         "pending_tool_call_id": None,
     }

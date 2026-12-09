@@ -8,7 +8,6 @@ describe('PersonalAccountBadge', () => {
     render(<PersonalAccountBadge personal />)
     const label = screen.getByText('개인 계정')
     expect(label.parentElement).toHaveAttribute('title', expect.stringContaining('공유'))
-    // Screen readers get the reason too, not only the hover title.
     expect(screen.getByText(/공유하거나 소유권을 이전할 수 없습니다/)).toHaveClass('sr-only')
   })
 

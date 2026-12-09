@@ -171,7 +171,6 @@ export default function ManualCreationPage() {
     ],
   )
 
-  // 첫 모델을 기본값으로 prefill
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (!modelId && models && models.length > 0) {

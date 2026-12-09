@@ -1,14 +1,8 @@
-#!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = []
 # ///
 
-# ─── How to run ───
 # 1. Run through the hermetic command wrapper; this is not a public CLI.
-# 2. Capture identity: python3 scripts/cleanup-isolated-root.py identity <root>
-# 3. Clean by identity: python3 scripts/cleanup-isolated-root.py cleanup <root> <dev> <ino>
-# ──────────────────
 
 """Remove one isolated run root only when its filesystem identity still matches."""
 

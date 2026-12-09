@@ -71,11 +71,8 @@ async def test_gc_deletes_only_old_unsent_uploads(db: AsyncSession, tmp_path: Pa
     storage_dir = tmp_path / "uploads"
     storage_dir.mkdir(parents=True, exist_ok=True)
 
-    # Old + never sent — the only one collected (row + file).
     orphan = _attach(user_id, storage_dir=storage_dir, message_id=None, age_hours=48)
-    # Recently staged (inside the 24h window) — user may still be composing.
     recent = _attach(user_id, storage_dir=storage_dir, message_id=None, age_hours=1)
-    # Old but SENT (message_id stamped at finalize) — must stay.
     sent = _attach(user_id, storage_dir=storage_dir, message_id="some-msg-id", age_hours=48)
     db.add_all([orphan, recent, sent])
     await db.commit()
@@ -91,7 +88,6 @@ async def test_gc_deletes_only_old_unsent_uploads(db: AsyncSession, tmp_path: Pa
     assert orphan_id not in remaining
     assert survivor_ids <= remaining
 
-    # Blob of the collected orphan is gone; survivors' blobs untouched.
     assert not _exists(orphan_file)
     assert all(_exists(f) for f in survivor_files)
 
@@ -118,9 +114,6 @@ async def test_gc_negative_retention_rejected(db: AsyncSession) -> None:
 async def test_gc_zero_retention_rejected_and_spares_just_staged_upload(
     db: AsyncSession, tmp_path: Path
 ) -> None:
-    # ``retention_hours == 0`` sets ``cutoff = now``, so an upload staged moments
-    # ago (still composing) would be deleted. We REJECT 0 (chosen over clamping
-    # so a mis-set value surfaces loudly); the fresh upload must survive untouched.
     user_id = await _seed_user(db)
     storage_dir = tmp_path / "uploads"
     storage_dir.mkdir(parents=True, exist_ok=True)

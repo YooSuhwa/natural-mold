@@ -64,8 +64,6 @@ async def reserve_dispatch(fence: RunFence, call: ToolDispatch) -> dict[str, Any
             ):
                 raise ToolRecoveryBlocked("tool_receipt_conflict")
             if not call.read_only:
-                # Even a completed write may return data protected by a leaf credential
-                # check. The recovery path only reuses reviewed credential-free reads.
                 raise ToolRecoveryBlocked("recovery_effect_unconfirmed")
             if receipt.status == "completed":
                 if not isinstance(receipt.result_json, dict):
@@ -101,7 +99,6 @@ async def blocking_receipt_code(
 ) -> str | None:
     """Run inside the scoped takeover transaction with the run row locked."""
     receipt = ConversationRunToolReceipt
-    # Only presence is required. Avoid loading a run's entire history of result payloads.
     rows = await db.execute(
         select(
             receipt.tool_call_id, receipt.effect_kind, receipt.status, receipt.result_json.is_(None)
@@ -111,8 +108,6 @@ async def blocking_receipt_code(
     missing_read = False
     for call_id, effect, status, missing_result in rows:
         if effect != "read":
-            # A checkpoint can confirm a tool result, but only a person can authorize
-            # continuing an orphaned run that already made an external change.
             return "recovery_effect_unconfirmed"
         if status == "completed" and missing_result and call_id not in confirmed:
             missing_read = True

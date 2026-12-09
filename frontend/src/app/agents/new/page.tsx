@@ -79,8 +79,6 @@ function AgentNew() {
   )
 }
 
-// ─────────────────────────────────────────────────────────────────── Hero
-
 function Hero({ title, subtitle }: { title: string; subtitle: string }) {
   return (
     <div className="flex flex-col items-center gap-4 text-center">
@@ -103,8 +101,6 @@ function Hero({ title, subtitle }: { title: string; subtitle: string }) {
     </div>
   )
 }
-
-// ───────────────────────────────────────────────────────────── Chat input
 
 type ChatInputProps = {
   value: string
@@ -168,8 +164,6 @@ function ChatInput({
   )
 }
 
-// ─────────────────────────────────────────────────────── Example prompts
-
 function ExamplePrompts({
   heading,
   items,
@@ -205,8 +199,6 @@ function ExamplePrompts({
     </div>
   )
 }
-
-// ───────────────────────────────────────────────────────── Alt methods
 
 function AltMethods({
   officeRoom,

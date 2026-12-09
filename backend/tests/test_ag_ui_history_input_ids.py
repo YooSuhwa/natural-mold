@@ -32,7 +32,6 @@ async def test_legacy_receipt_proves_the_old_graph_uuid_only_for_its_user_and_tu
     run = await _run(db, thread, agent.id, context)
     public_run = "normal-run"
     graph_id = start_message_id(thread, public_run, "normal-message-10")
-    # A real pre-gate UUIDv5 spans two groups with the postal-code shape 624-585.
     assert graph_id == "6fd95fcf-c624-585f-aa52-acef6db709f4"
     body = "Recipient fixture@history-proof.invalid is synthetic."
     message: dict[str, JsonValue] = {"role": "user", "id": graph_id, "content": body}

@@ -14,7 +14,6 @@ export function trafficOverlay(traffic: OfficeTraffic) {
   mesh.frustumCulled = false;
   mesh.renderOrder = 10;
   mesh.visible = false;
-  // Fixed GPU allocations; update the used prefix as routes and reservations change.
   const capacity = 32768;
   const xyz = new BufferAttribute(new Float32Array(capacity * 3), 3);
   const rgb = new BufferAttribute(new Float32Array(capacity * 3), 3);

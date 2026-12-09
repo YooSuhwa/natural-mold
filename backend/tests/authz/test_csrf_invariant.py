@@ -13,9 +13,7 @@ def dependency_calls(dependant: Dependant) -> tuple[str, ...]:
 
 
 def test_cookie_mutations_require_csrf_when_registered():
-    # Given: all production routes, including nested routers.
     routes = [route for route in create_app().routes if isinstance(route, APIRoute)]
-    # When: cookie-authenticated mutations are inspected.
     missing = []
     for route in routes:
         if route.methods <= {"GET", "HEAD", "OPTIONS"}:
@@ -23,5 +21,4 @@ def test_cookie_mutations_require_csrf_when_registered():
         calls = dependency_calls(route.dependant)
         if "get_current_user" in calls and "verify_csrf" not in calls:
             missing.extend(f"{method} {route.path}" for method in sorted(route.methods))
-    # Then: switching authorization never removes CSRF protection.
     assert missing == []

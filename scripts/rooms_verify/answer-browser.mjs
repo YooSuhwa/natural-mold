@@ -10,8 +10,6 @@ const timing = { timeout: 45_000 }
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i
 const tokenFormat = /^[\da-f]{64}$/
 
-// Hold only this reader's real requests. A slower request arriving after another tab's
-// successful command must be rejected by the server, even when both forms were actionable.
 function gate() {
   let release
   const promise = new Promise((done) => { release = done })
@@ -152,8 +150,6 @@ export async function verifyBrowserAnswer(state) {
       receipt.assignmentId === state.assignment_id && uuid.test(receipt.receiptId), 'Response was not a matching answer receipt')
     assert.ok(!JSON.stringify(receipt).includes(first.token), 'Command receipt contained a private slot')
     phase = 'server rejects the stale tab and the tab fetches a new projection'
-    // Read the error envelope before the product correctly cancels its unused body.
-    // Only the stale tab's finite detail GET participates. Keep the real fetch and response.
     await stale.page.evaluate((detail) => {
       const fetchDetail = window.fetch
       window.roomAnswerDeferredReads = []
@@ -207,7 +203,6 @@ export async function verifyBrowserAnswer(state) {
     return { receipt: receipt.receiptId, command: key, stale_command: staleKey, accepted: 200, stale: 409,
       manager_detail: denied, manager_forms: 0, requester_posts: 2, refreshed: 1, winner_surface: first.surface }
   } catch (error) {
-    // Keep the question, answer, slot and browser credentials out of captured logs.
     if (state.failure_site) await writeFile(state.failure_site, JSON.stringify({ phase, site: browserFailureSite(error) }) + '\n', { mode: 0o600 })
     throw Error('Room answer browser failed during ' + phase + ' at ' + browserFailureSite(error))
   } finally {

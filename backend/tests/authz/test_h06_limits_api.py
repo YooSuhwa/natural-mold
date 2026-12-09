@@ -91,7 +91,7 @@ async def test_company_admin_sets_org_limit_within_the_company_limit(
     assert Decimal(saved.json()["monthly_spend_limit"]) == 60
     assert Decimal(saved.json()["parent_limit"]) == 100
     assert sibling.status_code == 200
-    assert Decimal(company["allocated"]) == 130  # 60 + 70 may exceed nothing, shown as allocated
+    assert Decimal(company["allocated"]) == 130
     org = await db.get(Organization, TEST_ORG_ID, populate_existing=True)
     assert org is not None and org.monthly_spend_limit == Decimal(60)
 
@@ -101,7 +101,7 @@ async def test_org_admin_sets_user_and_agent_limits_under_the_tightest_parent(
 ) -> None:
     await grant_org_role(db, OTHER.id, "admin")
     await set_tenant_limits(db, monthly_spend_limit="50")
-    await set_org_limit(db, "80")  # company is tighter
+    await set_org_limit(db, "80")
     with acting_as(test_app, OTHER, TEST_ORG_ID):
         user_above = await _put(client, "user", TEST_USER_ID, {"monthly_spend_limit": "60"})
         user_ok = await _put(client, "user", TEST_USER_ID, {"monthly_spend_limit": "20"})
@@ -121,12 +121,12 @@ async def test_who_may_set_each_tier(
     client: AsyncClient, test_app: FastAPI, db: AsyncSession, agent_id: UUID
 ) -> None:
     body = {"monthly_spend_limit": "5"}
-    with acting_as(test_app, OTHER, TEST_ORG_ID):  # plain member
+    with acting_as(test_app, OTHER, TEST_ORG_ID):
         member_user = await _put(client, "user", TEST_USER_ID, body)
         member_agent = await _put(client, "agent", agent_id, body)
         member_org = await _put(client, "org", TEST_ORG_ID, body)
         member_tenant = await _put(client, "tenant", TEST_TENANT_ID, body)
-    with acting_as(test_app, FOREIGN, OTHER_ORG_ID):  # another organization only
+    with acting_as(test_app, FOREIGN, OTHER_ORG_ID):
         outsider = await client.put(
             URL, params=_query("user", TEST_USER_ID, org_id=str(TEST_ORG_ID)), json=body
         )
@@ -167,7 +167,7 @@ async def test_member_default_limit_on_the_org_page(
         above = await _put_org(client, base, {"default_member_limit": "41"})
         saved = await _put_org(client, base, {"default_member_limit": "10"})
         user_view = (await client.get(URL, params=_query("user", TEST_USER_ID))).json()
-    with acting_as(test_app, ME, TEST_ORG_ID):  # member without can_manage_policy
+    with acting_as(test_app, ME, TEST_ORG_ID):
         denied = await _put_org(client, base, {"default_member_limit": "1"})
     _parent_error(above, "user", "org", 40.0)
     assert saved.status_code == 200 and Decimal(saved.json()["default_member_limit"]) == 10
@@ -189,10 +189,10 @@ async def test_my_limit_shows_remaining_under_every_higher_limit(
         own = await client.get(URL, params=_query("user", OTHER.id))
         others = await client.get(URL, params=_query("user", TEST_USER_ID))
     assert (Decimal(mine["limit"]), Decimal(mine["used"])) == (30, 4)
-    assert Decimal(mine["remaining"]) == 3  # the organization has 12 - 9 left
+    assert Decimal(mine["remaining"]) == 3
     assert mine["blocked"] is False and mine["resets_at"]
     assert own.status_code == 200 and others.status_code == 403
-    assert own.json()["parent_limit"] is None  # no can_view_usage: no higher amounts
+    assert own.json()["parent_limit"] is None
     assert Decimal(own.json()["effective_limit"]) == 30
 
 
@@ -274,7 +274,6 @@ async def test_weekly_policy_compatibility_and_edit_permissions(
         wrong = await client.put(
             URL, params=_query("org", TEST_ORG_ID), json={"weekly_spend_limit": None}
         )
-        # Org limit writes require a company administrator, even for invalid payloads.
         assert wrong.status_code == 403
         current = (await client.get(URL, params=params)).json()
         assert current["weekly_limits_writable"] is False

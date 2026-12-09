@@ -139,7 +139,6 @@ async def test_a_background_child_is_left_to_the_full_check(db: AsyncSession) ->
         stored.source = INDEPENDENT_JOB_SOURCE
         await tx.commit()
 
-    # Never true for a child: its live delegation is not something the predicate reads.
     assert await _granted(conversation, unit_context(TEST_USER_ID)) is False
 
 

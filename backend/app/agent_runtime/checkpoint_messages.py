@@ -9,7 +9,7 @@ from uuid import UUID
 from langchain_core.runnables import RunnableConfig
 from langgraph.channels.delta import DeltaChannel
 from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple
-from langgraph.graph.message import _messages_delta_reducer  # noqa: PLC2701
+from langgraph.graph.message import _messages_delta_reducer
 
 from app.agent_runtime.lease_checkpoint_saver import LeaseCheckpointSaver
 from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
@@ -23,12 +23,8 @@ async def run_checkpoint(
     root: RunnableConfig = {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
     identity = {"moldy_run_id": str(run_id), CHECKPOINT_TENANT_KEY: str(tenant_id)}
     if isinstance(saver, LeaseCheckpointSaver):
-        # Filtered history is forbidden on a lease. Its latest root tuple is
-        # either one of the lease's own writes or the seed of a previous run.
         saved = await saver.aget_tuple(root)
     else:
-        # alist filters in PostgreSQL and orders newest first. Consume the
-        # one-row iterator to release its cursor before processing the tuple.
         matches = [item async for item in saver.alist(root, filter=identity, limit=1)]
         saved = matches[0] if len(matches) == 1 else None
     if saved is None:
@@ -48,9 +44,6 @@ async def run_checkpoint(
 async def checkpoint_messages(
     saver: BaseCheckpointSaver[Any], saved: CheckpointTuple
 ) -> Sequence[Any]:
-    # Match the pinned DeepAgentState reducer. Reading only ancestor writes would
-    # count a message later removed by a fork overwrite or summary; consulting
-    # pending writes of this checkpoint could instead count an uncommitted step.
     reducer = DeltaChannel(lambda base, writes: _messages_delta_reducer(base, list(writes)))
     direct = saved.checkpoint["channel_values"].get("messages")
     if direct is not None:

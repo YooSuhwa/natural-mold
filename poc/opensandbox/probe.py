@@ -139,7 +139,6 @@ def main() -> None:
         },
         "http_posts": {url: _http_post(url, body) for url, body in args.http_post},
     }
-    # Re-check egress after the POSTs, to see whether a policy rewrite from inside took effect.
     report["after_tcp"] = {
         t: _connect(t.rsplit(":", 1)[0], int(t.rsplit(":", 1)[1])) for t in args.after_tcp
     }

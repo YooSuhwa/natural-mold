@@ -16,7 +16,6 @@ const recoveryErrorCodes = [
   'tool_result_unavailable',
   'tool_receipt_conflict',
   'tool_call_in_progress',
-  // Not a recovery stop, but a failure with its own notice: the provider declined (A2).
   'model_refused',
 ] as const
 
@@ -26,7 +25,6 @@ export function recoveryErrorCode(value: unknown): RecoveryErrorCode | undefined
   return conversationGateFailure(value)?.notice ?? recoveryErrorCodes.find((code) => code === value)
 }
 
-/** Block an identical retry when policy rejected it or recovery requires review. */
 export function blocksInputRetry(code: RecoveryErrorCode | undefined): boolean {
   return (
     code === 'gate_blocked' ||

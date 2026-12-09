@@ -63,8 +63,6 @@ async def protect_checkpoint_input(cfg: AgentConfig, payload: Any, run_id: str |
             break
     else:
         return payload
-    # An edit wraps its existing branch in Overwrite; only its terminal message is new.
-    # Ordinary submissions may prepend user-role resource-context messages.
     start = len(messages) - 1 if isinstance(channel, Overwrite) else 0
     updated = list(messages)
     group = []
@@ -80,7 +78,6 @@ async def protect_checkpoint_input(cfg: AgentConfig, payload: Any, run_id: str |
         return payload
     last = _human(updated[-1])
     if last is not None and not last.response_metadata.get(CHECKPOINT_BLOCK_MARKER):
-        # A blocked reference belongs to the user's current submission.
         updated[-1] = last.model_copy(
             update={
                 "response_metadata": {

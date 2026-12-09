@@ -101,7 +101,7 @@ def _register(kind: ShareType) -> None:
                 **view.model_dump(), projection_status="confirmed" if confirmed else "pending"
             )
         await apply_lifecycle(result.change, authz)
-        await revalidate_object(  # a stage change may narrow access (10.2, 10.6)
+        await revalidate_object(
             authz,
             context.org_id,
             context.tenant_id,
@@ -131,7 +131,7 @@ def _register(kind: ShareType) -> None:
         result = await transfer(db, authz, context, kind, resource_id, body)
         await db.commit()
         await apply_lifecycle(result.change, authz)
-        await revalidate_object(  # 10.7: delegations stay and are re-checked
+        await revalidate_object(
             authz,
             context.org_id,
             context.tenant_id,
@@ -189,7 +189,6 @@ async def get_room_grant_projection(
     await authorize_target(
         db, authz, context, SHARE_TYPES["room"], resource_id, "can_revoke", access="read"
     )
-    # Pollers release their tenant read connections before opening the outbox status session.
     await db.rollback()
     sessions = projection_sessions()
     async with sessions() as projection_db:

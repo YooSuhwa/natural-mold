@@ -27,15 +27,12 @@ export function isSafeCallback(url: string | null | undefined): url is string {
 
 export function persistAuth(res: AuthResponse, queryClient: ReturnType<typeof useQueryClient>) {
   csrfStore.set(res.csrf_token)
-  // New session — re-arm the refresh + session-expired gates so the next
-  // expiry can fire toast/redirect normally.
   resetRefreshBackoff()
   resetSessionExpiredFlag()
   queryClient.setQueryData(SESSION_QUERY_KEY, res.user)
   queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY })
 }
 
-/** POST /api/auth/login → set CSRF, prime session cache, redirect to callbackUrl or /. */
 export function useLogin() {
   const router = useRouter()
   const queryClient = useQueryClient()
@@ -53,7 +50,6 @@ export function useLogin() {
   })
 }
 
-/** POST /api/auth/register → set CSRF, mark onboarding pending, redirect to /. */
 export function useRegister() {
   const router = useRouter()
   const queryClient = useQueryClient()
@@ -68,22 +64,16 @@ export function useRegister() {
   })
 }
 
-/** POST /api/auth/logout → clear cache + CSRF, full reload to /login. */
 export function useLogout() {
   const router = useRouter()
   const queryClient = useQueryClient()
 
   return useMutation({
     mutationFn: () => authApi.logout(),
-    // Cancel in-flight queries before the call so a stray useSession or
-    // useAgents refetch doesn't race with the cookie clear and produce a
-    // post-logout 401 → toast/redirect storm.
     onMutate: async () => {
       resetRefreshBackoff()
       await queryClient.cancelQueries()
     },
-    // Always clear local state, even if the network call fails — server will
-    // GC the orphaned refresh row eventually, and the user expects to be out.
     onSettled: () => {
       rememberOfficeReturn(null)
       clearRoomLocations()
@@ -91,11 +81,6 @@ export function useLogout() {
       resetRefreshBackoff()
       resetSessionExpiredFlag()
       queryClient.clear()
-      // Hard reload — same ``AppLayout``/``AppSidebar`` shell is shared
-      // between authenticated routes and ``/login``, so an SPA push leaves
-      // useSession/useAgents hooks mounted, which immediately refetch with
-      // a now-empty cookie jar and trip the 401 → refresh → toast chain.
-      // ``window.location.href`` tears the React tree down cleanly.
       if (typeof window !== 'undefined') {
         window.location.href = '/login'
       } else {

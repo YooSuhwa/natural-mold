@@ -122,5 +122,4 @@ def test_guard_requires_census_inside_the_lease_descriptor_and_access_sets() -> 
     widened = {"root/read_file": "run_output"}
     with pytest.raises(ValueError, match="tool access"):
         LeaseBoundToolMiddleware(_lease(tool_access=widened), CENSUS, session_factory=_no_session)
-    # An empty lease tool_access map is not compared (legacy leases); descriptors still are.
     LeaseBoundToolMiddleware(_lease(tool_access={}), CENSUS, session_factory=_no_session)

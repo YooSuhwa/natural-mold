@@ -966,7 +966,6 @@ describe('durable official chat history', () => {
         await act(async () => close())
         await waitFor(() => expect(view.session.getSnapshot().attachBlockedRunId).toBe(publicRunId))
       }
-      // Cover the lifecycle's first reconnect delay even when the failure is delivered before React paints.
       await act(async () => {
         await new Promise<void>((resolve) => setTimeout(resolve, 500))
       })

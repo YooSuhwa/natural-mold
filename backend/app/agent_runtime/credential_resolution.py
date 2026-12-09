@@ -203,14 +203,6 @@ async def resolve_llm_api_key_for_agent(
                 subject_user_id,
             )
 
-    # 3rd tier — auto-match user-owned credential by provider. The two
-    # explicit binding points above (agent.llm_credential, model.default)
-    # remain authoritative; this only kicks in when both are NULL and the
-    # user has *exactly one obvious choice*: a credential whose
-    # ``definition_key`` matches the model's ``provider``. Avoids forcing
-    # users to manually re-bind after registering a key. If the user owns
-    # multiple credentials for the same provider, picks the most recent so
-    # post-rotation flows pick up the new key automatically.
     if model is not None and model.provider in PROVIDER_TO_DEFINITION_KEY:
         definition_key = PROVIDER_TO_DEFINITION_KEY[model.provider]
         allowed = access.allowed_connections
@@ -240,7 +232,6 @@ async def resolve_llm_api_key_for_agent(
                 )
                 return key
 
-    # 4th tier — a company shared key for the provider, designated to the run's org.
     if model is not None and model.provider in PROVIDER_TO_DEFINITION_KEY:
         definition_key = PROVIDER_TO_DEFINITION_KEY[model.provider]
         for company_cred in await company_credentials_for(db, subject.tenant_id, definition_key):
@@ -259,13 +250,6 @@ async def resolve_llm_api_key_for_agent(
                 )
                 return key
 
-    # No usable credential found. The model factory's env fallback would
-    # otherwise serve up the operator's system credential (ADR-013 sync),
-    # leaking operator quota to whoever is chatting — *including* super_users,
-    # who'd pay the operator's bill for their own personal chats. System
-    # credentials are reserved for service flows (builder/assistant/image
-    # gen) routed through ``system_credential_resolver``. Agent chat always
-    # demands an owner-registered key; raise a clear 422 with guidance.
     logger.info(
         "agent %s: no user-owned LLM credential for owner %s — raising",
         agent.id,
@@ -312,7 +296,7 @@ async def llm_credential_delegated(
         return False
     subject = subject_for_agent(agent, context, access.identity)
     try:
-        await require_decided(  # F-06: memoized, so a lease decides it before its locks
+        await require_decided(
             authz or runtime_authz(),
             subject.principal,
             "can_use",
@@ -354,7 +338,7 @@ async def _decrypt_api_key(cred: Credential) -> str | None:
 
     try:
         payload = await open_values(cred, "run")
-    except Exception:  # noqa: BLE001 — surface as missing key
+    except Exception:
         logger.exception("LLM credential %s decryption failed", cred.id)
         return None
     api_key = payload.get("api_key") or payload.get("token")

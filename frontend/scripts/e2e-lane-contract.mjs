@@ -82,7 +82,6 @@ export function buildLaneEnvironment(lane, inheritedEnvironment, project) {
     ) {
       throw new Error('Chat goal notification E2E requires the scripted-full project.')
     }
-    // backend/app/seed/e2e_scope.py derives this ID from "moldy/e2e-organization".
     environment.CONVERSATION_GOAL_ORG_IDS = '["a79a6b5b-9a26-5e0a-8d6c-c9977f83f592"]'
     environment.CHAT_WORK_NOTIFICATIONS_ENABLED = 'true'
   }
@@ -100,8 +99,6 @@ export function buildLaneEnvironment(lane, inheritedEnvironment, project) {
   environment.E2E_NEXT_BUILD_DIR = runPaths.buildDir
   environment.E2E_RESULTS_DIR = runPaths.resultsDir
 
-  // The E2E company allows steering a running chat (backend/app/seed/e2e_scope.py);
-  // only the scripted-full project exercises it, every other stack stops it.
   environment.CHAT_STEER_ENABLED =
     lane === 'scripted' && e2eProject === 'scripted-full' ? 'true' : 'false'
 

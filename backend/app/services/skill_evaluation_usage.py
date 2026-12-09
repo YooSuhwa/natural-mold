@@ -57,7 +57,7 @@ async def resolve_model_pricing(db: AsyncSession, model_name: str | None) -> Mod
         await db.execute(
             select(Model.cost_per_input_token, Model.cost_per_output_token).where(
                 Model.model_name == model_name,
-                Model.tenant_id.is_(None),  # platform runner pricing, never a company row
+                Model.tenant_id.is_(None),
             )
         )
     ).all()
@@ -100,17 +100,10 @@ class LlmUsageCollector:
         return tokens_in, tokens_out
 
     def rollup(self, pricing: ModelPricing) -> dict[str, JsonValue]:
-        # If calls were made but NO response carried usage_metadata, the token
-        # totals are "unknown", not "zero" — a priced model must not then report
-        # a $0 cost that masquerades as a genuinely free measured run
-        # (unknown ≠ free, spec §3.1). Cost stays None in that case.
         measured_tokens = self.metadata_seen or self.model_calls == 0
         cost = pricing.cost_for(self.tokens_in, self.tokens_out) if measured_tokens else None
         return {
             "measured": True,
-            # False when calls were made but no response carried usage_metadata:
-            # the 0 token totals are "unknown", not real (unknown ≠ zero, same
-            # principle applied to cost). The UI shows "미측정", not "0 토큰".
             "tokens_measured": measured_tokens,
             "model_calls": self.model_calls,
             "tokens_in": self.tokens_in,

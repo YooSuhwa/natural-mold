@@ -14,19 +14,14 @@ import { formatCompactCount, formatDisplayNumber } from '@/lib/utils/display-for
 import type { TokenUsageBreakdown } from '@/lib/types'
 
 interface ContextWindowGaugeProps {
-  /** 가장 최근 assistant 턴 usage (점유량은 prompt_tokens). 첫 턴 전이면 null. */
   readonly usage: TokenUsageBreakdown | null
-  /** 모델 컨텍스트 창 한도(토큰). null이면 비활성. */
   readonly contextWindow: number | null | undefined
-  /** 게이지 옆에 함께 표시할 모델명. */
   readonly modelName?: string
 }
 
-// 14px ring. r=6 → circumference 2π·6 ≈ 37.699.
 const RING_RADIUS = 6
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
 
-/** 사용자 지정: 80%↑ 경고색, 95%↑ 위험색. 그 미만은 중립. */
 function levelColorClass(hasLimit: boolean, percent: number): string {
   if (!hasLimit) return 'text-muted-foreground/50'
   if (percent >= 95) return 'text-status-danger'

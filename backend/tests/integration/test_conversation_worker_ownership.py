@@ -40,7 +40,6 @@ async def test_reclaimed_lease_rejects_the_previous_attempt_even_for_the_same_wo
             assert row
             row.lease_until = service.now() - timedelta(seconds=1)
             await replacement.commit()
-            # Keep the replacement's row lock while the old attempt tries to finish.
             row = await replacement.get(Job, job.id, with_for_update=True)
             assert row
             waiting = asyncio.Event()
@@ -249,7 +248,6 @@ async def test_waiting_for_a_row_lock_past_lease_expiry_rejects_the_heartbeat() 
             renewal = asyncio.create_task(
                 service.heartbeat(waiting, job.id, key, lease_seconds=60, attempt=lease.attempt)
             )
-            # Sleep on the server while holding the same row the heartbeat has to lock.
             await blocker.execute(select(func.pg_sleep(1.2)))
             assert not renewal.done()
             await blocker.commit()

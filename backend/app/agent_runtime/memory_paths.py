@@ -31,27 +31,22 @@ RunPath = Literal["chat", "trigger", "api", "channel", "subagent", "workflow"]
 
 @dataclass(frozen=True, slots=True)
 class MemoryPathAccess:
-    user_scope: bool  # the runner's personal global memory
-    agent_scope: bool  # the runner's memory for this agent
-    write_tools: bool  # memory write tools may be attached
-    memo_mount: bool  # legacy mode: AGENTS.md mounted as a writable memory source
+    user_scope: bool
+    agent_scope: bool
+    write_tools: bool
+    memo_mount: bool
 
 
 _ACCESS: Final[dict[str, MemoryPathAccess]] = {
     "chat": MemoryPathAccess(True, True, True, True),
-    # The trigger owner's agent memory; personal global memory never reaches a schedule.
     "trigger": MemoryPathAccess(False, True, True, False),
-    # An external caller, a channel or a child agent sees no personal memory and writes none.
     "api": MemoryPathAccess(False, False, False, False),
     "channel": MemoryPathAccess(False, False, False, False),
     "subagent": MemoryPathAccess(False, False, False, False),
-    # A workflow step reads the runner's memory for this agent and writes none: nobody
-    # watches the run and every step would otherwise pile up proposals (workflow Q4).
     "workflow": MemoryPathAccess(False, True, False, False),
 }
 _CLOSED: Final = MemoryPathAccess(False, False, False, False)
 
-# ``conversation_runs.run_source`` (principal vocabulary) → path.
 _RUN_SOURCES: Final[dict[str, RunPath]] = {
     "CHAT": "chat",
     "TRIGGER": "trigger",
@@ -120,9 +115,6 @@ async def origin_run_path(db: AsyncSession, run: ConversationRun) -> RunPath:
             raise unsupported_run_source()
         return path
 
-    # Only pre-attribution rows have no principal source. F-14 identified API
-    # and scheduled executions by their business envelope, including schedules
-    # attached to an ordinary UI conversation.
     if first.invoker_type is not None or first.source not in RUN_OPERATIONS:
         raise unsupported_run_source()
     legacy = (
@@ -152,7 +144,6 @@ async def origin_run_path(db: AsyncSession, run: ConversationRun) -> RunPath:
     raise unsupported_run_source()
 
 
-# A tool result that brings no outside text into the conversation (5.3-1).
 INTERNAL_TOOLS: Final = frozenset(
     {
         "propose_memory",

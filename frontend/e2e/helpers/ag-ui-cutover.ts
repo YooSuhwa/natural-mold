@@ -52,7 +52,6 @@ declare global {
   }
 }
 
-/** Chromium can discard a streamed response before Playwright reads it. Observe the same fetch. */
 export async function observeStandardStreams(page: Page, conversationId: string) {
   await page.addInitScript((path) => {
     const recorded = new Map<string, BrowserTranscript>()
@@ -83,8 +82,6 @@ export async function observeStandardStreams(page: Page, conversationId: string)
             transcript.text += decoder.decode(value, { stream: true })
           }
         } catch {
-          // An SDK subscriber may detach immediately after a terminal event. Its preserved frames
-          // still have to pass the full SDK lifecycle validator, which rejects truncation.
         } finally {
           transcript.text += decoder.decode()
           transcript.finished = true

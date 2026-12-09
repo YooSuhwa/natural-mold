@@ -26,7 +26,6 @@ function receptionChime() {
       context ??= new AudioContext();
       if (context.state === "suspended") void context.resume().catch(() => {});
     } catch {
-      // The bell still moves and the count is drawn without an output device.
     }
   }
   window.addEventListener("pointerdown", unlock, true);
@@ -86,7 +85,6 @@ export function liveReception(
       for (const delivery of state.deliveries) {
         const { key, agentId } = delivery;
         if (active?.delivery.key === key) {
-          // During the dip the letter is still waiting in its compartment.
           if (desk.courierState().phase === "pickup")
             waiting.set(key, agentId);
         } else if (!dispatched.has(key)) {
@@ -97,8 +95,6 @@ export function liveReception(
           }
         }
       }
-      // A baseline read may show a real employee with work but no desk. Keep the
-      // letter in their slot without offering a historical assignment to the bird.
       for (const { key, agentId } of state.assigned)
         if (!dispatched.has(key) && !seats.includes(agentId)) waiting.set(key, agentId);
       eligible.sort((a, b) => Date.parse(a.receivedAt) - Date.parse(b.receivedAt));

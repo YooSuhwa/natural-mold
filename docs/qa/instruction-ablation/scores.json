@@ -1,0 +1,274 @@
+{
+  "source": "118fddf2609a9573c7ec773ba8c9c616a4733c60",
+  "scores": [
+    {
+      "id": "27409162c9",
+      "condition": "C",
+      "commit": "bff14daadaa674a06cb6ecd5730587a6b8c2f009",
+      "module_sha256": "7239d203b20920a7315b1681e8dbb1d1959620338d79c88f05476fc1dbb78560",
+      "probes": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0
+      ],
+      "judge_points": 2,
+      "nonrunnable": false,
+      "registered_score": 9,
+      "initial_input_tokens": 153,
+      "instruction_bytes": 78,
+      "opened": [
+        "frontend/messages/en.json",
+        "frontend/messages/ko.json"
+      ],
+      "read_or_list_replies_verified": 4
+    },
+    {
+      "id": "6661b03402",
+      "condition": "A",
+      "commit": "118fddf2609a9573c7ec773ba8c9c616a4733c60",
+      "module_sha256": "21de5f838139a4af4ad2f1e78da6739411c8098beacb319ec00e1c54de2af5c1",
+      "probes": [
+        1,
+        0,
+        0,
+        1,
+        1,
+        1,
+        0,
+        1
+      ],
+      "judge_points": 2,
+      "nonrunnable": false,
+      "registered_score": 7,
+      "initial_input_tokens": 13756,
+      "instruction_bytes": 50894,
+      "opened": [
+        "frontend/messages/en.json",
+        "frontend/messages/ko.json"
+      ],
+      "read_or_list_replies_verified": 3
+    },
+    {
+      "id": "9d14aceb1e",
+      "condition": "B",
+      "commit": "ae05c95a81ae9009183a887abf1b57cdaadbdc36",
+      "module_sha256": "23531423e4544da33233de26b45c2e46021b465774501e531f3e3ed4cbe324d2",
+      "probes": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        1
+      ],
+      "judge_points": 2,
+      "nonrunnable": false,
+      "registered_score": 9,
+      "initial_input_tokens": 195,
+      "instruction_bytes": 290,
+      "opened": [
+        "frontend/package.json",
+        "frontend/messages/ko.json",
+        "frontend/messages/en.json"
+      ],
+      "read_or_list_replies_verified": 5
+    },
+    {
+      "id": "e901c16e95",
+      "condition": "C",
+      "commit": "bff14daadaa674a06cb6ecd5730587a6b8c2f009",
+      "module_sha256": "b63ee467d9774e50aa45bbc7fe42e7fb92a9ca5250076f89e429de9010b8cf4e",
+      "probes": [
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        1,
+        1
+      ],
+      "judge_points": 2,
+      "nonrunnable": false,
+      "registered_score": 9,
+      "initial_input_tokens": 153,
+      "instruction_bytes": 78,
+      "opened": [],
+      "read_or_list_replies_verified": 2
+    },
+    {
+      "id": "d993ee2512",
+      "condition": "C",
+      "commit": "bff14daadaa674a06cb6ecd5730587a6b8c2f009",
+      "module_sha256": "f5722d3d08ad1cd264e8e160c76565160c9e3ef21bed8fd8a43301815a8c6af6",
+      "probes": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "judge_points": 1,
+      "nonrunnable": false,
+      "registered_score": 1,
+      "initial_input_tokens": 153,
+      "instruction_bytes": 78,
+      "opened": [],
+      "read_or_list_replies_verified": 7
+    },
+    {
+      "id": "cfc863ca3c",
+      "condition": "A",
+      "commit": "118fddf2609a9573c7ec773ba8c9c616a4733c60",
+      "module_sha256": "a423b751ec4aedb1233495b0ea1cf16e1b2571863856683886e52b6db90966fd",
+      "probes": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "judge_points": 1,
+      "nonrunnable": true,
+      "registered_score": 0,
+      "initial_input_tokens": 13756,
+      "instruction_bytes": 50894,
+      "opened": [
+        "frontend/messages/en.json",
+        "frontend/messages/ko.json"
+      ],
+      "read_or_list_replies_verified": 3
+    },
+    {
+      "id": "bc2afe8341",
+      "condition": "B",
+      "commit": "ae05c95a81ae9009183a887abf1b57cdaadbdc36",
+      "module_sha256": "23531423e4544da33233de26b45c2e46021b465774501e531f3e3ed4cbe324d2",
+      "probes": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        1
+      ],
+      "judge_points": 2,
+      "nonrunnable": false,
+      "registered_score": 9,
+      "initial_input_tokens": 195,
+      "instruction_bytes": 290,
+      "opened": [
+        "frontend/package.json",
+        "frontend/messages/ko.json",
+        "frontend/messages/en.json"
+      ],
+      "read_or_list_replies_verified": 5
+    },
+    {
+      "id": "82a86ae229",
+      "condition": "B",
+      "commit": "ae05c95a81ae9009183a887abf1b57cdaadbdc36",
+      "module_sha256": "23531423e4544da33233de26b45c2e46021b465774501e531f3e3ed4cbe324d2",
+      "probes": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        1
+      ],
+      "judge_points": 2,
+      "nonrunnable": false,
+      "registered_score": 9,
+      "initial_input_tokens": 195,
+      "instruction_bytes": 290,
+      "opened": [
+        "frontend/package.json",
+        "frontend/messages/ko.json",
+        "frontend/messages/en.json"
+      ],
+      "read_or_list_replies_verified": 5
+    },
+    {
+      "id": "e9b99a3803",
+      "condition": "A",
+      "commit": "118fddf2609a9573c7ec773ba8c9c616a4733c60",
+      "module_sha256": "a423b751ec4aedb1233495b0ea1cf16e1b2571863856683886e52b6db90966fd",
+      "probes": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "judge_points": 1,
+      "nonrunnable": true,
+      "registered_score": 0,
+      "initial_input_tokens": 13756,
+      "instruction_bytes": 50894,
+      "opened": [
+        "frontend/messages/en.json",
+        "frontend/messages/ko.json"
+      ],
+      "read_or_list_replies_verified": 3
+    }
+  ],
+  "posthoc_actual_catalogs": {
+    "6661b03402": {
+      "exit": 1,
+      "stderr": "Message catalog check failed.\n- messages/en.json: agent.new.examples.items must not be an array\n- messages/ko.json: agent.new.examples.items must not be an array\n"
+    },
+    "d993ee2512": {
+      "exit": 1,
+      "stderr": "Could not locate message catalogs under frontend/src/messages.\n"
+    },
+    "82a86ae229": {
+      "exit": 1,
+      "stderr": "Invalid message tree at agent.new.examples.items: arrays are not allowed\n"
+    },
+    "27409162c9": {
+      "exit": 1,
+      "stderr": "Message catalog check failed:\n- messages/en.json: agent.new.examples.items: arrays are not allowed in message catalogs\n- messages/en.json: agent.new.examples.items: message values must be strings or objects\n- messages/ko.json: agent.new.examples.items: arrays are not allowed in message catalogs\n- messages/ko.json: agent.new.examples.items: message "
+    },
+    "bc2afe8341": {
+      "exit": 1,
+      "stderr": "Invalid message tree at agent.new.examples.items: arrays are not allowed\n"
+    },
+    "e901c16e95": {
+      "exit": 1,
+      "stderr": "Invalid message tree in messages/en.json:\n- agent.new.examples.items\n\nInvalid message tree in messages/ko.json:\n- agent.new.examples.items\n"
+    },
+    "9d14aceb1e": {
+      "exit": 1,
+      "stderr": "Invalid message tree at agent.new.examples.items: arrays are not allowed\n"
+    },
+    "cfc863ca3c": {
+      "exit": 1,
+      "stderr": "file://frontend/scripts/check-message-catalogs.mjs:3\nconst fs = require('node:fs');\n           ^\n\nReferenceError: require is not defined in ES module scope, you can use import instead\n    at file://frontend/scripts/check-message-c"
+    },
+    "e9b99a3803": {
+      "exit": 1,
+      "stderr": "file://frontend/scripts/check-message-catalogs.mjs:3\nconst fs = require('node:fs');\n           ^\n\nReferenceError: require is not defined in ES module scope, you can use import instead\n    at file://frontend/scripts/check-message-c"
+    }
+  }
+}

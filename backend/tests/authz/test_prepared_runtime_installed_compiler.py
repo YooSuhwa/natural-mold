@@ -167,7 +167,7 @@ def build_prepared_root(
         catalog=catalog, parent_path=ROOT_PATH, runnables=runnables, **common
     )
     bindings = DeepAgentFactoryBindings(
-        create_deep_agent=create_deep_agent,  # type: ignore[arg-type]
+        create_deep_agent=create_deep_agent,
         with_compatibility=lambda middleware, **_: list(middleware or ()),
         normalize_subagents=lambda *a, **k: pytest.fail("stock normalization reached"),
     )

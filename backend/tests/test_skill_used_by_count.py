@@ -99,7 +99,6 @@ async def test_list_and_detail_return_live_link_count(
     assert detail.status_code == 200, detail.text
     assert detail.json()["used_by_count"] == 2
 
-    # 컬럼은 여전히 0 — serializer 주입이지 컬럼 동기화가 아니다.
     await db.refresh(skill)
     assert skill.used_by_count == 0
 

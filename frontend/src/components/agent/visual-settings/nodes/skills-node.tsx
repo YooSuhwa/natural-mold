@@ -32,7 +32,6 @@ export function SkillsNode({ data }: { data: SkillsNodeData }) {
         className="moldy-flow-handle moldy-flow-handle-skills"
       />
       <div className="moldy-flow-node nowheel w-56">
-        {/* Header */}
         <div className="flex items-center justify-between border-b px-3 py-2">
           <span className="moldy-ui-micro font-semibold uppercase tracking-wider text-muted-foreground">
             {t('nodes.skills')}
@@ -47,7 +46,6 @@ export function SkillsNode({ data }: { data: SkillsNodeData }) {
           </div>
         </div>
 
-        {/* Content */}
         <div className="px-1 py-1">
           {selectedSkills.length === 0 ? (
             <p className="px-2 py-2 text-xs text-muted-foreground">{t('skills.empty')}</p>

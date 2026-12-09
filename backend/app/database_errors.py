@@ -18,7 +18,6 @@ _REFUSED_WHILE_CONNECTING = (
     asyncpg.CannotConnectNowError,
     asyncpg.TooManyConnectionsError,
 )
-# For a caller to whom any database error means "unknown, try again later".
 CONNECTION_ERRORS = (SQLAlchemyError, OSError, *_REFUSED_WHILE_CONNECTING)
 
 

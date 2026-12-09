@@ -24,7 +24,6 @@ const colors: Record<State, string> = {
   canceled: "#91534f",
 };
 
-// Continuous, board-space marks. A second diagonal retraces the first to its midpoint.
 const outlines: Record<State, Point[]> = {
   asked: [
     [0.06, 0.28],
@@ -142,7 +141,6 @@ export function createPeerBoard(
   board: ReturnType<typeof whiteboard>,
 ) {
   const layer = kit.group(board.group);
-  // Raycasting also considers invisible children. Remove the demo notes from the live board.
   board.notes.removeFromParent();
   const cards = new Map<string, { mesh: Mesh; state: State }>();
   const marker = kit.group(layer);
@@ -157,7 +155,6 @@ export function createPeerBoard(
   const grip = kit.group(marker, 0, 0.24, 0);
   grip.name = "peer-meeting-marker-grip";
 
-  // Polygon offset draws ink on the whiteboard itself. Its last point is the nib's tip.
   const ink = new MeshBasicMaterial({
     polygonOffset: true,
     polygonOffsetFactor: -2,

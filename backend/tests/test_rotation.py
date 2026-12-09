@@ -57,7 +57,6 @@ async def test_rotation_re_encrypts_all_stale_rows() -> None:
     key_a = secrets.token_hex(32)
     key_b = secrets.token_hex(32)
 
-    # Encrypt with key_a active.
     _swap_keys(key_a)
     active_a_id = key_provider.get_active_key_id()
 
@@ -74,12 +73,10 @@ async def test_rotation_re_encrypts_all_stale_rows() -> None:
             created.append(cred.id)
         await db.commit()
 
-    # Promote key_b to active. Both keys remain so existing blobs decrypt.
     _swap_keys(key_b, key_a)
     active_b_id = key_provider.get_active_key_id()
     assert active_b_id != active_a_id
 
-    # Rotation needs to write to the same SQLite engine the test session uses.
     with patch("app.scheduler.async_session", TestSession):
         rotated = await rotate_credentials_to_active_key()
 
@@ -190,14 +187,11 @@ async def test_rotation_wrapper_wires_patched_batch_size_through() -> None:
     ):
         rotated = await rotate_credentials_to_active_key()
 
-    # Everything rotated…
     assert rotated == len(created)
     async with TestSession() as db:
         rows = (await db.execute(select(Credential).where(Credential.id.in_(created)))).scalars()
         assert all(row.key_id == active_b_id for row in rows)
 
-    # …AND batch paging actually happened: 5 rows at batch=2 need at least
-    # 3 pages (2+2+1). A hardcoded large batch finishes in a single session.
     assert session_calls >= 3, (
         f"expected >=3 session pages for 5 rows at batch=2, got {session_calls} — "
         "the wrapper is not forwarding _ROTATION_BATCH"
@@ -245,7 +239,6 @@ async def test_rotation_terminates_when_rows_keep_failing() -> None:
 
     assert rotated == 0
 
-    # Rows stay on the stale key — untouched, retried next run.
     async with TestSession() as db:
         rows = (await db.execute(select(Credential))).scalars().all()
         active_id = key_provider.get_active_key_id()

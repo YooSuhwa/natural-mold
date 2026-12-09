@@ -68,7 +68,6 @@ async def test_blueprint_denies_revoked_before_dependency_flush(
     except AppError:
         denied = True
     staged = await db.scalar(select(func.count()).select_from(Tool))
-    # Service contract is before any effect: a caller can still commit its session.
     await db.commit()
     persisted = await db.scalar(select(func.count()).select_from(Tool))
     assert denied and staged == before and persisted == before

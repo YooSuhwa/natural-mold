@@ -93,7 +93,7 @@ async def test_openfga_https_with_private_ca() -> None:
             async with OpenFgaClient(sdk_configuration(config)) as sdk:
                 store = await sdk.create_store(CreateStoreRequest(name="i09-tls-lane"))
             break
-        except Exception:  # noqa: BLE001 — OpenFGA may still be starting; re-raised at deadline
+        except Exception:
             if time.monotonic() > deadline:
                 raise
             await anyio.sleep(0.5)

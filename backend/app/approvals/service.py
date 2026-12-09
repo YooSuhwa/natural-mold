@@ -110,8 +110,6 @@ def _view(payload: Mapping[str, Any], secret_values: Iterable[str] | None) -> li
     """The actions as the decider sees them: names, masked arguments, allowed decisions."""
     actions = approval_actions(payload) or []
     if secret_values is None:
-        # A restarted worker no longer has the original run's pinned credentials.
-        # Keep display values private; the digest still authenticates the real args.
         return [
             {
                 "name": REDACTED_SENSITIVE_FIELD,
@@ -171,7 +169,6 @@ class RunOrigin:
     trigger_id: uuid.UUID | None = None
     trigger_run_id: uuid.UUID | None = None
     api_run_id: uuid.UUID | None = None
-    # A workflow agent step that waits on the request (순번 23 W2c).
     workflow_run_id: uuid.UUID | None = None
     workflow_step_run_id: uuid.UUID | None = None
 
@@ -231,9 +228,6 @@ async def record_pending(
     """One pending row per approval interrupt of ``run`` (idempotent per interrupt)."""
     if run.tenant_id is None:
         return []
-    # Multiple inbox, worker and recovery producers share (run, interrupt) keys.
-    # Serialize before looking for existing rows so unrelated new approvals in
-    # the same checkpoint are not rolled back by a duplicate insert.
     query = select(ConversationRun).where(ConversationRun.id == run.id).with_for_update()
     if room_context is not None:
         query = query.where(
@@ -383,7 +377,7 @@ class Claim:
     """One decision: which interrupts of which run, by whom, through which channel."""
 
     run_id: uuid.UUID
-    decisions: Mapping[str, Sequence[str]]  # interrupt id → decision types
+    decisions: Mapping[str, Sequence[str]]
     channel: str
     actor_id: uuid.UUID | None
     resumed_run_id: uuid.UUID | None = None
@@ -586,7 +580,6 @@ async def _mine(
         except AppError as error:
             if error.status < 500:
                 raise
-            # A remote Room ACL failure cannot hide the caller's independent personal inbox.
             confirmed = set()
         if confirmed:
             own = or_(own, ApprovalRequest.id.in_(confirmed))
@@ -655,7 +648,6 @@ async def pending_count(db: AsyncSession, context: OrgContext) -> int:
 async def _audit(
     db: AsyncSession, row: ApprovalRequest, action: str, *, outcome: str, actor_type: str
 ) -> None:
-    # Personal and organization audit readers do not necessarily have room execution access.
     metadata = {
         "source": row.source,
         "status": row.status,

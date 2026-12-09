@@ -31,10 +31,6 @@ from app.services.thread_branch_service import (
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, TestSession
 
-# ---------------------------------------------------------------------------
-# Pure tree builder unit tests (no DB / checkpointer needed)
-# ---------------------------------------------------------------------------
-
 
 def _msg(role: str, mid: str, text: str) -> Any:
     cls = HumanMessage if role == "user" else AIMessage
@@ -177,26 +173,20 @@ def test_build_tree_user_edit_creates_sibling():
         parent_checkpoint_id=None,
         messages=[_msg("user", "u2", "hello"), _msg("ai", "a2", "hi back")],
     )
-    # alist returns DESC by id; the most recent (B) should be active
     tree = _build_tree_from_checkpoints([leaf_b, leaf_a])
 
-    # Active branch (B) is the only one in nodes — 2 messages.
     assert len(tree.nodes) == 2
     assert tree.active_tip_message_id == "a2"
     node_ids = [getattr(n.message, "id", None) for n in tree.nodes]
     assert node_ids == ["u2", "a2"]
 
-    # u2 is the active user message; siblings include both branches sorted
-    # chronologically (oldest checkpoint first) — ckA < ckB.
     sib_u2 = tree.branches_by_message["u2"]
     assert [s.message_id for s in sib_u2] == ["u1", "u2"]
     assert sib_u2[0].checkpoint_id == "ckA"
     assert sib_u2[1].checkpoint_id == "ckB"
 
-    # Active node should advertise its position in the sibling list so
-    # frontend can render ``<2/2>`` without indexOf'ing.
     active_user_node = tree.nodes[0]
-    assert active_user_node.branch_index == 1  # u2 is the second (newest) sibling
+    assert active_user_node.branch_index == 1
     assert active_user_node.branch_total == 2
 
 
@@ -270,19 +260,14 @@ def test_build_tree_assistant_regenerate():
     )
     tree = _build_tree_from_checkpoints([leaf_b, leaf_a, parent])
 
-    # Only the active branch (B) is in nodes — 2 messages: u1, a2.
     assert len(tree.nodes) == 2
     node_ids = [getattr(n.message, "id", None) for n in tree.nodes]
     assert node_ids == ["u1", "a2"]
-    # u1 is shared — no siblings at idx 0.
     assert "u1" not in tree.branches_by_message
-    # a2 has a sibling a1 (regenerated assistant turn). Sorted chronologically
-    # (ckA < ckB), so a1 is first and a2 (active) is second.
     sib_a2 = tree.branches_by_message["a2"]
     assert [s.message_id for s in sib_a2] == ["a1", "a2"]
     assert sib_a2[0].checkpoint_id == "ckA"
     assert sib_a2[1].checkpoint_id == "ckB"
-    # Active assistant node = position 1 of 2.
     assistant_node = tree.nodes[1]
     assert assistant_node.branch_index == 1
     assert assistant_node.branch_total == 2
@@ -308,19 +293,15 @@ def test_build_tree_three_siblings_cycle_correctly():
         parent_checkpoint_id=None,
         messages=[_msg("user", "u3", "v3"), _msg("ai", "a3", "r3")],
     )
-    # alist DESC: newest leaf (C) first.
     tree = _build_tree_from_checkpoints([leaf_c, leaf_b, leaf_a])
 
-    # Active branch is the newest (C).
     node_ids = [getattr(n.message, "id", None) for n in tree.nodes]
     assert node_ids == ["u3", "a3"]
 
-    # All three siblings present at the user position, sorted oldest → newest.
     sib_u3 = tree.branches_by_message["u3"]
     assert [s.message_id for s in sib_u3] == ["u1", "u2", "u3"]
     assert [s.checkpoint_id for s in sib_u3] == ["ck001", "ck002", "ck003"]
 
-    # Active = u3 → position 2 of 3.
     assert tree.nodes[0].branch_index == 2
     assert tree.nodes[0].branch_total == 3
 
@@ -401,23 +382,15 @@ def test_build_tree_honors_active_checkpoint_id():
         parent_checkpoint_id=None,
         messages=[_msg("user", "u2", "hello"), _msg("ai", "a2", "hi back")],
     )
-    # alist DESC — without the override B would be active.
     tree = _build_tree_from_checkpoints([leaf_b, leaf_a], active_checkpoint_id="ckA")
 
     assert tree.active_checkpoint_id == "ckA"
     node_ids = [getattr(n.message, "id", None) for n in tree.nodes]
     assert node_ids == ["u1", "a1"]
-    # Sorted chronologically: ckA < ckB → u1 first, u2 second. Active is u1.
     sib_u1 = tree.branches_by_message["u1"]
     assert [s.message_id for s in sib_u1] == ["u1", "u2"]
-    # Active u1 is the OLDEST sibling — branch_index 0/2.
     assert tree.nodes[0].branch_index == 0
     assert tree.nodes[0].branch_total == 2
-
-
-# ---------------------------------------------------------------------------
-# rewind_to_checkpoint_before_message
-# ---------------------------------------------------------------------------
 
 
 class _FakeCheckpointer:
@@ -475,7 +448,6 @@ async def test_rewind_finds_parent_checkpoint():
     )
     cp = _FakeCheckpointer([leaf, parent])
     cid = await rewind_to_checkpoint_before_message(cp, "thread1", "a1")
-    # The parent of ck1 (which introduced a1) is ck0 — that's where we fork.
     assert cid == "ck0"
 
 
@@ -524,11 +496,6 @@ async def test_build_fork_overwrite_input_drops_trailing_assistant_for_regenerat
         "first answer",
         "latest prompt",
     ]
-
-
-# ---------------------------------------------------------------------------
-# Router smoke tests — edit / regenerate / switch-branch
-# ---------------------------------------------------------------------------
 
 
 async def _seed_agent_and_conv() -> tuple[uuid.UUID, uuid.UUID]:
@@ -634,7 +601,7 @@ async def test_list_messages_envelope_shape(client: AsyncClient):
         messages=[_msg("user", "u1", "Hi"), _msg("ai", "a1", "Hello")],
     )
     fake_cp = _FakeCheckpointer([leaf])
-    fake_cp.aget_tuple = AsyncMock(  # type: ignore[attr-defined]
+    fake_cp.aget_tuple = AsyncMock(
         return_value=type(
             "CT", (), {"checkpoint": {"channel_values": {"messages": leaf.messages}}}
         )()

@@ -33,9 +33,6 @@ from app.skills.package_metadata import refresh_package_metadata, sync_frontmatt
 from app.skills.packager import PackageError, extract_package
 from app.storage.paths import company_storage_value, resolve_data_path
 
-# 리비전 파일 path 상한 — content 엔드포인트 Query 바운드와 목록 필터가 공유한다
-# (zip 엔트리 이름은 65,535바이트까지 가능; 비대칭이면 목록엔 있는데 못 여는
-# 파일이 생긴다, R6).
 MAX_REVISION_FILE_PATH_CHARS = 4096
 
 
@@ -102,7 +99,7 @@ async def list_revisions(
     (``app.authz.skill_access.authorize_skill``), so ``user_id`` no longer narrows
     the history (plan 9.4, D-03; owner-only in legacy because only owners load it).
     """
-    del user_id  # kept for call compatibility; authorization happens upstream
+    del user_id
     stmt = (
         select(SkillRevision)
         .where(SkillRevision.skill_id == skill.id)
@@ -121,7 +118,7 @@ async def get_revision(
     user_id: uuid.UUID,
     revision_id: uuid.UUID,
 ) -> SkillRevision | None:
-    del user_id  # the caller authorized ``skill`` (see ``list_revisions``)
+    del user_id
     result = await db.execute(
         select(SkillRevision)
         .where(SkillRevision.id == revision_id, SkillRevision.skill_id == skill.id)
@@ -157,16 +154,8 @@ async def rollback_to_revision(
         try:
             content = await run_sync(_read_skill_md, zip_bytes)
         except (zipfile.BadZipFile, zlib.error, KeyError, UnicodeDecodeError) as exc:
-            # UnicodeDecodeError: CRC는 멀쩡한데 비 UTF-8 바이트인 스냅샷 —
-            # decode는 zip read가 아니라 여기서 터진다 (R7).
             raise SkillRevisionSnapshotMissing("revision snapshot is unreadable") from exc
         try:
-            # update_text_content도 write 전에 같은 파싱을 돌리지만, 여기서
-            # 선검증해야 "스냅샷 불가" 부류(레거시 frontmatter 등)가 형제
-            # 케이스(유실/손상)와 같은 409로 수렴한다 — 500 비대칭 방지 (R6).
-            # yaml.YAMLError: frontmatter.loads의 파서 오류는 ValueError 계열이
-            # 아니다(SkillMetadataError만 ValueError) — 깨진 YAML frontmatter가
-            # frontmatter 부재와 다른 응답이 되면 안 된다 (R7).
             parse_skill_md(content, require_metadata=True)
         except (ValueError, yaml.YAMLError) as exc:
             raise SkillRevisionSnapshotMissing("revision snapshot SKILL.md is invalid") from exc
@@ -174,10 +163,6 @@ async def rollback_to_revision(
     else:
         if not skill.storage_path:
             raise SkillRevisionRollbackUnsupported("package skill has no storage path")
-        # validate-then-mutate: 파괴적 교체(rmtree) 전에 zip 무결성과 SKILL.md
-        # 존재를 검증한다. 교체 후 실패하면 디스크는 이미 바뀌었는데 DB만
-        # 롤백되는 발산이 남으므로, "스냅샷 불가" 부류는 전부 여기서 걸러
-        # 무변경 409로 끝낸다 (R5).
         await run_sync(_validate_package_snapshot, zip_bytes)
         await run_sync(
             _replace_package_files,
@@ -187,9 +172,6 @@ async def rollback_to_revision(
         refresh_package_metadata(skill)
         sync_frontmatter(skill, skill_service.get_file_bytes(skill, "SKILL.md"))
         _sync_moldy_runtime_columns(skill)
-        # 형제 패키지 변이(file_service.set_skill_file)와 동일하게 수정 시각을
-        # 갱신 — 목록 정렬(last_modified_at desc)·UI 타임스탬프 정합 (R5).
-        # naive UTC — 컬럼/형제 _now()와 동일 규약.
         skill.last_modified_at = datetime.now(UTC).replace(tzinfo=None)
         await db.flush()
     return await create_revision_for_skill(
@@ -245,7 +227,6 @@ def _list_revision_files_sync(object_key: str) -> list[tuple[str, int, bool]] | 
     try:
         archive = zipfile.ZipFile(_revision_snapshot_path(object_key))
     except (FileNotFoundError, zipfile.BadZipFile):
-        # 유실뿐 아니라 손상(중단된 쓰기 등)도 pruned와 동일 계약 — 500 금지 (R5).
         return None
     entries: list[tuple[str, int, bool]] = []
     try:
@@ -253,16 +234,12 @@ def _list_revision_files_sync(object_key: str) -> list[tuple[str, int, bool]] | 
             for info in archive.infolist():
                 if info.is_dir():
                     continue
-                # content 엔드포인트 path 상한과 대칭 — 목록에는 있는데 열 수 없는
-                # 엔트리를 만들지 않는다 (R6).
                 if len(info.filename) > MAX_REVISION_FILE_PATH_CHARS:
                     continue
                 with archive.open(info) as handle:
                     sniff = handle.read(DISPLAY_TEXT_SNIFF_BYTES)
                 entries.append((info.filename, info.file_size, b"\x00" in sniff))
     except (zipfile.BadZipFile, zlib.error):
-        # central directory는 멀쩡한데 멤버 바이트가 손상(Bad CRC 등) — open 시점
-        # 검사를 통과한 손상도 같은 계약으로 (R6).
         return None
     entries.sort(key=lambda entry: entry[0])
     return entries
@@ -280,8 +257,6 @@ def _load_revision_file_content_sync(object_key: str, relative_path: str) -> str
             return None
         if info.is_dir():
             return None
-        # 헤더의 file_size를 믿지 않고 스트림을 상한+1까지 읽어 검증한다.
-        # 멤버 바이트 손상(Bad CRC/zlib)은 open이 아니라 read에서 터진다 (R6).
         try:
             with archive.open(info) as handle:
                 raw = handle.read(MAX_DISPLAY_TEXT_BYTES + 1)
@@ -344,8 +319,6 @@ def _validate_package_snapshot(zip_bytes: bytes) -> None:
     try:
         with zipfile.ZipFile(BytesIO(zip_bytes)) as archive:
             names = set(archive.namelist())
-            # central directory가 멀쩡해도 멤버 바이트가 손상(bitrot/부분 쓰기)일
-            # 수 있다 — testzip으로 CRC 전수 검사해야 extract 단계 500을 막는다 (R6).
             corrupt_member = archive.testzip()
             skill_md = archive.read("SKILL.md") if "SKILL.md" in names else None
     except (zipfile.BadZipFile, zlib.error) as exc:
@@ -357,9 +330,6 @@ def _validate_package_snapshot(zip_bytes: bytes) -> None:
     if skill_md is None:
         raise SkillRevisionSnapshotMissing("revision snapshot is missing SKILL.md")
     try:
-        # 파싱 가능성까지 변이 전에 검증 — extract_package 내부 파싱의 YAML
-        # 파서 오류는 PackageError가 아니라서(SkillMetadataError만 래핑) 여기서
-        # 걸러야 frontmatter 부재 형제와 같은 409로 수렴한다 (R7).
         parse_skill_md(skill_md, require_metadata=True)
     except (ValueError, yaml.YAMLError) as exc:
         raise SkillRevisionSnapshotMissing("revision snapshot SKILL.md is invalid") from exc
@@ -370,10 +340,6 @@ def _replace_package_files(storage_path: str, zip_bytes: bytes) -> None:
     with TemporaryDirectory() as temp_dir:
         extracted = Path(temp_dir) / "skill"
         try:
-            # 추출은 tempdir에서 rmtree **이전** — 여기서의 거부(zip-slip/symlink/
-            # 널바이트, PackageError)는 무변이이므로 409 계약으로 수렴시킨다 (R6).
-            # yaml.YAMLError: extract 내부 SKILL.md 파싱은 SkillMetadataError만
-            # PackageError로 래핑한다 — validate가 선검증하지만 belt-and-braces (R7).
             extract_package(zip_bytes, extracted)
         except (PackageError, yaml.YAMLError) as exc:
             raise SkillRevisionSnapshotMissing("revision snapshot package is invalid") from exc

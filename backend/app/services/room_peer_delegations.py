@@ -208,8 +208,6 @@ async def admit_peer_question(
             raise GateRejected(GateReason.INVALID_ADMISSION)
         if existing.status not in ("accepted", "approval") or existing.child_task_id is not None:
             raise GateRejected(GateReason.INVALID_ADMISSION)
-        # The original call can be replayed by a new owner before the interrupt is durable.
-        # Ownership of this same run was already checked while holding its current fence.
         existing.owner_generation = run.owner_generation
         existing.public_summary = existing.public_summary and public_summary
         existing.public_question = existing.public_question and existing.public_summary

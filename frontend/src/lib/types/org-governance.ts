@@ -1,23 +1,10 @@
-/**
- * Organization governance screens (plan 13.14 S08–S11): retention, usage limits,
- * catalog policy and invitations. Mirrors `app/schemas/{retention,usage_limits,
- * org_catalog,org_invitations}.py`. Decimal amounts arrive as strings.
- */
-
-/**
- * Experience-memory period (plan 15, Q5): days (30–3650), `null` = unlimited, or
- * `"default"` = the tenant kind's default (company 365 days, personal unlimited).
- */
 export type ExperienceMemoryDays = number | null | 'default'
 
-/** `GET /api/orgs/{org_id}/retention`. `conversation_days: null` = unlimited. */
 export interface OrgRetention {
   conversation_days: number | null
-  /** Applies to future pre-summary copies; zero disables new copies. */
   archive_days: number
   agent_trash_days: number
   removed_member_days: number
-  /** PUT is a full replacement: always send it back or it resets to `"default"`. */
   experience_memory_days: ExperienceMemoryDays
 }
 
@@ -27,7 +14,6 @@ export interface OrgRetentionView extends OrgRetention {
 }
 
 export interface OrgRetentionUpdate extends OrgRetention {
-  /** Shortening a period needs a second request with `confirm: true`. */
   confirm?: boolean
 }
 
@@ -37,11 +23,9 @@ export interface RetentionPreview {
   removed_member_conversations: number
   removed_member_memories: number
   audit_events: number
-  /** Experience memories past their period and revoked memories past 30 days. */
   expired_memories: number
 }
 
-/** `saved: false` + `preview`: nothing changed, resend with `confirm: true`. */
 export interface OrgRetentionWrite {
   saved: boolean
   preview: RetentionPreview | null
@@ -62,7 +46,6 @@ export interface ResearchSearchPolicyView {
 
 export type LimitScope = 'tenant' | 'org' | 'user' | 'agent'
 
-/** Backend `UsageLimitView`; amounts are decimal strings. */
 export interface UsageLimitView {
   weekly_spend_limit?: string | null
   weekly_effective_limit?: string | null
@@ -84,7 +67,6 @@ export interface UsageLimitView {
   parent_limit: string | null
   allocated: string | null
   default_member_limit: string | null
-  /** Company scope only; older servers omit them. */
   concurrent_run_limit?: number | null
   active_runs?: number | null
 }
@@ -132,7 +114,6 @@ export interface InvitationView {
   status: InvitationStatus
 }
 
-/** `token` is a one-time secret (null when an identical pending invite was reused). */
 export interface InvitationCreated extends InvitationView {
   token: string | null
 }

@@ -71,8 +71,6 @@ async def conversation_has_attachments(
 @dataclass
 class AttachmentHistory:
     form: str | None = None
-    # A reused upload can have a different question and caption on each branch.
-    # None marks an ambiguous message id, which must never receive a caption.
     descriptions: dict[str, tuple[uuid.UUID, dict[str, Any]] | None] = field(default_factory=dict)
 
 
@@ -220,8 +218,6 @@ def scoped_attachment_loader(
         files or {},
         supports_vision,
         resolver.model_note,
-        # Also when switched off: a recovered run may hold an instruction an earlier claim
-        # staged. The switch stops new claims (claim_steers_for_model), not those.
         load=_later_uploads(context, conversation_id),
     )
 

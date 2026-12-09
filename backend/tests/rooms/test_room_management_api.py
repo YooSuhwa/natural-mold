@@ -143,7 +143,6 @@ async def test_visible_page_search_offset_and_pinned_room_use_authorized_order(
 ) -> None:
     owner = UUID(member.body["user"]["id"])
     now = datetime.now(UTC)
-    # Only trusted seed data can set the search terms at the management stage.
     rooms = [
         Room(
             tenant_id=TENANT,

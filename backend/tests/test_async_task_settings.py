@@ -49,13 +49,11 @@ def test_a_company_has_background_work_off_until_its_administrator_turns_it_on()
         assert decide(key, company).value is False, key
         assert decide(key, Stored(kind="personal")).value is True, key
 
-    # Background work is allowed by itself; the notice that work has ended is another choice.
     alone = Stored(kind="company", company={AGENTS_ASYNC_SUBAGENTS: True})
     assert decide(AGENTS_ASYNC_SUBAGENTS, alone).value is True
     assert decide(CHAT_WORK_NOTIFICATIONS, alone).value is False
     assert check_storable(AGENTS_ASYNC_SUBAGENTS, "company", True, Stored(kind="company")) is True
     with pytest.raises(ValidationError):
-        # What does depend on it still says so.
         check_storable(
             AGENTS_ASYNC_SUBAGENTS, "organization", True, Stored(kind="company", company={})
         )
@@ -64,7 +62,6 @@ def test_a_company_has_background_work_off_until_its_administrator_turns_it_on()
     )
     assert decide(AGENTS_ASYNC_SUBAGENTS, both).value is True
     assert decide(ASYNC_USER_STARTED, both).value is True
-    # The organization can turn it off for itself, and its users lose it with it.
     narrowed = Stored(
         kind="company", company=both.company, organization={AGENTS_ASYNC_SUBAGENTS: False}
     )
@@ -118,7 +115,6 @@ def test_an_organization_can_lower_a_limit_its_company_set_and_not_raise_it() ->
         with pytest.raises(AppError) as exc:
             check_storable(ASYNC_MAX_CONCURRENT, "organization", "5", stored)
         assert (exc.value.status, exc.value.code) == (422, "limit_exceeds_parent")
-    # A value outside the list was never stored.
     assert numeric_limit(ASYNC_MAX_CONCURRENT, Stored(company={ASYNC_MAX_CONCURRENT: "99"})) == 3
 
 

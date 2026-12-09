@@ -1,6 +1,5 @@
 """Reconcile ordinary Chromium Room replies with exact native waits, receipts, and resumes."""
 
-# ruff: noqa: S101 -- assertions compare controlled browser observations with durable work.
 from __future__ import annotations
 
 import asyncio
@@ -80,7 +79,6 @@ async def _verify_form(
             "failure_site": str(failure_site),
             **decision,
         }
-        # Credentials and the private fixture prompt never enter a durable transcript.
         with tempfile.NamedTemporaryFile(mode="w", dir=private) as config:
             json.dump(state, config)
             config.flush()
@@ -154,7 +152,6 @@ async def _run_forms(
                 )
             active = "policy_restore"
     except Exception as exc:
-        # Keep completed counters even when a later case fails. Captures exclude private inputs.
         await asyncio.to_thread(
             path.write_text,
             json.dumps(

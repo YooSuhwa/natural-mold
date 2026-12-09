@@ -1,3 +1,4 @@
+import { userMessageBubble } from './message-bubble'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { APIRequestContext, Page } from '@playwright/test'
@@ -66,8 +67,6 @@ async function waitForCapturePaint(page: Page): Promise<void> {
 }
 
 async function captureAssistantThreadViewportMatrix(page: Page): Promise<void> {
-  // This matrix is behavior-neutral parity evidence; the pre-existing 375px document-width
-  // blocker belongs to Todo 22, while the older 390px overflow assertion below remains unchanged.
   for (const viewport of ASSISTANT_THREAD_VIEWPORTS) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height })
     const inlineRail = page.locator('[data-slot="chat-right-rail"]')
@@ -80,9 +79,6 @@ async function captureAssistantThreadViewportMatrix(page: Page): Promise<void> {
       await expect(overlayRail).toBeHidden()
       await expect(inlineRail).toBeVisible()
     }
-    // At tablet widths the artifact rail is a full-screen dialog. The underlying
-    // chat button can still satisfy `isVisible()` while the dialog intercepts
-    // pointer events, so only scroll the chat when the rail is inline.
     if (viewport.width >= 1280) {
       const scrollToBottomButton = page.getByRole('button', {
         name: /맨 아래로 이동|Scroll to bottom/,
@@ -93,8 +89,6 @@ async function captureAssistantThreadViewportMatrix(page: Page): Promise<void> {
     }
     await waitForCapturePaint(page)
     const filename = `task-14-completed-thread-${viewport.name}.png`
-    // The matrix records the exact viewport; fixed overlay rails must not use
-    // Playwright's full-page stitching path.
     await capture(page, filename, false)
     const file = await fs.stat(path.join(CAPTURE_DIR, filename))
     expect(file.size).toBeGreaterThan(0)
@@ -200,8 +194,6 @@ test.describe('LangGraph v3 visual scenario matrix', () => {
       )
       const runId = await waitForActiveRun(request, setup.conversationId)
 
-      // The canonical mission-control surface keeps the current task in its
-      // collapsed summary; the historical Plan pill remains collapsed below it.
       await expect(page.getByText('Render delegated subagent progress').first()).toBeVisible({
         timeout: 30_000,
       })
@@ -245,8 +237,6 @@ test.describe('LangGraph v3 visual scenario matrix', () => {
     browser,
     errors,
   }) => {
-    // Cold isolated stacks may spend up to 20 seconds synchronizing the artifact
-    // index before this scenario captures five viewport/share states.
     test.setTimeout(240_000)
     const setup = await setupLangGraphV3Agent(request)
 
@@ -260,8 +250,6 @@ test.describe('LangGraph v3 visual scenario matrix', () => {
       await waitForArtifact(request, setup.conversationId, REPORT_FILE)
       await waitForArtifact(request, setup.conversationId, NOTES_FILE)
       await expectFinalTextVisible(page)
-      // G10: the live/replayed thread received the `moldy.subagent_names` map, so
-      // the subagent pill now shows the human-readable child agent name.
       await expect(page.getByText(setup.childName).first()).toBeVisible()
       await capture(page, '03-completed-thread-with-subagent.png')
 
@@ -335,10 +323,6 @@ test.describe('LangGraph v3 visual scenario matrix', () => {
         const publicPage = await anonymous.newPage()
         await publicPage.goto(`${FRONTEND}/shared/${stringField(share, 'share_token', 'share')}`)
         await expect(publicPage.getByText(FINAL_TEXT).first()).toBeVisible({ timeout: 20_000 })
-        // The public share view renders a static snapshot with no live stream, so
-        // the `moldy.subagent_names` side-channel never arrives (anonymous context,
-        // empty store) — the pill keeps the raw runtime name here. Tag display
-        // names on the share snapshot is out of G10-A scope.
         await expect(publicPage.getByText(setup.childRuntimeName).first()).toBeVisible()
         const metadataBadges = publicPage.locator(
           '[data-slot="share-hero-summary"] [data-slot="badge"]',
@@ -391,7 +375,7 @@ test.describe('LangGraph v3 visual scenario matrix', () => {
     try {
       await page.goto(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`)
       await sendMessage(page, 'E2E_VISUAL_SLOW_STREAM')
-      await expect(page.getByText('E2E_VISUAL_SLOW_STREAM')).toBeVisible({ timeout: 20_000 })
+      await expect(userMessageBubble(page, 'E2E_VISUAL_SLOW_STREAM')).toBeVisible({ timeout: 20_000 })
       await waitForCapturePaint(page)
       await capture(page, '09-active-streaming-response.png')
 

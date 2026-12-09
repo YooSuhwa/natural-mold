@@ -143,7 +143,6 @@ async def test_room_notification_checks_each_recipient_and_rechecks_on_read(
     ctx = rows.actor
 
     async def publish() -> list[Notification]:
-        # The transport neither vouches for the Room provenance nor selects the decider.
         return await notify(
             db,
             kind="approval.expiring",

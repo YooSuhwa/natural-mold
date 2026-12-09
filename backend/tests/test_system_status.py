@@ -80,12 +80,10 @@ async def test_a_fresh_install_reports_the_missing_worker_as_an_error(
     assert components["database"]["verdict"] == "ok"
     assert components["object_store"]["verdict"] == "ok"
     assert (components["worker"]["found"], components["worker"]["verdict"]) == ("off", "error")
-    # pgvector is recommended for this profile; the test database is SQLite.
     assert (components["pgvector"]["found"], components["pgvector"]["verdict"]) == (
         "off",
         "warning",
     )
-    # Optional and off is fine.
     assert components["mcp_runtime"]["verdict"] == "ok"
     assert components["mcp_runtime"]["found"] == "off"
     assert body["workers"] == []
@@ -158,7 +156,7 @@ async def test_a_failing_check_is_reported_and_does_not_hide_the_others(
         "error",
         "ConnectionResetError",
     )
-    assert by_key["mcp_runtime"].verdict == "warning"  # recommended here
+    assert by_key["mcp_runtime"].verdict == "warning"
     assert by_key["database"].verdict == "ok"
 
 
@@ -176,7 +174,7 @@ async def test_a_check_that_hangs_is_cut_off(
 
     pii = next(c for c in found.components if c.key == "pii_detector")
     assert (pii.found, pii.detail) == ("error", "no answer in 0 s")
-    assert pii.verdict == "warning"  # optional, but on and failing
+    assert pii.verdict == "warning"
 
 
 async def test_a_detector_that_answers_is_ok(

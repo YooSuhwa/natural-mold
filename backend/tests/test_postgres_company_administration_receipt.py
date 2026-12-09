@@ -10,16 +10,16 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-import postgres_manifest_io  # noqa: E402
-import postgres_test_runner  # noqa: E402
-from postgres_cleanup_checker import ManifestValidationError, validate_payload  # noqa: E402
-from postgres_company_suite import (  # noqa: E402
+import postgres_manifest_io
+import postgres_test_runner
+from postgres_cleanup_checker import ManifestValidationError, validate_payload
+from postgres_company_suite import (
     COMPANY_ADMINISTRATION_LEGACY_NODES,
     COMPANY_ADMINISTRATION_MODULES,
 )
-from postgres_runner_runtime import ScenarioKind  # noqa: E402
+from postgres_runner_runtime import ScenarioKind
 
-from tests.test_postgres_stream_resume_contract import (  # noqa: E402
+from tests.test_postgres_stream_resume_contract import (
     _patch_run_cli,
     _payload,
     _scenario,

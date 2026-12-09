@@ -90,7 +90,7 @@ async def reconcile_interrupted_by_company(
             async with company_session(tenant_id, None, maker=session_factory) as db:
                 count += await mark_interrupted_runs(db, company=company_filter(tenant_id))
                 await db.commit()
-        except Exception:  # noqa: BLE001 — one company's failure must not block the others
+        except Exception:
             logger.warning(
                 "interrupted run reconcile failed tenant_id=%s", tenant_id, exc_info=True
             )

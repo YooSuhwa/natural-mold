@@ -85,7 +85,6 @@ async def test_web_proof_cannot_authorize_a_room_assignment_receipt(db: AsyncSes
     with pytest.raises(GateRejected) as refused:
         await post_to_inbox(db, RoomAssignmentInput(execution, delivery.id), admitted=proof)
     assert refused.value.reason is GateReason.INVALID_ADMISSION
-    # An ordinary org member has valid IDs but possesses no assignment execution authority.
     unissued = RoomAssignmentInput(cast(RoomExecutionContext, scene.actor), delivery.id)
     with pytest.raises(GateRejected) as unbound:
         await post_to_inbox(db, unissued)

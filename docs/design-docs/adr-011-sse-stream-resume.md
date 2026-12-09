@@ -159,6 +159,40 @@ POST 응답 헤더의 `X-Run-Id` + 매 SSE event 의 `id:` 필드 (parseSSEStrea
 
 ---
 
+### 재연결 커서로 복원할 수 있는 범위
+
+브라우저가 종료된 연결을 이어받을 수 있도록 CORS에서 실행 식별자와 재개 응답 헤더를 노출한다. 부분 저장 때 마지막 이벤트 ID와 상태를 함께 기록하고, 종료 상태 열이 생기기 전 기록은 완료로 읽는다. SDK의 순번은 워커 재시작 후 다시 시작할 수 있으므로 재연결에는 저장된 커서를 사용한다. AG-UI 스트림에 다시 붙을 때는 SDK가 소비할 수 있도록 `RUN_STARTED`로 열고, 이벤트 페이지 조회는 요청 커서 이후 구간을 반환한다. [재개 헤더](../../backend/app/main.py) · [이벤트 전달](../../backend/app/agent_runtime/langgraph_event_delivery.py) · [재연결 검증](../../scripts/conversation_gate_verify/midstream.mjs)
+
+브로커 버퍼가 비거나 사라졌을 때는 마지막 ID와 복구 상태로 어느 구간을 이어갈 수 있는지 알린다. 옛 로컬 스트림의 커서를 저널에서 찾지 못하면 확인 가능한 종료 이벤트만 보충한다. 과거 메시지는 위치가 겹쳐도 표시할 수 있지만 연속된 범위를 증명하지 못하면 재생 커서를 내주지 않는다. [복구 상태 형식](../../frontend/src/lib/types/index.ts) · [종료 이벤트 보충](../../backend/app/services/conversation_run_broker_tail.py) · [이력 커서](../../backend/app/services/conversation_history_records.py)
+
+### 메모리 버퍼와 영속 저널의 역할
+
+브로커는 최근 이벤트만 정해진 크기로 보관하고 느린 구독자는 큐가 가득 차도 종료 신호를 받고 연결을 다시 열 수 있게 한다. 버퍼와 실시간 전송의 경계에서는 ID로 중복을 제거한다. 별도의 저널은 첫 이벤트를 먼저 저장한 뒤 크기 또는 시간 기준으로 순서대로 기록한다. 대기 중인 쓰기와 재시도 버퍼의 크기를 제한하고 종료 때 남은 쓰기를 기다려, 조용한 스트림도 원격 독자가 따라갈 수 있게 한다. [이벤트 브로커](../../backend/app/agent_runtime/event_broker.py) · [부분 저장](../../backend/app/agent_runtime/streaming.py)
+
+인수 가능한 워커는 소유권 확인과 프레임 묶음 저장을 직렬화한다. API 작업의 ID에는 시도 번호를 넣고, 커밋 결과가 불명확해도 같은 묶음으로 재시도한다. 커밋 뒤에만 중복 제거 캐시를 갱신하고 실패하면 다음 쓰기가 DB에서 캐시를 다시 구성한다. 소유권 검증이 필요한 전송은 저장이 끝난 뒤 프레임을 내보내며 연결이 끊겨도 마지막 저장 중에 소유권을 먼저 반납하지 않는다. 종료 표식과 룸 진행 프레임의 세대를 검증한 정보는 내부 저장소에만 남긴다. [API 작업 저장](../../backend/app/agent_api/run_jobs.py) · [부분 저장 재시도](../../backend/tests/test_conversation_stream_persist_callback.py) · [발행 대기](../../backend/app/agent_runtime/langgraph_compaction_start.py)
+
+같은 턴의 청크 순번은 부모 행을 잠근 뒤 정하고, PostgreSQL 알림도 삽입과 함께 커밋한다. 과거 청크를 연결할 때는 대화·메시지·응답 참조를 확인한다. 앞부분이 유실되어 연속성을 확인할 수 없는 청크에는 순번을 주지 않아 새 스냅샷으로 복구하게 한다. [트레이스 저장](../../backend/app/services/trace_storage.py)
+
+### 조회와 대기 사이의 커밋
+
+저널의 범위·실행 상태·조회 자격은 가능한 한 같은 스냅샷에서 확인하고 SQL만으로 권한이 확정되지 않으면 전송 전 전체 판정을 거친다. 조회 중 추가된 프레임은 다음 폴링에서 읽는다. 클라이언트 커서가 DB보다 앞서면 이미 전달한 이력을 되풀이하지 않고 저장이 따라오기를 기다린다. 종료 프레임을 조금 늦게 저장할 수 있어 정해진 시간 동안 마지막 구간까지 확인한다. [저널 읽기](../../backend/app/services/ag_ui_journal.py) · [커밋된 결과 전달](../../backend/app/conversation_runs/committed.py)
+
+리스너 등록 후 첫 상태를 읽어 조회 도중의 커밋도 감지한다. 알림이 유실되면 폴링과 주기적인 권한 확인으로 복구하고 마지막 커밋분을 읽은 뒤 종료를 알린다. 연결이 끊겨도 진행 중인 짧은 DB 조회의 정리를 마쳐 연결을 풀에 반환한다. 룸의 유휴 스트림에서는 다음 ASGI 쓰기가 늦을 수 있어 연결 해제도 따로 감지한다. [실행 대기](../../backend/app/services/ag_ui_read.py) · [읽기 세션 정리](../../backend/app/agent_api/run_jobs.py) · [룸 연결 관찰](../../backend/app/services/room_timeline_observation.py)
+
+### 지시와 표시 이벤트의 순서
+
+여러 호스트의 시계는 일치하지 않을 수 있어 실행 중 지시의 수락과 적용은 대화별 DB 순번으로 정렬한다. 지시의 첨부 준비에 일반 오류가 나면 해당 첨부만 생략하되, DB 오류는 호출자에게 전달해 다음 모델 호출에서 받을 지시 자체를 잃지 않게 한다. 하위 에이전트 이름과 회상 메모리 요약은 첫 토큰보다 먼저 고정된 ID로 보내 클라이언트가 즉시 표시하고 재연결 후 중복을 걸러낼 수 있게 한다. [지시 이벤트](../../backend/app/services/conversation_run_steer_events.py) · [첨부 준비](../../backend/app/services/steer_inputs.py) · [표시 순서 검증](../../backend/tests/agent_runtime/test_langgraph_streaming.py)
+
+### 공유 대화의 메시지와 도구 표시
+
+턴에 연결된 실제 메시지 ID를 저장해 공유 대화의 도구 표시를 해당 말풍선에 붙인다. 연결 정보가 없던 기존 턴은 빈 매핑을 허용하고 공개 화면에서 메시지 순서로 대응한다. [턴과 메시지 연결](../../backend/app/services/conversation_run_message_links.py) · [공유 화면](../../frontend/src/components/chat/moldy-shared-transcript.tsx)
+
+### 룸 타임라인 재생과 실시간 전환
+
+룸 타임라인은 오래된 커서를 따라잡는 동안에도 실시간 구독자를 먼저 처리하고, 과거 커서 사이에서는 가장 오래 기다린 요청을 우선한다. 복제본의 룸별 폴링 시점을 분산하고 밀린 요청을 위해 양보하는 지연은 묶음에 한 번만 적용한다. 전송 큐는 붙어 있는 대체 가능한 상태만 병합해 메시지·승인·결과의 순서를 지킨다. 각 재생 묶음은 소비를 확인한 후 다음 묶음을 읽고, 실시간 전환 표식은 실제로 공개 가능한 새 이벤트와 함께 보낸다. [구독 분배](../../backend/app/services/room_timeline_stream.py) · [전송 큐](../../backend/app/services/room_timeline_stream_queue.py) · [전송](../../backend/app/services/room_timeline_transport.py)
+
+클라이언트는 확정된 변경 묶음과 커서를 함께 반영한다. 연결이 끊기거나 시도가 교체되면 미완성 변경과 진행 중 본문을 버린다. 서버가 스냅샷 교체를 요구한 경우와 SDK가 브라우저 취소를 오류로 변환한 경우를 구별해 로컬 취소로 복구 커서를 초기화하지 않는다. 양방향 이력을 지원하기 전 클라이언트에는 이전 스키마에 맞춰 `nextCursor`만 제공한다. [룸 관찰 클라이언트](../../packages/room-client/src/room-observation.ts) · [이력 응답](../../backend/app/services/room_timeline_transport.py)
+
 ## 마일스톤 (실제 진행)
 
 | M | 내용 | 기간 | PR | 상태 |

@@ -153,7 +153,6 @@ describe('ThreadComposer queue runtime controls', () => {
     await user.click(screen.getByRole('button', { name: '지금 반영' }))
 
     expect(onSteer).not.toHaveBeenCalled()
-    // This runtime cannot take the message into the running work: only stopping is offered.
     expect(screen.queryByRole('button', { name: '진행 중인 작업에 반영' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '중단하고 새로 시작' })).toBeVisible()
 

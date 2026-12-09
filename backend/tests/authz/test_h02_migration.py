@@ -63,9 +63,6 @@ def test_revision_chain_and_kinds_match_the_model() -> None:
         "h02_notifications",
         "h03_audit_tenant_index",
     )
-    # Later migrations add kinds on top of h02's list (i16: mcp_tool.review_needed,
-    # i17: the approval inbox kinds,
-    # i19: emergency stops, i24: memory consolidation, i33: workflows, i47: chat work).
     i16, i17 = _later("i16_mcp_tool_review"), _later("i17_approval_requests")
     i19, i24 = _later("i19_emergency_stops"), _later("i24_memory_consolidation")
     i33 = _later("i33_workflow_notify_kind")

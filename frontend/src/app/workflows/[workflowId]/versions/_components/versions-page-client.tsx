@@ -54,7 +54,6 @@ function isStart(definition: WorkflowDefinition, nodeId: string): boolean {
   return definition.nodes.some((node) => node.id === nodeId && node.type === 'start')
 }
 
-/** 버전 기록 (plan 3.7): published versions, a colour comparison on the canvas, restore. */
 export function VersionsPageClient({ workflowId }: { workflowId: string }) {
   const t = useTranslations('workflows.versions')
   const workflow = useWorkflow(workflowId)
@@ -141,7 +140,6 @@ function Comparison({
   }
   if (!target.data) return null
   const version = target.data
-  // "Previous": what this version changed. "Draft": what restoring it would change.
   const base = mode === 'draft' ? workflow.draft_definition : (previous.data?.definition ?? EMPTY)
   const diff = diffDefinitions(base, version.definition)
   const agentNames = new Map((agents.data ?? []).map((agent) => [agent.id, agent.name]))

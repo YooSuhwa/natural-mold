@@ -82,14 +82,13 @@ class RoomPublicPostFanout:
 
     async def _flush(self, page_key: _PageKey, batch: _Batch) -> None:
         try:
-            # Only currently waiting authorized readers share work. No positive cache is kept.
             await asyncio.sleep(0.012)
             if self._pending.get(page_key) is batch:
                 self._pending.pop(page_key)
             readers = [entry for entry in batch.readers if not entry.finished.done()]
             if readers:
                 await self._project(page_key, readers)
-        except Exception:  # noqa: BLE001 -- retry through the ordinary per-recipient verifier
+        except Exception:
             logging.getLogger(__name__).warning("Room public batch requires recipient verification")
         finally:
             if self._pending.get(page_key) is batch:
@@ -102,8 +101,6 @@ class RoomPublicPostFanout:
         from app.services.room_timeline_projection import project_common_public_posts
 
         key, event_ids = page_key
-        # Only keys/identities are grouped before authorization. A subsequent page
-        # always receives a newly computed decision and another final egress check.
         decisions = await asyncio.gather(
             *(self._audience.for_frame(key, reader.sub.member) for reader in readers)
         )
@@ -121,7 +118,6 @@ class RoomPublicPostFanout:
             return
         e = RoomEvent
         async with self._capacity.database(), tenant_session(SessionTenant(key.tenant_id)) as db:
-            # No private candidate row enters the shared rendition step.
             events = (
                 await db.scalars(
                     select(e)

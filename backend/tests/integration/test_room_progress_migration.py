@@ -26,7 +26,7 @@ from app.services.platform.tenant_purge_rows import delete_company
 from tests.authz.head_template_database import alembic_config
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
 from tests.integration.room_work_graph import insert_work_graph
-from tests.integration.test_room_schema_migration import _reject  # noqa: PLC2701
+from tests.integration.test_room_schema_migration import _reject
 
 BEFORE = "i80_room_table_grants"
 TARGET = "i81_room_progress"
@@ -115,7 +115,6 @@ def test_room_progress_scope_fence_subframe_and_predecessor_are_immutable(
         _reject(db, _insert(first, version=2, frame=1).values(progress_id=uuid4()), "23503")
         db.execute(_insert(first, version=2, frame=1))
         _reject(db, sa.update(RoomProgressSource).values(detector_version="replacement"), "23514")
-        # A new owning worker cannot extend a superseded stream or adopt its public object ID.
         db.execute(
             sa.update(ConversationRun)
             .where(ConversationRun.id == first["conversation_runs"])
@@ -177,7 +176,6 @@ async def test_room_progress_role_is_tenant_confined_and_export_purge_are_scoped
                 assert list(db.scalars(sa.select(RoomProgressSource.room_id))) == [graph["rooms"]]
     finally:
         app.dispose()
-    # The lifecycle service exports the current schema after the migration-specific RLS checks.
     await asyncio.to_thread(command.upgrade, alembic_config(lab.admin_url), "head")
     for setting in ("data_root", "artifact_storage_dir", "upload_dir"):
         monkeypatch.setattr(settings, setting, str(tmp_path / setting))
@@ -190,7 +188,6 @@ async def test_room_progress_role_is_tenant_confined_and_export_purge_are_scoped
                 await reader.connection(execution_options={"isolation_level": "REPEATABLE READ"})
                 await write_archive(reader, graph["tenants"], target)
             with ZipFile(target) as archive:
-                # The archive excludes references into all active/unchecked conversations.
                 assert archive.read("tables/room_progress_sources.jsonl") == b""
             with lab.admin.begin() as db:
                 db.execute(

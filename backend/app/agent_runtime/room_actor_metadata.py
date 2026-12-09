@@ -22,7 +22,6 @@ _ACTOR_METADATA = "room_actor_metadata"
 
 
 def _capability_options(*, clock_approval: bool = False) -> tuple[Load, ...]:
-    # The legacy planner follows each carrier's credential to compare its ownership.
     credential = load_only(
         Credential.id,
         Credential.user_id,
@@ -156,7 +155,6 @@ async def load_room_actor_metadata(
         )
     )
     if root:
-        # Only the legacy planner traverses a child's resources when authorizing the root.
         child = joinedload(AgentSubAgentLink.sub_agent.and_(eligible)).load_only(
             *identity_columns, raiseload=True
         )
@@ -170,8 +168,6 @@ async def load_room_actor_metadata(
                 child,
             )
         )
-    # A worker may already hold a fully hydrated graph in this session. Keep the
-    # authority refresh (including its child/link loads) in its own identity map keys.
     actor = await db.scalar(
         stmt.execution_options(
             identity_token=f"{_ACTOR_METADATA}:clock" if clock_fields else _ACTOR_METADATA,

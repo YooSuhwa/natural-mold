@@ -88,7 +88,7 @@ async def verified_mcp_app_artifacts(
     """Resolve candidate references to canonical artifacts for one conversation."""
 
     verified: dict[str, dict[str, Any]] = {}
-    owner_cache: OwnerCache = {}  # one company lookup per conversation (I-06)
+    owner_cache: OwnerCache = {}
     for candidate in extract_mcp_app_candidates(raw_value):
         candidate_run_id = str(candidate.artifact.run_id)
         if expected_run_id is not None and candidate_run_id != expected_run_id:

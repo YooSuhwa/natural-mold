@@ -15,7 +15,6 @@ export interface SceneAssignment {
 
 type Origin = OfficeBoardExchange | OfficeHandoff;
 
-/** Only the employee's current highest-priority work can take them away from their desk. */
 export function canJoinWork(
   work: SceneAssignment["status"] | "unknown" | "idle" | null,
   assignments: readonly SceneAssignment[] | undefined,
@@ -41,7 +40,6 @@ export function canJoinWork(
   );
 }
 
-/** A first or resumed snapshot establishes a baseline even if React submits that same snapshot twice. */
 export class RoomAnimationCues {
   private ready = false;
   private seen = new Map<string, Pick<OfficeCollaborationCue, "kind" | "id">>();

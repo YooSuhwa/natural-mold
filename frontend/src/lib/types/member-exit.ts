@@ -1,6 +1,3 @@
-/** E-02 member removal contracts (`backend/app/schemas/org_member_exit.py`, plan 10.7, S15). */
-
-/** Types the removal settles in one transaction (`ExitResourceType`). */
 export type ExitResourceType = 'agent' | 'skill' | 'tool' | 'mcp_server' | 'credential' | 'room'
 export type ExitAction = 'transfer' | 'delete'
 
@@ -9,12 +6,9 @@ export interface OwnedResource {
   resource_type: string
   resource_id: string
   name: string | null
-  /** Archived agents stay with their owner. Archived rooms must be transferred. */
   archived: boolean
   transferable: boolean
-  /** `409 transfer_blocked` details (or credential `skill_bindings`), if any. */
   blocked_by: Record<string, unknown> | null
-  /** The caller holds `can_govern` (E-01 transfer); legacy admins do not. */
   can_transfer_now?: boolean
 }
 

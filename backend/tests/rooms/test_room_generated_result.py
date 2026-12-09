@@ -95,7 +95,6 @@ async def test_file_job_uses_only_the_committed_winning_result(
                 verify, case.reader, room_id=rows.room.id, version_id=candidate.id, authz=case.authz
             )
         assert hidden.value.status == 404
-        # The file commit survived a worker crash before job completion was acknowledged.
         job.state, job.result = "queued", None
         await verify.commit()
     assert await worker.run_once() == 1

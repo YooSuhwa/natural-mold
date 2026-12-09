@@ -75,7 +75,6 @@ async def test_scheduler_does_not_spin_on_same_unaccepted_chunk(
     assert not dispatcher.active
     dispatcher.submit(work, horizon=5)
     await asyncio.gather(*dispatcher.active.values())
-    # A newer fenced commit wakes immediately even without a leader scan.
     dispatcher.submit(work)
     await asyncio.gather(*dispatcher.active.values())
     assert calls == [1] * 3

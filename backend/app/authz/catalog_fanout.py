@@ -64,7 +64,7 @@ RELATIONS: dict[FanoutKind, tuple[str, ...]] = {
     "credential": _BOUNDED,
 }
 
-type FanoutKey = tuple[str, UUID, str]  # (resource_type, resource_id, relation)
+type FanoutKey = tuple[str, UUID, str]
 
 
 def company_allows(company: CompanyTier, entry: CatalogEntry, org_id: UUID) -> bool:

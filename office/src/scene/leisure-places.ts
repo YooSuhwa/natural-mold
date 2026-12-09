@@ -23,7 +23,6 @@ export function leisurePlaces(room: Room, loungeBoxes: FloorBox[]) {
     return place;
   }
   spot("coffee", room.coffee.point("approach"), room.coffee.point("handle"));
-  // The two pantry passengers stand in the same line as waiting coffee drinkers.
   for (let index = 0; index < 3; index++) {
     const use = at(room.coffee.group, -0.9, 2.55 + index * 1.8);
     const queue = spot("coffeeQueue" + index, use, room.coffee.point("cup"));
@@ -55,7 +54,6 @@ export function leisurePlaces(room: Room, loungeBoxes: FloorBox[]) {
   );
   const sofa = room.lounge.group.worldToLocal(room.lounge.point("sofa"));
   for (const [index, side] of [-1, 1].entries()) {
-    // Each entry skirts the coffee table. The recliner narrows the right-hand approach.
     const seat = at(
       room.lounge.group,
       sofa.x + (side < 0 ? -0.85 : 1.18),

@@ -89,16 +89,10 @@ export function SubAgentToolCard({ toolCallId, args, statusType }: SubAgentToolC
   )
 }
 
-/**
- * deepagents의 sub-agent 호출은 표준 `task` 도구로 들어온다.
- * (backend/app/agent_runtime/executor.py 참조 — task tool의 subagent_type 인자)
- */
 export function SubAgentToolUI({
   args,
   status,
   toolCallId,
 }: ToolCallMessagePartProps<SubagentArgs, unknown>) {
-  return (
-    <SubAgentToolCard toolCallId={toolCallId} args={args} statusType={status?.type} />
-  )
+  return <SubAgentToolCard toolCallId={toolCallId} args={args} statusType={status?.type} />
 }

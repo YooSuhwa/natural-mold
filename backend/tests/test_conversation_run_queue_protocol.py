@@ -47,7 +47,6 @@ async def test_interrupt_persists_correction_and_cancellation_in_one_request(
     detached_reader: list[str],
     db: AsyncSession,
 ) -> None:
-    # Given an active predecessor owned by the conversation user.
     conversation_id = await seed_conversation_with_agent()
     conversation = await db.get(Conversation, conversation_id)
     assert conversation is not None
@@ -67,7 +66,6 @@ async def test_interrupt_persists_correction_and_cancellation_in_one_request(
     )
     await db.commit()
 
-    # When the client sends a correction with interrupt semantics.
     response = await client.post(
         f"/api/conversations/{conversation_id}/ag-ui/runs",
         json=queued_turn(
@@ -75,7 +73,6 @@ async def test_interrupt_persists_correction_and_cancellation_in_one_request(
         ),
     )
 
-    # Then correction remains pending while durable cancellation awaits owner ack.
     assert response.status_code == 200
     await db.refresh(active)
     assert active.status == "canceling"
@@ -93,7 +90,6 @@ async def test_interrupt_api_dispatches_correction_only_after_owner_ack(
     detached_reader: list[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given a local owning worker that records an effect before blocking.
     conversation_id = await seed_conversation_with_agent()
     async with TestSession() as db:
         conversation = await db.get(Conversation, conversation_id)
@@ -158,7 +154,6 @@ async def test_interrupt_api_dispatches_correction_only_after_owner_ack(
     with anyio.fail_after(15):
         await predecessor_entered.wait()
 
-    # When the API accepts an interrupt correction.
     response = await client.post(
         f"/api/conversations/{conversation_id}/ag-ui/runs",
         json=queued_turn(conversation_id, "durable-handoff", "corrected", "interrupt"),
@@ -167,9 +162,6 @@ async def test_interrupt_api_dispatches_correction_only_after_owner_ack(
     assert detached_reader == ["durable-handoff"]
     await predecessor_task
 
-    # Then the predecessor acknowledges cancellation before the correction is claimed.
-    # A completed worker is removed from the registry. Join the actual worker
-    # observed by the executor, even when it finishes before the HTTP caller.
     with anyio.fail_after(15):
         successor_task = await correction_started
         await successor_task
@@ -195,7 +187,6 @@ async def test_enqueue_request_retry_returns_same_durable_input(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given an idle conversation and dispatch held before claim.
     conversation_id = await seed_conversation_with_agent()
 
     async def hold_dispatch(_conversation_id: uuid.UUID):
@@ -207,7 +198,6 @@ async def test_enqueue_request_retry_returns_same_durable_input(
     )
     payload = queued_turn(conversation_id, "enqueue", "durable")
 
-    # When the identical accepted request is retried.
     first = await client.post(
         f"/api/conversations/{conversation_id}/ag-ui/runs",
         json=payload,
@@ -217,7 +207,6 @@ async def test_enqueue_request_retry_returns_same_durable_input(
         json=payload,
     )
 
-    # Then both responses bind to one persisted input and no run is duplicated.
     assert first.status_code == 200
     assert second.status_code == 200
     assert detached_reader == ["enqueue", "enqueue"]
@@ -238,7 +227,6 @@ async def test_enqueue_does_not_cancel_same_process_active_run(
     client: AsyncClient,
     detached_reader: list[str],
 ) -> None:
-    # Given a healthy active worker registered in this process.
     conversation_id = await seed_conversation_with_agent()
     async with TestSession() as db:
         conversation = await db.get(Conversation, conversation_id)
@@ -278,13 +266,11 @@ async def test_enqueue_does_not_cancel_same_process_active_run(
     with anyio.fail_after(2):
         await entered.wait()
 
-    # When an ordinary follow-up is enqueued through the real route.
     response = await client.post(
         f"/api/conversations/{conversation_id}/ag-ui/runs",
         json=queued_turn(conversation_id, "ordinary-enqueue", "later", "enqueue"),
     )
 
-    # Then no process-local or durable cancellation is issued.
     assert response.status_code == 200
     assert detached_reader == ["ordinary-enqueue"]
     async with TestSession() as inspection:
@@ -314,7 +300,6 @@ async def test_interrupt_retry_does_not_cancel_its_resulting_run(
     detached_reader: list[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given an active predecessor and a correction executor that remains running.
     conversation_id = await seed_conversation_with_agent()
     async with TestSession() as db:
         conversation = await db.get(Conversation, conversation_id)
@@ -365,7 +350,6 @@ async def test_interrupt_retry_does_not_cancel_its_resulting_run(
         await predecessor_entered.wait()
     payload = queued_turn(conversation_id, "retry-interrupt", "correction", "interrupt")
 
-    # When the accepted interrupt is delivered, starts, and the request is retried.
     first = await client.post(
         f"/api/conversations/{conversation_id}/ag-ui/runs",
         json=payload,
@@ -378,7 +362,6 @@ async def test_interrupt_retry_does_not_cancel_its_resulting_run(
         json=payload,
     )
 
-    # Then replay returns the same input without canceling its resulting run.
     assert first.status_code == 200 and second.status_code == 200
     assert detached_reader == ["retry-interrupt", "retry-interrupt"]
     active_ids = registry.active_run_ids()

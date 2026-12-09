@@ -1,6 +1,5 @@
 """Call the configured text_primary through a loopback provider and verify one charged decision."""
 
-# ruff: noqa: S101 -- assertions are acceptance criteria.
 import asyncio
 import json
 from dataclasses import replace

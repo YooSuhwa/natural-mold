@@ -78,8 +78,6 @@ async def _target(
     root_pin = aliased(ConversationRunAgent)
     child_pin = ConversationRunAgent
     child_account = case((child.identity_mode == "per_user", context.user_id), else_=child.user_id)
-    # Pre-F04 admissions persisted the actual accounts on every participant, but
-    # lacked an identity-mode column. Only the legacy resume proof may use them.
     root_mode = root_pin.identity_mode_at_accept == Agent.identity_mode
     child_mode = child_pin.identity_mode_at_accept == child.identity_mode
     if legacy_attribution:

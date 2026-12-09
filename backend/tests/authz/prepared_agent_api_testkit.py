@@ -70,9 +70,6 @@ async def seed_api_run(
     akit.patch_keys(monkeypatch)
     monkeypatch.setattr(agent_invocation_service, "resolve_llm_api_key_for_agent", _root_key)
     seeded = await akit.seed(db, with_child=with_child)
-    # The fixture's MCP tool is an external change, which an API call never waits for
-    # (순번 13, 17.3: such a call runs unleased and answers BLOCKED). The company allows
-    # that level here so these tests keep exercising the lease.
     tenant = await db.get(Tenant, seeded.graph.context.tenant_id)
     assert tenant is not None
     tenant.settings = {

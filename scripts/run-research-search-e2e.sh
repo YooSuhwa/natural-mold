@@ -74,8 +74,6 @@ MOLDY_TEST_RUN_ROOT="$run" "$py" -m uvicorn --factory tests.fixtures.research_se
   --port "$E2E_BACKEND_PORT" > "$run/backend.log" 2>&1 &
 backend_pid=$!
 
-# Turbopack resolves packages within the workspace root. Keep its source and complete
-# pnpm link graph inside the throwaway workspace, including when node_modules is shared.
 "$py" - "$repo" "$run/workspace" <<'PY'
 import errno, os, shutil, sys
 from pathlib import Path
@@ -102,8 +100,6 @@ target.parent.mkdir(parents=True)
 target.symlink_to(skill_deps.resolve(strict=True), target_is_directory=True)
 PY
 cd "$run/workspace/frontend"
-# pnpm's installed CLI shim contains absolute paths to the original workspace.
-# Supply the equivalent module lookup paths inside this copy for Turbopack SSR.
 export NODE_PATH
 NODE_PATH=$(node -p 'require("node:path").dirname(require("node:fs").realpathSync("node_modules/next"))'):"$run/workspace/node_modules/.pnpm/node_modules"
 pnpm prepare:assets > "$run/frontend.log" 2>&1

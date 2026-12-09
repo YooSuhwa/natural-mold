@@ -91,7 +91,6 @@ async def _audit(
 async def _check_send_limit(
     db: AsyncSession, scope: SendScope, target_id: uuid.UUID, delivery_key: str
 ) -> None:
-    # A rolled-over steer's input has no delivery key. Count its original receipt once.
     requests = (
         select(ConversationRunInput.conversation_id, ConversationRunInput.delivery_key)
         .where(
@@ -115,8 +114,6 @@ async def _check_send_limit(
                     "This tool call has already sent a request to another conversation."
                 )
             return
-    # Deleting a destination cascades its inbox, but the sender's audit survives.
-    # Older audits did not store the delivery key; the surviving inbox handles their retries.
     audited = (
         await db.scalars(
             select(AuditEvent.event_metadata["delivery_key"].as_string()).where(
@@ -148,9 +145,6 @@ async def send(
 
     The caller commits and, for a ``next_run`` receipt, dispatches the target's queue.
     """
-    # All destinations have the same agent as the caller. Its canonical lifecycle lock
-    # serializes parallel sends before they count receipts, without locking the sender's
-    # conversation. post_to_inbox extends the same proof to the chosen target.
     if isinstance(scope.context, RoomExecutionContext):
         raise SendRefused("This conversation cannot send requests now.")
     try:
@@ -184,11 +178,9 @@ async def send(
             private_scope_predicate(ConversationRun, scope.context),
         )
     )
-    # A run that resumes an approval is the run it resumes: what started that one counts.
     first = await origin_run(db, calling) if calling is not None else None
     metadata = first.metadata_json if first is not None else None
     if first is None or (isinstance(metadata, dict) and metadata.get(INBOX_SOURCE_KEY)):
-        # Nothing the user typed started this run: it answers, it does not ask on.
         raise SendRefused(
             "This run was started by a message from another conversation or a background "
             "result, so it cannot send requests. Tell the user what you would have sent."
@@ -246,7 +238,6 @@ async def after_send(target_id: uuid.UUID, receipt: InboxReceipt) -> None:
     if receipt.placement == "next_run":
         from app.services.conversation_run_queue_worker import dispatch_next_for_conversation
 
-        # A run worker leaves the start to the API's queue recovery.
         await dispatch_next_for_conversation(target_id)
 
 
@@ -256,7 +247,6 @@ async def _resume_chain(db: AsyncSession, run: ConversationRun) -> list[uuid.UUI
         return [run.id]
     columns = (ConversationRun.id, ConversationRun.parent_run_id, ConversationRun.source)
     chain = select(*columns).where(ConversationRun.id == run.id).cte(recursive=True)
-    # UNION also terminates on a corrupt cycle. Long, valid chains keep their replies.
     chain = chain.union(
         select(*columns).where(
             chain.c.source == "resume",
@@ -293,7 +283,6 @@ async def _owed(
             ConversationRunSteer.conversation_id == conversation_id,
             ConversationRunSteer.source == CONVERSATION_MESSAGE,
             ConversationRunSteer.reply_state == "expected",
-            # Taken by the run at a model call, or rolled over into the input it started with.
             ((ConversationRunSteer.status == "applied") & ConversationRunSteer.run_id.in_(run_ids))
             | (
                 (ConversationRunSteer.status == "queued") & ConversationRunInput.run_id.in_(run_ids)
@@ -338,7 +327,6 @@ async def send_reply(
                 context=context,
                 source="conversation_reply",
                 text=text,
-                # One reply per request, whatever the run that ends up answering it.
                 delivery_key=str(row.id),
                 sender=InputSender(run.conversation_id, run.id),
                 details={
@@ -352,7 +340,6 @@ async def send_reply(
         code = refused.status if isinstance(refused, AppError) else refused.status_code
         if code not in (403, 404):
             raise
-        # The sender is gone or can no longer run its agent: nobody is left to answer.
         row.reply_state = "sent"
         logger.info("conversation reply not deliverable request=%s status=%s", row.id, code)
         await db.flush()
@@ -385,8 +372,6 @@ async def _reply_title(db: AsyncSession, scope: ReferenceScope, sender_id: uuid.
     )
     if title is None:
         return None
-    # This is the same recipient lock and current run permission as the subsequent inbox
-    # post. Acquire it before reading the answering agent's secrets or output.
     try:
         authorized_agent = await lock_steer_conversation(db, sender_id, scope.context)
     except (AppError, HTTPException) as refused:
@@ -401,7 +386,6 @@ async def reply_for_run(run_id: uuid.UUID, context: OrgContext) -> None:
     """Send the replies a run owes, each in its own transaction, then start what they became."""
     if isinstance(context, RoomExecutionContext):
         return
-    # Read only routing columns until both ordinary conversations have been verified.
     finished = (
         select(ConversationRun)
         .join(Conversation, Conversation.id == ConversationRun.conversation_id)
@@ -459,8 +443,6 @@ async def reply_for_run(run_id: uuid.UUID, context: OrgContext) -> None:
                 else None
             )
             if sender_id is None or title is None:
-                # The original sender can no longer receive this reply. Retire its receipt
-                # without opening the answering conversation's data or checkpoint.
                 row.reply_state = "sent"
                 await db.commit()
                 continue
@@ -483,7 +465,7 @@ async def reply_after_run(run_id: uuid.UUID, context: OrgContext) -> None:
         return
     try:
         await reply_for_run(run_id, context)
-    except Exception:  # noqa: BLE001 - the queue recovery sends what is still owed
+    except Exception:
         logger.warning("conversation reply deferred run_id=%s", run_id, exc_info=True)
 
 
@@ -495,9 +477,6 @@ async def recover_replies() -> None:
     """Send the replies of runs that ended without a worker to send them."""
     if not settings.inbox_agent_sources_enabled:
         return
-    # Requests may be bound directly to a run or reach it through a rolled-over steer.
-    # Resolve approval descendants before taking a page: live or interrupted requests
-    # cannot monopolize the scan and hide terminal runs indefinitely.
     run, item, steer = ConversationRun, ConversationRunInput, ConversationRunSteer
     started = select(item.run_id, item.conversation_id).where(item.reply_state == "expected")
     given = select(steer.run_id, steer.conversation_id).where(
@@ -534,7 +513,7 @@ async def recover_replies() -> None:
         .order_by(runs.c.id)
         .limit(_RECOVERY_BATCH)
     )
-    global _scan_after  # noqa: PLW0603 - each scheduler resumes its bounded scan
+    global _scan_after
     if _scan_after is not None:
         ready = ready.where(runs.c.id > _scan_after)
     async with platform_session("scheduler.conversation_replies", maker=async_session) as db:
@@ -544,5 +523,5 @@ async def recover_replies() -> None:
         context = OrgContext(org_id=org_id, tenant_id=tenant_id, user_id=user_id)
         try:
             await reply_for_run(run_id, context)
-        except Exception:  # noqa: BLE001 - one conversation must not stop the others
+        except Exception:
             logger.exception("conversation reply recovery failed run_id=%s", run_id)

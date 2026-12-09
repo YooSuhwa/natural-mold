@@ -75,7 +75,7 @@ async def access_list(
 ) -> AccessList:
     row = await authorize_target(db, authz, ctx, kind, resource_id, "can_revoke", access="read")
     owner = row.user_id
-    if owner is None:  # unreachable: load_target refuses owner-less rows
+    if owner is None:
         raise denials.not_found()
     grants = await share_grants(db, ctx, kind, row.id)
     organization = await db.get(Organization, ctx.org_id)
@@ -87,7 +87,6 @@ async def access_list(
     governors.discard(owner)
     users = {g.principal_id for g in grants if g.principal_type == "user"} | governors | {owner}
     groups = {g.principal_id for g in grants if g.principal_type == "group"}
-    # The profile name, not the registration name (a renamed owner showed "E2E User").
     user_names = await user_display_names(db, users)
     group_names, sizes = await _group_names(db, groups), await _group_sizes(db, groups)
     org_name = organization.name if organization is not None else None
@@ -133,7 +132,6 @@ async def access_list(
         for uid in sorted(governors, key=str)
     ]
     permissions = await my_share_permissions(db, authz, ctx, kind, row)
-    # D17 list for whoever can share (E-06); governors/managers without can_share see none.
     sharer = kind.name == "agent" and "can_share" in permissions
     delegations = await delegated_accounts(db, row.id) if sharer else []
     return AccessList.model_validate(

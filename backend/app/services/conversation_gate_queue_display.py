@@ -31,8 +31,6 @@ async def _visible_text(policy: GatePolicy, text: str, *, identifier: bool = Fal
 
 
 def _complete_input_text(payload: dict[str, JsonValue]) -> str | None:
-    # Historical inputs may split a sensitive string across text parts. Unknown
-    # media and message combinations have no complete-text projection.
     messages = payload.get("messages")
     if not isinstance(messages, list) or len(messages) != 1 or not isinstance(messages[0], dict):
         return None
@@ -100,7 +98,7 @@ async def visible_queue_inputs(
     rows = [ConversationRunInputResponse.model_validate(item) for item in items]
     if policy is None or policy.mode == "off" or not rows:
         return rows
-    await db.rollback()  # release the queue lock before running detectors
+    await db.rollback()
     for row in rows:
         row.input_payload = await _visible_payload(policy, row.input_payload)
         row.attachment_ids = []

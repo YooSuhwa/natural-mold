@@ -6,10 +6,6 @@ import { useTranslations } from 'next-intl'
 
 import { useWorkflowsUsingAgent } from '@/lib/hooks/use-workflows'
 
-/**
- * On an agent's settings (appendix D): the workflows that use it. Publishing pins the
- * agent's settings (Q1), so changing it means republishing them; a drifted one says so.
- */
 export function AgentWorkflowUsage({ agentId }: { agentId: string }) {
   const t = useTranslations('agent.workflowUsage')
   const usage = useWorkflowsUsingAgent(agentId)

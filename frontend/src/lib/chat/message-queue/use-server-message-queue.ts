@@ -52,7 +52,6 @@ export function useServerMessageQueue({
         onClaimedRun: ignoreClaimedRun,
         createRequestId: randomRequestId,
       }),
-    // A policy change retires cached rows and pending reads together.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [conversationId, outputPolicyVersion],
   )
@@ -94,7 +93,6 @@ function isAwaitingClaim(snapshot: ServerMessageQueueSnapshot): boolean {
   )
 }
 
-/** Keep an open conversation current even when a separate process supplied its first input. */
 export function useWatchForQueueArrivals(
   conversationId: string | null | undefined,
   controller: ServerMessageQueueController,

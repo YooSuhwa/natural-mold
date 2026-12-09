@@ -1,4 +1,3 @@
-// Body profile and UV face painting from 3d-moldy/src/moldy.js.
 import * as THREE from 'three';
 const BODY = (() => {
   const raw = [];
@@ -21,7 +20,6 @@ const BODY = (() => {
 })();
 function interpAtY(arr, y) {
   const { ys } = BODY;
-  // 옆면/돔 구간에서 y는 단조 증가
   for (let i = 1; i < ys.length; i++) {
     if (ys[i] >= y && ys[i] > ys[i - 1]) {
       const f = (y - ys[i - 1]) / (ys[i] - ys[i - 1]);
@@ -35,7 +33,6 @@ export const mouthHeight = 0.485;
 export function bodyGeometry() { return new THREE.LatheGeometry(BODY.pts, 56, -Math.PI, Math.PI * 2); }
 
 const TEX_W = 1024, TEX_H = 512;
-// 표면 좌표(X: 정면 기준 가로 호 길이, Y: 높이) → 캔버스 픽셀
 function surf(X, Y) {
   const r = radiusAt(Y), s = interpAtY(BODY.ss, Y);
   const cx = (0.5 + X / r / (Math.PI * 2)) * TEX_W;
@@ -80,7 +77,6 @@ function drawFace(ctx, expr, { blink, t = 0, gazeX = 0, gazeY = 0 }) {
   const oMouth = (r = 0.028) => { ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); stroke(0.02); };
 
   const EY = 0.6, EX = 0.17, MY = mouthHeight;
-  // 볼터치
   const blushA = expr === 'happy' || expr === 'wink' ? .40 : .26;
   for (const s of [-1, 1]) at(s * 0.3, 0.52, () => {
     ctx.scale(1,.56);
@@ -118,7 +114,6 @@ function drawFace(ctx, expr, { blink, t = 0, gazeX = 0, gazeY = 0 }) {
   }
 }
 
-// ── 소품 빌더
 
 export function paintFace(canvas, base, blink = false, expression = 'neutral', elapsed = 0) {
   if (canvas.width !== TEX_W) canvas.width = TEX_W;
@@ -131,7 +126,6 @@ export function paintFace(canvas, base, blink = false, expression = 'neutral', e
     g.addColorStop(.93,hexMix(base,'#f4f2d6',.12));
     g.addColorStop(1,hexMix(base,'#669080',.16));
     ctx.fillStyle = g; ctx.fillRect(0, 0, TEX_W, TEX_H);
-    // 젤리 속 기포
     ctx.fillStyle = 'rgba(255,255,255,0.22)';
     for (const [u, v, r] of [[0.15, 0.62, 9], [0.82, 0.55, 12], [0.7, 0.8, 7], [0.3, 0.85, 10], [0.95, 0.7, 6], [0.05, 0.75, 8]]) {
       ctx.beginPath(); ctx.arc(u * TEX_W, v * TEX_H, r, 0, Math.PI * 2); ctx.fill();

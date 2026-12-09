@@ -46,7 +46,6 @@ def downgrade() -> None:
     op.drop_column("refresh_tokens", "auth_method")
     op.drop_column("sso_connections", "trust_email_claim")
     op.drop_index("uq_tenant_domains_verified_domain", table_name="tenant_domains")
-    # Restoring global uniqueness needs one row per domain: keep only verified claims.
     op.execute("DELETE FROM tenant_domains WHERE status <> 'verified'")
     with op.batch_alter_table("tenant_domains") as batch:
         batch.drop_constraint("uq_tenant_domains_tenant_id", type_="unique")

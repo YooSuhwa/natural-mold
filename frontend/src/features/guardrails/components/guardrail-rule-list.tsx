@@ -6,7 +6,6 @@ import { Badge } from '@/components/ui/badge'
 import type { GuardrailRule } from '@/lib/types/guardrails'
 import { useRuleLabel } from '../lib/labels'
 
-/** One line per rule: what it covers, what it does, and where it checks. */
 export function GuardrailRuleList({ rules }: { rules: readonly GuardrailRule[] }) {
   const t = useTranslations('guardrails')
   const ruleLabel = useRuleLabel()

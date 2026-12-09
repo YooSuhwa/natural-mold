@@ -67,7 +67,7 @@ async def test_route_without_org_context_binds_the_active_company(
             "app.tenant_id": str(second.tenant_id),
             "app.user_id": str(second.user_id),
         }
-    async with TestSession() as db:  # a foreign organization never fails the route
+    async with TestSession() as db:
         await get_company_db(_request(cookie=str(org_fixture.foreign)), org_fixture.user, db)
         assert _scope(db) is None
 
@@ -82,10 +82,10 @@ async def test_path_company_is_bound_after_membership_and_bound_sessions_are_kep
     async with TestSession() as db:
         with pytest.raises(AppError):
             await resolve_tenant_context(db, org_fixture.user, uuid.uuid4())
-        assert _scope(db) is None  # a denied company never binds
+        assert _scope(db) is None
     async with tenant_session(first, maker=TestSession) as db:
         await resolve_tenant_context(db, org_fixture.user, second.tenant_id)
-        assert session_tenant(db) == first.tenant_id  # legacy-identical: no re-binding
+        assert session_tenant(db) == first.tenant_id
 
 
 async def test_api_key_binds_the_key_company_before_the_secret_check(
@@ -113,9 +113,9 @@ async def test_api_key_binds_the_key_company_before_the_secret_check(
             _request(authorization=f"Bearer {generated.cleartext}"), db
         )
         assert principal.context.tenant_id == second.tenant_id
-        assert _scope(db) == {"app.tenant_id": str(second.tenant_id)}  # company only
+        assert _scope(db) == {"app.tenant_id": str(second.tenant_id)}
     wrong = f"moldy_sk_{generated.key_id}_{'x' * 32}"
-    async with TestSession() as db:  # a wrong secret never lends the owner's identity
+    async with TestSession() as db:
         with pytest.raises(AppError):
             await get_api_key_principal(_request(authorization=f"Bearer {wrong}"), db)
         assert _scope(db) == {"app.tenant_id": str(second.tenant_id)}
@@ -156,7 +156,6 @@ async def test_public_share_token_binds_the_link_company(
     async with TestSession() as db:
         await public_share_rate_scope(request, "i06-token", db)
         assert request.state.share_tenant_id == second.tenant_id
-        # the conversation owner (the identity the public reads resolve), not created_by
         assert _scope(db) == {
             "app.tenant_id": str(second.tenant_id),
             "app.user_id": str(second.user_id),
@@ -178,7 +177,7 @@ async def test_platform_scope_is_temporary_and_bind_platform_is_exclusive(
         assert _scope(db) == {"app.scope": "platform"}
         assert db.info[REASON_INFO_KEY] == "operator.system_catalog"
     async with tenant_session(SessionTenant(uuid.uuid4()), maker=TestSession) as db:
-        async with platform_scope(db, "share.public_token"):  # a bound session is left alone
+        async with platform_scope(db, "share.public_token"):
             assert "app.scope" not in (_scope(db) or {})
         with pytest.raises(SessionScopeError):
             await bind_platform(db, "operator.system_catalog")

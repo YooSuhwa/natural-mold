@@ -152,8 +152,6 @@ async def _admitted_targets(
             or not _same_identity(participant, attribute_child(accepted_root, child))
         ):
             continue
-        # This is a separately usable conversation with the child as its root.
-        # A parent's permission to invoke the child does not grant the caller that access.
         if child.user_id != context.user_id and not current_authz().enforces("agent"):
             continue
         try:
@@ -209,8 +207,6 @@ async def _lock_targets(
     with fresh_run_decision_scope() as memo:
         revision = None
         if current_authz().mode != "legacy":
-            # During this preflight the transaction only reads. The second pass under
-            # the gateway locks can reuse its decisions but cannot authorize a new grant.
             revision = await db.scalar(
                 select(Organization.authz_epoch).where(Organization.id == context.org_id)
             )
@@ -301,7 +297,6 @@ async def require_job_authority(
     await _lock_targets(
         db, attached.parent_run_id, context, selected=attached.child_agent_id, job=attached
     )
-    # The job's cancellation is separate from the parent's normal finish or cancellation.
     active = await db.scalar(
         select(IndependentChatJob.id).where(
             IndependentChatJob.id == attached.id, IndependentChatJob.cancel_requested_at.is_(None)

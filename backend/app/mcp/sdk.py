@@ -48,7 +48,6 @@ from app.outbound.destination import OutboundBlockedError
 
 Transport = Literal["streamable_http", "sse"]
 RESULT_ENVELOPE = "__moldy_mcp_result__"
-# The MCP SDK's own defaults: a server may hold a response stream open.
 _READ_TIMEOUT = 300.0
 
 
@@ -70,7 +69,6 @@ class ToolDefinition:
 
     @classmethod
     def from_sdk(cls, tool: mcp_types.Tool) -> ToolDefinition:
-        # Wire names (readOnlyHint, destructiveHint): tools/risk.py reads those.
         annotations = (
             tool.annotations.model_dump(exclude_none=True, by_alias=True)
             if tool.annotations
@@ -92,7 +90,6 @@ class ToolDefinition:
         return metadata or None
 
 
-# The relay's own JSON-RPC error for a call the run may not make (mcp-runtime relay.py).
 GATEWAY_REFUSED_CODE = -32001
 
 
@@ -108,15 +105,12 @@ class CallResult:
     is_error: bool
 
 
-# --- httpx2 -> httpx bridge -----------------------------------------------------------
-
-
 class _Stream(httpx2.AsyncByteStream):
     def __init__(self, response: httpx.Response) -> None:
         self._response = response
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
-        if self._response.is_stream_consumed:  # a response built with its body (test seams)
+        if self._response.is_stream_consumed:
             yield self._response.content
             return
         async for chunk in self._response.aiter_raw():
@@ -155,7 +149,7 @@ class HttpxBridge(httpx2.AsyncBaseTransport):
         try:
             response = await self._inner.send(outgoing, stream=True)
         except OutboundBlockedError:
-            raise  # refused before any byte left: keep the reason as is
+            raise
         except httpx.TimeoutException as exc:
             raise httpx2.ReadTimeout(str(exc), request=request) from exc
         except httpx.TransportError as exc:
@@ -375,9 +369,6 @@ async def read_resource(
         return list(await client.read_resource(AnyUrl(uri)))
 
 
-# --- LangChain tools ------------------------------------------------------------------
-
-
 def _content_block(content: Any) -> Any:
     if isinstance(content, mcp_types.TextContent):
         return create_text_block(text=content.text)
@@ -436,7 +427,7 @@ def as_langchain_tool(
         schema["required"] = [r for r in schema.get("required") or [] if r not in hidden]
 
     async def call(**arguments: Any) -> tuple[list[Any], dict[str, Any] | None]:
-        merged = {**arguments, **dict(inject or {})}  # injected auth always wins
+        merged = {**arguments, **dict(inject or {})}
         result = await call_tool(
             make_transport(), definition.name, merged, request_timeout=request_timeout
         )

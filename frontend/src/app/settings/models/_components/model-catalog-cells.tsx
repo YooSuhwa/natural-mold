@@ -45,10 +45,6 @@ export function formatRelativeTime(
   return t('relativeTime.daysAgo', { count: Math.floor(deltaSec / 86400) })
 }
 
-/**
- * True when at least one benchmark score is present. Used by the "Has
- * ranking" toggle so we can hide unmatched/Custom-ID models on demand.
- */
 export function modelHasAnyRanking(model: Model): boolean {
   const r = model.rankings
   if (!r) return false

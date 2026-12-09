@@ -85,7 +85,7 @@ async def test_shortening_previews_deletions_then_saves_on_confirm(
     assert preview.status_code == 200, preview.text
     assert preview.json()["saved"] is False
     assert preview.json()["preview"]["conversations"] == 2
-    assert preview.json()["policy"]["conversation_days"] is None  # nothing stored
+    assert preview.json()["policy"]["conversation_days"] is None
     assert await _events("policy.retention_update") == []
     confirmed = await _put(client, {**body, "confirm": True})
     assert confirmed.status_code == 200, confirmed.text

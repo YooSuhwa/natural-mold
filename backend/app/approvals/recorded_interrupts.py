@@ -31,7 +31,6 @@ async def recorded_approval_displays(
         return {}
     displays: dict[str, Mapping[str, Any]] = {}
     for event in await load_events(db, record):
-        # Only the persisted, redacted canonical wire event is an inbox display.
         if (event.get("method"), event.get("thread_id"), event.get("run_id")) != (
             "input.requested",
             str(run.conversation_id),

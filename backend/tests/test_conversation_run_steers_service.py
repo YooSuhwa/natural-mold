@@ -206,7 +206,6 @@ async def test_claim_and_acknowledge_track_durable_model_receipts(db: AsyncSessi
     await db.commit()
     assert await claim_steers_for_model(db, **target) == []
     assert first.delivery_started_at == started
-    # A later checkpoint receipt alone does not release the goal or the next directive.
     await confirm_applied_steers(db, **target, steer_ids=[second.id])
     await db.commit()
     watermarks = await get_conversation_steer_watermarks(db, run.conversation_id)
@@ -231,7 +230,6 @@ async def test_claim_and_acknowledge_track_durable_model_receipts(db: AsyncSessi
         True,
     )
 
-    # The checkpoint already proves the first directive reached the model. Only #3 is fresh.
     next_batch = await claim_steers_for_model(db, **target, checkpointed_ids=[first.id, second.id])
     assert [row.id for row in next_batch] == [third.id]
     await db.commit()
@@ -307,7 +305,6 @@ async def test_an_instruction_sent_during_an_approval_is_applied_by_the_resumed_
     held = await _admit(db, run, "국내 사례만 남겨줘")
     await db.commit()
 
-    # Kept apart from the approval itself: the stopped run and its approval are untouched.
     assert held.status == "held" and held.run_id == run.id
     assert held.approval_run_id == run.id and held.approval_interrupt_ids == ["A"]
     assert run.status == "interrupted" and run.interrupt_id == "A"
@@ -321,7 +318,6 @@ async def test_an_instruction_sent_during_an_approval_is_applied_by_the_resumed_
     )
     assert [row.id for row in claimed] == [held.id]
     await db.commit()
-    # Given once: a second model call of the resumed run does not receive it again.
     assert not await claim_steers_for_model(
         db, conversation_id=run.conversation_id, run_id=resumed.id, checkpointed_ids=[held.id]
     )
@@ -363,7 +359,6 @@ async def test_a_held_instruction_is_left_for_review_when_other_work_starts_inst
     held = await _admit(db, run, "국내 사례만 남겨줘")
     await db.commit()
 
-    # The user sent a new message instead of deciding the approval.
     other = await _running(db, run.conversation_id)
 
     await db.refresh(held)
@@ -469,7 +464,6 @@ async def test_an_instruction_cannot_be_held_for_a_run_that_was_already_resumed(
 async def test_an_instruction_received_before_the_approval_follows_the_resume_too(
     db: AsyncSession,
 ) -> None:
-    # The decision can arrive before the stopped run's leftovers are settled.
     run = await _running(db)
     early = await _admit(db, run, "국내 사례만 남겨줘")
     await db.commit()
@@ -502,7 +496,6 @@ async def test_retrying_a_held_instruction_after_the_resume_returns_its_receipt(
     await db.refresh(held)
     assert held.run_id == resumed.id
 
-    # The client never saw the first response and sends the same request again.
     again = await _admit(db, run, "국내 사례만 남겨줘", request_id=request_id)
 
     assert again.id == held.id and again.run_id == resumed.id
@@ -542,7 +535,6 @@ async def test_an_instruction_held_for_work_that_ended_requires_review(
     held = await _admit(db, run, "국내 사례만 남겨줘")
     await db.commit()
     assert held.status == "held" and len(pending) == 1
-    # The run ended without stopping for that approval after all.
     if terminal_status == "canceled":
         await conversation_run_service.request_cancel_run(db, run)
     await conversation_run_service.transition_run(
@@ -845,8 +837,6 @@ async def test_retired_approval_cannot_release_an_instruction(
     await db.commit()
     held = await _admit(db, parent, "Wait for the reviewed action")
     assert held.status == "held"
-    # The close can win before the new receipt is committed and miss the held row.
-    # Expiry may also occur after the acceptance read but before a late resume.
     if settlement == "recovery":
         approval.status = "canceled"
     else:

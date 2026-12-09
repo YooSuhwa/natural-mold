@@ -69,7 +69,6 @@ function normalizeDelta(message: Message, options: MoldyRunOptions): Message {
   return { role: 'user', id: message.id, content }
 }
 
-/** Persisted chat state, credentials and tool definitions are resolved by the worker. */
 export function moldyCommandInput(
   input: RunAgentInput,
   conversationId: string,
@@ -87,8 +86,6 @@ export function moldyCommandInput(
     context: [],
     forwardedProps: {},
   }
-  // assistant-ui reuses the previous runConfig when answering an interrupt.
-  // A resume carries only its slot decisions, including after a fork or GET attach.
   if (input.resume?.length) return { ...command, resume: input.resume }
 
   const props = record(input.forwardedProps)

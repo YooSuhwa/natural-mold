@@ -204,7 +204,6 @@ async def test_old_single_file_checks_exact_checkpoint_and_digest(
     monkeypatch.setattr(evidence, "runtime_data_dir", lambda: tmp_path)
     url = f"/api/conversations/{conv.id}/history-evidence/cp1"
     if variant == "unscoped-session":
-        # A checkpoint-provided session id does not identify a flat file's owner.
         assert (await client.get(url)).status_code == 404
         storage = ScopedOffloadBackend(
             tmp_path,
@@ -424,8 +423,6 @@ async def test_actual_graph_checkpoint_origin_and_cross_branch_update(
     response = await client.get(url + tip.config.get("configurable", {})["checkpoint_id"])
     assert response.status_code == 200, response.text
     assert response.json()["excerpts"][0]["text"] == "가격 비교"
-    # CP for the producer is the parent's parent of this tip. Copy its archive
-    # to a different branch via the same state-update operation as the HTTP SDK.
     assert tip.parent_config
     compacted = await graph.aget_state(tip.parent_config)
     assert compacted.parent_config

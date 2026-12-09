@@ -31,7 +31,6 @@ function isToolId(value: unknown): value is string {
   )
 }
 
-/** Bind to the actual assistant tool part. The SDK can append a late activity to a later bubble. */
 export function findWidgetBinding(
   owner: WidgetToolOwner,
   activities: readonly AgUiActivitySnapshot[],
@@ -58,7 +57,6 @@ export function findWidgetBinding(
   for (const activity of activities) {
     if (activity.activityType !== 'moldy.mcp_app') continue
     const data = activity.content
-    // The wire identifies the rendered tool part; the protected endpoint takes the original ID.
     const publicToolCallId = data.public_tool_call_id
     if (publicToolCallId !== owner.toolCallId || !isToolId(data.tool_call_id)) continue
     if (!isMcpAppUuid(data.run_id) || !isMcpAppUuid(data.binding_id)) continue

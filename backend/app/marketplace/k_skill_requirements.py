@@ -21,10 +21,6 @@ from __future__ import annotations
 import re
 from typing import Any
 
-# ---------------------------------------------------------------------------
-# Curated map: upstream skill name → requirement entries
-# ---------------------------------------------------------------------------
-
 
 def _account_req(
     key: str,
@@ -94,8 +90,6 @@ def _hosted_proxy_req(
         "description": description,
         "fields": ["base_url"],
         "injection": "env",
-        # ``system_dependency`` 표기 (Spec §10.8). 사용자 binding 흐름에서
-        # 제외되고 시스템 credential resolver가 처리한다.
         "scope": "system_dependency",
         "env_map": {"base_url": "KSKILL_PROXY_BASE_URL"},
     }
@@ -126,10 +120,7 @@ def _manual_login_req(
     }
 
 
-# Each entry is a list because future skills may bind more than one
-# credential (e.g. Google Workspace OAuth + a project ID API key).
 K_SKILL_REQUIREMENT_MAP: dict[str, list[dict[str, Any]]] = {
-    # Travel / booking
     "srt-booking": [
         _account_req(
             "srt_login",
@@ -160,7 +151,6 @@ K_SKILL_REQUIREMENT_MAP: dict[str, list[dict[str, Any]]] = {
             env_pass="KSKILL_FORESTTRIP_PASSWORD",  # noqa: S106 — env var *name*, not a value
         ),
     ],
-    # Public-data APIs
     "korean-patent-search": [
         _api_key_req(
             "kipris_key",
@@ -188,13 +178,10 @@ K_SKILL_REQUIREMENT_MAP: dict[str, list[dict[str, Any]]] = {
             env_name="KSKILL_ODSAY_KEY",
         ),
     ],
-    # Optional — install proceeds even when the credential is missing.
     "coupang-product-search": [
         {
             "key": "coupang_partners",
             "definition_key": "coupang_partners",
-            # ``required=False`` → install never blocks. Affiliate-link
-            # enrichment is skipped at runtime when the binding is absent.
             "required": False,
             "label": "Coupang Partners (optional)",
             "description": (
@@ -210,7 +197,6 @@ K_SKILL_REQUIREMENT_MAP: dict[str, list[dict[str, Any]]] = {
             },
         }
     ],
-    # Hosted proxy — PRD §9 ``hosted_proxy``. 운영자 proxy key 사용.
     "seoul-density": [
         _hosted_proxy_req(
             "seoul_density_proxy",
@@ -218,7 +204,6 @@ K_SKILL_REQUIREMENT_MAP: dict[str, list[dict[str, Any]]] = {
             description="운영자가 발급한 서울 열린데이터광장 proxy를 통해 호출.",
         ),
     ],
-    # Manual login — PRD §9 ``manual_login``. 외부 앱/브라우저 세션 사용.
     "kakaotalk-mac": [
         _manual_login_req(
             "kakaotalk_macos_session",
@@ -226,20 +211,10 @@ K_SKILL_REQUIREMENT_MAP: dict[str, list[dict[str, Any]]] = {
             description="카카오톡 macOS 앱이 로그인된 상태로 실행되어야 한다.",
         ),
     ],
-    # No credentials required.
     "korean-spell-check": [],
 }
 
 
-# ---------------------------------------------------------------------------
-# Review-only regex hints
-# ---------------------------------------------------------------------------
-
-
-# When the importer scans a k-skill's source it logs hits against these
-# patterns so the next manual review can spot a new credential
-# requirement. **Never auto-bound** — the curated map above is the only
-# authoritative source.
 REGEX_HINTS: tuple[re.Pattern[str], ...] = (
     re.compile(r"KSKILL_[A-Z][A-Z0-9_]+", re.IGNORECASE),
     re.compile(r"API[_-]?KEY", re.IGNORECASE),

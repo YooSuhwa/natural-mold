@@ -1,6 +1,5 @@
 """Goal notice observations retained in the ordinary browser acceptance report."""
 
-# ruff: noqa: S101 -- pytest assertion statements.
 import base64
 import json
 from pathlib import Path

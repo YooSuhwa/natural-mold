@@ -86,8 +86,6 @@ class _Message:
         block.finished = finished
 
     def cumulative(self, *, final: bool) -> str:
-        # v3 can open several blocks before the first block's finish snapshot.
-        # Nothing from the later blocks is stable while an earlier one may grow.
         parts: list[str] = []
         for block in self.blocks:
             parts.extend(block.parts)
@@ -129,8 +127,6 @@ class NativeMessageGate:
     def discard(self) -> None:
         for identity, message in self._messages.items():
             if message is not None:
-                # A checked prefix might already be in the child's journal.
-                # A resumed producer cannot append independently checked fragments to it.
                 self._closed.add(identity)
                 if message.timer is not None:
                     message.timer.cancel()
@@ -246,7 +242,6 @@ class NativeMessageGate:
             self._close(identity)
             result: list[StoredProtocolEvent] = []
             if suffix:
-                # Keep the original finish cursor for the journal's related usage row.
                 delta = self._delta(event, message.identity, suffix)
                 key = [event["run_id"], event["namespace"], event["id"], identity, "checked-tail"]
                 cursor = str(uuid5(NAMESPACE_URL, json.dumps(key)))
@@ -357,8 +352,6 @@ class NativeMessageGate:
         loop = asyncio.get_running_loop()
         if message.size and message.timer is None:
             message.timer = loop.call_later(_PENDING_SECONDS, self._expire)
-        # Batch fast providers geometrically, while slow streams still publish
-        # new checked prose at least once per second when enough text has arrived.
         due = message.size - message.last_check_size >= _FIRST_CHECK_BYTES and (
             loop.time() - message.last_check_time >= 1
         )

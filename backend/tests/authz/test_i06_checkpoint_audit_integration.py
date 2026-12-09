@@ -74,7 +74,7 @@ async def _conversations(lab: RlsLab, count: int) -> list[UUID]:
             ]
             db.add_all(rows)
             await db.flush()
-            ids = [row.id for row in rows]  # read before commit expires the rows
+            ids = [row.id for row in rows]
             await db.commit()
             return ids
     finally:

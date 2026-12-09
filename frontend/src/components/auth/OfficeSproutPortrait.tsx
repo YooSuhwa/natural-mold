@@ -9,8 +9,6 @@ export type SproutPose =
 const body =
   'M60 46 C76.3 45.6 88.9 57.4 92.1 72.9 C94.2 82.8 95.5 94.1 97.4 104.8 C99.6 117.7 84.5 120.2 60 120.2 C34.5 120.2 20.7 117.1 22.9 103.9 C24.6 93.4 26.5 81.8 28.7 72.3 C32.4 56.8 45 46.4 60 46Z'
 
-// The original privacy portrait folds each jelly mitten from the shoulder to the eye.
-// All poses share Bézier segments, so interrupted transitions start at the visible contour.
 function mitten(shoulderX: number, shoulderY: number, x: number, y: number, radius: number) {
   const dx = x - shoulderX
   const dy = y - shoulderY

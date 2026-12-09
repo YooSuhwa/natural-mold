@@ -52,8 +52,6 @@ async def test_dispatch_rechecks_the_personal_binding_after_its_preflight(
 
     await recheck_room_execution(db, room, before_model=True)
     await require_room_news_selection(db, room, RoomNewsSelection(*selected), plan=cfg.access_plan)
-    # Simulate changes that became visible between preflight and acquisition of the
-    # dispatch locks. Keep stale ORM objects in the first identity map to catch cached reads.
     if change == "expired":
         await db.execute(
             update(Credential)
@@ -102,7 +100,6 @@ async def test_owned_worker_pins_news_before_the_guarded_graph_runs(
     cfg = await _configuration(db, rows)
     room = cfg.room_execution
     assert room is not None and room.run_id is not None
-    # The actual start path is responsible for resolving and binding its capability.
     cfg.tools_config = []
     user = CurrentUser(room.user_id, "requester@example.test", "Requester")
     payload = {"messages": [{"role": "user", "content": "Search for recent reports"}]}

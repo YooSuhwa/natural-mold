@@ -90,9 +90,6 @@ async def test_admin_echoes_the_json_version_as_if_match(
     assert response.status_code == 200, response.text
 
 
-# --- whether a request a model provider refused may be resent --------------------------
-
-
 async def _put_policies(client: AsyncClient, body: dict[str, object]):
     etag = (await client.get(POLICIES)).headers["ETag"]
     return await client.put(

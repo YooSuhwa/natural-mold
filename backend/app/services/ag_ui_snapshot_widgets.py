@@ -116,8 +116,6 @@ def _checkpoint_cards(
         if str(run) not in selected:
             continue
         for raw, binding in grant:
-            # The DB binding addresses a raw id inside one physical run. A second
-            # native issuer/result of unknown origin makes that association ambiguous.
             start = [item for item in issuers[raw] if item.run in (None, run)]
             end = [item for item in results[raw] if item.run in (None, run)]
             if len(start) != 1 or len(end) != 1:
@@ -159,8 +157,6 @@ def _checkpoint_cards(
                 or pointer.get("binding_id") != binding
             ):
                 continue
-            # Use the live projector for both shape and identity. Only inert pointer
-            # fields enter it; saved tool contents and private widget data stay private.
             event = stored_protocol_event(
                 run_id=str(run),
                 thread_id=str(thread),
@@ -263,8 +259,6 @@ def restore_snapshot_widgets(
             retained.append((row, link))
         elif physical := runs.get(link.physical_run_id or ""):
             merged.unreliable_run_ids.add(physical)
-    # Two public issuers cannot claim the same physical binding. Never choose one
-    # by order. Identical retained/reconstructed cards share the live activity id.
     after: dict[str, list[LinkedRow]] = defaultdict(list)
     retained_ids = {row["id"] for row, _ in retained}
     conflicts: set[str] = set()

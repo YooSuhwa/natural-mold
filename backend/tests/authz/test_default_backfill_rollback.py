@@ -46,7 +46,6 @@ async def migrated_connection(
 async def test_rollback_aborts_before_clearing_post_upgrade_conversation_owner(
     migrated_connection: AsyncConnection,
 ) -> None:
-    # Given: a newly created conversation in the migrated default organization.
     connection = migrated_connection
     table = schema_metadata(scope_columns=True).tables["conversations"]
     agent, owner = (
@@ -56,10 +55,8 @@ async def test_rollback_aborts_before_clearing_post_upgrade_conversation_owner(
     await connection.execute(
         sa.insert(table).values(id=key, agent_id=agent, user_id=owner, org_id=ORG, tenant_id=TENANT)
     )
-    # When: downgrade is attempted without a surrounding rollback/savepoint.
     with pytest.raises(ValueError, match="m82"):
         await connection.run_sync(execute, m82.downgrade)
-    # Then: neither the new owner/scope nor existing migrated data is changed.
     row = (await connection.execute(sa.select(table).where(table.c.id == key))).one()
     assert (row.user_id, row.org_id, row.tenant_id) == (owner, ORG, TENANT)
     assert (await connection.scalars(sa.select(table.c.org_id))).all() == [ORG] * 5
@@ -68,16 +65,13 @@ async def test_rollback_aborts_before_clearing_post_upgrade_conversation_owner(
 async def test_repeat_upgrade_aborts_before_adopting_new_unscoped_content(
     migrated_connection: AsyncConnection,
 ) -> None:
-    # Given: an unscoped conversation added after completion.
     connection = migrated_connection
     table = schema_metadata(scope_columns=True).tables["conversations"]
     agent = await connection.scalar(sa.select(table.c.agent_id))
     key = uuid4()
     await connection.execute(sa.insert(table).values(id=key, agent_id=agent))
-    # When: the already completed migration is rerun.
     with pytest.raises(ValueError, match="m82"):
         await connection.run_sync(execute, m82.upgrade)
-    # Then: the migration has not silently adopted the new conversation.
     row = (await connection.execute(sa.select(table).where(table.c.id == key))).one()
     assert (row.user_id, row.org_id, row.tenant_id) == (None, None, None)
 
@@ -87,7 +81,6 @@ async def test_rollback_aborts_for_new_dependency_with_sqlite_foreign_keys_disab
     migrated_connection: AsyncConnection,
     dependency: Literal["groups", "org_invitations"],
 ) -> None:
-    # Given: SQLite's default FK-disabled mode cannot protect new organization data.
     connection = migrated_connection
     metadata = schema_metadata(scope_columns=True)
     assert await connection.scalar(sa.text("PRAGMA foreign_keys")) == 0
@@ -104,10 +97,8 @@ async def test_rollback_aborts_for_new_dependency_with_sqlite_foreign_keys_disab
         case unexpected:
             assert_never(unexpected)
     await connection.execute(sa.insert(metadata.tables[dependency]).values(**values))
-    # When: rollback checks post-migration dependencies explicitly.
     with pytest.raises(ValueError, match=f"m82.*{dependency}"):
         await connection.run_sync(execute, m82.downgrade)
-    # Then: the default organization and legacy owners remain intact.
     assert await connection.scalar(sa.select(metadata.tables["organizations"].c.id)) == ORG
     assert (
         await connection.scalars(sa.select(metadata.tables["conversations"].c.org_id))
@@ -121,7 +112,6 @@ async def test_rollback_aborts_for_changed_migration_values(
     migrated_connection: AsyncConnection,
     change: Literal["owner", "scope", "credential", "user_org", "membership", "resource_owner"],
 ) -> None:
-    # Given: an original value affected by m82 has been changed after completion.
     connection = migrated_connection
     metadata = schema_metadata(scope_columns=True)
     table = metadata.tables["conversations"]
@@ -156,10 +146,8 @@ async def test_rollback_aborts_for_changed_migration_values(
             assert_never(unexpected)
     await connection.execute(statement)
     before = (await connection.execute(sa.select(table.c.user_id, table.c.org_id))).all()
-    # When: a rollback is attempted without relying on a savepoint for restoration.
     with pytest.raises(ValueError, match="m82"):
         await connection.run_sync(execute, m82.downgrade)
-    # Then: no original conversation has been changed by the failed rollback.
     assert (await connection.execute(sa.select(table.c.user_id, table.c.org_id))).all() == before
     assert await connection.scalar(sa.select(metadata.tables["organizations"].c.id)) == ORG
 
@@ -169,14 +157,11 @@ async def test_rollback_aborts_when_snapshot_is_missing_or_malformed(
     migrated_connection: AsyncConnection,
     settings: dict[str, JsonValue],
 ) -> None:
-    # Given: reserved provenance is absent or fails its typed migration contract.
     connection = migrated_connection
     metadata = schema_metadata(scope_columns=True)
     await connection.execute(sa.update(metadata.tables["tenants"]).values(settings=settings))
-    # When: rollback cannot prove which rows it originally modified.
     with pytest.raises(ValueError, match="m82"):
         await connection.run_sync(execute, m82.downgrade)
-    # Then: owner and scope values are retained without any partial rollback.
     assert (
         await connection.scalars(sa.select(metadata.tables["conversations"].c.org_id))
     ).all() == [ORG] * 4
@@ -187,7 +172,6 @@ async def test_upgrade_aborts_on_existing_default_uuid_without_provenance(
     prepared_connection: AsyncConnection,
     collision: str,
 ) -> None:
-    # Given: a preexisting default UUID is not owned by m82.
     connection = prepared_connection
     metadata = schema_metadata(scope_columns=True)
     await connection.execute(
@@ -208,10 +192,8 @@ async def test_upgrade_aborts_on_existing_default_uuid_without_provenance(
                 slug="existing",
             )
         )
-    # When: upgrade cannot prove ownership of the default IDs before any writes.
     with pytest.raises(ValueError, match="m82"):
         await connection.run_sync(execute, m82.upgrade)
-    # Then: no original conversation owner or scope has been changed.
     rows = (
         await connection.execute(
             sa.select(

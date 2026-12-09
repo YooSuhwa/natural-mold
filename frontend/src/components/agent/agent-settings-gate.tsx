@@ -11,18 +11,11 @@ import { useAgent } from '@/lib/hooks/use-agents'
 import type { RequestLevel } from '@/lib/types/access-request'
 
 const SETTINGS_LEVELS: readonly RequestLevel[] = ['viewer', 'editor']
-// A runner reaches the agent but not its configuration: the same 8.4 403 the
-// settings routes answer, so the H-01 request button is offered.
 const CONFIG_REQUIRED = new ApiError(403, 'permission_required', 'can_view_config', {
   required: 'can_view_config',
   request_access: true,
 })
 
-/**
- * Route gate of `/agents/[id]/settings` and `/visual-settings` (plan 13.9 row 2): without
- * `can_view_config` the whole route becomes the permission notice; otherwise the screen
- * gets the caller's access (read-only without `can_edit`).
- */
 export function AgentSettingsGate({ agentId, children }: { agentId: string; children: ReactNode }) {
   const { data: agent, isLoading, error, refetch } = useAgent(agentId)
 

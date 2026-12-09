@@ -22,7 +22,6 @@ pytestmark = pytest.mark.integration
 async def test_real_jwt_csrf_role_and_name_denials_create_no_purge_state(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given: the complete graph is archived and every durable owner has ACKed.
     async with registered_lifecycle_fixture(monkeypatch) as fixture:
         graph = fixture.graph
         async with actor_client(fixture, fixture.actors.direct_org_admin_id) as (client, csrf):
@@ -50,7 +49,6 @@ async def test_real_jwt_csrf_role_and_name_denials_create_no_purge_state(
             )
             await db.commit()
 
-        # When: wrong roles and then an authorized wrong name use real auth/CSRF.
         expected = (
             (fixture.actors.owner_one_id, 403),
             (fixture.actors.owner_two_id, 404),
@@ -81,7 +79,6 @@ async def test_real_jwt_csrf_role_and_name_denials_create_no_purge_state(
             )
             assert missing.status_code == 404, missing.text
 
-        # Then: denial occurred before receipt or snapshot writes.
         async with fixture.sessions() as db:
             assert (
                 await db.scalar(
@@ -104,7 +101,6 @@ async def test_real_jwt_csrf_role_and_name_denials_create_no_purge_state(
 async def test_real_jwt_csrf_exact_purge_and_replay_share_one_receipt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given: real PostgreSQL checkpoints and a fully ACKed archived graph.
     async with registered_lifecycle_fixture(monkeypatch) as fixture:
         graph = fixture.graph
         async with native_checkpointer():
@@ -116,7 +112,6 @@ async def test_real_jwt_csrf_exact_purge_and_replay_share_one_receipt(
                 assert archived.status_code == 204, archived.text
             await acknowledge_archived_runs(fixture)
 
-            # When: the admin purges and replays the same exact request.
             async with actor_client(fixture, fixture.actors.direct_org_admin_id) as (client, csrf):
                 first = await client.post(
                     f"/api/agents/{graph.root_agent_id}/purge",
@@ -148,7 +143,6 @@ async def test_real_jwt_csrf_exact_purge_and_replay_share_one_receipt(
                     headers={"X-CSRF-Token": csrf},
                 )
 
-            # Then: HTTP reports one completed durable receipt.
             assert first.status_code == 200, first.text
             assert wrong_name.status_code == 409, wrong_name.text
             assert wrong_name.json()["error"]["code"] == "AGENT_PURGE_NAME_MISMATCH"

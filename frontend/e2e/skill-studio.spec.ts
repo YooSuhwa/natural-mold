@@ -1,7 +1,6 @@
 import { test, expect } from './fixtures'
 import { mockOwnerResourcePermissions } from './helpers/resource-permissions-mock'
 
-// Phase 2 — 스킬 스튜디오 6탭 IA: 탭 내비/컨텍스트 바/스킬 스위처/빌더 인덱스.
 
 const now = '2026-07-11T00:00:00.000Z'
 
@@ -55,8 +54,6 @@ async function mockStudioApis(page: import('@playwright/test').Page) {
     if (route.request().method() === 'GET' && url.pathname === '/api/skill-builder') {
       const scoped = url.searchParams.get('skill_id')
       sessionListRequests.push(scoped)
-      // 무스코프 요청에는 다른 픽스처 — 스코핑 회귀가 세션 이력 단언으로
-      // 위장 통과하는 토톨로지를 차단한다.
       return route.fulfill({
         json: scoped === alpha.id ? [builderBrief] : [],
       })
@@ -107,17 +104,14 @@ test.describe('Skill studio IA', () => {
 
     await page.goto('/skills')
     await expect(page.getByText('Alpha Notes')).toBeVisible()
-    // 목록 탭에서는 스킬 스코프 탭이 비활성이다.
     await expect(page.getByTestId('studio-tab-source')).toBeDisabled()
     await expect(page.getByTestId('studio-context-bar')).toBeHidden()
 
-    // 행 클릭 → 소스 탭.
     await page.getByText('Alpha Notes').click()
     await page.waitForURL(/\/skills\/skill-alpha\/source/)
     await expect(page.getByTestId('studio-context-bar')).toContainText('Alpha Notes')
     await expect(page.getByTestId('studio-context-bar')).toContainText('연결 에이전트')
 
-    // 탭 내비게이션: 평가 → 버전 → 설정.
     await page.getByTestId('studio-tab-evaluation').click()
     await page.waitForURL(/\/skills\/skill-alpha\/evaluation/)
     await page.getByTestId('studio-tab-versions').click()
@@ -148,8 +142,6 @@ test.describe('Skill studio IA', () => {
     await page.getByTestId('studio-tab-builder').click()
 
     await page.waitForURL(/\/skills\/builder\?skillId=skill-alpha/)
-    // 셸이 ?skillId= 스코프를 인식해 컨텍스트 유지 — 스킬 탭이 disabled로
-    // 오표기되거나 "새 스킬 초안"으로 바뀌면 안 된다 (리뷰 R 회귀 가드).
     await expect(page.getByTestId('studio-context-bar')).toContainText('Alpha Notes')
     await expect(page.getByTestId('studio-tab-source')).toBeEnabled()
     await expect(page.getByRole('button', { name: /Alpha Notes 개선 시작/ })).toBeVisible()
@@ -159,7 +151,6 @@ test.describe('Skill studio IA', () => {
       'href',
       `/skills/builder/${builderBrief.id}`,
     )
-    // 목록 요청 자체가 skill_id로 스코프됐는지 — mock 픽스처 분기와 이중 방어.
     expect(sessionListRequests).toContain(alpha.id)
   })
 })

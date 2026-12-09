@@ -30,7 +30,6 @@ EXPECTED_CLAIMS = {
     "refresh": _IDENTITY,
     "csrf": _IDENTITY,
 }
-# The only use of a decoded payload allowed outside auth/jwt.py; raw PyJWT is banned there.
 READABLE_CLAIMS = {"sub"}
 APP_ROOT = Path(__file__).resolve().parents[2] / "app"
 
@@ -40,14 +39,12 @@ def _claims(token: str) -> set[str]:
 
 
 def test_token_claim_sets_are_pinned() -> None:
-    # Given: one token of every kind for the same user.
     user_id = uuid4()
     tokens = {
         "access": app_jwt.create_access_token(user_id, is_super_user=True),
         "refresh": app_jwt.create_refresh_token(user_id)[0],
         "csrf": app_jwt.create_csrf_token(user_id),
     }
-    # Then: no org/tenant/role claim is baked in and the decoded model matches.
     assert {kind: _claims(token) for kind, token in tokens.items()} == EXPECTED_CLAIMS
     assert set(app_jwt.TokenPayload.model_fields) == EXPECTED_CLAIMS["access"]
 
@@ -164,7 +161,6 @@ def test_scanner_allows_identity_reads_and_unrelated_payloads() -> None:
     assert _claim_reads(source) == []
 
 
-# Signs the backend-to-mcp-runtime run token with its own secret; it never decodes a token.
 _SIGN_ONLY = "mcp_runtime/tokens.py"
 
 

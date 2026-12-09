@@ -53,14 +53,12 @@ async def test_auth_injection_is_scoped_per_server_and_names_are_opaque() -> Non
         configs, per_server_timeout=1.0, total_timeout=2.0, discover=discover
     )
 
-    # Each server is handed only its own argument auth (app.mcp.sdk merges it per call).
     assert injected == {
         config["mcp_server_url"]: {"search": {"api_token": config["auth_config"]["api_token"]}}
         for config in configs
     }
     names = sorted(item.tool_name for item in prepared.tools)
     assert len(set(names)) == 2 and all(n.startswith("srv_") for n in names)
-    # The rename keeps each tool's resource key and the name its settings were saved under.
     refs = sorted((ref_of(item.tool).key, ref_of(item.tool).name) for item in prepared.tools)
     assert refs == [("mcp:tool-a", "search"), ("mcp:tool-b", "search")]
     assert {item.mcp_tool_name for item in prepared.tools} == {"search"}
