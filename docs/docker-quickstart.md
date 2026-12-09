@@ -245,7 +245,7 @@ docker compose down -v     # 중지 + 모든 볼륨 삭제: DB, 업로드·스�
 
 ## 10. 다른 작업 방식과의 관계
 
-- **uv/pnpm 개발 환경** (CLAUDE.md "로컬 개발 환경 세팅"): 코드를 고치며 hot reload로 개발할 때 씁니다.
+- **uv/Bun 개발 환경** (CLAUDE.md "로컬 개발 환경 세팅"): 코드를 고치며 hot reload로 개발할 때 씁니다.
   `docker compose up -d postgres`로 DB만 띄우고 백엔드와 프론트엔드는 호스트에서 실행할 수 있습니다.
   이 경우 `backend/.env`의 `DATABASE_URL`이 `localhost:<MOLDY_POSTGRES_PORT>`를 가리켜야 합니다.
   Docker 전체 스택과 호스트 개발 서버를 동시에 띄우면 8001·3000 포트가 겹치므로 둘 중 하나의 포트를 바꿉니다.

@@ -39,7 +39,7 @@ Preconditions:
 - The marker phrase is matched by the scripted model; natural-language requests do not
   trigger the tool call.
 - Approving runs a real Node subprocess and needs `backend/skill-node/node_modules`
-  (`docx`, `xlsx`, `pptxgenjs`; `pnpm install` at the repo root).
+  (`docx`, `xlsx`, `pptxgenjs`; `bun install` at the repo root).
 - A retry message after rejection is a regression (resume race), not flake.
 - For ~150 ms while the resume run executes, the sidebar still shows the attention icon
   (stale `interrupted` list entry). A screenshot taken right after `거부됨` can catch it;

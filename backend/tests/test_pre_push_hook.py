@@ -21,7 +21,7 @@ def test_pre_push_hook_isolates_nested_git_and_installs_locked_dev_tools(
     private_tmp.mkdir()
     stub_bin = tmp_path / "bin"
     stub_bin.mkdir()
-    for command in ("uv", "pnpm"):
+    for command in ("uv", "bun"):
         stub = stub_bin / command
         stub.write_text(
             "#!/bin/sh\n"
@@ -54,7 +54,7 @@ def test_pre_push_hook_isolates_nested_git_and_installs_locked_dev_tools(
     # Then child tools receive no repository-local Git state and uv supplies locked dev tools.
     assert result.returncode == 0, result.stderr
     assert (capture_dir / "uv-env").read_text().splitlines() == ["unset", "unset"]
-    assert (capture_dir / "pnpm-env").read_text().splitlines() == ["unset", "unset"]
+    assert (capture_dir / "bun-env").read_text().splitlines() == ["unset", "unset"]
     uv_arguments = (capture_dir / "uv-args").read_text().splitlines()
     pytest_basetemp_argument = uv_arguments[-1]
     assert pytest_basetemp_argument.startswith("--basetemp=")

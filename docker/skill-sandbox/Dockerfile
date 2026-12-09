@@ -6,12 +6,12 @@ FROM node:22-slim AS skill-node
 
 WORKDIR /app
 
-RUN corepack enable pnpm
+RUN npm install --global bun@1.4.5
 
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY package.json bun.lock bunfig.toml ./
 COPY backend/skill-node/package.json ./backend/skill-node/package.json
 COPY vendor/ ./vendor/
-RUN pnpm install --frozen-lockfile --prod --filter @moldy/skill-node-runtime... --ignore-scripts
+RUN bun install --frozen-lockfile --prod --filter @moldy/skill-node-runtime --ignore-scripts
 
 FROM node:22-slim AS node-runtime
 

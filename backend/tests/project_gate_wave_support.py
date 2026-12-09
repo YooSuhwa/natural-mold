@@ -106,7 +106,7 @@ class RepositoryProvenanceLike(Protocol):
 class TrustedToolchainLike(Protocol):
     python: Path
     node: Path
-    pnpm: Path
+    bun: Path
     uv: Path
     home: Path
     user: str
@@ -229,7 +229,7 @@ def composite_args(
     trusted = composite.TrustedToolchain(
         Path("/trusted/python"),
         Path("/trusted/node"),
-        Path("/trusted/pnpm"),
+        Path("/trusted/bun"),
         Path("/trusted/uv"),
         tmp_path,
         "tester",
@@ -241,7 +241,7 @@ def composite_args(
         {
             "python": "3.12.9",
             "node": "22.1.0",
-            "pnpm": "10.0.0",
+            "bun": "1.4.5",
         },
     )
 

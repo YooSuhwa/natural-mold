@@ -102,12 +102,12 @@ echo "[4/4] frontend :$FRONTEND_PORT (first compile is slow)"
 FRONTEND_DIR="$VERIFY_REPO/frontend/$NEXT_DIST/app"
 node "$VERIFY_SKILL_DIR/scripts/prepare-frontend.mjs" "$VERIFY_REPO" "$FRONTEND_DIR" \
   >"$RUN_DIR/logs/frontend-prepare.log" 2>&1
-(cd "$FRONTEND_DIR" && pnpm -s prepare:assets) >>"$RUN_DIR/logs/frontend-prepare.log" 2>&1
+(cd "$FRONTEND_DIR" && bun run --silent prepare:assets) >>"$RUN_DIR/logs/frontend-prepare.log" 2>&1
 set -m
 (cd "$FRONTEND_DIR" && exec env -i "PATH=$PATH" "HOME=$HOME" "TMPDIR=${TMPDIR:-/tmp}" \
   E2E_NEXT_BUILD_DIR=.next \
   NEXT_PUBLIC_API_BASE_URL="http://localhost:$BACKEND_PORT" NEXT_PUBLIC_CHAT_RUNTIME=langgraph_v3 \
-  NEXT_TELEMETRY_DISABLED=1 pnpm exec next dev --port "$FRONTEND_PORT") \
+  NEXT_TELEMETRY_DISABLED=1 bun run next dev --port "$FRONTEND_PORT") \
   >"$RUN_DIR/logs/frontend.log" 2>&1 &
 state_set "$RUN_DIR" FRONTEND_PGID "$!"
 set +m

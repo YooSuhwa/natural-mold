@@ -2,13 +2,14 @@ FROM node:22-alpine AS builder
 
 WORKDIR /app
 
-RUN corepack enable pnpm
+RUN npm install --global bun@1.4.5
 
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY package.json bun.lock bunfig.toml ./
 COPY frontend/package.json ./frontend/package.json
 COPY backend/skill-node/package.json ./backend/skill-node/package.json
 COPY vendor/ ./vendor/
-RUN pnpm install --frozen-lockfile --filter frontend...
+RUN --mount=type=cache,target=/root/.bun/install/cache \
+    BUN_CONFIG_HTTP_IDLE_TIMEOUT=30 bun install --frozen-lockfile --filter frontend
 
 COPY frontend ./frontend
 COPY backend/skill-node ./backend/skill-node
@@ -22,13 +23,11 @@ ENV NEXT_PUBLIC_API_BASE_URL=$NEXT_PUBLIC_API_BASE_URL
 ENV NEXT_PUBLIC_CHAT_RUNTIME=$NEXT_PUBLIC_CHAT_RUNTIME
 
 WORKDIR /app/frontend
-RUN pnpm build
+RUN bun run build
 
 FROM node:22-alpine AS runner
 
 WORKDIR /app
-
-RUN corepack enable pnpm
 
 COPY --from=builder /app/frontend/.next/standalone ./
 COPY --from=builder /app/frontend/.next/static ./frontend/.next/static

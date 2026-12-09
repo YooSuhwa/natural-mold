@@ -391,7 +391,7 @@ def test_gate_environment_overwrites_inherited_docker_executable(tmp_path: Path)
     trusted = toolchain.TrustedToolchain(
         Path("/trusted/python"),
         Path("/trusted/node"),
-        Path("/trusted/pnpm"),
+        Path("/trusted/bun"),
         Path("/trusted/uv"),
         tmp_path,
         "tester",

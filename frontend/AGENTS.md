@@ -117,7 +117,7 @@ E2E auth failure를 고칠 때 먼저 확인할 것:
 새 화면/컴포넌트 작업 후 아래 명령을 실행한다:
 
 ```bash
-pnpm lint:design-system
+bun run lint:design-system
 ```
 
 가드가 막는 것:
@@ -130,7 +130,7 @@ pnpm lint:design-system
 - `z-[...]`, `z-40+`, `fixed inset-*`, `absolute inset-0`, `absolute ... z-*` overlay/stacking utility — shared overlay/positioning primitive 또는 `scripts/check-design-system.mjs`의 파일별 예외로 이동
 - `text-[...]`, `leading-[...]`, `tracking-[...]`, `tracking-tight/tighter`, `outline-none`, `transition-all` — Moldy typography/focus/explicit transition 규칙 사용
 - 제품 버튼/메뉴/탭/툴바의 inline `<svg>` — `lucide-react` 또는 Moldy-owned icon primitive로 이동
-- `<Card>` 안의 `<Card>`, `moldy-card` 안의 `moldy-card`, 그리고 `<section>/<aside>`에 `moldy-card`/`moldy-panel`을 붙인 큰 surface — 현재는 `pnpm lint:design-system`의 warning baseline으로 보고된다. 새 화면을 추가할 때는 이 경고를 늘리기 전에 단일 surface + 내부 layout 또는 shared panel/tool primitive로 표현 가능한지 검토한다
+- `<Card>` 안의 `<Card>`, `moldy-card` 안의 `moldy-card`, 그리고 `<section>/<aside>`에 `moldy-card`/`moldy-panel`을 붙인 큰 surface — 현재는 `bun run lint:design-system`의 warning baseline으로 보고된다. 새 화면을 추가할 때는 이 경고를 늘리기 전에 단일 surface + 내부 layout 또는 shared panel/tool primitive로 표현 가능한지 검토한다
 - 임의 `style={...}` — 동적 layout/library API만 `scripts/check-design-system.mjs` allowlist에 이유와 함께 명시
 
 현재 허용된 inline style 및 arbitrary layout 예외는
@@ -145,7 +145,7 @@ Agent Prism marker처럼 실제 stacking 계약이 있는 경우만 허용한다
 inline SVG 예외는 data-driven chart와 브랜드/벤더 로고처럼 icon library 대체가
 부적절한 경우만 허용한다. 예외를 늘릴 때는 먼저 공용 class/토큰으로 표현 가능한지
 확인한다. 카드 구조 경고는 아직 실패 조건이 아니지만, 화면 구조 리팩토링 시
-`pnpm lint:design-system` 출력의 `section-as-card`, `nested-card`,
+`bun run lint:design-system` 출력의 `section-as-card`, `nested-card`,
 `nested-moldy-card` 후보를 우선 정리 대상으로 본다.
 
 ## i18n 정적 텍스트 규칙
@@ -157,8 +157,8 @@ inline SVG 예외는 data-driven chart와 브랜드/벤더 로고처럼 icon lib
   추가하고, 같은 key path를 `messages/en.json`에 적절한 영어로 함께 추가한다.
 - key path는 양쪽 파일에서 항상 정합되어야 한다. 한쪽만 추가하거나 이름이 어긋나면 안 된다.
 - 컴포넌트에서는 `useTranslations()` 또는 서버 컴포넌트의 `getTranslations()`를 사용한다.
-- UI copy를 추가/수정한 뒤에는 `pnpm lint:i18n`을 실행한다.
-- `pnpm lint:i18n:strict`는 영어/ASCII 정적 텍스트까지 찾는 더 넓은 점검용이다. 현재
+- UI copy를 추가/수정한 뒤에는 `bun run lint:i18n`을 실행한다.
+- `bun run lint:i18n:strict`는 영어/ASCII 정적 텍스트까지 찾는 더 넓은 점검용이다. 현재
   일부 legacy Agent Prism 문구와 코드 조각 오탐이 남아 있으므로, 새 코드에서 걸리면
   i18n으로 옮기고 기존 오탐은 가드를 좁게 조정한다.
 
@@ -200,8 +200,8 @@ inline SVG 예외는 data-driven chart와 브랜드/벤더 로고처럼 icon lib
 
 ## Frontend preflight and performance rules
 
-- Run `pnpm preflight` before build/dev diagnostics. The project expects Node 22 and installed frontend dependencies.
-- After frontend refactors run `pnpm lint`, `pnpm lint:a11y`, `pnpm lint:i18n`, `pnpm lint:design-system`, and `pnpm lint:frontend-architecture`.
+- Run `bun run preflight` before build/dev diagnostics. The project expects Node 22 and installed frontend dependencies.
+- After frontend refactors run `bun run lint`, `bun run lint:a11y`, `bun run lint:i18n`, `bun run lint:design-system`, and `bun run lint:frontend-architecture`.
 - JSX accessibility coverage lives in `eslint.a11y.config.mjs` and
   `scripts/check-jsx-a11y.mjs`. Existing warnings are baselined in
   `scripts/jsx-a11y-baseline.json`; do not update that baseline unless the

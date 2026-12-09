@@ -76,8 +76,8 @@ trace, screenshot, route mocking을 한 번에 쓰려면 Playwright가 가장 �
 필요한 패키지와 스크립트:
 
 ```bash
-pnpm add -D @playwright/test
-pnpm exec playwright install chromium
+bun add -D @playwright/test
+bun run playwright install chromium
 ```
 
 ```json
@@ -124,7 +124,7 @@ export default defineConfig({
           },
         ]),
     {
-      command: `NEXT_PUBLIC_API_BASE_URL=${apiBaseURL} pnpm dev --port ${frontendPort}`,
+      command: `NEXT_PUBLIC_API_BASE_URL=${apiBaseURL} bun run dev --port ${frontendPort}`,
       port: frontendPort,
       reuseExistingServer: true,
     },
@@ -456,7 +456,7 @@ export async function capturePage(page, feature, name) {
 
 ```bash
 cd frontend
-pnpm test:e2e
+bun run test:e2e
 ```
 
 포트 충돌이 있거나 여러 worktree를 동시에 돌리는 경우:
@@ -467,14 +467,14 @@ E2E_FRONTEND_PORT=3010 \
 E2E_BACKEND_PORT=8010 \
 E2E_BASE_URL=http://localhost:3010 \
 E2E_API_BASE_URL=http://localhost:8010 \
-pnpm test:e2e
+bun run test:e2e
 ```
 
 mock-only spec만 지정해서 돌리는 경우:
 
 ```bash
 cd frontend
-PW_SKIP_BACKEND=1 pnpm exec playwright test e2e/credentials.spec.ts
+PW_SKIP_BACKEND=1 bun run playwright test e2e/credentials.spec.ts
 ```
 
 CI에서는 다음을 추가로 고정한다.

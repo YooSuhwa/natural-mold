@@ -48,7 +48,6 @@ def safe_environment(inherited: dict[str, str], toolchain: TrustedToolchain) -> 
         "MOLDY_GATE_UV": str(toolchain.uv),
         DOCKER_ENVIRONMENT_NAME: str(toolchain.docker),
         DOCKER_IDENTITY_ENVIRONMENT_NAME: docker_identity_token(docker_identities[0]),
-        "npm_config_manage_package_manager_versions": "false",
     }
     for name in ("CI",):
         if name in inherited:
@@ -70,7 +69,7 @@ def command_for(
         case "isolated":
             executable = [str(toolchain.python)]
             if node.cwd == "frontend":
-                executable = [str(toolchain.node), str(toolchain.pnpm)]
+                executable = [str(toolchain.bun), "run"]
             command = [
                 "/bin/bash",
                 str(repo_root / "scripts" / "run-isolated-command.sh"),
@@ -92,12 +91,11 @@ def command_for(
             extra = {}
         case "e2e":
             command = [
-                str(toolchain.node),
-                str(toolchain.pnpm),
-                "--dir",
+                str(toolchain.bun),
+                "run",
+                "--cwd",
                 "frontend",
                 "test:e2e:scripted",
-                "--",
                 f"--project={node.argv[0]}",
                 *node.argv[1:],
             ]

@@ -45,8 +45,8 @@ async function loadBaseline() {
 }
 
 const eslintResult = spawnSync(
-  'pnpm',
-  ['exec', 'eslint', '-c', 'eslint.a11y.config.mjs', '--format', 'json', 'src/**/*.{tsx,jsx}'],
+  'bun',
+  ['run', 'eslint', '-c', 'eslint.a11y.config.mjs', '--format', 'json', 'src/**/*.{tsx,jsx}'],
   {
     cwd: rootDir,
     encoding: 'utf8',
@@ -130,7 +130,7 @@ if (newMessages.length > 0 || staleBaseline.length > 0) {
       printMessage(message, '  ')
     }
   }
-  console.error('Run `pnpm lint:a11y -- --update-baseline` only after reviewing the diff.')
+  console.error('Run `bun run lint:a11y --update-baseline` only after reviewing the diff.')
   process.exit(1)
 }
 

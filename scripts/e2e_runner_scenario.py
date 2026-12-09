@@ -76,8 +76,8 @@ def playwright_argv(
     project: Project, arguments: tuple[str, ...], *, selection_only: bool
 ) -> list[str]:
     command = [
-        "pnpm",
-        "exec",
+        "bun",
+        "run",
         "playwright",
         "test",
         f"--project={project}",

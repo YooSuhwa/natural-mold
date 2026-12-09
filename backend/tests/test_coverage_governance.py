@@ -162,7 +162,7 @@ def test_frontend_coverage_rejects_one_regressed_metric(tmp_path: Path) -> None:
             "source_commit": "a" * 40,
             "reviewed_runs": 2,
             "update_policy": "reviewed-manual-only",
-            "measurement_command": "pnpm exec vitest --coverage --run",
+            "measurement_command": "bun run vitest --coverage --run",
             "metrics": dict.fromkeys(("statements", "branches", "functions", "lines"), metric),
         },
     )
@@ -308,7 +308,7 @@ def _coverage_repo(tmp_path: Path, kind: str, *, source: str | None = None) -> t
         baseline = {
             "schema_version": 1,
             "source_commit": source or ancestor,
-            "measurement_command": "pnpm exec vitest --coverage --run",
+            "measurement_command": "bun run vitest --coverage --run",
             "reviewed_runs": 2,
             "metrics": {
                 name: dict(metric) for name in ("statements", "branches", "functions", "lines")
@@ -378,10 +378,10 @@ def test_coverage_runner_accepts_older_ancestor_and_fresh_external_report(
         assert not (repo / "backend/coverage.json").exists()
     else:
         assert argv == [
-            "/fixture/pnpm",
-            "--dir",
+            "/fixture/bun",
+            "run",
+            "--cwd",
             str(repo / "frontend"),
-            "exec",
             "vitest",
             "--coverage",
             "--run",

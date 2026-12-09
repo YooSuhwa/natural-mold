@@ -255,7 +255,7 @@ def test_gate_environment_binds_preflight_docker_identity(
     trusted = toolchain.TrustedToolchain(
         Path("/trusted/python"),
         Path("/trusted/node"),
-        Path("/trusted/pnpm"),
+        Path("/trusted/bun"),
         Path("/trusted/uv"),
         tmp_path,
         "tester",
@@ -284,7 +284,7 @@ def test_gate_environment_rejects_missing_docker_identity(tmp_path: Path) -> Non
     trusted = toolchain.TrustedToolchain(
         Path("/trusted/python"),
         Path("/trusted/node"),
-        Path("/trusted/pnpm"),
+        Path("/trusted/bun"),
         Path("/trusted/uv"),
         tmp_path,
         "tester",

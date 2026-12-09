@@ -18,7 +18,7 @@ cd backend && uv sync && uv run alembic upgrade head
 uv run uvicorn app.main:app --reload --port 8001
 
 # Frontend
-cd frontend && pnpm install && pnpm dev
+cd frontend && bun install && bun run dev
 ```
 
 ## 브랜치 / 커밋 규칙
@@ -49,7 +49,7 @@ cd frontend && pnpm install && pnpm dev
 - 폼 footer는 `FormFooter` 재사용 (`onCancel` + `onSubmit` + `pending`)
 - 헤더 chrome 없는 다이얼로그는 `<DialogShell.Header srOnly title="..." />`
 - 한국어 날짜는 `formatLongDate`/`formatMediumDate` (`lib/utils/format-relative-time.ts`) — KST 고정
-- 빌드: `pnpm lint && pnpm build`
+- 빌드: `bun run lint && bun run build`
 
 ### 디자인 토큰
 
@@ -59,8 +59,8 @@ cd frontend && pnpm install && pnpm dev
 
 ## PR 체크리스트
 
-- [ ] 테스트 통과 (`uv run pytest`, `pnpm build`)
-- [ ] 린트 통과 (`uv run ruff check .`, `pnpm lint`)
+- [ ] 테스트 통과 (`uv run pytest`, `bun run build`)
+- [ ] 린트 통과 (`uv run ruff check .`, `bun run lint`)
 - [ ] DB 변경 시 alembic 마이그레이션 포함
 - [ ] PR 본문에 변경 의도 + 검증 결과 명시
 - [ ] 관련 이슈 번호 연결 (있을 경우)

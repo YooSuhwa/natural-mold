@@ -34,8 +34,8 @@ All commands below are run from the repo root. `S=.agents/skills/verify-moldy/sc
   Postgres + dev servers + headless Chromium on 127.0.0.1, no external network), or ask
   them to run `! bash .agents/skills/verify-moldy/scripts/up.sh` / `! node
   .agents/skills/verify-moldy/scripts/drive.mjs <journey>` and then read the evidence.
-- `backend/.venv` (`cd backend && uv sync`), `frontend/node_modules` (`pnpm install`),
-  Playwright chromium (`cd frontend && pnpm exec playwright install chromium`).
+- `backend/.venv` (`cd backend && uv sync`), `frontend/node_modules` (`bun install`),
+  Playwright chromium (`cd frontend && bun run playwright install chromium`).
 - `curl`, `lsof`, `python3` on PATH.
 
 The backend environment must match the current lockfile, not merely exist. For example,
@@ -114,7 +114,7 @@ Give backend-dependent assertions 15–60 s timeouts.
 Each drive writes `runs/<RUN_ID>/evidence/<journey>-<timestamp>/`:
 `result.json` (status, error, output, rev), `NN-<step>.png`, `NN-<step>.aria.yml`,
 `steps.jsonl`, `console.jsonl` (console errors/warnings, page errors, HTTP 5xx),
-`trace.zip` (`cd frontend && pnpm exec playwright show-trace <path>`). Exit code 0 = pass.
+`trace.zip` (`cd frontend && bun run playwright show-trace <path>`). Exit code 0 = pass.
 
 Proof standards:
 - Drive the real user path in the browser. API calls are for preconditions and for a

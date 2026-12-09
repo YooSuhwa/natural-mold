@@ -297,7 +297,7 @@ def test_f2_e2e_child_uses_collision_free_attempt_slug(tmp_path: Path) -> None:
     toolchain = TrustedToolchain(
         Path("/python"),
         Path("/node"),
-        Path("/pnpm"),
+        Path("/bun"),
         Path("/uv"),
         tmp_path,
         "tester",
@@ -460,7 +460,7 @@ def test_composite_revalidates_final_binding_before_child_callback(
     toolchain = TrustedToolchain(
         Path("/python"),
         Path("/node"),
-        Path("/pnpm"),
+        Path("/bun"),
         Path("/uv"),
         repo,
         "x",

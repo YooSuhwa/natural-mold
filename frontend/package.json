@@ -5,13 +5,13 @@
   "license": "MIT",
   "scripts": {
     "preflight": "node scripts/preflight.mjs",
-    "preflight:full": "pnpm preflight && pnpm lint && pnpm lint:a11y && pnpm lint:type-safety && pnpm lint:e2e-hygiene && pnpm lint:i18n && pnpm lint:design-system && pnpm lint:frontend-architecture:strict && pnpm build",
+    "preflight:full": "bun run preflight && bun run lint && bun run lint:a11y && bun run lint:type-safety && bun run lint:e2e-hygiene && bun run lint:i18n && bun run lint:design-system && bun run lint:frontend-architecture:strict && bun run build",
     "prepare:assets": "node scripts/copy-rhwp-wasm.mjs",
-    "dev": "pnpm prepare:assets && next dev",
-    "build": "pnpm prepare:assets && next build --webpack",
+    "dev": "bun run prepare:assets && next dev",
+    "build": "bun run prepare:assets && next build --webpack",
     "start": "next start",
     "lint": "eslint",
-    "lint:all": "pnpm lint && pnpm lint:i18n && pnpm lint:design-system && pnpm lint:frontend-architecture && pnpm lint:a11y && pnpm lint:type-safety && pnpm lint:e2e-hygiene",
+    "lint:all": "bun run lint && bun run lint:i18n && bun run lint:design-system && bun run lint:frontend-architecture && bun run lint:a11y && bun run lint:type-safety && bun run lint:e2e-hygiene",
     "lint:a11y": "node scripts/check-jsx-a11y.mjs",
     "lint:type-safety": "node scripts/check-type-safety.mjs",
     "lint:e2e-hygiene": "node scripts/check-e2e-hygiene.mjs && node scripts/check-e2e-skip-manifest.mjs",
@@ -26,12 +26,12 @@
     "test": "vitest",
     "test:coverage": "vitest --coverage",
     "test:ui": "vitest --ui",
-    "test:e2e": "pnpm test:e2e:scripted",
+    "test:e2e": "bun run test:e2e:scripted",
     "test:e2e:scripted": "node scripts/run-e2e-lane.mjs scripted",
     "test:e2e:live": "node scripts/run-e2e-lane.mjs live",
     "test:e2e:lane-contract": "vitest run scripts/e2e-lane-contract.test.mjs scripts/e2e-prepared-lane.test.mjs",
     "test:e2e:legacy": "NEXT_PUBLIC_CHAT_RUNTIME=legacy node scripts/run-e2e-lane.mjs scripted",
-    "test:e2e:langgraph-v3": "pnpm test:e2e:langgraph-v3:functional && pnpm test:e2e:langgraph-v3:capture",
+    "test:e2e:langgraph-v3": "bun run test:e2e:langgraph-v3:functional && bun run test:e2e:langgraph-v3:capture",
     "test:e2e:langgraph-v3:functional": "NEXT_PUBLIC_CHAT_RUNTIME=langgraph_v3 node scripts/run-e2e-lane.mjs scripted e2e/chat-langgraph-v3.spec.ts e2e/draft-conversation-langgraph-v3.spec.ts e2e/chat-transcript-stability.spec.ts",
     "test:e2e:langgraph-v3:capture": "NEXT_PUBLIC_CHAT_RUNTIME=langgraph_v3 E2E_CAPTURE_TOUR=1 node scripts/run-e2e-lane.mjs scripted --project=scripted-capture e2e/chat-langgraph-v3-visual-matrix.spec.ts",
     "test:e2e:chat-transcript-stability": "NEXT_PUBLIC_CHAT_RUNTIME=langgraph_v3 node scripts/run-e2e-lane.mjs scripted e2e/draft-conversation-langgraph-v3.spec.ts e2e/chat-langgraph-v3-regressions.spec.ts e2e/chat-transcript-stability.spec.ts"
@@ -117,11 +117,5 @@
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^4.1.2"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "msw",
-      "sharp"
-    ]
   }
 }

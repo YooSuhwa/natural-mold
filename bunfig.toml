@@ -1,0 +1,2 @@
+# Next.js and the isolated test lanes load their own environment.
+env = false

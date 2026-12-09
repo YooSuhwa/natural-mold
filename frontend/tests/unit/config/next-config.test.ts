@@ -7,7 +7,7 @@ describe('Next config', () => {
   it('uses webpack for production builds until Turbopack build is stable here', () => {
     const packageJson = JSON.parse(readFileSync(resolve(__dirname, '../../../package.json'), 'utf8'))
 
-    expect(packageJson.scripts.build).toBe('pnpm prepare:assets && next build --webpack')
+    expect(packageJson.scripts.build).toBe('bun run prepare:assets && next build --webpack')
   })
 
   it('keeps the Turbopack root inside this repository workspace', () => {
@@ -16,7 +16,7 @@ describe('Next config', () => {
     expect(source).not.toMatch(/root:\s*['"]\.\.\/\.\.['"]/)
   })
 
-  it('pins the Turbopack root to the workspace root that contains pnpm-linked deps', () => {
+  it('pins the Turbopack root to the workspace root that contains bun-linked deps', () => {
     const source = readFileSync(resolve(__dirname, '../../../next.config.ts'), 'utf8')
 
     expect(source).toContain('fileURLToPath(import.meta.url)')

@@ -12,7 +12,7 @@ Update this whenever you add/change a spec or ship a user-facing feature.
 ## How to run (owned throwaway stack)
 
 Use Node 22, install locked dependencies (`uv sync --frozen` in backend,
-`pnpm install --frozen-lockfile` at the root), and start Docker. From the repo root:
+`bun install --frozen-lockfile` at the root), and start Docker. From the repo root:
 
 ```bash
 # Focused work: run only the changed feature specs first.

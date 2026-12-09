@@ -217,7 +217,7 @@ def run(arguments: list[str], repo_root: Path, inherited_environment: dict[str, 
                 request.manifest,
                 repo_root,
                 environment,
-                trusted_pnpm=toolchain.pnpm,
+                trusted_bun=toolchain.bun,
             )
         case _:
             assert_never(profile)

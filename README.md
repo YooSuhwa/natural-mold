@@ -304,7 +304,7 @@ deployments and cancels the pending approvals; releasing it needs a reason.
 ## Local development
 
 Requirements: [uv](https://docs.astral.sh/uv/) (installs Python 3.12),
-Node.js 22 (`.node-version`) with [pnpm](https://pnpm.io/), and Docker for
+Node.js 22 (`.node-version`) with [Bun 1.4.5](https://bun.com/docs/installation), and Docker for
 PostgreSQL.
 
 ```bash
@@ -321,8 +321,8 @@ uv run uvicorn app.main:app --reload --reload-dir app --port 8001
 # Frontend (http://localhost:3000), in another terminal
 cd frontend
 cp .env.example .env.local      # NEXT_PUBLIC_API_BASE_URL=http://localhost:8001
-pnpm install
-pnpm dev
+bun install
+bun run dev
 ```
 
 `backend/.env.example` turns on `E2E_SEED_USER_ENABLED`, which creates a local
@@ -335,7 +335,7 @@ links `backend/.env` to the main checkout so all worktrees share the same
 database, `ENCRYPTION_KEYS` and `JWT_SECRET`. When running several backends,
 keep the frontend port, backend port, `CORS_ALLOWED_ORIGINS` and
 `NEXT_PUBLIC_API_BASE_URL` matched, and fix the port with
-`pnpm dev -- --port <port>`. Several backends on one database can run scheduled
+`bun run dev --port <port>`. Several backends on one database can run scheduled
 jobs twice.
 
 ## Configuration
@@ -411,10 +411,10 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 |---|---|---|
 | Backend unit (SQLite in memory) | `cd backend && uv run pytest -n 4` (up to `-n 8` on a fast machine) | about 5–7 min |
 | Backend lint | `cd backend && uv run ruff check .` (Ruff 0.16.5) | seconds |
-| Frontend unit (vitest) | `cd frontend && pnpm test -- --run` | about 2.5 min |
-| Frontend checks | `pnpm lint`, `pnpm exec tsc --noEmit`, `pnpm build` | a few minutes |
+| Frontend unit (vitest) | `cd frontend && bun run test --run` | about 2.5 min |
+| Frontend checks | `bun run lint`, `bun run tsc --noEmit`, `bun run build` | a few minutes |
 | Native PostgreSQL lane (needs Docker) | `bash scripts/run-isolated-postgres-tests.sh all --manifest <file>.json` | about 6 min with the cached template database (PR #315); longer without it |
-| E2E (Playwright) | `cd frontend && pnpm test:e2e` | depends on the project |
+| E2E (Playwright) | `cd frontend && bun run test:e2e` | depends on the project |
 
 - The PostgreSQL lane starts a throwaway PostgreSQL 16 container, migrates it,
   runs the integration tests, and records what it created so it can be cleaned

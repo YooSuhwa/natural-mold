@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { cwd, exit, version } from 'node:process'
@@ -6,7 +7,15 @@ const root = cwd()
 const requiredNodeMajor = '22'
 const currentMajor = version.replace(/^v/, '').split('.')[0]
 
+const requiredBunVersion = '1.4.5'
+const bunVersion = spawnSync('bun', ['--version'], { encoding: 'utf8' }).stdout?.trim()
+
 const checks = [
+  {
+    name: 'package-manager',
+    ok: bunVersion === requiredBunVersion,
+    message: `Expected Bun ${requiredBunVersion}, got ${bunVersion ?? 'no Bun executable'}.`,
+  },
   {
     name: 'node-major',
     ok: currentMajor === requiredNodeMajor,
@@ -15,7 +24,8 @@ const checks = [
   {
     name: 'node-modules',
     ok: existsSync(join(root, 'node_modules')),
-    message: 'Missing frontend/node_modules. Run `pnpm install --frozen-lockfile` from frontend.',
+    message:
+      'Missing frontend/node_modules. Run `bun install --frozen-lockfile` from the repository root.',
   },
   {
     name: 'rhwp-wasm',
