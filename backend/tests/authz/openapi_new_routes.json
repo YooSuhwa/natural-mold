@@ -5401,6 +5401,11 @@
         "responses": {
           "200": {
             "content": {
+              "application/vnd.moldy.run-receipt+json": {
+                "schema": {
+                  "type": "object"
+                }
+              },
               "text/event-stream": {
                 "schema": {
                   "type": "string"
@@ -31850,6 +31855,41 @@
               "minLength": 1,
               "title": "Tool Call Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "physical_run_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Physical Run Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "message_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Message Id"
             }
           }
         ],

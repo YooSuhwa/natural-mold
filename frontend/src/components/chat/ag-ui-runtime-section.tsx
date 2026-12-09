@@ -1,5 +1,6 @@
 'use client'
 
+import { conversationQueryKeys } from '@/lib/query-keys/conversations'
 import { usageQueryKeys } from '@/lib/query-keys/usage'
 import {
   useCallback,
@@ -118,7 +119,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     historyWasWithheld.current = false
     if (!recovered && (samePolicy || (!previous && policyVersion === null))) return
 
-    void queryClient.resetQueries({ queryKey: ['conversations', conversationId] })
+    void queryClient.resetQueries({ queryKey: conversationQueryKeys.prefix(conversationId) })
     for (const queryKey of [conversationKeys.list(agentId), conversationKeys.globalPagesRoot]) {
       if (recovered && samePolicy) void queryClient.invalidateQueries({ queryKey })
       else void queryClient.resetQueries({ queryKey })

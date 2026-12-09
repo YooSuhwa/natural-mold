@@ -46,7 +46,7 @@ export function observeHistoryRecovery(apiBase: string) {
           void response
             .json()
             .then((body) => {
-              const snapshot = match[2] === 'history-page' ? body?.snapshot : body
+              const snapshot = match[2] === 'history-page' ? body?.history : body
               if (
                 snapshot?.threadId === match[1] &&
                 snapshot.protocolVersion === '1.0' &&

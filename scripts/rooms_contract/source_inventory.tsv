@@ -1556,7 +1556,9 @@ services/conversation_agent_context.py	resolve_agent_context	room_text_policy is
 services/conversation_agent_context.py	resolve_agent_context	specs_for_agent(db, context, agent.id)	switch
 services/conversation_agent_context.py	resolve_agent_context	str(agent.model.default_credential_id) if room and agent.model.default_credential_id else None	credential
 services/conversation_agent_context.py	resolve_agent_context	stream_attr('with_user_display_name_context')(effective_prompt, user)	switch
+services/conversation_archive_public_text.py	load_archive_public_text	ConversationRun.source == 'chat'	retain
 services/conversation_archive_public_text.py	load_archive_public_text	ConversationRun.source.in_(('start', 'chat', 'edit'))	retain
+services/conversation_archive_public_text.py	load_archive_public_text	ConversationRunInput.source == 'chat'	retain
 services/conversation_continuation_gate.py	_require_unprotected_web_policy	web_input_path(conversation.source, profile) != 'web_ingress'	web
 services/conversation_continuation_gate.py	protected_fork_producers	conversation.source not in {'ui', 'draft'}	web
 services/conversation_continuation_gate.py	require_unprotected_resume	conversation.source not in {'ui', 'draft'}	web

@@ -1,4 +1,5 @@
 import type { MessagesEnvelope } from '../src/lib/types'
+import { readAgUiSnapshot, snapshotToolCalls } from './helpers/chat-history-evidence'
 import { recordFailureUiEvidence } from './helpers/failure-ui-evidence'
 import { API_BASE, apiDeleteOk, apiGetJson, expect, test } from './fixtures'
 import {
@@ -298,9 +299,30 @@ test.describe('Chat streaming render integrity', () => {
       expect(persistedCallIds).toEqual(new Set(['call_e2e_hitl_multi_0', 'call_e2e_hitl_multi_1']))
       await expect(approveButtons).toHaveCount(0, { timeout: 30_000 })
       await expect(page.getByText(FINAL_TEXT_PARTIAL).last()).toBeVisible({ timeout: 60_000 })
-      await expect(cards).toHaveCount(2, { timeout: 30_000 })
-      await expect(page.getByText('승인됨', { exact: true })).toHaveCount(2)
-      await expect(page.getByText('모든 액션을 결정했습니다', { exact: true })).toBeVisible()
+      const toolGroup = page.getByRole('button', { name: 'execute_in_skill 2회', exact: true })
+      await expect(
+        page.getByText('모든 액션을 결정했습니다', { exact: true }).or(toolGroup).first(),
+      ).toBeVisible()
+      await page.reload()
+      await expect(toolGroup).toBeVisible({ timeout: 30_000 })
+      const snapshot = await readAgUiSnapshot(request, setup.conversationId)
+      const calls = snapshotToolCalls(snapshot.messages).filter(
+        (call) => call.function.name === 'execute_in_skill',
+      )
+      expect(calls).toHaveLength(2)
+      expect(new Set(calls.map((call) => call.id)).size).toBe(2)
+      expect(snapshot.raw.approvalDecisions).toHaveLength(2)
+      expect(snapshot.raw.approvalDecisions).toEqual(expect.arrayContaining(
+        calls.map((call, actionIndex) =>
+          expect.objectContaining({ toolCallId: call.id, actionIndex, decision: 'approve' }),
+        ),
+      ))
+      await toolGroup.click()
+      const decisions = page.getByText('승인됨', { exact: true })
+      await expect(decisions).toHaveCount(2)
+      await expect(decisions.first()).toBeVisible()
+      await expect(decisions.last()).toBeVisible()
+      await expect(approveButtons).toHaveCount(0)
       await expect(userBubbles).toHaveCount(1)
       expect(resumeCommands, 'exactly one batched resume for both actions').toHaveLength(1)
       expect(resumeCommands[0]).toMatchObject({
