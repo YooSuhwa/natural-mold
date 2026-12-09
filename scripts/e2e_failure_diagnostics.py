@@ -152,6 +152,21 @@ def _safe_location(value: object) -> FailureLocation:
     return FailureLocation(file, line, column)
 
 
+def validated_failure_count(payload: dict[str, object], detail_count: int) -> int:
+    if "unexpected_failure_count" not in payload:
+        return detail_count
+    total = payload["unexpected_failure_count"]
+    executed = payload.get("executed_ids")
+    if (
+        type(total) is not int
+        or not isinstance(executed, list)
+        or not detail_count == MAX_FAILURE_DIAGNOSTICS < total <= len(executed)
+        or payload.get("status") != "failed"
+    ):
+        _fail()
+    return total
+
+
 def parse_failure_diagnostics(value: object, project: str) -> tuple[FailureDiagnostic, ...]:
     """Parse the runner's bounded, source-only unexpected failure projection."""
     if not isinstance(value, list) or len(value) > MAX_FAILURE_DIAGNOSTICS:

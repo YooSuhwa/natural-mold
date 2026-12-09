@@ -270,8 +270,9 @@ def test_execution_parse_bounds_unexpected_failure_diagnostics(tmp_path: Path) -
         )
     )
 
-    with pytest.raises(playwright.PlaywrightReceiptError, match="unexpected_outcome_limit"):
-        playwright.parse_playwright_execution_json(receipt)
+    report = playwright.parse_playwright_execution_json(receipt)
+    assert len(report.nodes) == report.unexpected_failure_count == 17
+    assert len(report.unexpected_outcomes) == diagnostics.MAX_FAILURE_DIAGNOSTICS
 
 
 def test_validate_export_accepts_manifest_only_sanitized_source_rejection(tmp_path: Path) -> None:
@@ -375,3 +376,19 @@ def test_validate_export_rejects_source_rejection_with_persisted_raw_artifact(
 
     with pytest.raises(ManifestValidationError):
         validate_export(export, "scripted-full", tmp_path)
+
+
+@pytest.mark.parametrize("invalid_total", [True, 16, 19, "17"])
+def test_overflow_total_is_bounded_by_verified_test_ids(invalid_total: object) -> None:
+    payload = {
+        "status": "failed",
+        "executed_ids": [str(i) for i in range(18)],
+        "unexpected_failure_count": 17,
+    }
+    assert diagnostics.validated_failure_count(payload, 16) == 17
+    with pytest.raises(diagnostics.FailureDiagnosticError):
+        diagnostics.validated_failure_count(
+            {**payload, "unexpected_failure_count": invalid_total}, 16
+        )
+    with pytest.raises(diagnostics.FailureDiagnosticError):
+        diagnostics.validated_failure_count({**payload, "status": "passed"}, 16)

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Final
 
+from e2e_failure_diagnostics import MAX_FAILURE_DIAGNOSTICS
 from e2e_failure_diagnostics import FailureDiagnostic as PlaywrightOutcome
 from e2e_runner_failure_location import extract_failure_location
 from e2e_runner_failure_phase import FailurePhaseError, extract_failure_phase
@@ -38,6 +39,7 @@ class PlaywrightExecution:
     nodes: tuple[PlaywrightNode, ...]
     skipped_nodes: tuple[PlaywrightNode, ...]
     unexpected_outcomes: tuple[PlaywrightOutcome, ...]
+    unexpected_failure_count: int
 
 
 MAX_PLAYWRIGHT_SUITE_DEPTH: Final = 32
@@ -47,7 +49,6 @@ MAX_PLAYWRIGHT_RESULTS: Final = 512
 MAX_PLAYWRIGHT_STRING_LENGTH: Final = 4096
 MAX_PLAYWRIGHT_TITLE_LENGTH: Final = 1024
 MAX_PLAYWRIGHT_NODE_ID_LENGTH: Final = 2048
-MAX_UNEXPECTED_OUTCOMES: Final = 16
 PLAYWRIGHT_EXPECTED_STATUSES: Final = frozenset(
     {"passed", "failed", "timedOut", "skipped", "interrupted"}
 )
@@ -129,6 +130,7 @@ def _walk_suites(suites: list[JsonValue]) -> PlaywrightExecution:
     nodes: set[PlaywrightNode] = set()
     skipped_nodes: set[PlaywrightNode] = set()
     unexpected_outcomes: list[PlaywrightOutcome] = []
+    unexpected_failure_count = 0
     stack = [(suite, 1) for suite in reversed(suites)]
     suite_count = node_count = result_count = 0
     while stack:
@@ -204,6 +206,9 @@ def _walk_suites(suites: list[JsonValue]) -> PlaywrightExecution:
                         failure_phase = extract_failure_phase(result)
                     except FailurePhaseError as error:
                         raise PlaywrightReceiptError("invalid_failure_phase") from error
+                    unexpected_failure_count += 1
+                    if len(unexpected_outcomes) == MAX_FAILURE_DIAGNOSTICS:
+                        continue
                     unexpected_outcomes.append(
                         PlaywrightOutcome(
                             node.node_id,
@@ -213,8 +218,6 @@ def _walk_suites(suites: list[JsonValue]) -> PlaywrightExecution:
                             failure_phase,
                         )
                     )
-                    if len(unexpected_outcomes) > MAX_UNEXPECTED_OUTCOMES:
-                        raise PlaywrightReceiptError("unexpected_outcome_limit")
         for child in reversed(_child_sequence(raw_suite, "suites")):
             stack.append((child, depth + 1))
     if not nodes and not skipped_nodes:
@@ -223,12 +226,15 @@ def _walk_suites(suites: list[JsonValue]) -> PlaywrightExecution:
         tuple(sorted(nodes)),
         tuple(sorted(skipped_nodes)),
         tuple(sorted(unexpected_outcomes)),
+        unexpected_failure_count,
     )
 
 
-def parse_playwright_execution_json(path: Path) -> PlaywrightExecution:
+def parse_playwright_execution_json(
+    path: Path, *, max_bytes: int = MAX_PLAYWRIGHT_RECEIPT_BYTES
+) -> PlaywrightExecution:
     try:
-        decoded: JsonValue = json.loads(read_playwright_receipt(path))
+        decoded: JsonValue = json.loads(read_playwright_receipt(path, max_bytes=max_bytes))
     except (
         UnicodeError,
         json.JSONDecodeError,
