@@ -29,8 +29,6 @@ const INTERRUPT = {
 }
 
 test.describe('Auth card → connect → continue (E2E #5)', () => {
-  test.skip(process.env.E2E_ORG_AUTHZ !== '1', 'Requires E2E_ORG_AUTHZ=1 in the scripted-full lane')
-
   test('connects from the auth card and resumes the paused run with retry', async ({
     page,
     request,
