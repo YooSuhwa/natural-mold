@@ -11,7 +11,11 @@ from e2e_cleanup_contract import require
 from e2e_cleanup_export import SECRET, validate_export
 from e2e_cleanup_lifecycle import validate_lifecycle, validate_live_absence
 from e2e_cleanup_outcome import validate_cleanup, validate_egress, validate_outcome
-from e2e_failure_diagnostics import FailureDiagnosticError, parse_failure_diagnostics
+from e2e_failure_diagnostics import (
+    FailureDiagnosticError,
+    parse_failure_diagnostics,
+    validated_failure_count,
+)
 from e2e_runner_contract import FINAL_CAPTURE_SPECS
 from e2e_runner_manifest import FINAL_E2E_EXPORT_KEYS, FINAL_E2E_TOP_KEYS
 from postgres_cleanup_checker import ManifestValidationError, load_manifest
@@ -171,7 +175,10 @@ def validate_payload(
     )
     if final_variant:
         require(present_nested == nested_current_keys, "final_attempt_export")
-        require(set(payload) == FINAL_E2E_TOP_KEYS, "final_receipt_schema")
+        require(
+            set(payload) - {"unexpected_failure_count"} == FINAL_E2E_TOP_KEYS,
+            "final_receipt_schema",
+        )
         require(set(export) == FINAL_E2E_EXPORT_KEYS, "final_export_schema")
     if present_nested:
         require(payload.get("attempt_id") == export.get("attempt_id"), "attempt_id")
@@ -216,12 +223,12 @@ def validate_payload(
     if "unexpected_failures" not in payload and (
         payload.get("status") == "passed" or payload.get("self_test") != "normal"
     ):
-        diagnostics = ()
-    else:
-        try:
-            diagnostics = parse_failure_diagnostics(diagnostics_value, project)
-        except FailureDiagnosticError as error:
-            raise ManifestValidationError("failure_diagnostics") from error
+        diagnostics_value = []
+    try:
+        diagnostics = parse_failure_diagnostics(diagnostics_value, project)
+        validated_failure_count(payload, len(diagnostics))
+    except FailureDiagnosticError as error:
+        raise ManifestValidationError("failure_diagnostics") from error
     if rejection is not None:
         require(
             tuple((item.node_id, item.status) for item in rejection.tests)

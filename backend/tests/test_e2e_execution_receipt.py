@@ -28,7 +28,7 @@ def test_failed_run_reports_a_rejected_receipt(
 def test_failed_start_without_a_report_preserves_empty_execution(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert read_execution_receipt(tmp_path / "execution.json", 1) == ((), (), ())
+    assert read_execution_receipt(tmp_path / "execution.json", 1) == ((), (), (), 0)
     assert "missing_playwright_receipt" in capsys.readouterr().err
 
 
@@ -42,7 +42,8 @@ def test_failed_full_run_retains_ids_and_diagnostics_with_large_attachments(tmp_
     }
     path = tmp_path / "execution.json"
     path.write_text(json.dumps({"suites": [{"file": "e2e/service.spec.ts", "specs": [spec]}]}))
-    executed, skipped, failures = read_execution_receipt(path, 1)
+    executed, skipped, failures, total = read_execution_receipt(path, 1)
+    assert total == 1
     assert executed == ("scripted-full::e2e/service.spec.ts::connect",)
     assert not skipped
     assert [(f.node_id, f.status) for f in failures] == [(executed[0], "failed")]

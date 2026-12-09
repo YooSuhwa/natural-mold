@@ -23,7 +23,11 @@ from e2e_cleanup_checker import validate_live_absence as validate_e2e_live_absen
 from e2e_cleanup_checker import validate_payload as validate_e2e_payload
 from e2e_cleanup_contract import CLEANUP_FIELDS, PORTS, PROJECTS, require
 from e2e_cleanup_export_paths import _PinnedDirectory
-from e2e_failure_diagnostics import FailureDiagnosticError, parse_failure_diagnostics
+from e2e_failure_diagnostics import (
+    FailureDiagnosticError,
+    parse_failure_diagnostics,
+    validated_failure_count,
+)
 from postgres_cleanup_checker import (
     ManifestValidationError,
     load_manifest,
@@ -267,6 +271,7 @@ def _failure_metadata_state(payload: dict[str, object]) -> tuple[str, str, str, 
         return "invalid", "invalid", "invalid", "invalid"
     try:
         diagnostics = parse_failure_diagnostics(payload.get("unexpected_failures"), project)
+        count = validated_failure_count(payload, len(diagnostics))
     except FailureDiagnosticError:
         return "invalid", "invalid", "invalid", "invalid"
     phases = sorted(
@@ -278,7 +283,7 @@ def _failure_metadata_state(payload: dict[str, object]) -> tuple[str, str, str, 
     located = sum(diagnostic.location is not None for diagnostic in diagnostics)
     location = "none" if located == 0 else "one" if located == 1 else "multiple"
     return (
-        str(len(diagnostics)),
+        str(count),
         ",".join(phases) if phases else "none",
         ",".join(network_failure_codes) if network_failure_codes else "none",
         location,

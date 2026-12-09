@@ -69,6 +69,7 @@ def _run(
     executed_ids: tuple[str, ...] = ()
     skipped_ids: tuple[str, ...] = ()
     diagnostics: tuple[PlaywrightOutcome, ...] = ()
+    unexpected_failure_count = 0
     export = ExportReceipt(False, None, (), ())
     cleanup: dict[str, bool | None] = empty_cleanup()
     status, reason, child_exit = "failed", "not_started", 70
@@ -163,8 +164,8 @@ def _run(
         execution_receipt = (
             resources.run_root / "frontend/test-results" / project / "execution.json"
         )
-        executed_ids, executed_skips, diagnostics = read_execution_receipt(
-            execution_receipt, execution.returncode
+        executed_ids, executed_skips, diagnostics, unexpected_failure_count = (
+            read_execution_receipt(execution_receipt, execution.returncode)
         )
         if execution.returncode == 0 and (
             executed_ids != selected_ids or executed_skips != skipped_ids
@@ -276,6 +277,7 @@ def _run(
         executed_ids=executed_ids,
         skipped_ids=skipped_ids,
         unexpected_failures=diagnostics,
+        unexpected_failure_count=unexpected_failure_count,
         facts=resource_facts(resources, run_id),
         export=export,
         egress=egress,

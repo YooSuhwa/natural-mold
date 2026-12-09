@@ -15,7 +15,7 @@ from e2e_runner_playwright import (
 
 def read_execution_receipt(
     path: Path, child_exit_code: int
-) -> tuple[tuple[str, ...], tuple[str, ...], tuple[PlaywrightOutcome, ...]]:
+) -> tuple[tuple[str, ...], tuple[str, ...], tuple[PlaywrightOutcome, ...], int]:
     try:
         report = parse_playwright_execution_json(path, max_bytes=MAX_FILE_BYTES)
     except PlaywrightReceiptError as error:
@@ -24,11 +24,12 @@ def read_execution_receipt(
                 "Playwright execution report unavailable: missing_playwright_receipt",
                 file=sys.stderr,
             )
-            return (), (), ()
+            return (), (), (), 0
         print(f"Playwright execution report rejected: {error}", file=sys.stderr)
         raise
     return (
         tuple(node.node_id for node in report.nodes),
         tuple(node.node_id for node in report.skipped_nodes),
         report.unexpected_outcomes,
+        report.unexpected_failure_count,
     )
