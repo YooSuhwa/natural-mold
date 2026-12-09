@@ -11,7 +11,7 @@ import pytest
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
-    parser.addoption("--unit-shard", type=int, choices=(1, 2))
+    parser.addoption("--unit-shard", type=int, choices=(1, 2, 3, 4))
     parser.addoption("--unit-receipt", type=Path)
 
 
@@ -36,7 +36,7 @@ class UnitShard:
         items[:] = [
             item
             for item in items
-            if hashlib.sha256(item.nodeid.split("::", 1)[0].encode()).digest()[-1] % 2 == self.index
+            if hashlib.sha256(item.nodeid.split("::", 1)[0].encode()).digest()[-1] % 4 == self.index
         ]
         if os.getenv("PYTEST_XDIST_WORKER", "master") in {"gw0", "master"}:
             self.collection.write_text(

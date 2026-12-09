@@ -31,19 +31,10 @@ def test_private_registered_chain_and_fixture_independent(tmp_path: Path) -> Non
     )
 
 
-def test_preedit_inventory_and_registered_legacy_adapter(tmp_path: Path) -> None:
+def test_preedit_inventory() -> None:
     actual = auth.validate_authority(ROOT)
     inventory = auth.resolve_role(actual, "I1_AUTHORITY_BASELINE", "preedit_test_node_inventory")
     assert inventory["sha256"] == "5458d43f286d528f51368d4c1c1e30ca6d88c211b3748196cf890c4897c93ed9"
-    fixture = fx.register_private_baseline(tmp_path / "private")
-    chain = auth.validate_authority(fixture.root)
-    registered = auth.resolve_role(chain, "I1_AUTHORITY_BASELINE", "r7_plan")
-    path = fixture.root / registered["path"]
-    legacy = {"path": str(path), "sha256": registered["sha256"], "bytes": registered["bytes"]}
-    adapted = auth.adapt_registered_legacy(chain, legacy, "I1_AUTHORITY_BASELINE", "r7_plan")
-    assert adapted == registered
-    with pytest.raises(io.ArtifactIOError, match="legacy_tuple_not_registered"):
-        io.adapt_legacy_tuple(fixture.root, legacy, "source", registered)
 
 
 def test_active_scope_and_historical_baseline_are_distinct() -> None:

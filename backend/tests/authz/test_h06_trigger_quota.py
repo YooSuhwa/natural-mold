@@ -16,7 +16,7 @@ from tests.authz.h06_support import fresh_limits, set_agent_limit, spend
 from tests.authz.test_f08_trigger_blocked import _fire, _install, _runnable, _state, _trigger
 
 __all__ = ["fresh_limits"]
-pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("fresh_limits")]
+pytestmark = pytest.mark.usefixtures("fresh_limits")
 
 
 def test_quota_is_a_transient_block_reason() -> None:

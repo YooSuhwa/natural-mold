@@ -109,9 +109,11 @@ def run_gate(
     artifact: Path | None = None,
 ) -> None:
     if (shard is None) != (artifact is None) or (
-        shard is not None and (kind != "backend" or shard not in (1, 2))
+        shard is not None and (kind != "backend" or shard not in (1, 2, 3, 4))
     ):
-        raise CoverageContractError("backend shards require an artifact directory and index 1 or 2")
+        raise CoverageContractError(
+            "backend shards require an artifact directory and index 1 through 4"
+        )
     if workers is not None and (kind != "backend" or workers < 1):
         raise CoverageContractError("parallel coverage workers apply only to the backend")
     baseline = repo_root / kind / "quality/coverage-baseline.json"
@@ -137,6 +139,9 @@ def run_gate(
                 coverage_args = [
                     "-p",
                     "tests.unit_shard_plugin",
+                    "-rsxX",
+                    "--ignore=tests/external",
+                    "--ignore=tests/authz/test_i09_tls_lane.py",
                     f"--unit-shard={shard}",
                     f"--unit-receipt={report_root / 'receipt.json'}",
                     "--cov-config=quality/shard.coveragerc",
@@ -200,11 +205,17 @@ def main() -> int:
         type=int,
         help="backend only: measure with pytest-xdist so one run is both suite and gate",
     )
-    parser.add_argument("--shard", type=int, choices=(1, 2))
+    parser.add_argument("--shard", type=int, choices=(1, 2, 3, 4))
     parser.add_argument("--artifact", type=Path)
     args = parser.parse_args()
     repo_root = Path(__file__).resolve().parent.parent
-    run_gate(args.kind, repo_root, workers=args.workers, shard=args.shard, artifact=args.artifact)
+    run_gate(
+        args.kind,
+        repo_root,
+        workers=args.workers,
+        shard=args.shard,
+        artifact=args.artifact,
+    )
     return 0
 
 

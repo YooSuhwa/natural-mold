@@ -171,13 +171,18 @@ def test_child_timeout_budgets_cover_full_sharded_and_focused_lanes(monkeypatch)
 
     assert set(observed) == set(modes)
     assert (
-        observed["all"] == observed["shard-1"] == observed["shard-2"] == observed["shard-3"] == 1800
+        observed["all"]
+        == observed["shard-1"]
+        == observed["shard-2"]
+        == observed["shard-3"]
+        == observed["shard-4"]
+        == 1800
     )
     assert observed["company-administration"] == 1200
     assert {
         timeout
         for mode, timeout in observed.items()
-        if mode not in {"all", "shard-1", "shard-2", "shard-3", "company-administration"}
+        if mode not in {"all", "shard-1", "shard-2", "shard-3", "shard-4", "company-administration"}
     } == {600}
 
 
