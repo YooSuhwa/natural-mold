@@ -49,6 +49,7 @@ ExternalScenarioKind = Literal[
     "all",
     "shard-1",
     "shard-2",
+    "shard-3",
     "migration-roundtrip",
     "stream-resume",
     "run-lifecycle+stream-resume",
@@ -60,6 +61,7 @@ ScenarioKind = Literal[
     "all",
     "shard-1",
     "shard-2",
+    "shard-3",
     "migration-roundtrip",
     "stream-resume",
     "run-lifecycle+stream-resume",
@@ -384,7 +386,7 @@ def run_test_child(env: dict[str, str], kind: ScenarioKind) -> tuple[int, str]:
         ],
     }
     timeout = {"all": 1800, "company-administration": 1200}.get(kind, 600)
-    if kind in {"shard-1", "shard-2"}:
+    if kind in {"shard-1", "shard-2", "shard-3"}:
         command = commands["all"]
         env = {**env, "MOLDY_PG_SHARD": kind}
         timeout = 1800

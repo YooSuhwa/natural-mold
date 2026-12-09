@@ -16,6 +16,7 @@ _PG_MODES: Final = frozenset(
     {
         "shard-1",
         "shard-2",
+        "shard-3",
         "all",
         "migration-roundtrip",
         "stream-resume",

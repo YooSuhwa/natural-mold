@@ -467,6 +467,7 @@ def run_cli(run_scenario: ScenarioRunner, build_early_interrupt: EarlyInterruptB
             "all",
             "shard-1",
             "shard-2",
+            "shard-3",
             "migration-roundtrip",
             "self-test",
             "stream-resume",
@@ -507,6 +508,7 @@ def run_cli(run_scenario: ScenarioRunner, build_early_interrupt: EarlyInterruptB
                 "all",
                 "shard-1",
                 "shard-2",
+                "shard-3",
                 "migration-roundtrip",
                 "stream-resume",
                 "run-lifecycle+stream-resume",
@@ -542,6 +544,7 @@ def run_cli(run_scenario: ScenarioRunner, build_early_interrupt: EarlyInterruptB
                 in {
                     "shard-1",
                     "shard-2",
+                    "shard-3",
                     "migration-roundtrip",
                     "stream-resume",
                     "run-lifecycle+stream-resume",

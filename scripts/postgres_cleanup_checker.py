@@ -215,6 +215,7 @@ def validate_payload(payload: dict[str, object]) -> None:
             "all"
             | "shard-1"
             | "shard-2"
+            | "shard-3"
             | "migration-roundtrip"
             | "stream-resume"
             | "run-lifecycle+stream-resume"
@@ -225,7 +226,7 @@ def validate_payload(payload: dict[str, object]) -> None:
             _require(payload.get("concurrent_pair") is False, "concurrent_pair")
             if mode == "all":
                 scenario_reason = "all_scenarios"
-            elif mode in {"shard-1", "shard-2"}:
+            elif mode in {"shard-1", "shard-2", "shard-3"}:
                 scenario_reason = "shard_scenarios"
             elif mode == "migration-roundtrip":
                 scenario_reason = "migration_roundtrip_scenarios"
