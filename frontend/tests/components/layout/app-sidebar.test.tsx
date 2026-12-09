@@ -2,20 +2,8 @@ import { render, screen, userEvent } from '../../test-utils'
 import { AppSidebar } from '@/components/layout/app-sidebar'
 import { mockAgentSummaryList } from '../../mocks/fixtures'
 
-vi.mock('next/link', () => ({
-  default: ({
-    children,
-    href,
-    ...props
-  }: {
-    children: React.ReactNode
-    href: string
-    [key: string]: unknown
-  }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
+vi.mock('next/link', async () => ({
+  default: (await import('../../mocks/next-link')).NextLinkMock,
 }))
 
 const mockUseAgentSummaries = vi.fn()
@@ -240,7 +228,9 @@ describe('AppSidebar', () => {
 
     render(<AppSidebar />)
 
-    await user.click(screen.getByRole('link', { name: '새 에이전트' }))
+    const newAgentLink = screen.getByRole('link', { name: '새 에이전트' })
+    newAgentLink.addEventListener('click', (event) => event.preventDefault(), { once: true })
+    await user.click(newAgentLink)
 
     expect(sidebarMocks.setOpen).toHaveBeenCalledWith(true)
   })
