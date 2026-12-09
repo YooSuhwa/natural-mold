@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
 from typing import Literal
 
 from pydantic import (
@@ -15,6 +14,8 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+
+from app.schemas.timestamp import UtcDatetime
 
 AvatarMode = Literal["auto", "initials", "image"]
 EditableAvatarMode = Literal["auto", "initials"]
@@ -80,8 +81,8 @@ class UserResponse(BaseModel):
     avatar_image_url: str | None = None
     is_super_user: bool
     is_active: bool = True
-    created_at: datetime
-    last_login_at: datetime | None = None
+    created_at: UtcDatetime
+    last_login_at: UtcDatetime | None = None
 
 
 class ProfileUpdateRequest(BaseModel):

@@ -1,3 +1,4 @@
+import { scriptedModelId } from './helpers/scripted-model'
 import type { APIRequestContext, Page } from '@playwright/test'
 import {
   API_BASE,
@@ -14,8 +15,6 @@ import { commandMethod } from './helpers/run-start'
 export { commandMethod }
 
 export const DOCX_SKILL_SLUG = 'docx-document'
-export const SCRIPTED_PROVIDER = 'e2e_scripted'
-export const SCRIPTED_MODEL = 'document-artifact-scripted'
 export const FINAL_TEXT = 'E2E LangGraph v3 validation complete'
 export const REPORT_FILE = 'moldy-langgraph-v3-report.md'
 export const NOTES_FILE = 'moldy-langgraph-v3-notes.txt'
@@ -40,15 +39,6 @@ export function stringField(record: Record<string, unknown>, key: string, label:
   const value = record[key]
   if (typeof value === 'string' && value) return value
   throw new Error(`${label} did not include ${key}`)
-}
-
-async function scriptedModelId(request: APIRequestContext): Promise<string> {
-  const models = records(await apiGetJson(request, `${API_BASE}/api/models`), 'models')
-  const model = models.find(
-    (row) => row.provider === SCRIPTED_PROVIDER && row.model_name === SCRIPTED_MODEL,
-  )
-  if (!model) throw new Error('E2E scripted model is not seeded')
-  return stringField(model, 'id', 'scripted model')
 }
 
 async function docxMarketplaceItem(request: APIRequestContext): Promise<Record<string, unknown>> {

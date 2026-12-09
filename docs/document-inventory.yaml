@@ -3,6 +3,9 @@ documents:
   - path: .agents/skills/delete-comment/SKILL.md
     lifecycle: canonical-current
     status: current
+  - path: .agents/skills/verify-trigger-admission/SKILL.md
+    lifecycle: reference/spec
+    status: reference
   - path: AGENTS.md
     lifecycle: canonical-current
     status: current

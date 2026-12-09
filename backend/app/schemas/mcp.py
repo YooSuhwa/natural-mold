@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.mcp_server import STATUSES, TRANSPORTS
 from app.schemas.credential_binding import CredentialMode
+from app.schemas.timestamp import UtcDatetime
 
 Transport = Literal["stdio", "sse", "streamable_http"]
 Status = Literal["unknown", "connected", "auth_needed", "unreachable", "disabled"]
@@ -70,11 +70,11 @@ class McpToolResponse(BaseModel):
     enabled: bool = True
     review_state: Literal["pending", "approved", "rejected"] = "approved"
     pending_version: McpToolPendingVersion | None = None
-    reviewed_at: datetime | None = None
+    reviewed_at: UtcDatetime | None = None
     approval_default: dict[str, Any] | None = None
-    last_seen_at: datetime | None = None
-    created_at: datetime
-    updated_at: datetime
+    last_seen_at: UtcDatetime | None = None
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
 
 
 class McpToolReviewRequest(BaseModel):
@@ -98,7 +98,7 @@ class McpToolBlockView(BaseModel):
     display_name: str | None = None
     member_count: int | None = None
     granted_by: uuid.UUID | None = None
-    granted_at: datetime
+    granted_at: UtcDatetime
 
 
 class McpToolBlockList(BaseModel):
@@ -120,17 +120,17 @@ class McpServerResponse(BaseModel):
     credential_mode: CredentialMode = "none"
     credential_definition_key: str | None = None
     status: str
-    last_pinged_at: datetime | None = None
+    last_pinged_at: UtcDatetime | None = None
     last_tool_count: int | None = None
     last_error: str | None = None
     is_system: bool = False
     health_status: str | None = None
-    health_polled_at: datetime | None = None
+    health_polled_at: UtcDatetime | None = None
     health_message: str | None = None
     approval_default: dict[str, Any] | None = None
     registration_state: Literal["approved", "pending", "rejected"] = "approved"
-    created_at: datetime
-    updated_at: datetime
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
 
 
 class McpServerDetailResponse(McpServerResponse):

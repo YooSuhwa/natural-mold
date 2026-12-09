@@ -259,11 +259,8 @@ def _matching_ledger_entries(
     return [
         entry
         for entry in entries
-        if isinstance(entry.get("arguments"), dict)
-        and (
-            entry["arguments"].get("commit_sha") == commit_sha
-            or entry["arguments"].get("commit") == commit_sha
-        )
+        if isinstance(arguments := entry.get("arguments"), dict)
+        and (arguments.get("commit_sha") == commit_sha or arguments.get("commit") == commit_sha)
     ]
 
 
@@ -283,14 +280,14 @@ def _commit_receipts(
         for entry in candidates
         if entry.get("status") == "passed"
         and (not require_owner or _is_owner_task(entry.get("task_id"), owner))
-        and isinstance(entry.get("action_class"), str)
+        and isinstance(action := entry.get("action_class"), str)
         and (
-            entry["action_class"] == "commit"
-            or "commit" in entry["action_class"].split("_")
-            or "committed" in entry["action_class"].split("_")
+            action == "commit"
+            or "commit" in action.split("_")
+            or "committed" in action.split("_")
             or (
                 commit_sha == "a42a33c55a8de2bf8f4f239eb33695487f69cac0"
-                and entry["action_class"] == "probe_receipts"
+                and action == "probe_receipts"
             )
         )
     ]
@@ -326,7 +323,7 @@ def validate_history(
 ) -> dict[str, JSONValue]:
     legacy = {item.commit_sha: item for item in contract.legacy_exceptions}
     observed_primary: list[str] = []
-    repairs: list[dict[str, JSONValue]] = []
+    repairs: list[JSONValue] = []
     for commit in commits:
         exception = legacy.get(commit.sha)
         if exception is not None:
@@ -359,8 +356,8 @@ def validate_history(
             "invalidates_receipt",
         )
         if not any(
-            isinstance(item.get("arguments"), dict)
-            and any(item["arguments"].get(key) == invalidated[0] for key in receipt_keys)
+            isinstance(arguments := item.get("arguments"), dict)
+            and any(arguments.get(key) == invalidated[0] for key in receipt_keys)
             for item in matching
         ):
             raise PlanHistoryError(f"Plan-Fix receipt is not ledger-bound: {commit.sha}")

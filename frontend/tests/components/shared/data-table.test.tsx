@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import type { ColumnDef } from '@tanstack/react-table'
 import { render, screen, userEvent } from '../../test-utils'
 import { DataTable } from '@/components/ui/data-table'
@@ -40,6 +41,53 @@ const columns: ColumnDef<Row>[] = [
 ]
 
 describe('DataTable', () => {
+  it('keeps nested controls and portal clicks separate from row activation', async () => {
+    const openRow = vi.fn()
+    const toggle = vi.fn()
+    const user = userEvent.setup()
+    render(
+      <DataTable<Row>
+        columns={[
+          ...columns,
+          {
+            id: 'actions',
+            cell: () => (
+              <>
+                <button type="button" onClick={toggle}>
+                  <span>Select item</span>
+                </button>
+                <span
+                  role="button"
+                  tabIndex={0}
+                  onClick={toggle}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') toggle()
+                  }}
+                >
+                  Change selection
+                </span>
+                {createPortal(<div>Dialog content</div>, document.body)}
+              </>
+            ),
+          },
+        ]}
+        data={[{ id: '1', name: 'Example' }]}
+        onRowClick={openRow}
+      />,
+    )
+
+    await user.click(screen.getByText('Select item'))
+    expect(toggle).toHaveBeenCalledTimes(1)
+    expect(openRow).not.toHaveBeenCalled()
+    await user.click(screen.getByText('Change selection'))
+    expect(toggle).toHaveBeenCalledTimes(2)
+    expect(openRow).not.toHaveBeenCalled()
+    await user.click(screen.getByText('Dialog content'))
+    expect(openRow).not.toHaveBeenCalled()
+    await user.click(screen.getByText('Example'))
+    expect(openRow).toHaveBeenCalledExactlyOnceWith({ id: '1', name: 'Example' })
+  })
+
   it('uses Korean default empty text', () => {
     render(<DataTable columns={columns} data={[]} />)
 

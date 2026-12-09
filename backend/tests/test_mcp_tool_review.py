@@ -4,6 +4,7 @@ version, and only a server manager's decision moves either."""
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -180,6 +181,8 @@ async def test_a_discovered_tool_is_hidden_until_approved(
     assert listed["review_state"] == "pending"
     assert listed["pending_version"]["description"] == "send a message"
     tool = await _tool(db, server)
+    assert tool.last_seen_at is not None
+    assert datetime.fromisoformat(listed["last_seen_at"]) == tool.last_seen_at.replace(tzinfo=UTC)
     assert not review.is_usable(tool)
     assert (await client.get("/api/mcp-servers/all-tools")).json() == []
     note = await db.scalar(

@@ -1,7 +1,6 @@
-import type { APIRequestContext } from '@playwright/test'
 
 import { API_BASE, apiGetJson, apiPostJson, isRecord, loginApi, test, expect } from './fixtures'
-import { isSeededScriptedModel } from './helpers/scripted-model'
+import { scriptedModelId } from './helpers/scripted-model'
 
 
 interface OrgRow {
@@ -20,13 +19,6 @@ function orgRows(value: unknown): OrgRow[] {
       typeof row.name === 'string' &&
       typeof row.tenant_id === 'string',
   )
-}
-
-async function scriptedModelId(request: APIRequestContext): Promise<string> {
-  const models = await apiGetJson(request, `${API_BASE}/api/models`)
-  const model = Array.isArray(models) ? models.find(isSeededScriptedModel) : undefined
-  if (!isRecord(model) || typeof model.id !== 'string') throw new Error('no scripted model')
-  return model.id
 }
 
 function idOf(value: unknown, label: string): string {

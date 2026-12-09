@@ -110,6 +110,27 @@ function skipNeedsReview(callExpression) {
   return !secondArg || !hasNonEmptyStringLiteral(secondArg)
 }
 
+function comparesScriptedProvider(node, providerNames) {
+  if (
+    ts.isBinaryExpression(node) &&
+    [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.EqualsEqualsToken].includes(
+      node.operatorToken.kind,
+    )
+  ) {
+    const sides = [node.left, node.right]
+    const provider = sides.some(
+      (side) => ts.isPropertyAccessExpression(side) && side.name.text === 'provider',
+    )
+    const scripted = sides.some(
+      (side) =>
+        (isStringLiteralLike(side) && side.text === 'e2e_scripted') ||
+        (ts.isIdentifier(side) && providerNames.has(side.text)),
+    )
+    if (provider && scripted) return true
+  }
+  return ts.forEachChild(node, (child) => comparesScriptedProvider(child, providerNames)) || false
+}
+
 export function findE2eHygieneIssues(source, filePath) {
   const sourceFile = ts.createSourceFile(
     filePath,
@@ -119,6 +140,20 @@ export function findE2eHygieneIssues(source, filePath) {
     ts.ScriptKind.TSX,
   )
   const issues = []
+  const providerNames = new Set()
+  for (const statement of sourceFile.statements) {
+    if (!ts.isVariableStatement(statement)) continue
+    for (const declaration of statement.declarationList.declarations) {
+      if (
+        ts.isIdentifier(declaration.name) &&
+        declaration.initializer &&
+        isStringLiteralLike(declaration.initializer) &&
+        declaration.initializer.text === 'e2e_scripted'
+      ) {
+        providerNames.add(declaration.name.text)
+      }
+    }
+  }
 
   function visit(node, sent = new Set()) {
     if (ts.isFunctionLike(node)) sent = new Set(sent)
@@ -164,6 +199,24 @@ export function findE2eHygieneIssues(source, filePath) {
               expression,
               'unscoped-chat-message',
               'assert sent text inside its message bubble',
+            ),
+          )
+        }
+
+        if (
+          filePath.startsWith('e2e/') &&
+          name === 'find' &&
+          node.arguments[0] &&
+          comparesScriptedProvider(node.arguments[0], providerNames)
+        ) {
+          issues.push(
+            issue(
+              sourceFile,
+              source,
+              filePath,
+              node,
+              'scripted-model-selection',
+              'Use scriptedModelId(request) from helpers/scripted-model, or models.find(isSeededScriptedModel) for an existing catalog.',
             ),
           )
         }

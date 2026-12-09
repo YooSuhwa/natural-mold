@@ -6,7 +6,7 @@ import {
   setupLangGraphV3Agent,
 } from '../langgraph-v3-helpers'
 import { capture, captureLocator, DESKTOP_VIEWPORT, settle, warmUpChatRoute } from './_capture-helpers'
-import { isSeededScriptedModel } from '../helpers/scripted-model'
+import { scriptedModelId } from '../helpers/scripted-model'
 
 
 const WAVE = 'wave1-scenario'
@@ -22,14 +22,6 @@ async function findOpenWikiTemplateId(request: APIRequestContext): Promise<strin
   )
   if (!isRecord(tpl) || typeof tpl.id !== 'string') throw new Error('OpenWiki template missing')
   return tpl.id
-}
-
-async function findScriptedModelId(request: APIRequestContext): Promise<string> {
-  const models = await apiGetJson(request, `${API_BASE}/api/models`)
-  if (!Array.isArray(models)) throw new Error('models list failed')
-  const model = models.find(isSeededScriptedModel)
-  if (!isRecord(model) || typeof model.id !== 'string') throw new Error('scripted model missing')
-  return model.id
 }
 
 async function createConversation(
@@ -74,7 +66,7 @@ test.describe('Wave 1 scenario captures', () => {
     const { csrfHeaders } = setup
 
     const templateId = await findOpenWikiTemplateId(request)
-    const modelId = await findScriptedModelId(request)
+    const modelId = await scriptedModelId(request)
     const onboardAgent = await apiPostJson(request, `${API_BASE}/api/agents`, csrfHeaders, {
       name: OPENWIKI_TEMPLATE_NAME,
       system_prompt: 'wave1 onboarding demo',

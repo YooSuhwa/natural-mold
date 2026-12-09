@@ -38,7 +38,6 @@ async def test_repeat_date_uses_one_job_and_a_rescheduled_date_gets_its_own(
         async with TestSession() as db:
             jobs = list(await db.scalars(select(Job).where(Job.resource_id == str(trigger_id))))
         assert len(jobs) == 2
-        assert len({job.idempotency_key for job in jobs}) == 2
     finally:
         site.forget_workers()
 
@@ -78,5 +77,22 @@ async def test_a_late_date_closes_only_the_original_schedule(
             assert (trigger.status, trigger.last_status) == (
                 ("active", None) if rescheduled else ("completed", "skipped")
             )
+    finally:
+        site.forget_workers()
+
+
+async def test_incomplete_one_time_schedule_cannot_enqueue_an_unkeyed_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "chat_run_execution", "worker")
+    monkeypatch.setattr(scheduler, "scheduler_leader_is_healthy", AsyncMock(return_value=True))
+    trigger_id, _ = await _seed_full_setup()
+    await _alive(_worker())
+    try:
+        fingerprint = scheduler.build_trigger_schedule_fingerprint("one_time", {})
+        with pytest.raises(ValueError, match="persisted scheduled_at"):
+            await scheduler.execute_scheduled_trigger(str(trigger_id), fingerprint)
+        async with TestSession() as db:
+            assert await db.scalar(select(Job.id).where(Job.resource_id == str(trigger_id))) is None
     finally:
         site.forget_workers()

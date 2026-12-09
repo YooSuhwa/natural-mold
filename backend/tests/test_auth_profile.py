@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from io import BytesIO
+from uuid import UUID
 
 import pytest
 from httpx import AsyncClient
 from PIL import Image
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.models.user import User
 from tests.conftest import register_session
 
 
@@ -21,6 +25,23 @@ def _png_bytes() -> bytes:
     buf = BytesIO()
     Image.new("RGB", (96, 80), color=(24, 144, 112)).save(buf, format="PNG")
     return buf.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_account_creation_instant_round_trips_through_register_and_me(
+    raw_client: AsyncClient, db: AsyncSession
+) -> None:
+    session = await register_session(
+        raw_client, email="account-time@test.com", display_name="Account time"
+    )
+    response = await raw_client.get("/api/auth/me")
+    assert response.status_code == 200
+    registered = session.body["user"]
+    account = await db.get(User, UUID(registered["id"]))
+    assert account is not None
+    stored_utc = account.created_at.replace(tzinfo=UTC)
+    for user in (registered, response.json()):
+        assert datetime.fromisoformat(user["created_at"]) == stored_utc
 
 
 @pytest.mark.asyncio

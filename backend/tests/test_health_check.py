@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -375,6 +376,7 @@ async def test_history_endpoint_returns_recent_rows(client: AsyncClient) -> None
     assert len(body) == 3
     assert body[0]["target_id"] == str(model.id)
     assert body[0]["status"] == "healthy"
+    assert datetime.fromisoformat(body[0]["checked_at"]).utcoffset() == timedelta(0)
 
 
 @pytest.mark.asyncio
@@ -399,6 +401,7 @@ async def test_models_summary_returns_latest_per_model(client: AsyncClient) -> N
     assert len(body) == 1
     assert body[0]["target_id"] == str(model.id)
     assert body[0]["status"] == "healthy"
+    assert datetime.fromisoformat(body[0]["checked_at"]).utcoffset() == timedelta(0)
 
 
 @pytest.mark.asyncio

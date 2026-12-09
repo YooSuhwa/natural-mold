@@ -23,11 +23,13 @@ from app.jobs.worker import Worker
 from app.models.agent_trigger import AgentTrigger
 from app.models.agent_trigger_run import AgentTriggerRun
 from app.models.job import Job
+from app.scheduler import build_trigger_schedule_fingerprint
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.job_wait_helpers import waiting_for_job
 from tests.test_trigger_executor import _seed_full_setup
 
 INVOKE = "app.agent_runtime.trigger_executor.execute_agent_invoke"
+INTERVAL = build_trigger_schedule_fingerprint("interval", {"minutes": 5})
 EXECUTOR_SESSION = "app.agent_runtime.trigger_executor.async_session"
 
 
@@ -74,7 +76,7 @@ async def test_a_firing_runs_here_with_the_api_override(monkeypatch: pytest.Monk
     trigger_id, _ = await _seed_full_setup()
     await _alive(_worker())
 
-    assert await triggers.hand_firing_to_workers(trigger_id) is None
+    assert await triggers.hand_firing_to_workers(trigger_id, INTERVAL) is None
     assert await _jobs() == []
 
 
@@ -85,7 +87,7 @@ async def test_a_firing_needs_a_worker_that_takes_trigger_jobs(
     trigger_id, _ = await _seed_full_setup()
     await _alive(_worker("chat-only", (RUN_JOB,)))
 
-    assert await triggers.hand_firing_to_workers(trigger_id) is None
+    assert await triggers.hand_firing_to_workers(trigger_id, INTERVAL) is None
     assert await _jobs() == []
 
 
@@ -143,7 +145,7 @@ async def test_worker_completion_preserves_the_leaders_next_run_time(
         patch(EXECUTOR_SESSION, TestSession),
         patch("app.scheduler.scheduler_leader_is_healthy", autospec=True, return_value=False),
     ):
-        assert await triggers.hand_firing_to_workers(trigger_id) is not None
+        assert await triggers.hand_firing_to_workers(trigger_id, INTERVAL) is not None
         await _drain(worker)
     async with TestSession() as db:
         trigger = await db.get(AgentTrigger, trigger_id)
@@ -164,7 +166,7 @@ async def test_a_firing_is_not_started_again_after_its_worker_died(
     await _alive(first)
 
     with patch(INVOKE, return_value="보냈습니다") as invoke, patch(EXECUTOR_SESSION, TestSession):
-        assert await triggers.hand_firing_to_workers(trigger_id) is not None
+        assert await triggers.hand_firing_to_workers(trigger_id, INTERVAL) is not None
         lease = {TRIGGER_JOB: settings.chat_run_job_lease_seconds}
         async with TestSession() as db:
             claim = await service.claim(
@@ -207,7 +209,7 @@ async def test_a_worker_that_died_before_accepting_leaves_the_firing_to_the_next
     await _alive(first)
 
     with patch(INVOKE, return_value="결과") as invoke, patch(EXECUTOR_SESSION, TestSession):
-        assert await triggers.hand_firing_to_workers(trigger_id) is not None
+        assert await triggers.hand_firing_to_workers(trigger_id, INTERVAL) is not None
         lease = {TRIGGER_JOB: settings.chat_run_job_lease_seconds}
         async with TestSession() as db:
             claim = await service.claim(
@@ -238,7 +240,7 @@ async def test_an_unidentified_legacy_claim_is_not_executed_again(
     trigger_id, _ = await _seed_full_setup()
     worker = _worker()
     await _alive(worker)
-    job_id = await triggers.hand_firing_to_workers(trigger_id)
+    job_id = await triggers.hand_firing_to_workers(trigger_id, INTERVAL)
     assert job_id is not None
     async with TestSession() as db:
         job = await db.get(Job, job_id)
@@ -260,7 +262,7 @@ async def test_a_failed_execution_is_not_retried(monkeypatch: pytest.MonkeyPatch
     trigger_id, _ = await _seed_full_setup()
     worker = _worker()
     await _alive(worker)
-    assert await triggers.hand_firing_to_workers(trigger_id) is not None
+    assert await triggers.hand_firing_to_workers(trigger_id, INTERVAL) is not None
 
     async def broken(*_: object, **__: object) -> None:
         raise RuntimeError("after the model was called")
@@ -382,7 +384,7 @@ async def test_a_firing_on_a_worker_is_held_to_the_company_run_limit(
     await _alive(worker)
 
     with patch(INVOKE, return_value="결과") as invoke, patch(EXECUTOR_SESSION, TestSession):
-        assert await triggers.hand_firing_to_workers(trigger_id) is not None
+        assert await triggers.hand_firing_to_workers(trigger_id, INTERVAL) is not None
         await _drain(worker)
         assert invoke.call_count == 0
 
@@ -401,7 +403,7 @@ async def test_a_scheduled_firing_that_nobody_took_in_time_is_skipped(
     await _alive(worker)
 
     with patch(INVOKE, return_value="결과") as invoke, patch(EXECUTOR_SESSION, TestSession):
-        assert await triggers.hand_firing_to_workers(trigger_id) is not None
+        assert await triggers.hand_firing_to_workers(trigger_id, INTERVAL) is not None
         async with TestSession() as db:
             queued = await db.scalar(select(Job).where(Job.type == TRIGGER_JOB))
             assert queued is not None
@@ -429,7 +431,7 @@ async def _blocked_firing(
 
     monkeypatch.setattr(INVOKE, blocked)
     monkeypatch.setattr(EXECUTOR_SESSION, TestSession)
-    assert await triggers.hand_firing_to_workers(trigger_id) is not None
+    assert await triggers.hand_firing_to_workers(trigger_id, INTERVAL) is not None
     assert await worker.run_once() == 1
     tasks = conversation_run_worker.get_run_task_registry()
     for _ in range(200):

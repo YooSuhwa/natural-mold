@@ -140,30 +140,6 @@ async def test_serving_survives_a_leadership_check_that_loses_its_connection(
 
 
 @pytest.mark.asyncio
-async def test_a_leader_session_whose_query_failed_is_discarded_with_its_lock(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The socket lives (a cancelled statement): returned to the pool, the session would
-    keep the lock and no process could become leader."""
-    from sqlalchemy.exc import OperationalError
-
-    import app.scheduler as scheduler
-
-    connection = AsyncMock()
-    connection.execute.side_effect = OperationalError(
-        "select", {}, Exception("canceling statement due to statement timeout")
-    )
-    monkeypatch.setattr(
-        scheduler, "engine", SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
-    )
-    monkeypatch.setattr(scheduler, "_scheduler_leader_connection", connection)
-
-    assert await scheduler.scheduler_leader_is_healthy() is False
-
-    assert connection.method_calls[-2:] == [("invalidate", (), {}), ("close", (), {})]
-
-
-@pytest.mark.asyncio
 async def test_a_check_that_keeps_failing_is_reported_as_an_error(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

@@ -15,6 +15,7 @@ API process lost always was.
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -39,7 +40,7 @@ from app.services.trigger_schedule_service import TriggerRunInFlightError, get_t
 
 
 def _request(
-    trigger_id: uuid.UUID, *, force: bool, occurrence: str | None = None
+    trigger_id: uuid.UUID, *, force: bool, occurrence: str | None
 ) -> service.EnqueueRequest:
     return service.EnqueueRequest(
         TRIGGER_JOB,
@@ -63,14 +64,28 @@ async def _handed() -> bool:
     return await site.runs_on_worker(sessions, TRIGGER_JOB)
 
 
+def scheduled_request(trigger_id: uuid.UUID, schedule_fingerprint: str) -> service.EnqueueRequest:
+    try:
+        definition = json.loads(schedule_fingerprint)
+    except ValueError:
+        definition = None
+    occurrence = None
+    if isinstance(definition, dict) and definition.get("trigger_type") == "one_time":
+        config = definition.get("schedule_config")
+        occurrence = config.get("scheduled_at") if isinstance(config, dict) else None
+        if not isinstance(occurrence, str) or not occurrence:
+            raise ValueError("A one-time firing needs its persisted scheduled_at")
+    return _request(trigger_id, force=False, occurrence=occurrence)
+
+
 async def hand_firing_to_workers(
-    trigger_id: uuid.UUID, *, occurrence: str | None = None
+    trigger_id: uuid.UUID, schedule_fingerprint: str
 ) -> uuid.UUID | None:
     """Record a scheduled firing for the run workers. ``None``: it runs in this process."""
     handed = await _handed()
-    if not handed and occurrence is None:
+    request = scheduled_request(trigger_id, schedule_fingerprint)
+    if not handed and request.idempotency_key is None:
         return None
-    request = _request(trigger_id, force=False, occurrence=occurrence)
     async with platform_session("scheduler.trigger_dispatch", maker=async_session) as db:
         if not handed:
             return await db.scalar(
@@ -100,7 +115,7 @@ async def enqueue_run_now(
     if not await _handed():
         return None
     return await service.enqueue(
-        db, context, _request(trigger_id, force=True), actor_id=context.user_id
+        db, context, _request(trigger_id, force=True, occurrence=None), actor_id=context.user_id
     )
 
 

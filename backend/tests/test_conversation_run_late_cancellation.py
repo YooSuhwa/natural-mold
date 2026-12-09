@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 from collections.abc import AsyncGenerator
 from typing import Any
@@ -90,13 +91,13 @@ async def test_owner_finalizer_honors_remote_cancel_after_executor_exhaustion(
         successor_id = successor.id
 
     heartbeat_started = anyio.Event()
-    executor_exhausted = anyio.Event()
+    executor_exhausted: asyncio.Future[None] = asyncio.get_running_loop().create_future()
     owner_finalizer_released = anyio.Event()
     launched_input_ids: list[object] = []
 
     async def exhausted_executor(*_args: Any, **_kwargs: Any) -> AsyncGenerator[str, None]:
         await heartbeat_started.wait()
-        executor_exhausted.set()
+        executor_exhausted.set_result(None)
         if False:
             yield ""
 
@@ -137,37 +138,36 @@ async def test_owner_finalizer_honors_remote_cancel_after_executor_exhaustion(
         executor_fn=exhausted_executor,
         registry=registry,
     )
-    with anyio.fail_after(2):
-        await executor_exhausted.wait()
-
-    async with session_factory() as remote_db:
-        durable = await remote_db.get(ConversationRun, predecessor_id, with_for_update=True)
-        assert durable is not None
-        assert durable.status == "running"
-        assert durable.worker_instance_id == "actual-owner"
-        await conversation_run_service.request_cancel_run(remote_db, durable, reason="steer")
-        await remote_db.commit()
-
-    async with session_factory() as negative_control_db:
-        durable = await negative_control_db.get(
-            ConversationRun,
-            predecessor_id,
-            with_for_update=True,
-        )
-        assert durable is not None and durable.status == "canceling"
-        with pytest.raises(ValueError, match="owning worker"):
-            await conversation_run_service.transition_run(
-                negative_control_db,
-                durable,
-                "canceled",
-                cancellation_ack_worker_id="foreign-worker",
-            )
-        await negative_control_db.rollback()
-
-    owner_finalizer_released.set()
     owner_task = registry.get(predecessor_id)
     assert owner_task is not None
-    with anyio.fail_after(2):
+    try:
+        await asyncio.wait((executor_exhausted, owner_task), return_when=asyncio.FIRST_COMPLETED)
+        assert executor_exhausted.done(), "owner exited before the executor exhausted"
+        async with session_factory() as remote_db:
+            durable = await remote_db.get(ConversationRun, predecessor_id, with_for_update=True)
+            assert durable is not None
+            assert durable.status == "running"
+            assert durable.worker_instance_id == "actual-owner"
+            await conversation_run_service.request_cancel_run(remote_db, durable, reason="steer")
+            await remote_db.commit()
+
+        async with session_factory() as negative_control_db:
+            durable = await negative_control_db.get(
+                ConversationRun,
+                predecessor_id,
+                with_for_update=True,
+            )
+            assert durable is not None and durable.status == "canceling"
+            with pytest.raises(ValueError, match="owning worker"):
+                await conversation_run_service.transition_run(
+                    negative_control_db,
+                    durable,
+                    "canceled",
+                    cancellation_ack_worker_id="foreign-worker",
+                )
+            await negative_control_db.rollback()
+    finally:
+        owner_finalizer_released.set()
         await owner_task
 
     async with session_factory() as verification_db:

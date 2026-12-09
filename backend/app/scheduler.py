@@ -276,14 +276,7 @@ async def execute_scheduled_trigger(trigger_id: str, schedule_fingerprint: str) 
     from app.agent_runtime.trigger_executor import execute_trigger
     from app.conversation_runs.triggers import hand_firing_to_workers
 
-    try:
-        definition = json.loads(schedule_fingerprint)
-    except ValueError:
-        definition = None
-    occurrence = None
-    if isinstance(definition, dict) and definition.get("trigger_type") == "one_time":
-        occurrence = definition["schedule_config"].get("scheduled_at")
-    if await hand_firing_to_workers(uuid.UUID(trigger_id), occurrence=occurrence) is None:
+    if await hand_firing_to_workers(uuid.UUID(trigger_id), schedule_fingerprint) is None:
         await execute_trigger(trigger_id)
 
 

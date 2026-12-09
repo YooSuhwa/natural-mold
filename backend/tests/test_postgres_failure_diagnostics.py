@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -120,3 +122,48 @@ def test_failure_diagnostics_accepts_only_safe_pipe_indented_exception_group_lin
     assert "another-pipe-secret" not in serialized
     assert "outside.py" not in serialized
     assert "not-a-line" not in serialized
+
+
+def test_blocked_heartbeat_failure_reaches_ci_with_its_stage_and_reason(tmp_path: Path) -> None:
+    job = "conversation.room.run@v4"
+    node = (
+        "tests/integration/test_conversation_worker_ownership.py::"
+        f"test_a_blocked_database_heartbeat_cannot_extend_a_chat_lease_in_memory[{job}]"
+    )
+    record = f"heartbeat check: {job} / wait for lease loss (5s) / TimeoutError"
+    output = "\n".join(
+        [
+            *["tests/other.py:11: in other_frame"] * STRUCTURAL_RECORD_LIMIT,
+            f"E           {record}",
+            f"E           {record}: private exception detail",
+        ]
+    )
+    diagnostics = build_child_failure_diagnostics(output)
+    assert diagnostics["records"][0] == record
+    diagnostics["records"].extend(
+        [
+            f"{record}: private manifest detail",
+            "FAILED tests/other.py::test_other - TimeoutError",
+            "FAILED tests/other.py::test_other - TimeoutError: private exception text",
+        ]
+    )
+    manifest = tmp_path / "failed.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "scenarios": [
+                    {
+                        "test_receipt": {"failed_node_ids": [node]},
+                        "child_failure_diagnostics": diagnostics,
+                    }
+                ]
+            }
+        )
+    )
+    reporter = Path(__file__).resolve().parents[2] / "scripts/postgres_failure_diagnostics.py"
+    lines = subprocess.check_output([sys.executable, str(reporter), str(manifest)], text=True)
+    assert f"failed node: {node}" in lines.splitlines()
+    assert f"failure record: {record}" in lines.splitlines()
+    assert "failure record: tests/other.py:11:in other_frame" in lines.splitlines()
+    assert "failure record: FAILED tests/other.py::test_other - TimeoutError" in lines.splitlines()
+    assert "private" not in lines

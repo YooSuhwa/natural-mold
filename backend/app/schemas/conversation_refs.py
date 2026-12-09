@@ -8,7 +8,7 @@ from typing import Literal, Protocol
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Mapped
 
-from app.schemas.conversation_run import UtcDatetime
+from app.schemas.timestamp import UtcDatetime
 
 
 class ConversationRefSource(Protocol):

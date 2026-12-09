@@ -41489,6 +41489,7 @@
           "type": "string"
         },
         "created_at": {
+          "format": "date-time",
           "title": "Created At",
           "type": "string"
         },
@@ -41502,6 +41503,7 @@
           "type": "boolean"
         },
         "last_activity_at": {
+          "format": "date-time",
           "title": "Last Activity At",
           "type": "string"
         },
@@ -41513,6 +41515,7 @@
         "last_read_at": {
           "anyOf": [
             {
+              "format": "date-time",
               "type": "string"
             },
             {
@@ -41524,6 +41527,7 @@
         "last_unread_at": {
           "anyOf": [
             {
+              "format": "date-time",
               "type": "string"
             },
             {
@@ -41549,6 +41553,7 @@
           "type": "integer"
         },
         "updated_at": {
+          "format": "date-time",
           "title": "Updated At",
           "type": "string"
         }
@@ -41649,6 +41654,7 @@
         "cancel_requested_at": {
           "anyOf": [
             {
+              "format": "date-time",
               "type": "string"
             },
             {
@@ -41660,6 +41666,7 @@
         "cancellation_acknowledged_at": {
           "anyOf": [
             {
+              "format": "date-time",
               "type": "string"
             },
             {
@@ -41671,6 +41678,7 @@
         "completed_at": {
           "anyOf": [
             {
+              "format": "date-time",
               "type": "string"
             },
             {
@@ -41685,6 +41693,7 @@
           "type": "string"
         },
         "created_at": {
+          "format": "date-time",
           "title": "Created At",
           "type": "string"
         },
@@ -41713,6 +41722,7 @@
         "heartbeat_at": {
           "anyOf": [
             {
+              "format": "date-time",
               "type": "string"
             },
             {
@@ -41826,6 +41836,7 @@
         "started_at": {
           "anyOf": [
             {
+              "format": "date-time",
               "type": "string"
             },
             {
@@ -41850,6 +41861,7 @@
           "title": "Steer Enabled"
         },
         "updated_at": {
+          "format": "date-time",
           "title": "Updated At",
           "type": "string"
         },
@@ -42322,6 +42334,7 @@
         "cancel_requested_at": {
           "anyOf": [
             {
+              "format": "date-time",
               "type": "string"
             },
             {
@@ -42333,6 +42346,7 @@
         "cancellation_acknowledged_at": {
           "anyOf": [
             {
+              "format": "date-time",
               "type": "string"
             },
             {
@@ -42344,6 +42358,7 @@
         "completed_at": {
           "anyOf": [
             {
+              "format": "date-time",
               "type": "string"
             },
             {
@@ -42358,6 +42373,7 @@
           "type": "string"
         },
         "created_at": {
+          "format": "date-time",
           "title": "Created At",
           "type": "string"
         },
@@ -42386,6 +42402,7 @@
         "heartbeat_at": {
           "anyOf": [
             {
+              "format": "date-time",
               "type": "string"
             },
             {
@@ -42499,6 +42516,7 @@
         "started_at": {
           "anyOf": [
             {
+              "format": "date-time",
               "type": "string"
             },
             {
@@ -42523,6 +42541,7 @@
           "title": "Steer Enabled"
         },
         "updated_at": {
+          "format": "date-time",
           "title": "Updated At",
           "type": "string"
         },
@@ -42756,6 +42775,7 @@
           "type": "string"
         },
         "created_at": {
+          "format": "date-time",
           "title": "Created At",
           "type": "string"
         },
@@ -42769,6 +42789,7 @@
           "type": "boolean"
         },
         "last_activity_at": {
+          "format": "date-time",
           "title": "Last Activity At",
           "type": "string"
         },
@@ -42780,6 +42801,7 @@
         "last_read_at": {
           "anyOf": [
             {
+              "format": "date-time",
               "type": "string"
             },
             {
@@ -42791,6 +42813,7 @@
         "last_unread_at": {
           "anyOf": [
             {
+              "format": "date-time",
               "type": "string"
             },
             {
@@ -42816,6 +42839,7 @@
           "type": "integer"
         },
         "updated_at": {
+          "format": "date-time",
           "title": "Updated At",
           "type": "string"
         }
@@ -43877,6 +43901,7 @@
         "ended_at": {
           "anyOf": [
             {
+              "format": "date-time",
               "type": "string"
             },
             {
@@ -43934,6 +43959,7 @@
         "started_at": {
           "anyOf": [
             {
+              "format": "date-time",
               "type": "string"
             },
             {
@@ -43961,6 +43987,7 @@
         "completed_at": {
           "anyOf": [
             {
+              "format": "date-time",
               "type": "string"
             },
             {
@@ -44031,6 +44058,7 @@
           "title": "Source"
         },
         "started_at": {
+          "format": "date-time",
           "title": "Started At",
           "type": "string"
         },
@@ -45295,6 +45323,7 @@
       "description": "Unified conversation file-list entry (D12): generated artifact OR sent\nattachment, normalized to one shape.\n\n``GET /api/conversations/{id}/files`` merges generated artifacts and sent\nattachments into a single created_at-sorted stream. ``source`` tags the\norigin and ``editable`` is false for attachments (read-only, D5). Both\nsurfaces dispatch through the same frontend preview registry via\n``mime_type`` / ``extension`` / ``preview_url`` (unsupported → download\nfallback).",
       "properties": {
         "created_at": {
+          "format": "date-time",
           "title": "Created At",
           "type": "string"
         },
@@ -46921,7 +46950,9 @@
     "HealthHistoryEntry": {
       "properties": {
         "checked_at": {
-          "title": "Checked At"
+          "format": "date-time",
+          "title": "Checked At",
+          "type": "string"
         },
         "error_kind": {
           "anyOf": [
@@ -46993,7 +47024,10 @@
       "properties": {
         "checked_at": {
           "anyOf": [
-            {},
+            {
+              "format": "date-time",
+              "type": "string"
+            },
             {
               "type": "null"
             }
@@ -53780,6 +53814,7 @@
           "type": "string"
         },
         "created_at": {
+          "format": "date-time",
           "title": "Created At",
           "type": "string"
         },
@@ -53885,6 +53920,7 @@
           "type": "string"
         },
         "created_at": {
+          "format": "date-time",
           "title": "Created At",
           "type": "string"
         },
@@ -57313,6 +57349,7 @@
           "type": "string"
         },
         "created_at": {
+          "format": "date-time",
           "title": "Created At",
           "type": "string"
         },
@@ -57351,6 +57388,7 @@
           "type": "string"
         },
         "updated_at": {
+          "format": "date-time",
           "title": "Updated At",
           "type": "string"
         }
@@ -64153,6 +64191,7 @@
           "type": "string"
         },
         "created_at": {
+          "format": "date-time",
           "title": "Created At",
           "type": "string"
         },
@@ -64164,6 +64203,7 @@
         "revoked_at": {
           "anyOf": [
             {
+              "format": "date-time",
               "type": "string"
             },
             {
@@ -64229,6 +64269,7 @@
           "$ref": "#/components/schemas/SharedAgentBrief"
         },
         "conversation_created_at": {
+          "format": "date-time",
           "title": "Conversation Created At",
           "type": "string"
         },
@@ -64255,6 +64296,7 @@
           "type": "string"
         },
         "shared_at": {
+          "format": "date-time",
           "title": "Shared At",
           "type": "string"
         },
@@ -73449,6 +73491,7 @@
         "completed_at": {
           "anyOf": [
             {
+              "format": "date-time",
               "type": "string"
             },
             {
@@ -73458,6 +73501,7 @@
           "title": "Completed At"
         },
         "created_at": {
+          "format": "date-time",
           "title": "Created At",
           "type": "string"
         },
@@ -73546,6 +73590,7 @@
     "UploadResponse": {
       "properties": {
         "created_at": {
+          "format": "date-time",
           "title": "Created At",
           "type": "string"
         },

@@ -1,3 +1,4 @@
+import { scriptedModelId } from './helpers/scripted-model'
 import { test, expect } from './fixtures'
 import type { APIRequestContext } from '@playwright/test'
 import { sendMessageForRun } from './langgraph-v3-helpers'
@@ -10,12 +11,6 @@ const E2E_PASSWORD =
   process.env.E2E_USER_PASSWORD ?? process.env.E2E_PASSWORD ?? 'correct horse battery staple 42'
 
 type CsrfHeaders = Record<string, string>
-
-interface ModelRow {
-  id: string
-  provider: string
-  model_name: string
-}
 
 async function loginApi(request: APIRequestContext): Promise<CsrfHeaders> {
   const res = await request.post(`${API_BASE}/api/auth/login`, {
@@ -32,17 +27,6 @@ async function firstModelId(request: APIRequestContext): Promise<string> {
   const models = (await res.json()) as { id: string }[]
   expect(models.length).toBeGreaterThan(0)
   return models[0].id
-}
-
-async function scriptedModelId(request: APIRequestContext): Promise<string> {
-  const res = await request.get(`${API_BASE}/api/models`)
-  expect(res.ok()).toBeTruthy()
-  const models = (await res.json()) as ModelRow[]
-  const model = models.find(
-    (item) => item.provider === 'e2e_scripted' && item.model_name === 'document-artifact-scripted',
-  )
-  expect(model, 'E2E scripted model should be seeded').toBeTruthy()
-  return model?.id ?? ''
 }
 
 async function createAgent(

@@ -200,11 +200,13 @@ def _assert_prior_frozen(repo_root: Path, pointer: dict[str, JSONValue]) -> None
     match status:
         case "abandoned":
             marker = _read_json(attempt_dir / "attempt-abandoned.json")
-            current = _inventory(attempt_dir)
-            marker_free = {
+            files = _inventory(attempt_dir)["files"]
+            if not isinstance(files, list):
+                raise LifecycleError("prior attempt file inventory is invalid")
+            marker_free: dict[str, JSONValue] = {
                 "files": [
                     item
-                    for item in current["files"]
+                    for item in files
                     if isinstance(item, dict) and item.get("path") != "attempt-abandoned.json"
                 ]
             }

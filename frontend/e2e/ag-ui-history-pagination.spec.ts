@@ -1,13 +1,13 @@
+import { scriptedModelId } from './helpers/scripted-model'
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { ONBOARDING_DISMISSED_FLAG, SUPER_USER_WELCOMED_FLAG } from '../src/lib/auth/session-flags'
-import { API_BASE, apiDeleteOk, apiGetJson, apiPostJson, expect, loginApi, test } from './fixtures'
-import { SCRIPTED_MODEL, SCRIPTED_PROVIDER, sendMessageForRun, waitForRunStatus } from './langgraph-v3-helpers'
+import { API_BASE, apiDeleteOk, apiPostJson, expect, loginApi, test } from './fixtures'
+import { sendMessageForRun, waitForRunStatus } from './langgraph-v3-helpers'
 
 test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
-
 
 const expectsPagination = true
 const fixtureTurns = [11, 50, 100]
@@ -28,17 +28,11 @@ test('opens short and long histories and restores every message across history p
     { onboarding: ONBOARDING_DISMISSED_FLAG, welcome: SUPER_USER_WELCOMED_FLAG },
   )
   const csrf = await loginApi(request)
-  const models = z
-    .array(id.extend({ provider: z.string(), model_name: z.string() }))
-    .parse(await apiGetJson(request, `${API_BASE}/api/models`))
-  const model = models.find(
-    (row) => row.provider === SCRIPTED_PROVIDER && row.model_name === SCRIPTED_MODEL,
-  )
-  if (!model) throw new Error('The scripted model is required for the history fixture')
+  const modelId = await scriptedModelId(request)
   const agent = id.parse(
     await apiPostJson(request, `${API_BASE}/api/agents`, csrf, {
       name: 'AG-UI history pagination fixture',
-      model_id: model.id,
+      model_id: modelId,
       system_prompt: 'Answer the local scripted history fixture.',
     }),
   )

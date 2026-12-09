@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import os
+from typing import Literal
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 
-@pytest.mark.parametrize("failed_check", [False, True], ids=["release", "discard"])
+@pytest.mark.parametrize("handoff", ["release", "failed_health", "failed_unlock"])
 @pytest.mark.asyncio
 async def test_scheduler_leadership_is_exclusive_and_released_for_takeover(
     monkeypatch: pytest.MonkeyPatch,
-    failed_check: bool,
+    handoff: Literal["release", "failed_health", "failed_unlock"],
 ) -> None:
     raw_url = os.environ.get("INTEGRATION_DATABASE_URL")
     if raw_url is None:
@@ -47,13 +49,12 @@ async def test_scheduler_leadership_is_exclusive_and_released_for_takeover(
             await contender.commit()
 
             assert blocked is False
-            if failed_check:
-                from sqlalchemy.exc import DBAPIError
-
+            if handoff != "release":
                 holder = scheduler._scheduler_leader_connection
                 assert holder is not None
                 with pytest.raises(DBAPIError):
                     await holder.execute(text("select 1/0"))
+            if handoff == "failed_health":
                 assert not await scheduler.scheduler_leader_is_healthy()
             else:
                 await scheduler.release_scheduler_leader()

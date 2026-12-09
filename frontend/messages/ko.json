@@ -6849,6 +6849,12 @@
         "memoryEntity": "메모리",
         "pin": "프로필에 올리기",
         "unpin": "프로필에서 내리기",
+        "createdAt": "생성 {date}",
+        "revokedAt": "철회 {date}",
+        "revokeReasonShown": "철회 사유: {reason}",
+        "revoke": "기억 철회",
+        "restore": "기억 복원",
+        "history": "기억 변경 이력 보기",
         "pinnedBadge": "프로필에 올림"
       },
       "toast": {

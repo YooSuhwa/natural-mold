@@ -1,32 +1,16 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, PrivateAttr
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from app.schemas.artifact import ArtifactSummary
 from app.schemas.assistant import AssistantEditResult
 from app.schemas.conversation_resume import Decision as Decision
 from app.schemas.conversation_resume import ResumeRequest as ResumeRequest
 from app.schemas.conversation_run import ConversationRunHistoryResponse, ConversationRunResponse
-
-
-def _utc_iso(dt: datetime) -> str:
-    """timezone-naive datetime을 UTC ISO 문자열(Z suffix)로 직렬화.
-
-    백엔드는 datetime을 `datetime.now(UTC).replace(tzinfo=None)`로 저장하므로
-    값은 UTC지만 tzinfo가 비어 있다. Pydantic 기본 직렬화는 'Z' 없이 보내
-    JS `new Date(s)`가 로컬 시간으로 해석하는 함정을 유발한다.
-    """
-    if dt.tzinfo is None:
-        return dt.isoformat() + "Z"
-    return dt.isoformat()
-
-
-UtcDatetime = Annotated[datetime, PlainSerializer(_utc_iso, return_type=str, when_used="json")]
-
+from app.schemas.timestamp import UtcDatetime
 
 ConversationSort = Literal["updated", "created"]
 

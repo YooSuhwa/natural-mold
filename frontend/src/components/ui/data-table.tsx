@@ -321,17 +321,18 @@ export function DataTable<T>({
                   onClick={
                     onRowClick
                       ? (event) => {
-                          const target = event.target as HTMLElement
-                          if (
-                            target.closest(
-                              'button, a, input, select, textarea, label, ' +
-                                '[role="checkbox"], [role="switch"], [role="combobox"], ' +
-                                '[role="menu"], [role="menuitem"], [role="menuitemcheckbox"], ' +
-                                '[role="option"]',
-                            )
-                          ) {
-                            return
-                          }
+                          const target = event.target
+                          if (event.defaultPrevented || !(target instanceof Element)) return
+                          if (target.closest('tr') !== event.currentTarget) return
+
+                          const control = target.closest(
+                            'button, a, input, select, textarea, label, summary, [tabindex], ' +
+                              '[contenteditable]:not([contenteditable="false"]), ' +
+                              '[role="button"], [role="link"], [role="checkbox"], [role="switch"], ' +
+                              '[role="combobox"], [role="menu"], [role="menuitem"], ' +
+                              '[role="menuitemcheckbox"], [role="menuitemradio"], [role="option"]',
+                          )
+                          if (control && event.currentTarget.contains(control)) return
                           onRowClick(row.original)
                         }
                       : undefined

@@ -178,15 +178,15 @@ def verify_open_final_attempt_authority(
         close(bound)
     if active_attempt != expected_attempt_id:
         raise FinalAttemptAuthorityError("operations ledger has no matching active attempt")
-    start_events = [
-        entry
+    start_arguments = [
+        arguments
         for entry in entries
         if entry.get("action_class") == "final_attempt_started"
         and entry.get("status") == "passed"
-        and isinstance(entry.get("arguments"), dict)
-        and entry["arguments"].get("attempt_id") == expected_attempt_id
+        and isinstance(arguments := entry.get("arguments"), dict)
+        and arguments.get("attempt_id") == expected_attempt_id
     ]
-    if len(start_events) != 1 or start_events[0]["arguments"].get("head") != expected_head:
+    if len(start_arguments) != 1 or start_arguments[0].get("head") != expected_head:
         raise FinalAttemptAuthorityError("active lifecycle relation is bound to another HEAD")
     _reject_nonterminal_journals(evidence_root_fd)
     if _read_canonical_json(evidence_root_fd, "current-final-attempt.json") != expected_pointer:
