@@ -1,7 +1,5 @@
 """Run with `python -m unittest test_required` in the detector image."""
 
-# ruff: noqa: S101
-
 import io
 import json
 import threading
@@ -66,7 +64,7 @@ class RequiredInspectionTest(unittest.TestCase):
 
     def test_short_contention_waits_and_excess_waiters_fail_closed(self) -> None:
         registered = threading.Semaphore(0)
-        waiters = server._required_waiters  # noqa: SLF001 - observe the configured queue's capacity
+        waiters = server._required_waiters
         acquire_waiter = waiters.acquire
 
         def observe_registration(*, blocking: bool) -> bool:
@@ -82,8 +80,6 @@ class RequiredInspectionTest(unittest.TestCase):
         with (
             patch.object(server, "_slots", slots),
             patch.object(waiters, "acquire", side_effect=observe_registration),
-            # The timeout case above exercises the production deadline. Here synchronize
-            # all waiters before releasing slots, independently of CI thread scheduling.
             patch.object(server, "REQUIRED_QUEUE_TIMEOUT_SECONDS", 5.0),
             patch.object(server, "detect", return_value=[]) as inference,
             ThreadPoolExecutor(max_workers=len(inputs)) as callers,

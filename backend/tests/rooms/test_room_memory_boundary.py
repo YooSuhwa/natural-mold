@@ -81,7 +81,6 @@ async def test_room_memory_on_normal_and_prepared_paths(
     other.parent.mkdir(parents=True)
     other.write_text("other-agent-note", encoding="utf-8")
 
-    # This same user's private chat has a usable write policy; the room cannot even load it.
     private = replace(cfg, org_context=rows.actor)
     assert await memory_write_policy_in(private, db, is_trigger_mode=False) == "auto"
     lookup = AsyncMock(wraps=memory_service.resolve_effective_policy)

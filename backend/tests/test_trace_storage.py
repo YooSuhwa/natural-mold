@@ -100,7 +100,7 @@ async def test_record_turn_round_trip() -> None:
         await db.commit()
         assert record is not None
         assert record.assistant_msg_id == msg_id
-        assert record.last_event_id == f"{msg_id}-4"  # start + 2 deltas + end
+        assert record.last_event_id == f"{msg_id}-4"
         assert record.completed_at is not None
 
     async with TestSession() as db:
@@ -135,7 +135,6 @@ async def test_record_turn_without_message_start_falls_back_to_uuid() -> None:
         record = await trace_storage.record_turn(db, conversation_id=conv_id, events=events)
         await db.commit()
         assert record is not None
-        # Fallback uuid는 RFC4122 v4 형식
         uuid.UUID(record.assistant_msg_id)
         assert record.last_event_id == "x-1"
 
@@ -201,7 +200,6 @@ async def test_get_traces_endpoint_returns_persisted_turns(client: AsyncClient) 
     assert len(body) == 2
     assert body[0]["assistant_msg_id"] == "msg-1"
     assert body[1]["assistant_msg_id"] == "msg-2"
-    # event shape
     assert body[0]["events"][0]["event"] == "message_start"
     assert body[0]["last_event_id"].startswith("msg-1-")
 
@@ -450,7 +448,6 @@ async def test_record_turn_appends_to_session_without_committing() -> None:
     async with TestSession() as db:
         record = await trace_storage.record_turn(db, conversation_id=conv_id, events=events)
         assert record is not None
-        # commit 없이 세션 종료 — 데이터 영속 안 됨
         await db.rollback()
 
     async with TestSession() as db:
@@ -489,7 +486,6 @@ async def test_message_event_cascade_delete_with_conversation() -> None:
             await db.commit()
 
         async with owned_sessions() as db:
-            # 직접 SQL로 conversation 삭제
             from sqlalchemy import select
 
             conv = (

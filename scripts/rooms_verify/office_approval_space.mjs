@@ -1,4 +1,3 @@
-// Observe a running production room through Three's devtools hook. All room reads are non-mutating.
 import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -64,7 +63,6 @@ function observeReviewSpace() {
         countSigns++
       }
       if (!measure || !node.isMesh) return
-      // Markers are drawn on the floor directly below their employee. Only furniture is a solid here.
       for (let parent = node; parent; parent = parent.parent)
         if (parent.userData.employeeId || parent.name === 'room-review-stations') return
       const geo = node.geometry
@@ -140,7 +138,7 @@ try {
   const byX = model.slots.slice().sort((a, b) => b.point[0] - a.point[0])
   const landed = seatedExpectations(model, decisions)
   const pairDistances = byX.flatMap((slot, i) => byX.slice(i + 1).map(other => gap(slot.point, other.point)))
-  const radius = 0.52 * 1.32 * 1.14 // widest supported Moldy torso
+  const radius = 0.52 * 1.32 * 1.14
   const assets = await page.evaluate(() => [...new Set(performance.getEntriesByType('resource')
     .map(entry => new URL(entry.name).pathname)
     .filter(path => path.startsWith('/office/assets/') && path.endsWith('.js')))].sort())
@@ -185,7 +183,6 @@ try {
     await writeFile(join(output, 'approval-space-incomplete.json'), JSON.stringify({ scene }, null, 2))
     await page.screenshot({ path: join(output, 'approval-space-incomplete.png'), timeout: 10_000 }).catch(() => {})
   }
-  // Playwright request errors include full authentication headers after the first line.
   console.error(String(error.message).split('Call log:')[0].trim())
   process.exitCode = 1
 } finally {

@@ -67,7 +67,6 @@ async def test_single_seed_read_ignores_later_upstream_head() -> None:
     head = await _put(upstream, _config(), "seed")
     saver = await _lease(upstream)
     assert len(upstream.reads) == 1
-    # Another writer advances the thread head after preparation.
     await _put(upstream, head, "foreign")
 
     seen = await saver.aget_tuple(_config())
@@ -174,8 +173,6 @@ async def test_writes_wait_for_their_own_successful_put(
             raise OSError("checkpoint commit failed")
         return await save(*args, **kwargs)
 
-    # Only the upstream saver is slowed. An allowlist clone shares the same
-    # lease's pending commits, while a second lease on this thread does not.
     monkeypatch.setattr(upstream, "aput", delayed)
     checkpoint = empty_checkpoint()
     key = checkpoint["id"]

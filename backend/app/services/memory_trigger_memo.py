@@ -77,7 +77,7 @@ async def maybe_schedule(db: AsyncSession, trigger: AgentTrigger, run: AgentTrig
                 ),
                 actor_id=None,
             )
-    except Exception:  # noqa: BLE001 - best effort; the next run proposes again
+    except Exception:
         logger.warning("trigger memo scheduling failed", exc_info=True)
 
 
@@ -89,7 +89,7 @@ async def _axes(
 
     Not ``trigger_write_policy``: that governs the run's own write tools.
     """
-    from app.services import memory_writes  # it imports the recall stack
+    from app.services import memory_writes
 
     policy = await memory_service.resolve_effective_policy(
         db, context=context, agent_id=agent_id, persist_defaults=False
@@ -170,7 +170,7 @@ async def propose(
             SYSTEM_PROMPT, render_inputs(trigger, run, memo)
         )
         recent_raw, tips_raw = parse_reply(text)
-    except Exception as exc:  # noqa: BLE001 - the next run proposes again
+    except Exception as exc:
         logger.warning("trigger memo proposal failed: %s", type(exc).__name__)
         result.outcome, result.error = "failed", type(exc).__name__[:80]
         return result

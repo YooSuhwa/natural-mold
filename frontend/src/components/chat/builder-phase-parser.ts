@@ -1,13 +1,3 @@
-/**
- * Builder phase narration 파서.
- *
- * 봇 텍스트에 dump되는 phase 전환 문구(`[Phase N 완료]`, `이제 Phase N: <단계명>을
- * 시작합니다` 등)를 SystemEvent 이벤트로 추출하고, 남은 평문은 그대로 반환한다.
- *
- * 정석은 backend에서 `phase_transition` 이벤트를 분리 emit하는 것이지만, 당장
- * 백엔드를 못 건드릴 때 프론트엔드에서 정규식 split로 fallback.
- */
-
 export type PhaseTransition = 'started' | 'completed'
 
 export type PhaseSegment =
@@ -21,16 +11,6 @@ interface PatternMatch {
   transition: PhaseTransition
 }
 
-/**
- * Phase narration 패턴 — 우선순위 순으로 적용. 각 정규식은 1번 캡처에 phase id.
- *
- * 완료 패턴:
- *   - `[Phase N 완료]` + 후행 narration (`프로젝트 초기화 완료.` 같은 redundant 한 줄)
- * 시작 패턴:
- *   - `이제 Phase N: <name>을 시작합니다 / 진행하겠습니다`
- *   - `이제 Phase N ... 시작/진행`
- *   - `Phase N: <name>` (단독 헤더)
- */
 const COMPLETED_PATTERNS: RegExp[] = [/\[Phase\s+(\d+)\s+완료\][^\n.!?]*[.!?]?\s*/g]
 
 const STARTED_PATTERNS: RegExp[] = [
@@ -61,13 +41,6 @@ function collectMatches(
   return matches
 }
 
-/**
- * 텍스트를 phase narration / 일반 텍스트 세그먼트로 분리.
- *
- * - 패턴들은 phase 전환 마커로 추출 → SystemEvent로 렌더링.
- * - 매칭 사이의 평문은 trim 후 텍스트 세그먼트로 유지.
- * - 동일 phase + transition이 연속으로 추출되면 dedup.
- */
 export function parsePhaseNarration(text: string): PhaseSegment[] {
   if (!text) return []
 
@@ -77,7 +50,6 @@ export function parsePhaseNarration(text: string): PhaseSegment[] {
   ]
   if (all.length === 0) return [{ kind: 'text', text }]
 
-  // 시작 위치 오름차순. 겹치는 것은 longer 우선 → 앞 패턴 보존
   all.sort((a, b) => a.start - b.start || b.end - a.end)
   const merged: PatternMatch[] = []
   let lastEnd = -1

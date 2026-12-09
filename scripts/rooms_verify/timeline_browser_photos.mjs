@@ -88,7 +88,6 @@ async function prepareProfile(actor, index) {
     avatar_color: colors[index],
     avatar_initials: initials[index],
   })
-  // Two synthetic PNG fixtures: choose visibly different source images before the server's WebP conversion.
   const encoded = await actor.page.evaluate(
     (color) => {
       const canvas = document.createElement('canvas')
@@ -218,7 +217,6 @@ try {
   for (const person of people) {
     for (const ref of baseline[0].refs)
       assert.equal((await person.context.request.get(person.base + ref)).status(), 404)
-    // Re-enter with a cold room surface. App-shell profile photos remain outside this check.
     const imageRequests = []
     const watch = (req) => {
       if (
@@ -238,7 +236,6 @@ try {
   }
   await setPhotos(admin, true)
   for (const person of people) assert.deepEqual(await getPhotos(person, people, rows), baseline[0])
-  // Explicit initials survive the user-level change from image to initials on both replicas.
   await Promise.all(people.map((p) => profile(p, { avatar_mode: 'initials' })))
   await Promise.all(people.map((p) => fallbacks(p, people, rows, baseline[0].labels, initials)))
   receipt = {

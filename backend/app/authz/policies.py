@@ -144,7 +144,7 @@ def CANDIDATES(type_: str, permission: str) -> CandidatesPolicy:  # noqa: N802 -
 
 def authz_policy(policy: RoutePolicy) -> Callable[[Callable[P, R]], Callable[P, R]]:
     """Attach a reviewed policy without wrapping or changing the signature."""
-    if not isinstance(policy, _POLICY_TYPES):  # a bare string marker is a stale declaration
+    if not isinstance(policy, _POLICY_TYPES):
         raise TypeError(f"authz_policy needs a RoutePolicy, got {policy!r}")
 
     def declare(endpoint: Callable[P, R]) -> Callable[P, R]:
@@ -178,7 +178,6 @@ def register_legacy_policies(app: FastAPI) -> None:
             "app.routers.e2e_chat_run_helpers",
             "app.routers.e2e_mcp_apps_helpers",
         }:
-            # E2E helpers also use an exact manifest; newly added helpers are not exempt.
             e2e_identities = frozenset(
                 Path(__file__).with_name("e2e_routes.txt").read_text().splitlines()
             )

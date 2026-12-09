@@ -15,7 +15,6 @@ interface WidgetFallbackProps {
   readonly toolUI: ReactNode
 }
 
-/** Keep private widget output inside this mounted viewer, outside the agent and the replay cache. */
 function AuthorizedWidget({
   path,
   binding,
@@ -92,7 +91,6 @@ function ScopedWidget({
   const message = useAuiState((s) => s.message)
   const part = useAuiState((s) => s.part)
   if (part.type !== 'tool-call') return children
-  // Only the scoped GET may authorize an app renderer, including on restored tool results.
   const fallback = part.mcp?.app ? children : (toolUI ?? children)
   if (!isMcpAppUuid(scope.conversationId) || message.role !== 'assistant') return fallback
   const custom = message.metadata.custom

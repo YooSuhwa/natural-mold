@@ -81,7 +81,6 @@ async def _make_agent_with_model(
     await db.commit()
 
     fresh = (await db.execute(select(Agent).where(Agent.id == agent.id))).scalar_one()
-    # Force the lazy-loaded relationships the resolver expects.
     await db.refresh(fresh, attribute_names=["model", "llm_credential"])
     return fresh
 

@@ -416,7 +416,6 @@ const races = [
 describe.each(races)("ordered GET and journal for $kind", (scenario) => {
   function start(tracker = new OfficeCollaborationTracker()) {
     if (scenario.kind === "handoff") {
-      // The room opened this receiver's new attempt live before the private handoff was confirmed.
       commit(tracker, [source], newReceiver);
       commit(tracker, [newReceiver], scenario.before);
     } else commit(tracker, [], scenario.before);

@@ -21,7 +21,6 @@ async function capture(admin, page, name) {
   await writeFile(path.join(admin.outDir, name + '.aria.yml'), await page.locator('body').ariaSnapshot())
 }
 
-// Chromium's network transition triggers the application's normal online revalidation.
 async function reconnect(owner) {
   await owner.context.setOffline(true)
   await owner.page.waitForFunction(() => !navigator.onLine)
@@ -144,7 +143,7 @@ export default async function run(admin) {
       assert.ok(reads.some(read => read.stage === stage && read.status === 403), 'mounted browser detected the revoked membership')
       setAvailable(true)
       const attempts = reads.length
-      await new Promise(resolve => setTimeout(resolve, 5500)) // longer than the maximum automatic retry delay
+      await new Promise(resolve => setTimeout(resolve, 5500))
       assert.equal(reads.length, attempts, 'a final denial stopped automatic history reads')
       await admin.expect(denied).toBeVisible()
       await admin.expect(page.locator(selector)).toHaveCount(0)

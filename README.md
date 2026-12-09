@@ -610,8 +610,7 @@ retention settings are listed in full in
   `cd backend && uv run python ../scripts/check-isolation-cleanup.py ../<file>.json`.
 - `tests/integration/` is excluded from the default pytest run; run it with
   `-m integration`.
-- E2E uses a scripted model by default, so no LLM key is needed. Port isolation
-  and the seeded account are described in [CLAUDE.md](CLAUDE.md).
+- E2E uses a scripted model by default, so no LLM key is needed. See the [E2E coverage guide](docs/e2e-coverage.md) for lane and account setup.
 - CI runs the backend, PostgreSQL, type-check, frontend, OpenFGA model and E2E
   smoke jobs in parallel; a full run takes about 20 minutes.
 - `git push` runs the `.husky/pre-push` hook for pushed changes (matching backend tests and related frontend tests). The full suites run on PRs.
@@ -631,7 +630,7 @@ retention settings are listed in full in
 | [docs/agent-api.md](docs/agent-api.md) | Agent API |
 | [docs/tool-setup-guide.md](docs/tool-setup-guide.md) | Keys for built-in tools |
 | [docs/e2e-coverage.md](docs/e2e-coverage.md) | E2E coverage |
-| [CLAUDE.md](CLAUDE.md), [frontend/AGENTS.md](frontend/AGENTS.md) | Developer conventions |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Developer conventions |
 
 ## Maintainers
 

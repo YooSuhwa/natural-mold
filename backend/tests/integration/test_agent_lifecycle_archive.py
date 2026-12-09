@@ -28,7 +28,6 @@ from tests.authz.agent_lifecycle_fixture import registered_lifecycle_fixture
 async def test_native_archive_and_restore_preserve_history_and_stop_entry_points(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given: the migrated full graph plus unrelated child-only execution.
     async with registered_lifecycle_fixture(monkeypatch) as fixture:
         graph = fixture.graph
         async with fixture.sessions() as db:
@@ -99,7 +98,6 @@ async def test_native_archive_and_restore_preserve_history_and_stop_entry_points
 
         app.dependency_overrides[get_db] = database_session
 
-        # When: authenticated HTTP archive passes the real cookie and CSRF guards.
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="http://fixture"
         ) as client:
@@ -122,7 +120,6 @@ async def test_native_archive_and_restore_preserve_history_and_stop_entry_points
             )
             assert metadata["lifecycle_state"] == "archived_stopping"
 
-        # Then: only participant runs are canceling and retained bindings remain truthful.
         async with fixture.sessions() as db:
             root = await db.get(Agent, graph.root_agent_id)
             conversations = tuple(
@@ -184,7 +181,6 @@ async def test_native_archive_and_restore_preserve_history_and_stop_entry_points
                 )
             await db.commit()
 
-        # When: the owner restores through real auth after every durable owner ACK.
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="http://fixture"
         ) as client:
@@ -200,7 +196,6 @@ async def test_native_archive_and_restore_preserve_history_and_stop_entry_points
             assert restored.status_code == 200, restored.text
             assert restored.json()["lifecycle_state"] == "active"
 
-        # Then: restoration never recreates revoked entry points or invokes a provider.
         async with fixture.sessions() as db:
             share = await db.get(ShareLink, graph.share_link_id)
             trigger = await db.scalar(

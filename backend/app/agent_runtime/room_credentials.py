@@ -127,8 +127,6 @@ def prepared_room_actor_policy(
 ) -> RoomActorPolicy:
     from app.agent_runtime.prepared_subagent_catalog import GENERAL_PURPOSE_NAME
 
-    # Only the SDK's implicit general-purpose child runs as its parent's identity.
-    # The census stores the exact participant path as the descriptor's second field.
     fields = descriptor_id.split(":", 2)
     if (
         len(fields) < 2
@@ -151,7 +149,6 @@ def room_actor_digests(policies: Mapping[str, RoomActorPolicy]) -> dict[str, str
     for path, policy in policies.items():
         payload = asdict(policy)
         for tool in payload["tools"]:
-            # Leases created before checked Room controls did not serialize these fields.
             for field in ("clock_policy_digest", "news_policy_digest"):
                 if tool[field] is None:
                     del tool[field]

@@ -204,7 +204,6 @@ test.describe('Skill evaluation actions', () => {
       return route.fulfill({ status: 404, json: { detail: pathName } })
     })
 
-    // Phase 2 스튜디오 — 레거시 딥링크가 평가 탭 라우트로 redirect되는 것까지 검증.
     await page.goto('/skills?detailId=skill-visual&tab=evaluation')
     await page.waitForURL(/\/skills\/skill-visual\/evaluation/)
     await expect(page.getByTestId('studio-context-bar')).toContainText('Korea Weather')
@@ -284,7 +283,6 @@ test.describe('Skill evaluation actions', () => {
 
     await page.getByRole('button', { name: '회귀 평가 자격증명 연결' }).click()
 
-    // 스튜디오에서 자격증명 연결은 설정 탭으로 이동한다 (D1).
     await page.waitForURL(/\/skills\/skill-needs-credentials\/settings/)
     await expect(page.getByTestId('studio-tab-settings')).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByText('필수 자격증명 1개 미연결')).toBeVisible()

@@ -100,7 +100,7 @@ def _redact_run_error_message(text: str, secret_values: set[str]) -> str | None:
     """실패 런의 error_message를 값 기반 마스킹 후 저장용으로 정리한다.
 
     run에 주입된 credential 값이 예외 텍스트에 echo되는 케이스를 exact-substring
-    치환으로 가린다(ADR-021 / CLAUDE.md redaction 규칙). run-secret ContextVar는
+    치환으로 가린다(ADR-021). run-secret ContextVar는
     스트림 종료 시 이미 reset되므로 cfg.secret_values를 명시적으로 넘긴다.
     """
     masked = replace_secret_values(
@@ -138,8 +138,6 @@ async def _publish_error(ctx: StreamCtx, message: str) -> None:
 
 async def _publish_message_end(ctx: StreamCtx, *, status: str) -> None:
     event_id = f"{ctx.run_id}-{status}"
-    # cancel 직후 CancelledError 가 다시 도착하면 같은 terminal event 를 두 번
-    # publish/persist 할 수 있다 — 직전 event 와 같은 id 면 no-op.
     if ctx.broker.last_event_id == event_id:
         return
     event: BrokeredEvent = {
@@ -187,8 +185,6 @@ async def _record_run_audit(
     tenant: TenantScoped,
 ) -> None:
     async with _tenant_session(tenant) as session:
-        # Archive locks the company before its organizations and runs. Take the audit FK's
-        # shared parent lock first, regardless of the database's FK trigger order.
         company = await session.scalar(
             select(Tenant.id)
             .where(Tenant.id == tenant.tenant_id)
@@ -231,7 +227,7 @@ async def _activate_latest_branch_leaf_if_needed(
                 str(target.conversation_id),
                 active_checkpoint_id=None,
             )
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.warning(
                 "failed to resolve latest branch leaf after %s run conversation_id=%s",
                 moldy_source,
@@ -341,7 +337,6 @@ async def _forget_refused_input(
         conversation = await load_worker_conversation(session, target)
         if run is None or conversation is None:
             return
-        # An approval resume carries no preview: the request is on the run it continues.
         run = await origin_run(session, run) or run
         runs = [run] if refused_preview is not None else []
         if run.source == "regenerate" and refused_preview:
@@ -362,9 +357,6 @@ async def _forget_refused_input(
         bound_inputs = list(queued_inputs)
         for queued in bound_inputs:
             queued.input_payload = refused_payload(queued.id, queued.input_payload)
-        # A supplement can be refused as a staged message or as a later queued input.
-        # Remove only copies bound to the denied input. The original HMAC still detects
-        # a conflicting client retry after the receipt text has been masked.
         bound_ids = {item.id for item in bound_inputs}
         if steer_message_ids or bound_ids:
             steers = await session.scalars(

@@ -18,10 +18,6 @@ import { useResourceAccess } from '@/lib/authz/use-resource-access'
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
 import type { SkillBuilderSessionBrief } from '@/lib/types/skill-builder'
 
-/**
- * 빌더 인덱스 (스펙 AD-1) — 세션 없이 빌더 탭에 진입했을 때의 착지점.
- * `?skillId=`로 스코프되면 해당 스킬의 세션 이력 + 개선 시작 CTA를 보여준다.
- */
 export function SkillBuilderIndexClient() {
   const t = useTranslations('skill.studio.builderIndex')
   const router = useRouter()
@@ -33,13 +29,9 @@ export function SkillBuilderIndexClient() {
   )
   const launcher = useBuilderSessionLauncher()
   const [createOpen, setCreateOpen] = useState(false)
-  // Plan 13.9: a create session needs cap_create_skill, an improve session can_edit.
   const canCreate = useCapability('cap_create_skill')
   const access = useResourceAccess('skill', skill ? [skill] : null)
   const canImprove = access.can(skill, 'can_edit')
-
-  // 세션 시작/라우팅/실패 토스트는 공유 launcher가 소유한다 (리뷰 R).
-  // 다이얼로그는 onStartChat 직후 스스로 닫힌다.
 
   const items = sessions ?? []
 

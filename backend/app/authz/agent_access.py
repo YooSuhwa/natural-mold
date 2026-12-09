@@ -24,7 +24,6 @@ from app.authz.service import AuthzService, Verdict
 from app.exceptions import AppError
 from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
 
-# Response ``my_permissions`` vocabulary for agents (model.fga ``type agent``).
 AGENT_PERMISSIONS: Final[tuple[str, ...]] = (
     "can_run",
     "can_view_config",
@@ -116,7 +115,7 @@ async def require_agent(
         legacy=Verdict.ALLOW if legacy is not None else Verdict.NOT_FOUND,
         not_found=not_found,
     )
-    if row is None:  # unreachable: require raised for a missing row
+    if row is None:
         raise not_found
     return row
 

@@ -45,11 +45,6 @@ interface HeaderProps {
   description?: ReactNode
   actions?: ReactNode
   className?: string
-  /**
-   * Render the title visually hidden while keeping it for a11y.
-   * Use for lightbox-style dialogs (image preview) or dialogs whose visible
-   * heading is custom JSX outside the standard Header layout.
-   */
   srOnly?: boolean
 }
 
@@ -65,9 +60,6 @@ function Header({ icon, title, description, actions, className, srOnly }: Header
   return (
     <div
       className={cn(
-        // pr-12 leaves space for the absolute close (X) button rendered by
-        // shadcn DialogContent in the top-right corner — without it, action
-        // chips (StatusChip etc.) overlap the X.
         'moldy-dialog-header flex items-start gap-4 border-b border-border/60 py-5 pl-6 pr-12',
         className,
       )}

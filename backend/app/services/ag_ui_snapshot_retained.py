@@ -56,7 +56,6 @@ async def read_retained_snapshot_history(
         checkpoint.conversation_id == conversation.id,
         checkpoint.checkpoint_namespace == "",
     )
-    # Retained checkpoints are sorted by LangGraph checkpoint ID at materialization.
     headers = await db.execute(
         select(checkpoint.checkpoint_id, checkpoint.parent_checkpoint_id, checkpoint.branch)
         .where(*root_scope)
@@ -79,8 +78,6 @@ async def read_retained_snapshot_history(
         selected = active[0]
     lineage = _select_lineage(parents, selected)
     refs: list[SnapshotMessageRef] = []
-    # Each retained checkpoint contains a materialized transcript. Bound the number
-    # held at once and skip the trace, channel_values, and inactive branches.
     for ids in batched(lineage, 16):
         rows = await db.execute(
             select(checkpoint.checkpoint_id, checkpoint.messages).where(

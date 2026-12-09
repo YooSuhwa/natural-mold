@@ -8,10 +8,6 @@ import { Button } from '@/components/ui/button'
 import { useRegistrationStatus, useRequestRegistration } from '@/lib/hooks/use-registration'
 import type { RegistrationResourceType, RegistrationState } from '@/lib/types/approval'
 
-/**
- * What the registrant of an unapproved tool or MCP server is told (plan 3.7): it cannot be
- * attached to agents yet, what the administrator answered, and a way to ask again.
- */
 export function RegistrationNotice({
   type,
   id,
@@ -21,7 +17,6 @@ export function RegistrationNotice({
   type: RegistrationResourceType
   id: string
   state: RegistrationState | undefined
-  /** Editors read the last answer and may ask again; others only see the state. */
   canEdit: boolean
 }) {
   const t = useTranslations('registration.notice')
@@ -31,7 +26,6 @@ export function RegistrationNotice({
   const errorMessage = useApiErrorMessage()
   if (!waiting) return null
   const last = status.data?.request ?? null
-  // The administrator's note is plain text from another person: shown as characters only.
   const note = last?.status === 'rejected' ? last.reason : null
 
   return (

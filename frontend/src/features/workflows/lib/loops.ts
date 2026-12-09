@@ -1,10 +1,3 @@
-/**
- * Loops in the editor (workflow-loop-plan 3.2), the same shape the server checks
- * (`backend/app/workflows/checks.py` `loop_shape`): a **back-edge** is an edge to a node still
- * on the depth-first path from the start; a loop is a back-edge from a decision's yes/no exit
- * to a step that runs before it on every path. Layout, the value picker and the step settings
- * work on the **forward** graph, the definition without its back-edges.
- */
 import type { WorkflowDefinition, WorkflowEdge } from '@/lib/types/workflow'
 
 export const DEFAULT_MAX_ROUNDS = 3
@@ -14,7 +7,6 @@ export interface Loop {
   decision: string
   when: 'true' | 'false'
   target: string
-  /** The steps from the target to the decision (both included). */
   body: Set<string>
 }
 
@@ -47,7 +39,6 @@ export function isBackEdge(definition: WorkflowDefinition, edge: WorkflowEdge): 
   return backEdges(definition).some((item) => sameEdge(item, edge))
 }
 
-/** The definition without its back-edges. */
 export function forwardOf(definition: WorkflowDefinition): WorkflowDefinition {
   const back = backEdges(definition)
   if (back.length === 0) return definition
@@ -57,7 +48,6 @@ export function forwardOf(definition: WorkflowDefinition): WorkflowDefinition {
   }
 }
 
-/** For each node reachable from start: the nodes that run before it on every path. */
 export function dominatorsOf(forward: WorkflowDefinition): Map<string, Set<string>> {
   const preceding = new Map<string, string[]>(forward.nodes.map((node) => [node.id, []]))
   const following = new Map<string, string[]>(forward.nodes.map((node) => [node.id, []]))
@@ -115,7 +105,6 @@ function bodyOf(forward: WorkflowDefinition, target: string, decision: string): 
   return new Set([...reaches].filter((id) => reached.has(id)))
 }
 
-/** The loops of a draft (back-edges from a decision's yes/no exit to a dominating step). */
 export function loopsOf(definition: WorkflowDefinition): Loop[] {
   const forward = forwardOf(definition)
   const dominators = dominatorsOf(forward)
@@ -136,7 +125,6 @@ export function loopsOf(definition: WorkflowDefinition): Loop[] {
   )
 }
 
-/** Steps a decision's yes/no exit may lead back to: those before it on every path. */
 export function loopTargets(definition: WorkflowDefinition, decisionId: string): string[] {
   const forward = forwardOf(definition)
   const before = dominatorsOf(forward).get(decisionId) ?? new Set<string>()
@@ -145,7 +133,6 @@ export function loopTargets(definition: WorkflowDefinition, decisionId: string):
     .map((node) => node.id)
 }
 
-/** The loop a step belongs to, if any. */
 export function loopContaining(definition: WorkflowDefinition, nodeId: string): Loop | undefined {
   return loopsOf(definition).find((loop) => loop.body.has(nodeId))
 }

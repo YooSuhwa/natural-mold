@@ -38,8 +38,6 @@ def test_work_graph_foreign_keys_reject_cross_organization_and_cross_room_links(
         db.execute(sa.text("SET CONSTRAINTS ALL IMMEDIATE"))
 
         def try_foreign_links(table: sa.Table, values: dict[str, Any]) -> None:
-            # Try inserts before the original so neither dependent rows nor reused unique keys
-            # can mask a missing foreign key. Both other rooms exist in this same tenant.
             _reject(
                 db, table.insert().values({**values, "org_id": other_org["organizations"]}), "23503"
             )
@@ -67,8 +65,6 @@ def test_work_graph_foreign_keys_reject_cross_organization_and_cross_room_links(
                 mismatched_key = table.insert().values({**values, "delivery_key": uuid4().hex})
                 assert _reject(db, mismatched_key, "23503") == "fk_room_delivery_input"
             if table.name == "room_assignment_runs":
-                # A distinct physical run of the same requester, agent and hidden conversation
-                # passes the run-scope checks. Only its exact claimed input distinguishes it.
                 other_run = uuid4()
                 db.execute(
                     sa.insert(ConversationRun).values(
@@ -97,7 +93,6 @@ def test_assignment_allows_history_and_one_current_attempt() -> None:
         table = _table(db, "room_assignments")
         first = _row(db, table, ids[table.name])
         next_attempt = {**first, "id": uuid4(), "attempt_no": first["attempt_no"] + 1}
-        # A different attempt number removes a false positive on the per-task sequence key.
         assert (
             _reject(db, table.insert().values(**next_attempt), "23505")
             == "uq_room_assignment_current"
@@ -161,7 +156,6 @@ def test_inbox_and_physical_run_have_one_immutable_assignment() -> None:
         assert db.scalar(sa.select(first_input).where(requests.c.id == ids[requests.name])) is False
         deliveries = _table(db, "room_deliveries")
         accepted = _row(db, deliveries, ids[deliveries.name])
-        # A different delivery key cannot accept an inbox row for the second time.
         duplicate = {**accepted, "id": uuid4(), "delivery_key": uuid4().hex}
         assert _reject(db, deliveries.insert().values(duplicate), "23505") in {
             "uq_room_delivery_input",
@@ -189,7 +183,6 @@ def test_inbox_and_physical_run_have_one_immutable_assignment() -> None:
             change = table.update().where(table.c.id == ids[name]).values({field: 2})
             assert _reject(db, change, "23514") == invariant
 
-        # Quota stops and unmeasured auxiliary calls remain visible after recovery.
         marked = runs.update().where(runs.c.id == ids[runs.name])
         assert (
             _reject(db, marked.values(turn_kind="automatic"), "23514")

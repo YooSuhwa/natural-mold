@@ -87,8 +87,6 @@ describe('SkillBenchmarkPanel', () => {
       />,
     )
 
-    // A skill that performs WORSE than baseline must show the negative delta,
-    // never a clamped "0%" that hides the regression (review finding).
     expect(screen.getByText('통과율 차이 -30%')).toBeInTheDocument()
   })
 
@@ -183,7 +181,6 @@ describe('SkillUsageSummaryCard', () => {
 
     const card = screen.getByTestId('skill-usage-summary-card')
     expect(card).toHaveTextContent('1,500')
-    // priced_event_count 0 → cost must read "unknown", never $0 (모름 ≠ 무료).
     expect(card).toHaveTextContent('단가 미설정')
     expect(card).toHaveTextContent('단가가 없는 이벤트 2건은 비용에 포함되지 않았습니다.')
   })
@@ -219,7 +216,6 @@ describe('SkillFeedbackCard', () => {
   })
 
   it('preserves the saved comment when only the rating changes', async () => {
-    // review R3 — switching up→down must NOT wipe the existing comment.
     mockFeedbackSummary.mockReturnValue({
       data: {
         skill_id: 'skill-1',
@@ -232,7 +228,6 @@ describe('SkillFeedbackCard', () => {
     const user = userEvent.setup()
     render(<SkillFeedbackCard skillId="skill-1" />)
 
-    // Switch to down without opening the comment editor.
     await user.click(screen.getByTestId('skill-feedback-down'))
 
     expect(mockUpsertFeedback).toHaveBeenCalledWith(

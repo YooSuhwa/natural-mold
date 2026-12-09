@@ -60,7 +60,6 @@ export function useBranchActionReady() {
   )
 }
 
-// Resolving a saved checkpoint can outlive the selected message or its conversation.
 export function useMessageBranchAction() {
   const actions = useContext(AgUiChatActionContext)
   const aui = useAui()
@@ -182,7 +181,6 @@ export function useMessageEditComposerControls() {
   const selectedLeaf = useAuiState((s) =>
     actions ? s.message.metadata.custom.moldySelectedCheckpointId : undefined,
   )
-  // Switching branches can retain the same user row and its still-open SDK edit composer.
   const [openedLeaf] = useState(() => selectedLeaf)
   const setPendingBranchPickerSuppression = useSetAtom(pendingEditBranchPickerSuppressionAtom)
   const canCancel = useAuiState((state) => state.message.composer.canCancel)

@@ -27,7 +27,6 @@ _HOP_HEADERS = {
 
 
 def _headers(headers: CIMultiDictProxy[str]) -> list[tuple[str, str]]:
-    # The receiving HTTP implementation computes the host, transfer framing and length.
     skip = _HOP_HEADERS | {"host", "content-length"}
     for header in headers.getall("Connection", []):
         skip.update(item.strip().lower() for item in header.split(","))

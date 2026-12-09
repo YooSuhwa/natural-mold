@@ -1,4 +1,3 @@
-/** Verify the exterior rain using real rendered panes, including reduced motion and touch. */
 import { officeStudioUrl } from "./office_studio_url.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -42,7 +41,6 @@ try {
   await selected(weather, "맑음");
   await selected(sky, "점심");
   const detail = { x: 901, y: 192, width: 204, height: 112 };
-  // Crop only the glass in the default camera; the nearby wall clock has its own motion.
   const glass = { x: 970, y: 225, width: 58, height: 26 };
   const signature = async () =>
     createHash("sha256")

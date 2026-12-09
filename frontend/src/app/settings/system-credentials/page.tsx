@@ -20,17 +20,6 @@ import {
 } from '@/lib/hooks/use-credentials'
 import { SettingsShell } from '../_components/settings-shell'
 
-/**
- * System Credentials — operator-managed keys for Fix Agent / builder /
- * image generation. Super_user only:
- *   - cost is on the operator, not whichever user is logged in
- *   - users can't accidentally bind a system key to a personal agent
- *   - rotating system keys doesn't churn user-facing pickers
- *
- * Backend enforces this via ``require_super_user`` on every endpoint;
- * this guard avoids surfacing UI chrome and 403 noise to regular users
- * who land here via a bookmarked URL.
- */
 export default function SystemCredentialsPage() {
   const t = useTranslations('systemCredentials')
   const router = useRouter()

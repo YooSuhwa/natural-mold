@@ -51,16 +51,16 @@ async def due_tenants(maker: Callable[[], AsyncSession] | None, now: datetime) -
 
 async def run_tenant_purge_job(
     *,
-    maker: Callable[[], AsyncSession] | None = None,  # tests pass their session factory
+    maker: Callable[[], AsyncSession] | None = None,
     now: datetime | None = None,
     still_leader: Leadership = always_leader,
 ) -> list[PurgeResult]:
     moment = now or datetime.now(UTC)
     sessions = purge_sessions(maker)
-    for pending in await pending_cleanups(sessions):  # rows already gone, cleanup unfinished
+    for pending in await pending_cleanups(sessions):
         try:
             await finish_cleanup(sessions, pending)
-        except Exception:  # noqa: BLE001 - retried next run
+        except Exception:
             logger.exception("tenant purge cleanup failed for %s; retried next run", pending)
     results: list[PurgeResult] = []
     for tenant_id in await due_tenants(maker, moment):
@@ -68,7 +68,7 @@ async def run_tenant_purge_job(
             break
         try:
             result = await purge_tenant(sessions, tenant_id, now=moment, still_leader=still_leader)
-        except Exception:  # noqa: BLE001 - keep the other companies' purge alive
+        except Exception:
             logger.exception("tenant purge failed for %s; retried next run", tenant_id)
             continue
         if result is not None:

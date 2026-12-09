@@ -32,7 +32,6 @@ export async function verifyOfflineDraft({
     await shape.selectOption(draft);
     await expect(button(editor, "저장")).toBeEnabled();
     await context.setOffline(true);
-    // Remain disconnected beyond the studio's 15-second identity and roster refresh.
     const started = Date.now();
     await expect(button(editor, "저장")).toBeDisabled({ timeout: 25_000 });
     await page.waitForTimeout(Math.max(0, 17_500 - (Date.now() - started)));

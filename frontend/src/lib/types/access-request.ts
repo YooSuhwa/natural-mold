@@ -1,7 +1,3 @@
-/**
- * Access request types — mirror backend `app/schemas/access_request.py` (plan 9.7, 10.9, S18).
- */
-
 export type RequestableType = 'agent' | 'skill' | 'tool' | 'mcp_server'
 export type RequestLevel = 'consumer' | 'viewer' | 'editor'
 export type RequestStatus = 'pending' | 'approved' | 'denied' | 'cancelled' | 'expired'
@@ -15,7 +11,6 @@ export interface AccessRequestCreate {
 }
 
 export interface AccessRequestApprove {
-  /** Lower than requested only; omitted → as requested. */
   level?: RequestLevel | null
   expires_at?: string | null
   confirm_delegation?: boolean

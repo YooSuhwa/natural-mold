@@ -47,12 +47,9 @@ from app.jobs import wake
 from app.models.conversation_run import ConversationRun
 from app.models.message_event import MessageEvent, MessageEventChunk
 
-# Between two reads while wakes arrive from every process, and while they do not.
 _HEARD_SECONDS: Final = 5.0
 _UNHEARD_SECONDS: Final = 0.5
-# How long a writer may take to store its closing event after its run has ended.
 _CLOSING_SECONDS: Final = 15.0
-# Reads that failed in a row before the stream gives up.
 _READ_FAILURES: Final = 20
 
 
@@ -77,11 +74,7 @@ class CommittedRun:
     trace_id: str
     session: Callable[[], Any]
     authorize: Callable[[AsyncSession], Awaitable[None]] | JoinedReadGrant
-    # Closing events of a writer that stores them after its run has ended.
     end_events: Collection[str] = ()
-    # The reader's right to the run as a predicate. It is then read in the statement that
-    # reads the events, and ``authorize`` is asked only when it is false: the predicate
-    # may be narrower than the full check, never wider.
     grant: ColumnElement[bool] | None = None
 
 
@@ -106,14 +99,10 @@ class _Cursor:
         first, self.first, self.watermark = self.first, False, watermark
         if self.after_id is None:
             return out
-        # The reader already has everything up to ``after_id``. An ID that is not among
-        # the stored events replays nothing; later events are still delivered.
         for index, event in enumerate(out):
             if event.get("id") == self.after_id:
                 self.after_id = None
                 return out[index + 1 :]
-        # A live SSE consumer can have a real run cursor that is still buffered by
-        # the writer. Never replay the prefix just because the database is behind.
         if first or self.wait_for_cursor:
             return []
         self.after_id = None
@@ -124,14 +113,12 @@ class _Cursor:
 class _Read:
     events: list[dict[str, Any]]
     watermark: int
-    stored: bool  # the turn has a trace row
-    status: str | None  # the run's status, ``None`` when the reader cannot see the run
+    stored: bool
+    status: str | None
     active: bool
 
 
 async def _read(db: AsyncSession, target: CommittedRun, cursor: _Cursor) -> _Read:
-    # One snapshot covers the run state and the journal tail. An outer join from a
-    # single row also represents the interval before the first event has been stored.
     order = (MessageEventChunk.seq_start, MessageEventChunk.created_at)
     prefix = (
         case((func.row_number().over(order_by=order) == 1, MessageEvent.events))
@@ -187,7 +174,6 @@ async def _read(db: AsyncSession, target: CommittedRun, cursor: _Cursor) -> _Rea
     if isinstance(target.authorize, JoinedReadGrant):
         await target.authorize.check(head)
     elif not head["granted"]:
-        # The fast predicate may be narrower than the full policy.
         await target.authorize(db)
     events.extend(head["legacy_events"] or [])
     for row in batch:
@@ -228,8 +214,6 @@ async def follow(
                     return
                 raise
             except SQLAlchemyError:
-                # A failed read is retried on the timer: what was committed is still
-                # there, and nothing of this read was delivered or skipped.
                 failures += 1
                 if failures >= _READ_FAILURES:
                     raise RunLost from None
@@ -246,12 +230,9 @@ async def follow(
                 await woken.wait(wake.poll_seconds(_UNHEARD_SECONDS, _HEARD_SECONDS))
                 continue
             if not target.end_events:
-                # The run's own transaction stored its last event: everything was read.
                 if read.status == "stale" or not read.stored:
                     raise RunLost
                 return
-            # The writer stores its closing event after the run ended: wait for it, but
-            # not for a writer that is gone.
             if read.status in {None, "stale"}:
                 raise RunLost
             if closing_until is None:

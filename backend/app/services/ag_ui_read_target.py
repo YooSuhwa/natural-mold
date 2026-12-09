@@ -62,8 +62,6 @@ async def resolve_web_read_policy(
         return False, None
     if conversation.tenant_id != context.tenant_id or conversation.org_id != context.org_id:
         raise resume_not_found()
-    # The owner retains history after their agent is purged. Enforce current
-    # disclosure policy when the original profile can no longer be recovered.
     if conversation.agent_id is not None:
         profile = await db.scalar(
             select(Agent.runtime_profile).where(Agent.id == conversation.agent_id)
@@ -137,7 +135,6 @@ async def resolve_read_target(
         version = binding.projection_version
         checkpoint_id = binding.checkpoint_id
     else:
-        # Only historical runs without a protocol receipt may use their physical UUID.
         try:
             physical_id = uuid.UUID(public_id)
         except ValueError as exc:
@@ -181,8 +178,6 @@ async def resolve_read_target(
         if conversation.source == INDEPENDENT_JOB_SOURCE and run.source == "start":
             parent_id = await spawned_parent_public_id(db, conversation, context, run)
             if parent_id is None:
-                # The spawn proof may have observed a grant withdrawal after our
-                # first run check. Recheck before disclosing even the child alone.
                 await require_read_run(
                     db, conversation=conversation, context=context, run_id=run.id
                 )

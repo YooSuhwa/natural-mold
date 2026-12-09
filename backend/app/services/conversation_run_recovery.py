@@ -91,8 +91,6 @@ def _matches(run: ConversationRun | None, row: _Candidate, stale_before: datetim
 
 
 async def _audit(db: AsyncSession, run: ConversationRun, *, reason: str | None = None) -> None:
-    # Operators can correlate the receipt state and generation by run ID. No tool
-    # arguments, output, credentials, user messages or bearer owner tokens enter audit.
     await record_event(
         db,
         action="conversation.run_recovery_blocked" if reason else "conversation.run_recovered",
@@ -118,8 +116,6 @@ async def _stop(
     db: AsyncSession, run: ConversationRun, code: str, *, authorized: bool = True
 ) -> None:
     """Preserve partial output and hold pending work for a person's review."""
-    # Room budgets park the specific assignment. The same thread can later serve a
-    # fresh assignment and must not inherit a conversation-wide manual pause.
     if code not in ROOM_BUDGET_RUN_CODES and code != "quota_exceeded":
         parent = await db.get(Conversation, run.conversation_id)
         if parent is not None:
@@ -147,8 +143,6 @@ async def _external_effect_needs_review(db: AsyncSession, run_id: uuid.UUID, *, 
     )
     if not room:
         query = query.where(receipt.status == "started")
-    # A replacement Room worker may not repeat a completed external write either.
-    # Read only its presence; never load the stored arguments or result.
     return await db.scalar(query.limit(1)) is not None
 
 
@@ -188,8 +182,6 @@ async def _recover(
 ) -> bool:
     scope = SessionTenant(tenant_id=row.tenant_id, user_id=row.user_id)
     room = row.conversation_source == ROOM_SOURCE
-    # The platform sweep discovers identifiers. All private configuration is hydrated in
-    # the original tenant, after current actor, agent and conversation authorization.
     async with company_session(scope) as db:
         stop_code = "recovery_authority_revoked"
         try:
@@ -216,8 +208,6 @@ async def _recover(
                 raise
             run = None
         if run is None:
-            # The gateway refused authority. Release its locks before entering the narrow
-            # terminal-only path. Recheck owner and heartbeat after reacquiring the row.
             await db.rollback()
             terminal_session = company_session(scope) if room else session_factory()
             async with terminal_session as terminal_db:
@@ -232,15 +222,11 @@ async def _recover(
             return False
         if not _matches(run, row, stale_before):
             return False
-        # Even when the checkpoint is missing or recovery was switched off, an
-        # outstanding external send needs a confirmation prompt before a human retries.
         if await _external_effect_needs_review(db, run.id, room=room):
             await _stop(db, run, "recovery_effect_unconfirmed")
             return False
         if run.status == "canceling":
             if room:
-                # Only the worker that actually stopped execution can acknowledge a Room
-                # cancellation. Its replacement cannot establish the external outcome.
                 await _stop(db, run, "recovery_effect_unconfirmed")
                 return False
             await transition_run(
@@ -256,8 +242,6 @@ async def _recover(
                 select(RoomAssignmentRun.stop_code).where(RoomAssignmentRun.run_id == run.id)
             )
             if stopped == "quota_exceeded":
-                # The model guard committed its decision before the old worker died.
-                # A later quota reset cannot cause this physical turn to run again.
                 await _stop(db, run, stopped)
                 return False
         if not settings.chat_run_recovery_enabled:
@@ -273,7 +257,6 @@ async def _recover(
             except GateRejected as error:
                 if error.status == 503 and error.reason != GateReason.STALE_POLICY:
                     return False
-                # Never publish old output or resume its checkpoint under a different gate.
                 await _stop(db, run, "recovery_policy_changed", authorized=False)
                 return False
         owner = await db.get(User, row.user_id)
@@ -386,8 +369,6 @@ async def _recover(
         await _audit(db, run)
         await db.commit()
 
-    # A crash after commit leaves a new heartbeat and bounded attempt, never two callable
-    # owners. start_conversation_run and the receiving worker both recheck authorization.
     try:
         await start_conversation_run(
             run_id=row.id,
@@ -429,7 +410,7 @@ async def sweep_recoverable_chat_runs(*, session_factory: SessionFactory) -> Non
         await recover_stale_chat_runs(
             session_factory=session_factory, stale_before=takeover_before()
         )
-    except Exception:  # noqa: BLE001 — keep cron alive
+    except Exception:
         logger.exception("Chat run recovery sweep failed; will retry next run")
 
 

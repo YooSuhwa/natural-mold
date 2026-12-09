@@ -248,7 +248,6 @@ async def test_journal_only_follows_complete_verified_retained_records() -> None
         conversation = await _conversation(db, cid)
         agent_id = conversation.agent_id
         assert agent_id
-        # Agent purge preserves the conversation and writes a complete history manifest.
         conversation.agent_lifecycle_state = "purged"
         conversation.agent_id = None
         conversation.agent_purged_at = datetime.now(UTC)
@@ -413,8 +412,6 @@ async def test_malformed_modern_child_namespace_does_not_become_root(
                     "namespace": [],
                     "params": {"namespace": ["child"], "data": {"content": "private"}},
                 },
-                # The wire projector reads params. A child declaration only on
-                # the outer record would otherwise be stripped and relabeled.
                 {
                     "id": "ambiguous-wire",
                     "type": "event",

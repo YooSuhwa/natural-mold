@@ -60,20 +60,16 @@ def _build_task_description(
         )
         sections.append(f"## 직전 추천 (수정 대상)\n{prev_text}")
     if revision_message:
-        # 수정 메시지는 LLM 추론을 override 하는 절대 지시. 원래 intent 보다
-        # 우선하며, 수치/한정 표현 (e.g. "이것만", "X 빼고") 은 정확히 반영.
         sections.append(
             "## 사용자 수정 요청 (절대 우선)\n"
             f"{revision_message}\n\n"
             "위 수정 요청은 원래 intent 보다 절대 우선합니다. "
             "사용자가 특정 항목명을 명시하면 그 집합을 정확히 따르고, "
             "보조/지원 도구를 임의 추가하지 않습니다. "
-            "사용자가 \"이것만\", \"~만\", \"X 빼고\" 같은 한정 표현을 쓰면 "
+            '사용자가 "이것만", "~만", "X 빼고" 같은 한정 표현을 쓰면 '
             "그 의미를 그대로 반영합니다."
         )
-    sections.append(
-        "응답: tool_name, kind, description, reason 을 포함한 JSON 배열만."
-    )
+    sections.append("응답: tool_name, kind, description, reason 을 포함한 JSON 배열만.")
     return "\n\n".join(sections)
 
 
@@ -100,8 +96,6 @@ async def recommend_tools(
         revision_message=revision_message,
     )
 
-    # 카탈로그 (이름 → 정규 kind) 인덱스. LLM 이 kind 를 누락하거나 잘못 답하면
-    # 카탈로그 값으로 정정해 confirm 단계가 올바른 테이블을 매칭하도록 한다.
     name_to_kind: dict[str, str] = {
         t.get("name", "").lower(): t.get("kind", "tool") for t in tools_catalog
     }
@@ -125,7 +119,6 @@ async def recommend_tools(
             if canonical_kind is None:
                 logger.warning("Filtered out non-existent item: %s", name)
                 continue
-            # LLM 이 답한 kind 보다 카탈로그 정답 우선 — 환각 방지
             item["kind"] = canonical_kind
             recommendations.append(ToolRecommendation(**item))
         return recommendations

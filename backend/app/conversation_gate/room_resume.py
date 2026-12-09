@@ -33,8 +33,6 @@ if TYPE_CHECKING:
     from app.approvals.service import PendingInterrupt
     from app.models.conversation_run import ConversationRun
 
-# A queued child is reconstructed in the claiming process. No verifier or bearer
-# string is stored in the job or accepted from a browser.
 _WORKER_KEY = secrets.token_bytes(32)
 
 
@@ -104,7 +102,6 @@ class CheckedRoomResume:
         ):
             raise GateRejected(GateReason.INVALID_ADMISSION)
         fields = {"respond", "room_slot_digest"}
-        # The worker follows the linked native receipt, independently of all supplied command keys.
         wait = await db.scalar(
             select(RoomQuestionWait).where(
                 RoomQuestionWait.resumed_run_id == child.id,

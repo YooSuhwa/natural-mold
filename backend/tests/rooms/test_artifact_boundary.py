@@ -176,7 +176,6 @@ async def test_room_file_omitted_before_library_pagination_and_denied_by_id(
     client.headers["X-CSRF-Token"] = csrf
     library = "/api/artifacts"
     personal_url, hidden_url = (f"{library}/{file.id}" for file in files)
-    # Both files initially have the same owner, organization, agent, and access.
     for path in (personal_url, hidden_url):
         assert (await client.patch(path, json={"is_favorite": True})).status_code == 200
         assert (await client.post(f"{path}/opened")).json()["preview_count"] == 1
@@ -283,7 +282,6 @@ async def test_room_file_rechecks_a_pinned_version_and_previously_redeemed_publi
     )
     assert download[1].id == hidden.version_id
     assert await asyncio.to_thread(download[2].read_text, encoding="utf-8") == hidden.display_name
-    # The redeemed publication only covers its own conversation.
     with pytest.raises(artifact_service.ArtifactNotFoundError):
         await artifact_service.get_artifact_download_path(
             db, context=share.context, artifact_id=personal.id

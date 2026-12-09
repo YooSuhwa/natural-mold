@@ -58,7 +58,6 @@ describe('ResourceShareDialog', () => {
   })
 
   afterEach(() => {
-    // No React/Base UI warnings (missing title/description, act, keys, props).
     consoleTrap.assertClean()
     consoleTrap.restore()
   })
@@ -71,7 +70,6 @@ describe('ResourceShareDialog', () => {
     expect(within(list).getByText('Me')).toBeInTheDocument()
     expect(within(list).getByText('소유자')).toBeInTheDocument()
     expect(within(list).getByText('그룹 · 4명')).toBeInTheDocument()
-    // Owner row is never revocable; direct and group grants are.
     expect(within(list).getAllByRole('button', { name: /공유 회수/ })).toHaveLength(2)
     expect(grantsApi.access).toHaveBeenCalledWith('agent', 'agent-1')
   })

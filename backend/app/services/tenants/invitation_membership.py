@@ -42,7 +42,7 @@ async def join_tenant_invitation(
         member_added = member is None or member.status != "active"
         sync = await capture_user(db, invitation.tenant_id, user.id, None)
         if member is None:
-            await require_member_capacity(db, invitation.tenant_id)  # H-06 member_limit
+            await require_member_capacity(db, invitation.tenant_id)
             db.add(TenantMember(tenant_id=invitation.tenant_id, user_id=user.id))
         elif member.status == "suspended":
             member.status = "active"

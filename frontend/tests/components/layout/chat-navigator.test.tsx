@@ -126,7 +126,6 @@ describe('ChatNavigator', () => {
       state: 'expanded',
       toggleSidebar: sidebarMocks.toggleSidebar,
     })
-    // atomWithStorage(collapsedAgentIdsAtom)가 테스트 간 상태를 누수하지 않게 한다
     window.localStorage.clear()
     window.history.replaceState(null, '', '/')
     conversationHookMocks.useConversationPages.mockReturnValue({
@@ -298,7 +297,6 @@ describe('ChatNavigator', () => {
       ?.getAttribute('data-chat-session-href')
     expect(firstHref).toBeTruthy()
 
-    // IME 조합 중에는 단축키가 동작하지 않아야 한다
     fireEvent.keyDown(window, {
       key: '!',
       code: 'Digit1',
@@ -308,7 +306,6 @@ describe('ChatNavigator', () => {
     })
     expect(routerMocks.push).not.toHaveBeenCalled()
 
-    // macOS에서 Cmd+Shift+1은 event.key가 '!'로 들어온다 — 물리 키 코드로 매칭해야 한다
     fireEvent.keyDown(window, { key: '!', code: 'Digit1', metaKey: true, shiftKey: true })
 
     expect(routerMocks.push).toHaveBeenCalledWith(firstHref)
@@ -321,7 +318,6 @@ describe('ChatNavigator', () => {
     document.body.appendChild(textarea)
     textarea.focus()
 
-    // 입력 요소 포커스 중 내비게이션은 작성 중인 draft를 유실시키므로 무시해야 한다
     fireEvent.keyDown(textarea, { key: '!', code: 'Digit1', metaKey: true, shiftKey: true })
 
     expect(routerMocks.push).not.toHaveBeenCalled()
@@ -336,7 +332,6 @@ describe('ChatNavigator', () => {
       </Provider>,
     )
 
-    // 활성 에이전트(agent-1)는 collapse override가 없는 한 기본 펼침이다
     expect(screen.getByText('Test Conversation')).toBeInTheDocument()
     const toggle = screen.getByRole('button', { name: '에이전트 접기' })
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
@@ -382,7 +377,6 @@ describe('ChatNavigator', () => {
 
     await waitFor(() => expect(screen.getByText(formatShortcutLabel(1))).toBeInTheDocument())
     expect(screen.getByText(formatShortcutLabel(2))).toBeInTheDocument()
-    // 단축키는 Digit1~9까지만 매핑되므로 10번째 이후 행에는 힌트를 그리지 않는다
     expect(screen.queryByText(formatShortcutLabel(10))).not.toBeInTheDocument()
   })
 

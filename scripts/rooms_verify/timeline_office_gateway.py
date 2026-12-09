@@ -20,7 +20,6 @@ REPO = Path(__file__).resolve().parents[2]
 
 
 async def _ready_response(client: httpx.AsyncClient, path: str) -> httpx.Response:
-    # Docker Desktop can accept its published port before nginx has started serving.
     async with asyncio.timeout(30):
         while True:
             try:
@@ -52,9 +51,7 @@ async def office_browser(
     host = "127.0.0.1" if linux else "host.docker.internal"
 
     def docker(*args: str) -> None:
-        subprocess.run(  # noqa: S603 -- the browser fixture supplies fixed Docker arguments
-            [executable, *args], cwd=REPO, check=True, capture_output=True
-        )
+        subprocess.run([executable, *args], cwd=REPO, check=True, capture_output=True)
 
     gateways = [(name, port, os.environ["E2E_BACKEND_PORT"])]
     if stopped_api:

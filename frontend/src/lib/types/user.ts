@@ -1,8 +1,3 @@
-/**
- * User type — mirrors backend `UserResponse` (app/schemas/auth.py).
- *
- * Returned by `/api/auth/me`, `/api/auth/login`, `/api/auth/register`.
- */
 export interface User {
   id: string
   email: string

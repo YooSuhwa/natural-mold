@@ -57,13 +57,13 @@ def test_chain() -> None:
 def test_tables_match_the_models_and_downgrade_drops_them(lane) -> None:
     connection, module = lane
     module.upgrade()
-    later = _load("i30_workflow_step_rounds")  # loop rounds: the models carry ``round``
+    later = _load("i30_workflow_step_rounds")
     later.upgrade()
-    chat = _load("i31_workflow_chat_tools")  # chat tools: the run's parent columns
+    chat = _load("i31_workflow_chat_tools")
     chat.upgrade()
-    nodes = _load("i32_workflow_nodes")  # child steps, file inputs
+    nodes = _load("i32_workflow_nodes")
     nodes.upgrade()
-    begun = _load("i34_workflow_starts")  # how a run started, its schedule or webhook
+    begun = _load("i34_workflow_starts")
     begun.upgrade()
     inspector = inspect(connection)
     for model in (WorkflowRun, WorkflowStepRun):

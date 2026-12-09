@@ -5,10 +5,6 @@ import { isSeededScriptedModel } from './helpers/scripted-model'
 import { branchStage, observeBranch } from './helpers/branch-observation'
 import { observeChatTurns } from './helpers/turn-observation'
 
-// Detailed coverage of the core chat interactions against the live backend +
-// the keyless scripted model: branching by regenerate, branching by editing a
-// user message, and thumbs feedback. assistant-ui reveals the action bar on
-// hover; opacity-0 controls are still clickable.
 const API =
   process.env.E2E_API_BASE_URL ?? `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8001'}`
 const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'
@@ -41,7 +37,6 @@ async function assistantCount(request: APIRequestContext, convId: string): Promi
   return (d.messages ?? []).filter((m) => m.role === 'assistant' && m.content).length
 }
 
-/** Wait until no run is active — regenerate/edit require the prior run to finish. */
 async function waitRunIdle(request: APIRequestContext, convId: string): Promise<void> {
   await expect
     .poll(
@@ -87,7 +82,6 @@ test.describe('Chat interactions', () => {
     if (agentId) await request.delete(`${API}/api/agents/${agentId}`, { headers: csrf })
   })
 
-  /** Fresh conversation + one completed scripted turn; returns the conversation id. */
   async function startTurn(page: Page, request: APIRequestContext, text: string): Promise<string> {
     const csrf = await login(request)
     const conv = (await (
@@ -114,9 +108,6 @@ test.describe('Chat interactions', () => {
       await startTurn(page, request, 'First question for regenerate')
       branch.reached(branchStage.turnIdle)
 
-      // Regenerate → a second sibling forks; the <n/2> branch picker appears.
-      // (The messages API returns only the active branch — siblings show as
-      // branch_total=2 metadata, not as extra messages — so assert on the picker.)
       await page.getByRole('button', { name: '재생성' }).first().click()
       branch.reached(branchStage.regenerateClicked)
       await expect(page.getByRole('button', { name: '이전 분기' })).toBeVisible({ timeout: 60_000 })
@@ -124,7 +115,6 @@ test.describe('Chat interactions', () => {
       await expect(page.getByText('2/2').first()).toBeVisible()
       branch.reached(branchStage.latestBranchVisible)
 
-      // Navigate to the earlier sibling.
       await page.getByRole('button', { name: '이전 분기' }).click()
       branch.reached(branchStage.previousClicked)
       await expect(page.getByText('1/2').first()).toBeVisible()
@@ -138,13 +128,11 @@ test.describe('Chat interactions', () => {
 
     await page.getByRole('button', { name: '편집' }).first().click()
     branch.reached(branchStage.editClicked)
-    // The inline edit composer is the (autofocused) textarea with no placeholder.
     await page.locator('textarea:not([placeholder])').fill('Edited user message')
     branch.reached(branchStage.editorFilled)
     await page.getByRole('button', { name: '저장', exact: true }).click()
     branch.reached(branchStage.saveClicked)
 
-    // The edited message forks a sibling branch (picker on the user message).
     await expect(page.getByRole('button', { name: '이전 분기' })).toBeVisible({ timeout: 60_000 })
     branch.reached(branchStage.pickerVisible)
     await expect(page.getByText('2/2').first()).toBeVisible()
@@ -189,7 +177,6 @@ test.describe('Chat interactions', () => {
       rating: 'up',
     })
 
-    // Resolve the authoritative ID after the first click so an extra read cannot mask a race.
     const messages = await request.get(`${API}/api/conversations/${conversationId}/messages`)
     expect(messages.ok()).toBe(true)
     const saved = z
@@ -250,8 +237,6 @@ test.describe('Chat interactions', () => {
       expect(original).toHaveLength(2)
 
       await fillComposer(page, second)
-      // A completed server run can still be draining in the browser. Wait for
-      // normal Send; the preemption confirmation also contains the word 전송.
       const form = page.locator('form[data-moldy-thread-composer]:visible')
       await form.locator('button[type="submit"]').click()
       observed.reached('second-sent')

@@ -33,7 +33,6 @@ describe('useTemplates', () => {
     })
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    // MSW handler returns full list regardless of category param
     expect(result.current.data).toEqual(mockTemplateList)
   })
 })

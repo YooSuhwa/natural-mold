@@ -1,6 +1,5 @@
 """Observe tool proposals and execution in an actual, disposable S14 jobs worker."""
 
-# ruff: noqa: SLF001 -- observe the original Python code objects; leave execution unchanged.
 from __future__ import annotations
 
 import json
@@ -117,15 +116,11 @@ def observe(directory: Path) -> Iterator[None]:
                 record_followup_input(messages, record)
 
     def yielded(_code: CodeType, _offset: int, value: object) -> None:
-        # Match only this fixture's literal wire fragments. Saving ordinals preserves
-        # timing and scope without placing any of the simulated personal data in the proof.
         text = getattr(getattr(value, "message", None), "content", None)
         if isinstance(text, str) and text in model.CONVERSATION_GATE_PARTS:
             record("model_fragment", model.CONVERSATION_GATE_PARTS.index(text))
 
     def leave(_code: CodeType, _offset: int, value: object) -> None:
-        # Count returned proposals. The exact fixed IDs prove this was the synthetic model
-        # response. Do not persist any name, arguments, prompt, result, or application secrets.
         expected = {
             "call_e2e_tool_group_dt_0",
             "call_e2e_tool_group_dt_1",

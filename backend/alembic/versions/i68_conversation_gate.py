@@ -62,7 +62,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Removing a keyed receipt's version would make a future upgrade label it as SHA-256.
     bind = op.get_bind()
     bind.execute(sa.text("SET LOCAL row_security = off"))
     bind.execute(

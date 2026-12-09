@@ -28,7 +28,7 @@ from app.services.platform.tenant_purge_rows import delete_company
 from tests.authz.head_template_database import alembic_config
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
 from tests.integration.room_work_graph import insert_work_graph
-from tests.integration.test_room_schema_migration import _reject  # noqa: PLC2701
+from tests.integration.test_room_schema_migration import _reject
 
 BEFORE = "i77_room_status_outbox"
 TARGET = "i78_room_supplements"
@@ -92,7 +92,6 @@ def _attempt(graph: Graph, supplement_id: UUID) -> sa.Insert:
         room_agent_id=graph["room_agents"],
         identity_mode="fixed",
         credential_subject_user_id=graph["users"],
-        # A historical successor still pins the exact authorized supplement.
         attempt_no=2,
         is_current=False,
         status="completed",

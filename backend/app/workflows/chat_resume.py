@@ -45,8 +45,6 @@ async def _due() -> list[tuple[uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID]]:
                 WorkflowRun.parent_conversation_id.is_not(None),
                 WorkflowRun.chat_resumed_at.is_(None),
                 WorkflowRun.status.in_(RUN_TERMINAL),
-                # A fast workflow can end before its caller has committed the interrupt.
-                # Leave it for the next sweep, or the chat would be marked resumed for good.
                 ~select(ConversationRun.id)
                 .where(
                     ConversationRun.id == WorkflowRun.parent_conversation_run_id,

@@ -93,7 +93,7 @@ async def test_native_chat_lease_first_archive_commits_during_parked_leaf_then_f
 
     run = _start(harness)
     await gate.wait_entered()
-    response = await finish(task10_lane.lifecycle(admin, "archive"))  # never waits on the leaf
+    response = await finish(task10_lane.lifecycle(admin, "archive"))
     assert not run.done()
     gate.release.set()
     row = await finish(run)
@@ -109,11 +109,10 @@ async def test_native_chat_archive_first_terminalizes_without_dispatch(
 ) -> None:
     harness = await _chat(task10_lane, tmp_path, [AIMessage("never")])
     admin = await task10_lane.admin(harness.seeded.graph.context)
-    cfg = await ekit.entry_cfg(harness)  # accepted before the archive commits
+    cfg = await ekit.entry_cfg(harness)
     assert (await task10_lane.lifecycle(admin, "archive")).status_code == 200
 
     seeded = harness.seeded
-    # The worker's entry gateway refuses the archived organization before any task.
     with pytest.raises(NotFoundError):
         await conversation_run_worker.start_conversation_run(
             run_id=seeded.run_id,
@@ -168,11 +167,6 @@ async def test_native_chat_materialization_transaction_gaps(
         assert len(kit.SENDS) == 2
         task10_lane.track(row.id, leased=True)
         return
-    # Activation failure races the released archive for the durable fail; both
-    # bounded outcomes are terminal, keep the marker, and never dispatch. A rollback
-    # releases the locks the archive waits on before the worker's own terminal
-    # transition takes the run row, so the archive may fail it first (seen on a
-    # loaded 2-core runner); the worker then leaves the archive's failure in place.
     codes = {
         "rollback": {
             ("runtime_error", "prepared_run_start_failed"),
@@ -211,7 +205,6 @@ async def test_chat_audit_holds_a_shared_company_key_before_the_run_fence(
         tenant_id = harness.seeded.graph.context.tenant_id
         company = select(Tenant.id).where(Tenant.id == tenant_id)
         async with task10_lane.sessions() as observer:
-            # Other audit writers may share the key. An archive must wait before its org lock.
             assert (
                 await observer.scalar(
                     company.with_for_update(read=True, key_share=True, nowait=True)
@@ -253,7 +246,6 @@ async def test_native_chat_checkpoint_lineage_is_exact(task10_lane: Lane, tmp_pa
     added = [c for c in after if _id(c) not in first]
     assert added and {_meta(c, "moldy_run_id") for c in added} == {str(second_id)}
     assert {_id_of(c.config, "checkpoint_ns") for c in added} == {""}
-    # Descendants hang off the exact fork; the first run's checkpoints are untouched.
     oldest = min(added, key=lambda c: _meta(c, "step"))
     assert oldest.parent_config is not None and _id_of(oldest.parent_config) == fork
     assert {_id(c): _meta(c, "moldy_run_id") for c in after if _id(c) in first} == first
@@ -343,7 +335,6 @@ async def test_native_chat_mcp_timeout_cleans_up_before_marker(
 
     row = await finish(_start(harness))
 
-    # The shared pre-marker code table (run_error_codes) surfaces the cause's machine code.
     assert (row.status, row.error_code) == ("failed", "mcp_preparation_failed")
     assert row.runtime_materialized_at is None and harness.leases == []
     assert server.discoveries == 1 and server.open_sessions == 0 and kit.SENDS == []

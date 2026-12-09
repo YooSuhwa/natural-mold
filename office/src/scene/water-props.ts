@@ -11,7 +11,6 @@ interface Actor {
   reach?(button: T.Vector3 | null, cup: T.Vector3 | null, contact?: "contact"): void;
 }
 
-/** One cup and one stream belong to the dispenser, including during an interruption. */
 export function waterProps(
   room: ReturnType<typeof createRoom>,
   cast: readonly Actor[],
@@ -55,7 +54,6 @@ export function waterProps(
     cupGeometry,
     new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }),
   );
-  // The opaque cup hides the volume. Its visible meniscus meets the sloping inner wall.
   const liquid = new T.Mesh(
     new T.LatheGeometry(
       [new T.Vector2(1, 0.003), new T.Vector2(0.93, 0), new T.Vector2(0, 0)],
@@ -134,7 +132,6 @@ export function waterProps(
       cup.quaternion.slerp(sipRotation, lift);
       if (actor.mouthPoint) actor.mouthPoint(mouth);
       else actor.root.localToWorld(mouth.copy(localMouth));
-      // Pivot around the face-side rolled lip while the character tips the cup.
       rimOffset.set(0, 0.219, -0.128).applyQuaternion(cup.quaternion);
       cup.position.lerp(mouth.sub(rimOffset), lift);
     }

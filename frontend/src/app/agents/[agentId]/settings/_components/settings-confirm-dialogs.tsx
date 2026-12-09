@@ -20,7 +20,6 @@ interface SettingsConfirmDialogsProps {
   onConfirmDeleteTrigger: (id: string) => void
 }
 
-/** Agent and trigger delete confirmations of the settings screen. */
 export function SettingsConfirmDialogs({
   deleteAgentOpen,
   onDeleteAgentOpenChange,

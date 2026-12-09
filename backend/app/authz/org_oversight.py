@@ -34,7 +34,7 @@ async def load_org_oversight(
     db: AsyncSession, actor: OrganizationActor, org_id: UUID, permission: OrgOversightPermission
 ) -> Organization:
     with db.no_autoflush:
-        async with identity_scope(db, actor.id):  # I-06: the organization picks the company
+        async with identity_scope(db, actor.id):
             organization = await db.scalar(
                 select(Organization)
                 .where(Organization.id == org_id)
@@ -53,7 +53,7 @@ async def load_org_oversight(
             return organization
         roles, _ = await organization_permissions(db, organization.id, actor.id)
         if not _ORG_ROLES.isdisjoint(roles):
-            return organization  # org admins/auditors, also granted without membership
+            return organization
         member = await db.scalar(
             select(OrganizationMember.user_id).where(
                 OrganizationMember.org_id == organization.id,

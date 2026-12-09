@@ -56,7 +56,6 @@ async def test_pause_commit_failure(monkeypatch: pytest.MonkeyPatch, committed: 
         except ConnectionError:
             failed_commit.set()
             if not committed:
-                # Hold the owner in error handling and cancel it before it can exit.
                 await asyncio.Event().wait()
             raise
 

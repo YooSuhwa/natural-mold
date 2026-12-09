@@ -46,8 +46,6 @@ async def _renew(context: OrgContext, conversation_id: UUID, tokens: tuple[UUID,
             if active == 0:
                 return
         except Exception:
-            # The transfer is from the canonical copy. A maintenance DB outage
-            # must not interrupt a working download or start a remote machine.
             logger.warning("Could not renew goal sandbox file activity", exc_info=True)
 
 
@@ -99,7 +97,6 @@ async def hold_goal_sandbox_reads(
                     )
                     await db.commit()
             except Exception:
-                # Each token has a short DB expiry even if the serving worker exits.
                 logger.warning("Could not release goal sandbox file activity", exc_info=True)
 
 
@@ -123,8 +120,6 @@ class ConversationFileResponse(FileResponse):
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         async with hold_goal_sandbox_reads(self.context, self.conversation_id) as holding:
             if holding and "http.response.pathsend" in scope.get("extensions", {}):
-                # Delegate to Starlette's normal chunked send: a server-side path
-                # handoff can outlive the response object and its read lease.
                 extensions = dict(scope["extensions"])
                 del extensions["http.response.pathsend"]
                 scope = {**scope, "extensions": extensions}

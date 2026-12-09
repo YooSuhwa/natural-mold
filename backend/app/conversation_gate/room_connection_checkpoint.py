@@ -175,8 +175,6 @@ def checked_room_connection_slot(
     for name in _GUARD_NODES:
         if guard_node is not None and name != guard_node:
             continue
-        # LangGraph 1.2 names a root task "<node>:<uuid>". Each later resume
-        # gets a separate slot; ConnectionGuard retains the first slot as its logical ID.
         namespace = f"{name}:{task_id}"
         if Interrupt.from_ns(None, namespace).id != payload["auth_request_id"]:
             continue
@@ -230,7 +228,7 @@ def check_news_result_source(value: Any, task_path: str, binding: RoomNewsBindin
             continue
         content = checked_room_news_result(item)
         if item.status == "success":
-            source = QUESTION_TASK_PATH  # the tool's only permit is a singleton native Send
+            source = QUESTION_TASK_PATH
         elif content.startswith("User rejected the tool call"):
             source = NEWS_APPROVAL_PATH
         elif content.startswith(
@@ -241,7 +239,6 @@ def check_news_result_source(value: Any, task_path: str, binding: RoomNewsBindin
         ):
             source = binding.guard_path
         elif task_path in (binding.guard_path, QUESTION_TASK_PATH):
-            # FGA or registration may deny the call before dispatch or at the leaf.
             continue
         else:
             raise _invalid()

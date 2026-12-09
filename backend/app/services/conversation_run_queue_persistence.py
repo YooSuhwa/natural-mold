@@ -150,7 +150,6 @@ async def enqueue_input_with_result(
             and existing.source == "chat"
             and await db.scalar(select(bound_ag_ui_input(context, conversation.id, existing.id)))
         ):
-            # The worker pinned this ordinary AG-UI input after it was accepted.
             submitted_checkpoint = None
         same_request = (
             matches_queue_payload(existing.id, existing.input_payload, input_payload)

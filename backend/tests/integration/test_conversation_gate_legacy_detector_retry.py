@@ -34,7 +34,6 @@ async def detector_database(
     sessions: async_sessionmaker[AsyncSession],
     monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncIterator[None]:
-    # Route detached detector configuration reads to this same disposable, non-owner DB.
     monkeypatch.setattr(database, "engine", sessions.kw["bind"])
     monkeypatch.setattr(database, "_guardrail_metadata_engines", {})
     try:
@@ -87,7 +86,6 @@ async def test_retry_of_pre_upgrade_schift_turn_checks_its_sealed_origin(
 
         monkeypatch.setattr(korean_detector, "outbound_http_client", mock_wire)
 
-        # Create the original queue, receipt and failed physical run under the actual v1 wire pin.
         version = korean_detector._version
         with monkeypatch.context() as pre_upgrade:
 

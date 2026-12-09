@@ -149,7 +149,7 @@ def _current_git_head(repo_root: Path) -> str:
     if git is None:
         raise ManifestPathError("final_head")
     try:
-        result = subprocess.run(  # noqa: S603 - fixed read-only Git query
+        result = subprocess.run(
             [git, "rev-parse", "HEAD"],
             cwd=repo_root,
             capture_output=True,

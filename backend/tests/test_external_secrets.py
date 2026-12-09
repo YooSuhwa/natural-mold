@@ -13,8 +13,6 @@ from app.credentials.external_secrets import (
     resolve_external_refs,
 )
 
-# -- EnvSecretsProvider ------------------------------------------------------
-
 
 @pytest.fixture
 def env_provider(monkeypatch: pytest.MonkeyPatch) -> EnvSecretsProvider:
@@ -54,9 +52,6 @@ async def test_env_provider_custom_prefix(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setenv("CUSTOM_FOO", "value")
     provider = EnvSecretsProvider(prefix="CUSTOM_")
     assert await provider.get_secret("FOO") == "value"
-
-
-# -- VaultSecretsProvider ----------------------------------------------------
 
 
 @pytest.fixture
@@ -129,9 +124,6 @@ async def test_vault_provider_missing_token_raises(
         await provider.connect()
 
 
-# -- ExternalSecretsProxy + resolve_external_refs ----------------------------
-
-
 @pytest.mark.asyncio
 async def test_proxy_register_and_get(
     env_provider: EnvSecretsProvider,
@@ -167,7 +159,6 @@ async def test_resolve_external_refs_leaves_unresolved(
         "api_key": {"__external__": {"provider": "env", "ref": "MISSING"}},
     }
     resolved = await resolve_external_refs(payload, proxy=proxy)
-    # Unresolved markers are left in place so the caller surfaces a clear error.
     assert resolved == payload
 
 

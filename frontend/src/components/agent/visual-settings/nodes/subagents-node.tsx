@@ -11,7 +11,6 @@ import { useAgents } from '@/lib/hooks/use-agents'
 export interface SubagentsNodeData {
   selectedSubAgentIds: Set<string>
   onToggleSubAgent: (id: string) => void
-  /** 자기 자신 제외용. 매뉴얼(create) 페이지에선 빈 문자열. */
   currentAgentId: string
   [key: string]: unknown
 }

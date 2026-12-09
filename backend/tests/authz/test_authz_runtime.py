@@ -92,10 +92,10 @@ async def test_shadow_wires_recorder_hook_overlay_and_long_lived_client() -> Non
         assert svc.mode == "shadow" and svc._client is client
         assert svc._shadow_hook == recorder.submit
         assert isinstance(svc._overlay, DbRevocationOverlay)
-        decide_owner = recorder._decide.__self__  # type: ignore[attr-defined]
+        decide_owner = recorder._decide.__self__
         assert type(decide_owner) is AuthzDecisions
         assert decide_owner._client is client and decide_owner._overlay is svc._overlay
-        assert decide_owner._shadow_hook is None  # no service <-> recorder cycle
+        assert decide_owner._shadow_hook is None
         assert events == ["open"]
     assert events == ["open", "close"]
     assert shadow._recorder is None
@@ -209,7 +209,7 @@ async def test_runtime_authz_serves_the_lifespan_service_then_falls_back(monkeyp
         FastAPI(), config, opener=recording_opener([], RecordingClient())
     ) as svc:
         assert runtime_authz() is svc
-    assert runtime_authz().mode == "legacy"  # settings default; nothing running
+    assert runtime_authz().mode == "legacy"
     monkeypatch.setattr(runtime.settings, "authz_mode", "shadow")
     with pytest.raises(RuntimeError, match="not running"):
         runtime_authz()
@@ -230,7 +230,7 @@ async def test_process_open_close_stops_recorder_then_closes_client(monkeypatch)
     svc = await open_authz_runtime(app, config, opener=recording_opener(events, RecordingClient()))
     assert runtime_authz() is svc and app.state.authz is svc and events == ["open"]
     await close_authz_runtime()
-    await close_authz_runtime()  # idempotent shutdown step
+    await close_authz_runtime()
     assert events == ["open", "stop", "close"]
     assert shadow._recorder is None
 

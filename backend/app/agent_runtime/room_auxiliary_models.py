@@ -64,7 +64,6 @@ class RoomAuxiliaryRoute:
     ) -> None:
         from app.agent_runtime.room_model_connections import require_room_model_catalog
 
-        # A deleted model cannot turn into an unregistered alias on the next send.
         if model_id is None or await self.catalog_id(db, context.tenant_id) != model_id:
             raise agent_not_found()
         with fresh_run_decision_scope(consistency="HIGHER_CONSISTENCY"):
@@ -105,7 +104,7 @@ async def room_auxiliary_models(
         )
         for name in names:
             if name is None:
-                continue  # LangChain uses the already guarded request model.
+                continue
             if not isinstance(name, str) or ":" not in name:
                 raise agent_not_found()
             provider, model_name = name.split(":", 1)

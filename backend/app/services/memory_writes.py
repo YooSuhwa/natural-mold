@@ -119,7 +119,6 @@ async def _duplicate(
 async def _mode(
     db: AsyncSession, context: OrgContext, agent_id: uuid.UUID | None, *, peek: bool = False
 ):
-    # ``peek``: read-or-default without inserting or committing (inside another write).
     settings = (
         await peek_user_settings(db, context.user_id)
         if peek
@@ -139,7 +138,6 @@ async def _mode(
                 AgentMemorySettings.agent_id == agent_id
             )
         )
-        # The agent's override narrows only (5.2 "더 좁게만").
         if override == "off":
             axes["records"] = "off"
         elif override == "ask" and axes["records"] == "auto":
@@ -147,7 +145,7 @@ async def _mode(
     return mode, axes, tenant
 
 
-mode_for = _mode  # the consolidation job reads the same axes (plan 15, 5.6)
+mode_for = _mode
 
 
 async def write_memory(
@@ -157,11 +155,9 @@ async def write_memory(
     access = memory_access(write.run_path)
     attached = access.user_scope if write.scope == "user" else access.agent_scope
     if isinstance(context, RoomExecutionContext) or not attached:
-        # D3-b: a tier the run is not connected to is an error, never a proposal.
         return MemoryWriteResult("rejected", reason="scope_not_attached")
     shared = await shared_memory_agent_ids(db, write.agent_id, context)
     if write.conversation_id is not None:
-        # Provenance is checked even when this write resolves to an existing record.
         await memory_service.validate_source_conversation(
             db,
             conversation_id=write.conversation_id,
@@ -173,7 +169,7 @@ async def write_memory(
     if "contact" in checked.flags and not tenant.contacts_allowed:
         raise ValidationError("MEMORY_CONTACT_NOT_ALLOWED", "연락처는 기억으로 저장할 수 없습니다")
     if write.shape.origin == "user_stated":
-        await _forget_erasure(db, context, write.content)  # the person chose to keep it again
+        await _forget_erasure(db, context, write.content)
     elif await _erased(db, context, write.content):
         return MemoryWriteResult("rejected", reason="MEMORY_ERASED")
     existing = await _duplicate(db, context, write, shared)

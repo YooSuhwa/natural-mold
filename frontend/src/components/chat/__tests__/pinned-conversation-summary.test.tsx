@@ -60,23 +60,19 @@ describe('PinnedConversationSummary', () => {
     ['deleted', '원본 메시지가 삭제됨'],
     ['other_branch', '다른 대화 분기의 메시지'],
   ] as const)('renders the persisted snapshot and labels a %s source', (sourceStatus, label) => {
-    // Given
     mocks.summary = {
       source_message_id: 'message-1',
       source_status: sourceStatus,
       snapshot_text: '사용자가 선택한 원본 요약',
     }
 
-    // When
     render(<PinnedConversationSummary conversationId="conversation-1" />)
 
-    // Then
     expect(screen.getByText('사용자가 선택한 원본 요약')).toBeVisible()
     expect(screen.getByText(label)).toBeVisible()
   })
 
   it('unpins from the persisted summary control', async () => {
-    // Given
     mocks.summary = {
       source_message_id: 'message-1',
       source_status: 'current',
@@ -85,15 +81,12 @@ describe('PinnedConversationSummary', () => {
     const user = (await import('@testing-library/user-event')).default.setup()
     render(<PinnedConversationSummary conversationId="conversation-1" />)
 
-    // When
     await user.click(screen.getByRole('button', { name: '대화 요약 고정 해제' }))
 
-    // Then
     expect(mocks.unpin).toHaveBeenCalledOnce()
   })
 
   it('pins the current assistant message', async () => {
-    // Given
     const user = (await import('@testing-library/user-event')).default.setup()
     render(
       <PinConversationSummaryButton
@@ -103,15 +96,12 @@ describe('PinnedConversationSummary', () => {
       />,
     )
 
-    // When
     await user.click(screen.getByRole('button', { name: '요약으로 고정' }))
 
-    // Then
     expect(mocks.pin).toHaveBeenCalledWith('message-1')
   })
 
   it('preserves assistant-ui disambiguation for repeated source ids across turns', async () => {
-    // Given
     mocks.messageId = 'message-1::moldy-turn-2'
     const user = (await import('@testing-library/user-event')).default.setup()
     render(
@@ -122,15 +112,12 @@ describe('PinnedConversationSummary', () => {
       />,
     )
 
-    // When
     await user.click(screen.getByRole('button', { name: '요약으로 고정' }))
 
-    // Then
     expect(mocks.pin).toHaveBeenCalledWith('message-1::moldy-turn-2')
   })
 
   it('unpins when the current message is the selected summary source', async () => {
-    // Given
     mocks.summary = {
       source_message_id: 'message-1',
       source_status: 'current',
@@ -145,10 +132,8 @@ describe('PinnedConversationSummary', () => {
       />,
     )
 
-    // When
     await user.click(screen.getByRole('button', { name: '요약 고정 해제' }))
 
-    // Then
     expect(mocks.unpin).toHaveBeenCalledOnce()
   })
 
@@ -231,10 +216,8 @@ describe('PinnedConversationSummary', () => {
   })
 
   it('prevents pinning a message while it is still running', () => {
-    // Given
     mocks.isRunning = true
 
-    // When
     render(
       <PinConversationSummaryButton
         conversationId="conversation-1"
@@ -243,7 +226,6 @@ describe('PinnedConversationSummary', () => {
       />,
     )
 
-    // Then
     expect(screen.getByRole('button', { name: '요약으로 고정' })).toBeDisabled()
   })
 })

@@ -65,8 +65,6 @@ def test_system_entries_have_explicit_room_decisions(observed: dict[str, set[str
 
 @pytest.mark.parametrize("owner", sorted(ENTRIES))
 def test_each_handoff_detects_a_bypassed_source_entry(owner: str) -> None:
-    # Disable the actual function body in a parsed copy. An unrelated helper in the
-    # same file must not satisfy any of the missing checks.
     function = source_function(ROOT / "backend/app", owner)
     function.body = [ast.Pass()]
     tree = ast.Module(body=[function], type_ignores=[])

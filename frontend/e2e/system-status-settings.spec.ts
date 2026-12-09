@@ -1,8 +1,5 @@
 import { test, expect } from './fixtures'
 
-// System status (operator screen, plan §11 / D49): every component of the install profile is
-// checked against the real backend, and the page shows what the API graded. The database
-// must be up; the E2E stack may or may not run a job worker.
 const API =
   process.env.E2E_API_BASE_URL ?? `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8001'}`
 

@@ -71,14 +71,12 @@ async def test_upgrade_downgrade_roundtrip() -> None:
     from sqlalchemy import create_engine
 
     mod = _load_module()
-    engine = create_engine("sqlite://")  # in-memory, sync
+    engine = create_engine("sqlite://")
     try:
         with engine.connect() as conn:
             ctx = MigrationContext.configure(conn)
             op = Operations(ctx)
 
-            # alembic.op is a module-level proxy → patch its bind via a
-            # context-manager scope so the migration sees our connection.
             from alembic import op as alembic_op
 
             alembic_op._proxy = op  # type: ignore[attr-defined]
@@ -109,7 +107,6 @@ def test_upgrade_idempotent_when_table_exists() -> None:
     engine = create_engine("sqlite://")
     try:
         with engine.connect() as conn:
-            # Seed the table by hand so the helper's ``_has_table`` short-circuits.
             conn.exec_driver_sql(
                 "CREATE TABLE health_check_history "
                 "(id TEXT PRIMARY KEY, target_kind TEXT, target_id TEXT, "

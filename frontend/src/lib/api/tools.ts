@@ -32,13 +32,11 @@ export const toolsApi = {
       body: JSON.stringify(data),
     }),
   delete: (id: string) => apiFetch<void>(`/api/tools/${id}`, { method: 'DELETE' }),
-  /** The tool's own approval default (`null` clears it); tool editors only. */
   setApprovalDefault: (id: string, value: ToolApprovalToolV1 | null) =>
     apiFetch<ToolInstance>(`/api/tools/${id}/approval-default`, {
       method: 'PUT',
       body: JSON.stringify({ default: value }),
     }),
-  /** Whether the tool may be used yet, and the last request for it (tool editors). */
   registration: (id: string) => apiFetch<RegistrationStatus>(`/api/tools/${id}/registration`),
   requestRegistration: (id: string) =>
     apiFetch<RegistrationStatus>(`/api/tools/${id}/registration`, { method: 'POST' }),

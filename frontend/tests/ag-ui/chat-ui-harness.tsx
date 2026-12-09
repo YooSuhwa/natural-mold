@@ -1,4 +1,3 @@
-/** Synthetic transport, real AG-UI runtime, Moldy renderers and scoped child panel. */
 import { useSyncExternalStore, type ReactNode } from 'react'
 import { type HttpAgent } from '@ag-ui/client'
 import {

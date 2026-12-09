@@ -36,7 +36,6 @@ AGENT_COLUMNS: Final = (
     "model_fallback_list",
     "runtime_profile",
 )
-# table -> (agent key column, columns left out of the hash)
 PINNED_TABLES: Final[dict[str, tuple[str, frozenset[str]]]] = {
     "agent_tools": ("agent_id", frozenset({"delegated_by", "broken_reason", "link_status"})),
     "agent_skills": ("agent_id", frozenset({"delegated_by", "broken_reason", "link_status"})),
@@ -48,15 +47,12 @@ PINNED_TABLES: Final[dict[str, tuple[str, frozenset[str]]]] = {
     "agent_guardrail_bindings": ("agent_id", frozenset({"updated_by", "updated_at"})),
     "agent_memory_settings": ("agent_id", frozenset({"created_at", "updated_at"})),
 }
-# Rows that hang off an agent but do not change how one run of it behaves.
 UNPINNED_TABLES: Final = frozenset(
     {
         "agent_deployments",
         "agent_triggers",
         "agent_user_preferences",
-        # Chat-only tools: a workflow step never gets them (workflow-tool-plan T4).
         "agent_workflows",
-        # Invocation history belongs to a conversation run. The configured link is pinned above.
         "conversation_child_tasks",
         "daily_spend_agent",
         "marketplace_installations",

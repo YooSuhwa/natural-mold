@@ -26,8 +26,6 @@ class RefreshToken(Base):
         nullable=False,
         index=True,
     )
-    # SHA-256 hex digest of the refresh JWT — 64 chars. Stored hashed so a DB
-    # leak does not yield usable tokens (defense in depth alongside HttpOnly).
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
     issued_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -38,19 +36,12 @@ class RefreshToken(Base):
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True
     )
-    # NULL = active. Rotated/revoked rows are kept so a replay attempt is
-    # detectable (hash exists but ``revoked_at IS NOT NULL``).
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    # Forward-link to the rotation that superseded this row. Used to
-    # distinguish "two tabs raced /refresh with the same cookie" (replay
-    # within a short grace window, replaced_by is active, UA matches) from
-    # a genuine replay attack — see auth_service.rotate_refresh.
     replaced_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("refresh_tokens.id", ondelete="SET NULL"),
         nullable=True,
     )
     user_agent: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # H-08: ``password`` / ``sso:<tenant id>``; NULL (older rows) = password-origin.
     auth_method: Mapped[str | None] = mapped_column(String(64), nullable=True)
     ip: Mapped[str | None] = mapped_column(String(45), nullable=True)
     created_at: Mapped[datetime] = mapped_column(

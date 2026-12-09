@@ -61,12 +61,11 @@ async def collect(
     """Use a dedicated model/client so other traffic cannot enter the measured sequence."""
     if org.org_id not in settings.openai_prompt_cache_org_ids:
         raise ValueError("test organization must opt in to official OpenAI prompt routing")
-    get_active_key()  # Validate shared key material before either arm can spend money.
+    get_active_key()
     client = model.http_async_client
     if not isinstance(client, httpx.AsyncClient):
         raise ValueError("a dedicated async HTTP client is required")
     chat = uuid4()
-    # A fresh synthetic prefix avoids reusing another trial's warmed prefix.
     scope = uuid4().hex
     prefix = f"Synthetic measurement set {scope}.\n" + "Red blue green yellow.\n" * 300
     expected_arm: Arm = "key_omitted"
@@ -150,7 +149,6 @@ async def collect(
 async def _run(args: argparse.Namespace, key: str) -> None:
     org = OrgContext(args.org_id, uuid4(), uuid4())
     get_active_key()
-    # Exclusive clients; no implicit endpoint, proxies, redirects, retries or project traces.
     with httpx.Client(trust_env=False) as sync_client, tracing_context(enabled=False):
         async with httpx.AsyncClient(trust_env=False, timeout=60) as client:
             model = ConversationCacheChatOpenAI(

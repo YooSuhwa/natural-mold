@@ -52,7 +52,6 @@ _BRANCHES: Final[dict[type, frozenset[str]]] = {
     ApprovalNode: frozenset({"approved", "rejected"}),
     AskNode: frozenset({"answered", "timeout"}),
 }
-# What a reference may point at, per node kind (agents: their output schema).
 _DECISION_FIELDS: Final = frozenset({"value", "confidence", "band", "evaluator", "reason"})
 _APPROVAL_FIELDS: Final = frozenset({"decision", "comment"})
 _SWITCH_FIELDS: Final = frozenset({"value", "case"})
@@ -81,7 +80,7 @@ class Loop:
 @dataclass(frozen=True, slots=True)
 class LoopShape:
     loops: list[Loop]
-    forward: WorkflowDefinition  # the definition without its back-edges
+    forward: WorkflowDefinition
     issues: list[Issue]
 
 
@@ -89,11 +88,11 @@ def graph_issues(definition: WorkflowDefinition) -> list[Issue]:
     """Structure, branches, reachability and cycles, then loops, then references."""
     issues = _structure(definition)
     if any(issue.code == "edge_unknown_node" for issue in issues):
-        return issues  # a broken graph has no meaningful shape
+        return issues
     shape = loop_shape(definition)
     issues += shape.issues
     if any(issue.code == "cycle" for issue in issues):
-        return issues  # ancestry is meaningless on a cyclic graph
+        return issues
     issues += _reachability(shape.forward)
     return issues + _references(shape.forward, shape.loops)
 
@@ -248,7 +247,6 @@ def _loop_rules(
 
 
 def _node_edges(node: Node, whens: list[str | None], incoming: int) -> list[Issue]:
-    # A node nothing leads to is reported once, as ``unreachable``.
     issues: list[Issue] = []
     if isinstance(node, StartNode) and incoming:
         issues.append(Issue("start_has_incoming", "시작 노드로 들어오는 연결이 있습니다", node.id))
@@ -260,7 +258,7 @@ def _node_edges(node: Node, whens: list[str | None], incoming: int) -> list[Issu
     if isinstance(node, SwitchNode):
         expected = frozenset({*(case.name for case in node.cases), "default"})
     if isinstance(node, DecisionNode):
-        whens = [when for when in whens if when != "limit"]  # a loop's exit: _loop_rules
+        whens = [when for when in whens if when != "limit"]
     if expected is None:
         if whens != [None]:
             issues.append(Issue("needs_one_next", "다음 노드 연결이 하나 필요합니다", node.id))
@@ -406,7 +404,7 @@ def _references(definition: WorkflowDefinition, loops: list[Loop]) -> list[Issue
     issues: list[Issue] = []
     for node in definition.nodes:
         if node.id not in upstream:
-            continue  # unreachable nodes are reported once, as ``unreachable``
+            continue
         body = next((loop.body for loop in loops if node.id in loop.body), frozenset())
         for ref in _refs(node):
             target, path = (
@@ -519,7 +517,7 @@ def _path_exists(node: Node, parts: list[str]) -> bool:
         return parts == ["text"] or (
             len(parts) == 2 and parts[0] == "fields" and parts[1] in node.fields
         )
-    return False  # start and end nodes produce nothing to reference
+    return False
 
 
 def _schema_child(node: dict[str, Any] | None, part: str) -> dict[str, Any] | None:

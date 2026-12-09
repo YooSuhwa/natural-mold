@@ -41,9 +41,6 @@ def upgrade() -> None:
     bind = op.get_bind()
     dialect = bind.dialect.name
 
-    # Pre-check: 중복이 있으면 fail-fast. silent DELETE는 agent_tools.tool_id
-    # ON DELETE CASCADE를 통해 agent 바인딩까지 함께 사라지게 하므로 위험.
-    # 운영자가 manual repair 후 재실행하는 경로로 유도.
     dup_groups = bind.execute(
         sa.text(
             """
@@ -75,7 +72,6 @@ def upgrade() -> None:
             f"Sample groups (top 5):\n{sample}"
         )
 
-    # partial unique index — type='mcp'인 행에만 적용
     if dialect == "postgresql":
         op.create_index(
             INDEX_NAME,
@@ -85,7 +81,6 @@ def upgrade() -> None:
             postgresql_where=sa.text("type = 'mcp'"),
         )
     elif dialect == "sqlite":
-        # SQLAlchemy 2.x: sqlite_where 인자 미지원. raw DDL.
         op.execute(
             sa.text(
                 f"CREATE UNIQUE INDEX {INDEX_NAME} "
@@ -94,7 +89,6 @@ def upgrade() -> None:
             )
         )
     else:
-        # 알 수 없는 dialect — 안전하게 일반 unique index (전체 행 적용)
         op.create_index(
             INDEX_NAME,
             "tools",

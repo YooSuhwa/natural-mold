@@ -85,7 +85,6 @@ def _root_run() -> _Run | None:
     config = get_config().get("configurable", {})
     namespace = config.get("checkpoint_ns")
     saver = config.get("__pregel_checkpointer")
-    # A middleware node in a child graph has at least one enclosing graph path.
     if (
         not isinstance(namespace, str)
         or "|" in namespace
@@ -117,7 +116,6 @@ class RunSteerMiddleware(AgentMiddleware[RunSteerState]):
         self._store = store
         self._config = config
         self._capability = capability
-        # Only an optimization: a fresh worker always consults the durable saver.
         self._confirmed: set[UUID] = set()
 
     def _bound_run(self) -> _Run | None:
@@ -142,7 +140,6 @@ class RunSteerMiddleware(AgentMiddleware[RunSteerState]):
                     conversation_id=run.conversation_id,
                     run_id=run.run_id,
                     checkpointed_ids=seen,
-                    # Files reach the model only through the attachment middleware.
                     attachments_ready=self._config is None
                     or self._config.attachment_inputs is not None,
                 )
@@ -177,7 +174,6 @@ class RunSteerMiddleware(AgentMiddleware[RunSteerState]):
                     marker = {STEER_INPUT_MARKER: True, STEER_POSITION: position}
                     staged = extras.get(row.id)
                     if staged is not None and staged.context_text:
-                        # The same untrusted context message a run's input gets for references.
                         messages.append(
                             HumanMessage(
                                 content=staged.context_text,
@@ -189,7 +185,6 @@ class RunSteerMiddleware(AgentMiddleware[RunSteerState]):
                         HumanMessage(
                             content=row.text,
                             id=ids[row.id],
-                            # Light references the attachment middleware expands per call.
                             additional_kwargs=(
                                 {ATTACHMENT_REFS_KEY: staged.refs}
                                 if staged is not None and staged.refs
@@ -214,12 +209,10 @@ class RunSteerMiddleware(AgentMiddleware[RunSteerState]):
         if not messages:
             return None
         if self._config is not None:
-            # A supplement has its own receipt. Blocking one must not mark its siblings.
             messages = [
                 (await protect_checkpoint_input(self._config, [message], str(run.run_id)))[0]
                 for message in messages
             ]
-        # The private channel and stable messages share the same graph update.
         return {
             "messages": messages,
             STEER_RECEIPTS_CHANNEL: receipt,
@@ -281,8 +274,6 @@ class RunSteerMiddleware(AgentMiddleware[RunSteerState]):
         return {**staged, "jump_to": "model"} if staged else None
 
     async def _confirm(self, run: _Run, outstanding: Collection[UUID]) -> None:
-        # The graph's in-memory view can lead its async saver. Never acknowledge a
-        # claim from that view. The terminal path repeats this check after shutdown.
         proven = await confirmed_steer_ids(
             run.conversation_id,
             run.run_id,

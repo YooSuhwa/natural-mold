@@ -23,11 +23,9 @@ interface ShareDialogFrameProps {
   onOpenChange: (open: boolean) => void
   resourceName: string
   room?: boolean
-  /** Rendered once the dialog is open, so the backend only fetches while visible. */
   children: ReactNode
 }
 
-/** DialogShell chrome shared by every sharing surface (plan 13.3, 13.12.3). */
 export function ShareDialogFrame({
   open,
   onOpenChange,
@@ -37,7 +35,6 @@ export function ShareDialogFrame({
 }: ShareDialogFrameProps) {
   const t = useTranslations('sharing')
   return (
-    // `fixed` (640px) height: the form, access list and transfer section scroll in one body.
     <DialogShell open={open} onOpenChange={onOpenChange} size="md" height="fixed">
       <DialogShell.Header
         icon={<UsersIcon className="size-5" />}
@@ -54,11 +51,9 @@ interface ShareDialogContentProps {
   resourceName: string
   notice?: ReactNode
   requiresAccountAck?: boolean
-  /** Closes the dialog once the caller lost access (self-revoke, transfer away). */
   onClose: () => void
 }
 
-/** Picker + level form, current access list and ownership transfer over any backend. */
 export function ShareDialogContent({
   backend,
   resourceName,
@@ -166,11 +161,9 @@ export interface ResourceShareDialogProps {
   resourceType: ShareResourceType
   resourceId: string
   resourceName: string
-  /** Tool / MCP server bound to its owner's credential (`shared` mode, 10.4). */
   sharedAccount?: boolean
 }
 
-/** Share any agent, skill, tool, MCP server or credential (plan 13.3, E-01 API). */
 export function ResourceShareDialog({ open, onOpenChange, ...body }: ResourceShareDialogProps) {
   return (
     <ShareDialogFrame

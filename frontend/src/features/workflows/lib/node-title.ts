@@ -5,14 +5,9 @@ import { contractLine } from './schema-rows'
 export interface NodeTitle {
   title: string
   subtitle: string
-  /** The data contract line (outputs, the rule, the wait). */
   detail: string
 }
 
-/**
- * The card text for a node: shared by the editor and the version comparison, so a node
- * reads the same in both. ``t`` is the ``workflows`` translator.
- */
 export function nodeTitle(
   definition: WorkflowDefinition,
   nodeId: string,

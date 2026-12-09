@@ -38,7 +38,6 @@ async def authorize(db: AsyncSession, case: McpAppCase) -> apps_binding_store.Au
 async def test_persisted_tool_resource_revoke_supersedes_cached_metadata(
     db: AsyncSession, mcp_app_case: McpAppCase, refresh: bool
 ) -> None:
-    # Given: a real valid private MCP App graph is cached in the normal Session.
     assert Path(apps_binding_store.__file__).is_relative_to(SOURCE_ROOT)
     current = await authorize(db, mcp_app_case)
     tool = current.origin_tool
@@ -54,13 +53,11 @@ async def test_persisted_tool_resource_revoke_supersedes_cached_metadata(
     if refresh:
         await db.refresh(tool)
     denied: str | None = None
-    # When: the real public authorizer reads the now-stale invocation.
     try:
         await authorize(db, mcp_app_case)
     except apps_binding_store.McpAppsError as exc:
         denied = exc.code
     await db.rollback()
-    # Then: persisted metadata invalidates the binding even with cached objects.
     assert denied == "mcp_app_context_stale"
 
 
@@ -72,7 +69,6 @@ async def test_persisted_foreign_credential_parent_denies_before_wire_effect(
     monkeypatch: pytest.MonkeyPatch,
     refresh: bool,
 ) -> None:
-    # Given: cached server has no Credential; persisted server now references B.
     assert Path(mcp_apps_service.__file__).is_relative_to(SOURCE_ROOT)
     current = await authorize(db, mcp_app_case)
     foreign = private_scopes.second
@@ -104,7 +100,6 @@ async def test_persisted_foreign_credential_parent_denies_before_wire_effect(
     wire = AsyncMock(return_value={"success": False})
     monkeypatch.setattr(mcp_apps_service, "read_mcp_resource_once", wire)
     denied: str | None = None
-    # When: production reauthorization and resource-read pipeline are invoked.
     try:
         returned = await authorize(db, mcp_app_case)
         await mcp_apps_service.read_bound_resource(db, returned)
@@ -112,6 +107,5 @@ async def test_persisted_foreign_credential_parent_denies_before_wire_effect(
         denied = exc.code
     calls = wire.await_count
     await db.rollback()
-    # Then: foreign private Credential parent is rejected before wire boundary.
     assert calls == 0
     assert denied == "mcp_app_auth_unavailable"

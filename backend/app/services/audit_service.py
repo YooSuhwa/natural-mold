@@ -91,7 +91,6 @@ def sanitize_metadata(
 ) -> dict[str, Any] | None:
     if metadata is None:
         return None
-    # SECRET here names a detector category. Only an integer count can cross this boundary.
     if action in ADMISSION_ACTIONS and "observed_counts" in metadata:
         return admission_audit_metadata(metadata) or None
     from app.marketplace.redaction import redact_keys
@@ -149,8 +148,6 @@ async def record_event(
             metadata=metadata,
         )
     stored_metadata = sanitize_metadata(metadata, action=action)
-    # Keep physical IDs for internal recovery and operations. The classification survives
-    # retirement of the run or its conversation and is applied before activity pagination.
     conversation = target_id if target_type == "conversation" else execution_conversation_id
     if await references_room_execution(db, conversation, run_id):
         stored_metadata = {**(stored_metadata or {}), "resource_type": target_type}

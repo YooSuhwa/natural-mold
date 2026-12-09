@@ -75,7 +75,6 @@ def _build_task_description(
     )
 
 
-# 프롬프트 검증용 핵심 헤딩 (builder/prompts/prompt_generator.md의 필수 섹션과 동기화)
 _REQUIRED_HEADINGS = ("## Role", "## Tool Guidelines", "## Workflow", "## Constraints")
 
 
@@ -96,7 +95,6 @@ async def generate_system_prompt(
     if result is not None and _has_required_sections(result):
         return result
 
-    # fallback — 새 8+1 섹션 구조에 맞춘 기본 프롬프트
     tool_guidelines = ""
     for t in tools:
         tool_guidelines += (

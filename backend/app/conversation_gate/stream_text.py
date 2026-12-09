@@ -20,16 +20,9 @@ from app.conversation_gate.policy import Direction, GatePolicy
 from app.guardrails.actions import LABELS, label
 from app.marketplace.redaction import prepare_secret_values
 
-# This optimization is specific to the local ko-pii and common rule signatures.
-# A new detector revision must establish its own streaming boundary.
 _STREAMING_REVISIONS = {"ko-pii-1.15.2+common-kr-v1", "ko-pii-1.15.2+common-kr-v2"}
-# The protocol projector can reserialize an entire JSON container at its closing
-# bracket. A Markdown label like [안내] cannot start an array of JSON values.
 _POSSIBLE_JSON = re.compile(r'\s*(?:\{|\[\s*(?:\Z|[\[{"\]ntfIN0-9-]))')
-# A slash between ASCII letters is not the start of an internal absolute path.
 _PATH_SLASH = re.compile(r"(?<![A-Za-z])/|/(?![A-Za-z])")
-# A compound word needs a following letter. Credentials such as an AWS key
-# label can still acquire a colon or equals after arbitrarily many spaces.
 _ENGLISH_WORDS = re.compile(r"(?:[A-Za-z]+(?:[_/][A-Za-z]+)+ +(?=[A-Za-z])|[A-Za-z]+ +)+")
 _SENTENCE_END = re.compile(r"(?<=[A-Za-z가-힣一-鿿])[.!?。][ \t\r\n]+")
 _KOREAN_TOKEN = re.compile(r"(?<![가-힣])[가-힣]{2,6}(?![가-힣])")
@@ -47,10 +40,6 @@ def _complete_prose_end(raw: str, secrets: tuple[str, ...]) -> int:
     prose_end = len(raw)
     if path := _PATH_SLASH.search(raw):
         prose_end = path.start()
-    # ko-pii only turns on normalization when a non-ASCII or invisible
-    # character arrives. A later delta can therefore reinterpret an earlier
-    # ASCII digit/homoglyph sequence. Restrict early publication to the prefix
-    # on which the raw and normalized detectors see the same characters.
     normalized, _ = normalize_unicode(raw)
     if normalized != raw:
         stable = next(
@@ -58,21 +47,13 @@ def _complete_prose_end(raw: str, secrets: tuple[str, ...]) -> int:
             min(len(raw), len(normalized)),
         )
         prose_end = min(prose_end, stable)
-    # The local address, personal-attribute and deterministic-name contexts look
-    # ahead up to 25 characters. Leave 64 unchanged characters beyond the cut.
     limit = prose_end - _RIGHT_CONTEXT
     if secrets:
-        # Exact injected credentials may themselves look like many complete
-        # sentences. Any unfinished match begins inside this raw suffix.
         limit = min(limit, len(raw) - len(secrets[0]) + 1)
     if bearer := _OPEN_BEARER.search(raw):
-        # ADR-021 normalizes the scheme and its whitespace once a body arrives.
         limit = min(limit, bearer.start())
     if limit <= 0:
         return 0
-    # ko-pii can promote an earlier PERSON using a much later name in the document.
-    # These lexical exclusions precede the dictionary lookup in ko-pii's
-    # PERSON detector. Hold all remaining candidates for the final inspection.
     for token in _KOREAN_TOKEN.finditer(raw, 0, prose_end):
         if token.start() >= limit:
             break
@@ -85,13 +66,7 @@ def _complete_prose_end(raw: str, secrets: tuple[str, ...]) -> int:
         ):
             limit = token.start()
             break
-    # Whitespace alone can occur inside keys, phone numbers, addresses and phrases.
-    # A sentence ending in a letter, punctuation and whitespace closes all
-    # such spans in normalization-stable text, including an unbounded email local part.
     end = 0
-    # An initial run consisting exclusively of complete English words has no
-    # Korean context or multiword common-pack signature. Requiring the actual
-    # space protects the final word of an unterminated email or token.
     english = _ENGLISH_WORDS.match(raw, 0, limit)
     if english:
         end = english.end()
@@ -117,16 +92,11 @@ async def checked_message_text(
     """Apply both PII and run-secret policies to one assembled string."""
     if secrets is None:
         secrets = prepare_secret_values(get_run_secrets())
-    # A block on the original finding takes precedence even when ADR-021 would
-    # mask it inside a credential or a structured assignment.
     safe = await inspect_text(policy, raw, direction=direction)
     projected = _project_text(raw, secrets)
     if projected != raw:
         display = await inspect_text(policy, projected, direction=direction)
         if safe != raw:
-            # Applying either transform first may hide a partially overlapping
-            # match from the other (e.g. a bound secret inside a longer email).
-            # Their visible characters must agree, regardless of mask spelling.
             protected_first = _project_text(
                 _PII_PLACEHOLDER.sub(REDACTED_SENSITIVE_FIELD, safe), secrets
             )
@@ -158,7 +128,6 @@ async def checked_prefix(policy: GatePolicy, raw: str, released: str, *, final: 
     secrets = prepare_secret_values(get_run_secrets())
     end = len(raw)
     if not final:
-        # A provisionally incomplete internal path can mask the entire scalar.
         if not allows_progressive_text(policy) or contains_internal_offload_marker(raw):
             return released
         end = _complete_prose_end(raw, secrets)
@@ -169,7 +138,5 @@ async def checked_prefix(policy: GatePolicy, raw: str, released: str, *, final: 
         raise GateRejected(GateReason.POLICY_BLOCKED)
     if final:
         return safe
-    # Once any text in the prefix is replaced, keep the rest until the final
-    # inspection. Raw and safe offsets no longer identify the same message position.
     candidate = raw[:end]
     return candidate if safe.startswith(candidate) else released

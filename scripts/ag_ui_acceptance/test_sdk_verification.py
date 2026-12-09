@@ -1,6 +1,5 @@
 """Acceptance receipt regressions for historical captures that omit the request."""
 
-# ruff: noqa: S101 -- pytest assertion statements.
 import json
 from pathlib import Path
 

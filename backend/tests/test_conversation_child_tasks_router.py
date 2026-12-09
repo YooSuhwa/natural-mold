@@ -174,7 +174,6 @@ async def test_targeted_instruction_and_cancellation_are_idempotent(
         assert [r["status"] for r in cancelled.json()["instructions"]] == ["cancelled"]
     late = await delegation.send(client, text)
     assert late.status_code == 409
-    # Idempotency is per target: another child may use the same request ID.
     sent_sibling = await _send_instruction(
         client, delegation.conversation_id, delegation.sibling_id, text, key=key
     )
@@ -249,7 +248,6 @@ async def test_revoked_child_is_hidden_while_sibling_remains_authorized(
     url = f"{base}/{delegation.child_id}"
     text, key = "허용된 지시", uuid4()
     assert (await delegation.send(client, text, key=key)).status_code == 200
-    # Position the soon-to-be-revoked candidate before the other active child.
     await db.execute(
         update(ConversationChildTask)
         .where(ConversationChildTask.id == delegation.child_id)
@@ -392,7 +390,6 @@ async def test_legacy_detail_access_uses_immutable_root_in_this_conversation(
     ).one()
     assert captured_root.identity_mode_at_accept is not None and captured_root.agent_id is not None
 
-    # Simulate retained history from before child controls captured the root identity.
     history = Conversation(
         agent_id=captured_root.agent_id,
         user_id=ctx.user_id,
@@ -424,7 +421,6 @@ async def test_legacy_detail_access_uses_immutable_root_in_this_conversation(
             path=[],
         )
     )
-    # Removing current child material must not reopen an obsolete detail route.
     await db.execute(
         delete(ConversationChildTask).where(ConversationChildTask.run_id == delegation.run_id)
     )
@@ -452,7 +448,6 @@ async def test_task_id_in_another_org_is_indistinguishable_from_unknown(
     test_app: FastAPI,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Same user is a member of both orgs; ownership alone must not expose the first org's child.
     ctx = delegation.context
     other = Organization(tenant_id=ctx.tenant_id, name="Second", slug="second")
     db.add(other)
@@ -498,7 +493,6 @@ async def test_task_id_in_another_org_is_indistinguishable_from_unknown(
 async def test_private_child_history_requires_an_issued_independent_job(
     db: AsyncSession, client: AsyncClient, delegation: Delegation
 ) -> None:
-    # The original child already has valid chat participant pins. Only its job proof is missing.
     room = await db.get(Conversation, delegation.conversation_id)
     assert room is not None
     room.source = INDEPENDENT_JOB_SOURCE
@@ -590,7 +584,6 @@ async def test_independent_room_preserves_child_history_and_rejects_nested_comma
         await transition_run(db, run, "running", worker_instance_id="child-run")
         return run
 
-    # Preserve real participant pins, then simulate a historical run attached to the wrong room.
     unrelated = await admit(other_room_id, "start")
     unrelated_id = unrelated.id
     await transition_run(db, unrelated, "completed")
@@ -611,7 +604,6 @@ async def test_independent_room_preserves_child_history_and_rejects_nested_comma
         db.add(binding)
         return binding
 
-    # Insert already persisted historical bindings; new nested work is forbidden in this room.
     historical = historical_binding("owned-review", job.child_run_id, resume.id)
     await db.flush()
     mixed_origin = historical_binding("unrelated-origin", unrelated_id, resume.id)

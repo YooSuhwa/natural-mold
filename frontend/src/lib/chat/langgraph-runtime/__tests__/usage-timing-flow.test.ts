@@ -2,10 +2,6 @@ import { describe, expect, it } from 'vitest'
 import type { BaseMessage } from '@langchain/core/messages'
 import { usageFromMessage } from '../usage-normalization'
 
-// v3 메시지에 usage 소스가 둘(native usage_metadata=토큰만, enriched
-// additional_kwargs.metadata.usage=토큰+cost+timing)일 때, 토큰은 native 기준으로
-// 두되 cost/timing 은 enriched 에서 보강해야 한다. usageFromMessage 가 native 만
-// 보고 일찍 반환하면 스트리밍 timing 이 유실되던 회귀를 가드.
 function asMessage(value: Record<string, unknown>): BaseMessage {
   return value as unknown as BaseMessage
 }

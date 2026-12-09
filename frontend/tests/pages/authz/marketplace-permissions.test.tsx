@@ -58,7 +58,6 @@ vi.mock('@/lib/api/organizations', () => ({
   meOrganizationsApi: { list: vi.fn(async () => state.orgs) },
 }))
 
-/** The permissions route answers `held` for item-1 (`null` = item left out). */
 function answer(held: string[] | null) {
   state.permissions.mockResolvedValue({
     items: held ? [{ id: 'item-1', my_permissions: held }] : [],

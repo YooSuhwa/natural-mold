@@ -85,8 +85,6 @@ class RecipientPublication:
         if owner is not None and not self._children.active(owner):
             return []
         if kind == "RUN_STARTED":
-            # The conversation UUID is the authorized server row. The public run and
-            # parent bindings can originate with an earlier caller under a weaker policy.
             if frame["runId"] != self.physical_id:
                 await self._identifier(frame["runId"])
             result = {
@@ -117,8 +115,6 @@ class RecipientPublication:
         kind, mid = frame["type"], frame["messageId"]
         key = (frame.get("subagentRunId"), mid)
         if kind == "TEXT_MESSAGE_START":
-            # A client can concatenate two lifetimes with the same SDK message ID.
-            # Reopening it would allow a span to straddle separately finished messages.
             if frame.get("role") != "assistant" or key in self._visible_ids:
                 raise GateRejected(GateReason.UNSUPPORTED_FIELD)
             await self._identifier(mid, runtime=True)
@@ -137,7 +133,6 @@ class RecipientPublication:
                 message.released = True
                 return [{"type": kind, "messageId": mid, "delta": safe}]
             if message.released:
-                # An unproven fragment following delivered text cannot be safely joined.
                 raise GateRejected(GateReason.UNSUPPORTED_FIELD)
             message.progressive = False
             if len(delta) > MAX_QUEUE_INPUT_BYTES:
@@ -151,7 +146,6 @@ class RecipientPublication:
                 self.discard(GateReason.LIMIT_EXCEEDED)
                 raise GateRejected(GateReason.LIMIT_EXCEEDED)
             if message.timer is None:
-                # A disconnected viewer must not keep a discarded publisher alive.
                 message.timer = asyncio.get_running_loop().call_later(
                     _PENDING_SECONDS, self._expire, weakref.ref(self)
                 )
@@ -171,7 +165,6 @@ class RecipientPublication:
         return result
 
     def _usage_card(self, frame: dict[str, Any]) -> list[dict[str, Any]]:
-        # The normal projector derives this digest and these refs from a visible message.
         content, mid = frame["content"], frame["messageId"]
         if not isinstance(content, dict) or not _ACTIVITY_ID.fullmatch(mid):
             return []
@@ -199,13 +192,11 @@ class RecipientPublication:
     async def _terminal(self, frame: dict[str, Any]) -> dict[str, Any]:
         result: dict[str, Any]
         if frame["type"] == "RUN_ERROR":
-            # run_terminal_event builds code and message from its static public catalog.
             result = {key: frame[key] for key in ("type", "code", "message")}
         elif frame.get("outcome", {}).get("type") in {"success", "cancelled"}:
             result = {key: frame[key] for key in ("type", "threadId", "runId")}
             result["outcome"] = {"type": frame["outcome"]["type"]}
         else:
-            # Interrupt schemas and instructions do not have a protected publication contract.
             result = {
                 "type": "RUN_ERROR",
                 "code": "pending_input_unavailable",

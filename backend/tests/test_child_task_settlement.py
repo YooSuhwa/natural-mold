@@ -150,7 +150,6 @@ async def test_resume_settles_only_its_own_ancestor_with_a_projected_run(
     await db.commit()
 
     if foreign_parent:
-        # Simulate a malformed parent ID that points across a tenant boundary.
         graph = await seed_graph(db, conversations=1)
     resume = ConversationRun(
         source="resume",

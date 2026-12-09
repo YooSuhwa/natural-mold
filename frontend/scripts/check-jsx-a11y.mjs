@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'

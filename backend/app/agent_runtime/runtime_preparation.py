@@ -76,7 +76,7 @@ async def load_refusal_retry(cfg: AgentConfig) -> RefusalRetry:
                 select(Tenant.settings).where(Tenant.id == cfg.org_context.tenant_id)
             )
         return retry_from_settings(stored_settings)
-    except Exception:  # noqa: BLE001 — without the answer a refusal is simply not resent
+    except Exception:
         logger.warning("model refusal retry policy load failed", exc_info=True)
         return RefusalRetry()
 
@@ -114,7 +114,6 @@ async def prepare_runtime_components_impl(
 ) -> RuntimeComponents:
     """Build standard or trigger components before Deep Agents graph creation."""
     assert_pre_marker("prepare_runtime_components_impl")
-    # Skills the company switched off are not part of the run (plan 3.8).
     cfg.agent_skills = [] if cfg.goal_followup else skills_on(cfg.tool_risk, cfg.agent_skills)
 
     last_mark = bindings.perf_counter()
@@ -185,11 +184,6 @@ async def prepare_runtime_components_impl(
         is_trigger_mode=is_trigger_mode,
     )
     memory_tools_enabled = cfg.user_id is not None and memory_write_policy != "off"
-    # F-09 (11.8): under ``agent`` enforcement no run mounts AGENTS.md (the memo reaches
-    # the prompt framed as reference). No run writes it in either mode: a change is a
-    # proposal the agent's owner decides, where the memo is switched on and the company
-    # allows proposals. Governed, the owner edits the memo on its screen and only a runner
-    # of someone else's agent proposes.
     governed = memo_governed()
     shared_run = bool(cfg.agent_owner_user_id) and cfg.agent_owner_user_id != cfg.user_id
     memo_proposals = (
@@ -211,13 +205,11 @@ async def prepare_runtime_components_impl(
             )
         )
     if include_agent_memory_file and include_ask_user and not is_trigger_mode:
-        # Workflow tools belong to the root chat run only (workflow-tool-plan T4, T7).
         from app.workflows.chat_tool import workflow_tools_for_run
 
         langchain_tools.extend(workflow_tools_for_run(cfg, run_id))
         from app.conversation_reference.tools import reference_tools_for_run
 
-        # An agent's own tool of the same name (an MCP or registry tool) keeps it.
         taken = {tool.name for tool in langchain_tools}
         langchain_tools.extend(
             tool for tool in reference_tools_for_run(cfg) if tool.name not in taken
@@ -246,7 +238,6 @@ async def prepare_runtime_components_impl(
         for config in (cfg.middleware_configs or [])
         if config.get("type") not in bindings.deepagent_builtin_types
         and not (guarded_retry and config.get("type") == "model_retry")
-        # The old PII middleware steps aside where the guardrail checks the same value.
         and not covered_by_guardrails(config, rules)
     ]
     if room_guard is not None:
@@ -259,7 +250,6 @@ async def prepare_runtime_components_impl(
         bindings.resolve_middleware_model_params(
             filtered_middleware,
             cfg.provider_api_keys or {},
-            # The run carries only this agent's key; it belongs to this model route.
             base_urls={cfg.provider: cfg.base_url},
             **({"room_models": room_models} if room_models is not None else {}),
         ),
@@ -283,7 +273,6 @@ async def prepare_runtime_components_impl(
                 max_attempts=configured_attempts(cfg.middleware_configs),
             )
         )
-        # The default chain carries these itself; the direct stream chain replaces it.
         middleware.insert(0, RefusalNoticeMiddleware())
         middleware.append(ProviderRefusalMiddleware())
     if len(model_candidates) > 1 or cfg.model_fallback_chain:
@@ -376,8 +365,6 @@ async def prepare_runtime_components_impl(
             system_prompt += "\n" + skills_block
 
     memory_sources: list[str] | None = None
-    # Plan 15 (5.2): only a chat run may mount or write the legacy memo (no schedule, API
-    # run or child agent edits AGENTS.md).
     memo_mounted = not governed and memory_access(cfg.run_path).memo_mount
     if include_agent_memory_file and cfg.agent_id and memo_mounted:
         (bindings.data_dir / "agents" / cfg.agent_id).mkdir(parents=True, exist_ok=True)
@@ -392,7 +379,6 @@ async def prepare_runtime_components_impl(
         )
 
     if include_agent_memory_file:
-        # Plan 15 (5.4): the root run keys automatic recall by its resume chain.
         cfg.memory_run_id = run_id
         memory_prompt, recalled_memories = await bindings.load_memory_context(cfg)
         if memory_prompt:
@@ -410,7 +396,6 @@ async def prepare_runtime_components_impl(
                 )
             )
         if cfg.memory_recall_block:
-            # Root slot only: a child agent never sees the parent's memories (5.4-4).
             middleware.append(MemoryRecallMiddleware(cfg.memory_recall_block))
         tiers = memory_context.memory_tiers_prompt(
             read_scopes=cfg.memory_search_scopes,
@@ -484,14 +469,11 @@ async def prepare_runtime_components_impl(
         is_trigger_mode=False,
     )
     if is_trigger_mode:
-        # Nobody watches: the approvals go to the inbox or answer BLOCKED (17.3), which
-        # the agent builder applies from the run's unattended mode.
         interrupt_on = unattended_interrupt_policy(interrupt_on)
     if stored_policy:
         interrupt_on = stored_interrupt_policy(interrupt_on, cfg.middleware_configs)
     mark_timing("skills_filesystem_ms")
 
-    # F-07 (11.4): root runs interrupt (triggers/invoke API raise); children only refuse.
     mode = (
         "refuse" if not include_agent_memory_file else ("raise" if is_trigger_mode else "interrupt")
     )
@@ -500,7 +482,6 @@ async def prepare_runtime_components_impl(
     if room_guard:
         from app.agent_runtime.room_credentials import room_actor_policy
 
-        # Skills resolve their concrete credential bindings after model construction.
         room_guard.policy = room_actor_policy(cfg)
         middleware.append(room_guard)
     if include_agent_memory_file and (cfg.goal_context or cfg.goal_followup):

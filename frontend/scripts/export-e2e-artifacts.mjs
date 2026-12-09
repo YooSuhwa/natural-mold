@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 
 import { createHash } from 'node:crypto'
 import path from 'node:path'

@@ -51,8 +51,6 @@ def upgrade() -> None:
             sa.Column(
                 "credential_id",
                 sa.Uuid(),
-                # RESTRICT — credential is in active use; require explicit
-                # binding removal before deletion.
                 sa.ForeignKey("credentials.id", ondelete="RESTRICT"),
                 nullable=False,
             ),

@@ -50,7 +50,7 @@ async def resolve_branch_checkpoint(
     from app.agent_runtime.conversation_checkpointer import conversation_checkpointer
     from app.agent_runtime.message_utils import parse_msg_id
     from app.services.thread_branch_service import (
-        _collect_checkpoints,  # noqa: PLC2701 - controlled router/service bridge
+        _collect_checkpoints,
         rewind_to_checkpoint_before_message,
     )
 
@@ -96,7 +96,7 @@ def find_message_in_checkpoints(
 def active_checkpoint_from_override(checkpoints: list, checkpoint_id: str | None) -> Any:
     """Resolve the conversation's active branch checkpoint to a concrete leaf."""
 
-    from app.services.thread_branch_service import _build_tree_from_checkpoints  # noqa: PLC2701
+    from app.services.thread_branch_service import _build_tree_from_checkpoints
 
     tree = _build_tree_from_checkpoints(
         checkpoints,

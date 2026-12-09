@@ -28,9 +28,7 @@ from app.outbound.client import outbound_http_client
 logger = logging.getLogger(__name__)
 
 MODEL_PACK = "kr_model"
-# Warn when the service stops answering and when it is back, not on every call.
 _service_down = False
-# The service's limits (docker/pii-detector/server.py), with room for the JSON envelope.
 _MAX_TEXTS_PER_REQUEST = 64
 _MAX_REQUEST_BYTES = (1 << 20) - 1024
 
@@ -103,7 +101,6 @@ async def _model_findings(texts: Sequence[str]) -> dict[int, list[Finding]]:
                 results = await _ask_service(client, service, [texts[i] for i in batch])
             except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
                 if not _service_down:
-                    # The error type only: the texts under check never reach the log.
                     logger.warning(
                         "guardrail model pack unavailable, using the kr rules pack: %s",
                         type(exc).__name__,
@@ -132,7 +129,6 @@ async def detect_texts(texts: Sequence[str], packs: Sequence[str]) -> list[list[
     fallback = await run_sync(_rule_findings, [texts[i] for i in missed], ["kr"])
     rules = dict(zip(missed, fallback, strict=True))
     for index, text in enumerate(texts):
-        # The rules pack already carries the RRN pattern; the service answer does not.
         extra = model[index] + rrn_fallback(text, MODEL_PACK) if index in model else rules[index]
         found[index] = merge(found[index] + extra)
     return found

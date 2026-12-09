@@ -82,9 +82,6 @@ async def _admissions(
 async def _admitted_child(
     db: AsyncSession, *, runs: set[UUID], parent_id: UUID, runtime_name: str
 ) -> UUID:
-    # Stored agent runtime names are immutable and derived from the UUID. Check
-    # both to reject a nickname, a replaced role, or a descendant admitted only
-    # through a different agent. The native tree snapshot records the full path.
     pin = ConversationRunAgent
     result = (
         await db.execute(
@@ -158,15 +155,10 @@ async def require_legacy_child_binding(
                 raise _denied()
             await _require_delegation(target, context, child)
             if target.parent_owner == context.user_id and target.child_owner != context.user_id:
-                # The owner's own chat used the same account in fixed and per_user
-                # mode. The old row cannot distinguish the two FGA principals
-                # that may delegate to somebody else's agent. Require both grants.
                 other_mode = "fixed" if target.parent_identity == "per_user" else "per_user"
                 await _require_delegation(
                     replace(target, parent_identity=other_mode), context, child
                 )
-            # Read-only snapshots may not hold the command's conversation lock.
-            # Recheck the stored ancestry and pin after the external grant decision.
             await require_private_actor(db, context)
             if runs != await _admissions(
                 db,

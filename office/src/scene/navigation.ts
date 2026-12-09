@@ -1,4 +1,3 @@
-/** Horizontal positions and occupied areas in Three.js world units. */
 export type FloorPoint = { x: number; z: number };
 export type FloorBox = {
   left: number;
@@ -62,7 +61,6 @@ function crossesBox(
   return true;
 }
 
-/** Sweep the entire body disc along the edge, including rounded obstacle corners. */
 export function clearPath(
   a: FloorPoint,
   b: FloorPoint,
@@ -96,7 +94,6 @@ const offsets = [-1, 0, 1].flatMap((dx) =>
   [-1, 0, 1].filter((dz) => dx || dz).map((dz) => [dx, dz]),
 );
 
-/** A* between exact endpoints. A sealed destination never produces a direct fallback. */
 export function findRoute(
   start: FloorPoint,
   goal: FloorPoint,
@@ -154,7 +151,6 @@ export function findRoute(
       score: cost + distance(point, goal),
       previous,
     };
-    // Descending priority, so the next node can be removed from the tail.
     let low = 0,
       high = open.length;
     while (low < high) {
@@ -207,7 +203,6 @@ export function findRoute(
   return null;
 }
 
-/** True when two swept discs share any part of two route segments. */
 export function sharePassage(
   a: FloorPoint,
   b: FloorPoint,

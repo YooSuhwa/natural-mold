@@ -34,9 +34,9 @@ async def check_runtime() -> RuntimeHealth:
     try:
         async with outbound_http_client(timeout=_TIMEOUT) as http:
             response = await http.get(f"{base}/healthz")
-        if response.status_code != 200:  # noqa: PLR2004
+        if response.status_code != 200:
             return RuntimeHealth(True, False, f"health check answered {response.status_code}")
-    except Exception as exc:  # noqa: BLE001 - reported as status, never raised
+    except Exception as exc:
         return RuntimeHealth(True, False, f"not reachable ({type(exc).__name__})")
     probe = tokens.RunIdentity(
         actor_id=uuid.uuid4(), run_id=uuid.uuid4(), tenant_id=uuid.uuid4(), org_id=uuid.uuid4()
@@ -47,7 +47,7 @@ async def check_runtime() -> RuntimeHealth:
         return RuntimeHealth(True, False, str(exc))
     try:
         echoed = await _whoami(f"{base}/mcp/{DIAGNOSTICS}/", token)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         return RuntimeHealth(True, False, f"signed call failed ({type(exc).__name__})")
     if echoed != str(probe.run_id):
         return RuntimeHealth(True, False, "the runtime answered for another run")
@@ -62,6 +62,5 @@ async def _whoami(url: str, token: str) -> str | None:
         request_timeout=_TIMEOUT,
     )
     content = result.structured_content or {}
-    # FastMCP wraps a non-object return in {"result": ...}; whoami returns an object.
     value = content.get("run_id") if isinstance(content, dict) else None
     return str(value) if value else None

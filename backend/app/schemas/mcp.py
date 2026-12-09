@@ -24,9 +24,6 @@ assert set(STATUSES) == {  # noqa: S101 — import-time consistency check
 }
 
 
-# ---- McpServer -------------------------------------------------------------
-
-
 class McpServerCreate(BaseModel):
     name: str
     description: str | None = None
@@ -71,12 +68,9 @@ class McpToolResponse(BaseModel):
     description: str | None = None
     input_schema: dict[str, Any] = Field(default_factory=dict)
     enabled: bool = True
-    # D11: ``pending`` tools are hidden from agents until approved; an approved tool with
-    # ``pending_version`` keeps its approved definition until the change is reviewed.
     review_state: Literal["pending", "approved", "rejected"] = "approved"
     pending_version: McpToolPendingVersion | None = None
     reviewed_at: UtcDatetime | None = None
-    # The tool's own approval default (``{"mode", "rule"}``); none follows the server's.
     approval_default: dict[str, Any] | None = None
     last_seen_at: UtcDatetime | None = None
     created_at: UtcDatetime
@@ -85,7 +79,6 @@ class McpToolResponse(BaseModel):
 
 class McpToolReviewRequest(BaseModel):
     decision: Literal["approve", "reject"]
-    # The version the manager looked at; a newer one arriving in between is a conflict.
     fingerprint: str = Field(min_length=64, max_length=64)
 
 
@@ -134,9 +127,7 @@ class McpServerResponse(BaseModel):
     health_status: str | None = None
     health_polled_at: UtcDatetime | None = None
     health_message: str | None = None
-    # The approval default of every tool of this server that sets none of its own.
     approval_default: dict[str, Any] | None = None
-    # ``pending``/``rejected``: waits for an administrator; agents cannot use it (3.7).
     registration_state: Literal["approved", "pending", "rejected"] = "approved"
     created_at: UtcDatetime
     updated_at: UtcDatetime
@@ -159,9 +150,6 @@ class McpDiscoverResponse(BaseModel):
     status: str
     tools: list[McpToolResponse] = Field(default_factory=list)
     error: str | None = None
-
-
-# ---- Probe (preview without persistence) -----------------------------------
 
 
 class McpProbeRequest(BaseModel):
@@ -206,9 +194,6 @@ class McpToolWithServerResponse(BaseModel):
     server_name: str
 
 
-# ---- Registry (curated catalog) --------------------------------------------
-
-
 class McpRegistryEntry(BaseModel):
     """A single entry from ``app/data/mcp_server_registry.json``."""
 
@@ -225,9 +210,6 @@ class McpRegistryEntry(BaseModel):
     documentation_url: str | None = None
 
 
-# ---- Import / Export ------------------------------------------------------
-
-
 class McpImportEntry(BaseModel):
     """One entry inside ``mcpServers`` map.
 
@@ -238,7 +220,6 @@ class McpImportEntry(BaseModel):
     caller bind a previously stored credential by id.
     """
 
-    # Inferred to ``stdio`` when missing and ``command`` is present.
     transport: Transport | None = None
     command: str | None = None
     args: list[Any] = Field(default_factory=list)

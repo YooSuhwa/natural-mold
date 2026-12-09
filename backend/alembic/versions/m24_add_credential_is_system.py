@@ -51,8 +51,6 @@ def upgrade() -> None:
             nullable=False,
         ),
     )
-    # ``server_default`` keeps existing rows as ``False``; subsequent INSERTs
-    # may explicitly opt in.
 
 
 def downgrade() -> None:

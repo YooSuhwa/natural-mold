@@ -1,8 +1,6 @@
 import type { AttachmentAdapter, CompleteAttachment } from '@assistant-ui/react'
 
 export function agUiAttachmentAdapter(original: AttachmentAdapter): AttachmentAdapter {
-  // The server can accept the upload before a queued message is acknowledged.
-  // Retrying the same selected attachment must reuse its confirmed upload ID.
   const uploads = new WeakMap<File, Map<string, Promise<CompleteAttachment>>>()
 
   return {

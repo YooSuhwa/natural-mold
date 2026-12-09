@@ -13,7 +13,6 @@ import { toggleSetItem } from '@/lib/utils'
 import { mockAgent } from '../../mocks/fixtures'
 import { render, screen, userEvent, within } from '../../test-utils'
 
-// What useMiddlewares() returns: no data while the catalog loads, nor once its request failed.
 const catalog = vi.hoisted(() => ({
   data: undefined as MiddlewareRegistryItem[] | undefined,
   isError: false,
@@ -30,7 +29,6 @@ vi.mock('@/lib/hooks/use-middlewares', () => ({
 vi.mock('@/lib/hooks/use-attachable-tools', () => ({ useAttachableTools: () => ({ data: [] }) }))
 vi.mock('@/lib/hooks/use-skills', () => ({ useSkills: () => ({ data: [] }) }))
 vi.mock('@/lib/hooks/use-mcp-servers', () => ({ useAllMcpTools: () => ({ data: [] }) }))
-// The canvas needs a measured layout: render only the middlewares node the flow builds.
 vi.mock('@xyflow/react', async (importOriginal) => {
   const { createElement } = await import('react')
   return {
@@ -61,7 +59,6 @@ const CATALOG: MiddlewareRegistryItem[] = [
   item('tool_retry', '도구 재시도'),
   item('model_call_limit', '모델 호출 제한'),
 ]
-// summarization is a type the runtime adds itself, so the catalog hides it.
 const AGENT: Agent = {
   ...mockAgent,
   tools: [],
@@ -71,13 +68,11 @@ const AGENT: Agent = {
   ],
 }
 const SAVED_TYPES = ['tool_retry', 'summarization']
-// An agent whose only saved middleware is one the catalog does not list.
 const ONLY_UNLISTED: Agent = {
   ...AGENT,
   middleware_configs: [{ type: 'summarization', params: { trigger: ['tokens', 4000] } }],
 }
 const NOTE = /미들웨어 목록에 없는 항목이라/
-// What the canvas node and the settings form box say when no middleware is selected.
 const NONE_CONNECTED = '연결된 미들웨어 없음'
 const LOAD_FAILED = '미들웨어 목록을 불러오지 못했습니다.'
 
@@ -122,7 +117,6 @@ function Node({ provided, saved = SAVED_TYPES }: EditorProps) {
   )
 }
 
-/** The canvas as the settings pages render it: no catalog until it has loaded. */
 function Canvas({ middlewares }: { middlewares?: MiddlewareRegistryItem[] }) {
   return (
     <ReactFlowProvider>
@@ -138,7 +132,6 @@ function Canvas({ middlewares }: { middlewares?: MiddlewareRegistryItem[] }) {
   )
 }
 
-/** The settings form's middleware box over the draft the settings page saves. */
 function SettingsForm({
   agent = AGENT,
   onSave,
@@ -166,14 +159,12 @@ function SettingsForm({
   )
 }
 
-/** The node or form row whose name is ``text``. */
 function rowOf(text: string): HTMLElement {
   const row = screen.getByText(text).closest('div')
   if (!row) throw new Error(`no row is named ${text}`)
   return row
 }
 
-/** Loading placeholders on the page (the dialog renders in a portal). */
 function skeletonCount(): number {
   return document.querySelectorAll("[data-slot='skeleton']").length
 }
@@ -230,7 +221,6 @@ describe('a saved middleware type the catalog does not list', () => {
     expect(screen.getByText('Middlewares')).toBeInTheDocument()
     expect(screen.queryByText('summarization')).not.toBeInTheDocument()
 
-    // With no rows, the node's only button is its add button.
     await user.click(screen.getByRole('button'))
 
     expect(screen.getByText('현재 선택 (0)')).toBeInTheDocument()
@@ -324,8 +314,6 @@ describe('an agent whose only saved middleware type the catalog does not list', 
   })
 })
 
-// The editors list the saved types only once there is a catalog. Without one, a failed
-// request says so with a retry, and no saved type is listed as missing with a remove button.
 describe('the middleware catalog while it loads, after it failed, and once loaded', () => {
   it('in the dialog', async () => {
     const user = userEvent.setup()
@@ -352,7 +340,6 @@ describe('the middleware catalog while it loads, after it failed, and once loade
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.getByText('현재 선택 (2)')).toBeInTheDocument()
 
-    // A later refetch that fails keeps the catalog the query still holds.
     catalog.isError = true
     rerender(<Dialog />)
 
@@ -380,7 +367,6 @@ describe('the middleware catalog while it loads, after it failed, and once loade
     await user.click(within(alert).getByRole('button', { name: '다시 시도' }))
     expect(catalog.refetch).toHaveBeenCalledTimes(1)
 
-    // The page passes the catalog down once its query has it.
     catalog.data = CATALOG
     catalog.isError = false
     rerender(<Node provided={CATALOG} />)
@@ -389,7 +375,6 @@ describe('the middleware catalog while it loads, after it failed, and once loade
     expect(rowOf('summarization')).toHaveTextContent('목록에 없음')
     expect(screen.getByText('도구 재시도')).toBeInTheDocument()
 
-    // A later refetch that fails keeps the catalog the page already passed down.
     catalog.isError = true
     rerender(<Node provided={CATALOG} />)
 
@@ -401,7 +386,6 @@ describe('the middleware catalog while it loads, after it failed, and once loade
     const user = userEvent.setup()
     const { rerender } = render(<SettingsForm onSave={() => {}} />)
 
-    // The tools box beside it already has its lists: the one skeleton is the middleware box's.
     expect(skeletonCount()).toBe(1)
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 
@@ -425,7 +409,6 @@ describe('the middleware catalog while it loads, after it failed, and once loade
     expect(rowOf('summarization')).toHaveTextContent('목록에 없음')
     expect(screen.getByText('도구 재시도')).toBeInTheDocument()
 
-    // A later refetch that fails keeps the catalog the query still holds.
     catalog.isError = true
     rerender(<SettingsForm onSave={() => {}} />)
 

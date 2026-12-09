@@ -110,6 +110,6 @@ async def phase5_approval(state: BuilderState) -> dict:
     return {
         "messages": close_msgs,
         "last_revision_message": revision_text,
-        "system_prompt": None,  # clear so generate re-runs
+        "system_prompt": None,
         "pending_tool_call_id": None,
     }

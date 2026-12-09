@@ -1,7 +1,5 @@
 """Verify a materialized Room task and an attempted repeat on the real worker."""
 
-# ruff: noqa: S101 -- assertions are the acceptance criteria.
-
 from __future__ import annotations
 
 import json
@@ -176,7 +174,6 @@ async def _case(
 
 
 async def verify(fixture: WorkFixture, workers: WorkProcesses) -> dict[str, Any]:
-    # The turnover case withdraws grants. Give this check its own ordinary identities and grants.
     fx = await build_fixture(fixture.api_base, "prepared")
     provider = PreparedProvider()
     app = web.Application()

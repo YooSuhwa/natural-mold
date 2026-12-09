@@ -99,6 +99,5 @@ async def make_direct_work(db: AsyncSession, *, agent_count: int = 1) -> DirectW
     for agent in agents:
         await invite_agent(db, actor, room, authz, agent_id=agent.id, role="member")
     message = await make_direct_message(db, room, period, [agent.id for agent in agents])
-    # The room invitation and its authorization locks precede the work command.
     await db.commit()
     return DirectWork(actor, room, tuple(agents), period, message, authz)

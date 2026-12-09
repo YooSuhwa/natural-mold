@@ -79,8 +79,6 @@ async def peer_transcript(
             "canceled",
         ):
             return None, None
-        # The child can commit its result after the parent and its wait have already closed.
-        # Resolve only the terminal physical turn of the same admitted child attempt.
         latest = (
             select(RoomAssignmentRun.run_id)
             .join(RoomAssignment, RoomAssignment.id == RoomAssignmentRun.assignment_id)

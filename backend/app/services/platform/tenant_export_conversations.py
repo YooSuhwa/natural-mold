@@ -32,8 +32,6 @@ def safe_sources(
     safe = []
     for table, scope in sources:
         if retain_room_records and table.name.startswith("room_"):
-            # Room business records have their own export redactions. Their backing
-            # conversation has raw inbox, trace and file copies scoped to the requester.
             safe.append((table, scope))
             continue
         if table.name == "conversations":
@@ -48,7 +46,6 @@ def safe_sources(
                 safe.append((table, scope))
                 continue
             denied = or_(*links)
-        # SQL NOT IN returns UNKNOWN for a NULL FK. IS NOT TRUE keeps unrelated rows.
         safe.append((table, scope & denied.is_not(True)))
         if "id" in table.c:
             excluded[table.name] = select(table.c.id).where(denied).cte()

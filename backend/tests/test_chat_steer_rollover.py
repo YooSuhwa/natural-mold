@@ -143,7 +143,6 @@ async def test_a_run_stopped_for_approval_keeps_its_unattempted_instructions(
     await _settle(db, run)
     await _settle(db, run)
 
-    # Held for the run that resumes this one, never moved to the queue behind the approval.
     assert [row.status for row in rows] == ["held", "held"]
     assert [row.run_id for row in rows] == [run.id, run.id]
     assert (await db.scalars(select(ConversationRunInput))).all() == []
@@ -180,7 +179,7 @@ async def test_restart_after_checkpoint_before_ack_verifies_receipts_and_drains_
         versions,
     )
     await conversation_run_service.transition_run(db, run, "completed")
-    await db.commit()  # worker is gone before its DB receipt/queue write
+    await db.commit()
     monkeypatch.setattr(checkpointer, "get_checkpointer", lambda: saver)
     monkeypatch.setattr(settings, "chat_steer_enabled", False)
     for _ in range(2):

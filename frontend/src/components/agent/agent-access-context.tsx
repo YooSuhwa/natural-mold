@@ -4,7 +4,6 @@ import { createContext, useContext, type ReactNode } from 'react'
 
 import { agentCan } from '@/lib/authz/permissions'
 
-/** What the caller may do on the agent a settings screen edits (plan 13.9 row 2). */
 export interface AgentAccess {
   canEdit: boolean
   canShare: boolean
@@ -45,7 +44,6 @@ export function AgentAccessProvider({
   return <AgentAccessContext.Provider value={access}>{children}</AgentAccessContext.Provider>
 }
 
-/** Full access outside a provider (creation screens edit a draft the caller owns). */
 export function useAgentAccess(): AgentAccess {
   return useContext(AgentAccessContext)
 }

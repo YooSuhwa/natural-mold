@@ -532,12 +532,10 @@ describe('ApprovalCard', () => {
 
     fireEvent.click(screen.getByText('args'))
 
-    // Each arg name is a label; scalar values render plainly (no JSON quotes).
     expect(screen.getByText('file_path')).toBeInTheDocument()
     expect(screen.getByText('report.md')).toBeInTheDocument()
     expect(screen.getByText('overwrite')).toBeInTheDocument()
     expect(screen.getByText('true')).toBeInTheDocument()
-    // Not the old raw `JSON.stringify(args, null, 2)` dump.
     expect(document.body.textContent).not.toContain('"file_path"')
     expect(document.body.textContent).not.toContain('{\n')
   })
@@ -562,8 +560,6 @@ describe('ApprovalCard', () => {
       </HiTLContext.Provider>,
     )
 
-    // The auto-generated boilerplate (which just repeats the header/tool/args)
-    // is suppressed, but the tool name itself is still shown.
     expect(document.body.textContent).not.toContain('Tool execution requires approval')
     expect(document.body.textContent).not.toContain('Args: {')
     expect(screen.getByText('execute_in_skill')).toBeInTheDocument()
@@ -590,17 +586,10 @@ describe('ApprovalCard', () => {
       </HiTLContext.Provider>,
     )
 
-    // Headline names the actual skill; the generic mechanism name is gone.
     expect(screen.getByText('docx-document')).toBeInTheDocument()
     expect(document.body.textContent).not.toContain('execute_in_skill')
   })
 
-  // Replaces the old "restores redacted placeholders" test, which injected an
-  // UN-redacted tool_args and asserted client-side restoration — a path that is
-  // a no-op in production (tool_args arrive already redacted) and gave false
-  // confidence. The real contract: the secret field is locked read-only and the
-  // card submits <redacted>; the BACKEND restores it from the checkpoint by
-  // index (covered by test_hitl_wire.py).
   it('locks secret fields read-only and submits <redacted> for the backend to restore', async () => {
     const registerDecision = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
     function ApprovalUnderTest() {
@@ -608,10 +597,10 @@ describe('ApprovalCard', () => {
         args: {
           approval_id: 'interrupt-approval:0',
           tool_name: 'write_file',
-          // Production shape: tool_args arrive already redacted (key-based).
           tool_args: {
             file_path: '/runtime/report.md',
             api_key: '<redacted>',
+            destination: '<redacted>',
           },
           hitl_action_index: 0,
           hitl_total_actions: 1,
@@ -630,12 +619,11 @@ describe('ApprovalCard', () => {
 
     fireEvent.click(screen.getByText('edit'))
 
-    // Secret field is locked: disabled and masked as <redacted> — not editable.
     const secretField = screen.getByLabelText('api_key') as HTMLInputElement
     expect(secretField).toBeDisabled()
     expect(secretField).toHaveValue('<redacted>')
+    expect(screen.getByLabelText('destination')).toBeDisabled()
 
-    // Only the non-secret field is editable; no raw JSON textarea.
     fireEvent.change(screen.getByLabelText('file_path'), {
       target: { value: '/runtime/updated.md' },
     })
@@ -648,7 +636,11 @@ describe('ApprovalCard', () => {
           type: 'edit',
           edited_action: {
             name: 'write_file',
-            args: { file_path: '/runtime/updated.md', api_key: '<redacted>' },
+            args: {
+              file_path: '/runtime/updated.md',
+              api_key: '<redacted>',
+              destination: '<redacted>',
+            },
           },
         },
         'editApproved',
@@ -662,9 +654,6 @@ describe('ApprovalCard', () => {
     function ApprovalUnderTest() {
       return renderApproval({
         args: {
-          // No tool_name — a merged raw-model-call slot can arrive without it.
-          // Edit must still submit (no invalidJson abort); the backend fills
-          // edited_action.name by positional index.
           approval_id: 'interrupt-approval:0',
           tool_args: { command: 'node old.cjs' },
           hitl_action_index: 0,
@@ -699,7 +688,6 @@ describe('ApprovalCard', () => {
     expect(screen.queryByText('invalidJson')).toBeNull()
   })
 
-  // ── allowed_decisions 버튼 게이팅 ──────────────────────────────────
   function renderCard(args: Record<string, unknown>, hitl?: Record<string, unknown>) {
     function ApprovalUnderTest() {
       return renderApproval({
@@ -798,7 +786,6 @@ describe('ApprovalCard', () => {
     })
   })
 
-  // ── 세션 동의 옵션 (스킬 빌더 AD-4) ─────────────────────────────────
   it('세션 동의 옵션은 review_configs 플래그가 있을 때만 렌더된다', () => {
     renderCard({
       approval_id: 'consent-0',
@@ -866,7 +853,6 @@ describe('ApprovalCard', () => {
     })
   })
 
-  // ── 멀티액션 그룹 카드 (모두 승인) ──────────────────────────────────
   it('shows one approval at a time and flushes the existing decision batch on the last step', async () => {
     const registerDecision = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
     function Card({ index }: { index: number }) {
@@ -942,8 +928,6 @@ describe('ApprovalCard', () => {
       </HiTLContext.Provider>,
     )
 
-    // Compact cards drop their own "승인이 필요합니다" header; the group owns the
-    // count header + the single approve-all button.
     expect(screen.queryByText('approvalRequired')).toBeNull()
     expect(screen.getByText('approveAll')).toBeInTheDocument()
 
@@ -1120,9 +1104,7 @@ describe('ApprovalCard', () => {
       </HiTLContext.Provider>,
     )
 
-    // Card 0: enter reject mode (reason input open, not yet confirmed).
     fireEvent.click(screen.getAllByText('reject')[0])
-    // Approve all.
     fireEvent.click(screen.getByTestId('approval-approve-all-button'))
 
     await waitFor(() =>
@@ -1132,7 +1114,6 @@ describe('ApprovalCard', () => {
       ),
     )
     expect(registerDecision).not.toHaveBeenCalled()
-    // Card 0 (mid-reject) must NOT have been silently approved.
     expect(registerDecision).not.toHaveBeenCalledWith(
       0,
       { type: 'approve' },

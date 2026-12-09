@@ -38,7 +38,6 @@ class TestDecisionsToBuilderResponse:
         assert out == "옵션 A"
 
     def test_edit_falls_back_to_approve(self):
-        # builder graph 는 edit args 를 사용하지 않음 — approve fallback
         out = decisions_to_builder_response(
             [
                 Decision(
@@ -127,7 +126,6 @@ class TestPhase6JsonStringFallback:
         )
 
         choice, prompt = parse_choice_response("{not-json}")
-        # 잘못된 JSON 은 lower() 처리된 원본 string 그대로 반환
         assert choice == "{not-json}"
         assert prompt == ""
 
@@ -137,12 +135,10 @@ class TestPhase6JsonStringFallback:
             parse_choice_response,
         )
 
-        # dict 직접 입력
         c1, p1 = parse_choice_response({"choice": "SKIP", "prompt": "x"})
         assert c1 == "skip"
         assert p1 == "x"
 
-        # plain string 옵션 라벨 — JSON 형태 아니므로 lower() 만 적용
         c2, p2 = parse_choice_response("skip")
         assert c2 == "skip"
         assert p2 == ""
@@ -169,7 +165,6 @@ class TestPhase6JsonStringFallback:
         """
         from app.agent_runtime.builder_v3.nodes import phase6_image
 
-        # interrupt 가 JSON 객체 string 을 반환하도록 monkeypatch
         def _fake_interrupt(_payload):
             return '{"choice":"skip","prompt":"unused"}'
 

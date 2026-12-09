@@ -75,7 +75,6 @@ async def _issuing_message(
     try:
         history = await checkpoint_messages(saver, saved)
     except (KeyError, TypeError, ValueError, AttributeError, IndexError):
-        # An unreadable retained reducer cannot establish a delegated identity.
         return None
     return next((item for item in reversed(history) if isinstance(item, AIMessage)), None)
 
@@ -131,7 +130,6 @@ def _proven_child(
             stamp = source["moldy_run_id"]
             if not isinstance(stamp, str) or stamp not in lineage:
                 return None
-            # The root issued this task. Its child may have re-asked in a later resume.
             producer = producer or lineage[stamp]
     return LegacyChildBinding(role, call_id, namespace, producer)
 
@@ -258,8 +256,6 @@ async def read_historical_child_bindings(
         child_config: RunnableConfig = {
             "configurable": {"thread_id": thread, "checkpoint_ns": namespace}
         }
-        # A later resume can move the head in this namespace. Ask for a retained
-        # checkpoint of the issuing physical run and its exact old parent.
         required: dict[str, Any] = {"parents": {"": root_id}}
         if stamp is not None:
             required["moldy_run_id"] = stamp

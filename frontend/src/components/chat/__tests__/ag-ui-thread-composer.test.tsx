@@ -191,7 +191,6 @@ describe('normal AG-UI chat composer', () => {
     await user.click(screen.getByRole('button', { name: '다음 요청으로 대기' }))
     await waitFor(() => expect(warning).toHaveBeenCalledTimes(2))
     const [first, second] = actions.queueDraft.mock.calls
-    // The queue controller keys its idempotency token by submitted message identity.
     expect(second[0]).toBe(first[0])
     await user.click(retry())
     await user.click(screen.getByRole('button', { name: '지금 반영 취소' }))

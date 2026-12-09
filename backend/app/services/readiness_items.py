@@ -42,7 +42,7 @@ _DOWN_SERVER = frozenset({"unreachable", "disabled"})
 
 @dataclass(slots=True)
 class ReadinessItem:
-    kind: str  # llm_model | tool | mcp_server | skill | sub_agent | middleware
+    kind: str
     agent_id: UUID
     required: bool
     result: Result
@@ -50,10 +50,7 @@ class ReadinessItem:
     name: str | None = None
     credential: dict[str, Any] | None = None
     action: dict[str, str] | None = field(default=None)
-    # The owner's credential behind an ``owner_must_connect`` item (G-04 "소유자에게 알림");
-    # never presented.
-    owner_credential: tuple[UUID, UUID] | None = None  # (credential id, its company)
-    # ``mcp_server`` items: the linked tools the server no longer lists (runs get a stub).
+    owner_credential: tuple[UUID, UUID] | None = None
     missing_tools: list[str] = field(default_factory=list)
 
 
@@ -110,7 +107,6 @@ class LinkAssessor:
         item.credential = info if credential is not None and item.result != "ready" else None
         key = info.get("definition_key")
         item.action = action_for(item.result, key)
-        # The credential type is shown only to the one who connects it (S23 dialog filter).
         if item.credential is not None and (item.result != "connect_by_me" or key is None):
             item.credential = {k: v for k, v in item.credential.items() if k != "definition_key"}
         return item
@@ -147,7 +143,7 @@ class LinkAssessor:
         if status == "active":
             return "ready", info
         if row.credential_mode != "per_user" and operator_managed(row, credential):
-            return "unavailable", None  # an operator's system credential: admin check
+            return "unavailable", None
         return ("connect_by_me" if account == self.caller else "owner_must_connect"), info
 
     async def model(self) -> ReadinessItem:

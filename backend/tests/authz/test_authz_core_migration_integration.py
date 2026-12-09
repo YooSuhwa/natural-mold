@@ -146,7 +146,6 @@ def test_native_acl_copy_roundtrip_and_constraints() -> None:
             assert not CORE_TABLES & set(inspect(connection).get_table_names())
         command.upgrade(lane.config, "head")
         with lane.engine.connect() as connection:
-            # The chain grew past C-04; the roundtrip must land back on the current head.
             assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
                 alembic_head()
             )

@@ -58,9 +58,7 @@ export function ServerMessageQueuePanel({
   readonly labels: MessageQueueLabels
   readonly steerRunId?: string | null
   readonly waitingForApproval?: boolean
-  /** With a conversation, what agents sent to its working run is listed too. */
   readonly conversationId?: string | null
-  /** A run works or waits for an approval: an agent's input can arrive unannounced. */
   readonly watching?: boolean
 }) {
   const t = useTranslations('chat.applyNow')
@@ -123,7 +121,6 @@ export function ServerMessageQueuePanel({
     return null
   }
 
-  /** "서브에이전트 결과 · 리서처 · 완료" and the sender's own text, without the model's label. */
   function agentInput(source: string, text: string) {
     if (!isAgentInboxSource(source)) return null
     const parsed = parseInboxMessage(text)
@@ -258,7 +255,6 @@ export function ServerMessageQueuePanel({
             </li>
           )
         })}
-        {/* The AG-UI runtime has no external composer queue adapter. Its queue lives on the server. */}
         {agUi ? (
           pending.map((item) => renderItem(item.id, queueInputText(item)))
         ) : (

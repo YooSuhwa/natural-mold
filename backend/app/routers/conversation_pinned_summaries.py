@@ -173,11 +173,10 @@ async def write_pinned_summary(
     conversation_id: uuid.UUID,
     data: PinConversationSummaryRequest,
     db: AsyncSession = Depends(get_db),
-    _csrf: None = Depends(verify_csrf),  # before the ownership gate: CSRF 403 -> 404
+    _csrf: None = Depends(verify_csrf),
     _conv: PinnedConversationRef = Depends(owned_conversation),
     context: OrgContext = Depends(get_org_context),
 ) -> PinnedConversationSummaryResponse:
-    # Serialize the selected branch with concurrent branch switches through the pin write.
     conv = await lock_private_conversation(db, conversation_id, context)
     active, historical = await _load_sources(
         conversation_id, conv.active_branch_checkpoint_id, db=db, context=context

@@ -145,7 +145,6 @@ async def test_company_default_credential_loses_organization_designation(
     db: AsyncSession, child: Agent
 ) -> None:
     ctx = unit_context(CALLER)
-    # Model defaults can use designated company keys independently of their provider type.
     key = await _company(db, "dummy", orgs=(ctx.org_id,))
     model = await db.get(Model, child.model_id)
     assert model

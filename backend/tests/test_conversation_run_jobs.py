@@ -51,15 +51,15 @@ OWNER = unit_context(TEST_USER_ID)
 
 @pytest.fixture(autouse=True)
 def _isolated() -> Iterator[None]:
-    saved = dict(registry._TYPES)  # noqa: SLF001
+    saved = dict(registry._TYPES)
     site.forget_workers()
     conversation_run_worker.reset_run_task_registry_for_tests(
         conversation_run_worker.RunTaskRegistry(worker_instance_id="this-process")
     )
     yield
     site.serve_runs(False)
-    registry._TYPES.clear()  # noqa: SLF001
-    registry._TYPES.update(saved)  # noqa: SLF001
+    registry._TYPES.clear()
+    registry._TYPES.update(saved)
 
 
 def _run_worker(name: str = "runs-1") -> Worker:
@@ -67,7 +67,7 @@ def _run_worker(name: str = "runs-1") -> Worker:
 
 
 async def _alive(worker: Worker) -> None:
-    await worker._beat_worker()  # noqa: SLF001 - what the worker loop does every poll
+    await worker._beat_worker()
     site.forget_workers()
 
 
@@ -126,10 +126,9 @@ async def test_the_switch_does_nothing_without_a_live_run_worker(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings, "chat_run_execution", "worker")
-    sessions = conversation_run_queue_worker._session_factory()  # noqa: SLF001
+    sessions = conversation_run_queue_worker._session_factory()
     assert await site.runs_on_worker(sessions) is False
 
-    # A worker for other job types does not count, nor one that stopped reporting.
     other = Worker(worker_id="other", maker=TestSession)
     assert RUN_JOB not in other.types
     await _alive(other)
@@ -155,13 +154,12 @@ async def test_gate_admission_checks_every_live_chat_worker_without_caching(
     db: AsyncSession,
     old_types: tuple[str, ...],
 ) -> None:
-    sessions = conversation_run_queue_worker._session_factory()  # noqa: SLF001
+    sessions = conversation_run_queue_worker._session_factory()
     await site.require_gate_capable_workers(sessions)
     await Worker(worker_id="general", maker=TestSession)._beat_worker()
     await Worker(worker_id="new", maker=TestSession, types=site.CHAT_JOBS)._beat_worker()
     await site.require_gate_capable_workers(sessions)
 
-    # A late old worker must block even if the last admission just passed.
     await Worker(worker_id="old", maker=TestSession, types=old_types)._beat_worker()
     with pytest.raises(GateRejected) as refused:
         await site.require_gate_capable_workers(sessions)
@@ -254,7 +252,6 @@ async def test_protected_job_waits_for_a_compatible_worker_on_rollback(
 
     monkeypatch.setattr(settings, "chat_run_execution", "api")
     assert await _run_worker().run_once() == 0
-    # Switching the execution site back to the API cannot reclaim this pending job.
     assert await conversation_run_queue_worker.recover_conversation_queue() == 0
     assert not conversation_run_worker.get_run_task_registry().active_run_ids()
     claim = await service.claim(db, worker_id="upgraded", types=site.CHAT_JOBS, lease={})
@@ -292,7 +289,6 @@ async def test_a_handed_run_is_started_and_finished_by_the_worker_only(
 
     claimed = await conversation_run_queue_worker.dispatch_next_for_conversation(conversation_id)
 
-    # Accepted: the run and its job exist, nothing runs in the accepting process.
     assert claimed is not None and claimed.id == input_id
     tasks = conversation_run_worker.get_run_task_registry()
     assert tasks.active_run_ids() == set() and seen == []
@@ -304,7 +300,6 @@ async def test_a_handed_run_is_started_and_finished_by_the_worker_only(
     assert job.payload == {"run_id": str(run.id), "input_id": str(input_id)}
     assert (job.state, job.idempotency_key, job.actor_id) == ("queued", str(run.id), TEST_USER_ID)
     assert await conversation_status(db, conversation_id, OWNER) == "busy"
-    # The API's own recovery sweep leaves a handed claim to the workers.
     assert await conversation_run_queue_worker.recover_conversation_queue() == 0
     assert tasks.active_run_ids() == set() and seen == []
 
@@ -363,7 +358,6 @@ async def test_the_next_queued_message_of_a_worker_run_is_a_worker_job_too(
 async def test_a_second_worker_finishes_the_job_of_a_run_that_already_ended(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The first worker ended the run and died before it could report the job.
     monkeypatch.setattr(settings, "chat_run_execution", "worker")
     seen: list[Any] = []
     _executor(seen, monkeypatch)
@@ -383,7 +377,7 @@ async def test_a_second_worker_finishes_the_job_of_a_run_that_already_ended(
 
     [job] = await _jobs()
     assert (job.state, job.result) == ("succeeded", {"status": "completed"})
-    assert seen == []  # the run is not executed a second time
+    assert seen == []
 
 
 async def test_a_worker_takes_only_the_job_types_it_was_started_for(db: AsyncSession) -> None:
@@ -426,7 +420,6 @@ async def test_status_tells_waiting_and_failed_conversations_apart(db: AsyncSess
     await conversation_run_service.transition_run(db, stopped, "interrupted", interrupt_id="A")
     await db.commit()
     assert await conversation_status(db, conversation_id, OWNER) == "interrupted"
-    # The user moved on with a new message: the old approval no longer describes it.
     await run_to("running", "completed")
     assert await conversation_status(db, conversation_id, OWNER) == "idle"
 
@@ -457,7 +450,6 @@ async def test_an_accepted_resume_or_edit_is_handed_to_the_worker_once(
     started: list[uuid.UUID] = []
 
     async def start(**launch: Any) -> None:
-        # Stands for the run itself: it begins and ends in the worker that started it.
         started.append(launch["run_id"])
         async with TestSession() as session:
             run = await session.get(ConversationRun, launch["run_id"])
@@ -470,7 +462,7 @@ async def test_an_accepted_resume_or_edit_is_handed_to_the_worker_once(
 
     monkeypatch.setattr(conversation_run_queue_worker, "start_conversation_run", start)
 
-    assert await delivery.dispatch_ag_ui_run(case.run_id) is None  # nothing started here
+    assert await delivery.dispatch_ag_ui_run(case.run_id) is None
 
     assert started == []
     [job] = await _jobs()
@@ -480,7 +472,6 @@ async def test_an_accepted_resume_or_edit_is_handed_to_the_worker_once(
         scope.org_id,
         scope.user_id,
     )
-    # The API's recovery sweep finds the same accepted run again: still one job, not started.
     await delivery.recover_ag_ui_deliveries()
     assert len(await _jobs()) == 1 and started == []
 
@@ -504,7 +495,6 @@ async def test_the_stale_sweep_leaves_a_worker_run_to_the_worker_that_claims_its
     [job] = await _jobs()
     run = await db.get(ConversationRun, uuid.UUID(job.payload["run_id"]))
     assert run is not None
-    # Its worker began the run, enrolled it for recovery and died.
     await conversation_run_service.transition_run(db, run, "running", worker_instance_id="dead")
     run.owner_generation, run.owner_token = 1, uuid.uuid4()
     run.heartbeat_at = service.now().replace(tzinfo=None) - timedelta(hours=1)
@@ -523,12 +513,9 @@ async def test_the_stale_sweep_leaves_a_worker_run_to_the_worker_that_claims_its
             session_factory=TestSession, stale_before=stale_before, **only
         )
 
-    # The API's sweep does not pull the run into its own process...
     assert await sweep() == 0 and taken == []
-    # ...the worker that claims the job takes exactly that run...
     assert await sweep(run_id=uuid.uuid4()) == 0 and taken == []
     assert await sweep(run_id=run.id) == 1 and taken == [run.id]
-    # ...and once no job is responsible any more, the sweep recovers it as before.
     async with TestSession() as session:
         held = await session.get(Job, job.id)
         assert held is not None
@@ -555,7 +542,7 @@ async def test_an_accepted_run_whose_job_gave_up_is_started_by_the_api_again(
     async with TestSession() as session:
         held = await session.get(Job, job.id)
         assert held is not None
-        held.state = "failed"  # every claim was lost before a worker could start the run
+        held.state = "failed"
         await session.commit()
     start.assert_not_awaited()
 
@@ -588,14 +575,13 @@ async def test_a_run_waiting_for_a_worker_slot_is_not_swept_as_stale(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run, _ = await _handed(db, monkeypatch)
-    run.created_at = run.created_at - timedelta(hours=1)  # every worker slot was busy
+    run.created_at = run.created_at - timedelta(hours=1)
     await db.commit()
 
     await conversation_run_service.sweep_stale_conversation_runs(session_factory=TestSession)
 
     await db.refresh(run)
     assert run.status == "queued" and run.is_active
-    # The last worker is gone, but the durable input is still available for API recovery.
     await _no_run_worker(db)
     await conversation_run_service.sweep_stale_conversation_runs(session_factory=TestSession)
     await db.refresh(run)
@@ -610,7 +596,7 @@ async def test_the_api_starts_a_handed_run_itself_once_no_run_worker_is_left(
     run, job = await _handed(db, monkeypatch)
     assert await conversation_run_queue_worker.recover_conversation_queue() == 0
     await _no_run_worker(db)
-    monkeypatch.setattr(settings, "chat_run_execution", "api")  # the operator switched back
+    monkeypatch.setattr(settings, "chat_run_execution", "api")
 
     assert await conversation_run_queue_worker.recover_conversation_queue() == 1
     tasks = conversation_run_worker.get_run_task_registry()
@@ -620,7 +606,6 @@ async def test_the_api_starts_a_handed_run_itself_once_no_run_worker_is_left(
 
     await db.refresh(run)
     assert run.status == "completed" and len(seen) == 1
-    # A worker that comes back later finds the run done and only closes the job.
     worker = _run_worker("late")
     await worker.run_once()
     await worker.drain()
@@ -639,8 +624,8 @@ async def test_a_leased_job_keeps_its_run_with_the_worker_that_holds_it(
         held.state, held.locked_by = "running", "first"
         held.lease_until = service.now() + timedelta(seconds=60)
         await session.commit()
-    await _no_run_worker(db)  # its heartbeat row is late, but the lease is still good
-    sessions = conversation_run_queue_worker._session_factory()  # noqa: SLF001
+    await _no_run_worker(db)
+    sessions = conversation_run_queue_worker._session_factory()
 
     assert await site.runs_held_by_workers(db, [run.id], sessions) == {run.id}
     async with TestSession() as session:
@@ -666,7 +651,6 @@ async def test_an_accepted_resume_goes_back_to_the_api_when_no_run_worker_is_lef
     monkeypatch.setattr(conversation_run_queue_worker, "start_conversation_run", start)
     await delivery.dispatch_ag_ui_run(case.run_id)
     start.assert_not_awaited()
-    # While a run worker is alive the job keeps the run, whatever the setting says now.
     monkeypatch.setattr(settings, "chat_run_execution", "api")
     await delivery.recover_ag_ui_deliveries()
     start.assert_not_awaited()
@@ -708,7 +692,6 @@ async def test_a_stopping_worker_gives_back_the_job_of_a_run_it_only_watches(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run, _ = await _handed(db, monkeypatch)
-    # Another process is executing it and is alive.
     await conversation_run_service.transition_run(db, run, "running", worker_instance_id="other")
     await db.commit()
     worker = _run_worker("leaving")
@@ -760,7 +743,6 @@ async def test_the_worker_that_claims_a_dead_workers_job_takes_the_stale_run_ove
     taken: list[uuid.UUID] = []
 
     async def take_over(run_id: uuid.UUID) -> None:
-        # Stands for the recovery that continues the run here and lets it finish.
         taken.append(run_id)
         async with TestSession() as session:
             current = await session.get(ConversationRun, run_id)

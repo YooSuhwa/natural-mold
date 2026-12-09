@@ -32,7 +32,7 @@ _WEEKDAY_INDEX = {
 def _zone(timezone: str) -> ZoneInfo:
     try:
         return ZoneInfo(timezone)
-    except Exception:  # noqa: BLE001 - invalid user input falls back safely
+    except Exception:
         return ZoneInfo(DEFAULT_TIMEZONE)
 
 

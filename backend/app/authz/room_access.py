@@ -159,7 +159,6 @@ async def _held(
         )
     except AuthzUnavailable as error:
         raise denials.authz_unavailable() from error
-    # A governor may change lifecycle/ownership metadata without seeing room content.
     if not answers.get(("can_view", obj)):
         candidates = set(governance_rights)
     return {permission for permission in candidates if answers[(permission, obj)]}

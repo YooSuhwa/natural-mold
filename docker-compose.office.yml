@@ -1,4 +1,3 @@
-# Add to docker-compose.yml to serve the Office, Next.js and API at one browser origin.
 services:
   office-gateway:
     build:

@@ -122,3 +122,13 @@ Alembic **M45** — `system_llm_settings` 테이블 생성 + 3개 role row 시�
 - **A. .env fallback 유지** — 사용자가 명시적으로 거부. 설정 누락이 조용히 숨는 것을 원치 않음.
 - **B. provider를 테이블에 별도 저장** — credential.definition_key와 이중 진실 공급원이 되어 불일치 위험. 기각.
 - **C. credential 등록을 신규 화면에 통합** — 화면이 무거워지고 기존 System Credentials 화면과 책임 중복. 기각(결정 4).
+
+## 시스템 계정과 회사별 역할 설정
+
+플랫폼 자격증명은 개인 소유자가 없을 수 있다. 일반 사용자의 연결 선택기에서는 숨기고, 시스템 키로 모델을 검색할 때도 운영자 권한으로 시스템 범위를 조회한다. 가드레일 모델 설정에서 키가 없거나 적합한 종류가 아니면 같은 오류를 반환해 다른 자격증명의 존재를 드러내지 않는다.
+
+회사별 역할은 회사 설정을 먼저 확인한다. 관리자가 모델과 자격증명을 함께 해제하면 플랫폼 기본값을 상속한다. 선택한 자격증명 자체가 삭제되면 해당 역할의 참조를 비워 설정 누락을 처리할 수 있게 한다. [플랫폼 자격증명 조회](../../backend/app/routers/credentials.py) · [일반 연결 선택기](../../frontend/src/components/readiness/credential-binding-dialog.tsx) · [설정 검증](../../backend/app/routers/guardrail_model_settings.py) · [역할 저장](../../backend/app/models/system_llm_setting.py) · [회사 설정](../../frontend/src/lib/types/tenant-admin.ts)
+
+## 빌더 실행 중 역할 변경 반영
+
+빌더의 모델 클라이언트는 역할을 읽어 얻은 모델·자격증명 설정이 같을 때만 재사용한다. 운영자가 바꾼 설정을 다음 호출에 반영하면서 매번 클라이언트를 만들지 않아도 된다. 숨겨진 스킬 빌더의 에이전트 행은 외래키를 채우기 위해 플랫폼 카탈로그 모델을 참조한다. 실제 실행은 매번 현재 시스템의 `text_primary` 역할을 해석하므로 기존 시드도 변경된 설정을 따른다. [역할별 캐시](../../backend/app/agent_runtime/builder/sub_agents/helpers.py) · [숨은 빌더 FK](../../backend/app/services/skill_builder_hidden_agent.py) · [실행 검증](../../backend/tests/test_skill_builder_chat_runtime.py)

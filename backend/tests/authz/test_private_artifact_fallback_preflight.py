@@ -41,7 +41,6 @@ async def test_cached_foreign_version_parent_denies_before_sql_effect(
     tmp_path: Path,
     explicit: bool,
 ) -> None:
-    # Given: two complete valid organization graphs, and an owned version hydrated into cache.
     expected = SOURCE_ROOT / "app/services/chat_resource_context_sources.py"
     assert expected == SOURCE_PATH
     own = private_scopes.first
@@ -118,7 +117,6 @@ async def test_cached_foreign_version_parent_denies_before_sql_effect(
     db.add(pending)
     flush = Mock()
     event.listen(db.sync_session, "before_flush", flush)
-    # When: persisted parent differs from cache; actual implicit or explicit version path denies.
     try:
         with pytest.raises(ResourceContextNotFoundError):
             await resolver.resolve(request)
@@ -129,5 +127,4 @@ async def test_cached_foreign_version_parent_denies_before_sql_effect(
             select(func.count()).select_from(Agent).where(Agent.id == pending.id)
         )
     await db.rollback()
-    # Then: the fresh parent denial occurs before pending private content reaches SQL.
     assert (flush.call_count, stored) == (0, 0)

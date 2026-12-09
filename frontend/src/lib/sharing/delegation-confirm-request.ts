@@ -4,11 +4,6 @@ import type { Agent, AgentUpdateRequest } from '@/lib/types'
 import type { DelegatedAccount } from '@/lib/types/grant'
 import { delegationsToConfirm } from './delegations'
 
-/**
- * D17 (E-06): saving the links of an agent that is already shared can lend new accounts
- * to its recipients; the backend answers `409 confirm_required`. The mounted
- * `DelegationConfirmHost` asks the user; without a host the save stays refused.
- */
 export interface DelegationConfirmRequest {
   delegations: DelegatedAccount[]
   resolve: (confirmed: boolean) => void
@@ -30,7 +25,6 @@ export function requestDelegationConfirm(delegations: DelegatedAccount[]): Promi
   return new Promise((resolve) => current({ delegations, resolve }))
 }
 
-/** Thrown when the user declines the confirmation; the save did not happen. */
 export class DelegationDeclinedError extends Error {
   constructor() {
     super('delegation confirmation declined')
@@ -38,7 +32,6 @@ export class DelegationDeclinedError extends Error {
   }
 }
 
-/** `PUT /api/agents/{id}`, resent with `confirm_delegation` once the user confirms. */
 export async function updateAgentConfirmingDelegation(
   id: string,
   data: AgentUpdateRequest,

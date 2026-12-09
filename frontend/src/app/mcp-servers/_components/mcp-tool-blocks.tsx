@@ -16,10 +16,6 @@ import {
 
 const PRINCIPALS = ['user', 'group'] as const
 
-/**
- * People and teams kept from one MCP tool (tool-governance-plan 3.6). Server managers
- * only; a blocked person's runs stop being given the tool and their calls are refused.
- */
 export function McpToolBlocks({
   serverId,
   toolId,

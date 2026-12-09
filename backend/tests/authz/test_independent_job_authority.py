@@ -260,8 +260,6 @@ async def test_each_send_observes_revoked_child_grant(
             ),
         )
 
-    # A long-lived worker task may carry its caller's authorization memo. Each
-    # dispatch opens a fresh one so the second cannot inherit the first grant.
     with run_decision_scope():
         grants(root, child)
         await require_job_authority(db, job, context)

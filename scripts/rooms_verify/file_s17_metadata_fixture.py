@@ -49,8 +49,6 @@ async def prepare_metadata_room(fx: WorkFixture) -> dict[str, Any]:
     content = b"A shared reference for the room reviewers."
     digest = sha256(content).hexdigest()
     async with room.client("manager") as manager:
-        # A sibling already grants the requester member access. Replace that single
-        # direct grant so the browser exercises an editor distinct from the owner.
         await revoke(manager, room.room_grant_id)
         await give(manager, "room", str(room.room_id), "user", str(room.requester_id), "editor")
         await give(manager, "room", str(room.room_id), "user", str(room.outsider_id), "member")

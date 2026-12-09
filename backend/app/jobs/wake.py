@@ -83,7 +83,6 @@ def _pending(db: AsyncSession) -> set[str]:
                 return
             keys = groups.get(root)
             if keys:
-                # Bypass ORM autoflush; the notification and pending writes commit together.
                 session.connection().execute(
                     text(
                         "SELECT pg_notify(:channel, key) FROM unnest(CAST(:keys AS text[])) AS key"
@@ -164,7 +163,6 @@ async def _hold_listener() -> None:
     async with database.engine.connect() as connection:
         raw = await connection.get_raw_connection()
         driver: Any = raw.driver_connection
-        # Detaching releases the pool slot and closes this physical connection at context exit.
         await connection.run_sync(lambda conn: conn.detach())
         echoed = asyncio.Event()
         terminated = asyncio.Event()
@@ -184,9 +182,6 @@ async def _hold_listener() -> None:
         try:
             await asyncio.wait_for(driver.add_listener(CHANNEL, received), _ECHO_SECONDS)
             while True:
-                # The listener counts as up only while its own notification comes back: a
-                # pooler that does not forward LISTEN, or a half-open connection, must
-                # not slow the readers' timers.
                 probe = f"{KEEPALIVE}:{uuid4().hex}"
                 echoed.clear()
                 await asyncio.wait_for(
@@ -212,9 +207,9 @@ async def _listen() -> None:
             await _hold_listener()
         except asyncio.CancelledError:
             raise
-        except Exception:  # noqa: BLE001 - any failure means "no wakes for now", readers poll
+        except Exception:
             logger.warning("Run wake listener stopped; readers poll until it returns")
-        _wake_all()  # whatever was announced during the gap is read now
+        _wake_all()
         await asyncio.sleep(_RETRY_SECONDS)
 
 

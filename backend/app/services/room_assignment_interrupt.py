@@ -52,8 +52,6 @@ async def park_room_interrupt(
             return
     except (RoomBudgetExceeded, CheckpointUnavailable, OSError):
         pass
-    # No cell or notification survived the savepoint. Keep the physical interrupt and
-    # release the lane. The lifecycle sweep can inspect this same checkpoint again.
     assignment.status = "waiting"
     assignment.wait_reason = "observe_interrupt"
     assignment.outcome = None

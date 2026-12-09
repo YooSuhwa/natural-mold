@@ -1,7 +1,5 @@
 """Kill the sender after its first committed target and recover both through real worker jobs."""
 
-# ruff: noqa: S101 -- these assertions define the acceptance gate.
-
 from __future__ import annotations
 
 import asyncio
@@ -146,7 +144,7 @@ async def first_delivery(tenant: UUID, org: UUID, actor: UUID, assignment: UUID)
         await db.commit()
     sys.stdout.buffer.write(READY)
     sys.stdout.buffer.flush()
-    await asyncio.Event().wait()  # The parent terminates this specific process at this boundary.
+    await asyncio.Event().wait()
 
 
 async def kill_after_first_commit(

@@ -88,7 +88,7 @@ async def _seed_usage(
     usage = TokenUsage(
         conversation_id=conv.id,
         agent_id=agent_id,
-        caller_user_id=owner,  # the owner ran it (summary breakdowns read own usage, F-14)
+        caller_user_id=owner,
         model_name="gpt-4o",
         prompt_tokens=prompt,
         completion_tokens=completion,
@@ -101,8 +101,6 @@ async def _seed_usage(
     agent = (await db.execute(select(AgentModel).where(AgentModel.id == agent_id))).scalar_one()
     user_id = agent.user_id
 
-    # Upsert per (date, agent) and (date, user) so callers can seed multiple
-    # rows for the same fixture without tripping the unique constraint.
     existing_agent = (
         await db.execute(
             select(DailySpendAgent).where(
@@ -155,11 +153,6 @@ async def _seed_usage(
     await db.flush()
 
 
-# ---------------------------------------------------------------------------
-# get_agent_usage
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_get_agent_usage_with_data(db: AsyncSession):
     user_id, model_id = await _seed_user_and_model(db)
@@ -201,11 +194,6 @@ async def test_get_agent_usage_with_period(db: AsyncSession):
     result = await get_agent_usage(db, agent_id, period="7d")
 
     assert result["period"] == "7d"
-
-
-# ---------------------------------------------------------------------------
-# get_usage_summary
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

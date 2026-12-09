@@ -35,14 +35,7 @@ from .rules import (
 logger = logging.getLogger(__name__)
 
 
-# Source priority — first wins for non-null fields. Curated layer is applied
-# separately as the final overlay; this list governs upstream-fetched sources.
 SOURCE_PRIORITY: tuple[str, ...] = (
-    # ai-model-list is the curated registry — ENTERPILOT already merged the
-    # four raw price feeds with their own dedup + alias rules and added the
-    # ranking signals. We trust it as the authoritative base. The raw feeds
-    # below fill *only* the gaps (models the curated registry hasn't picked
-    # up yet — usually brand-new releases between ENTERPILOT builds).
     "ai_model_list",
     "openrouter",
     "litellm",
@@ -67,7 +60,6 @@ def _entry_to_model_dict(entry: ModelEntry) -> dict[str, Any]:
     """Convert an entry to the catalog ``models`` row shape."""
 
     raw = asdict(entry)
-    # Drop merge-only metadata + provider (provider lives in provider_models keys).
     for key in ("provider", "model_name"):
         raw.pop(key, None)
     return _strip_nulls(_to_jsonable(raw))
@@ -102,9 +94,7 @@ def _strip_nulls(value: Any) -> Any:
         return cleaned or None
     if isinstance(value, list):
         cleaned = [
-            stripped
-            for stripped in (_strip_nulls(v) for v in value)
-            if stripped is not None
+            stripped for stripped in (_strip_nulls(v) for v in value) if stripped is not None
         ]
         return cleaned if cleaned else None
     return value
@@ -161,7 +151,7 @@ def normalize_all(
             continue
         try:
             by_source[source_name] = normalizer(payload)
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.exception("normalizer %s raised; skipping", source_name)
             by_source[source_name] = {}
     return by_source
@@ -185,10 +175,6 @@ def build_catalog(
     overrides = curated.get("overrides", {}) or {}
     excluded = curated.get("excluded", {}) or {}
 
-    # Auto-derive aliases from the ai-model-list snapshot so date-stamped /
-    # provider-prefixed raw-source ids collapse onto the curated canonical
-    # name. ``setdefault`` semantics in derive_aliases_* mean curated
-    # aliases.json still wins for any explicit override.
     aml_payload = snapshots.get("ai_model_list")
     if aml_payload is not None:
         for alias_key, canonical_name in derive_aliases_from_ai_model_list(aml_payload).items():
@@ -196,9 +182,6 @@ def build_catalog(
 
     by_source = normalize_all(snapshots)
 
-    # 1) Provider-keyed map: for every (provider, canonical_model), merge entries
-    #    from all sources in priority order. ``provider/model`` rows still need
-    #    canonical-name resolution so aliases collapse on the fly.
     by_provider_model: dict[tuple[str, str], ModelEntry] = {}
     for source_name in SOURCE_PRIORITY:
         entries = by_source.get(source_name, {})
@@ -214,14 +197,8 @@ def build_catalog(
             if existing is None:
                 by_provider_model[key] = entry
             else:
-                # ``existing`` came from a higher-priority source; treat it as
-                # the base and let this row fill any gaps.
                 by_provider_model[key] = _merge_two_entries(existing, entry)
 
-    # 2) Model-level defaults: collapse provider_models into a model-key map by
-    #    further merging across providers — the model-default row carries
-    #    everything every provider agrees on. Conflicts simply prefer the
-    #    earlier provider's row (alphabetical for determinism).
     models_layer: dict[str, ModelEntry] = {}
     for (_provider, canonical), entry in sorted(by_provider_model.items()):
         existing = models_layer.get(canonical)
@@ -245,18 +222,12 @@ def build_catalog(
         else:
             models_layer[canonical] = _merge_two_entries(existing, entry)
 
-    # 3) Build the output dict with curated overrides applied as the final
-    #    layer — first to ``models`` rows, then to ``provider_models`` rows.
     catalog: dict[str, Any] = {
         "version": 1,
         "updated_at": updated_at or _utc_iso(),
         "providers": _build_providers(providers_meta),
         "models": {},
         "provider_models": {},
-        # ai-model-list-style alias map persisted into the snapshot so that
-        # request-time lookups (resolve_model) can canonicalize raw inputs
-        # like ``gpt-5.5-2026-04-23`` → ``gpt-5.5`` without re-running the
-        # whole merge.
         "aliases": dict(aliases),
     }
 
@@ -264,7 +235,6 @@ def build_catalog(
         model_dict = _entry_to_model_dict(entry)
         if model_dict is None:
             continue
-        # Apply curated overrides at the model layer (key = canonical name).
         model_dict = merge_override(model_dict, overrides.get(canonical))
         catalog["models"][canonical] = model_dict
 

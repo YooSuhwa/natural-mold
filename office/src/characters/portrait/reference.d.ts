@@ -1,4 +1,3 @@
-/** Manual drawing interface used by the office portrait comparison. */
 export default class Moldy {
   constructor(
     canvas: HTMLCanvasElement,

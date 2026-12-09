@@ -47,7 +47,6 @@ def test_reviewed_matrix_covers_product_code() -> None:
 
 
 def change_expression(source: str, node: ast.AST) -> str:
-    # AST offsets are byte offsets, including on lines containing Korean.
     value = (
         node.value
         if isinstance(
@@ -61,7 +60,6 @@ def change_expression(source: str, node: ast.AST) -> str:
     start = sum(map(len, lines[: value.lineno - 1])) + value.col_offset
     end = sum(map(len, lines[: value.end_lineno - 1])) + value.end_col_offset
     mutated = b"'removed_room_origin_check'"
-    # A bare generator used as the only argument owns the call's parentheses.
     if isinstance(value, ast.GeneratorExp):
         mutated = b"(" + mutated + b")"
     raw = source.encode()
@@ -75,8 +73,6 @@ def test_each_reviewed_site_detects_removal(file: str) -> None:
     counts = Counter(site.key for site in sites)
     for site in sites:
         changed = change_expression(source, site.node)
-        # Mutate the product expression in memory, including just one instance
-        # when a function checks the same condition twice.
         actual = Counter(s.key for s in discover_file(file, changed, SWITCHES))
         assert actual[site.key] < counts[site.key], site.key
 
@@ -245,8 +241,6 @@ def test_room_conversation_source_preserves_existing_chat_authority_vocabulary(
 
 
 def test_mcp_delegation_keeps_condition_and_existing_tuple_contract() -> None:
-    # FGA is deployed from this DSL; tuple creation, source values and caller
-    # comparison are separately inventoried on the Python side.
     model = (APP / "authz/model.fga").read_text()
     mcp = re.search(r"(?ms)^type mcp_server\s+(.*?)(?=^type |^condition )", model)
     assert mcp and "agent with allowed_run_source" in mcp[1]

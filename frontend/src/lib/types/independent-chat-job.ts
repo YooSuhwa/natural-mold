@@ -20,13 +20,10 @@ export const independentJobSchema = z.object({
     'failed',
     'needs_review',
   ]),
-  // `agent`: the parent agent started it with a tool; missing or `user`: the chat screen.
   origin: z.enum(['user', 'agent']).optional(),
-  // The child agent's model, shown on the task card.
   model_name: z.string().nullish(),
 })
 
-/** An expanded task card: tool names of the latest steps (never their arguments) and the answer. */
 export const independentJobProgressSchema = z.object({
   job: independentJobSchema,
   steps: z.array(z.string()),

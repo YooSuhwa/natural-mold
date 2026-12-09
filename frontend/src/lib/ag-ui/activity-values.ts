@@ -137,8 +137,6 @@ export function usageActivityBreakdown(content: unknown): TokenUsageBreakdown | 
     cache_creation_tokens,
     cache_read_tokens,
   }
-  // The saved REST row serializes unavailable timing and cost as null, whereas
-  // a live activity omits them. Leave absent metrics out when combining a call.
   for (const key of ['estimated_cost', 'ttft_ms', 'generation_ms', 'tokens_per_second'] as const) {
     const value = parsed.data[key]
     if (value != null) result[key] = value

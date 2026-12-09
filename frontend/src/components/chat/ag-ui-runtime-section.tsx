@@ -112,7 +112,6 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     const firstRead = previousPolicy.current === undefined
     previousPolicy.current = policyVersion
     if (firstRead && policyVersion === null) return
-    // Inactive navigation pages can still be used as synchronous title fallbacks on this tab.
     for (const queryKey of [
       ['conversations', conversationId],
       conversationKeys.list(agentId),

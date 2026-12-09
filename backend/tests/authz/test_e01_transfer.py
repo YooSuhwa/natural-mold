@@ -129,7 +129,7 @@ async def test_governor_may_not_take_ownership_and_must_give_a_reason(
     event = await audit_event(agent.id, "ownership.transfer")
     assert event.event_metadata is not None
     assert (event.event_metadata["governance"], event.event_metadata["reason"]) == (True, "left")
-    async with TestSession() as session:  # owner tuple swap queued behind an 8.6 marker
+    async with TestSession() as session:
         marker = await session.scalar(
             select(AuthzRevocation).where(
                 AuthzRevocation.scope == "ownership",

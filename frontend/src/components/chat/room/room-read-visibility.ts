@@ -39,8 +39,6 @@ function fullyVisible(row: HTMLElement, viewport: HTMLElement, layers: HTMLEleme
       if (!row.contains(document.elementFromPoint(x, y))) return false
     }
   }
-  // Intersect the actual floating surfaces so a small overlay between the
-  // hit-test points still blocks this row.
   for (const layer of layers) {
     if (row.contains(layer) || layer.contains(row)) continue
     const rect = layer.getBoundingClientRect()
@@ -106,10 +104,8 @@ export function useRoomReadVisibility(
           await acknowledgeVisibleRows(roomId, threadId, window.token, observed, signal)
         signal.throwIfAborted()
         for (const message of covered) pending.delete(message.id)
-        // A row edited during the read needs a fresh dwell for its new version.
         if (pending.get(anchor.id) === anchor) pending.delete(anchor.id)
       } catch {
-        // Reconsider still-visible rows after a transport failure or projection reset.
         for (const row of intersecting) acknowledged.delete(row)
         pending.clear()
       } finally {

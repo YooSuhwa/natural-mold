@@ -41,7 +41,7 @@ async def purge_actor(db: AsyncSession, org_id: UUID) -> CurrentUser | None:
     user = await db.get(User, administrators[0])
     if user is None:
         return None
-    return CurrentUser(id=user.id, email=user.email, name=user.name)  # never super-user
+    return CurrentUser(id=user.id, email=user.email, name=user.name)
 
 
 async def _record_no_administrator(db: AsyncSession, org_id: UUID, waiting: int) -> None:
@@ -82,17 +82,17 @@ async def purge_expired_agents(
     purged = 0
     for agent_id in agent_ids:
         name = await db.scalar(expired.with_only_columns(Agent.name).where(Agent.id == agent_id))
-        if name is None:  # restored, re-archived or already gone since the listing
+        if name is None:
             continue
         command = AgentPurgeCommand(db, actor, agent_id, name, checkpointer)
         token = PURGE_AUDIT_METADATA.set(marker)
         try:
             receipt = await purge_agent(command)
-        except Exception:  # noqa: BLE001 - e.g. a run still stopping; retried next sweep
+        except Exception:
             await db.rollback()
             logger.warning("retention: agent %s purge deferred", agent_id, exc_info=True)
             continue
         finally:
             PURGE_AUDIT_METADATA.reset(token)
-        purged += int(receipt.state != "preparing")  # the agent row is gone
+        purged += int(receipt.state != "preparing")
     return purged

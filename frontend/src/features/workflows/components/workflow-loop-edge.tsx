@@ -4,7 +4,6 @@ import { BaseEdge, EdgeLabelRenderer, type Edge, type EdgeProps } from '@xyflow/
 import { useTranslations } from 'next-intl'
 
 export type WorkflowLoopEdgeData = {
-  /** The x of the side lane: right of every step in the loop. */
   laneX: number
   maxRounds: number | null
 }
@@ -13,11 +12,6 @@ export type WorkflowLoopFlowEdge = Edge<WorkflowLoopEdgeData, 'loop'>
 
 const TURN = 18
 
-/**
- * A loop's back-edge (workflow-loop-plan 3.4): down out of the decision's exit, out to a lane
- * beside the loop, up, and into the top of the step it goes back to. Dashed, with the round
- * limit on the lane.
- */
 export function WorkflowLoopEdge(props: EdgeProps<WorkflowLoopFlowEdge>) {
   const t = useTranslations('workflows.loop')
   const lane = props.data?.laneX ?? Math.max(props.sourceX, props.targetX) + 160

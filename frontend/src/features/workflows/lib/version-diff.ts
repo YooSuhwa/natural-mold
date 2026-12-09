@@ -1,18 +1,12 @@
-/**
- * Comparing two workflow definitions (W3b-2, plan 3.7 "버전 기록 색 diff"): which nodes and
- * connections were added, removed or changed, drawn on one canvas.
- */
 import type { WorkflowDefinition, WorkflowEdge } from '@/lib/types/workflow'
 
 export type DiffStatus = 'added' | 'removed' | 'changed' | 'same'
 
 export interface DefinitionDiff {
-  /** The target plus what the base had and the target dropped: what the canvas draws. */
   merged: WorkflowDefinition
   nodes: Map<string, DiffStatus>
   edges: Map<string, DiffStatus>
   counts: Record<Exclude<DiffStatus, 'same'>, number>
-  /** The run inputs changed (shown on the start node). */
   inputsChanged: boolean
 }
 
@@ -20,7 +14,6 @@ export function edgeKey(edge: WorkflowEdge): string {
   return `${edge.from}:${edge.when ?? 'next'}:${edge.to}`
 }
 
-/** JSON with sorted keys, so key order never reads as a change. */
 function stable(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`
   if (value && typeof value === 'object') {

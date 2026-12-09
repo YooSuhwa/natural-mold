@@ -262,11 +262,6 @@ async def _materialize_mcp_tool_snapshot(
             .scalars()
             .all()
         )
-        # The snapshot is the authoritative tool list for this version, so a
-        # tool that vanished was genuinely removed (e.g. renamed). Delete the
-        # stale row instead of leaving a permanently-disabled dangling tool,
-        # and drop any agent links that pointed at it (Postgres cascades on
-        # the FK; the explicit delete keeps SQLite tests correct too).
         unlinked: set[uuid.UUID] = set()
         for tool in existing_tools:
             if tool.name not in valid_names:
@@ -280,5 +275,5 @@ async def _materialize_mcp_tool_snapshot(
                 await db.delete(tool)
         for agent_id in sorted(unlinked, key=lambda item: item.bytes):
             if context is not None:
-                await sync_agent_delegations(db, context, agent_id)  # revoke only
+                await sync_agent_delegations(db, context, agent_id)
         server.last_tool_count = len(valid_names)

@@ -368,8 +368,6 @@ async def test_mcp_probe_writes_audit_with_outcome(client, db: AsyncSession, mon
         .all()
     )
     assert len(rows) == 2
-    # created_at 정렬 대신 outcome으로 행을 식별 — 같은 테스트 안의 연속
-    # 요청은 타임스탬프 tie로 정렬이 비결정일 수 있다.
     by_outcome = {row.outcome: row for row in rows}
     ok_row, fail_row = by_outcome["success"], by_outcome["failure"]
     assert ok_row.target_type == "mcp_server_probe"
@@ -471,7 +469,6 @@ async def test_mcp_import_writes_audit_with_error_metadata(client, db: AsyncSess
     assert len(rows) == 2
     by_outcome = {row.outcome: row for row in rows}
     partial_row, all_fail_row = by_outcome["success"], by_outcome["failure"]
-    # 일부라도 created/updated가 있으면 success + mcp_import_errors reason
     assert partial_row.outcome == "success"
     assert partial_row.reason_code == "mcp_import_errors"
     assert partial_row.event_metadata is not None
@@ -479,7 +476,6 @@ async def test_mcp_import_writes_audit_with_error_metadata(client, db: AsyncSess
     assert partial_row.event_metadata["error_count"] == 1
     assert partial_row.event_metadata["entry_count"] == 2
     assert partial_row.event_metadata["overwrite"] is False
-    # 전량 실패면 failure
     assert all_fail_row.outcome == "failure"
     assert all_fail_row.reason_code == "mcp_import_errors"
 
@@ -1370,7 +1366,7 @@ async def test_memory_policy_route_and_mode_limits(client, db: AsyncSession) -> 
     body = policy.json()
     assert (body["tenant_kind"], body["effective_mode"]) == ("company", "approve_all")
     assert set(body["axes"]) == {"records", "profile", "consolidation"}
-    assert body["tenant_consolidation_enabled"] is False  # company default (Q3)
+    assert body["tenant_consolidation_enabled"] is False
     saved = await client.patch("/api/me/memory-settings", json={"approval_mode": "partial_auto"})
     assert saved.status_code == 200 and saved.json()["memory_write_policy"] == "auto"
     assert (await client.get("/api/me/memory-policy")).json()["effective_mode"] == "partial_auto"
@@ -1383,6 +1379,6 @@ async def test_memory_policy_route_and_mode_limits(client, db: AsyncSession) -> 
     await db.commit()
     limited = (await client.get("/api/me/memory-policy")).json()
     assert limited["allowed_modes"] == ["approve_all"]
-    assert limited["effective_mode"] == "approve_all"  # the stored mode is no longer allowed
+    assert limited["effective_mode"] == "approve_all"
     refused = await client.patch("/api/me/memory-settings", json={"approval_mode": "auto_notify"})
     assert refused.status_code in (400, 422)

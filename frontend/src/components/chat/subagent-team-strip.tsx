@@ -51,7 +51,6 @@ function TeamChip({
         'hover:bg-accent hover:text-foreground',
       )}
     >
-      {/* SDK depth는 root=0, 직접 위임=1 — 서브의 서브(≥2)만 중첩 마커. */}
       {nested ? (
         <span aria-hidden className="shrink-0 text-muted-foreground">
           ↳

@@ -42,13 +42,13 @@ logger = logging.getLogger(__name__)
 @dataclass(frozen=True, slots=True)
 class GuardedTool:
     name: str
-    resource_type: str  # "tool" | "mcp_server"
+    resource_type: str
     resource_name: str
     credential_id: str
-    credential_mode: str  # "shared" | "per_user"
+    credential_mode: str
     tenant_id: str | None
-    resource_id: str | None = None  # tool / MCP server id (per_user binding re-check)
-    account_user_id: str | None = None  # whose connection a per_user call uses
+    resource_id: str | None = None
+    account_user_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,14 +56,14 @@ class CredentialState:
     status: str
     user_id: str | None
     definition_key: str
-    bound: bool | None = None  # per_user: the account's binding still points at it
+    bound: bool | None = None
 
 
 GuardMode = Literal["interrupt", "raise", "refuse"]
 
 
 StateReader = Callable[[Sequence[GuardedTool]], Awaitable[Mapping[str, CredentialState]]]
-Recheck = Callable[[], Awaitable[bool | None]]  # True allowed, False denied, None unavailable
+Recheck = Callable[[], Awaitable[bool | None]]
 
 
 def _binding_key(tool: GuardedTool) -> tuple[str, str, str, str | None]:
@@ -118,8 +118,6 @@ async def read_credential_states(tools: Sequence[GuardedTool]) -> dict[str, Cred
 
 @dataclass(frozen=True, slots=True)
 class ConnectionGuardPolicy:
-    # interrupt: the user-facing root run; raise: triggers/invoke API (run ends blocked);
-    # refuse: subagent graphs (typed refusals only, never an interrupt or a raise).
     mode: GuardMode
     denied: Mapping[str, str] = field(default_factory=dict)
     guarded: Mapping[str, GuardedTool] = field(default_factory=dict)
@@ -141,7 +139,7 @@ def _safe_name(raw: str, fallback: str) -> str:
 
 def _config_for(tool: BaseTool, configs: Sequence[Mapping[str, Any]]) -> Mapping[str, Any] | None:
     auth = getattr(tool, "_auth_context", None)
-    if auth is not None:  # MCPToolWithRetry (F-12): match server + original MCP name
+    if auth is not None:
         original = getattr(getattr(tool, "_original_tool", None), "name", tool.name)
         for config in configs:
             name = config.get("mcp_tool_name", config.get("name"))
@@ -191,7 +189,7 @@ def _recheck(authz: AuthzService, principal: Principal, kind: str, obj: str) -> 
     permission = ATTACH_PERMISSIONS.get(kind, "can_use")
 
     async def check() -> bool | None:
-        try:  # a fresh decision, never the run memo (11.4)
+        try:
             answers = await authz.batch_check(principal, [(permission, obj)])
         except AuthzUnavailable:
             return None

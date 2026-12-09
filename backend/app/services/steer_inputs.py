@@ -63,8 +63,6 @@ from app.services.chat_resource_context_sources import ResourceContextScope
 logger = logging.getLogger(__name__)
 
 MAX_STEER_ATTACHMENTS = 10
-# Told to the model when a reference can no longer be read at the moment the run takes it.
-# Told to the model when the attachments or references could not be prepared at all.
 EXTRAS_UNAVAILABLE = (
     "The files or resources attached to this instruction could not be read just now, "
     "so they were left out. Say so if they matter to the answer."
@@ -288,9 +286,8 @@ async def stage_extras(
                 message_id=message_ids[row.id],
             )
         except SQLAlchemyError:
-            raise  # the claim is retried on the next model call
+            raise
         except Exception:
-            # One instruction's files must not fail the run, nor every run after it.
             logger.warning("Steer %s extras could not be prepared", row.id, exc_info=True)
             staged[row.id] = StagedExtras([], EXTRAS_UNAVAILABLE)
     return staged

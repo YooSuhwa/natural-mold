@@ -44,9 +44,6 @@ class AgentSubAgentLink(AgentLinkDelegation, Base):
         nullable=False,
     )
 
-    # async 컨텍스트에서 link 단독 로딩 시점(예: cascade delete 검증, 단일 link 직접 조회)에
-    # sub_agent 접근이 필요하므로 lazy="joined"가 안전. helpers/service의 명시 selectinload는
-    # 부모 측 N+1 방지용이고, 여기 joined와는 다른 경로에서 작동한다.
     sub_agent: Mapped[Agent] = relationship(
         "Agent",
         foreign_keys=[sub_agent_id],

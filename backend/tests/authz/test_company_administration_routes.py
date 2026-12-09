@@ -40,8 +40,6 @@ def _schemas(app: FastAPI) -> dict[str, JsonValue]:
 def test_assembled_app_registers_exact_company_inventory_once() -> None:
     app = create_app()
     assert company_route_violations(app.routes) == []
-    # +7 H-06, +17 H-08, +5 H-04, +5 I-07, +2 U-01, +9 guardrails, +4 tool policies,
-    # +2 registration, +3 conversation gate settings and preview
     assert len(COMPANY_ROUTES) == 100
     assert slug_schema_violations(_schemas(app)) == []
 

@@ -37,13 +37,13 @@ OWNER = unit_context(TEST_USER_ID)
 
 @pytest.fixture(autouse=True)
 def _isolated() -> Iterator[None]:
-    saved = dict(registry._TYPES)  # noqa: SLF001
+    saved = dict(registry._TYPES)
     conversation_run_worker.reset_run_task_registry_for_tests(
         conversation_run_worker.RunTaskRegistry(worker_instance_id="this-process")
     )
     yield
-    registry._TYPES.clear()  # noqa: SLF001
-    registry._TYPES.update(saved)  # noqa: SLF001
+    registry._TYPES.clear()
+    registry._TYPES.update(saved)
 
 
 @asynccontextmanager
@@ -80,7 +80,6 @@ async def _running_run(
     task = registry.get(run_id)
     assert task is not None
     try:
-        # Entering the executor means the running transition is already committed.
         await asyncio.wait_for(started.wait(), 15)
         yield conversation_id, run_id, release, task
     finally:
@@ -92,7 +91,7 @@ async def test_a_wake_is_sent_at_commit_and_never_on_rollback(db: AsyncSession) 
     key = uuid.uuid4()
     with wake.Waiter(key) as waiter:
         await wake.announce(db, key)
-        assert await waiter.wait(0.05) is False  # nothing was committed yet
+        assert await waiter.wait(0.05) is False
         await db.commit()
         assert await waiter.wait(0.05) is True
 
@@ -100,7 +99,6 @@ async def test_a_wake_is_sent_at_commit_and_never_on_rollback(db: AsyncSession) 
         await db.rollback()
         assert await waiter.wait(0.05) is False
 
-        # The rolled back announcement did not use up the next one.
         await wake.announce(db, key)
         await db.commit()
         assert await waiter.wait(0.05) is True
@@ -110,9 +108,9 @@ async def test_a_commit_between_read_and_sleep_still_wakes(db: AsyncSession) -> 
     key = uuid.uuid4()
     with wake.Waiter(key) as waiter:
         await wake.announce(db, key)
-        await db.commit()  # the reader was reading, not sleeping
+        await db.commit()
         assert await waiter.wait(5) is True
-        assert await waiter.wait(0.01) is False  # one commit wakes once
+        assert await waiter.wait(0.01) is False
 
 
 @pytest.mark.parametrize("notification", [True, False], ids=["notified", "timer"])
@@ -126,7 +124,6 @@ async def test_wait_run_returns_when_the_run_has_ended(
                 return None
 
             monkeypatch.setattr(wake, "announce", lost)
-        # In notification mode any timer expiry fails the test's outer deadline.
         interval = 30.0 if notification else 0.05
         monkeypatch.setattr(lifecycle, "_UNHEARD_SECONDS", interval)
         monkeypatch.setattr(lifecycle, "_HEARD_SECONDS", interval)
@@ -136,8 +133,6 @@ async def test_wait_run_returns_when_the_run_has_ended(
 
         async def wait_after_commit(waiter: wake.Waiter, seconds: float) -> bool:
             entering_wait.set()
-            # The reader has subscribed and released its transaction. On the shared
-            # SQLite connection it can read again once the worker has committed.
             await asyncio.shield(worker_task)
             woke = await wait_for_wake(waiter, seconds)
             wake_results.append(woke)
@@ -166,7 +161,6 @@ async def test_wait_run_reports_a_run_that_is_still_working(
         outcome = await wait_run(OWNER, run_id, seconds=0.1, sessions=TestSession)
         assert outcome is not None
         assert (outcome.status, outcome.ended) == ("running", False)
-        # Someone else's scope has no such run, whatever its state.
         stranger = unit_context(uuid.uuid4())
         assert await wait_run(stranger, run_id, seconds=0.1, sessions=TestSession) is None
 
@@ -197,7 +191,7 @@ async def test_an_enqueued_job_is_claimed_without_waiting_for_the_poll(db: Async
     worker = Worker(worker_id="wake-1", poll_seconds=60, maker=TestSession, types=("test.wake",))
     serving = asyncio.create_task(worker.run_forever())
     try:
-        await asyncio.sleep(0.2)  # the worker found nothing and sleeps on its long timer
+        await asyncio.sleep(0.2)
         await service.enqueue(
             db, OWNER, service.EnqueueRequest("test.wake", {}), actor_id=OWNER.user_id
         )
@@ -214,7 +208,7 @@ async def test_a_savepoint_neither_sends_nor_drops_a_wake(db: AsyncSession) -> N
     with wake.Waiter(key) as waiter:
         await wake.announce(db, key)
         async with db.begin_nested():
-            pass  # a savepoint released: nothing is committed yet
+            pass
         assert await waiter.wait(0.05) is False
         try:
             async with db.begin_nested():
@@ -239,13 +233,11 @@ async def test_a_job_nobody_can_take_is_taken_back(db: AsyncSession) -> None:
     )
     await db.commit()
 
-    # No worker takes this type: the waiter takes the job back instead of waiting forever.
     assert await wait_handed_job(db, job, platform=TestSession, seconds=30) is None
     assert (await db.scalar(select(Job.state).where(Job.id == job.id))) == "canceled"
 
-    # With a live worker for the type the waiter keeps waiting for it.
     worker = Worker(worker_id="handed-1", maker=TestSession, types=("test.handed",))
-    await worker._beat_worker()  # noqa: SLF001 - what the worker loop does every poll
+    await worker._beat_worker()
     site.forget_workers()
     job = await service.enqueue(
         db, OWNER, service.EnqueueRequest("test.handed", {}), actor_id=OWNER.user_id

@@ -40,7 +40,7 @@ def safe_environment(inherited: dict[str, str], toolchain: TrustedToolchain) -> 
     environment = {
         "PATH": toolchain.path,
         "HOME": str(toolchain.home),
-        "TMPDIR": str(Path("/tmp").resolve(strict=True)),  # noqa: S108 - fixed system temp root
+        "TMPDIR": str(Path("/tmp").resolve(strict=True)),
         "USER": toolchain.user,
         "LOGNAME": toolchain.user,
         "LC_ALL": "C",
@@ -126,7 +126,7 @@ def command_for(
 
 def run_process(command: list[str], repo_root: Path, environment: dict[str, str]) -> int:
     try:
-        child = subprocess.Popen(  # noqa: S603 - argv comes only from the fixed catalog
+        child = subprocess.Popen(
             command,
             cwd=repo_root,
             env=environment,
@@ -140,8 +140,6 @@ def run_process(command: list[str], repo_root: Path, environment: dict[str, str]
         previous_handlers = {
             number: signal.getsignal(number) for number in (signal.SIGINT, signal.SIGTERM)
         }
-        # A second terminal signal must not interrupt the bounded TERM/KILL/reap
-        # sequence and leave the owned process group behind.
         for number in previous_handlers:
             signal.signal(number, signal.SIG_IGN)
         try:
@@ -186,7 +184,7 @@ def _checker(receipt: Path, repo_root: Path, environment: dict[str, str]) -> boo
         str(receipt),
     ]
     try:
-        result = subprocess.run(  # noqa: S603 - fixed independent receipt checker
+        result = subprocess.run(
             command,
             cwd=repo_root,
             env=environment,

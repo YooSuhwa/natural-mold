@@ -97,7 +97,6 @@ async def test_pending_input_survives_suspension_and_is_claimable_after_resume(
     async with TestSession() as claim_db:
         with pytest.raises(HTTPException) as refused:
             await claim_next_input(claim_db, conversation_id=conversation.id, context=case.context)
-    # The queue keeps its opaque 404; the cause is the fresh suspension check.
     codes: list[str] = []
     cause = refused.value.__context__
     while cause is not None:

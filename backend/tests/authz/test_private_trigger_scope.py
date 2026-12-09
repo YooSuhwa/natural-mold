@@ -167,7 +167,6 @@ async def test_trigger_references_do_not_expose_foreign_private_content(
         assert len(rows) == 1
         assert rows[0]["schedule_conversation_title"] is None
         assert rows[0]["schedule_conversation_unread_count"] == 0
-    # Rejected execution must not leave an orphan running claim or change the trigger.
     run = await trigger_executor.execute_trigger(str(private_trigger.id), force=True)
     assert run is None
     assert await db.scalar(select(AgentTriggerRun.id)) is None

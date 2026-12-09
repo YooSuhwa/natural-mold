@@ -118,7 +118,6 @@ function ImageHeader({
   )
 }
 
-/** IME-guarded prompt editor textarea (Builder mint focus ring). */
 function PromptEditor({
   label,
   value,
@@ -157,10 +156,6 @@ function PromptEditor({
     </div>
   )
 }
-
-// ---------------------------------------------------------------------------
-// Phase 6 1차: skip / generate 선택
-// ---------------------------------------------------------------------------
 
 interface ImageChoiceArgs extends ImageDecisionTarget {
   phase: number
@@ -262,10 +257,6 @@ export function ImageChoiceToolUI({
     <ImageChoice key={useImageDecisionKey(toolCallId, args)} args={args} status={status.type} />
   )
 }
-
-// ---------------------------------------------------------------------------
-// Phase 6 2차: 미리보기 + 확정/재생성/skip
-// ---------------------------------------------------------------------------
 
 interface ImageApprovalArgs extends ImageDecisionTarget {
   phase: number

@@ -20,8 +20,6 @@ interface PreviewProps {
 }
 
 export function RoomFilePreview(props: PreviewProps) {
-  // Version and digest identify the exact bytes approved in this preview. A replacement
-  // never inherits either the previous text or the previous publication request ID.
   return (
     <VerifiedPreview
       key={`${props.roomId}/${props.version.id}/${props.version.sha256}`}

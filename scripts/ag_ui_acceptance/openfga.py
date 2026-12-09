@@ -109,7 +109,6 @@ def acceptance_openfga(backend_root: Path) -> Iterator[dict[str, str]]:
             "AUTHZ_ENFORCE_TYPES": "organization,agent",
         }
     finally:
-        # Also finds an owned container if create timed out before returning its ID.
         ids = command(
             "ps",
             "--all",

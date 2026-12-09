@@ -22,7 +22,7 @@ branch_labels = None
 depends_on = None
 
 BEFORE = ["CHAT", "TRIGGER", "CHANNEL", "SUBAGENT", "API"]
-AFTER = [*BEFORE, "WORKFLOW"]  # tuple_types.RUN_SOURCES
+AFTER = [*BEFORE, "WORKFLOW"]
 
 _grants = sa.table(
     "resource_grants",
@@ -33,7 +33,7 @@ _grants = sa.table(
 
 
 def _sources(context: Any) -> list[str] | None:
-    if isinstance(context, str):  # SQLite returns JSON text
+    if isinstance(context, str):
         context = json.loads(context)
     raw = context.get("allowed_sources") if isinstance(context, dict) else None
     return list(raw) if isinstance(raw, list) else None

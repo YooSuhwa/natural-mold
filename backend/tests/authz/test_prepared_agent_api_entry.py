@@ -252,7 +252,6 @@ async def test_revocation_before_marker_is_opaque_with_zero_provider_calls(
     assert kit.SENDS == [] and api.server.discoveries == 0
     state = await apikit.rows(api)
     assert state.run.runtime_materialized_at is None
-    # The gateway cannot lock a removed/archived owner's run: it stays unmarked and queued.
     assert state.run.status == ("queued" if gateway_denied else "failed")
     assert state.run.error_code == (None if gateway_denied else "AGENT_API_KEY_REVOKED")
     assert all(envelope.status != "succeeded" for envelope in state.envelopes)

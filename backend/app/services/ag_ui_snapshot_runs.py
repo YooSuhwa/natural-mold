@@ -82,8 +82,6 @@ async def _checkpoint_links(
 async def _runs_with_identities(
     db: AsyncSession, conversation: Conversation, context: OrgContext, independent: bool
 ) -> tuple[list[ConversationRun], dict[UUID, tuple[str, str | None]]]:
-    # Legacy runs may predate organization columns. Their owned parent conversation grants
-    # access only to wholly unattributed rows, never a row explicitly stamped for another org.
     base = (
         select(ConversationRun)
         .where(
@@ -178,8 +176,6 @@ async def snapshot_runs(
             continue
         readable_origins.add(run.id)
         if run.id in history.other_branch_run_ids:
-            # A partial run on the common prefix can have a journal suffix on another leaf.
-            # Its committed messages may still have an owner; never append its whole journal.
             continue
         if (
             not history.has_branches
@@ -195,7 +191,6 @@ async def snapshot_runs(
         if physical_id in readable_origins
         and (physical_id not in history.other_branch_run_ids or wire_id in owners)
     }
-    # UUID fallback applies only after the real scoped row (and independent lineage) is proven.
     included = {r.id for r in candidates} | set(visible_owners.values())
     public_ids = {key: identities[key][0] if key in identities else str(key) for key in included}
     return SnapshotRuns(candidates, visible_owners, public_ids, verified, independent)

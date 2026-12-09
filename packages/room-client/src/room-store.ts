@@ -62,7 +62,6 @@ function empty(resetGeneration: number, status: RoomReadStatus): RoomTimelineSta
   }
 }
 
-/** Upserts keep the original position on edits, replay, and overlapping pages. */
 function applyVersions<T extends { id: string; version: number }>(
   current: readonly T[],
   updates: readonly T[],
@@ -76,7 +75,6 @@ function applyVersions<T extends { id: string; version: number }>(
   return Array.from(indexed.values())
 }
 
-/** Scoped to one mounted room or one expanded assignment, with no draft persistence. */
 export class RoomTimelineStore {
   private state = empty(0, 'connecting')
   private readonly liveTail = new Map<string, RoomTimelineMessage>()
@@ -171,7 +169,6 @@ export class RoomTimelineStore {
     })
   }
 
-  /** A retired stream keeps only its public ID. No old prefix survives a final response or a new attempt. */
   private projectProgress(
     current: readonly RoomTimelineProgress[],
     updates: readonly RoomTimelineProgress[],
@@ -210,7 +207,6 @@ export class RoomTimelineStore {
     return active === current[0] ? current : [active]
   }
 
-  /** All domain frames and the final opaque cursor become visible in one notification. */
   apply(changes: readonly RoomChange[], cursor: string): void {
     const current = this.state
     const existing = new Set(current.messages.map((message) => message.id))

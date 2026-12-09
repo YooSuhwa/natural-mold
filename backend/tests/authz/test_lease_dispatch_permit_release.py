@@ -123,7 +123,7 @@ async def test_provider_leaf_holds_no_session_and_writer_wins_next_boundary(
         await _commit_writer(graph.context, revoke=revoke)
         return "sent"
 
-    assert await guard.send(attempt) == "sent"  # in-flight leaf completes
+    assert await guard.send(attempt) == "sent"
     assert seen["open"] == 0 and sessions.open == 0
     if revoke:
         with pytest.raises(DispatchDeniedError) as denied:
@@ -153,7 +153,7 @@ async def test_tool_leaf_holds_no_session_and_revocation_denies_next_tool(db: An
 
     leaf = asyncio.create_task(guard.awrap_tool_call(request("call-1"), handler))
     await asyncio.wait_for(entered.wait(), WRITER_SECONDS)
-    await _commit_writer(graph.context, revoke=True)  # commits while the leaf is parked
+    await _commit_writer(graph.context, revoke=True)
     release.set()
     first = await leaf
     second = await guard.awrap_tool_call(request("call-2"), handler)

@@ -1,12 +1,10 @@
 import type { Context } from '@ag-ui/core'
 import type { UseAgUiRuntimeOptions } from '@assistant-ui/react-ag-ui'
 
-// Only contexts minted for a first-party composer turn can replace the SDK's local IDs.
 const composerIds = new WeakMap<Context, string>()
 const consonants = 'bcdfghjklmnpqrtv'
 
 export function newWebCommandId(): string {
-  // Preserve UUIDv4 entropy without rendering number sequences or name-like syllables.
   const digits = crypto.randomUUID().replaceAll('-', '')
   return 'moldy-' + digits.replace(/[\da-f]/g, (digit) => consonants[parseInt(digit, 16)])
 }

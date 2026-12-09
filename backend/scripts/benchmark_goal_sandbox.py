@@ -244,7 +244,6 @@ class OpenSandboxWorkspace:
         pause_seconds = time.perf_counter() - started
         await asyncio.sleep(seconds)
         started = time.perf_counter()
-        # The endpoint and the SDK-owned transport may change on resume.
         self.sandbox = await Sandbox.resume(
             current.id, connection_config=connection_config(self.timeout)
         )
@@ -347,7 +346,6 @@ def provider_profile(provider: Provider) -> dict:
         "cpu": settings.skill_sandbox_cpu,
         "memory": settings.skill_sandbox_memory,
         "network_domains": [],
-        # The deployment's proxy route is part of what was measured (G4).
         "use_server_proxy": settings.skill_sandbox_use_server_proxy,
     }
 
@@ -505,7 +503,6 @@ def assess(report: dict, invoice: dict) -> dict:
             "currency": currency,
             "evidence_ref": invoice["evidence_ref"],
             "totals": {name: str(total) for name, total in costs.items()},
-            # The provider bills the retained resource as one unit across both stages.
             "stage_totals": {
                 "per_call": [str(parsed[rid]) for rid in arms["per_call"]["sandbox_ids"]],
                 "retained": None,

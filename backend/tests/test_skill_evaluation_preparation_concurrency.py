@@ -24,7 +24,6 @@ async def test_prepare_locks_skill_before_duplicate_check(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    # Given: an importable evaluation payload and a lock probe.
     skill = await _package_skill(
         db,
         tmp_path,
@@ -59,7 +58,6 @@ async def test_prepare_locks_skill_before_duplicate_check(
         assert_lock_seen,
     )
 
-    # When: preparation persists the payload.
     with patch(_DATA_ROOT_PATCH, str(tmp_path)):
         await prepare_skill_evaluation_set(
             db=db,
@@ -69,7 +67,6 @@ async def test_prepare_locks_skill_before_duplicate_check(
             allow_llm_generation=False,
         )
 
-    # Then: the skill row lock was acquired exactly once.
     assert lock_calls == [skill.id]
 
 

@@ -1,6 +1,5 @@
 """Reconcile an acknowledged room-post deletion with its separately selected native stop."""
 
-# ruff: noqa: S101 -- assertions are the browser acceptance contract.
 from __future__ import annotations
 
 import asyncio
@@ -49,8 +48,6 @@ _EXPECTED = {
 
 
 async def _prepare(fx: WorkFixture) -> tuple[UUID, UUID, UUID, UUID]:
-    # Both assignees share one source revision, execute different native runs, and
-    # remain waiting without any timer, external model, or job-test shortcut.
     request = Command(
         fx.room_id,
         uuid4(),

@@ -11,10 +11,8 @@ import type { WorkflowRunDetail } from '@/lib/types/workflow'
 
 import { AskAnswerForm } from './ask-answer-form'
 
-/** A waiting business approval is decided right here; a tool approval goes to the inbox. */
 export function RunApprovalCard({ run }: { run: WorkflowRunDetail }) {
   const t = useTranslations('workflows.runs')
-  // Waiting on a decision, or on the check of a step whose result is unknown (W4).
   const stopped = run.status === 'waiting' || run.status === 'unknown'
   const pending = useWorkflowRunApproval(run.id, run.status, run.current_node, stopped)
   const decide = useDecideApproval()

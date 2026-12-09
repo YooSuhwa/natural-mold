@@ -36,7 +36,6 @@ async def project_room_progress(
         or not allows_progressive_text(scope.policy)
     ):
         return None
-    # The journal carries no text and never authenticates a source on its own.
     try:
         source = await timeline_work_source(
             db, actor, scope.room_id, assignment_id, scope.authz, scope.policy

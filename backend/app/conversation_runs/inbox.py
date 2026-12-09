@@ -69,8 +69,6 @@ if TYPE_CHECKING:
     from app.services.steer_inputs import SteerExtras
 
 _DELIVERY: Final = uuid.UUID("5d3a2c1e-9d0b-4c58-9a51-1f6f2d0c7a10")
-# ``started``: the input of the run accepted with it. The rest wait: for the next run,
-# for the working run's next model call, or for the user's decision.
 Placement = Literal["started", "next_run", "running", "held"]
 
 
@@ -148,10 +146,10 @@ class AgentInput:
     conversation_id: uuid.UUID
     context: OrgContext
     source: AgentSource
-    text: str  # the sender's own words; the label is added here
+    text: str
     delivery_key: str
     sender: InputSender
-    details: Mapping[str, str] = field(default_factory=dict)  # see ``labels.render``
+    details: Mapping[str, str] = field(default_factory=dict)
 
 
 type InboxPost = UserMessage | UserSteer | StartedInput | AgentInput
@@ -282,7 +280,6 @@ async def post_to_inbox(
         return InboxReceipt("started", True, input=await record_room_resume_input(db, post))
     if not isinstance(post, (UserMessage, UserSteer, StartedInput, AgentInput)):
         raise GateRejected(GateReason.INVALID_ADMISSION)
-    # The caller can still mutate nested JSON while an ownership lookup is awaiting I/O.
     if isinstance(post, AgentInput):
         post = replace(post, details=dict(post.details))
     elif isinstance(post, StartedInput):
@@ -430,11 +427,8 @@ async def _post_agent_input(db: AsyncSession, post: AgentInput) -> InboxReceipt:
         raise ValueError("unknown inbox source or delivery key")
     if not post.text.strip() or "\x00" in post.text:
         raise ValueError("inbox text is empty or not text")
-    # The model reads who sent this before it reads what was sent.
     text = render(post.source, post.text, post.details)
     job_child = post.source == PARENT_INSTRUCTION
-    # Same owner, same company, and the owner may still run the target's agent. The lock
-    # this takes serializes deliveries with admissions, claims and terminal rollovers.
     await lock_steer_conversation(db, post.conversation_id, post.context, job_child=job_child)
     target = await lock_owned_conversation(
         db, conversation_id=post.conversation_id, context=post.context
@@ -443,7 +437,6 @@ async def _post_agent_input(db: AsyncSession, post: AgentInput) -> InboxReceipt:
     delivered = await _delivered(db, post)
     if delivered is not None:
         return delivered
-    # What the conversation's agent learns from here on did not all come from its user.
     target.memory_external_content_at = target.memory_external_content_at or datetime.now(UTC)
     steer = await admit_agent_steer(
         db,
@@ -464,7 +457,6 @@ async def _post_agent_input(db: AsyncSession, post: AgentInput) -> InboxReceipt:
         context=post.context,
         client_request_id=f"inbox:{delivery_id(post.source, post.delivery_key)}",
         source=post.source,
-        # The input's id is its message's id, as for every other queued input.
         input_payload={"messages": [{"role": "user", "content": text, "id": str(input_id)}]},
         attachment_ids=[],
         checkpoint_id=None,
@@ -516,8 +508,6 @@ async def list_inbox(
         ConversationRunSteer.status.in_(("pending", "held", "queued", "needs_review")),
     )
     if conversation.source == INDEPENDENT_JOB_SOURCE:
-        # A stopped task retains the receipt for a discarded parent instruction.
-        # Only an attempted delivery can still have an uncertain outcome to review.
         stopped = select(IndependentChatJob.id).where(
             IndependentChatJob.id == ConversationRunSteer.sender_task_id,
             IndependentChatJob.child_conversation_id == conversation.id,

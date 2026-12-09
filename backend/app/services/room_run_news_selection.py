@@ -27,8 +27,6 @@ async def bind_configured_room_news(
     if recovering and run_news_selection(run) != selection:
         raise GateRejected(GateReason.INVALID_ADMISSION)
     if run.source == "resume":
-        # A continuation must use the original connection, including the absence of one.
-        # Checking only the child's metadata would allow a new personal binding on resume.
         parent = await db.scalar(
             select(ConversationRun)
             .join(RoomAssignmentRun, RoomAssignmentRun.run_id == ConversationRun.id)

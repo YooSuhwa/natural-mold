@@ -14,7 +14,7 @@ vi.mock('@/lib/auth/session', () => ({
 
 const MINE: AccessRow = { id: 'mine', user_id: 'me' }
 const THEIRS: AccessRow = { id: 'theirs', user_id: 'other' }
-const SKILL: AccessRow = { id: 'skill' } // no owner field
+const SKILL: AccessRow = { id: 'skill' }
 
 function Probe({ rows }: { rows: AccessRow[] }) {
   const access = useResourceAccess('tool', rows)

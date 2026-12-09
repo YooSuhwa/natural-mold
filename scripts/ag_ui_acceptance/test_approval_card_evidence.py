@@ -1,6 +1,5 @@
 """Failure diagnostics must not change the ordinary browser verdict or retain arbitrary text."""
 
-# ruff: noqa: S101 -- pytest assertions.
 import base64
 import json
 from pathlib import Path

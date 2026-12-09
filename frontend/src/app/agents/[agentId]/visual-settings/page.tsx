@@ -61,7 +61,6 @@ export default function VisualSettingsPage({ params }: { params: Promise<{ agent
           {tc('readOnly')}
         </p>
       )}
-      {/* Plan 13.9 row 2: without can_edit the canvas is view-only. */}
       <fieldset disabled={!canEdit} className="flex min-h-0 flex-1 flex-col">
         <VisualSettingsIsland
           agent={agent}

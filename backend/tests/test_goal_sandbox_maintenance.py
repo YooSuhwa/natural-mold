@@ -233,8 +233,8 @@ async def test_provider_checks_metadata_and_confirms_pause_or_delete(
     with pytest.raises(provider.WorkspaceIdentityError):
         await provider.delete(uuid4(), "remote")
     manager.kill_sandbox.assert_not_awaited()
-    assert not await provider.delete(workspace, "remote")  # kill acknowledged, record still exists
-    assert not await provider.pause(workspace, "remote")  # acceptance alone does not confirm pause
+    assert not await provider.delete(workspace, "remote")
+    assert not await provider.pause(workspace, "remote")
     info.status.state = "Paused"
     assert await provider.pause(workspace, "remote")
     assert manager.pause_sandbox.await_count == 1

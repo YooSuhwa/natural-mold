@@ -26,7 +26,7 @@ def openfga_url() -> Iterator[str]:
         Path(os.environ["MOLDY_TEST_RUN_ROOT"]) if "MOLDY_TEST_RUN_ROOT" in os.environ else None
     )
     with tempfile.TemporaryFile(dir=run_root) as log:
-        process = subprocess.Popen(  # noqa: S603 — trusted fixed image and generated test identity
+        process = subprocess.Popen(
             [
                 docker,
                 "run",
@@ -46,15 +46,13 @@ def openfga_url() -> Iterator[str]:
             ],
             stdout=log,
             stderr=subprocess.STDOUT,
-            # Inherit the canonical runner's owned process group. SIGTERM to the
-            # lane also reaches Docker, which forwards it to FGA (--rm).
         )
         try:
             import time
 
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
-                result = subprocess.run(  # noqa: S603 — generated, owned container only
+                result = subprocess.run(
                     [docker, "port", name, "8080/tcp"],
                     check=False,
                     capture_output=True,
@@ -77,7 +75,7 @@ def openfga_url() -> Iterator[str]:
                 time.sleep(0.1)
             raise RuntimeError("openfga_test_port_timeout")
         finally:
-            identity = subprocess.run(  # noqa: S603 — verify ownership before deleting
+            identity = subprocess.run(
                 [docker, "inspect", "--format", f'{{{{index .Config.Labels "{label}"}}}}', name],
                 check=False,
                 capture_output=True,
@@ -89,5 +87,5 @@ def openfga_url() -> Iterator[str]:
                     raise RuntimeError("openfga_test_cleanup_owner_mismatch")
                 subprocess.run(
                     [docker, "rm", "-f", name], check=True, capture_output=True, timeout=10
-                )  # noqa: S603
+                )
             process.wait(timeout=10)

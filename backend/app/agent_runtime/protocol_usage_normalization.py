@@ -7,7 +7,7 @@ from typing import Any, TypedDict
 
 from app.agent_runtime.protocol_events import StoredProtocolEvent
 
-MAX_STORED_TOKENS = (1 << 31) - 1  # token_usages.total_tokens and cache counters use INTEGER.
+MAX_STORED_TOKENS = (1 << 31) - 1
 
 
 class UsageCandidate(TypedDict):
@@ -28,7 +28,6 @@ def accounting_counts(sample: UsageCandidate) -> tuple[int, int, int]:
 
 
 def storable_cost(cost: float | None) -> float | None:
-    # PostgreSQL rounds token_usages.estimated_cost to NUMERIC(10, 6) before checking precision.
     return cost if cost is not None and 0 <= cost < 9_999.9999995 else None
 
 
@@ -41,7 +40,6 @@ def merge_usage_candidate(
         return current
     prompt = max(prior["prompt_tokens"], current["prompt_tokens"])
     completion = max(prior["completion_tokens"], current["completion_tokens"])
-    # A price from an earlier prefix cannot price new, unmetered tokens.
     complete_costs = (
         sample["estimated_cost"]
         for sample in (prior, current)

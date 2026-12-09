@@ -1,17 +1,7 @@
-/**
- * 표준 ``Decision`` 객체 빌더 — HiTL ResumeRequest payload 의 4 액션 타입을
- * 인라인 리터럴 대신 일관된 helper 로 생성. 호출처에서 type 누락이나 잘못된
- * 필드 조합(예: respond 에 edited_action 첨부)을 컴파일 시점에 차단.
- *
- * ADR-012 §Decision schema 와 1:1 대응. Decision shape 변경 시 본 파일 한 곳
- * 만 수정하면 호출처 일괄 적용.
- */
 import type { Decision } from '@/lib/types'
 import type { UserInputOption, UserInputQuestion } from '@/lib/types'
 
 export function toApprove(options?: { sessionScope?: boolean }): Decision {
-  // 스킬 빌더 AD-4 — "이 세션에서 계속 허용" 선택 시 scope:'session' 첨부.
-  // 백엔드가 동의를 기록한 뒤 이 키를 벗겨 표준 approve만 미들웨어로 보낸다.
   return options?.sessionScope ? { type: 'approve', scope: 'session' } : { type: 'approve' }
 }
 

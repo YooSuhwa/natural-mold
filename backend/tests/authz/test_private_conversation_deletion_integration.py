@@ -28,7 +28,6 @@ async def test_native_delete_stops_before_foreign_child_or_revoked_actor_effects
     tmp_path: Path,
     kind: Literal["own", "revoked", "foreign_child"],
 ) -> None:
-    # Given a real private actor and independently migrated current-schema database.
     monkeypatch.setattr(settings, "registration_policy", "default_org")
     checkpoint_delete = AsyncMock()
     monkeypatch.setattr("app.agent_runtime.checkpointer.delete_thread", checkpoint_delete)
@@ -99,7 +98,6 @@ async def test_native_delete_stops_before_foreign_child_or_revoked_actor_effects
             case unreachable:
                 assert_never(unreachable)
         denied = kind != "own"
-        # When direct service deletion receives the persisted context from before the change.
         async with stack.sessions() as db:
             parent = await db.get(Conversation, parent_id)
             assert parent is not None
@@ -111,7 +109,6 @@ async def test_native_delete_stops_before_foreign_child_or_revoked_actor_effects
                     await delete_conversation(db, parent, context)
                 assert rejected.value.status == 404
                 await db.rollback()
-        # Then physical FK effects and checkpoint cleanup occur only for an active own root.
         async with stack.sessions() as db:
             parent = await db.get(Conversation, parent_id)
             if not denied:

@@ -34,20 +34,10 @@ from urllib.parse import urlsplit
 if TYPE_CHECKING:
     from app.agent_runtime.runtime_config import AgentConfig
 
-# Values shorter than this are low signal — masking 4-char fragments would
-# scrub user-visible output for no benefit. Mirrors marketplace
-# ``_MIN_REDACT_LEN`` (ADR-017 / ADR-021 Open Question #1 resolved at 5).
 _MIN_SECRET_LEN = 5
 
-# HTTP auth header schemes whose token body is often echoed *without* the
-# scheme prefix (e.g. a tool logs only the bearer token). Collect the body
-# after the scheme so the bare token is masked too.
 _AUTH_SCHEME_PREFIXES = ("Bearer ", "Basic ")
 
-# Canonical serialized header / param pair shape: ``{"name"|"key"|"header":
-# <meta>, "value": <secret>}`` (MCP headers, tool params). The name/key/header
-# field is metadata, not a secret — collecting it over-masks common header
-# names like ``Authorization`` when they appear in legitimate prose (ADR-021).
 _PAIR_META_KEYS = ("name", "key", "header")
 
 _run_secrets: ContextVar[set[str] | None] = ContextVar("moldy_run_secrets", default=None)
@@ -184,18 +174,12 @@ def _collect_into(obj: object, out: set[str]) -> None:
         _add_str_leaf(obj, out)
         return
     if isinstance(obj, Mapping):
-        # ``{name/key/header: <meta>, value: <secret>}`` — skip ONLY the
-        # metadata field (e.g. the header name) so it isn't over-collected, but
-        # still recurse every OTHER field. A bare ``return`` after the value
-        # would drop sibling secret fields (e.g. ``{name, value, token}`` loses
-        # ``token``) → under-masking (ADR-021 re-review #3).
         skip_meta = "value" in obj and any(meta in obj for meta in _PAIR_META_KEYS)
         for key, value in obj.items():
             if skip_meta and key in _PAIR_META_KEYS:
                 continue
             _collect_into(value, out)
         return
-    # Strings are handled above; bytes/bytearray are not secrets we mask.
     if isinstance(obj, Sequence) and not isinstance(obj, (bytes, bytearray)):
         for item in obj:
             _collect_into(item, out)

@@ -12,13 +12,12 @@ from app.exceptions import ValidationError
 from app.services.room_commands import _COMMAND, _parse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
-from rooms_contract.entry_controls import COMMAND_FIELDS, command_fields  # noqa: E402
+from rooms_contract.entry_controls import COMMAND_FIELDS, command_fields
 
 
 def test_every_room_control_reviews_its_actual_wire_fields() -> None:
     schema = _COMMAND.json_schema()
     assert command_fields(schema) == COMMAND_FIELDS
-    # Widening one operation is a contract change even when a sibling accepts that field.
     widened = deepcopy(schema)
     changes = widened["$defs"]["RoomDelete"]
     changes["properties"]["text"] = {"type": "string"}

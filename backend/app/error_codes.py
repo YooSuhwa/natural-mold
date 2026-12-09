@@ -11,10 +11,6 @@ from app.exceptions import (
     ValidationError,
 )
 
-# ---------------------------------------------------------------------------
-# NotFoundError (404)
-# ---------------------------------------------------------------------------
-
 
 def agent_not_found() -> NotFoundError:
     return NotFoundError("AGENT_NOT_FOUND", "에이전트를 찾을 수 없습니다")
@@ -149,11 +145,6 @@ def unknown_registry_entry(key: str) -> NotFoundError:
     return NotFoundError("UNKNOWN_REGISTRY_ENTRY", f"알 수 없는 레지스트리 항목입니다: {key}")
 
 
-# ---------------------------------------------------------------------------
-# ValidationError (422)
-# ---------------------------------------------------------------------------
-
-
 def invalid_trigger_type() -> ValidationError:
     return ValidationError(
         "INVALID_TRIGGER_TYPE",
@@ -264,11 +255,6 @@ def public_share_links_disabled() -> ForbiddenError:
     )
 
 
-# ---------------------------------------------------------------------------
-# ConflictError (409)
-# ---------------------------------------------------------------------------
-
-
 def session_already_claimed() -> ConflictError:
     return ConflictError(
         "SESSION_ALREADY_CLAIMED",
@@ -349,11 +335,6 @@ def marketplace_dirty_installation() -> ConflictError:
     )
 
 
-# ---------------------------------------------------------------------------
-# ForbiddenError (403)
-# ---------------------------------------------------------------------------
-
-
 def resume_forbidden() -> ForbiddenError:
     """Reserved — 현재 의도적 미사용.
 
@@ -364,11 +345,6 @@ def resume_forbidden() -> ForbiddenError:
     재사용 후보. 그때까지는 declared-but-unused.
     """
     return ForbiddenError("RESUME_FORBIDDEN", "이 대화의 스트림에 접근할 수 없습니다")
-
-
-# ---------------------------------------------------------------------------
-# AppError (generic / 500)
-# ---------------------------------------------------------------------------
 
 
 def agent_creation_failed(

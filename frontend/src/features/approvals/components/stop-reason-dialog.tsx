@@ -18,7 +18,6 @@ interface StopReasonDialogProps {
   onSubmit: (reason: string) => void
 }
 
-/** A reason is required for an emergency stop and for its release (plan 17.4). */
 export function StopReasonDialog(props: StopReasonDialogProps) {
   return <StopReasonDialogInner key={props.open ? 'open' : 'closed'} {...props} />
 }

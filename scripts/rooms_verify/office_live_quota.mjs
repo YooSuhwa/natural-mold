@@ -4,10 +4,8 @@ import { enterRoom, expect, waitForOffice, withUser } from './office_live_probe.
 import { installStreamControl } from './office_live_stream.mjs'
 
 const timing = { timeout: 45_000 }
-const maxReadersPerAccount = 8 // RoomTimelineHub.max_per_user
+const maxReadersPerAccount = 8
 
-// Hold up to eight ordinary subscriptions under the dedicated local test account.
-// These are independent HTTP clients so Chromium's per-origin socket limit is immaterial.
 async function holdReader(url, cookie, signal) {
   const opening = new AbortController()
   const timeout = setTimeout(() => opening.abort(), 15_000)
@@ -59,7 +57,6 @@ export async function verifyQuota(browser, fixture, options = {}) {
       const canvas = page.locator('canvas[data-office-courier-deliveries]')
       await expect(canvas).toHaveAttribute('data-office-courier-deliveries', '0', timing)
 
-      // Pin the membership, cursor and cookie to the same ordinary account as the UI.
       const snapshot = await api('GET', '/api/rooms/' + fixture.room_id + '/snapshot')
       assert.equal(snapshot.status(), 200)
       const { cursor } = await snapshot.json()
@@ -77,7 +74,6 @@ export async function verifyQuota(browser, fixture, options = {}) {
       let refused = 0
       while (subscriptions.length < maxReadersPerAccount) {
         const reader = await holdReader(observation, cookie, leases.signal)
-        // The just-disconnected observation can still occupy its slot until its finalizer runs.
         if (reader.response) subscriptions.push(reader.response)
         else {
           assert.ok(++refused <= 12, 'The dedicated account retained another active subscription')

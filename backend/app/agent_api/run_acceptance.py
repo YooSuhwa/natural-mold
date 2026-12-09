@@ -134,8 +134,6 @@ async def create_run_row(
             "monthly_spend",
         ):
             raise
-        # Expose the denied API attempt through the existing run-read contract.
-        # Nothing from the physical execution or its worker job is accepted.
         row.status = "failed"
         row.error_code = exc.code
         row.error_message = exc.message

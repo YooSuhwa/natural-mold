@@ -99,7 +99,6 @@ def _public_retained_checkpoint(
     checkpoint = ConversationHistoryCheckpointResponse.model_validate(row)
     if START not in checkpoint.channel_values:
         return checkpoint
-    # Older manifests can contain pending graph input. Keep the stored bytes and their checksum.
     values = {key: value for key, value in checkpoint.channel_values.items() if key != START}
     return checkpoint.model_copy(update={"channel_values": values})
 

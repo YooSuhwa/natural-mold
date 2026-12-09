@@ -60,11 +60,6 @@ async def _run_agent_stream(
       append_events 콜백, run_id(=assistant_msg_id) 를 주입.
     """
 
-    # ADR-021 — install the run-scoped secret set BEFORE prepare so the lazy
-    # skill-credential union in ``_prepare_runtime_components`` (incl. subagents)
-    # mutates the same object, and so the redaction ContextVar is live for the
-    # whole streaming generator. ``reset`` happens in the outer ``finally`` to
-    # avoid leaking the set into the next run on this task.
     effective_run_id = run_id or str(_uuid.uuid4())
     secret_token = stream_attr("set_run_secrets")(cfg.secret_values)
     try:
@@ -123,13 +118,9 @@ async def _stream_with_secrets(
     langfuse try/finally inside an extra indentation level.
     """
 
-    # Product Room text is checked and projected only by the native protocol stream.
     if cfg.room_text_only:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
 
-    # stream_input이 ``_USE_PREPPED_LC_MESSAGES`` sentinel이면 변환된 lc_messages를
-    # 그대로 입력으로 사용 (execute path). 빈 리스트는 None으로 폴백 — LangGraph
-    # time-travel resume 모드.
     actual_input = stream_input
     if actual_input is _USE_PREPPED_LC_MESSAGES:
         actual_input = lc_messages if lc_messages else None
@@ -144,14 +135,12 @@ async def _stream_with_secrets(
     if langfuse_sink is not None and langfuse_ctx.trace is not None:
         langfuse_sink.append(langfuse_ctx.trace)
 
-    # Prepared leases skip the DB-writing hooks (outside the I14 write capability).
     ctx = stream_attr("_hook_ctx_for_agent")(cfg) if hooks_enabled else None
     if ctx is not None:
         if hook_metadata_extra:
             ctx.metadata.update(hook_metadata_extra)
         await stream_attr("hooks").run_pre(ctx)
     started = time.monotonic()
-    # A prepared caller reads the captured usage after the stream (spend/audit).
     usage_sink = {} if usage_sink is None else usage_sink
     stream_errors = error_sink if error_sink is not None else []
 
@@ -211,9 +200,6 @@ async def _stream_with_secrets(
         )
 
 
-# Sentinel that tells ``_run_agent_stream`` to feed its prepped lc_messages
-# straight into ``stream_agent_response`` (execute path). Resume path passes a
-# concrete ``Command(resume=...)`` instead.
 _USE_PREPPED_LC_MESSAGES: Any = object()
 
 

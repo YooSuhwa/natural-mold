@@ -56,7 +56,6 @@ async def _wait_for_work(
     async with fx.client(author) as requester:
         receipt = await post(requester, fx.room_id, label, recipient_ids=(agent,))
         (assignment,) = receipt["assignmentIds"]
-        # The checkpoint reader opens its DB session as the original request author.
         actor = replace(
             fx.identities,
             accounts={**fx.identities.accounts, "requester": fx.identities.accounts[author]},
@@ -137,7 +136,6 @@ async def seat_fixture(api_base: str, *, performance: bool = False) -> dict:
         "scripted_marker": ASK_MARKER,
     }
     if not performance:
-        # Pick by the actual room-recipient projection, not the creation or invitation order.
         target = room_agents["8"][-1]
         receipt = await _wait_for_work(
             replace(fx, room_id=overflow),

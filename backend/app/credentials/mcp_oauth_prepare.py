@@ -45,7 +45,7 @@ async def _verified_metadata(authorization_server_url: str) -> AuthorizationServ
         metadata = await discover_authorization_server_metadata(authorization_server_url)
     except AuthorizationServerIssuerError as exc:
         raise McpOAuthIssuerUnverified() from exc
-    if metadata.issuer is None:  # discovery guarantees it; never skip the iss check
+    if metadata.issuer is None:
         raise McpOAuthIssuerUnverified()
     return metadata
 
@@ -69,7 +69,6 @@ async def _discover(server_url: str) -> tuple[AuthorizationServerMetadata, list[
         if isinstance(raw_scopes, list):
             protected_resource_scopes = [str(v) for v in raw_scopes]
     except Exception:
-        # Some providers expose auth-server metadata directly at server_url.
         authorization_server_url = server_url
     return await _verified_metadata(authorization_server_url), protected_resource_scopes
 
@@ -84,7 +83,6 @@ async def _register(
     if prepared.get("client_registration") == "cimd" or spec.CIMD_PATH in str(
         prepared.get("client_id") or ""
     ):
-        # A stale CIMD client_id must not masquerade as a pre-registered client.
         prepared.pop("client_id", None)
     registration = spec.choose_client_registration(
         metadata,

@@ -19,7 +19,6 @@ from pydantic import (
 from app.agent_runtime.skill_validation_projection import SKILL_VALIDATION_TOOL_NAMES
 from app.skills.compatibility import TARGETS
 
-# The widget fields mirror frontend/src/lib/chat/data-ui-registry.ts.
 type _Label = Annotated[str, Field(max_length=512)]
 type _Text = Annotated[str, Field(max_length=8192)]
 type _Id = Annotated[str, Field(min_length=1, max_length=256, pattern=r"^[a-zA-Z0-9_.:@-]+$")]
@@ -51,7 +50,6 @@ class _Attachments(_PublicProps):
     @field_validator("message_id", "run_id", "tool_call_id")
     @classmethod
     def printable_id(cls, value: str | None) -> str | None:
-        # Provider IDs are opaque. Preserve printable punctuation and Unicode exactly.
         if value is not None and (not value.isprintable() or not value.strip()):
             raise ValueError("Invalid card attachment identifier")
         return value
@@ -178,7 +176,6 @@ def _relative_path(value: object) -> str | None:
         return None
     if value.startswith(("~", "/")) or "\\" in value or ":" in value or value != value.strip():
         return None
-    # Validation issues also point to directories such as "scripts/".
     if any(part in {"", ".", ".."} for part in value.removesuffix("/").split("/")):
         return None
     return value
@@ -233,8 +230,6 @@ def public_skill_draft(payload: Mapping[str, object]) -> dict[str, Any] | None:
         return None
 
 
-# Parser exceptions can quote YAML, credential values, filesystem paths or an entire
-# invalid package. Keep public explanations independent of the raw diagnostic text.
 _ISSUE_MESSAGES = {
     "SKILL_MD_MISSING": "SKILL.md is required.",
     "SKILL_MD_METADATA_INVALID": "Check the name, description and frontmatter syntax in SKILL.md.",

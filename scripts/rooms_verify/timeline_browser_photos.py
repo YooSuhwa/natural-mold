@@ -56,7 +56,6 @@ async def verify_browser_photos(
     )
     initial_setting = await _photo_setting(sibling)
     with TemporaryDirectory(dir=server.logs, prefix="r10-browser-") as private:
-        # Credentials and the raw browser receipt stay inside the process-private exchange.
         exchange = Path(private) / "receipt.json"
         config = Path(private) / "config.json"
         config.write_text(

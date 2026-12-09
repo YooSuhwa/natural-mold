@@ -21,7 +21,6 @@ class AuditEvent(Base):
         Index("ix_audit_events_request_id", "request_id"),
         Index("ix_audit_events_trace_id", "trace_id"),
         Index("ix_audit_events_run_id", "run_id"),
-        # F-14 (m89 row, 14.1): organization audit; H-03 adds the cursor ``id``.
         Index("ix_audit_events_org_created", "org_id", "created_at", "id"),
         Index("ix_audit_events_tenant_created", "tenant_id", "created_at", "id"),
         ForeignKeyConstraint(
@@ -34,7 +33,6 @@ class AuditEvent(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     actor_type: Mapped[str] = mapped_column(String(20), nullable=False)
-    # m81 added the column (TENANT_ONLY); E-08 maps it for company audit retention.
     tenant_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("tenants.id", name="fk_audit_events_tenant", ondelete="RESTRICT"),
         nullable=True,

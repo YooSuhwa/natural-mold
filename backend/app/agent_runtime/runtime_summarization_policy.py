@@ -52,9 +52,6 @@ def create_stored_summarization_middleware(
         )
     match policy.effective.summarization:
         case SummarizationAutoPolicyV1():
-            # The upstream mapping is the complete 0.7.11 contract. Passing it
-            # through unchanged also leaves omitted constructor defaults under
-            # Deep Agents' ownership.
             defaults = compute_summarization_defaults(model)
             return middleware(
                 model=model,

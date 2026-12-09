@@ -290,7 +290,6 @@ __all__ = [
     "sweep_stale_conversation_runs",
     "transition_run",
 ]
-# Compatibility re-exports: names this module exposed before the I4 split.
 __all__ += ["HTTPException", "IntegrityError", "AsyncSession", "aliased", "event_names"]
 __all__ += ["RuntimePolicySnapshotError", "RunConversationTarget", "lock_run_conversation"]
 __all__ += ["private_run_predicate", "resume_parent_predicate", "OrgContext", "settings"]

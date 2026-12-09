@@ -7,7 +7,6 @@ from app.conversation_gate.decisions import GateReason, GateRejected
 
 
 def unambiguous_uuid(value: UUID) -> bool:
-    # Count digits across UUID group separators as some local rules do.
     return re.search(r"[0-9]{5}", value.hex) is None
 
 

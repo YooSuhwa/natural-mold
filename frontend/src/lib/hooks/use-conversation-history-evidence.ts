@@ -54,8 +54,6 @@ export function useCompactionDisclosure(evidence?: CompactionEvidenceTarget) {
   const conversationId = evidence?.conversationId
   const controller = read?.controller
 
-  // A live message can gain its saved checkpoint while its first lookup is pending.
-  // A different committed checkpoint always requires another user click.
   if (read) {
     const differentResult = Boolean(
       read.resolvedCheckpoint && checkpoint && read.resolvedCheckpoint !== checkpoint,

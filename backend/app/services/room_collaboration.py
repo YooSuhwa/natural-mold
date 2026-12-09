@@ -220,8 +220,6 @@ async def start_plan(
             "automatic": automatic,
         },
     }
-    # Each physical admission takes its own transaction-scoped execution proof.
-    # Persist all independent task identities before a worker can start any of them.
     for index in range(1, len(plan.parallel)):
         db.add(
             RoomTask(

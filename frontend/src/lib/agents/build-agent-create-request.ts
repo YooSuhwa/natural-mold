@@ -22,26 +22,10 @@ type AgentCreateRequestInput = {
   topP: number
   maxTokens: number
   openerQuestions?: string[]
-  /**
-   * `undefined` keeps legacy create callers byte-for-byte compatible;
-   * `null` explicitly asks the server for its recommended policy.
-   */
   runtimePolicy?: RuntimePolicyV1 | null
-  /**
-   * The saved agent an edit writes back to. Its middleware params and the
-   * model params the editors do not show are sent back unchanged. Create
-   * callers leave it out.
-   */
   saved?: Pick<Agent, 'middleware_configs' | 'model_params'>
 }
 
-/**
- * The entries for the selected middleware types. A type the agent already has
- * keeps every saved entry of it with its params (the editors only choose types,
- * so they cannot show them; a type may be saved more than once, such as one PII
- * entry per kind), a newly selected type starts with one entry without params,
- * and an unselected type is dropped.
- */
 export function buildMiddlewareConfigs(
   types: Iterable<string>,
   savedConfigs: readonly MiddlewareConfigEntry[] | null | undefined,
@@ -53,7 +37,6 @@ export function buildMiddlewareConfigs(
   })
 }
 
-/** The saved model params with the three the editors set replaced; other keys are kept. */
 export function buildModelParams(
   values: { temperature: number; topP: number; maxTokens: number },
   saved: ModelParams | null | undefined,
@@ -66,12 +49,6 @@ export function buildModelParams(
   }
 }
 
-/**
- * Build the existing agent-create request used by manual and visual creation.
- *
- * Untouched legacy callers omit `runtime_policy`. The manual-create advanced
- * control passes either an explicit recommended `null` or a complete policy.
- */
 export function buildAgentCreateRequest(input: AgentCreateRequestInput): AgentCreateRequest {
   const request: AgentCreateRequest = {
     name: input.name,

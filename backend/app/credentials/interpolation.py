@@ -13,12 +13,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-# ``={{ $credentials.<name> }}`` — leading ``=`` is an optional expression
-# marker. The field name is restricted to identifier characters to keep parsing
-# unambiguous and to forbid path traversal / function calls.
-_PATTERN = re.compile(
-    r"=?\{\{\s*\$credentials\.(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*\}\}"
-)
+_PATTERN = re.compile(r"=?\{\{\s*\$credentials\.(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*\}\}")
 
 
 class InterpolationError(ValueError):
@@ -40,22 +35,17 @@ def resolve(template: Any, credentials: dict[str, Any]) -> Any:
     if not isinstance(template, str):
         return template
 
-    # Fast path: is the entire string a single placeholder?
     full_match = _PATTERN.fullmatch(template)
     if full_match:
         name = full_match.group("name")
         if name not in credentials:
-            raise InterpolationError(
-                f"credential field '{name}' is not set"
-            )
+            raise InterpolationError(f"credential field '{name}' is not set")
         return credentials[name]
 
     def _substitute(match: re.Match[str]) -> str:
         name = match.group("name")
         if name not in credentials:
-            raise InterpolationError(
-                f"credential field '{name}' is not set"
-            )
+            raise InterpolationError(f"credential field '{name}' is not set")
         value = credentials[name]
         return "" if value is None else str(value)
 

@@ -352,7 +352,6 @@ async def cases() -> dict[str, object]:
         ),
         "earlyError": project(failed, final_status="failed"),
     }
-    # Replay the *same* stored input. No model, graph, or tool is called again.
     assert passes["installed"] == project(installed, final_status="completed")
     return {"threadId": THREAD, "runId": PUBLIC_RUN, "streams": passes}
 

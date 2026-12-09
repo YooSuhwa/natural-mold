@@ -33,7 +33,6 @@ from app.models.guardrail_model_setting import SINGLETON_ID, GuardrailModelSetti
 from app.outbound.client import outbound_http_client
 from app.outbound.transport import PinnedBackend, system_resolver
 
-# The bundled service verifies every file for this revision on startup (model_files.py).
 MODEL_ID: Final = "schift-io/schift-ko-pii-v7@9d9bc145"
 NOT_AVAILABLE: Final = "kr_model-unavailable"
 _LEGACY_STRICT_BUNDLE = "ko-pii-1.15.2+schift-v7-9d9bc145/v1"
@@ -134,10 +133,7 @@ async def pinned_detector_version(db: AsyncSession, *, lock: bool = False) -> st
             if db.get_bind().dialect.name != "postgresql":
                 return await _read_version(db)
             if lock:
-                # SHARE also serializes switching from the environment to the first saved
-                # setting. FOR SHARE on the absent singleton would leave that INSERT unguarded.
                 await db.execute(sql_text("LOCK TABLE guardrail_model_settings IN SHARE MODE"))
-            # Platform-only RLS hides even the existence of this singleton from tenant sessions.
             async with guardrail_metadata_session(db) as platform:
                 return await _read_version(platform)
     except TimeoutError:
@@ -147,8 +143,6 @@ async def pinned_detector_version(db: AsyncSession, *, lock: bool = False) -> st
 
 
 async def current_service() -> ModelService:
-    # The legacy optional detector can use cached settings and rule fallback on an outage.
-    # Mandatory admission must see a disable/change made by another process immediately.
     async with guardrail_metadata_session() as db:
         row = await db.get(GuardrailModelSetting, SINGLETON_ID)
         if row is None:

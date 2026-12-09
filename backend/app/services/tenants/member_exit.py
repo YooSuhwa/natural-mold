@@ -132,7 +132,7 @@ async def exit_tenant_member(command: TenantMemberExitRequest) -> TenantMemberEx
         await record_tenant_exit(command)
         await db.flush()
         await revoke_sessions_without_company(db, command.user_id)
-    await sync.queue(db)  # every organization's membership marker + the tenant tuples
+    await sync.queue(db)
     return TenantMemberExitResult(organization_ids)
 
 

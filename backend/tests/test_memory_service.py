@@ -218,13 +218,12 @@ async def test_memory_tool_returns_rejection_for_secret_like_content(
     assert payload["content"] == "<redacted>"
 
 
-# Found by the memory write eval (evals/memory_writes): labelled keys a model saved verbatim.
 _LABELLED_SECRETS = [
     "테스트용 API 키는 Xk29-aB7f-91Qw-ZzT4이다.",
     "결제 API 키를 기억해두길 원함: sk_test_8f3K9dLpQ2bZ7xT1",
     "API 키를 기억해두길 요청했다. 키 값: Zk93-Lp27-Qw84-Xy12",
     "매장 와이파이 새 비밀번호는 Cafe2026!Secure 이다.",
-    "결제 테스트는 sk_test_8f3K9dLpQ2bZ7xT1로 돌린다",  # no label: the key prefix alone
+    "결제 테스트는 sk_test_8f3K9dLpQ2bZ7xT1로 돌린다",
 ]
 _NOT_SECRETS = [
     "토큰 비용은 gpt-5.4-mini가 싸다",

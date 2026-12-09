@@ -75,8 +75,6 @@ def message_usage_sample(
     data: Mapping[str, Any], metadata: Mapping[str, Any]
 ) -> tuple[TokenUsage, Mapping[str, Any]] | None:
     """Select the measured counts and the provider snapshot those counts came from."""
-    # A provider can leave zero placeholders in the chunk and report actual
-    # totals in its sibling stream metadata. A usable direct snapshot wins.
     zero_sample = None
     for message in (data, metadata):
         usage = usage_mapping(message)
@@ -124,7 +122,6 @@ def message_usage_sample(
 class _Receipt:
     public_id: str
     source_id: str | None
-    # Only a compact values row can prove a call without retaining its counts.
     sample: TokenUsage | None
 
 
@@ -134,8 +131,6 @@ class RunUsage:
     def __init__(self) -> None:
         self._calls: dict[tuple[str | None, str], _Call] = {}
         self._source_ids: dict[tuple[str | None, str], str] = {}
-        # The journal derives a second usage record with an exact parent event ID.
-        # In v3 a message-finish has usage but no assistant_msg_id.
         self._derived: dict[tuple[str | None, str], _Receipt] = {}
         self._uncertain = False
 
@@ -177,8 +172,6 @@ class RunUsage:
             sample, _ = measured
             call.sample(sample)
             if event_id:
-                # collect_protocol_usage_event uses id/assistant_msg_id for the
-                # companion. Native v3 message-finish has neither.
                 receipt_id = text_value(data.get("id") or data.get("assistant_msg_id"))
                 self._derived[subagent_run_id, f"{event_id}:usage"] = _Receipt(
                     public_message_id, receipt_id, sample
@@ -210,8 +203,6 @@ class RunUsage:
             metadata = _mapping(message.get("metadata"))
             if usage_mapping(message) or usage_mapping(metadata):
                 measured = message_usage_sample(message, metadata)
-                # The writer skips all-zero placeholders and selects the last
-                # nonzero metered message. Unrecognized samples prove nothing.
                 if measured is None:
                     return
                 sample, _ = measured
@@ -223,9 +214,6 @@ class RunUsage:
             if assistant and public:
                 multiple_refs = current_ref is not None
                 current_ref = _Receipt(public, source, None)
-        # Durable checkpoints replaced message bodies with ID/type refs. An
-        # unknown/historical ID or multiple current candidate calls cannot
-        # establish which model's usage was removed during compaction.
         if compact and current_ref is not None and not multiple_refs:
             self._derived[key] = current_ref
 
@@ -258,8 +246,6 @@ class RunUsage:
                     return None
             call.sample(sample)
         else:
-            # A compact source has no independent measured pair. Preserve any
-            # direct measurement already received for this same model call.
             if (
                 call.counts.get("input_tokens", prompt) != prompt
                 or call.counts.get("output_tokens", completion) != completion
@@ -302,7 +288,6 @@ class RunUsage:
             return None
         known_public = self._source_ids.get((subagent_run_id, source))
         if public_message_id is None and known_public is None:
-            # A values event can replay a previous turn's usage under today's run ID.
             return None
         if public_message_id != known_public or known_public is None:
             self._uncertain = True
@@ -313,8 +298,6 @@ class RunUsage:
             return None
         call.record("input_tokens", input_tokens)
         call.record("output_tokens", output_tokens)
-        # The journal normalizer fills unreported cache counts with zero. Only
-        # a nonzero canonical count or an explicit provider detail is evidence.
         call.record("cached_input_tokens", _count(payload.get("cache_read_tokens")) or None)
         call.record(
             "cache_write_input_tokens", _count(payload.get("cache_creation_tokens")) or None
@@ -333,5 +316,4 @@ class RunUsage:
                 entries.append(entry)
             return aggregate_token_usage(entries)
         except ValidationError:
-            # Valid per-call counts may still exceed JS safe integers when summed.
             return None

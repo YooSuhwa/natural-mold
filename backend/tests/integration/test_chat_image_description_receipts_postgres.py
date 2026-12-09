@@ -58,7 +58,6 @@ async def test_contending_image_claims_dispatch_once_and_obey_rls_and_cascade(
         assert acquired.receipt_id is not None
         assert {result.receipt_id for result in claims} == {acquired.receipt_id}
 
-        # Reopening both a losing claim and a successful one must use the first receipt.
         async with tenant_session(context, maker=app) as db:
             assert (await reserve_description(db, **request)).status == "pending"
             assert await finish_description(
@@ -71,7 +70,6 @@ async def test_contending_image_claims_dispatch_once_and_obey_rls_and_cascade(
             replay = await reserve_description(db, **request)
             assert (replay.status, replay.description) == ("completed", "파란 원")
 
-        # A raw table read bypasses application filters, so this exercises the RLS policy.
         receipt_ids = select(ChatImageDescription.id)
         async with tenant_session(replace(context, tenant_id=lab.tenant_b), maker=app) as db:
             assert list(await db.scalars(receipt_ids)) == []

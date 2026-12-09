@@ -94,8 +94,6 @@ async def create_skill_evaluation(
     return SkillEvaluationSetResponse.model_validate(row)
 
 
-# NOTE: literal route registered before /{evaluation_set_id} so the path
-# segment "version-stats" never reaches the UUID parser.
 @router.get("/version-stats", response_model=list[SkillEvaluationVersionStatsResponse])
 @authz_policy(RES("skill", "can_view", param="skill_id", min_visible=SKILL_MIN_VISIBLE))
 async def get_skill_evaluation_version_stats(
@@ -154,8 +152,6 @@ async def get_skill_evaluation(
 async def estimate_skill_evaluation_run(
     skill_id: uuid.UUID,
     evaluation_set_id: uuid.UUID,
-    # Same request shape as run creation so a future baseline toggle sends the
-    # flag to ONE place (avoids the estimate/create divergence trap).
     data: SkillEvaluationRunCreateRequest | None = None,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
@@ -258,9 +254,6 @@ async def create_skill_evaluation_run(
     reserved_slot = True
     baseline_comparison = data.baseline_comparison if data is not None else True
     try:
-        # create_run does a pricing SELECT (estimate_run_priced) before the run
-        # insert — must be INSIDE the finally that releases the reserved slot,
-        # or a transient DB error there permanently leaks queue capacity.
         run = await skill_evaluation_service.create_run(
             db,
             user_id=user.id,
@@ -436,7 +429,6 @@ async def delete_skill_evaluation_case_feedback(
         user=user,
         context=context,
     )
-    # Idempotent — deleting absent feedback is not an error.
     await skill_feedback_service.delete_case_feedback(
         db,
         run_id=run.id,

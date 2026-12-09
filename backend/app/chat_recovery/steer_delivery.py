@@ -51,14 +51,13 @@ async def record_recoverable_steer_stage(
             or (extra is not None and extra.context_text is not None)
             or [ref["id"] for ref in refs] != row.attachment_ids
         ):
-            return  # A partial upload or a separate context message has no replay proof.
+            return
         proof[str(row.id)] = {
             "uploads": row.attachment_ids,
             "refs": content_digest(refs) if refs else None,
             "dispatch_started": False,
         }
 
-    # stage_extras may have just updated image admission on this same row.
     await db.flush()
     run = await lock_run_fence(db, fence)
     metadata = run.metadata_json or {}

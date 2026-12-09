@@ -28,7 +28,7 @@ async def test_hidden_missing_and_foreign_resources_answer_202_and_write_nothing
 ) -> None:
     hidden = await add_tool(db, owner=OTHER_USER_ID)
     foreign = await add_tool(db, owner=OTHER_USER_ID, org=OTHER_ORG_ID)
-    authz.use(allow(("can_use", f"tool:{foreign.id}")))  # a tuple cannot cross orgs
+    authz.use(allow(("can_use", f"tool:{foreign.id}")))
     for target in (hidden.id, foreign.id, OTHER_USER_ID):
         response = await client.post(PATH, json=body("tool", target))
         assert (response.status_code, response.content) == (202, b"")

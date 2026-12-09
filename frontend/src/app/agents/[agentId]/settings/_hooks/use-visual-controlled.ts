@@ -5,7 +5,6 @@ import { useMemo } from 'react'
 import type { AgentSettingsDraft } from '../_lib/agent-settings-draft'
 import type { AgentSettingsDraftActions } from './use-agent-settings-draft'
 
-/** The embedded visual canvas edits the same settings draft as the form. */
 export function useVisualControlled(draft: AgentSettingsDraft, actions: AgentSettingsDraftActions) {
   const state = useMemo(
     () => ({

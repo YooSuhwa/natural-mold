@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -104,10 +104,10 @@ async def switch_branch(
     conversation_id: uuid.UUID,
     data: SwitchBranchRequest,
     request: Request,
+    _csrf: Annotated[None, Depends(verify_csrf)],
     conv: OwnedConversation,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
-    _csrf: None = Depends(verify_csrf),
     context: OrgContext = Depends(get_org_context),
 ) -> None:
     await chat_service.require_executable_conversation(db, conversation_id, context)

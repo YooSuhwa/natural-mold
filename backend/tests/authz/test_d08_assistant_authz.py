@@ -54,9 +54,6 @@ def _tool(agent_id: str, name: str):
     return next(tool for tool in tools if tool.name == name)
 
 
-# --- routes: RES(agent, can_edit) -------------------------------------------------
-
-
 async def _bind(client: AsyncClient, agent_id: str):
     return await client.put(f"/api/agents/{agent_id}/assistant/conversation/settings")
 
@@ -96,9 +93,6 @@ async def test_shadow_route_answers_legacy_and_samples(client: AsyncClient, test
         s.permission == "can_edit" and s.obj == f"agent:{mine}" and s.legacy is Verdict.ALLOW
         for s in samples
     )
-
-
-# --- tools: per-call re-check via runtime_authz() ----------------------------------
 
 
 async def test_legacy_tool_keeps_owner_scope(tool_sessions, monkeypatch):

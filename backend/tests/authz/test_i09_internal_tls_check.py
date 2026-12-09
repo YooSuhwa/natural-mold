@@ -61,7 +61,7 @@ def test_plaintext_defaults_refuse_production_boot() -> None:
         assert name in message
     assert "ssl=verify-full" in message and "sslmode=verify-full" in message
     assert "INTERNAL_PLAINTEXT_HOSTS" in message
-    assert "s3cretpw" not in message  # host:port only, never credentials
+    assert "s3cretpw" not in message
 
 
 @pytest.mark.parametrize(

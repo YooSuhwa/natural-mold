@@ -399,7 +399,6 @@ async def _approved_name(
     source: _LabelSource,
 ) -> str:
     if label is None:
-        # Internal admission callers do not request publication of personal agent labels.
         return _alias(agent_id)
     if (
         not hmac.compare_digest(label.seal, _label_seal(label))
@@ -453,7 +452,6 @@ async def invite_agent(
             and label.source.membership_id is None
             and membership.agent_name_snapshot == label.display_name
         ):
-            # An identical invite committed this approved snapshot after preflight.
             source = _LabelSource(None, owner_id, raw_name if label.enabled else _alias(agent_id))
         name = await _approved_name(db, context, room, authz, agent_id, label, source)
         return _agent_out(membership, available=True, name=name), False
@@ -475,7 +473,6 @@ async def invite_agent(
         agent_id=agent_id,
         agent_id_snapshot=agent_id,
         agent_owner_id_snapshot=owner_id,
-        # Only policy-admitted names may be copied from the agent into the shared room.
         agent_name_snapshot=name,
         role=role,
     )

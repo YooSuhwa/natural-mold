@@ -19,7 +19,6 @@ import type {
 
 const path = (id: string) => `/api/workflows/${encodeURIComponent(id)}`
 
-/** Workflow management API (owner only, 1차 Q5). */
 export const workflowsApi = {
   list: () => apiFetch<WorkflowSummary[]>('/api/workflows'),
   create: (name: string) =>

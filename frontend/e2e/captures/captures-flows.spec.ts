@@ -9,11 +9,6 @@ import {
   warmUpChatRoute,
 } from './_capture-helpers'
 
-/**
- * Wave 1 — hero flows (the two demo videos): natural-language agent creation
- * (builder) and a multi-turn daily conversation exercising chat components.
- * Step-by-step captures. Gated by E2E_CAPTURE_TOUR=1.
- */
 
 const WAVE = 'wave1-flows'
 
@@ -39,10 +34,6 @@ test.describe('Wave 1 — hero flow captures', () => {
     await page.setViewportSize(DESKTOP_VIEWPORT)
   })
 
-  // Compile the heavy chat conversation route once, out of the per-test budget,
-  // so the daily-conversation test's 240s is free for the turns rather than being
-  // eaten by the cold compile. Raise the hook timeout first — the config default
-  // (60s) is shorter than a cold compile.
   test.beforeAll(async ({ browser }) => {
     test.setTimeout(300_000)
     await warmUpChatRoute(browser)
@@ -63,7 +54,6 @@ test.describe('Wave 1 — hero flow captures', () => {
       )
       if (!isRecord(convo) || typeof convo.id !== 'string') throw new Error('conversation failed')
 
-      // Cold-compile tolerant first navigation.
       for (let attempt = 1; attempt <= 2; attempt += 1) {
         try {
           await page.goto(`/agents/${agentId}/conversations/${convo.id}`, {
@@ -86,13 +76,10 @@ test.describe('Wave 1 — hero flow captures', () => {
         await page.waitForTimeout(800)
       }
 
-      // Turn 0 — a warm natural greeting reply (marker-driven, so the opener reads
-      // like a real daily assistant instead of the bare scripted sentinel).
       await sendMessage(page, 'E2E_DAILY_GREETING 안녕하세요! 오늘 뭐부터 도와줄 수 있어요?')
       await settleStream()
       await capture(page, WAVE, '01b-greeting-reply.png')
 
-      // Turn 1 — a rich, formatted answer (natural-language trigger).
       await sendMessage(
         page,
         '이번 주 홈트 루틴을 체크리스트, 표, 코드, 수식, 이미지, 링크, 인용문, Mermaid 다이어그램으로 정리해줘',
@@ -101,7 +88,6 @@ test.describe('Wave 1 — hero flow captures', () => {
       await page.locator('svg').first().waitFor({ state: 'visible', timeout: 12_000 }).catch(() => {})
       await capture(page, WAVE, '02-rich-answer.png')
 
-      // Turn 2 — an interactive ask_user card (natural-language trigger).
       await sendMessage(page, '운동 후 간식을 ask_user로 사과, 포도, 배 중에 골라줘')
       await page
         .getByText(/어떤 과일이 좋아요|🍎 사과|입력이 필요합니다/)
@@ -111,11 +97,6 @@ test.describe('Wave 1 — hero flow captures', () => {
       await page.waitForTimeout(600)
       await capture(page, WAVE, '03-ask-user.png')
 
-      // The ask_user card is the natural finale. Like the wave4 HITL approval
-      // captures (10/11), we capture the interactive card WITHOUT resuming:
-      // resuming the option mid-hero-flow left the run looping in the interrupt
-      // (20+ re-invokes) and blew the 240s budget, and every component is already
-      // captured reliably in the wave4 matrix anyway.
     } finally {
       await request.delete(`${API_BASE}/api/agents/${agentId}`, { headers: csrfHeaders }).catch(() => {})
     }
@@ -140,7 +121,6 @@ test.describe('Wave 1 — hero flow captures', () => {
     await page.getByText(/세션 #/).waitFor({ state: 'visible', timeout: 40_000 }).catch(() => {})
     await capture(page, WAVE, '05-builder-welcome.png')
 
-    // Let the builder stream its response (or surface a System LLM error state).
     const stop = page.locator('[data-moldy-stop-button="true"]:visible').last()
     await stop.waitFor({ state: 'visible', timeout: 15_000 }).catch(() => {})
     await stop.waitFor({ state: 'hidden', timeout: 90_000 }).catch(() => {})

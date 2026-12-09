@@ -9,11 +9,6 @@ import {
   type SavedCompanyPolicy,
 } from './helpers/company-guardrails'
 
-// approval-modes-plan: tool approval end to end on the keyless scripted model. The company
-// opens code execution to agents ("기본 승인, 에이전트가 풀 수 있음"); execute_in_skill then
-// still asks by default, offers "이 대화 동안 묻지 않기" on its card, and after that runs
-// without a card in the same conversation. The agent's settings panel shows the effective
-// table, and switching the chat mode to "자동" makes chat calls run unasked.
 const API =
   process.env.E2E_API_BASE_URL ?? `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8001'}`
 const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'
@@ -66,7 +61,6 @@ async function setCodeExecution(
   expect(res.ok(), `PUT policy → ${res.status()} ${await res.text()}`).toBeTruthy()
 }
 
-/** How many execute_in_skill results the conversation holds (each is one call that ran). */
 async function toolResults(request: APIRequestContext, conversationId: string): Promise<number> {
   const body = await getJson<{ messages: { role: string; tool_call_id: string | null }[] }>(
     request,
@@ -142,7 +136,7 @@ test.describe('tool approval modes', () => {
   })
 
   test('a conversation grant lifts the card for later calls', async ({ page, request }) => {
-    csrf = await login(request) // each test has its own request context (and CSRF cookie)
+    csrf = await login(request)
     const created = await request.post(`${API}/api/agents/${agentId}/conversations`, {
       headers: csrf,
       data: { title: '대화 허용 E2E' },
@@ -172,7 +166,6 @@ test.describe('tool approval modes', () => {
       await expect(send).toBeEnabled(SLOW)
       await composer.press('Enter')
 
-      // The default still asks; the card offers the grant.
       await expect(grant).toBeVisible(SLOW)
     } catch (error) {
       await observer.attachOnFailure(test.info()).catch(() => undefined)
@@ -188,7 +181,6 @@ test.describe('tool approval modes', () => {
     await expect.poll(() => toolResults(request, conversation.id), SLOW).toBe(1)
     await activeRunIdle(request, conversation.id)
 
-    // The next call in this conversation runs without a card and without a pending request.
     await composer.fill(ASK)
     await expect(send).toBeEnabled(SLOW)
     await composer.press('Enter')
@@ -201,7 +193,6 @@ test.describe('tool approval modes', () => {
     expect(pending.items.filter((item) => item.conversation_id === conversation.id)).toEqual([])
     await expect(page.getByTestId('approval-approve-button')).toHaveCount(0)
 
-    // Revoking puts the card back.
     await chips.getByRole('button', { name: 'execute_in_skill 허용 철회' }).click()
     await expect(chips).toHaveCount(0, SLOW)
   })

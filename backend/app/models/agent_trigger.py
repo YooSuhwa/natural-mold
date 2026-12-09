@@ -27,9 +27,7 @@ class AgentTrigger(RequiredOrgScope, Base):
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False, default="스케줄")
-    trigger_type: Mapped[str] = mapped_column(
-        String(20), nullable=False
-    )  # "interval" | "cron" | "one_time"
+    trigger_type: Mapped[str] = mapped_column(String(20), nullable=False)
     schedule_config: Mapped[dict] = mapped_column(JSON, nullable=False)
     input_message: Mapped[str] = mapped_column(Text, nullable=False)
     timezone: Mapped[str] = mapped_column(String(64), nullable=False, default="Asia/Seoul")
@@ -52,7 +50,6 @@ class AgentTrigger(RequiredOrgScope, Base):
     max_runs: Mapped[int | None] = mapped_column(Integer, nullable=True)
     end_at: Mapped[datetime | None] = mapped_column(nullable=True)
     auto_pause_after_failures: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    # 17.3 / D27: a call needing approval waits in the inbox ("inbox") or is BLOCKED.
     approval_policy: Mapped[str] = mapped_column(
         String(20), nullable=False, default="inbox", server_default="inbox"
     )

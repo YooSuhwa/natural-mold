@@ -71,9 +71,6 @@ async def _install_agent_blueprint_item(
                 context,
             )
         )
-        # Re-validate ownership before mutating (mirror
-        # ``_overwrite_agent_blueprint_installation``) — collapse to 404
-        # per the enumeration-safety convention.
         if blueprint is None or blueprint.user_id != user.id:
             raise marketplace_item_not_found()
         binding_version = await _resolve_version(db, item=item, version_id=existing.version_id)
@@ -137,9 +134,6 @@ async def _install_agent_blueprint_item(
                 context,
             )
         )
-        # Re-validate ownership before mutating (mirror
-        # ``_overwrite_agent_blueprint_installation``) — collapse to 404
-        # per the enumeration-safety convention.
         if blueprint is None or blueprint.user_id != user.id:
             raise marketplace_item_not_found()
         blueprint.name = str(name)

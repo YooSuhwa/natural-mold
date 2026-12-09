@@ -37,7 +37,7 @@ from app.authz.execution_transaction_tracker import (
     install_execution_transaction_tracker,
 )
 from app.authz.org_context import OrgContext
-from app.authz.organization_execution_locks import (  # noqa: E402 - re-exported
+from app.authz.organization_execution_locks import (
     execution_conversation_predicate,
     extend_proof_conversation,
     held_conversation,
@@ -45,7 +45,7 @@ from app.authz.organization_execution_locks import (  # noqa: E402 - re-exported
     lock_query,
     lock_row,
 )
-from app.authz.organization_execution_prefix import (  # noqa: E402
+from app.authz.organization_execution_prefix import (
     lock_execution_prefix,
     unavailable,
 )
@@ -237,12 +237,9 @@ async def prepare_delivery_key(db: AsyncSession, context: OrgContext) -> None:
     if state is None or state.lock_count:
         raise ExecutionProofError(PROOF_REQUIRED)
     if state.room_command is not None:
-        # The command provisioned its key before locking this actor and room.
         if state.room_command[0].tenant_id != context.tenant_id:
             raise ExecutionProofError("execution_scope_expansion_denied")
         return
-    # The WHERE clause is rechecked after a concurrent creator commits. A warm
-    # company takes no exclusive lock, even if its command runs for a long time.
     keyless = await lock_row(
         db,
         ExecutionLockCursor(),
@@ -424,8 +421,6 @@ async def _acquire(
                 raise conversation_not_found()
             await recheck_room_execution_locked(db, context)
         except BaseException:
-            # Lower locks persist until the transaction ends. A caught rejection
-            # cannot restart at Tenant with a different room or actor.
             state.valid = False
             raise
     else:

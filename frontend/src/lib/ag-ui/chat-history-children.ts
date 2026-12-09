@@ -61,7 +61,6 @@ interface ChildRecord {
   readonly approvals?: ReadonlyMap<string, Decision>
 }
 
-// The official run aggregator limits nested subagents to sixteen levels.
 const MAX_CHILD_DEPTH = 16
 const COMPLETE = { type: 'complete', reason: 'unknown' } as const
 
@@ -180,8 +179,6 @@ function publicDataCard(
   if (typeof publicId !== 'string') return undefined
   const issuers = calls.get(publicId)
   if (issuers?.length !== 1) return undefined
-  // A live child wrapper is named for its run. Only its direct tool part
-  // identifies the issuing message. A restored part is checked before folding.
   const issuerId = issuers[0].parentId ?? restoredIssuerId
   const owners = new Set(issuerId ? [issuerId] : [])
   if (!matchesAgUiDataCardCall(data, publicId, owners)) return undefined
@@ -202,7 +199,6 @@ function publicChildParts(message: ThreadAssistantMessage): ThreadAssistantMessa
       if (data) parts.push({ type: 'data', name: part.name, data })
     }
     if (part.type !== 'tool-call') continue
-    // Child tool details have a narrower visibility contract than root tool calls.
     parts.push({
       type: 'tool-call',
       toolCallId: part.toolCallId,
@@ -216,7 +212,6 @@ function publicChildParts(message: ThreadAssistantMessage): ThreadAssistantMessa
   return parts
 }
 
-/** Rebuild the live SDK's tool-call.messages tree from separately scoped snapshot rows. */
 export function nestAgUiHistoryChildren(
   rootMessages: readonly ThreadMessage[],
   childRecords: readonly ChildRecord[],
@@ -258,8 +253,6 @@ export function nestAgUiHistoryChildren(
           (!message.subagentRunId || message.subagentRunId === child.subagentRunId),
       )
       const wire = records.map(({ message }) => message)
-      // The SDK coalesces repeated tool IDs in one wire record. Check issuance
-      // before conversion so a malformed duplicate cannot authorize a card.
       const sourceCalls = groupByKey(
         wire.flatMap((message) => (message.role === 'assistant' ? (message.toolCalls ?? []) : [])),
         (call) => call.id,
@@ -293,7 +286,6 @@ export function nestAgUiHistoryChildren(
           ? [{ ...message, content: publicChildParts(message) }]
           : []
       })
-      // Resolve the next generation before folding this child's wire messages into its SDK wrapper.
       const descendants = attach(converted, child.subagentRunId, depth + 1)
       const subagent = fromThreadMessageLike(
         {
@@ -340,13 +332,10 @@ export function nestAgUiHistoryChildren(
   return attach(rootMessages, undefined, 1)
 }
 
-/** Read only the official nested assistant messages with a declared child name and a unique run identity. */
 export function indexAgUiSubagents(
   messages: readonly ThreadMessage[],
   publicChildren: readonly AgUiHistoryChild[] = [],
 ): ReadonlyMap<string, AgUiSubagentSnapshot> {
-  // Only public root task arguments may supply a missing child brief. The SDK
-  // nests the run under its issuing call, but unrelated turns can reuse a call ID.
   const rootCalls = groupByKey(
     messages.flatMap((message) =>
       message.role === 'assistant'
@@ -366,8 +355,6 @@ export function indexAgUiSubagents(
     const issuer = part.parentId ?? meta.parentMessageId
     const byRun = childRuns.get(childId)
     const byCall = childCalls.get(part.toolCallId)
-    // Consecutive tool-only turns can share one SDK wrapper. The public
-    // child-start event retains the issuing message even in that case.
     const observed =
       byRun?.length === 1 && byCall?.length === 1 && byRun[0] === byCall[0] ? byRun[0] : undefined
     const provenIssuer =

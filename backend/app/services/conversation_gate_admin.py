@@ -35,7 +35,6 @@ from app.tenancy.admin_context import (
 
 async def view(db: AsyncSession, tenant_id: UUID) -> ConversationGateSettingsOut:
     policy = await read_admission_policy(db, tenant_id)
-    # Return the tenant connection before checking availability of the installation service.
     await db.rollback()
     return await _view(policy)
 

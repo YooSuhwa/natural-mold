@@ -66,7 +66,6 @@ class ChatImageDescription(Base):
     run_id: Mapped[UUID] = mapped_column(
         ForeignKey("conversation_runs.id", ondelete="CASCADE"), index=True
     )
-    # Snapshot identity survives removal of a configured model.
     model_id: Mapped[UUID] = mapped_column()
     content_sha256: Mapped[str] = mapped_column(String(64))
     question_sha256: Mapped[str] = mapped_column(String(64))

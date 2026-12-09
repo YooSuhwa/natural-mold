@@ -142,9 +142,8 @@ async def _pending(
         kinds: dict[str, str] = {}
         for slot in slots:
             ident = slot["id"]
-            kind, value = ag_ui_pending_checkpoint._interrupt_value(ident, slot["value"])  # noqa: SLF001
+            kind, value = ag_ui_pending_checkpoint._interrupt_value(ident, slot["value"])
             if ident == session_offer:
-                # Emulate the scoped checkpoint reader's verified journal offer.
                 value["review_configs"] = [
                     {**config, "session_consent_eligible": True}
                     for config in value["review_configs"]
@@ -433,7 +432,6 @@ async def test_resume_before_recorder_cannot_approve_a_privacy_degraded_action(
         _slot(FIRST, _approval("send_email", token="dummy-private-token")),
         recorded=False,
     )
-    # The old worker retained no masked event. Its recovery view only offers rejection.
     with pytest.raises(AppError) as invalid:
         await waiting.verify(_resolved(FIRST, {"type": "approve"}))
     assert invalid.value.status == 422

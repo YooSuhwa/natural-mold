@@ -92,8 +92,6 @@ class ReplicaRouter:
             raise ValueError("Expected two different API ports")
         self.receipt = receipt
         self.counts: Counter[tuple[str, str, str, int]] = Counter()
-        # Use HTTPX's transport directly. It pools TCP connections without maintaining
-        # an HTTP client's cross-request cookies or automatically following redirects.
         self.transport = httpx.AsyncHTTPTransport(retries=0)
         self.lifespan_app: ASGIApp = Starlette(lifespan=self.lifespan)
 
@@ -175,8 +173,6 @@ class ReplicaRouter:
         )
 
         async def until_disconnect() -> None:
-            # Only the upload iterator reads ASGI request messages. Watch for a close
-            # after it drains, including while the first response event is pending.
             await consumed.wait()
             while (await receive())["type"] != "http.disconnect":
                 pass

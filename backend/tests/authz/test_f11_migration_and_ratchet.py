@@ -19,9 +19,6 @@ from app.credentials.registry import registry
 BACKEND = Path(__file__).resolve().parents[2]
 VERSIONS = BACKEND / "alembic" / "versions"
 
-# Direct ``httpx.AsyncClient(...)``/``httpx.Client(...)`` left outside ``app/outbound``
-# (no credential on these calls). The count may only go down. The zero-retry model lease
-# transports (``lease_owned_model_client``) keep their own pinned trust store.
 RATCHET: dict[str, int] = {
     "app/agent_runtime/builder_v3/image_gen.py": 1,
     "app/observability/langfuse.py": 1,
@@ -76,9 +73,9 @@ def test_backfill_adds_definition_hosts_and_keeps_existing_ones(
     assert hosts == {
         "c1": ["openapi.naver.com"],
         "c2": ["proxy.example.com", "www.googleapis.com"],
-        "c3": None,  # generic HTTP without an HTTP tool URL stays empty (Q14)
+        "c3": None,
         "c4": ["mcp.example.com"],
-        "c5": ["api.example.com"],  # from the HTTP tool URL; the IP literal is skipped
+        "c5": ["api.example.com"],
     }
 
 

@@ -129,7 +129,7 @@ async def exchange_code(
     basic = "client_secret_basic" in provider.token_auth_methods
     if not basic and "client_secret_post" in provider.token_auth_methods:
         data |= {"client_id": client.client_id, "client_secret": client.client_secret}
-    else:  # RFC 6749 2.3.1: Basic with form-encoded id/secret is the default
+    else:
         basic = True
     auth = httpx.BasicAuth(quote(client.client_id, safe=""), quote(client.client_secret, safe=""))
     try:
@@ -159,7 +159,7 @@ async def _matching_keys(provider: OidcProvider, kid: object, *, fresh: bool) ->
 
 async def _signing_key(provider: OidcProvider, kid: object) -> Any:
     matches = await _matching_keys(provider, kid, fresh=False)
-    if not matches:  # an unknown kid: the IdP may have rotated its keys
+    if not matches:
         matches = await _matching_keys(provider, kid, fresh=True)
     if len(matches) != 1:
         raise sso_error("sso_token_invalid")

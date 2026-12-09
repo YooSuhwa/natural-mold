@@ -25,7 +25,6 @@ function pottingBench(k: ModelKit, house: Group) {
     for (const x of [-0.27, 0, 0.27])
       k.box(bench, "#ad845b", 0.25, 0.08, benchLength, x, y, 0);
   }
-  // A tray of shoots, a leafy propagation pot and flowers at successive heights.
   const tray = k.group(bench, 0.01, 0.8, -0.92);
   k.box(tray, earthenware, 0.69, 0.2, 0.94, 0, 0.1, 0);
   k.box(tray, soil, 0.6, 0.035, 0.85, 0, 0.2, 0);
@@ -132,7 +131,6 @@ export function greenhouse(
     return pane;
   }
 
-  // Each upright glazed bay sits on a low rendered plinth with a painted sill.
   function bay(x: number, z: number, length: number, alongZ: boolean) {
     const bar = (color: string, depth: number, height: number, y: number) =>
       k.box(
@@ -169,7 +167,6 @@ export function greenhouse(
   for (const z of [-1, 0, 1])
     k.box(house, moulding, 0.09, 1.93, 0.068, -1.65, 1.51, z);
 
-  // Both side bays stop at the jambs. Glass, rail and plinth all leave the door clear.
   const endBay = 2 - doorwayHalf;
   const endCenter = doorwayHalf + endBay / 2;
   for (const side of [-1, 1]) {
@@ -179,7 +176,6 @@ export function greenhouse(
   k.box(house, moulding, 0.17, 0.13, 2, 1.65, 2.38, 0);
   k.box(house, "#b89453", 0.35, 0.026, 1.78, 1.61, 0.157, 0);
 
-  // Continuous eaves, narrow glazing bars and a ridge cap frame the pitched roof.
   for (const side of [-1, 1]) {
     const pitch = -side * Math.atan2(0.83, 1.65);
     const run = Math.hypot(0.83, 1.65);

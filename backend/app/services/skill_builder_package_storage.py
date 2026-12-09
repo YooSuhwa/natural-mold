@@ -30,7 +30,7 @@ def replace_skill_storage(
     storage_path = ensure_relative(
         _skill_dir(skill_id, tenant_id, current_kind, current_storage_path)
     )
-    root = resolve_company_data_path(storage_path, tenant_id)  # I-08 fail closed
+    root = resolve_company_data_path(storage_path, tenant_id)
     with TemporaryDirectory() as temp_dir:
         extracted = Path(temp_dir) / "skill"
         info = extract_package(zip_bytes, extracted)

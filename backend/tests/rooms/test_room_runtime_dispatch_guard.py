@@ -74,8 +74,6 @@ def _call(name: str, **args: str) -> AIMessage:
 
 
 def _guard() -> RoomCallGuard:
-    # Each case below changes authority while the real graph is running. The DB
-    # recheck itself is exercised by the execution-scope and credential tests.
     return RoomCallGuard(Mock(spec=RoomExecutionContext), Mock())
 
 
@@ -273,7 +271,6 @@ async def test_fallback_and_summary_charge_the_actual_provider_before_sending(
     monkeypatch.setattr(guard, "verify", priced)
     primary = guard.model(_ScriptedProvider(responses=[], reply=fails), primary_id)
     fallback = guard.model(_ScriptedProvider(responses=[], reply=expensive), fallback_id)
-    # No configured tools: every attempted fallback still passes the model boundary.
     graph = create_agent(primary, tools=[], middleware=[ModelFallbackMiddleware(fallback), guard])
     with pytest.raises(PermissionError, match="room_budget_exceeded"):
         await graph.ainvoke({"messages": [HumanMessage("Make a summary")]})
@@ -282,9 +279,7 @@ async def test_fallback_and_summary_charge_the_actual_provider_before_sending(
     authorized.clear()
     summary = private_chat_summarizer(fallback, StateBackend())
     with pytest.raises(PermissionError, match="room_budget_exceeded"):
-        await summary._acreate_summary([HumanMessage("Summarize this note")])  # noqa: SLF001
-    # The installed summarizer can retry a refused attempt. Each attempt gets
-    # the same denied model price and none of them reaches the provider.
+        await summary._acreate_summary([HumanMessage("Summarize this note")])
     assert authorized and set(authorized) == {fallback_id}
     assert sends == ["primary"]
 

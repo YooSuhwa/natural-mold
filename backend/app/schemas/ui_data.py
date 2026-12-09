@@ -22,11 +22,7 @@ UIDataType = Literal["demo_note", "data_table", "chart", "stats", "terminal"]
 class UIDataEvent(BaseModel):
     schema_version: Literal[1] = 1
     type: UIDataType
-    # Attach target. Same rule as artifacts: exact assistant-message match, else
-    # last-assistant fallback (set at the emit site / resolved on the frontend).
     message_id: str | None = None
     run_id: str | None = None
     tool_call_id: str | None = None
-    # Per-type props. Validation lives on the frontend (Zod) + this server-side
-    # ``type`` Literal guard; Phase 2 may add per-type Pydantic models.
     props: dict[str, Any]

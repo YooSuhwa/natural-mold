@@ -33,10 +33,6 @@ from app.marketplace.k_skill_importer import (
 )
 from app.models.marketplace import MarketplaceItem, MarketplaceVersion
 
-# ---------------------------------------------------------------------------
-# Fixture helpers
-# ---------------------------------------------------------------------------
-
 
 def _write_skill(
     root: Path,
@@ -67,14 +63,8 @@ def _write_skill(
     return skill_dir
 
 
-# ---------------------------------------------------------------------------
-# Pure helpers (no DB)
-# ---------------------------------------------------------------------------
-
-
 def test_discover_excludes_meta_dirs(tmp_path: Path) -> None:
     _write_skill(tmp_path, "srt-booking")
-    # Excluded: docs/, .github/, node_modules/, scripts/
     docs = tmp_path / "docs" / "sample"
     docs.mkdir(parents=True)
     (docs / "SKILL.md").write_text("---\nname: sample\n---\n\n")
@@ -112,7 +102,6 @@ def test_validate_skill_accepts_match(tmp_path: Path) -> None:
 def test_content_hash_is_deterministic(tmp_path: Path) -> None:
     skill_a = _write_skill(tmp_path / "a", "k1")
     skill_b = _write_skill(tmp_path / "b", "k1")
-    # Same canonical layout → same hash (path-relative hashing).
     assert compute_content_hash(skill_a) == compute_content_hash(skill_b)
 
 
@@ -127,7 +116,7 @@ def test_content_hash_changes_when_body_changes(tmp_path: Path) -> None:
 
 
 def test_execution_profile_detects_python(tmp_path: Path) -> None:
-    skill = _write_skill(tmp_path, "py-skill")  # writes requirements.txt
+    skill = _write_skill(tmp_path, "py-skill")
     profile = infer_execution_profile(skill)
     assert profile["support_level"] == "ready_python"
     assert profile["requires_python"] is True
@@ -146,11 +135,6 @@ def test_execution_profile_falls_back_to_ready_python(tmp_path: Path) -> None:
     assert profile["support_level"] == "ready_python"
     assert profile["runners"] == []
     assert profile["requires_python"] is False
-
-
-# ---------------------------------------------------------------------------
-# Full sync — DB integration
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -173,7 +157,6 @@ async def test_run_sync_creates_then_idempotent(db: AsyncSession, tmp_path: Path
     assert report1.unchanged == 0
     assert report1.failed == 0
 
-    # Second run on same bytes — should be entirely unchanged.
     report2 = await run_sync(
         repo_dir=repo,
         builtin_storage_dir=storage,
@@ -187,7 +170,6 @@ async def test_run_sync_creates_then_idempotent(db: AsyncSession, tmp_path: Path
     assert report2.created == 0
     assert report2.updated == 0
 
-    # Two MarketplaceItems exist tagged as k-skill.
     rows = (
         (await db.execute(select(MarketplaceItem).where(MarketplaceItem.source_kind == "k-skill")))
         .scalars()
@@ -197,7 +179,6 @@ async def test_run_sync_creates_then_idempotent(db: AsyncSession, tmp_path: Path
         "korean-spell-check",
         "srt-booking",
     }
-    # Each item has exactly 1 version.
     for item in rows:
         versions = (
             (
@@ -228,7 +209,6 @@ async def test_run_sync_new_version_when_content_changes(db: AsyncSession, tmp_p
     await db.commit()
     assert r1.created == 1
 
-    # Mutate the skill content — should produce a new version.
     (skill / "SKILL.md").write_text(
         "---\nname: korean-spell-check\ndescription: synthetic\nversion: 0.2.0\n---\n\nupdated\n"
     )
@@ -256,7 +236,6 @@ async def test_run_sync_new_version_when_content_changes(db: AsyncSession, tmp_p
         .all()
     )
     assert len(versions) == 2
-    # version_number is monotonic per item.
     assert sorted(v.version_number for v in versions) == [1, 2]
 
 
@@ -265,7 +244,6 @@ async def test_secret_scan_failure_isolates_to_one_skill(db: AsyncSession, tmp_p
     repo = tmp_path / "repo"
     storage = tmp_path / "storage"
     _write_skill(repo, "korean-spell-check")
-    # Inject a .env file → secret_scan rejects this skill only.
     leaky = _write_skill(repo, "srt-booking")
     (leaky / ".env").write_text("SECRET=abc\n")
 
@@ -288,7 +266,6 @@ async def test_secret_scan_failure_isolates_to_one_skill(db: AsyncSession, tmp_p
         .scalars()
         .all()
     )
-    # Only the clean skill produced a row.
     assert {r.source_external_id for r in rows} == {"korean-spell-check"}
 
 
@@ -308,11 +285,8 @@ async def test_dry_run_does_not_write(db: AsyncSession, tmp_path: Path) -> None:
     )
     await db.rollback()
     assert report.dry_run is True
-    # Report still attributes the action as "created" so the operator
-    # sees the would-be effect.
     assert report.created == 1
 
-    # No row landed in the DB.
     rows = (
         (await db.execute(select(MarketplaceItem).where(MarketplaceItem.source_kind == "k-skill")))
         .scalars()

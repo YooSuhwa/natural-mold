@@ -200,8 +200,6 @@ class PreparedTaskDispatchMiddleware(AgentMiddleware[Any, Any, Any]):
                 raise DispatchDeniedError("child_control_run_mismatch")
             return await control.wrap_dispatch(request, execute)
         finally:
-            # Drop an unlaunched reservation when control admission fails or
-            # returns early. A reservation already launched owns its own cleanup.
             reservation.release()
 
 

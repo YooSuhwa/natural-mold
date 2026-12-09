@@ -28,7 +28,6 @@ class ReadStack(Protocol):
 class ReadBaseline:
     room_id: UUID
     assignment_id: UUID | None
-    # Cursors attest to a particular actor and scope. Never print or persist them.
     requester: str = field(repr=False)
     manager: str | None = field(repr=False)
 
@@ -324,8 +323,6 @@ async def _replay(
     assembled: dict[str, str] = {}
 
     async def failed(kind: str, code: object = None) -> RoomReplayFailure:
-        # Replica observations update on a background clock. A slow-queue reset and a
-        # visibility reset both map to SNAPSHOT_REQUIRED on the wire; only record counts.
         counts = []
         try:
             for _ in range(3):
@@ -591,7 +588,6 @@ async def verify_policy_recovery(
                     any(public_text in (m.get("body") or "") for m in page["messages"]),
                     "Missing safe retained public post after policy transition",
                 )
-            # The fresh cursor must really open a subscription on the other process.
             async with (
                 replace(fixture, api_base=stack.api_bases[1 - replica]).client(role) as cross,
                 _subscription(cross, room, None, page["cursor"]),
@@ -623,7 +619,6 @@ async def verify_authz_outage(
                     _subscription(client, room, None, page["cursor"])
                 )
             )
-        # This switch is on the private forwarding proxy of the two live product replicas.
         before = stack.denied_authz_calls
         async with stack.authorization_outage():
             await asyncio.gather(
@@ -670,7 +665,6 @@ class Publication:
             "body": self.body,
         }
         if item:
-            # Approving this exact preview supersedes its private presentation in the UI store.
             expected.update(
                 version=self.source_version + 1,
                 kind="result",

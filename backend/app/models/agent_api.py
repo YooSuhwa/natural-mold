@@ -41,7 +41,6 @@ class AgentDeployment(RequiredOrgScope, Base):
     allow_background: Mapped[bool] = mapped_column(default=False, nullable=False)
     rate_limit_per_minute: Mapped[int | None] = mapped_column(nullable=True)
     daily_token_limit: Mapped[int | None] = mapped_column(nullable=True)
-    # 17.3: a call needing approval is BLOCKED ("blocked") or waits in the inbox ("inbox").
     approval_policy: Mapped[str] = mapped_column(
         String(20), nullable=False, default="blocked", server_default="blocked"
     )
@@ -164,7 +163,6 @@ class AgentApiRun(Base):
         ForeignKey("agent_deployments.id", ondelete="SET NULL"), nullable=True
     )
     deployment_public_id_snapshot: Mapped[str] = mapped_column(String(80), nullable=False)
-    # I-07: the deployment's company, so export/purge reach runs whose deployment is gone.
     tenant_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("tenants.id", ondelete="CASCADE", name="fk_agent_api_runs_tenant_id"),
         nullable=True,

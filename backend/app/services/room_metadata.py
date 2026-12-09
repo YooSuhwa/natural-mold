@@ -57,7 +57,6 @@ async def authorize_room_metadata(
 ) -> UUID:
     _, period = await _authorize(db, actor, authz, room_id)
     if isinstance(command, RoomInstructionsCommand):
-        # An earlier receipt may refer to a version whose files were withdrawn since admission.
         prior = (
             (
                 await db.execute(
@@ -173,7 +172,6 @@ async def prepare_room_metadata(
             db, actor, room_id=room_id, file_version_ids=files, authz=authz
         )
     scope = _scope(actor, room_id, command, period, target, command_digest, files)
-    # Release the read connection before a potentially remote detector is called.
     await db.rollback()
     return await inspect_room_text(scope, policy, command.text)
 

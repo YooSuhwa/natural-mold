@@ -36,7 +36,6 @@ async def test_stop_retains_the_slot_until_the_owning_worker_acknowledges(
     await db.refresh(rows.conversation)
     assert rows.conversation.queue_paused
 
-    # Repeating the command while the worker is still running must not release its slot.
     assert await stop_assignment(db, rows.assignment) == "stopping"
     await transition_run(db, rows.run, "canceled", cancellation_ack_worker_id="owner")
     await db.refresh(rows.run)

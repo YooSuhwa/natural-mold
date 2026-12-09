@@ -145,7 +145,6 @@ export class LeisureDirector {
     return this.admit(key, i, partner);
   }
 
-  /** The movement rehearsal explicitly exercises a second employee waiting at the dispenser. */
   requestWaterBreak(i: number) {
     return this.admit("water", i);
   }
@@ -174,7 +173,6 @@ export class LeisureDirector {
       required.delete(first.places[0]);
       required.add(queue);
     }
-    // Drinking water has its own FIFO and claims the outlet only after the can leaves.
     if (key === "water") required.clear();
     for (const place of required)
       if (!place || this.claims.has(place)) return false;
@@ -271,7 +269,6 @@ export class LeisureDirector {
     if (state !== "idle") this.cancel(index);
   }
 
-  /** Release the old employee and any partner before another occupant takes this desk. */
   retire(index: number) {
     this.updateWork(index, "unknown");
     this.editing.delete(index);

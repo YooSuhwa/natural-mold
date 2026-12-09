@@ -45,7 +45,7 @@ async def _probe(config: AuthzSettings, opener: Opener) -> tuple[bool, float]:
     try:
         async with opener(config) as client:
             await client.ping()
-    except Exception:  # noqa: BLE001 - any failure means the store is unreachable
+    except Exception:
         return False, (monotonic() - started) * 1000
     return True, (monotonic() - started) * 1000
 

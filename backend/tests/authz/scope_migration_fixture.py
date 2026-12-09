@@ -44,7 +44,6 @@ def execute(connection: Connection, name: str, *, downgrade: bool = False) -> No
 
 
 def prepare_m80(connection: Connection) -> None:
-    # Live organization DDL uses PostgreSQL now(); SQLite needs an explicit test adapter.
     driver = connection.connection.driver_connection
     if isinstance(driver, SQLiteConnection):
         driver.create_function("now", 0, lambda: datetime.now(UTC).isoformat())
@@ -57,8 +56,6 @@ def prepare_m80(connection: Connection) -> None:
         execute(connection, name)
 
     if isinstance(driver, SQLiteConnection):
-        # Base.create_all omits m40's PostgreSQL-only partial indexes. Mirror their
-        # physical semantics before recording the SQLite round-trip baseline.
         connection.execute(
             sa.text(
                 "CREATE UNIQUE INDEX uq_marketplace_items_system_slug ON "

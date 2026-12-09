@@ -73,7 +73,6 @@ def process_cpu_seconds(pid: int, *, children: bool = False) -> float:
     if not children:
         return own * unit
 
-    # Retry across a reap so a backend that exited during this sample contributes once.
     for _ in range(8):
         live = 0
         for child in _children(pid):

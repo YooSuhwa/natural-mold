@@ -67,7 +67,7 @@ async def test_blueprint_resolution_is_company_scoped(db: AsyncSession) -> None:
 
 
 async def test_builder_default_model_is_platform_only(db: AsyncSession) -> None:
-    await _foreign(db)  # oldest row, a company model
+    await _foreign(db)
     with patch("app.config.settings.default_agent_model", ""):
         assert await _get_default_model_name(db) == ""
         await platform_model(db)

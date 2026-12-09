@@ -10,7 +10,6 @@ import { useEmergencyStop } from '@/lib/hooks/use-approvals'
 import type { StopScope } from '@/lib/types/approval'
 import { StopReasonDialog } from './stop-reason-dialog'
 
-/** 긴급 중지 (plan 17.4): blocks new runs, cancels running ones, pauses schedules. */
 export function EmergencyStopButton({
   scope,
   targetId,

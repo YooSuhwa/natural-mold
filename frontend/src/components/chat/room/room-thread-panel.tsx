@@ -166,7 +166,6 @@ export function RoomThreadPanel({
     setStatus('loading')
     setRequest({ direction, value })
   }
-  // Keep edits from the live room. A fixed historical page never moves on a new post.
   const activeMessages = new Map(
     live.messages.filter((m) => m.threadId === threadId).map((m) => [m.id, m]),
   )
@@ -174,8 +173,6 @@ export function RoomThreadPanel({
     const current = activeMessages.get(m.id)
     return current && current.version > m.version ? current : m
   })
-  // Only append after a common boundary. If an older thread has no common row,
-  // offer the newly arrived reply as its own authorized around-page.
   const tail = rows.at(-1)
   const liveThread = [...activeMessages.values()]
   const boundary = tail ? liveThread.findIndex((m) => m.id === tail.id) : -1

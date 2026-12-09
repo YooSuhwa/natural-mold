@@ -71,7 +71,7 @@ async def test_a_stale_save_is_a_409_and_writes_nothing(
     created = await _create(client)
     first = await _save(client, created, inquiry_workflow(str(agent.id)))
     assert first.status_code == 200 and first.json()["draft_revision"] == 2
-    stale = await _save(client, created, {"nodes": []})  # still says revision 1
+    stale = await _save(client, created, {"nodes": []})
     assert stale.status_code == 409
     assert stale.json()["error"]["code"] == "WORKFLOW_DRAFT_STALE"
     current = (await client.get(f"{BASE}/{created['id']}")).json()

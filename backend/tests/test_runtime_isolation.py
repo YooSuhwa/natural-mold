@@ -36,10 +36,6 @@ from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
 from tests.tool_helpers import tool_coroutine
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 
 def _make_cfg(
     *,
@@ -94,11 +90,6 @@ def _skill_descriptor_dict(skill_id: uuid.UUID, slug: str, src: Path) -> dict:
     }
 
 
-# ===========================================================================
-# Per-thread runtime root
-# ===========================================================================
-
-
 class TestPerThreadRuntimeRoot:
     def test_runtime_context_uses_configured_output_root(self, tmp_path: Path) -> None:
         """Skill subprocess outputs follow the configured conversation output root.
@@ -137,23 +128,19 @@ class TestPerThreadRuntimeRoot:
         ctx_a = build_skill_runtime_context(cfg_a, data_dir=tmp_path)
         ctx_b = build_skill_runtime_context(cfg_b, data_dir=tmp_path)
 
-        # Two separate runtime roots.
         assert ctx_a.runtime_root != ctx_b.runtime_root
         assert ctx_a.runtime_root.exists() and ctx_b.runtime_root.exists()
         assert "thread-a" in str(ctx_a.runtime_root)
         assert "thread-b" in str(ctx_b.runtime_root)
 
-        # Both materialized their own copy of the skill (separate inodes).
         skill_a = ctx_a.descriptors["s1"].runtime_storage_path / "SKILL.md"
         skill_b = ctx_b.descriptors["s1"].runtime_storage_path / "SKILL.md"
         assert skill_a.exists() and skill_b.exists()
         assert skill_a != skill_b
-        # symlinks=False ⇒ writes through one path do NOT mutate the other.
         skill_a.write_text("# THREAD A ONLY\n")
         assert skill_b.read_text() == "# canonical\n", (
             "copytree(symlinks=False) failed — thread-a write leaked into thread-b's runtime root"
         )
-        # And neither leaked back to the canonical source.
         assert (src / "SKILL.md").read_text() == "# canonical\n", (
             "copy materialization wrote through to canonical storage — "
             "user-owned skill source corrupted"
@@ -169,7 +156,7 @@ class TestPerThreadRuntimeRoot:
         mount that leaked sibling skills (deletion-analysis §1.(a))."""
 
         src_s1 = _seed_skill_on_disk(tmp_path, slug="s1")
-        _seed_skill_on_disk(tmp_path, slug="s2")  # exists on disk, not attached
+        _seed_skill_on_disk(tmp_path, slug="s2")
 
         cfg = _make_cfg(
             thread_id="thread-only-s1",
@@ -179,8 +166,6 @@ class TestPerThreadRuntimeRoot:
         tool = _create_skill_execute_tool(ctx)
         execute = tool_coroutine(tool)
 
-        # The descriptor map only contains s1 — s2 is filtered out at
-        # build time, so the runtime tool rejects it.
         result = await execute(
             skill_directory="/runtime/thread-only-s1/skills/s2/",
             command="python scripts/run.py",
@@ -206,12 +191,11 @@ class TestPerThreadRuntimeRoot:
         cfg_b = _make_cfg(
             thread_id="thread-user-b",
             user_id=str(uuid.uuid4()),
-            skills=None,  # User B has no attached skills.
+            skills=None,
         )
         build_skill_runtime_context(cfg_a, data_dir=tmp_path)
         ctx_b = build_skill_runtime_context(cfg_b, data_dir=tmp_path)
 
-        # User B has empty descriptors → every slug rejected.
         assert ctx_b.descriptors == {}
 
         tool_b = _create_skill_execute_tool(ctx_b)
@@ -221,8 +205,6 @@ class TestPerThreadRuntimeRoot:
         )
         assert "not attached" in result
 
-        # And User B's runtime root is a separate dir from User A's.
-        # The thread_id scope is the per-user partition.
         assert "thread-user-a" not in str(ctx_b.runtime_root)
 
     def test_runtime_root_can_be_scoped_by_agent_runtime_name(
@@ -251,11 +233,6 @@ class TestPerThreadRuntimeRoot:
             == tmp_path / "runtime" / "thread-1" / "agents" / "agent_1234abcd" / "skills"
         )
         assert ctx.descriptors["calendar"].runtime_storage_path == ctx.runtime_root / "calendar"
-
-
-# ===========================================================================
-# execute_in_skill path validation
-# ===========================================================================
 
 
 class TestExecuteInSkillPathValidation:
@@ -376,15 +353,11 @@ class TestExecuteInSkillPathValidation:
         tool = _create_skill_execute_tool(ctx)
         execute = tool_coroutine(tool)
 
-        # Each payload's final segment is NOT in the descriptor map →
-        # "skill not attached" rejection without running anything.
         for attempt in (
             "/etc/passwd",
             "/etc/",
             "../../../etc/passwd",
             "/var/log/messages",
-            # Trailing slash collapses to empty Path.name — also rejected
-            # because the empty slug is not a key.
             "/runtime/thread-traversal/skills/",
         ):
             result = await execute(
@@ -429,7 +402,6 @@ class TestExecuteInSkillPathValidation:
         (scripts_dir / "read_skill.py").write_text(
             'from pathlib import Path\nprint(Path("SKILL.md").read_text())\n'
         )
-        # Mark thread B's copy so we can detect leak.
         (
             (tmp_path / "runtime" / "thread-b" / "skills" / "s1" / "SKILL.md").write_text(
                 "# THREAD B PRIVATE MARKER\n"
@@ -438,14 +410,12 @@ class TestExecuteInSkillPathValidation:
 
         tool_a = _create_skill_execute_tool(ctx_a)
         result = await tool_coroutine(tool_a)(
-            # Spoofed prefix points at thread B but slug is still s1.
             skill_directory="/runtime/thread-b/skills/s1/",
             command="python scripts/read_skill.py",
         )
         assert "THREAD B PRIVATE MARKER" not in result, (
             "Prefix spoof reached thread B's runtime root — isolation broken"
         )
-        # Thread A's canonical body is what came back.
         assert "canonical" in result, f"Expected thread A's SKILL.md content in result: {result!r}"
 
     @pytest.mark.asyncio
@@ -472,11 +442,6 @@ class TestExecuteInSkillPathValidation:
         assert result == ("Error: skill not attached to this agent: some-other-slug"), (
             f"unexpected error message: {result!r}"
         )
-
-
-# ===========================================================================
-# Stale root retention
-# ===========================================================================
 
 
 class TestRuntimeRootCleanup:
@@ -508,7 +473,6 @@ class TestRuntimeRootCleanup:
         stale_dir = runtime_parent / "stale-thread"
         assert fresh_dir.exists() and stale_dir.exists()
 
-        # Age the stale dir by two hours.
         two_hours_ago = time.time() - 2 * 3600
         os.utime(stale_dir, (two_hours_ago, two_hours_ago))
 
@@ -523,14 +487,8 @@ class TestRuntimeRootCleanup:
         sweep is best-effort and idempotent on startup before any
         conversation exists."""
 
-        # Fresh tmp_path has no `runtime/` dir.
         removed = cleanup_stale_runtime_roots(tmp_path, retention_seconds=60)
         assert removed == 0
-
-
-# ===========================================================================
-# Smoke — import surface
-# ===========================================================================
 
 
 class TestImportSurfaceUnchanged:

@@ -88,7 +88,6 @@ def _asks(entry: Any, **args: Any) -> bool:
     [
         None,
         _company(),
-        # A level's action is about tools that write; the hand-off is not one of them.
         _company({"write_internal": "approval"}),
         _company({"write_internal": "approval_relaxable"}),
         _company({"write_internal": "block", "read_only": "approval"}),
@@ -100,7 +99,6 @@ def test_nothing_is_asked_unless_someone_said_so(
     tool = tools[name]
 
     assert decide(ref_of(tool), W, "chat", settings=None, company=company) == AUTO
-    # The level stays what it is for the audit of a call that ran without asking.
     assert get_tool_risk(tool).risk_level == W
     assert name not in _default_interrupt_on_from_tools([tool])
     if company is not None:
@@ -147,7 +145,6 @@ def test_what_the_company_said_about_one_tool_reaches_that_tool_only(
     own = _company(
         tools={
             "builtin:task": ToolPolicy(default_mode="always"),
-            # The tool's own policy over the one for delegating.
             "builtin:cancel_async_task": ToolPolicy(default_mode="never"),
         }
     )
@@ -175,12 +172,10 @@ def test_what_the_company_said_about_one_tool_reaches_that_tool_only(
 def test_the_agents_own_setting_is_kept(tools: dict[str, BaseTool]) -> None:
     start = ref_of(tools["start_async_task"])
 
-    # Ask before delegating: said about ``task``, it holds for the background as well.
     about_task = _settings(task={"mode": "always"})
     assert decide(start, W, "chat", settings=about_task, company=None) == Decision(
         "ask", "tool_always"
     )
-    # The tool's own setting comes first.
     both = _settings(task={"mode": "always"}, start_async_task={"mode": "never"})
     assert decide(start, W, "chat", settings=both, company=None).kind == "auto"
     asked_before = decide(
@@ -208,7 +203,6 @@ def test_a_child_agent_the_company_asks_about_is_asked_about_when_started(
     entry = applied.interrupt_on["start_async_task"]
     assert _asks(entry, subagent_type="writer", description="초안을 써 줘")
     assert not _asks(entry, subagent_type="researcher", description="조사해 줘")
-    # What ran without asking is still recorded as a write that was let through.
     assert set(applied.auto_parts["start_async_task"]) == {"researcher"}
     assert _task_tools(applied.auto_allowed) == {"update_async_task", "cancel_async_task"}
 
@@ -256,7 +250,7 @@ def test_an_ordinary_internal_write_still_asks_by_default() -> None:
 
 async def test_a_task_started_without_asking_is_recorded(db: AsyncSession, parent: Parent) -> None:
     job = await _start(db, parent)
-    await _start(db, parent)  # the same tool call again starts nothing and records nothing
+    await _start(db, parent)
 
     events = list(
         await db.scalars(

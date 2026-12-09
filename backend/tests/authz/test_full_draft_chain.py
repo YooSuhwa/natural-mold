@@ -83,17 +83,14 @@ async def test_full_reversible_draft_chain_and_deferred_cleanup_on_sqlite() -> N
                     assert set(repeated) == expected_grants
             tables = await connection.run_sync(lambda conn: sa.inspect(conn).get_table_names())
             assert len(tables) == 85
-            # Given: no production observation/backup receipt exists.
             with pytest.raises(ValueError, match="actual org-authz rollout receipt"):
                 await connection.run_sync(execute_draft, DRAFTS[12])
-            # When: only an explicitly disposable memory DB validates deferred DDL.
             for draft in DRAFTS[12:]:
                 await connection.run_sync(execute_draft, draft, disposable=True)
             tables = await connection.run_sync(lambda conn: sa.inspect(conn).get_table_names())
             assert len(tables) == 83
             assert "marketplace_item_acl" not in tables
             assert "authz_shadow_diffs" not in tables
-            # Then: cleanup never removed private conversation rows or their owners.
             conversations = schema_metadata(scope_columns=True).tables["conversations"]
             rows = (
                 (await connection.execute(sa.select(conversations.c.id, conversations.c.user_id)))

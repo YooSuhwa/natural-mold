@@ -31,7 +31,6 @@ from app.agent_runtime.mcp_tool_loader import (
 )
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
 
-# (server key, server config, argument auth by tool name) -> adapted tools
 DiscoverTools = Callable[
     [str, dict[str, Any], dict[str, dict[str, Any]]], Awaitable[list[BaseTool]]
 ]
@@ -71,7 +70,7 @@ def _lease_server_ids(plan: _McpPlan) -> dict[str, str]:
     the run's links). The tags keep the two kinds apart, so planned servers of one run never
     share an id.
     """
-    alone: dict[str, list[str]] = {}  # server id -> the planned servers made of it alone
+    alone: dict[str, list[str]] = {}
     for key in plan.servers:
         ids = {
             str(tc.get("mcp_server_id") or "")
@@ -122,7 +121,7 @@ async def load_selected_mcp_tools_strict(
         auth_keys = {name for auth in server_auth.values() for name in auth}
         try:
             server_tools = await discover(key, config, server_inject(plan, key))
-        except Exception as error:  # noqa: BLE001 - every failure aborts preparation
+        except Exception as error:
             raise McpStrictLoadError(f"discovery:{server_id}") from error
         found = {t.name: t for t in server_tools if t.name in plan.tool_filter[key]}
         if set(found) != plan.tool_filter[key]:

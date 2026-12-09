@@ -1,5 +1,3 @@
-/** Company SSO contract (plan 9.7, 10.10, S30; H-08). */
-
 export type SsoProtocol = 'oidc' | 'ldap'
 export type SsoMode = 'off' | 'optional' | 'required'
 export type SsoConnectionStatus = 'draft' | 'tested' | 'active' | 'disabled'

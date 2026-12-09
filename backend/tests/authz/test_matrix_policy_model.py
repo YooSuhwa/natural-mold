@@ -6,6 +6,8 @@ on representative routes; this walk keeps every other route's declaration honest
 organization capability, ``KEY`` an agent permission and ``PRIVATE`` a real table.
 """
 
+import json
+from pathlib import Path
 from typing import Final
 
 import pytest
@@ -29,9 +31,6 @@ ALLOWED: Final = frozenset(
     {"PUBLIC", "SELF", "CATALOG", "SUPER", "GOVERNANCE", "E2E_ONLY"}
     | {"RES", "CAP", "PRIVATE", "KEY", "SHARE_TOKEN", "CANDIDATES"}
 )
-# Health routes pick the type from ``target_kind``; the decorator names the MCP-server
-# permission, the model branch is decided in-route as ``llm_model#can_use`` (9.5).
-# ``DELETE /api/grants/{grant_id}`` decides on the grant's resource type (E-01).
 DYNAMIC_TYPES: Final = {
     "{target_kind}": ("mcp_server",),
     "{resource_type}": ("agent", "skill", "tool", "mcp_server", "credential"),
@@ -50,7 +49,7 @@ def _relations() -> dict[str, frozenset[str]]:
 @pytest.fixture(scope="module")
 def routes() -> list[tuple[str, APIRoute, RoutePolicy | None]]:
     previous = settings.e2e_test_helpers_enabled
-    settings.e2e_test_helpers_enabled = True  # the opt-in helpers are inventoried too
+    settings.e2e_test_helpers_enabled = True
     try:
         app = create_app()
     finally:
@@ -86,10 +85,28 @@ def _problems(route: APIRoute, found: RoutePolicy, model: dict[str, frozenset[st
             return []
 
 
+def test_share_types_support_their_visibility_transfer_and_lifecycle_contracts() -> None:
+    from app.authz.resource_lifecycle import resource_type_of
+    from app.authz.share_targets import SHARE_TYPES
+    from app.authz.tuple_loaders import _SCOPED
+
+    contract = Path(__file__).resolve().parents[3] / "frontend/tests/fixtures/share-levels.json"
+    assert json.loads(contract.read_text()) == {
+        kind: list(target.levels) for kind, target in SHARE_TYPES.items()
+    }
+    relations = _relations()
+    for kind, target in SHARE_TYPES.items():
+        assert target.min_visible in relations[kind], kind
+        if target.transferable:
+            assert "can_govern" in relations[kind], kind
+        assert _SCOPED[kind] is target.model
+        assert resource_type_of(target.model()) == kind
+
+
 def test_every_route_policy_is_an_allowed_reviewed_kind(routes) -> None:
     kinds = {identity: None if found is None else found.kind for identity, _, found in routes}
     assert {identity: kind for identity, kind in kinds.items() if kind not in ALLOWED} == {}
-    assert len(kinds) > 300  # the walk saw the whole application, not an empty app
+    assert len(kinds) > 300
 
 
 def test_every_policy_names_types_and_relations_of_the_authz_model(routes) -> None:

@@ -93,8 +93,6 @@ def description_outcome(row: ChatImageDescription, owner_run_status: str) -> Des
     if row.status == "failed":
         return DescriptionReservation("failed", row.id, failure_code=row.failure_code)
     if owner_run_status in RUN_TERMINAL_STATUSES:
-        # The provider may have received this request. Keep the original claim and any billing
-        # capability intact; reading a finished run cannot authorize another attempt.
         return DescriptionReservation("failed", row.id, failure_code="unconfirmed")
     return DescriptionReservation("pending", row.id)
 

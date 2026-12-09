@@ -28,6 +28,8 @@ M1에서 `create_deep_agent`로 전환했으므로, LangGraph `AsyncPostgresSave
 
 모듈-레벨 싱글턴으로 관리. `main.py` lifespan에서 초기화/정리.
 
+스트림 기록과 읽기 폴링은 같은 psycopg 풀을 쓴다. 느린 실행이 겹칠 때 다른 대화까지 연결을 기다렸으므로, 현재 기본값은 시작 시 2개, 최대 20개 연결이다.
+
 ```python
 # backend/app/agent_runtime/checkpointer.py
 
@@ -406,6 +408,42 @@ async def delete_conversation(...):
 
 ---
 
+### 체크포인트 이력을 읽는 순서
+
+PostgreSQL 세이버의 초기화 잠금에는 전용 연결을 쓴다. 잠금 대기 중에는 트랜잭션을 닫아 연결이 하나인 풀에서도 인덱스 준비가 진행되게 한다. 이력을 읽을 때도 세이버 반복자를 끝까지 소비한 뒤 조상을 조회한다. 반복자가 잡고 있는 연결을 같은 읽기 작업이 다시 기다리는 일을 막기 위해서다. [세이버 초기화](../../backend/app/agent_runtime/checkpointer.py) · [체크포인트 근거 조회](../../backend/app/services/conversation_history_evidence.py)
+
+재개 입력은 선택한 계보의 커밋된 루트 체크포인트와 메시지·파일시스템 채널의 델타에서 구성한다. 그래프의 리듀서를 적용해야 편집으로 교체된 메시지나 압축으로 사라진 내용이 되살아나지 않는다. 보류된 태스크 쓰기나 근거 없는 채널 버전 변경은 과거 대화의 증거로 쓰지 않는다. 보존된 매니페스트의 바이트와 검증값은 유지하고, 공개할 때만 그래프 시작 채널에 남은 미커밋 입력을 제외한다. [메시지 복원](../../backend/app/agent_runtime/checkpoint_messages.py) · [준비 입력](../../backend/app/agent_runtime/prepared_run_input_builder.py) · [보존 이력 공개](../../backend/app/services/conversation_history_content.py)
+
+### 편집·재생성과 분기 선택
+
+대화에 사용자가 선택한 체크포인트를 저장한다. 편집은 고칠 메시지가 추가되기 직전 상태에서 시작하고 첫 메시지는 빈 루트에서 시작한다. 재생성은 선택한 상태에 새 사용자 메시지를 추가하지 않는다. 실행기는 일반 입력, 명시적 덮어쓰기, 재개 명령을 구별해 호출자가 지정한 분기 동작을 보존한다. 화면에는 형제 분기가 있을 때만 선택한 분기의 0부터 시작하는 순번과 전체 개수를 보낸다. [분기 생성](../../backend/app/services/thread_branch_service.py) · [실행 입력](../../backend/app/agent_runtime/agent_stream_execution.py) · [분기 표시](../../backend/app/routers/conversation_agent_protocol_state_snapshot.py)
+
+체크포인터 쓰기는 ORM 롤백으로 취소할 수 없어 그래프 상태를 바꾸기 전에 분기 수정 가능 여부를 확인한다. 요약을 고정할 때는 대화 행을 잠그고, 체크포인트 없이 남은 부분 출력은 선택한 분기와 연결된 경우에만 표시한다. 후속 지시의 연결점을 찾을 때는 체크포인트를 페이지별로 읽어 메시지 전문 없이 후손을 추적한다. 실행 전에 종료된 경우에는 수락 당시 분기 또는 빈 스레드를 확인한다. [상태 변경](../../backend/app/routers/conversation_agent_protocol_state.py) · [요약 고정](../../backend/app/routers/conversation_pinned_summaries.py) · [후속 분기 결정](../../backend/app/services/conversation_run_steer_branch.py)
+
+### 실행 소유권과 체크포인트 쓰기
+
+세이버는 SDK가 그래프 식별자만 보내는 후속 쓰기에도 검증한 회사와 실행을 기록한다. 준비 실행에서는 동기 내구성을 사용하고 같은 리스에서 생성한 세이버 복제본만 진행 중인 저장을 공유한다. 태스크 쓰기가 먼저 도착하면 대응하는 체크포인트의 커밋을 기다린다. 같은 대화의 다른 리스나 저장이 거절된 선행 상태는 쓰기 근거가 될 수 없다. [준비 실행 구체화](../../backend/app/agent_runtime/prepared_run_materializer.py) · [리스 계보 검증](../../backend/tests/authz/test_lease_checkpoint_lineage.py)
+
+보호 대상 채널과 별도 태스크 쓰기의 범위는 실제로 컴파일된 그래프에서 구한다. 정책이 바뀌면 선행 스냅샷을 새 정책으로 확인하고 근거가 끊긴 후속 쓰기를 거절한다. 인수 가능한 채팅의 PostgreSQL 세이버는 소유권 확인과 체크포인트 변경을 한 트랜잭션에 묶는다. 이력을 순회할 때는 항목 사이에 잠금을 풀어 다음 읽기부터 새 소유자를 반영한다. [정책 검증](../../backend/app/conversation_gate/checkpoint.py) · [복구 세이버](../../backend/app/agent_runtime/recovery_checkpoint_saver.py)
+
+### 재개 시 입력 소비와 외부 효과 확인
+
+클라이언트 메시지 ID는 보존하고 서버가 확인한 실행 연결은 별도로 기록한다. 복구 시 입력 영수증의 순서와 실제 그래프 이력을 대조한다. 기존 ID의 메시지 교체, 스테이징된 지시, 나중에 나온 답변만으로 새 지시가 모델에 도달했다고 볼 수 없기 때문이다. 전달 확인에는 실제 모델 호출에 쓰인 원문과 일치하는 커밋된 근거가 필요하다. 이력이 압축됐다는 이유만으로 지시를 재전송하지 않는다. [입력 영수증](../../backend/app/agent_runtime/run_recovery_checkpoint.py) · [모델 전달 확인](../../backend/app/agent_runtime/chat_steer_model_delivery.py)
+
+미결 인터럽트는 실행이 고정한 계보와 태스크의 종료 상태에서 찾는다. 동일 스레드의 다른 분기나 답변이 끝난 예전 인터럽트로 재개하지 않는다. 복구 시 체크포인트 델타를 적용한 뒤 밖에 보인 도구 이벤트와 대조한다. 보류된 요청은 결과를 입증하지 않으므로 소유자를 잃은 외부 쓰기의 재시도는 사람이 확인한다. [미결 입력](../../backend/app/agent_runtime/langgraph_pending_inputs.py) · [도구 결과 복구](../../backend/app/services/conversation_run_recovery_checkpoint.py)
+
+### 압축 이력과 아카이브의 범위
+
+컴파일된 그래프는 동시에 여러 모델 호출에 쓰일 수 있어 압축 중인 아카이브 상태는 호출마다 분리한다. 롤백 이력은 SDK 이력과 파일명 공간을 나누고, 과거 이력 가져오기와 롤백은 가능한 두 저장 주체에 걸쳐 직렬화해 같은 가상 파일이 둘 생기지 않게 한다. [압축 상태](../../backend/app/agent_runtime/archive_summarization.py) · [이력 저장소](../../backend/app/agent_runtime/offload_storage_backends.py)
+
+룸에서는 압축으로 빠진 메시지와 미디어를 아카이브하지 않을 수 있다. 이때 복구 파일을 안내하거나 저장 오류를 남기지 않는다. 보존된 대화의 스냅샷은 선택한 소수의 구체화된 이력에서 읽어 비활성 분기와 원시 트레이스까지 불러오거나 공개하는 일을 막는다. [룸 압축](../../backend/app/agent_runtime/private_chat_summarization.py) · [보존 스냅샷](../../backend/app/services/ag_ui_snapshot_retained.py)
+
+### 메시지 식별자와 첨부 연결
+
+메시지 본문과 식별자는 그래프가 보관한다. 피드백과 첨부는 별도 메시지 테이블의 외래 키 없이 이 식별자로 연결하고, 메시지에 처음 부여한 시각은 저장해 이후 조회에서도 고정한다. 전송 전 첨부는 연결을 비워 두고, 전송 후 활성 분기에서 조회 경로와 같은 규칙으로 마지막 사용자 메시지의 ID를 구한다. 이 방식은 원래 ID가 없던 메시지도 같은 말풍선에 연결한다. [대화 모델](../../backend/app/models/conversation.py) · [첨부 연결](../../backend/app/services/chat/attachments.py)
+
+체크포인트에는 첨부 참조를 남긴다. 실제 파일은 모델 호출 시 해석하고, 현재 모델이 이미지 입력을 지원할 때만 이미지를 보내므로 모델 교체 후에도 기존 대화를 이어갈 수 있다. [모델 입력 구성](../../backend/app/agent_runtime/attachment_inputs.py)
+
 ## execute_agent_stream() 시그니처 변경
 
 ### 파라미터 의미 변경 (시그니처 유지)
@@ -577,3 +615,7 @@ DELETE /api/conversations/{id}
 ├─ 1. delete_thread(thread_id)                       [checkpointer.py → SQL]
 └─ 2. delete_conversation(conv)                      [chat_service → DB cascade]
 ```
+
+## 스트리밍 시간 측정
+
+동시 실행 수가 달라지면 공유 체크포인터 풀의 대기 시간도 달라진다. 스트리밍 성능을 재확인할 때는 Playwright의 `--workers=1`로 경합을 줄이고 첫 조각이 마지막 조각보다 일찍 화면에 나타나는지 확인한다. [스트리밍 성능 테스트](../../frontend/e2e/chat-stream-perf.spec.ts)

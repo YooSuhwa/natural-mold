@@ -1,6 +1,5 @@
 """S17: publish the exact version a requester previewed, then recheck each reader."""
 
-# ruff: noqa: S101 -- assertions are the acceptance criteria.
 from __future__ import annotations
 
 import asyncio
@@ -84,7 +83,6 @@ async def list_candidates(
 
 @contextmanager
 def refuse_new_object(source: Path, root: Path) -> Iterator[None]:
-    # Only block new writes in this disposable room. Existing source reads stay available.
     parent = source.parent.resolve(strict=True)
     if not parent.is_relative_to(root.resolve(strict=True)) or not source.is_file():
         raise ValueError("Expected a committed object in this fixture's Room")

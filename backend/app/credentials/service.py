@@ -87,9 +87,6 @@ def _oauth_identity_changed(existing: dict[str, Any], payload: dict[str, Any]) -
     return False
 
 
-# -- Encrypt / decrypt -------------------------------------------------------
-
-
 def encrypt_data(data: dict[str, Any]) -> tuple[str, str, list[str]]:
     """Serialize and encrypt ``data``. Returns ``(blob, key_id, field_keys)``."""
 
@@ -121,9 +118,6 @@ async def decrypt_with_external(source: Credential | str) -> dict[str, Any]:
     else:
         raw = decrypt_data(source)
     return await resolve_external_refs(raw)
-
-
-# -- Queries -----------------------------------------------------------------
 
 
 async def list_for_user(db: AsyncSession, context: OrgContext) -> list[Credential]:
@@ -213,13 +207,6 @@ async def find_system_by_definition(db: AsyncSession, definition_key: str) -> Cr
     return result.scalar_one_or_none()
 
 
-# -- LLM provider key bulk reader --------------------------------------------
-
-# ADR-013: maps Credential.definition_key → ``_ENV_FALLBACK`` key (the latter
-# matches ``settings.<key>_api_key``). ``openai_compatible`` is intentionally
-# omitted — builder/assistant sub-agents need a single api_key plus base_url
-# triple, which the env-fallback dict can't represent. Those flows still go
-# through ``Agent.llm_credential`` (chat_service path).
 LLM_DEFINITION_TO_ENV_KEY: dict[str, str] = {
     "anthropic": "anthropic",
     "openai": "openai",
@@ -227,12 +214,6 @@ LLM_DEFINITION_TO_ENV_KEY: dict[str, str] = {
     "openrouter": "openrouter",
 }
 
-# Used by the chat-time credential resolver (``resolve_llm_api_key_for_agent``)
-# to find a user's credential by ``Model.provider``. Includes
-# ``openai_compatible`` even though it's absent from
-# ``LLM_DEFINITION_TO_ENV_KEY``: the env-fallback exclusion is about not being
-# representable as a single ENV string, but the chat resolver merely needs a
-# provider→definition_key lookup and doesn't share that constraint.
 PROVIDER_TO_DEFINITION_KEY: dict[str, str] = {
     "anthropic": "anthropic",
     "openai": "openai",
@@ -271,7 +252,7 @@ async def get_provider_keys(
         .where(
             Credential.definition_key.in_(LLM_DEFINITION_TO_ENV_KEY.keys()),
             Credential.status == "active",
-            Credential.scope != "tenant",  # a company key never becomes a global fallback
+            Credential.scope != "tenant",
         )
         .order_by(Credential.is_system.desc(), Credential.created_at.desc())
     )
@@ -285,12 +266,10 @@ async def get_provider_keys(
     for cred in rows:
         env_key = LLM_DEFINITION_TO_ENV_KEY.get(cred.definition_key)
         if env_key is None or env_key in out:
-            # ``is_system DESC`` puts system rows first, so the first hit per
-            # env_key already represents the highest-priority credential.
             continue
         try:
             payload = await decrypt_with_external(cred)
-        except Exception:  # noqa: BLE001 — bad cipher / missing key shouldn't crash startup
+        except Exception:
             logger.exception(
                 "get_provider_keys: failed to decrypt credential %s (%s)",
                 cred.id,
@@ -301,9 +280,6 @@ async def get_provider_keys(
         if api_key:
             out[env_key] = str(api_key)
     return out
-
-
-# -- Audit log ---------------------------------------------------------------
 
 
 async def write_audit_log(
@@ -335,7 +311,6 @@ async def write_audit_log(
         metadata={"source": source, **(metadata or {})},
         execution_conversation_id=execution_conversation_id,
     )
-    # Both ledgers reflect the same physical operation, including after its thread is purged.
     if event.target_type == audit_service.ROOM_EXECUTION_TARGET:
         source = audit_service.ROOM_EXECUTION_TARGET
     log = CredentialAuditLog(
@@ -350,9 +325,6 @@ async def write_audit_log(
     )
     db.add(log)
     return log
-
-
-# -- Mutations ---------------------------------------------------------------
 
 
 async def create(

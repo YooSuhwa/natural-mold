@@ -37,8 +37,6 @@ _SQL_JOURNAL_WRITE = re.compile(
     re.IGNORECASE,
 )
 
-# New callers of room proof constructors and durable handoffs require review even
-# when they live outside the queue, worker, approval, or Rooms package.
 ROOM_HANDOFFS = frozenset(
     {
         "room_context_for_assignment",
@@ -92,9 +90,6 @@ ROOM_HANDOFFS = frozenset(
     }
 )
 
-# Find callers throughout backend/app. Include callbacks passed to a queue/registry,
-# imported aliases and the string-based queue facade. Keep common generic names
-# such as "claim" local to the named source entries.
 HANDOFFS = (
     frozenset(
         {

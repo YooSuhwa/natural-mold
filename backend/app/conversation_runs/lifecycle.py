@@ -23,10 +23,8 @@ from app.jobs import service, wake
 from app.models.conversation_run import ConversationRun
 from app.models.job import TERMINAL_STATES, Job
 
-# Between two reads while wakes arrive from every process, and while they do not.
 _HEARD_SECONDS = 5.0
 _UNHEARD_SECONDS = 1.0
-# How often a waiter checks that a worker is still there to take its queued job.
 _TAKE_BACK_SECONDS = 5.0
 
 

@@ -41,11 +41,6 @@ def _seen_interrupt_ids(events: list[StoredProtocolEvent]) -> set[str]:
 
 
 def _namespace_from_interrupt(interrupt: Any) -> list[str]:
-    # ``langgraph.types.Interrupt`` defines ``__slots__ == ("value", "id")`` (verified
-    # against LangGraph 1.2.5), so it carries NO ``ns``/``namespace`` attribute and this
-    # returns ``[]`` for every real interrupt — whether read from ``state.tasks`` or
-    # recovered from checkpointer pending_writes. We keep this defensive lookup only in
-    # case a future LangGraph release exposes a namespace attribute on the object itself.
     for attr in ("ns", "namespace"):
         value = getattr(interrupt, attr, None)
         if isinstance(value, Sequence) and not isinstance(value, str | bytes):
@@ -79,15 +74,8 @@ def _payload_from_interrupt(
 def _interrupt_payloads_from_state(state: Any) -> list[PendingInputPayload]:
     task_payloads: list[PendingInputPayload] = []
     task_interrupt_ids: set[str] = set()
-    # Monotonic across ALL tasks (and the top-level scan below) so two id-less
-    # interrupts in different tasks don't both synthesize ``interrupt-1`` and
-    # collide under id-based dedup (ADR-021 review #8).
     fallback_index = 0
     for task in getattr(state, "tasks", ()) or ():
-        # Real ``PregelTask.path`` is e.g. ``('__pregel_pull', 'tools')`` — there is no
-        # ``node:task_id`` segment to recover a subgraph namespace from (that lives in
-        # ``metadata['langgraph_checkpoint_ns']``, not ``path``). The namespace here is
-        # therefore always empty; the resume round-trip validates the empty value.
         namespace: list[str] = []
         for interrupt in getattr(task, "interrupts", ()) or ():
             payload = _payload_from_interrupt(interrupt, namespace=namespace, index=fallback_index)
@@ -141,27 +129,10 @@ def _append_unique_payloads(
 def _interrupt_payloads_from_pending_writes(
     pending_writes: Any,
 ) -> list[PendingInputPayload]:
-    # Checkpointer-recovered interrupts always carry an EMPTY namespace here, and that
-    # is correct and intentional:
-    #   * The ``Interrupt`` object has no ``ns``/``namespace`` attr (slots: value, id),
-    #     so ``_namespace_from_interrupt`` returns ``[]``.
-    #   * pending_writes only carry ``(task_id, channel, value)`` — there is no real
-    #     ``node:task_id`` path segment to rebuild a subgraph namespace from (an earlier
-    #     "recover namespace from ``PregelTask.path``" attempt was a verified no-op:
-    #     real paths look like ``('__pregel_pull', 'tools')`` with no ``:`` segment).
-    #   * The empty namespace is validated by the resume round-trip (root-level resume
-    #     default), and the hydration caller in ``conversation_pending_interrupts``
-    #     does NOT pass any task namespaces — so empty is the only honest value.
     if not isinstance(pending_writes, Sequence) or isinstance(pending_writes, str | bytes):
         return []
 
     payloads: list[PendingInputPayload] = []
-    # Monotonic across the WHOLE scan, not per-write: a per-write ``enumerate``
-    # would synthesize ``interrupt-1`` for the first id-less interrupt of every
-    # write, and two such writes would collide → dedup drops one interrupt on
-    # checkpointer recovery (ADR-021 review #8). Real ``Interrupt`` objects carry
-    # a content-derived id so the fallback is rare, but a unique fallback keeps
-    # it correct regardless.
     fallback_index = 0
     for write in pending_writes:
         if not isinstance(write, Sequence) or isinstance(write, str | bytes) or len(write) < 3:
@@ -227,8 +198,6 @@ def _snapshot_checkpoint(state: Any, scope: Mapping[str, Any]) -> str | None:
 async def _pinned_run_output(
     agent: Any, config: dict[str, Any], scope: Mapping[str, Any], run_id: str
 ) -> tuple[Any, bool]:
-    # The graph executes at its pinned input. Only the terminal read is live:
-    # explicit checkpoint_id in aget_state returns the historical, replayable input.
     coordinates = dict(scope)
     seed = coordinates.pop("checkpoint_id")
     live = {**config, "configurable": coordinates}
@@ -247,13 +216,9 @@ async def _pinned_run_output(
     if owned(output):
         return output, True
     if _snapshot_checkpoint(output, scope) == seed:
-        # A partially resumed parallel step can still occupy its (older) input
-        # checkpoint. The live snapshot applies task writes to that exact seed.
         metadata = getattr(output, "metadata", None) or {}
         if metadata.get(CHECKPOINT_TENANT_KEY) in (None, tenant):
             return output, True
-    # Another authorized branch may have advanced this thread. Only inspect
-    # an output stamped by our physical run and company in the same namespace.
     async for state in agent.aget_state_history(live, filter=expected, limit=1):
         if owned(state):
             return state, False
@@ -265,7 +230,6 @@ async def _pinned_pending_writes(agent: Any, state: Any) -> list[PendingInputPay
         return []
     saver = getattr(agent, "checkpointer", None)
     if saver is None or not callable(getattr(saver, "aget_tuple", None)):
-        # Native and prepared graphs own their saver, including fence/lease limits.
         raise PendingInputStateUnavailable("pending input state unavailable")
     saved = await saver.aget_tuple(state.config)
     coordinates = state.config["configurable"]
@@ -308,13 +272,7 @@ async def pending_input_requested_events(
     except Exception as exc:
         raise PendingInputStateUnavailable("pending input state unavailable") from exc
 
-    # Historical snapshots include already answered interrupts. Pending writes on
-    # the verified output carry their current task status, even after a branch move.
     payloads = _interrupt_payloads_from_state(state) if live else []
-    # On the normal path ``state.tasks[].interrupts`` is already populated, so the
-    # checkpointer fallback (a second ``aget_tuple`` DB read against the shared
-    # checkpointer pool) is only needed when state carries no interrupts at all
-    # (e.g. checkpointer-recovered runs where interrupts live in pending_writes).
     if not payloads:
         _append_unique_payloads(
             payloads,

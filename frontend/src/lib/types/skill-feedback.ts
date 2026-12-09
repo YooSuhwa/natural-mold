@@ -1,5 +1,3 @@
-/** Phase 3 스킬 단위 휴먼 피드백 (표시 전용 — pass_rate/health 미반영). */
-
 export type SkillFeedbackRating = 'up' | 'down'
 
 export type SkillFeedbackMine = {

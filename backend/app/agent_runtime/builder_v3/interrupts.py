@@ -33,6 +33,5 @@ def decisions_to_builder_response(decisions: list[Decision]) -> Any:
     if first.type == "respond":
         return first.message or ""
     if first.type == "edit":
-        # builder edit 미사용 — approve fallback (graph 행동은 동일)
         return {"approved": True}
     return None

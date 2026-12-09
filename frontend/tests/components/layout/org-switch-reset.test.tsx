@@ -1,9 +1,3 @@
-/**
- * B-09 harness (plan 13.10/13.11): after an organization switch the previous
- * organization's id — and the ids of its resources — appear zero times in the
- * rendered DOM, the TanStack query cache, the Jotai store and web storage, and
- * in-flight org-scoped requests/streams are aborted.
- */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
@@ -103,7 +97,6 @@ function isAtom(value: unknown): value is ReadableAtom {
   )
 }
 
-/** Values of every atom exported from `src/lib/stores/*` in the given store. */
 function snapshotJotai(store: JotaiStore): string {
   const values: unknown[] = []
   for (const mod of ALL_STORE_MODULES) {
@@ -112,7 +105,6 @@ function snapshotJotai(store: JotaiStore): string {
       try {
         values.push([name, store.get(value)])
       } catch {
-        // write-only / derived atoms that need context are not state holders
       }
     }
   }
@@ -128,11 +120,6 @@ function snapshotStorage(): string {
   return JSON.stringify([dump(window.localStorage), dump(window.sessionStorage)])
 }
 
-/**
- * The org list itself legitimately names every org the user belongs to (the
- * switcher must list them); every other cached query must be free of the
- * previous org's ids.
- */
 function snapshotQueryCache(queryClient: QueryClient): string {
   return JSON.stringify(
     queryClient
@@ -165,7 +152,6 @@ function OrgScopedScreen() {
         ? [{ id: 'agent-prev-1', org_id: PREV_ORG }]
         : [{ id: 'agent-next-1', org_id: NEXT_ORG }],
   })
-  // Route-id-keyed queries (one polling) like the chat screen's.
   const conversationId = usePathname().match(/conversations\/([^/]+)/)?.[1] ?? null
   const messages = useQuery({
     queryKey: ['conversations', conversationId, 'messages'],
@@ -293,11 +279,9 @@ describe('organization switch reset (B-09)', () => {
     await screen.findByText(PREV_ORG)
     await screen.findByText('msg-of-conv-prev-1')
     await userEvent.click(screen.getByRole('button', { name: 'seed' }))
-    // Unobserved cache entries (closed screens) must be dropped, not refetched.
     queryClient.setQueryData(['artifacts', 'artifact-prev-1'], { id: 'artifact-prev-1' })
     queryClient.setQueryData(organizationQueryKeys.org(PREV_ORG), { id: PREV_ORG })
 
-    // Sanity: the previous org's ids really are present on every surface first.
     expect(capturedStore).not.toBeNull()
     expect(view.container.innerHTML).toContain('conv-prev-1')
     expect(snapshotQueryCache(queryClient)).toContain('agent-prev-1')
@@ -306,8 +290,6 @@ describe('organization switch reset (B-09)', () => {
     expect(snapshotStorage()).toContain(PREV_ORG)
     expect(streamSignal?.aborted).toBe(false)
 
-    // A request issued during the switch window (after unmount, before the
-    // new org mounts) must get an already-aborted signal.
     let signalDuringSwitch: AbortSignal | undefined
     let screenMountedDuringSwitch = true
     nav.state.duringReplace = () => {
@@ -323,12 +305,9 @@ describe('organization switch reset (B-09)', () => {
     expect(nav.replace).toHaveBeenCalledWith('/')
     expect(signalDuringSwitch?.aborted).toBe(true)
     expect(screenMountedDuringSwitch).toBe(false)
-    // After the switch, requests run again under the new generation.
     expect(withOrgScopeSignal('/api/agents')?.aborted).toBe(false)
-    // Atoms backed by web storage re-read it in the new store: empty.
     expect(capturedStore?.get(chatNavigatorStore.expandedAgentIdsAtom)).toEqual([])
 
-    // Let the polling query tick: it must not re-create a previous-route key.
     await new Promise((resolve) => setTimeout(resolve, 30))
 
     expectNoPreviousIds(view.container.innerHTML, 'dom')
@@ -343,14 +322,12 @@ describe('organization switch reset (B-09)', () => {
       ...window.location,
       assign,
     } as Location)
-    // The router ignores the replace: pathname stays on the previous route.
     nav.replace.mockImplementationOnce(() => undefined)
     setup()
     await screen.findByText(PREV_ORG)
     vi.useFakeTimers()
     try {
       fireEvent.click(screen.getByRole('button', { name: 'switch' }))
-      // Flush the mutation and the purge (microtasks only, no timer time).
       for (let i = 0; i < 10; i += 1) await act(() => vi.advanceTimersByTimeAsync(0))
       expect(screen.getByTestId('org-switching')).toBeInTheDocument()
       act(() => vi.advanceTimersByTime(LANDING_TIMEOUT_MS - 1))
@@ -406,7 +383,6 @@ describe('org-scoped request signal', () => {
     expect(withOrgScopeSignal('/api/agents')?.aborted).toBe(true)
     act(() => finishOrgSwitch())
     expect(withOrgScopeSignal('/api/agents')?.aborted).toBe(false)
-    // A token from the previous generation stays aborted.
     expect(signalForOrgScope(token, '/api/agents')?.aborted).toBe(true)
   })
 

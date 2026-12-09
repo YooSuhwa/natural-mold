@@ -899,8 +899,6 @@ _IMMUTABLE = ("room_execution_bindings", "room_assignment_runs")
 
 
 def _install_execution_guards() -> None:
-    # Keep the original live agent pair at admission; both references are
-    # snapshots afterwards so a later agent purge cannot rewrite history.
     db = op.get_bind()
     active_agent = (
         "SELECT 1 FROM room_agents a JOIN conversations c ON c.agent_id = a.agent_id "
@@ -948,8 +946,6 @@ def _install_execution_guards() -> None:
             "SELECT RAISE(ABORT, 'Room binding requires the invited agent'); END"
         )
     for table in _IMMUTABLE:
-        # PostgreSQL computes generated columns after BEFORE triggers, so compare
-        # the stored identity inputs. Terminal observation and quota stop each latch once.
         columns = [
             c["name"]
             for c in sa.inspect(db).get_columns(table)
@@ -1003,11 +999,10 @@ def _install_work_policies() -> None:
 def _require_unused_work_schema() -> None:
     db = op.get_bind()
     if db.dialect.name == "postgresql":
-        # Downgrading cannot drop another tenant's history or race a newly admitted request.
         op.execute("SET LOCAL row_security = off")
         tables = ", ".join((*_TABLES, "rooms", "token_usages", "approval_requests"))
         op.execute(sa.text(f"LOCK TABLE {tables} IN ACCESS EXCLUSIVE MODE"))
-    checks = [f"EXISTS (SELECT 1 FROM {table})" for table in _TABLES]  # noqa: S608 - frozen names
+    checks = [f"EXISTS (SELECT 1 FROM {table})" for table in _TABLES]
     checks.extend(
         (
             "EXISTS (SELECT 1 FROM rooms WHERE spend_cap_usd IS NOT NULL OR work_generation <> 0)",

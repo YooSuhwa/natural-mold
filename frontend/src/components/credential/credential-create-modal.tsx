@@ -24,23 +24,15 @@ import type { CredentialDefinition, FieldDef } from '@/lib/types/credential'
 interface CredentialCreateModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** Optional starting definition. Skips the catalog step. */
   presetDefinitionKey?: string
   initialName?: string
   initialData?: Record<string, unknown>
-  /** `oauthStarted`: the OAuth popup (`popup`) for the new credential is at the provider. */
   onCreated?: (
     credentialId: string,
     options?: { oauthStarted: boolean; popup: Window | null },
   ) => void
-  /** Start the OAuth authorization of a new OAuth-type credential right away (G-05). */
   authorizeOAuth?: boolean
-  /** Recheck a chat approval before continuing an already-started creation flow. */
   canContinue?: () => boolean
-  /**
-   * ``'system'`` posts to ``/api/system-credentials`` so the resulting row
-   * is operator-managed (Fix Agent / builder). Defaults to ``'user'``.
-   */
   mode?: 'user' | 'system'
 }
 
@@ -108,7 +100,6 @@ export function CredentialCreateModal({
 
   async function handleSubmit() {
     if (!definition || !canSubmit || canContinue?.() === false) return
-    // The popup opens inside the click, before any await (popup blockers).
     const popup = authorizeOAuth && definition.has_oauth ? openOAuthPopup() : null
     try {
       const cred = await create.mutateAsync({

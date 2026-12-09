@@ -153,8 +153,6 @@ export function createEmployee(
       posture.position.copy(poseOrigin);
       const targets = [button, cup];
       if (contact) {
-        // For a fixed button or a shared document, shift the torso over the feet.
-        // Recompute from the authored pose, so a held button cannot accumulate lean.
         for (let pass = 0; pass < 5; pass++) {
           let settled = true;
           for (const [i, target] of targets.entries()) {

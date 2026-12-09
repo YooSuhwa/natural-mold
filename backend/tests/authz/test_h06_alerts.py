@@ -74,10 +74,10 @@ async def test_company_limit_warns_company_admins_once_per_threshold(
     await _admit(db, agent)
     assert await _warnings() == []
 
-    await spend(db, "0.1", agent_id=agent)  # 8 of 10 = 80%
+    await spend(db, "0.1", agent_id=agent)
     await _admit(db, agent)
     await _admit(db, agent)
-    limit_alerts.reset_sent()  # another process: the stored row still dedupes
+    limit_alerts.reset_sent()
     limits.reset_cache()
     await _admit(db, agent)
     warnings = await _warnings()
@@ -86,7 +86,7 @@ async def test_company_limit_warns_company_admins_once_per_threshold(
     ]
     assert warnings[0][2]["scope"] == "tenant" and warnings[0][2]["limit"] == "10"
 
-    await spend(db, "2", agent_id=agent)  # 100%: blocked and warned
+    await spend(db, "2", agent_id=agent)
     await _admit(db, agent)
     assert [payload["threshold"] for _, _, payload in await _warnings()] == [80, 100]
 
@@ -97,7 +97,7 @@ async def test_user_limit_warns_the_user_and_org_admins_agent_limit_only_admins(
     await grant_org_role(db, OTHER.id, "admin")
     await set_member_limit(db, TEST_USER_ID, "10")
     await set_agent_limit(db, agent, "20")
-    await spend(db, "16", agent_id=agent)  # user 160% (straight to 100), agent 80%
+    await spend(db, "16", agent_id=agent)
     await _admit(db, agent)
     found = {
         (payload["scope"], payload["threshold"], user, org)
@@ -135,7 +135,6 @@ async def test_member_alerts_keep_legacy_month_in_its_org_and_dedupe_per_recipie
     month = LimitState("user", TEST_USER_ID, Decimal(10), Decimal(10), period_of({}, now))
     week = replace(month, period=period_of({}, now, kind="week"))
     await grant_org_role(db, OTHER.id, "admin")
-    # Only the member already saw the old monthly notification in the first organization.
     row = Notification(
         user_id=TEST_USER_ID,
         tenant_id=TEST_TENANT_ID,
@@ -151,7 +150,6 @@ async def test_member_alerts_keep_legacy_month_in_its_org_and_dedupe_per_recipie
         scope = replace(subject, org_id=org)
         await limit_alerts.send_alerts([week, month], scope)
         limit_alerts.reset_sent()
-        # A 100% crossing satisfies the lower threshold even after process restart.
         await limit_alerts.send_alerts(
             [replace(week, used=Decimal(8)), replace(month, used=Decimal(8))], scope
         )

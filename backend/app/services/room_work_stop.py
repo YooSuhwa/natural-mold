@@ -34,7 +34,6 @@ def _run_ids(assignment: RoomAssignment) -> Select[tuple[UUID]]:
 
 
 async def _latest_run_id(db: AsyncSession, assignment: RoomAssignment) -> UUID | None:
-    # A resumed run is a new physical run of the same assignment.
     return await db.scalar(
         _run_ids(assignment).order_by(RoomAssignmentRun.request_run_number.desc()).limit(1)
     )
@@ -79,7 +78,6 @@ async def _settle_status(
         and run.status in {"completed", "failed"}
         and run.cancel_requested_at is None
     ):
-        # The worker reached its own terminal state before it saw a cancellation request.
         assignment.status = run.status
         assignment.outcome = run.status
     else:
@@ -103,7 +101,6 @@ async def finish_requested_stop(
     ):
         return False
     await _settle_status(db, assignment, run)
-    # Queue/steer cleanup acquires the conversation lock in a separate transaction.
     assignment.hold_reason = "stop_cleanup"
     return True
 
@@ -139,7 +136,6 @@ async def _close_assignment_inputs(
             )
             .values(status="canceled", revision=ConversationRunInput.revision + 1)
         )
-        # Retain receipts. No later resume should release an instruction for a stopped run.
         await db.execute(
             update(ConversationRunSteer)
             .where(*own_steers, ConversationRunSteer.status.in_(("pending", "held")))
@@ -171,8 +167,6 @@ async def stop_assignment(db: AsyncSession, assignment: RoomAssignment) -> StopR
         )
         if conversation_id is None:
             raise ConflictError("ROOM_BINDING_MISSING", "배정에 연결된 대화를 찾을 수 없습니다.")
-        # Some worker paths already hold the conversation/run before observing the assignment.
-        # Keep the stop intent durable and retry rather than waiting in the reverse lock order.
         conversation = await db.scalar(
             select(Conversation)
             .where(Conversation.id == conversation_id, Conversation.source == "room")
@@ -206,7 +200,6 @@ async def stop_assignment(db: AsyncSession, assignment: RoomAssignment) -> StopR
             await request_cancel_run(db, run, reason="stop")
             return "stopping"
 
-    # The physical run is now terminal, so its leftover inputs can be retired safely.
     await _close_assignment_inputs(db, assignment, conversation_id)
     if assignment.hold_reason == "stop_cleanup":
         assignment.hold_reason = None

@@ -88,7 +88,6 @@ async def test_org_exit_and_room_grant_serialize(
     lab: RlsLab, monkeypatch: pytest.MonkeyPatch, exit_first: bool
 ) -> None:
     monkeypatch.setattr(settings, "db_rls_enabled", True)
-    # Both transactions finish before the OpenFGA worker acknowledges any projected share.
     authz = await bind_request_authz(AuthzService(Unavailable(), mode="enforce"))
     company, context, room_id = await _seed(lab)
     engine = create_async_engine(async_url(lab.app_url))

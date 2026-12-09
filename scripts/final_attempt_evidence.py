@@ -82,12 +82,12 @@ def _inventory(root: Path, *, excluded: frozenset[str] = frozenset()) -> dict[st
     files: list[dict[str, JSONValue]] = []
     try:
         opened_root = os.fstat(root_descriptor)
-        named_root = os.stat(root, follow_symlinks=False)  # noqa: PTH116 - identity check
+        named_root = os.stat(root, follow_symlinks=False)
         _validate_inventory_directory(opened_root)
         if not _same_directory_identity(opened_root, named_root):
             raise LifecycleError("inventory root identity changed before descent")
         _inventory_directory(root_descriptor, "", files, excluded)
-        named_root = os.stat(root, follow_symlinks=False)  # noqa: PTH116 - identity check
+        named_root = os.stat(root, follow_symlinks=False)
         _validate_inventory_directory(named_root)
         if not _same_directory_identity(opened_root, named_root):
             raise LifecycleError("inventory root identity changed after descent")
@@ -96,7 +96,9 @@ def _inventory(root: Path, *, excluded: frozenset[str] = frozenset()) -> dict[st
     finally:
         os.close(root_descriptor)
     files.sort(key=lambda item: str(item["path"]))
-    return {"files": files, "sha256": _digest_json({"files": files})}
+    inventory: dict[str, JSONValue] = {"files": list(files)}
+    inventory["sha256"] = _digest_json(inventory)
+    return inventory
 
 
 def _validate_inventory_directory(metadata: os.stat_result) -> None:
@@ -116,7 +118,7 @@ def _inventory_directory(
     files: list[dict[str, JSONValue]],
     excluded: frozenset[str],
 ) -> None:
-    for name in sorted(os.listdir(descriptor)):  # noqa: PTH208 - descriptor-bound enumeration
+    for name in sorted(os.listdir(descriptor)):
         before = os.stat(name, dir_fd=descriptor, follow_symlinks=False)
         relative = prefix + name
         if stat.S_ISDIR(before.st_mode):
@@ -228,7 +230,7 @@ def _validate_flat_attempt_directory(attempt_dir: Path) -> None:
     except (OSError, LedgerError) as error:
         raise LifecycleError("attempt directory cannot be descriptor-bound") from error
     try:
-        for name in os.listdir(descriptor):  # noqa: PTH208 - descriptor-bound enumeration
+        for name in os.listdir(descriptor):
             metadata = os.stat(name, dir_fd=descriptor, follow_symlinks=False)
             if stat.S_ISDIR(metadata.st_mode):
                 raise LifecycleError("seal attempt contains a nested directory")
@@ -249,7 +251,7 @@ def _bind_export_directory(repo_root: Path, raw: str, expected_name: str) -> Pat
         raise LifecycleError("E2E export directory cannot be descriptor-bound") from error
     try:
         metadata = os.fstat(descriptor)
-        named = os.stat(directory, follow_symlinks=False)  # noqa: PTH116 - no-follow identity check
+        named = os.stat(directory, follow_symlinks=False)
         if (
             not stat.S_ISDIR(metadata.st_mode)
             or not stat.S_ISDIR(named.st_mode)
@@ -307,13 +309,13 @@ def _validate_export_tree(directory: Path, export: Mapping[str, JSONValue]) -> s
         raise LifecycleError("final-attempt E2E export inventory is invalid")
     complete: list[dict[str, JSONValue]] = []
     for entry in independent:
-        if not isinstance(entry, dict):
+        if not isinstance(entry, dict) or not isinstance(size := entry.get("size"), int):
             raise LifecycleError("final-attempt E2E export inventory is invalid")
         complete.append(
             {
                 "path": str(entry.get("path")),
                 "sha256": str(entry.get("sha256")),
-                "size_bytes": int(entry.get("size", -1)),
+                "size_bytes": size,
             }
         )
     complete.sort(key=lambda item: (item["path"] != "export-manifest.json", str(item["path"])))
@@ -392,7 +394,7 @@ def _validated_f2_e2e_projects(
                     if set(receipt) != E2E_KEYS:
                         raise LifecycleError("F2 E2E child final schema is invalid")
                     validate_payload(
-                        receipt,
+                        dict(receipt),
                         repository_root=repo_root,
                         receipt_path=attempt_dir / path.name,
                     )
@@ -418,7 +420,7 @@ def _external_exports(repo_root: Path, attempt_dir: Path, attempt_id: str) -> li
         try:
             receipt_paths = [
                 attempt_dir / name
-                for name in sorted(os.listdir(descriptor))  # noqa: PTH208 - bound dirfd
+                for name in sorted(os.listdir(descriptor))
                 if name.endswith(".json")
             ]
         finally:
@@ -450,6 +452,8 @@ def _external_exports(repo_root: Path, attempt_dir: Path, attempt_id: str) -> li
         absolute = receipt.get("export_directory_absolute")
         tree_hash = receipt.get("export_tree_sha256")
         project = receipt.get("project")
+        if not isinstance(project, str):
+            raise LifecycleError("E2E export project is invalid")
         suffix = {
             "scripted-full": "scripted",
             "scripted-capture": "capture",
@@ -485,7 +489,7 @@ def _external_exports(repo_root: Path, attempt_dir: Path, attempt_id: str) -> li
             raise LifecycleError("E2E export hashes disagree with the run receipt")
         try:
             validate_export(export, str(project), repo_root)
-            validate_payload(receipt, repository_root=repo_root, receipt_path=receipt_path)
+            validate_payload(dict(receipt), repository_root=repo_root, receipt_path=receipt_path)
         except (ManifestValidationError, OSError, ValueError) as error:
             raise LifecycleError("final-attempt E2E export failed canonical validation") from error
         exports.append(
@@ -555,8 +559,8 @@ def _failure_receipt(path: Path, attempt_dir: Path, attempt_id: str, kind: str, 
             if (
                 not isinstance(receipt.get("failing_check"), str)
                 or not receipt.get("failing_check")
-                or not isinstance(receipt.get("export_hashes"), dict)
-                or not set(receipt["export_hashes"]).intersection(
+                or not isinstance(hashes := receipt.get("export_hashes"), dict)
+                or not set(hashes).intersection(
                     {"f3-scripted.json", "f3-capture.json", "f3-live.json"}
                 )
                 or not _valid_hash_bindings(
@@ -643,10 +647,10 @@ def _valid_hash_bindings(
             or Path(name).name != name
             or not isinstance(binding, dict)
             or set(binding) != {"size_bytes", "sha256"}
-            or not isinstance(binding.get("size_bytes"), int)
-            or binding["size_bytes"] < 0
-            or not isinstance(binding.get("sha256"), str)
-            or SHA64.fullmatch(binding["sha256"]) is None
+            or not isinstance(size := binding.get("size_bytes"), int)
+            or size < 0
+            or not isinstance(digest := binding.get("sha256"), str)
+            or SHA64.fullmatch(digest) is None
         ):
             return False
         try:

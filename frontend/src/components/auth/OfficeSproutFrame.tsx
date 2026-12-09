@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { OfficeSproutPortrait, type SproutPose } from './OfficeSproutPortrait'
 import { OfficeSproutSignals } from './office-sprout-signals'
 
-/** This frame observes focus and receives only geometry from the public identifier field. */
 export function OfficeSproutFrame({ children }: { children: ReactNode }) {
   const frame = useRef<HTMLDivElement>(null)
   const mascot = useRef<HTMLDivElement>(null)

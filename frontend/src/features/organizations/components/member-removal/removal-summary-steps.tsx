@@ -6,7 +6,6 @@ import { useTranslations } from 'next-intl'
 import { Textarea } from '@/components/ui/textarea'
 import type { MemberExitPreview } from '@/lib/types/member-exit'
 
-/** Step 2 (S15): what the removal revokes and stops — read-only, from the preview. */
 export function RemovalEffectsStep({ preview }: { preview: MemberExitPreview }) {
   const t = useTranslations('orgAdmin.memberRemoval.effects')
   const items = [
@@ -41,7 +40,6 @@ interface ConfirmStepProps {
   onReason: (value: string) => void
 }
 
-/** Step 3 (S15): governance reason (audited) and the final summary. */
 export function RemovalConfirmStep({
   name,
   transfers,

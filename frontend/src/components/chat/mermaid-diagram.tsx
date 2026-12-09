@@ -32,16 +32,11 @@ export function MermaidDiagram({ code }: MermaidDiagramProps) {
   const [svg, setSvg] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  // resolvedTheme이 hydration 직전엔 undefined → 'default'로 폴백 (SSR과 일치).
-  // mounted 후 'dark'로 바뀌면 effect deps 변경으로 자연스럽게 재렌더.
   const mermaidTheme: MermaidTheme = resolvedTheme === 'dark' ? 'dark' : 'default'
 
   useEffect(() => {
     ensureInitialized(mermaidTheme)
     let cancelled = false
-    // P1-C polish — explicit promise handle so cleanup can also rely on the
-    // cancelled flag for any in-flight tail callbacks. mermaid.render returns
-    // a Promise; we let it settle but ignore results once cancelled.
     const renderPromise = mermaid.render(`mermaid-${id}`, code)
     renderPromise
       .then(({ svg }) => {

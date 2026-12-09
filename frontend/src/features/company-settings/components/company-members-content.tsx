@@ -28,7 +28,6 @@ import { CompanyInvitations } from './company-invitations'
 
 const ROLES: readonly TenantRole[] = ['admin', 'auditor']
 
-/** S06 company members, company admin/auditor roles and company invitations (admins only). */
 export function CompanyMembersContent() {
   const t = useTranslations('orgAdmin.companySettings.members')
   return (

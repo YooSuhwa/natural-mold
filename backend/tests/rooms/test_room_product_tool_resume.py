@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.room_clock_approval import bind_run_clock
-from app.agent_runtime.streaming import _interrupt_to_standard_chunk  # noqa: PLC2701
+from app.agent_runtime.streaming import _interrupt_to_standard_chunk
 from app.approvals import room_product_tool_resume, service
 from app.authz.conversation_agent_checks import bind_request_authz
 from app.authz.fake import FakeAuthz
@@ -343,8 +343,6 @@ async def test_clock_pin_cannot_be_used_from_another_requesters_physical_run(
         db, context, rows.approval, slot, policy
     )
 
-    # Keep the agent, room, conversation and signed-in requester unchanged. Only the
-    # physical run carrying the resource pin now belongs to a different person.
     rows.run.user_id = OTHER_USER_ID
     await db.flush()
     with pytest.raises(AppError) as denied:
@@ -421,7 +419,7 @@ async def test_child_authority_requires_audit_of_its_actual_parent(
     from app.models.audit_event import AuditEvent
     from app.models.conversation_run import ConversationRun
     from app.services.room_work import dispatch_room_assignment
-    from tests.rooms.test_room_approval_decision import _pause  # noqa: PLC2701
+    from tests.rooms.test_room_approval_decision import _pause
 
     rows, _, _ = await _pause(db, monkeypatch)
     approval = rows.approval

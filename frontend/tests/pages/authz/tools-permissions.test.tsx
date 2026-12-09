@@ -4,8 +4,6 @@ import { ToolsPageClient } from '@/app/tools/_components/tools-page-client'
 import { ApiError } from '@/lib/api/errors'
 import type { ToolInstance } from '@/lib/types/tool'
 
-/** Plan 13.9 row 7 — tool catalog/detail/create/test-run: list can_use, test can_edit,
- * create cap_create_tool. */
 const state = vi.hoisted(() => ({
   tool: null as unknown,
   error: null as unknown,
@@ -107,7 +105,6 @@ describe('tool detail by permission level', () => {
     expect(await screen.findByRole('button', { name: '실행' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '삭제' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /공유 설정 열기/ })).not.toBeInTheDocument()
-    // Tool editors set the tool's own approval default.
     await userEvent.selectOptions(screen.getByLabelText('승인 기본값'), 'always')
     expect(state.approvalDefault).toHaveBeenCalledWith({ id: 'tool-1', value: { mode: 'always' } })
   })

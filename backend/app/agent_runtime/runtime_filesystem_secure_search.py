@@ -47,7 +47,7 @@ def _walk(
     prefix: tuple[str, ...] = (),
 ) -> Iterator[tuple[tuple[str, ...], int, os.stat_result]]:
     try:
-        names = sorted(os.listdir(descriptor))  # noqa: PTH208 -- dirfd pins the directory
+        names = sorted(os.listdir(descriptor))
     except OSError:
         return
     for name in names:

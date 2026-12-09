@@ -77,9 +77,6 @@ async def _stored(agent: Any, config: RunnableConfig) -> list[BaseMessage]:
     return (await agent.aget_state(config)).values["messages"]
 
 
-# --- ② what goes to the model ---------------------------------------------------------
-
-
 async def test_identifiers_are_replaced_only_in_the_request() -> None:
     model = _model(AIMessage(content="확인했습니다."))
 
@@ -126,9 +123,6 @@ async def test_observe_mode_changes_nothing_and_records() -> None:
 
     assert RRN in _text(model.seen[0])
     assert {(d.entity, d.action) for d in guard.decisions} == {("RRN", "warn")}
-
-
-# --- ③④ tools -------------------------------------------------------------------------
 
 
 @tool
@@ -206,11 +200,7 @@ async def test_tool_results_are_redacted_before_the_model_and_the_history() -> N
     assert RRN not in _text(model.seen[1])
 
 
-# --- paths the middleware does not cover by registration alone (plan §3.4.1) -------------
-
-
 async def test_a_declarative_subagent_gets_its_own_guard() -> None:
-    # ② only, so the root's ③ check cannot hide a missing child guard.
     send_only = RuleSet("send-only", 1, (Rule("ids", ("kr",), frozenset({"llm_send"}), "redact"),))
     child = _model(AIMessage(content="하위 작업 완료"))
     call = {
@@ -230,7 +220,6 @@ async def test_a_declarative_subagent_gets_its_own_guard() -> None:
 
 
 async def test_the_summary_call_is_guarded() -> None:
-    # A tiny context window makes Deep Agents summarize the earlier turns with the model.
     model = _model(
         AIMessage(content="요약: 고객 정보를 확인함"),
         AIMessage(content="답변"),
@@ -254,9 +243,6 @@ async def test_the_summary_call_is_guarded() -> None:
     assert len(model.seen) >= 2, "the summarizer did not run"
     for request in model.seen:
         assert RRN not in _text(request)
-
-
-# --- set-up ----------------------------------------------------------------------------
 
 
 def test_guardrails_are_off_by_default_and_only_for_standard_agents(
@@ -286,9 +272,6 @@ def test_the_sync_agent_api_is_refused() -> None:
     middleware = GuardrailMiddleware(Guard(KR_DEFAULT, None))
     with pytest.raises(RuntimeError, match="async"):
         middleware.wrap_model_call(object(), lambda request: request)
-
-
-# --- actions ---------------------------------------------------------------------------
 
 
 def test_overlapping_findings_take_the_strongest_action() -> None:
@@ -323,9 +306,6 @@ def test_hashes_are_stable_within_a_company_and_differ_across_companies() -> Non
     assert first.startswith("번호 [주민등록번호:") and RRN not in first
 
 
-# --- model calls outside the agent (plan §3.4.1) ------------------------------------------
-
-
 class _FakeDb:
     def __init__(self, profile: str) -> None:
         self.profile = profile
@@ -336,7 +316,7 @@ class _FakeDb:
         from app.models.guardrail_template import AgentGuardrailBinding
 
         if model is AgentGuardrailBinding:
-            return None  # no agent choice: the installation default applies
+            return None
         return SimpleNamespace(id=key, runtime_profile=self.profile, settings={})
 
 

@@ -41,8 +41,6 @@ class _MemoryShapeInput(BaseModel):
         max_length=120,
         description="A short subject key such as a project, tool or company name.",
     )
-    # Plan 15 (5.3-1): the run's messages, injected by the tool node (never by the model),
-    # so the server can tell whether outside content reached the conversation.
     state: Annotated[dict | None, InjectedState] = None
 
 
@@ -210,7 +208,7 @@ def build_memory_tools(
                 await db.rollback()
                 return payload("memory_rejected", reason_code=exc.code)
             if origin == "tool_derived":
-                await db.commit()  # keep the conversation's outside-content mark
+                await db.commit()
             if result.kind == "rejected":
                 return payload("memory_rejected", reason_code=result.reason)
             if result.kind == "proposed" and result.proposal is not None:
@@ -265,8 +263,6 @@ def build_memory_tools(
             scope="agent", content=content, reason=reason, state=state, kind=kind, topic=topic
         )
 
-    # D3-b: only the tiers the run's path is connected to get a write tool. A resumed
-    # schedule keeps the schedule's path, so the shared memo is proposed from chat only.
     path_now = "trigger" if is_trigger_mode or run_path == "trigger" else run_path
     access = memory_access(path_now)
     memo = agent_memo_proposals and agent_uuid is not None and path_now == "chat"

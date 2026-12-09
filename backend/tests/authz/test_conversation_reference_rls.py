@@ -180,7 +180,6 @@ async def _live_agent_permission(
                 )
                 authz = AuthzService.from_settings(fga, config)
                 monkeypatch.setattr(conversation_agent_checks, "runtime_authz", lambda: authz)
-                # Seed the outer run's memo as a chat request would before giving out tools.
                 with fresh_run_decision_scope():
                     await conversation_agent_checks.require_agent_run(scope.context, scope.agent_id)
                     yield fga, owner
@@ -247,7 +246,6 @@ async def test_only_the_live_runner_can_use_its_earlier_rooms_and_versions(
             ).one()
             assert (bypass, superuser) == (False, False)
             assert await db.scalar(sa.text("SELECT row_security_active('conversations')"))
-        # Every count, path and label has the same scope as direct reads.
         titles = await tools["search_conversations"].ainvoke({})
         files = await tools["list_artifacts"].ainvoke({})
         assert titles.count("\n- ") == files.count("\n- ") == 1
@@ -297,7 +295,6 @@ async def test_only_the_live_runner_can_use_its_earlier_rooms_and_versions(
         with lab.admin.begin() as db:
             db.execute(sa.update(User).where(User.id == owner).values(preferences={}))
         assert own.label in await tools["search_conversations"].ainvoke({})
-        # The actual checkpointer and its app-role gate cooperate on a mixed history.
         with lab.admin.begin() as db:
             db.execute(
                 sa.insert(ConversationRun).values(

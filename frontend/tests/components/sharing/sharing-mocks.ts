@@ -53,7 +53,6 @@ export function accessList(overrides: Partial<AccessList> = {}): AccessList {
   }
 }
 
-/** Fail the test on any React / Base UI accessibility or prop warning. */
 export function trapConsole() {
   const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)

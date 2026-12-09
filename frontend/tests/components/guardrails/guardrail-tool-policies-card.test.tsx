@@ -43,7 +43,6 @@ function editor() {
   return within(document.querySelector('[data-tool-policy-editor]') as HTMLElement)
 }
 
-// The targets load after the card: wait for the option before choosing it.
 async function pick(key: string) {
   const add = await screen.findByLabelText('정책 추가')
   await waitFor(() => expect(add.querySelector(`option[value="${key}"]`)).not.toBeNull())
@@ -80,7 +79,6 @@ describe('GuardrailToolPoliciesCard (회사 도구별 정책)', () => {
     await pick('mcp:t1')
     expect(editor().getByText('Mail · send')).toBeInTheDocument()
     expect(editor().getByText('외부 변경')).toBeInTheDocument()
-    // Nothing chosen yet: there is nothing to save.
     expect(editor().getByRole('button', { name: '저장' })).toBeDisabled()
 
     await userEvent.click(editor().getByRole('checkbox', { name: '묻지 않기' }))
@@ -113,7 +111,6 @@ describe('GuardrailToolPoliciesCard (회사 도구별 정책)', () => {
     await pick('mcp:t1')
     await userEvent.click(editor().getByRole('checkbox', { name: '묻지 않기' }))
     await userEvent.click(editor().getByRole('checkbox', { name: '조건부' }))
-    // The last mode cannot be unchecked.
     await userEvent.click(editor().getByRole('checkbox', { name: '항상 묻기' }))
 
     expect(editor().getByLabelText('기본 단계')).toHaveValue('always')
@@ -158,7 +155,6 @@ describe('GuardrailToolPoliciesCard (회사 도구별 정책)', () => {
     ).toBeInTheDocument()
     expect(toolPoliciesApi.save).not.toHaveBeenCalled()
 
-    // A changed draft is asked about again.
     await userEvent.selectOptions(editor().getByLabelText('사용 여부'), 'on')
     expect(editor().queryByText(/적용되지 않습니다/)).not.toBeInTheDocument()
     await userEvent.selectOptions(editor().getByLabelText('사용 여부'), 'off')
@@ -209,7 +205,6 @@ describe('GuardrailToolPoliciesCard (회사 도구별 정책)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'send 정책 편집' }))
     expect(editor().getByRole('checkbox', { name: '묻지 않기' })).not.toBeChecked()
     expect(editor().getByLabelText('기본 단계')).toHaveValue('always')
-    // Unchanged: nothing to save.
     expect(editor().getByRole('button', { name: '저장' })).toBeDisabled()
     await userEvent.click(editor().getByRole('button', { name: '정책 삭제' }))
 

@@ -46,7 +46,6 @@ export function OrganizationSwitcher() {
     </span>
   ) : null
 
-  // Nothing to switch to: show where the user is, without a menu.
   if (organizations.length === 1 && activeOrganization) {
     return (
       <SidebarGroup className="py-0">

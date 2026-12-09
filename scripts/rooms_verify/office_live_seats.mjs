@@ -1,4 +1,3 @@
-// Compare the roster, room commands and real Three.js employees on the same room page.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
@@ -13,7 +12,6 @@ const costume = {
 }
 const sorted = (values) => [...values].sort()
 
-// Use Three's public devtools observer; the probe never drives the scene.
 function observeSeatModels() {
   const hook = new EventTarget()
   window.__THREE_DEVTOOLS__ = hook
@@ -191,7 +189,6 @@ async function verifyOverflow(context, room, order, initialActive, fixture) {
     await expect.poll(async () => {
       const row = (await activeRows(context, room)).find(row => row.assignment_id === assignment)
       if (!row) return true
-      // A worker that stopped without a confirmed result needs the request owner's decision.
       if (!confirmed && row.wait_reason === 'result_unknown') {
         await sendCommand(context, room, 'room_confirm', {
           taskId: row.task_id, expectedAssignmentId: assignment, decision: 'failure',
@@ -241,8 +238,6 @@ async function verifyOverflow(context, room, order, initialActive, fixture) {
     const panel = page.locator('.real-person-panel')
     const taskLink = panel.locator('[data-office-assignment-id="' + overflowTask + '"] a')
     await expect.poll(async () => {
-      // A required fresh snapshot clears the selected panel while permissions are rechecked.
-      // Reopen it from the authorized roster when the actual assignment is available again.
       if (!(await panel.isVisible()) && await listOnly.isVisible()) await listOnly.click()
       return await taskLink.count() === 1 ? await taskLink.getAttribute('href') : ''
     }, timeout).toContain(overflowTask)
@@ -253,7 +248,6 @@ async function verifyOverflow(context, room, order, initialActive, fixture) {
     await panel.getByRole('button', { name: '패널 닫기' }).click()
     await cancel(outside[0])
 
-    // A later-numbered desk starts resting earlier than a lower-numbered desk.
     const oldest = first[4], newer = first[2]
     for (const id of [oldest, newer]) {
       await cancel(id)

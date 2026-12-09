@@ -96,7 +96,7 @@ async def paired_then_lost(
     harness, input_id = await queue_harness(db, tmp_path, monkeypatch)
     run_id = await claim(db, harness)
     cfg = await ekit.entry_cfg(harness)
-    target = conversation_run_worker._execution_target(  # noqa: SLF001
+    target = conversation_run_worker._execution_target(
         run_id, harness.seeded.request.conversation_id, cfg
     )
     started = await start.start_owned_run(
@@ -109,7 +109,7 @@ async def paired_then_lost(
         ),
         worker_instance_id="worker-before-restart",
         started_at=0.0,
-        transition=conversation_run_worker._transition_to_running,  # noqa: SLF001
+        transition=conversation_run_worker._transition_to_running,
     )
     assert started.started and started.executor is not None
     lost = get_prepared_run_registry()

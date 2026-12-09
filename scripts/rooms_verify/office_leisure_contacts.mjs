@@ -1,4 +1,3 @@
-/** Measure the production actor and prop geometry using two agent appearances saved by the editor. */
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -228,7 +227,6 @@ async function inspectScene({ saved, key, actorSlot, interrupt }) {
     return handMeshes[i][0].parent;
   }
   function checkBodyClearance(i, prop, label, seconds) {
-    // Sample the rendered prop surface against the actor's actual scaled jelly profile.
     if (Math.round(seconds * 25) % 8) return;
     const inverse = bodyGroup(i).matrixWorld.clone().invert();
     const vertex = vector.clone(),
@@ -675,7 +673,6 @@ const browser = await chromium.launch();
 mkdirSync(output, { recursive: true });
 try {
   const page = await browser.newPage({ locale: "ko-KR" });
-  // Import the same Vite modules as the scene, without competing with a second WebGL render loop.
   const route = new URL("/office/geometry-acceptance", sceneUrl).href;
   await page.route(route, (request) =>
     request.fulfill({

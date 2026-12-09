@@ -17,7 +17,6 @@ const returnAt = 4.05;
 const end = 6;
 const ease = MathUtils.smoothstep;
 
-/** The authorized reader supplies cues. This controller only moves the physical letter. */
 export function courierDelivery(
   bird: ReturnType<typeof pigeon>,
   mail: Group,
@@ -89,7 +88,6 @@ export function courierDelivery(
     pickupAt.copy(rest).add(deskCorner).sub(billAt);
     bird.rig.quaternion.copy(restRotation);
     perch.worldToLocal(desk.copy(notice.target));
-    // The extended right wing points along the bird's local +X axis.
     const facing = Math.atan2(desk.x - rest.x, desk.z - rest.z) - Math.PI / 2;
     aimRotation.setFromEuler(angles.set(-0.09, facing, -0.065));
     flightRotation.setFromEuler(angles.set(0.22, facing + Math.PI / 2, 0));
@@ -160,8 +158,6 @@ export function courierDelivery(
       else begin(notice);
     },
     retainDeliveries(authorized: ReadonlySet<string>) {
-      // The demo outfit includes a sample letter. In live rooms only the
-      // envelope on the counter participates in assignment delivery.
       live = true;
       bird.sampleLetter.visible = false;
       if (!active) mail.visible = false;

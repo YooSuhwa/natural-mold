@@ -24,7 +24,6 @@ export const featureSettingKeys = {
   organization: (orgId: string) => [...organizationQueryKeys.orgAll(orgId), 'features'] as const,
 }
 
-/** What applies to the signed-in user in the active organization. */
 export function useMySettings() {
   return useQuery({
     queryKey: featureSettingKeys.mine,
@@ -40,29 +39,23 @@ function valueOf(settings: MySettings | undefined, key: string): SettingValue | 
   return settings?.settings.find((item) => item.key === key)?.value
 }
 
-/** A feature is shown only once the server says it is on; while loading it is off. */
 export function useFeatureEnabled(key: string): boolean {
   const query = useMySettings()
   return !query.isError && valueOf(query.data, key) === true
 }
 
-/** Whether agents can add inbox entries while the user has the conversation open. */
 export function useAgentInboxAccepting(): boolean {
   const { data } = useMySettings()
   if (data?.inbox_agent_sources_enabled !== undefined) return data.inbox_agent_sources_enabled
-  // The first inbox-capable servers exposed this stop through the conversation-messages
-  // registry entry. A company may turn C3 off while still accepting child results.
   const messaging = data?.settings.find((setting) => setting.key === 'chat.conversation_messages')
   return messaging !== undefined && messaging.reason !== 'operator_stop'
 }
 
-/** Whether this installation lets "지금 반영" carry attachments and references; off while loading. */
 export function useSteerAttachmentsEnabled(): boolean {
   const query = useMySettings()
   return !query.isError && query.data?.steer_attachments_enabled === true
 }
 
-/** One setting as it applies to me, with the layer that blocks it when it is off. */
 export function useMySetting(key: string): MySetting | undefined {
   return useMySettings().data?.settings.find((item) => item.key === key)
 }
@@ -89,12 +82,10 @@ export function useCompanyFeatures(tenantId: string) {
 
 export interface FeatureWrite {
   key: string
-  /** A switch's boolean or a limit's choice; `null` follows the layer above again. */
   value: SettingValue | null
   version: string
 }
 
-/** A feature the company or organization changes also changes what applies to me. */
 function useRefreshMine() {
   const queryClient = useQueryClient()
   return () =>

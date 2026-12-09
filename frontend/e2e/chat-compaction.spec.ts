@@ -18,33 +18,12 @@ import {
   waitForRunStatus,
 } from './langgraph-v3-helpers'
 
-// Auto-compaction marker E2E (dev-plan-context-compaction-marker.md).
-//
-// deepagents' SummarizationMiddleware compacts the message history once the
-// token count crosses 85% of ``model.profile["max_input_tokens"]`` — which Moldy
-// sources from ``models.context_window`` (Phase 0). To make compaction fire
-// deterministically in CI we register a *dedicated* keyless scripted model with a
-// small context window and bind a throwaway agent to it. Deep Agents 0.7.30+ counts
-// the system prompt and tool schemas against the input budget and fails a request
-// that still does not fit after compaction, so the window must hold that overhead:
-// each padded turn is about 45% of the window (approximate count, 4 chars per
-// token), so the second warm-up crosses the 85% trigger and every later turn
-// compacts again while the compacted request still fits. The model is unique per run (no mutation of the
-// shared seeded scripted model), so this stays isolated even under parallel
-// workers.
 const SCRIPTED_PROVIDER = 'e2e_scripted'
 const COMPACTION_CONTEXT_WINDOW = 24_000
-// ``E2E_SLOW_STREAM`` makes the scripted model stream its answer in ~0.75s chunks
-// (≈4.5s total), keeping the run activity strip mounted long enough to observe the
-// transient compaction pill before the run finishes.
 const SLOW_STREAM_MARKER = 'E2E_SLOW_STREAM'
 const CONTEXT_PADDING = '이것은 컨텍스트를 채우기 위한 아주 긴 질문입니다 '.repeat(1_600)
-// Same i18n strings the components render (frontend/messages/ko.json):
-//  - chat.activity.compaction  → run activity strip pill (running + complete)
-//  - chat.compaction.summary   → permanent marker on the compacted turn
 const COMPACTION_RUNNING_TEXT = '이전 대화를 압축하는 중'
 const COMPACTION_SUMMARY_TEXT = '이전 대화를 요약해 컨텍스트를 정리했어요'
-// The scripted model's generic reply (app/agent_runtime/e2e_scripted_model.py).
 const SCRIPTED_GENERIC_REPLY = 'E2E scripted document model is ready.'
 const SCRIPTED_SLOW_REPLY = 'E2E slow stream completed after detached navigation.'
 const RUNTIME_POLICY_CAPTURE_VIEWPORTS = [375, 768, 1280] as const
@@ -188,9 +167,6 @@ async function enableHistoryArchive(
   }
 }
 
-// Warm-up turns use the scripted model's instant generic reply, which finishes
-// faster than ``/runs/active`` can be polled — so completion is observed via the
-// UI (the Nth identical reply has rendered) rather than the run-status API.
 async function sendAndAwaitReply(
   page: Page,
   text: string,
@@ -240,13 +216,9 @@ test.describe('Auto-compaction marker', () => {
     try {
       await page.goto(`/agents/${setup.agentId}/conversations/${setup.conversationId}`)
 
-      // Warm up the thread so the history crosses the compaction trigger.
       await sendAndAwaitReply(page, `${CONTEXT_PADDING} [warmup 1]`, 1)
       await sendAndAwaitReply(page, `${CONTEXT_PADDING} [warmup 2]`, 2)
 
-      // Capture the first compaction while the slow stream keeps the transient
-      // activity strip visible. ``run.start`` supplies the accepted id even when
-      // the backend completes a fast run before active-run polling begins.
       const firstRunId = await sendMessageForRun(
         page,
         setup.conversationId,
@@ -265,7 +237,6 @@ test.describe('Auto-compaction marker', () => {
         timeout: 30_000,
       })
 
-      // A subsequent long turn must compact again and retain both Korean markers.
       const secondRunId = await sendMessageForRun(
         page,
         setup.conversationId,
@@ -285,8 +256,6 @@ test.describe('Auto-compaction marker', () => {
       await expect(page.getByText(SCRIPTED_GENERIC_REPLY, { exact: true })).toHaveCount(3)
       await captureBoundedCompactionState(page, testInfo, summarization)
 
-      // A normal interaction after compaction must still finish safely rather
-      // than leaving the conversation at a summary/checkpoint boundary.
       const followUpRunId = await sendMessageForRun(
         page,
         setup.conversationId,
@@ -302,9 +271,6 @@ test.describe('Auto-compaction marker', () => {
       expect(errors.network).toEqual([])
       expect(errors.page).toEqual([])
     } finally {
-      // The fixture is dedicated to this test: deleting only archives the agent (B-08),
-      // which keeps holding the model, so purge it before deleting the model. The
-      // isolated lane's throwaway database is the final cleanup boundary.
       await purgeAgentAndModel(request, setup.csrfHeaders, setup.agentId, setup.modelId)
     }
   }

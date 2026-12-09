@@ -61,7 +61,7 @@ async def test_stream_tail_and_run_completion_share_one_visible_commit(
         monkeypatch.setattr(run_jobs, "async_session", fixture.sessions)
         monkeypatch.setattr(settings, "chat_run_execution", "worker")
         worker = Worker(maker=fixture.sessions, types=(API_JOB,), concurrency=1)
-        await worker._beat_worker()  # noqa: SLF001 - announce the test worker before admission
+        await worker._beat_worker()
         site.forget_workers()
         xmin = literal_column("xmin::text")
         try:
@@ -99,7 +99,6 @@ async def test_stream_tail_and_run_completion_share_one_visible_commit(
                     job = (
                         await reader.execute(select(Job).where(Job.resource_id == str(run_id)))
                     ).scalar_one()
-                    # Other test fixtures can leave jobs behind in the same disposable lane.
                     job.run_after = datetime(1970, 1, 1, tzinfo=UTC)
                     await reader.commit()
                 assert await worker.run_once() == 1

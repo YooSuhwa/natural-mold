@@ -141,9 +141,6 @@ async def _audit(
     )
 
 
-# --- company policy ---------------------------------------------------------------------
-
-
 def _policy_snapshot(tenant: Tenant) -> dict[str, Any] | None:
     saved = guardrail_policy.policy_from_settings(tenant.settings)
     return guardrail_policy.policy_to_settings(saved) if saved else None
@@ -220,9 +217,6 @@ async def update_policy(
     result = await policy_view(db, tenant)
     await db.commit()
     return result
-
-
-# --- company templates ------------------------------------------------------------------
 
 
 def _template_out(template: GuardrailTemplate) -> GuardrailTemplateOut:
@@ -532,9 +526,6 @@ async def revert_template(
     return _template_out(template)
 
 
-# --- agent bindings ---------------------------------------------------------------------
-
-
 async def _agent(db: AsyncSession, agent_id: uuid.UUID, scope: OrgContext) -> Agent:
     agent = await db.scalar(
         select(Agent).where(Agent.id == agent_id, private_scope_predicate(Agent, scope))
@@ -570,7 +561,6 @@ async def _binding_out(db: AsyncSession, agent: Agent) -> AgentGuardrailOut:
     binding = _binding_snapshot(await db.get(AgentGuardrailBinding, agent.id))
     effective = await guardrail_policy.resolve(db, agent.tenant_id, agent.id, agent.runtime_profile)
     choices = await template_choices(db, agent.tenant_id)
-    # Named like the choice it came from, not by its reference.
     effective_name = next(
         (item.name for item in choices if effective and item.ref == effective.template),
         effective.template if effective else "",

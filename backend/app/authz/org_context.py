@@ -57,8 +57,6 @@ async def resolve_org_context(
     """
     query = active_memberships(user.id).execution_options(populate_existing=True)
     if not db.identity_map and not db.new:
-        # No caller holds an entity for this query to refresh. Membership selection
-        # needs only each primary key (always loaded by the ORM) and lifecycle status.
         query = query.options(load_only(Organization.status), load_only(Tenant.status))
     if cookie is not None:
         try:
@@ -82,8 +80,6 @@ async def resolve_org_context(
                 )
             ).first()
         if membership is None:
-            # Plan 8.1: a suspended company denies every request with tenant_suspended,
-            # including members whose fallback found no active company to pick.
             membership = (
                 await db.execute(query.where(Tenant.status == "suspended").limit(1))
             ).first()

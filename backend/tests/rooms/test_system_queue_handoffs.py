@@ -35,8 +35,6 @@ from tests.rooms.room_execution_fixture import next_room_attempt, seed_unit_room
 async def _claimed_resume(
     db: AsyncSession, source: str
 ) -> tuple[ConversationRunInput, ConversationRun, UUID]:
-    # The previous and current turns legitimately have the same owner, tenant,
-    # conversation and agent. Only the physical run distinguishes this retry.
     conversation = await db.get(Conversation, await seed_conversation_with_agent())
     assert conversation is not None
     conversation.source = source
@@ -172,7 +170,6 @@ async def test_dispatch_keeps_the_verified_input_when_another_accepted_delivery_
 ) -> None:
 
     rows = await seed_unit_room_execution(db)
-    # Recreate the durable state immediately after inbox commit, before first claim.
     await db.execute(delete(RoomAssignmentRun).where(RoomAssignmentRun.run_id == rows.run.id))
     accepted = rows.input
     accepted.run_id = None
@@ -222,7 +219,6 @@ async def test_dispatch_keeps_the_verified_input_when_another_accepted_delivery_
     ) -> RoomExecutionContext:
         verified = await resolve(session, input_id, conversation_id=conversation_id)
         assert verified.input_id == accepted.id
-        # Both inputs can run. Reordering them cannot transfer an existing proof.
         await session.execute(
             update(ConversationRunInput)
             .where(ConversationRunInput.id == sibling.id)

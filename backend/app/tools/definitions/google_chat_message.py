@@ -18,7 +18,6 @@ from app.tools.risk import ToolRiskLevel
 async def _runner(ctx: ToolRunContext) -> dict[str, Any]:
     webhook_url: str | None = None
     if ctx.credentials is not None:
-        # Accept either {"token": URL} (http_bearer style) or {"webhook_url": URL}
         webhook_url = ctx.credentials.get("webhook_url") or ctx.credentials.get("token")
     if not webhook_url:
         webhook_url = ctx.parameters.get("webhook_url")

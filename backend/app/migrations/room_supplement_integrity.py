@@ -25,8 +25,6 @@ _FROZEN = (
     "interrupt_set_digest",
 )
 
-# The physical run may later be removed by the normal retention job. Validate its exact link
-# when recording the witness. Never change the witness or block retention of a physical run.
 _SOURCE = """
 NOT EXISTS (
     SELECT 1 FROM room_command_receipts c
@@ -97,8 +95,6 @@ def sqlite_triggers() -> list[str]:
 def postgres_triggers(quoted_schema: str) -> list[str]:
     statements = []
     for name, table, event, test in _GUARDS:
-        # PostgreSQL trigger WHEN does not allow subqueries. Check the frozen source in the
-        # invoker's active schema/tenant so an invisible source can never authorize a write.
         condition = _predicate(table, event, test, postgres=True)
         statements.append(f"""
             CREATE FUNCTION moldy_{name}() RETURNS trigger LANGUAGE plpgsql

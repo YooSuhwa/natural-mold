@@ -40,7 +40,6 @@ def observe_model_yields(ledger: Path) -> Iterator[None]:
         parts[text] = (index, chars)
 
     monitoring = sys.monitoring
-    # IDs 3 and 4 are available for tools without a reserved monitoring ID.
     tool_id = next(index for index in (4, 3) if monitoring.get_tool(index) is None)
     fd = os.open(ledger, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
 
@@ -52,7 +51,6 @@ def observe_model_yields(ledger: Path) -> Iterator[None]:
         content = chunk.message.content
         if not isinstance(content, str) or content not in parts:
             return
-        # PY_YIELD runs inside the original generator before its caller receives the chunk.
         prompt = sys._getframe(1).f_locals.get("human_text")
         if not isinstance(prompt, str) or SLOW_STREAM_MARKER not in prompt:
             return
@@ -120,7 +118,6 @@ def main() -> None:
     ledger = Path(os.environ["MOLDY_AGUI_MODEL_TIMINGS"])
     if not ledger.is_absolute():
         raise SystemExit("MOLDY_AGUI_MODEL_TIMINGS must be an absolute local path")
-    # Match `python -m` module resolution from the isolated backend's working directory.
     sys.path.insert(0, str(Path.cwd()))
     del sys.argv[0]
     module = sys.argv[0]

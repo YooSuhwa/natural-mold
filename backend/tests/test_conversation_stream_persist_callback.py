@@ -105,7 +105,6 @@ async def test_persist_callback_seeds_once_then_dedups_without_reload(
     monkeypatch.setattr(trace_storage, "_load_existing_event_ids", _explode)
 
     await callback(_chunk(run_id, 1, 3))
-    # boundary 중복(id 3) + 신규(4-5) 재전송 — 캐시만으로 dedup 되어야 한다.
     await callback(_chunk(run_id, 3, 3))
 
     assert seed_calls == 1
@@ -147,12 +146,7 @@ async def test_persist_callback_failure_resets_cache_then_recovers(
     with pytest.raises(RuntimeError, match="transient DB failure"):
         await callback(_chunk(run_id, 4, 2))
 
-    # 스트리밍 쪽 재시도 의미론 — 실패 chunk 가 buffer 앞에 복원되어 다음
-    # flush 에 신규 이벤트와 함께 재전송된다.
     await callback([*_chunk(run_id, 4, 2), *_chunk(run_id, 6, 1)])
 
-    # 실패는 캐시를 무효화해 재시도가 DB 재시드 경로를 타야 한다 — 캐시가
-    # DB 를 앞서 있으면(실패 chunk 를 이미 본 것으로 오인) 재시도 이벤트가
-    # dedup 으로 조용히 유실된다.
     assert seed_calls == 2
     assert await _stored_ids(run_id) == [f"{run_id}-{i}" for i in range(1, 7)]

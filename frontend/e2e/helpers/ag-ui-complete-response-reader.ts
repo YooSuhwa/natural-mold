@@ -1,4 +1,3 @@
-// Playwright serializes this function into each new document. All runtime dependencies live inside it.
 export function observeCompletedAgUiResponseReads(options: {
   origin: string
   binding: string
@@ -37,7 +36,6 @@ export function observeCompletedAgUiResponseReads(options: {
   }
   function validOutcome(value: unknown): value is { type: 'success' | 'interrupt' | 'cancelled' } {
     if (!record(value)) return false
-    // The server emits only the discriminator for cancellation. The host independently verifies the stop receipt.
     if (value.type === 'cancelled') return Object.keys(value).length === 1
     if (value.type === 'success') {
       return (
@@ -137,7 +135,6 @@ export function observeCompletedAgUiResponseReads(options: {
       const data: string[] = []
       for (const line of lines) {
         if (line.startsWith(':') || line === '') continue
-        // Committed Moldy frames have a public SSE cursor. It is irrelevant to run identity.
         if (line.startsWith('id:') && /^id: ?[!-~]{1,512}$/.test(line)) continue
         if (!line.startsWith('data:')) return invalidate()
         data.push(line.slice(5).replace(/^ /, ''))
@@ -189,7 +186,6 @@ export function observeCompletedAgUiResponseReads(options: {
         )
           return invalidate()
         completedKind = event.outcome.type === 'cancelled' ? 'cancelled-eof' : 'eof'
-        // Fix the receipt ordering at terminal delivery. Only a subsequent clean read can attest to EOF.
         if (completedKind === 'cancelled-eof') report('cancelled-terminal', ids)
       }
     }
@@ -198,7 +194,6 @@ export function observeCompletedAgUiResponseReads(options: {
       if (invalid || !active || eof) return
       if (signal.aborted) return invalidate()
       try {
-        // Bound every fragment before buffering it. Refuse an oversized frame without retaining it.
         const limit = 1024 * 1024
         if (
           !result.done &&
@@ -206,7 +201,6 @@ export function observeCompletedAgUiResponseReads(options: {
         )
           return invalidate()
         pending += result.done ? decoder.decode() : decoder.decode(result.value, { stream: true })
-        // The backend emits LF or CRLF SSE. A trailing partial frame cannot attest to completion.
         let end: RegExpExecArray | null
         while (!invalid && (end = /\r\n\r\n|\n\n/.exec(pending))) {
           if (end.index > limit) return invalidate()
@@ -226,8 +220,6 @@ export function observeCompletedAgUiResponseReads(options: {
       }
     }
 
-    // Shadow methods on this HTTP response only. The SDK receives the original stream,
-    // reader, promises and byte arrays, and is the only code that consumes their bytes.
     const originalGetReader = stream.getReader
     const originalCancel = stream.cancel
     Object.defineProperty(stream, 'cancel', {
@@ -328,7 +320,6 @@ export function observeCompletedAgUiResponseReads(options: {
         .then((response) => observe(response, url, threadId, runId, signal))
         .catch(() => {})
     } catch {
-      // An unobservable request remains fully subject to the fixture's existing failure checks.
     }
     return promise
   }

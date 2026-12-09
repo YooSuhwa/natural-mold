@@ -124,8 +124,6 @@ export function createRoomCollaborationScene(
       }
       stages.sync(approvals, reading, now);
       stages.tick(now);
-      // Reconnecting restores current objects, including existing conversations and envelopes.
-      // Only a subsequent confirmed change starts a new movement.
       const cues = history.consume(data, animated);
       stations.sync(data, stages.queue);
       line.update(animated ? stages.queue.items : [], waiter);

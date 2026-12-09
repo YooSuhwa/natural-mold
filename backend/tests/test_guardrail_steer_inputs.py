@@ -139,7 +139,6 @@ async def test_blocked_steer_never_earns_delivery_and_a_fresh_run_can_continue(
         await db.refresh(row)
         assert row.applied_at is None
 
-    # Rebuild the guard so an in-process decision cache cannot make this pass.
     next_graph = build_agent(
         model,
         [],

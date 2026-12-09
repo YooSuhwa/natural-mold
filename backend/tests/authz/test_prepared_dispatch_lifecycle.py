@@ -71,7 +71,6 @@ async def test_dispatch_is_single_owner(
         with pytest.raises(PreparedRunLeaseError) as second:
             await invoke_prepared(handle)
         assert second.value.code == LEASE_MISSING
-        # The owner's leaves still get permits while the lease is dispatching.
         result = await lease.runnable.ainvoke(
             {"messages": list(lease.messages)}, dict(lease.config)
         )

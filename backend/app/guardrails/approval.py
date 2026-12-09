@@ -25,7 +25,6 @@ from app.guardrails.detectors import detect
 from app.guardrails.rules import RuleSet
 
 APPROVAL_PACKS: Final = frozenset({"common", "kr"})
-# Deep Agents' own tools, which are not in the agent's tool list.
 _BUILTIN_TOOLS: Final = ("write_file", "edit_file", "execute")
 
 

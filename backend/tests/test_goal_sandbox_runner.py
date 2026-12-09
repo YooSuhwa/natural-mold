@@ -186,7 +186,7 @@ async def test_conversation_worker_supplies_the_current_runs_sandbox_capability(
 
     async def inspect(*_args: Any, **_kwargs: Any) -> AsyncGenerator[str, None]:
         matching.append(goal_sandbox_runner_for(str(run.id)) is runner.run_if_eligible)
-        if False:  # a stream with no emitted frames
+        if False:
             yield ""
 
     registry = conversation_run_worker.RunTaskRegistry(worker_instance_id="sandbox-worker")
@@ -268,7 +268,6 @@ async def test_followup_uses_same_provider_workspace_after_idle(
     assert (skill.ctx.output_dir / "result.txt").read_bytes() == CONTENT
     record = await skill.workspace()
     assert record and record.state == "ready" and record.receipt == MANIFEST
-    # D2: each call is timed by phase, so reuse can be compared with a fresh workspace.
     timings = [r.getMessage() for r in caplog.records if "goal_sandbox_timing" in r.getMessage()]
     assert [line.split(" action=")[1].split()[0] for line in timings] == [
         "create",
@@ -408,7 +407,6 @@ async def test_root_and_inherited_skill_tools_compile_and_dispatch(
     scopes = {spec["name"]: spec["tools"] for spec in specs}
     assert scopes.pop("empty") == []
     assert set(scopes) == {"general-purpose", "inherited", "selected"}
-    # Dispatch children first to prove they cannot create the parent's private workspace.
     scopes["root"] = [root, read_call_id]
     for name, tools in scopes.items():
         execute, injected_tool = tools

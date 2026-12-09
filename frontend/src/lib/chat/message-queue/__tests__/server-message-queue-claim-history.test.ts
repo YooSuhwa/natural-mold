@@ -31,7 +31,6 @@ describe('createServerMessageQueue claimed run history', () => {
   })
 
   it('follows a claimed accepted input once without submitting it again', async () => {
-    // Given an accepted pending input that is later claimed by a run.
     const pending = queuedInput()
     const claimed = queuedInput({ status: 'claimed', run_id: 'run-1', revision: 2 })
     submit.mockResolvedValue({
@@ -52,11 +51,9 @@ describe('createServerMessageQueue claimed run history', () => {
     })
     await queue.enqueue(message('queued'))
 
-    // When duplicate reload/lifecycle reconciliation observes the same claim.
     await queue.refresh()
     await queue.refresh()
 
-    // Then the run is followed once and no second run.start is sent.
     expect(submit).toHaveBeenCalledOnce()
     expect(onClaimedRun).toHaveBeenCalledOnce()
     expect(onClaimedRun).toHaveBeenCalledWith('run-1')
@@ -64,7 +61,6 @@ describe('createServerMessageQueue claimed run history', () => {
   })
 
   it('follows only the newest claimed run when a steer claim precedes its canceled predecessor', async () => {
-    // Given the authoritative priority ordering after an interrupt has claimed its successor.
     const successor = queuedInput({
       id: 'input-successor',
       run_id: 'run-successor',
@@ -94,10 +90,8 @@ describe('createServerMessageQueue claimed run history', () => {
       onClaimedRun,
     })
 
-    // When a fresh queue controller reconciles the server list.
     await queue.refresh()
 
-    // Then the stale predecessor must not replace the successor follow selected by server order.
     expect(onClaimedRun).toHaveBeenCalledExactlyOnceWith('run-successor')
   })
 

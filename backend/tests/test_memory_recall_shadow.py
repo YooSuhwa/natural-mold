@@ -117,7 +117,6 @@ async def test_shadow_returns_keywords_before_provider_completes_and_only_logs_s
     assert sessions[1].info[ORG_INFO_KEY] == TEST_ORG_ID
     [event] = _observations(caplog)
     assert event["status"] == "completed"
-    # Six readable user candidates reach ranking; only four fit the per-scope cap.
     assert (event["keyword_count"], event["hybrid_count"], event["overlap_count"]) == (1, 4, 1)
     assert event["keyword_tokens"] == memory_recall.estimate_tokens(result.block)
     assert event["hybrid_tokens"] > event["keyword_tokens"]

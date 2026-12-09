@@ -208,7 +208,6 @@ export function FeedbackButtons() {
   const ready = useAuiState((s) => {
     if (!activity) return true
     if (!s.thread.capabilities.feedback) return false
-    // The live SDK row can be replaced when the selected history supplies its stored identity.
     const publicId = s.message && storedChatMessageId(s.message)
     return !!publicId && publicId === storedFeedbackTarget(s.message, activity.links)
   })

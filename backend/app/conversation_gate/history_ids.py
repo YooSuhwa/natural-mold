@@ -55,5 +55,4 @@ async def checked_history_input_id(policy: GatePolicy, value: str, *, direction:
             if not await origin.prove(ident):
                 raise
             origin.verified.add(ident)
-    # A receipt proves the graph ID's origin, not an exemption from mandatory company rules.
     return await inspect_text(policy, value, identifier="server", direction=direction)

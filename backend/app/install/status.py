@@ -33,7 +33,6 @@ Found = Literal["ok", "off", "error"]
 Verdict = Literal["ok", "warning", "error"]
 
 CHECK_TIMEOUT_SECONDS: Final = 10.0
-# A worker beats once per poll; three missed polls (and at least 30 s) mean it is gone.
 _MIN_WORKER_SILENCE: Final = 30.0
 
 
@@ -70,7 +69,6 @@ def verdict_for(requirement: Requirement, check: Check) -> Verdict:
         return "error"
     if requirement == "recommended":
         return "warning"
-    # An optional component that is off is fine; one that is on but failing is not.
     return "warning" if check.found == "error" else "ok"
 
 
@@ -154,7 +152,7 @@ async def _guarded(key: ComponentKey, check: Callable[[], Awaitable[Check]]) -> 
         return await asyncio.wait_for(check(), CHECK_TIMEOUT_SECONDS)
     except TimeoutError:
         return Check("error", f"no answer in {int(CHECK_TIMEOUT_SECONDS)} s")
-    except Exception as exc:  # noqa: BLE001 - one failing check must not hide the others
+    except Exception as exc:
         logger.warning("system status check %s failed: %s", key, type(exc).__name__)
         return Check("error", type(exc).__name__)
 
@@ -184,7 +182,6 @@ async def collect(db: AsyncSession, *, profile_key: ProfileKey | None = None) ->
     found.update(zip(network, results, strict=True))
     requirements = dict(profile.requirements)
     if settings.mcp_gateway_enabled:
-        # D10: with the gateway on, every MCP call goes through the runtime.
         requirements["mcp_runtime"] = "required"
     components = [
         ComponentStatus(

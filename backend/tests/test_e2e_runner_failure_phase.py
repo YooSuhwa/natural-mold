@@ -10,7 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-from e2e_failure_diagnostics import (  # noqa: E402
+from e2e_failure_diagnostics import (
     FailureDiagnostic,
     FailureDiagnosticError,
     SourceRejection,
@@ -19,14 +19,14 @@ from e2e_failure_diagnostics import (  # noqa: E402
     parse_source_rejection,
     source_rejection_payload,
 )
-from e2e_runner_failure_phase import (  # noqa: E402
+from e2e_runner_failure_phase import (
     FAILURE_PHASE_ANNOTATION_TYPE,
     FailurePhase,
     FailurePhaseError,
     extract_failure_phase,
     parse_failure_phase,
 )
-from e2e_runner_playwright import (  # noqa: E402
+from e2e_runner_playwright import (
     PlaywrightReceiptError,
     parse_playwright_execution_json,
 )

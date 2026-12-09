@@ -38,7 +38,6 @@ function findTitleInPages<T extends { items: readonly Conversation[] }>(
   return null
 }
 
-/** The navigator owns separate caches for the detail, plain list and each paginated search. */
 export function withholdConversationTitle(
   client: QueryClient,
   agentId: string,
@@ -71,7 +70,6 @@ export function withholdConversationTitle(
     }
   }
 
-  // A navigator poll or an optimistic upsert can finish while the transcript is withheld.
   const unsubscribe = cache.subscribe((event) => {
     if (
       event.type === 'updated' &&

@@ -23,7 +23,6 @@ def _history_end(messages: Sequence[BaseMessage]) -> int:
         if isinstance(message, HumanMessage) and not message.response_metadata.get(
             STEER_INPUT_MARKER
         ):
-            # Resource excerpts and the request can arrive as adjacent user messages.
             while index > 0 and isinstance(messages[index - 1], HumanMessage):
                 index -= 1
             return index
@@ -78,7 +77,6 @@ async def replace_prior_warnings(
         else:
             updated = rebuild(message, edits)
             if isinstance(message, AIMessage):
-                # Keep parsed calls and their IDs; providers may also retain the raw call JSON.
                 call_ids = {call_id for call in message.tool_calls if (call_id := call.get("id"))}
                 updated = without_streamed_arguments(cast(AIMessage, updated), call_ids)
             projected[index] = updated

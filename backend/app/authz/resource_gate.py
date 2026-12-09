@@ -42,15 +42,11 @@ class GatedResource[T]:
     model: type[T]
     min_visible: str
     not_found: Callable[[], AppError]
-    # Whether platform rows (system, org/tenant NULL) are reachable on this route family.
     platform: bool = True
 
 
 TOOL = GatedResource("tool", Tool, "can_use", _tool_not_found)
-# System MCP servers are decided in the caller's organization by the catalog fanout (E-03);
-# legacy loaders still never return them.
 MCP_SERVER = GatedResource("mcp_server", McpServer, "can_use", mcp_server_not_found)
-# System credentials stay behind the SUPER system-credential routes.
 CREDENTIAL = GatedResource("credential", Credential, "can_use", credential_not_found, False)
 LLM_MODEL = GatedResource("llm_model", Model, "can_use", model_not_found)
 
@@ -68,8 +64,6 @@ def resource_org(row: object | None, ctx: OrgContext, *, platform: bool = True) 
     tenant_id = getattr(row, "tenant_id", None)
     if tenant_id is not None and tenant_id != ctx.tenant_id:
         return None
-    # Platform and company rows (no organization) reach the caller's organization only
-    # through OpenFGA's allowed_org fanout (in_boundary), so decide them there.
     return ctx.org_id if org_id is None else org_id
 
 
@@ -107,7 +101,7 @@ async def gate_row[T](
         if denied.status == 404 and missing is not None:
             raise missing from None
         raise
-    if target is None:  # unreachable: require only allows a located row
+    if target is None:
         raise spec.not_found()
     return target
 

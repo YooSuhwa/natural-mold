@@ -35,7 +35,6 @@ interface Props {
 }
 
 export function CredentialDetailDialog(props: Props) {
-  // Re-mount inner when credentialId changes so internal state (confirming, etc.) resets cleanly.
   return <CredentialDetailDialogInner key={props.credentialId ?? 'closed'} {...props} />
 }
 
@@ -51,7 +50,6 @@ function CredentialDetailDialogInner({ credentialId, open, onOpenChange }: Props
   const remove = useDeleteCredential()
   const oauth = useStartOAuth2()
   const [confirming, setConfirming] = useState(false)
-  // Plan 13.9: a credential shared with me shows its metadata only (no test/edit/delete).
   const source = {
     myPermissions: permissionsOf(credential?.id),
     ownerId: credential?.user_id ?? null,

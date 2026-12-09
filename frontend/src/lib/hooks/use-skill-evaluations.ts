@@ -124,13 +124,6 @@ export function useCancelSkillEvaluationRun(skillId: string, evaluationSetId: st
   })
 }
 
-/**
- * When a run finishes via the 1s poll (active → no-active transition), the
- * version-stats + usage caches (staleTime 30s) would otherwise show pre-run
- * numbers for up to 30s. Invalidate them on the completing edge so the freshly
- * measured pass rate / usage appear immediately. Invalidation is a side effect
- * (no setState), so an effect is the right place.
- */
 export function useInvalidateSkillMetricsOnRunCompletion(
   skillId: string | null | undefined,
   runs: readonly SkillEvaluationRun[] | undefined,

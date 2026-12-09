@@ -17,7 +17,7 @@ from app.models.conversation_run import ConversationRun
 from app.models.message_event import MessageEventChunk
 from app.models.room_progress import RoomProgressSource
 from app.services.conversation_stream_persistence import build_persist_callback
-from app.services.room_progress_dispatcher import _candidates  # noqa: PLC2701
+from app.services.room_progress_dispatcher import _candidates
 from tests.authz.g03_support import seed_conversation
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID, TestSession

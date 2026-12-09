@@ -22,7 +22,7 @@ pytestmark = pytest.mark.integration
 def _start_service(dsn: str, barrier: Barrier) -> None:
     from app.agent_runtime import checkpointer
 
-    probe = checkpointer._needs_setup  # noqa: SLF001
+    probe = checkpointer._needs_setup
     first = True
 
     async def probe_together(pool: AsyncConnectionPool) -> bool:
@@ -30,12 +30,11 @@ def _start_service(dsn: str, barrier: Barrier) -> None:
         result = await probe(pool)
         if first:
             first = False
-            # All processes observe the empty schema before any creates it.
             await asyncio.to_thread(barrier.wait, 60)
         return result
 
     async def start() -> None:
-        checkpointer._needs_setup = probe_together  # noqa: SLF001
+        checkpointer._needs_setup = probe_together
         await checkpointer.init_checkpointer(dsn, min_size=1, max_size=1)
         await checkpointer.shutdown_checkpointer()
 

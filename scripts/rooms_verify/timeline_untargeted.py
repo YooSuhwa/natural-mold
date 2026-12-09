@@ -1,6 +1,5 @@
 """An explicit untargeted post produces no run until its requester confirms a candidate."""
 
-# ruff: noqa: S101 -- assertions are executable product acceptance conditions.
 import asyncio
 from dataclasses import replace
 from pathlib import Path

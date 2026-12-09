@@ -11,7 +11,7 @@ from alembic import command
 from app.config import settings
 from tests.authz.head_template_database import alembic_config
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
-from tests.authz.test_goal_rls_integration import _actor  # noqa: PLC2701
+from tests.authz.test_goal_rls_integration import _actor
 
 BEFORE = "i70_rooms"
 TARGET = "i71_room_member_confirmation"
@@ -38,7 +38,6 @@ def _seed_i70(db: Connection, tenant: UUID) -> set[UUID]:
             ),
             {**scope, "archive_time": archive_time, "delete_time": delete_time},
         )
-        # The same human had a past interval and then rejoined the room.
         db.execute(
             sa.text(
                 "INSERT INTO room_member_periods "
@@ -60,7 +59,6 @@ def _seed_i70(db: Connection, tenant: UUID) -> set[UUID]:
 
 
 def _intervals(db: Connection) -> list[str]:
-    # Compare the complete original rows, including timestamps at database precision.
     return list(
         db.scalars(
             sa.text(

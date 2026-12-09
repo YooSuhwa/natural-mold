@@ -150,8 +150,6 @@ def canonical_room_clock_result(text: object) -> str:
             raise ValueError
         result = build_temporal_context(now=current)
         canonical = json.dumps(result, ensure_ascii=False)
-        # The builtin itself serializes this exact tree. String equality also distinguishes
-        # JSON booleans from numbers, catches duplicate keys and discards untrusted whitespace.
         if text != canonical:
             raise ValueError
     except (TypeError, ValueError, OverflowError, RecursionError):

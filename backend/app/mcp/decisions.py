@@ -116,7 +116,7 @@ async def record(
                 },
             )
             await db.commit()
-    except Exception:  # noqa: BLE001 - records never fail the run
+    except Exception:
         logger.warning("MCP decision record not written for %s", context.tool_name, exc_info=True)
 
 

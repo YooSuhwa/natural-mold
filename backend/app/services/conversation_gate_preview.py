@@ -57,7 +57,7 @@ async def preview(
         raise GateRejected(GateReason.UNSUPPORTED_FIELD) from None
     publish = changes.web_mode != "off" and product_path_integrated("web_ingress")
     after = await before.with_config(db, changes, published=publish)
-    await db.rollback()  # Release the read transaction before contacting a required detector.
+    await db.rollback()
 
     fleet_paused = False
     if (before.mode != "off" or publish) and product_path_integrated("web_ingress"):
@@ -70,8 +70,6 @@ async def preview(
                 raise
             fleet_paused = True
 
-    # An installation pause blocks policy activation, but already-published read protection
-    # remains in force. A draft on a never-enabled installation has no integrated path.
     cannot_publish = changes.web_mode != "off" and before.mode != "off" and not publish
     activation_paused = cannot_publish or (publish and fleet_paused)
     paths: dict[PreviewPath, PreviewChange] = {}

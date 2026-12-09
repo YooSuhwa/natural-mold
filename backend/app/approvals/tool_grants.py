@@ -98,7 +98,6 @@ def agent_parts(agent: Any, context: OrgContext) -> list[tuple[ToolRef, str]]:
         found[ref.key] = (ref, "skill")
     for link in agent.sub_agent_links:
         child = link.sub_agent
-        # A hidden agent is nobody's child on any screen (the run refuses it too).
         if child is None or child.runtime_profile != "standard":
             continue
         ref = agent_ref(child.id, child.name)
@@ -128,7 +127,7 @@ def keyed_settings(
         ref = resolve(refs, name)
         if ref is None:
             unresolved.append(name)
-        elif name in keys or ref.key not in settings.tools:  # a key entry beats a name entry
+        elif name in keys or ref.key not in settings.tools:
             tools[ref.key] = value
     return settings.model_copy(update={"tools": tools}), sorted(unresolved)
 

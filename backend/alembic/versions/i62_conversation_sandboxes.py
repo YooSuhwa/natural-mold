@@ -51,14 +51,12 @@ def downgrade() -> None:
     bind = op.get_bind()
     if bind.dialect.name == "postgresql":
         bind.execute(sa.text("SET LOCAL app.scope = 'platform'"))
-    goalless = bind.scalar(
-        sa.text(f"SELECT EXISTS (SELECT 1 FROM {_TABLE} WHERE goal_id IS NULL)")  # noqa: S608
-    )
+    goalless = bind.scalar(sa.text(f"SELECT EXISTS (SELECT 1 FROM {_TABLE} WHERE goal_id IS NULL)"))
     if goalless:
         raise RuntimeError("Cannot downgrade while conversation workspaces have no goal.")
     shadowed = bind.scalar(
         sa.text(
-            f"SELECT EXISTS (SELECT 1 FROM {_TABLE} WHERE state <> 'deleted' "  # noqa: S608
+            f"SELECT EXISTS (SELECT 1 FROM {_TABLE} WHERE state <> 'deleted' "
             "GROUP BY scope_hash HAVING COUNT(*) > 1)"
         )
     )

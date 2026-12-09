@@ -98,7 +98,6 @@ async def prepare_registration(db: AsyncSession, payload: RegisterRequest) -> Pr
     )
     invitation = locked.invitation
     if invitation is None and settings.registration_policy == "personal_tenant":
-        # The default company's own signup policy governs joining it, not this signup.
         return PersonalRegistrationScope(locked.default)
     if invitation is not None:
         require_pending_invitation(invitation, str(payload.email))

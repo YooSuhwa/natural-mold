@@ -37,7 +37,6 @@ const FILTERS: readonly (PlatformTenantStatus | null)[] = [
   'deletion_scheduled',
 ]
 
-/** S03 플랫폼 운영: 회사 목록 (plan 13.14). Metadata only — no company content. */
 export function TenantListContent() {
   const t = useTranslations('appSettings.platformTenants.list')
   const tStatus = useTranslations('appSettings.platformTenants.status')

@@ -40,13 +40,9 @@ export default function ModelsPage() {
     getHydratedSnapshot,
     getServerHydratedSnapshot,
   )
-  // Default ON for operators so the new visibility column is discoverable;
-  // regular users can't pass include_hidden (backend would 403) so we pin
-  // the toggle off + disabled for them.
   const [showHidden, setShowHidden] = useState(true)
   const showOperatorControls = sessionHydrated && isSuper
   const effectiveShowHidden = showOperatorControls && showHidden
-  // Q14: the catalog lists every kind (pickers get chat models only), with a kind badge.
   const { data: models, isLoading } = useModels({
     includeHidden: effectiveShowHidden,
     kind: 'all',
@@ -61,20 +57,13 @@ export default function ModelsPage() {
   const [selected, setSelected] = useState<Model[]>([])
   const [onlyWithRanking, setOnlyWithRanking] = useState(false)
 
-  // Stable reference for downstream memos. `models ?? []` would create a fresh
-  // array on every render and bust the providerOptions / sourceOptions cache.
   const allModels = useMemo<Model[]>(() => models ?? [], [models])
 
-  // Optional "Has ranking" filter — narrows the catalog to models with at
-  // least one populated benchmark score. Applied before the DataTable so the
-  // pagination/empty-state reflect the filtered set.
   const data = useMemo<Model[]>(() => {
     if (!onlyWithRanking) return allModels
     return allModels.filter((m) => modelHasAnyRanking(m))
   }, [allModels, onlyWithRanking])
 
-  // O(1) lookup of latest health entry per model_id. Falls back to "unknown"
-  // when no probe has been recorded yet (e.g. freshly added model).
   const healthByModel = useMemo(() => {
     const map = new Map<string, HealthCheckEntry>()
     ;(healthEntries ?? []).forEach((h) => map.set(h.target_id, h))
@@ -84,9 +73,6 @@ export default function ModelsPage() {
   const llmCredentials = useMemo(() => filterLlmCredentials(credentials), [credentials])
 
   async function handleCheckNow(model: Model) {
-    // Tiered fallback (default_credential_id → provider match → first LLM)
-    // shared with ModelHealthPanel and ModelTestDialog so all three surfaces
-    // pick the same credential for the same model.
     const credentialId = resolveCredentialForModel(model, llmCredentials)
     if (!credentialId) {
       toast.error(t('catalog.toast.noCredential'))
@@ -174,7 +160,6 @@ export default function ModelsPage() {
         variant="embedded"
         contentClassName="pb-20"
         action={
-          // Add/edit/delete are operator actions (plan 13.9 models row; backend SUPER).
           showOperatorControls ? (
             <Button onClick={() => setAddOpen(true)}>
               <Plus className="size-4" />

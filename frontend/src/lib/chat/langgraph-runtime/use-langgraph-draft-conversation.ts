@@ -145,11 +145,6 @@ export function useLangGraphDraftConversation({
     return currentConversationId
   }, [key])
 
-  // `commitDraftConversation` is an intentional alias of `retainDraftConversation`
-  // with identical effect. The two names exist purely for caller readability: a
-  // caller "retains" the draft before sending a message (keep it alive), and
-  // "commits" it once the run is accepted. Keep both exports — page.tsx (owned by
-  // another module) calls them by name.
   const commitDraftConversation = retainDraftConversation
 
   return {

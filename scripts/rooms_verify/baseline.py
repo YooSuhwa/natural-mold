@@ -68,7 +68,6 @@ async def consume(
                     reader.started = True
                     reader.ready.set()
                 elif event["type"] == "TEXT_MESSAGE_CONTENT":
-                    # Application of a decoded AG-UI event to this client's in-memory state.
                     reader.applied.setdefault(event["delta"], time.time())
                 elif event["type"] in {"RUN_FINISHED", "RUN_ERROR"}:
                     reader.error = event.get("code", event["type"])
@@ -105,7 +104,6 @@ async def trial(state: dict, *, enabled: bool, n: int, spacing: float, seconds: 
                 trust_env=False,
             ) as client,
         ):
-            # Verify the isolated admission boundary on one real GET before any group starts.
             probe_path = f"/api/conversations/{fixture.conversation_id}/ag-ui/stream"
             async with (
                 asyncio.timeout(15),
@@ -136,7 +134,6 @@ async def trial(state: dict, *, enabled: bool, n: int, spacing: float, seconds: 
                             task.cancel()
             finally:
                 phases["open"] = await meter.stop()
-            # Wait for initial replay to drain before collecting steady-state samples.
             until = time.monotonic() + 25
             while any(r.started and not r.error and seed not in r.applied for r in readers):
                 if time.monotonic() >= until:
@@ -162,7 +159,6 @@ async def trial(state: dict, *, enabled: bool, n: int, spacing: float, seconds: 
                         await asyncio.sleep(max(0, begin + second + 1 - time.monotonic()))
                 finally:
                     phases[phase] = await meter.stop()
-            # Exclude catch-up from the fixed-duration SQL/CPU sample, as in the old baseline.
             until = time.monotonic() + 45
             while any(
                 r.started and not r.error and commits.keys() - r.applied.keys() for r in readers

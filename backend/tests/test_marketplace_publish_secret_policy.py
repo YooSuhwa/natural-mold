@@ -36,37 +36,27 @@ from app.models.user import User
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID
 
-# ===========================================================================
-# FALSE-POSITIVE GUARD — benign config that MUST pass (allow)
-# ===========================================================================
-#
-# These were all rejected by the old length-only policy. Structured
-# identifiers (>=2 separators), short config, URLs, MIME types and
-# idempotency/cache headers must publish cleanly.
-
-# (value, header_name | None)
 BENIGN_CASES: list[tuple[str, str | None]] = [
-    ("claude-3-5-sonnet-20241022", None),  # model name
-    ("prod-cluster-us-east-1a-replica", None),  # region / zone
-    ("550e8400-e29b-41d4-a716-446655440000", None),  # non-secret UUID
-    ("FEATURE_FLAG_ENABLED_FOR_ALL", None),  # long enum constant
-    ("com.example.production.service.handler", None),  # reverse-DNS namespace
+    ("claude-3-5-sonnet-20241022", None),
+    ("prod-cluster-us-east-1a-replica", None),
+    ("550e8400-e29b-41d4-a716-446655440000", None),
+    ("FEATURE_FLAG_ENABLED_FOR_ALL", None),
+    ("com.example.production.service.handler", None),
     ("us-west-2", None),
     ("application/json", None),
-    ("application/x-www-form-urlencoded", None),  # structured MIME subtype
+    ("application/x-www-form-urlencoded", None),
     ("production", None),
     ("30", None),
-    ("https://api.example.com", None),  # bare endpoint URL
-    ("@modelcontextprotocol/server-filesystem", None),  # npm-style arg
-    ("@playwright/mcp@latest", None),  # scoped npm spec arg
-    ("req-12345", "Idempotency-Key"),  # idempotency key is not a secret
+    ("https://api.example.com", None),
+    ("@modelcontextprotocol/server-filesystem", None),
+    ("@playwright/mcp@latest", None),
+    ("req-12345", "Idempotency-Key"),
     ("home-v2", "X-Cache-Key"),
     ("part-7", "X-Partition-Key"),
     ("user-42", "X-Routing-Key"),
     ("abc-1", "X-Request-Key"),
 ]
 
-# Documented benign env/header config — must NEVER be flagged.
 BENIGN_ENV_VARS = [
     {"LOG_LEVEL": "debug"},
     {"BASE_URL": "https://api.example.com"},
@@ -84,54 +74,33 @@ BENIGN_HEADERS = [
 ]
 
 
-# ===========================================================================
-# SECURITY GUARD — values that MUST be rejected (block)
-# ===========================================================================
-#
-# Realistic high-entropy secrets (not degenerate ``B*40`` runs which carry
-# no entropy and are an accepted residual miss). Plus known token shapes
-# and URL/MIME-wrapped secrets that previously bypassed the gate.
-
-# Continuous high-entropy opaque blobs (no recognizable prefix).
 SECRET_ENV_VARS = [
-    {"TOKEN_BLOB": "aB3kLm9Qp5Rs7Tv1Wx4Yz6Cd0Ef2Gh"},  # 30-char entropy run
-    {"NODE_OPTION": "deadbeefdeadbeefdeadbeefdeadbeef"},  # 32 hex digest
+    {"TOKEN_BLOB": "aB3kLm9Qp5Rs7Tv1Wx4Yz6Cd0Ef2Gh"},
+    {"NODE_OPTION": "deadbeefdeadbeefdeadbeefdeadbeef"},
 ]
 
-# A synthetic Slack-shaped token assembled at runtime — the contiguous
-# literal is split so GitHub push-protection doesn't flag the fixture; the
-# scanner still sees the full value, so detection is exercised as before.
 _SLACK_TOKEN = "xoxb-" + "1234567890-ABCDEFGHIJKLMNOP"
 
-# Credential-carrying headers with opaque values + a known token shape.
 SECRET_HEADERS = [
-    {"Authorization": "Bearer aB3kLm9Qp5Rs7Tv1Wx"},  # opaque bearer
+    {"Authorization": "Bearer aB3kLm9Qp5Rs7Tv1Wx"},
     {"X-Api-Key": "aB3kLm9Qp5Rs7Tv1Wx4Yz6Cd"},
     {"Cookie": "session=aB3kLm9Qp5Rs7Tv1Wx4"},
-    {"X-Tenant": _SLACK_TOKEN},  # Slack content pattern
+    {"X-Tenant": _SLACK_TOKEN},
 ]
 
-# URL / MIME-wrapped secrets that previously got an unconditional pass.
 SECRET_DISGUISED = [
-    "https://h/x?sig=aB3kLm9Qp5Rs7Tv1Wx4Yz",  # signed URL query
-    "https://u:aB3kLm9Qp5Rs7@h",  # URL userinfo password
-    "application/x-realsecrettoken12345",  # opaque MIME subtype
+    "https://h/x?sig=aB3kLm9Qp5Rs7Tv1Wx4Yz",
+    "https://u:aB3kLm9Qp5Rs7@h",
+    "application/x-realsecrettoken12345",
 ]
 
-# Known-shape content tokens — always rejected regardless of structure.
 SECRET_CONTENT_TOKENS = [
     "sk-abc1234567890ABCDEFghij",
     _SLACK_TOKEN,
     "ghp_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
 ]
 
-# args entries — flag/value command lines carry secrets too.
 SECRET_ARGS = ["--api-key", "aB3kLm9Qp5Rs7Tv1Wx4Yz6"]
-
-
-# ===========================================================================
-# Unit policy — ``is_suspicious_secret_value``
-# ===========================================================================
 
 
 class TestSuspiciousValuePolicy:
@@ -171,7 +140,6 @@ class TestSuspiciousValuePolicy:
 
     @pytest.mark.parametrize("value", SECRET_CONTENT_TOKENS)
     def test_known_content_tokens_flagged(self, value: str) -> None:
-        # Recognizable token shapes block regardless of header/structure.
         assert is_suspicious_secret_value(value), value
 
     @pytest.mark.parametrize("value", SECRET_ARGS[1:])
@@ -191,11 +159,6 @@ class TestSuspiciousValuePolicy:
     def test_non_string_allowed(self) -> None:
         assert not is_suspicious_secret_value(None)
         assert not is_suspicious_secret_value(30)
-
-
-# ===========================================================================
-# Builder gate — ``build_mcp_server_payload``
-# ===========================================================================
 
 
 def _server(**overrides) -> McpServer:
@@ -226,7 +189,6 @@ class TestBuildPayloadGate:
                 credential_definition_key=None,
             )
         assert exc.value.code == "MARKETPLACE_SECRET_DETECTED"
-        # Actionable hint pointing to interpolation.
         assert "{{$credentials" in exc.value.message
 
     @pytest.mark.parametrize("headers", SECRET_HEADERS)
@@ -248,7 +210,6 @@ class TestBuildPayloadGate:
         assert "args[" in exc.value.message
 
     def test_benign_args_pass_payload(self) -> None:
-        # npm-style command line must publish cleanly.
         payload = build_mcp_server_payload(
             _server(
                 transport="stdio",
@@ -281,11 +242,6 @@ class TestBuildPayloadGate:
             credential_definition_key="mcp_oauth2",
         )
         assert payload["headers"] == {"Authorization": "=Bearer {{ $credentials.access_token }}"}
-
-
-# ===========================================================================
-# Publish path — end-to-end rejection
-# ===========================================================================
 
 
 async def _ensure_test_user(db: AsyncSession) -> None:

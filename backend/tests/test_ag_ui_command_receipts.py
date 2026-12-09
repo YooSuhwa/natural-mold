@@ -219,7 +219,6 @@ async def test_queue_claim_updates_read_only_binding_and_reverse_lookup(db: Asyn
     }
     assert unrelated in db.new
 
-    # Even if an old queue row points across conversations, the receipt cannot expose that run.
     db.expunge(unrelated)
     claimed.input.run_id = other_run.id
     await db.commit()
@@ -279,8 +278,6 @@ async def test_workerless_cancel_keeps_historical_run_and_actual_queue_revision(
     foreign_id, foreign_agent = await seed_artifact_conversation()
     queued, physical = await _cancel_claimed_turn(db, conversation_id)
 
-    # A different conversation copied the queue metadata. A same-conversation
-    # cancellation references the same input ID but a different request.
     foreign = await _run(db, foreign_id, foreign_agent, OWNER)
     foreign.status, foreign.metadata_json = "canceled", dict(physical.metadata_json or {})
     unrelated = await _run(db, conversation_id, agent_id, OWNER)

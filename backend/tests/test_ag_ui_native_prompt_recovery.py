@@ -97,8 +97,6 @@ async def test_native_question_and_same_named_middleware_approval_have_distinct_
     model_call = AIMessage(
         content="", tool_calls=[{"id": "fruit", "name": "ask_user", "args": args}]
     )
-    # Both configurations invoke the same tool, with identical options and decision type.
-    # Only the middleware policy determines whether the actual tool has started.
     graph = run_graph(
         [model_call],
         [ask_user],

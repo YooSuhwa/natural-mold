@@ -46,9 +46,6 @@ class AgentToolLink(AgentLinkDelegation, Base):
 
 class Tool(CredentialModeColumns, NullableOrgScope, Base):
     __tablename__ = "tools"
-    # ``is_system=True`` MUST imply ``user_id IS NULL`` (ADR-016 §4.4).
-    # Enforced at the DB layer so a code bug cannot create a system tool that
-    # leaks the operator's user_id into shared resources.
     __table_args__ = (
         *resource_scope_constraints("tools", system=True),
         CheckConstraint(
@@ -63,52 +60,33 @@ class Tool(CredentialModeColumns, NullableOrgScope, Base):
         {"extend_existing": True},
     )
 
-    # Visibility is not a model concern: owner/platform candidates come from
-    # ``app.authz.scoping.resource_candidates`` and decisions from
-    # ``app.authz.resource_gate`` (tool#can_use/can_view, plan 9.5).
-
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
 
-    # NULL = system-owned tool (visible to all users). Otherwise per-user instance.
     user_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="RESTRICT", name="fk_tools_owner_restrict"), nullable=True
     )
 
-    # Operator-managed tool (e.g. seeded prebuilt tools). Hidden from regular
-    # user pickers; only super_user can manage.
     is_system: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="false", default=False
     )
 
-    # Logical FK to a registered ToolDefinition (``app.tools.registry``). Stored
-    # as a string so registry rebuilds don't require a DB migration.
     definition_key: Mapped[str] = mapped_column(String(80), nullable=False)
 
     name: Mapped[str] = mapped_column(String(150), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    # User-supplied parameter values keyed by FieldDef.name. Validated against
-    # the definition's ``parameters`` list at create/update time.
     parameters: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
 
-    # Optional credential — SET NULL on credential delete so the tool stays
-    # configured but inactive until rebound.
     credential_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("credentials.id", ondelete="SET NULL"), nullable=True
     )
 
-    # Eager-loadable relationship so chat_service can selectinload the
-    # credential row alongside the tool without N+1 queries.
     credential: Mapped[Credential | None] = relationship(  # type: ignore[name-defined]  # noqa: F821
         "Credential", lazy="select"
     )
 
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    # The tool's own approval default (tool-governance-plan 3.3): ``{"mode", "rule"}`` shaped
-    # like an agent's per-tool setting. A default, not a floor: whoever attaches the tool to
-    # an agent may change it within what the company allows.
     approval_default: Mapped[dict | None] = mapped_column(JSON, nullable=True)
-    # Registration review (tool-governance-plan 3.7): only ``approved`` tools are used.
     registration_state: Mapped[str] = mapped_column(
         String(20), nullable=False, default="approved", server_default="approved"
     )

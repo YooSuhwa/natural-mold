@@ -11,9 +11,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-import e2e_runner_runtime as runtime  # noqa: E402
-from e2e_cleanup_export_paths import read_regular  # noqa: E402
-from e2e_runner_runtime import ProvisioningError  # noqa: E402
+import e2e_runner_runtime as runtime
+from e2e_cleanup_export_paths import read_regular
+from e2e_runner_runtime import ProvisioningError
 
 
 def test_prepare_run_root_uses_physical_temp_parent_for_safe_receipt_reads(

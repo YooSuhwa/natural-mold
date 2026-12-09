@@ -33,9 +33,6 @@ class User(Base):
         nullable=False,
     )
 
-    # ----- ADR-016: Multi-user auth columns -----
-    # ``hashed_password`` is nullable so OAuth-only users (Phase 2) can exist
-    # without a password. MVP register flow always sets it.
     hashed_password: Mapped[str | None] = mapped_column(String(255), nullable=True)
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("true"), default=True
@@ -49,8 +46,6 @@ class User(Base):
         Integer, nullable=False, server_default=text("0"), default=0
     )
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    # Phase 2 (email verification, password reset) — columns reserved now to
-    # avoid a follow-up migration. MVP keeps them NULL.
     email_verified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -71,7 +66,6 @@ class User(Base):
         ),
         nullable=True,
     )
-    # The user's own choices among registered settings (``app.feature_settings``).
     preferences: Mapped[dict[str, JsonValue]] = mapped_column(
         JSON, nullable=False, default=dict, server_default="{}"
     )

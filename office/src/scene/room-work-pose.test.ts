@@ -62,7 +62,6 @@ it("keeps typing hands above the desktop on all four seated bodies and releases 
       }
     }
     expect(minimum, shape).toBeGreaterThan(1.2);
-    // Key strips are centred at 1.262, with 0.004 half-height.
     expect(key, shape).toBeGreaterThanOrEqual(1.266);
     expect(key, shape).toBeLessThan(1.28);
     expect(actor.root.getObjectByName("wardrobe-hand")!.visible).toBe(false);
@@ -73,7 +72,6 @@ it("keeps typing hands above the desktop on all four seated bodies and releases 
     expect(
       actor.handPoint("left", new Vector3()).distanceTo(rest),
     ).toBeGreaterThan(0.15);
-    // A nod can animate without issuing another hand target.
     actor.setLeisurePose(0.4, 0.12, 0, 0.35);
     for (const arm of arms) {
       const vertices = arm.geometry.getAttribute("position");

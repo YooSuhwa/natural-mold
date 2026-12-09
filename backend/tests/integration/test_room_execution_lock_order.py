@@ -68,8 +68,6 @@ async def test_worker_waits_for_room_command_and_freshly_checks_closed_member_pe
                             conversation_ids=(rows.conversation.id,),
                         )
                     assert denied.value.status == 404
-                    # The claim already took the room and lower locks. Only a fresh
-                    # transaction can start again from the prefix.
                     with pytest.raises(ExecutionProofError) as discarded:
                         await acquire_execution_proof(worker, rows.actor)
                     assert discarded.value.code == "execution_proof_required"

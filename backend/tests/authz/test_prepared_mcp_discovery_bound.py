@@ -22,7 +22,7 @@ def test_default_discovery_bound_is_small_and_configured() -> None:
     assert seams.mcp_per_server_timeout == settings.prepared_mcp_discovery_server_timeout_seconds
     assert 0 < seams.mcp_per_server_timeout <= seams.mcp_total_timeout
     assert seams.mcp_total_timeout <= MAX_LOCKED_DISCOVERY_SECONDS
-    assert seams.mcp_call_timeout == 10.0  # post-marker call bound unchanged
+    assert seams.mcp_call_timeout == 10.0
 
 
 def test_discovery_bound_follows_settings(monkeypatch: pytest.MonkeyPatch) -> None:

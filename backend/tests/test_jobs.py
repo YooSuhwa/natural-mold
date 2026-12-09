@@ -32,11 +32,11 @@ CALLS: list[str] = []
 
 @pytest.fixture(autouse=True)
 def _types() -> Iterator[None]:
-    saved = dict(registry._TYPES)  # noqa: SLF001
+    saved = dict(registry._TYPES)
     CALLS.clear()
     yield
-    registry._TYPES.clear()  # noqa: SLF001
-    registry._TYPES.update(saved)  # noqa: SLF001
+    registry._TYPES.clear()
+    registry._TYPES.update(saved)
 
 
 @pytest.fixture
@@ -197,9 +197,6 @@ async def _run_all(worker: Worker) -> None:
     await worker.drain()
 
 
-# --- queue ----------------------------------------------------------------------------
-
-
 @pytest.mark.usefixtures("_scope")
 async def test_the_same_key_returns_the_same_job() -> None:
     first = await _enqueue(PROBE, idempotency_key="doc-1")
@@ -234,10 +231,10 @@ async def test_a_failure_is_retried_later_then_fails_after_the_last_attempt() ->
     await _run_all(worker)
     queued = await _job(job_id)
     assert (queued.state, queued.attempts, queued.error_code) == ("queued", 1, "handler_error")
-    due = service._aware(queued.run_after)  # noqa: SLF001
-    assert due is not None and due > service.now()  # backoff
+    due = service._aware(queued.run_after)
+    assert due is not None and due > service.now()
     await _run_all(worker)
-    assert CALLS == ["try 1"]  # not due yet
+    assert CALLS == ["try 1"]
 
     async with TestSession() as db:
         row = await db.get(Job, job_id)
@@ -249,7 +246,7 @@ async def test_a_failure_is_retried_later_then_fails_after_the_last_attempt() ->
     failed = await _job(job_id)
     assert CALLS == ["try 1", "try 2"]
     assert (failed.state, failed.attempts) == ("failed", 2)
-    assert failed.error_message == "RuntimeError"  # the type only, never the message
+    assert failed.error_message == "RuntimeError"
 
 
 @pytest.mark.usefixtures("_scope")
@@ -283,17 +280,16 @@ async def test_a_job_whose_worker_died_is_taken_again() -> None:
         row.lease_until = service.now() - timedelta(seconds=1)
         await db.commit()
 
-    # The old process may resume before or after another worker takes the row.
-    await _worker("dead")._run(dead)  # noqa: SLF001
+    await _worker("dead")._run(dead)
     await _run_all(_worker("alive"))
-    await _worker("dead")._run(dead)  # noqa: SLF001
+    await _worker("dead")._run(dead)
 
     job = await _job(job_id)
     assert CALLS == ["try 2"]
     assert (job.state, job.attempts) == ("succeeded", 2)
     async with TestSession() as db:
         assert not await service.succeed(db, job_id, "dead", {"late": True})
-    assert (await _job(job_id)).result == {"done": True}  # the dead worker cannot overwrite
+    assert (await _job(job_id)).result == {"done": True}
 
 
 @pytest.mark.usefixtures("_scope")
@@ -367,7 +363,7 @@ async def test_waiters_wake_when_unclaimed_or_abandoned_work_is_canceled(finish:
 @pytest.mark.usefixtures("_scope")
 async def test_the_worker_records_and_clears_its_heartbeat() -> None:
     worker = _worker("beat")
-    await worker._beat_worker()  # noqa: SLF001
+    await worker._beat_worker()
 
     async with TestSession() as db:
         row = await db.get(JobWorker, "beat")
@@ -376,9 +372,6 @@ async def test_the_worker_records_and_clears_its_heartbeat() -> None:
         await service.forget_worker(db, "beat")
     async with TestSession() as db:
         assert await db.get(JobWorker, "beat") is None
-
-
-# --- API ------------------------------------------------------------------------------
 
 
 @pytest.mark.usefixtures("_scope")
@@ -452,7 +445,6 @@ async def test_the_worker_process_starts_the_checkpointer_and_hooks_for_agent_ru
     monkeypatch.setattr(checkpointer, "init_checkpointer", init)
     monkeypatch.setattr(checkpointer, "shutdown_checkpointer", shutdown)
     monkeypatch.setattr(hooks, "_hooks", [])
-    # A launch rechecks authorization and a run records spend: both must be up here too.
     monkeypatch.setattr(authz_runtime, "open_authz_runtime", record("authz"))
     monkeypatch.setattr(authz_runtime, "close_authz_runtime", record("authz closed"))
     monkeypatch.setattr(spend_queue, "start", record("spend"))
@@ -476,14 +468,14 @@ async def test_the_worker_process_can_authorize_a_launch(monkeypatch: pytest.Mon
         types = ("workflow.run",)
 
         async def run_forever(self) -> None:
-            seen.append(authz_runtime._current)  # noqa: SLF001 - what a launch asks
+            seen.append(authz_runtime._current)
 
     monkeypatch.setattr(checkpointer, "init_checkpointer", nothing)
     monkeypatch.setattr(checkpointer, "shutdown_checkpointer", nothing)
     await worker_module.serve(StubWorker())  # type: ignore[arg-type]
 
     assert seen and seen[0] is not None
-    assert authz_runtime._current is None  # noqa: SLF001 - closed again with the worker
+    assert authz_runtime._current is None
 
 
 async def test_a_run_worker_ends_its_runs_when_it_is_told_to_stop(
@@ -518,7 +510,7 @@ async def test_a_run_worker_ends_its_runs_when_it_is_told_to_stop(
         async def run_forever(self) -> None:
             assert site.serving_runs()
             self.stop_asked.set()
-            for _ in range(5):  # the handlers are still waiting for their runs
+            for _ in range(5):
                 await asyncio.sleep(0)
             calls.append("loop ended")
 

@@ -126,7 +126,6 @@ async def test_unoffered_task_cannot_reach_implicit_child(
         gate = await read_admission_policy(db, scope.tenant_id)
         thread = scope.conversation_id
 
-    # Both compiler paths can install general-purpose without any declared agent links.
     model = Provider(
         responses=[
             task_call("general-purpose", "implicit-child"),

@@ -102,7 +102,7 @@ async def _check_fields(db: AsyncSession, tenant: Tenant, model: Model) -> None:
     credential = model.default_credential_id
     if credential is not None and await setting_credential(db, credential, tenant=tenant) is None:
         raise authorization_error("not_found")
-    if model.is_default:  # one default per company
+    if model.is_default:
         await db.execute(
             update(Model)
             .where(Model.tenant_id == tenant.id, Model.id != model.id)
@@ -133,7 +133,7 @@ async def update_company_model(
     model = await _company_model(mutation.db, tenant, model_id)
     platform = model.tenant_id is None
     fields = payload.model_fields_set - {"allowed_org_ids"}
-    if platform and fields:  # a platform model is the operator's; the company only narrows
+    if platform and fields:
         raise authorization_error("permission_required")
     for name in sorted(fields):
         setattr(model, name, getattr(payload, name))

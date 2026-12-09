@@ -139,7 +139,6 @@ function waitForCheckpointRead(delay: number, signal: AbortSignal): Promise<void
   })
 }
 
-/** The wire adapter is read-only. Only the run API can persist or advance a conversation. */
 export function createAgUiChatSession({
   conversationId,
   readSnapshot,
@@ -182,7 +181,6 @@ export function createAgUiChatSession({
   }
 
   function invalidateHistoryRead() {
-    // A new command or branch makes an older response ineligible to update the visible thread.
     readGeneration++
     retryWait?.abort()
     retryWait = null
@@ -227,8 +225,6 @@ export function createAgUiChatSession({
           !isCurrent()
         )
           throw error
-        // The authorized selection changed while the server assembled this GET.
-        // Conceal the obsolete projection while this GET retries the authorized selection.
         if (state.snapshot) withholdHistory('paused')
         const delay = CHECKPOINT_RETRY_DELAYS[attempt]
         if (delay === undefined) throw error
@@ -283,8 +279,6 @@ export function createAgUiChatSession({
               ? prependHistoryPage(previous, page, olderCursor, state.olderTipMessageId)
               : page.snapshot
           paging = page
-          // Revalidate the visible pages on focus without expanding a long conversation or
-          // discarding pages the user has already opened. Every page comes from the current read.
           while (
             refreshWindow &&
             snapshot.messages.length < previous.messages.length &&
@@ -302,7 +296,6 @@ export function createAgUiChatSession({
           discardStaleSelection(error)
           snapshot = undefined
           paging = undefined
-          // A changed branch or upgraded server can require the full authorized transcript.
         }
       }
       if (turnRunId && readTurnDelta && previous && canAppendAgUiTurn(previous)) {
@@ -314,7 +307,6 @@ export function createAgUiChatSession({
         } catch (error) {
           if (!isCurrent() || historyFailure(error)) throw error
           discardStaleSelection(error)
-          // The selected branch or worker state changed. Read the authoritative history.
         }
       }
       snapshot ??= await readSelectedSnapshot(readSignal, isCurrent)
@@ -414,23 +406,16 @@ export function createAgUiChatSession({
   const history: ThreadHistoryAdapter = {
     scopeId: conversationId,
     async load() {
-      // The lifecycle attaches through GET explicitly. Enabling implicit resume
-      // here would race it and can make an SDK without connect start a new run.
       for (;;) {
         try {
           return { ...(await refreshRepository({ initial: true })), unstable_resume: false }
         } catch (error) {
           if (state.readPaused && !disposed) return { messages: [], unstable_resume: false }
-          // The SDK will import this result and reports every rejection as a load failure.
-          // If the branch changed during its first GET, finish loading the current branch.
           if (!(error instanceof SupersededHistoryRead) || disposed || state.readDenied) throw error
         }
       }
     },
-    async append() {
-      // assistant-ui also notifies history about transient UI messages. The
-      // worker's persisted events and checkpoints already own those records.
-    },
+    async append() {},
   }
 
   function onRunAccepted({
@@ -465,7 +450,6 @@ export function createAgUiChatSession({
     })
   }
 
-  /** A queued acceptance may acquire its physical execution only after its stream opens. */
   function onRunClaimed({ runId, physicalRunId }: { runId: string; physicalRunId: string }) {
     if (
       disposed ||
@@ -496,7 +480,6 @@ export function createAgUiChatSession({
       activity.activityType === 'moldy.mcp_app' ||
       (activity.activityType === 'moldy.ui_data' && id(activity.content.tool_call_id))
     const toolId = id(activity.content.public_tool_call_id)
-    // The private RPC ID and the SDK tool part ID belong to different namespaces.
     if (bound && !toolId) return
     const toolOwner = toolId ? toolOwnersByLane.get(lane)?.get(toolId) : undefined
     const messageId = activity.parentMessageId ?? id(activity.content.public_message_id)
@@ -602,8 +585,6 @@ export function createAgUiChatSession({
   ) {
     if (disposed || state.readDenied || state.readPaused || !record(event)) return
     if (event.threadId !== undefined && event.threadId !== conversationId) return
-    // Content, activities and RUN_ERROR do not have a runId of their own.
-    // Ignore buffered events from a reader displaced by another command/branch.
     if (readerRunId && event.runId && event.runId !== readerRunId) return
     if (readerRunId && !state.activeRunId && state.terminalRunId === readerRunId) return
     if (event.type === 'RUN_STARTED') {
@@ -618,7 +599,6 @@ export function createAgUiChatSession({
     }
     if (readerRunId && state.activeRunId && state.activeRunId !== readerRunId) return
     const lane = id(event.subagentRunId)
-    // The command POST streams from the same authorized reader as a later GET.
     if (event.type === 'RUN_ERROR') {
       if (event.code === 'AG_UI_READ_DENIED') {
         cancelHistoryReads()
@@ -653,8 +633,6 @@ export function createAgUiChatSession({
         return
       }
     }
-    // Keep early tool and child progress while a locally accepted queue entry
-    // is being bound to its physical run by an authorized snapshot GET.
     const summaryRunId = state.physicalRunId ?? state.activeRunId
     if (summaryRunId && (!event.runId || state.activeRunId === event.runId)) {
       const nativeActivities = reduceAgUiNativeActivities(

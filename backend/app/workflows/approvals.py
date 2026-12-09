@@ -40,14 +40,13 @@ ACTION_NAME: Final = "workflow_approval"
 UNKNOWN_ACTION: Final = "workflow_unknown_check"
 ASK_ACTION: Final = "workflow_ask"
 DECISIONS: Final = ("approve", "reject")
-MAX_ANSWER: Final = 2_000  # the inbox decision message limit
+MAX_ANSWER: Final = 2_000
 
 
 class AnswerRequired(ValueError):
     """An ``ask`` request decided without a written answer."""
 
 
-# Long enough to look at the conversation; unanswered, the run ends as failed.
 UNKNOWN_CHECK_MINUTES: Final = 7 * 24 * 60
 
 
@@ -64,7 +63,7 @@ async def may_run(workflow: Workflow, user_id: uuid.UUID) -> bool:
         return True
     authz = current_authz()
     if not authz.enforces("workflow"):
-        return False  # legacy: only the owner can see the workflow
+        return False
     context = OrgContext(org_id=workflow.org_id, tenant_id=workflow.tenant_id, user_id=user_id)
     return await authz.check(Principal.for_user(context), "can_run", f"workflow:{workflow.id}")
 
@@ -187,7 +186,6 @@ async def _business_request(
         source="workflow",
         subject_user_id=run.user_id,
         requester_user_id=run.user_id,
-        # The runner unless the approval node names someone else (plan 3.4).
         decider_user_id=decider or run.user_id,
         actions=actions,
         args_digest=service.digest(actions),
@@ -262,11 +260,10 @@ async def _settle_unknown(
     if step.status != "unknown" or run.status != "unknown":
         return
     if not approved:
-        from app.workflows.runner import fail_unknown  # runner imports this module
+        from app.workflows.runner import fail_unknown
 
         await fail_unknown(db, run)
         return
-    # Run it again: a fresh conversation and acceptance; the earlier one stays on record.
     earlier = {
         "conversation_id": str(step.conversation_id) if step.conversation_id else None,
         "conversation_run_id": str(step.conversation_run_id) if step.conversation_run_id else None,
@@ -280,7 +277,6 @@ async def _settle_unknown(
     step.conversation_id = step.conversation_run_id = step.finished_at = None
     step.started_at = service.now().replace(tzinfo=None)
     if step.parent_step_id is not None:
-        # A child of a for_each/parallel step: its parent runs the rest of its children.
         parent = await db.get(WorkflowStepRun, step.parent_step_id, with_for_update=True)
         if parent is not None and parent.status == "unknown":
             parent.status, parent.error_code, parent.error_message = "running", None, None

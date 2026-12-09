@@ -4,7 +4,6 @@ import { createServer } from 'node:http'
 
 import { withStrictDetector } from './strict-member-support.mjs'
 
-/** Forward the real detector contract, optionally rejecting a selected test request. */
 export async function withDetectorProxy(upstreamUrl, shouldReject, test) {
   const upstream = new URL(upstreamUrl)
   assert.equal(upstream.protocol, 'http:')
@@ -53,7 +52,6 @@ export async function withDetectorProxy(upstreamUrl, shouldReject, test) {
   }
 }
 
-/** Toggle the entire installation detector while the same company policy stays published. */
 export async function withDetector(ctx, url, test) {
   let available = true
   return withDetectorProxy(url, () => available ? null : 'inference_failed', proxyUrl =>

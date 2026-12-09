@@ -1,6 +1,5 @@
 """Multi-turn evidence must preserve browser outcomes and exclude raw chat data."""
 
-# ruff: noqa: S101 -- pytest assertions.
 import base64
 import json
 from pathlib import Path

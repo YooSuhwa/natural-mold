@@ -59,8 +59,6 @@ class CommandAdmission:
 def _bindings(
     context: OrgContext, conversation_id: UUID
 ) -> Select[tuple[Receipt, UUID | None, str | None, int | None, int | None, bool]]:
-    # Queue inputs acquire their concrete run on claim. Only join a target belonging
-    # to this receipt's owner and conversation, including when old data is malformed.
     queued = ConversationRunInput
     physical = ConversationRun
     return (
@@ -298,11 +296,9 @@ async def find_or_reserve(
             raise ConflictError("AG_UI_RUN_ID_CONFLICT", "The run ID belongs to another request")
     else:
         if replay_only:
-            # The caller skipped inspection because this request was already accepted.
             raise GateRejected(GateReason.STALE_POLICY)
         version, digest = digests.select(None)
         await refuse_run(db, tenant_id=context.tenant_id, agent_id=agent_id)
-        # Existing clients bookmarked physical UUIDs before public run IDs existed.
         try:
             native_id = UUID(public_run_id)
         except ValueError:

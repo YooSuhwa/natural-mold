@@ -31,8 +31,6 @@ class RunSubject:
     context: OrgContext
     account_user_id: uuid.UUID
     principal: Principal
-    # Read-only resolution (response masking): no decision, no error for a missing
-    # connection, no OAuth refresh or row lock (11.3 table, ``chat/secrets.py``).
     read_only: bool = False
 
     @property

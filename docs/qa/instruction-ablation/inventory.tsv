@@ -1,0 +1,320 @@
+path	git_bytes	mode	blob	consumer	working_tree_bytes	disposition	explicit_reads	system_body_runs	description_runs	R	E	J	H	N
+.agents/skills/deep-agents-core/SKILL.md	12266	100644	81ef0ab5414a83d04fec244a778c6ebe8273cef5	coding-agent bundle		deleted	0		3	60	23	17	0	4
+.agents/skills/deep-agents-memory/SKILL.md	9939	100644	e539f1217cf252dc64221e8a66ca1b6d1745b892	coding-agent bundle		deleted	0		3	36	10	0	1	27
+.agents/skills/deep-agents-orchestration/SKILL.md	13713	100644	f5afdc1a9dd90cd5121912a21bed44a44bc1c4b7	coding-agent bundle		deleted	0		3	50	15	4	2	34
+.agents/skills/framework-selection/SKILL.md	7663	100644	03e311e027dd57ac6c389c981851ebec175cb9c5	coding-agent bundle		deleted	0		3	50	5	23	0	21
+.agents/skills/langchain-dependencies/SKILL.md	14582	100644	62856a4a86fe2251af4aba6d7cc700a68441b573	coding-agent bundle		deleted	0		3	29	18	13	4	102
+.agents/skills/langchain-fundamentals/SKILL.md	12506	100644	b674d8edca1331d9af575cf9447384c40f343ce1	coding-agent bundle		deleted	0		3	39	2	7	0	30
+.agents/skills/langchain-middleware/SKILL.md	8371	100644	92173f47f9c3ee1f5adab25fa7af5e3b3e8d4021	coding-agent bundle		deleted	0		3	16	15	0	0	24
+.agents/skills/langchain-rag/SKILL.md	14595	100644	9ed17711fcc0c5634fb0598b6c759bb25ed23f2a	coding-agent bundle		deleted	0		3	49	1	16	0	42
+.agents/skills/langgraph-fundamentals/SKILL.md	23004	100644	769555af110a53bcba1e4a99648b104386500b04	coding-agent bundle		deleted	0		3	86	7	39	0	56
+.agents/skills/langgraph-human-in-the-loop/SKILL.md	16394	100644	325394034613d90af0efecaec044a1287a28445e	coding-agent bundle		deleted	0		3	39	26	9	0	28
+.agents/skills/langgraph-persistence/SKILL.md	18403	100644	dc51b533319af02cc7cfdf6b1a17130adee2fa48	coding-agent bundle		deleted	0		3	52	21	9	0	44
+.claude/skills/deep-agents-core	37	120000	cc7f68041fb632780ec1b24f3371796a4a11f038	coding-agent bundle		deleted	0		0	0	0	0	0	0
+.claude/skills/deep-agents-memory	39	120000	9ab8bbb7d22477eb799de5b7bb994cdb7ba40954	coding-agent bundle		deleted	0		0	0	0	0	0	0
+.claude/skills/deep-agents-orchestration	46	120000	52aedc453c51090ee691a63e5c4b2acdb20281d9	coding-agent bundle		deleted	0		0	0	0	0	0	0
+.claude/skills/framework-selection	40	120000	9fe37232998108a8b54a665fa411cbf93d839c9a	coding-agent bundle		deleted	0		0	0	0	0	0	0
+.claude/skills/langchain-dependencies	43	120000	361dcd1a80a6bf6fa6d275693343bc5abfd765e8	coding-agent bundle		deleted	0		0	0	0	0	0	0
+.claude/skills/langchain-fundamentals	43	120000	8a604bd76107cc9095252884a8cd2a528f14e341	coding-agent bundle		deleted	0		0	0	0	0	0	0
+.claude/skills/langchain-middleware	41	120000	ae47001b872646d291459baab7ee880400f4394f	coding-agent bundle		deleted	0		0	0	0	0	0	0
+.claude/skills/langchain-rag	34	120000	abe599756093a0ca652d2a853a4527b530b2caff	coding-agent bundle		deleted	0		0	0	0	0	0	0
+.claude/skills/langgraph-fundamentals	43	120000	2d9bbd384b2ac49871d57a8e612b4caba0a918ea	coding-agent bundle		deleted	0		0	0	0	0	0	0
+.claude/skills/langgraph-human-in-the-loop	48	120000	fa1a5a597ec652d15b1da8486e95a5d3a6df8a2a	coding-agent bundle		deleted	0		0	0	0	0	0	0
+.claude/skills/langgraph-persistence	42	120000	8663476e6c4c71434caac5597d67425ecab63d15	coding-agent bundle		deleted	0		0	0	0	0	0	0
+.github/CODEOWNERS	162	100644	6c3e6aa88a88a8fff5770b4d70d23036714b1f5b	structured repository rule or issue form	162	retained	0		0	0	0	0	0	0
+.github/ISSUE_TEMPLATE/1-bug.yml	3843	100644	f4e33afd2756252e5f972672559f870e99d12299	structured repository rule or issue form	3843	retained	0		0	0	0	0	0	0
+.github/ISSUE_TEMPLATE/2-code-finding.yml	5086	100644	baf465cd4cd6addaec217f49b516f853efc76a15	structured repository rule or issue form	5086	retained	0		0	0	0	0	0	0
+.github/ISSUE_TEMPLATE/3-feature.yml	2046	100644	1246ce4adcfea12b0107e49057f23d7d93a07175	structured repository rule or issue form	2046	retained	0		0	0	0	0	0	0
+.github/ISSUE_TEMPLATE/config.yml	288	100644	feed296ff147adbb359fb25c40f5983e27f56c34	structured repository rule or issue form	288	retained	0		0	0	0	0	0	0
+.github/rulesets/required-ci.json	1120	100644	0cd23afb50eb58c74d33b0941162984586dbaa9e	structured repository rule or issue form	1120	retained	0		0	0	0	0	0	0
+AGENTS.md	32814	100644	34b5160350ad3d211bfaf255b603d50352237675	coding-agent bundle	68	revised	0	A,A,A,B,B,B,C,C,C	0	131	87	41	4	16
+CLAUDE.md	68506	100644	0612866b1a1e3be34de216b82282fa585b6ef664	coding-agent bundle	11	revised	0		0	117	151	101	16	25
+CONTRIBUTING.md	3192	100644	f2abfc7ab6f06d7afe9cc0e3a2482ec42c4ec216	reference, specification or human guide	1751	revised	0		0	9	17	7	5	8
+LICENSE	1075	100644	aa49264de6aca7455937f1b546ed3b4954d63683	legal or disclosure	1075	retained	0		0	0	0	0	6	0
+NOTICES.md	2321	100644	2b88b0bbfe2734e84d951941131f3d7a43db7bbf	legal or disclosure	2321	retained	0		0	6	0	0	17	4
+README.md	41365	100644	126ed10998acec3bfe5c5c19658613e513462ecf	reference, specification or human guide	41333	revised	0		0	226	81	48	52	40
+README_KO.md	44776	100644	60b85f504d96665d1219d82e6cb006298e7b3d32	reference, specification or human guide	44762	revised	0		0	289	69	9	10	26
+SECURITY.md	2591	100644	b0a79657d1253288a2674c73f136aecee79cfde9	legal or disclosure	2591	retained	0		0	10	23	8	5	1
+backend/README.md	2008	100644	7fdbaa4f1118944ec56d7b058b09fcbbd3680b50	reference, specification or human guide	2065	revised	0		0	10	0	6	0	2
+backend/alembic/README	38	100644	98e4f9c44effe479ed38c66ba922e7bcc672916f	reference, specification or human guide	38	retained	0		0	1	0	0	0	0
+backend/app/agent_runtime/assistant/prompt.md	26080	100644	3e55684bbfe9ec4bc3d4e22f8f8b5208dcfc05ed	runtime or fixture	26080	retained	0		0	124	225	107	9	34
+backend/app/agent_runtime/builder/prompts/intent_analyzer.md	3006	100644	2d8f3d3b2ba64a301b80451cbc6f88972a123314	runtime or fixture	3006	retained	0		0	0	35	0	0	1
+backend/app/agent_runtime/builder/prompts/middleware_recommender.md	1668	100644	813a91b5ef1f326dbea7664b2cf926a72feca4a8	runtime or fixture	1668	retained	0		0	0	15	8	0	0
+backend/app/agent_runtime/builder/prompts/prompt_generator.md	5788	100644	bb693d1a7288548095f478b9814425b7c61b381c	runtime or fixture	5788	retained	0		0	17	78	2	0	4
+backend/app/agent_runtime/builder/prompts/tool_recommender.md	3442	100644	6f364a6934779c80e50c377960f0ba4d2bf71909	runtime or fixture	3442	retained	0		0	4	25	8	0	9
+backend/app/agent_runtime/skill_builder/prompt.md	2731	100644	0805fc6a6441b4052bd462a217e8085e2f3c2cbf	runtime or fixture	2731	retained	0		0	5	30	0	0	7
+backend/app/seed/system_skill_packages/deep-research/SKILL.md	2936	100644	dcada4092fd21b1a356561a7d7b8ebea78902539	runtime or fixture	2936	retained	0		0	6	34	0	0	9
+backend/app/seed/system_skill_packages/docx-document/SKILL.md	792	100644	4ee11c4a0444e691c0d30771991497767028cec0	runtime or fixture	792	retained	0		0	3	11	0	0	1
+backend/app/seed/system_skill_packages/docx-document/examples/e2e-docx.json	1027	100644	9fd28323b9b9662c8624d56eba0a86c35ffa7b57	runtime skill implementation or asset	1027	retained	0		0	0	0	0	0	0
+backend/app/seed/system_skill_packages/docx-document/scripts/create_docx.cjs	4714	100644	2f0266d6de59f0d634d477e7b1b02027a15a6d4f	runtime skill implementation or asset	4714	retained	0		0	0	0	0	0	0
+backend/app/seed/system_skill_packages/docx-document/scripts/create_langgraph_v3_artifacts.cjs	1973	100644	444e792fc1e98b140eabcd1b206144add45cdfe8	runtime skill implementation or asset	1973	retained	0		0	0	0	0	0	0
+backend/app/seed/system_skill_packages/image-generation/SKILL.md	2454	100644	b2d088c26814c8cbcfa45d867d40426b2ad5219d	runtime or fixture	2454	retained	0		0	7	5	12	0	7
+backend/app/seed/system_skill_packages/image-generation/references/image-studio-prompt.md	1841	100644	a22c9119940285a9730f44531d0a365b96a9f2ae	runtime or fixture	1841	retained	0		0	11	7	4	0	1
+backend/app/seed/system_skill_packages/image-generation/scripts/generate_image.py	22720	100644	9c967bd51bdd94d90e181d83f6a67463f56ca61e	runtime skill implementation or asset	22720	retained	0		0	0	0	0	0	0
+backend/app/seed/system_skill_packages/openwiki/SKILL.md	3148	100644	285092d464e1096bac9bf2f453532f0b69e0904f	runtime or fixture	3148	retained	0		0	11	17	16	0	6
+backend/app/seed/system_skill_packages/openwiki/scripts/publish_wiki.py	3555	100644	3a94bef578ed9c05dcb491a70a80bebc4b24ca20	runtime skill implementation or asset	3555	retained	0		0	0	0	0	0	0
+backend/app/seed/system_skill_packages/openwiki/scripts/sync_repo.py	7624	100644	32c4c08cad9b2df38827e784a4b7e13f6f1eb964	runtime skill implementation or asset	7624	retained	0		0	0	0	0	0	0
+backend/app/seed/system_skill_packages/patent-hwpx-generator/SKILL.md	915	100644	dfd63a14e263f683abc2462c434226059194f8c6	runtime or fixture	915	retained	0		0	3	12	3	1	0
+backend/app/seed/system_skill_packages/patent-hwpx-generator/assets/template.hwpx	12010	100644	5429dca4d16af7d6b9e44709e3145a15b06819db	runtime skill implementation or asset	12010	retained	0		0	0	0	0	0	0
+backend/app/seed/system_skill_packages/patent-hwpx-generator/examples/e2e-patent.json	1211	100644	eccef796f4643bbeb236a3e6bb8860cf9b4e435e	runtime skill implementation or asset	1211	retained	0		0	0	0	0	0	0
+backend/app/seed/system_skill_packages/patent-hwpx-generator/references/hwpx-xml-guide.md	327	100644	365000d33124d3967c740f69cfb2807de6a2014d	runtime or fixture	327	retained	0		0	3	0	1	0	0
+backend/app/seed/system_skill_packages/patent-hwpx-generator/references/patent-writing-guide.md	283	100644	e371a3f460e0541d5782e0febf9d490ecbcb7b0f	runtime or fixture	283	retained	0		0	0	9	1	0	0
+backend/app/seed/system_skill_packages/patent-hwpx-generator/scripts/generate_hwpx.py	15582	100644	1426fe424b71cef5964e1d27fa1b94add5d249cc	runtime skill implementation or asset	15582	retained	0		0	0	0	0	0	0
+backend/app/seed/system_skill_packages/pptx-presentation/SKILL.md	757	100644	6d81f83f06421827f770383001e11a51617ce48b	runtime or fixture	757	retained	0		0	7	5	0	0	2
+backend/app/seed/system_skill_packages/pptx-presentation/examples/e2e-pptx.json	854	100644	44cf97eda3cf92fab2829f4dc28c463b961b29c2	runtime skill implementation or asset	854	retained	0		0	0	0	0	0	0
+backend/app/seed/system_skill_packages/pptx-presentation/scripts/create_pptx.cjs	4442	100644	eef6ca3db1b7f831ff5c23c1fd7fb0ac2534f018	runtime skill implementation or asset	4442	retained	0		0	0	0	0	0	0
+backend/app/seed/system_skill_packages/xlsx-spreadsheet/SKILL.md	703	100644	06fc0589c63565791359b7361e9fa21ecca7683b	runtime or fixture	703	retained	0		0	8	5	0	0	0
+backend/app/seed/system_skill_packages/xlsx-spreadsheet/examples/e2e-xlsx.json	681	100644	8e467e682b02416eb46203721dfcfcde0645f1ce	runtime skill implementation or asset	681	retained	0		0	0	0	0	0	0
+backend/app/seed/system_skill_packages/xlsx-spreadsheet/scripts/create_xlsx.cjs	3093	100644	bbc434fd3a44afe3579d821cc3443b13ff4803f5	runtime skill implementation or asset	3093	retained	0		0	0	0	0	0	0
+backend/evals/chat_archive/REPORT.md	3460	100644	c21e4d48bdcff8ba809ca6b4efaadd18e4b9ef2c	work record	3460	retained	0		0	12	0	2	20	2
+backend/evals/continuous_work/REPORT.md	7209	100644	9ec4a8b280b824e450b939d47ca3d15a4b73f32b	work record	7209	retained	0		0	44	0	6	22	2
+backend/evals/memory_recall/INDEPENDENT_PROTOCOL.md	5522	100644	1dd39016eae8c3cc6348ff09159774c5612b03d8	work record	5522	retained	0		0	24	17	9	7	0
+backend/evals/memory_recall/INDEPENDENT_REPORT.md	2885	100644	d14b18dd29b7f4123d8134d15bdcaceeaa3f2f6e	work record	2885	retained	0		0	13	4	0	23	0
+backend/evals/memory_recall/PREREGISTRATION.md	4157	100644	3a3e41aa1bb3157b8283879ec0a69b7de0e6660b	work record	4157	retained	0		0	34	21	4	1	2
+backend/evals/memory_recall/REPORT.md	4694	100644	3312c02ba3d53cbb160b17f9f27fc1ace351ad4e	work record	4694	retained	0		0	23	0	17	12	2
+backend/evals/memory_writes/PREREGISTRATION.md	5356	100644	763e9f41bdee6dccc22de52fd79e079a9b07d08a	work record	5356	retained	0		0	19	16	4	21	9
+backend/evals/memory_writes/REPORT.md	6726	100644	12d59ff31d7ca70ca8a7c1fcdf325f979b3d6df3	work record	6726	retained	0		0	30	3	22	11	2
+backend/evals/workflow_edit/REPORT.md	6039	100644	c03d584307d108636661b5d2ca7e3d1cc570c8f3	work record	6039	retained	0		0	35	12	3	4	12
+backend/tests/fixtures/deep-research-0.1.0/SKILL.md	2659	100644	34bae7a0e28547d12978e42a887900f3800d623b	runtime or fixture	2659	retained	0		0	1	24	10	0	11
+docs/ARCHITECTURE.md	53600	100644	e1362e2a6d3096f740b8b92e2a996b9ef8c762da	reference, specification or human guide	47850	revised	0		0	289	110	32	29	33
+docs/PRD-screens.md	25287	100644	a3a682c85ee7e26f8432ebc38988627f8a0de242	reference, specification or human guide	25287	retained	0		0	15	0	0	0	23
+docs/PRD.md	18713	100644	2708f4dbc8a512c5bf8fa52315ff5b3be0866316	reference, specification or human guide	18713	retained	0		0	89	64	7	63	64
+docs/QUALITY_SCORE.md	21573	100644	255bb17d9d56a988ca4d83d7709b3ef49fd820ca	reference, specification or human guide	21573	retained	0		0	109	17	58	119	10
+docs/TASKS.md	15921	100644	2e1c6a4ec01651033ac1e589c114cf2f5fdf09d5	reference, specification or human guide	15908	revised	0		0	121	27	18	57	26
+docs/agent-api.md	4959	100644	99810524f5de7e01019c6f66279be93d6b026fb5	reference, specification or human guide	4959	retained	0		0	10	28	0	9	2
+docs/archive/agent-sessions/AUDIT.log	23014	100644	74b72d6ebafdb7510994d999c51f4a363efc8842	work record	23014	retained	0		0	36	17	14	114	28
+docs/archive/agent-sessions/CHECKPOINT.md	5275	100644	3a09d178c9fd8cf2d0320a4ba0f94f8229065561	work record	5275	retained	0		0	0	58	13	0	8
+docs/archive/agent-sessions/HANDOFF.md	3072	100644	ad1b1f40b0e9b36f39614767461fc98d2ffd6c40	work record	3072	retained	0		0	21	10	6	0	3
+docs/archive/agent-sessions/README.md	860	100644	886f6086963e627a13a7b8e875791b65e9249f4f	work record	860	retained	0		0	0	0	0	9	0
+docs/archive/agent-sessions/progress.txt	45950	100644	8fcf4322cad40d05fd65440fc61ef2349f05d29e	work record	45950	retained	0		0	150	166	64	26	56
+docs/browser-e2e-porting-guide.md	19554	100644	f9005925663dfe4c47a82925322b440a5744efab	reference, specification or human guide	17347	revised	0		0	84	72	108	0	8
+docs/chat-ui-performance-triage-2026-06-01.md	35222	100644	658fa4cc5e7854c4ca0bd086b121c51d22f69792	reference, specification or human guide	35222	retained	0		0	181	86	197	40	90
+docs/deepagents-runtime-source-audit.md	76320	100644	77f0fff095ad8e9e5d513c0cdfae2442e75efefc	reference, specification or human guide	76320	retained	0		0	287	450	259	89	200
+docs/design-docs/2026-04-17-mcp-server-grouping.md	2103	100644	6179b05af6fe2d981055982b226b9dda15df0ee4	reference, specification or human guide	2103	retained	0		0	9	8	0	0	7
+docs/design-docs/2026-06-10-agent-mcp-blueprint-marketplace.md	40018	100644	3dfb05a6025ac6778d404146702fc2dcde16c0c5	reference, specification or human guide	40018	retained	0		0	349	252	170	12	75
+docs/design-docs/ADR-010-ui-tokens-and-dialog-shell.md	13714	100644	012ff7a37b16533fe94f1d44efef21d1c7b3f304	reference, specification or human guide	13714	retained	0		0	94	53	55	10	13
+docs/design-docs/adr-001-deep-agent-engine.md	10485	100644	e330095b751b11c2e2dff6c29c7d1bb3798f32aa	reference, specification or human guide	10485	retained	0		0	47	11	26	0	8
+docs/design-docs/adr-002-checkpointer.md	20617	100644	689194ff549f695b95eb33fa38618656af7c72fe	reference, specification or human guide	20617	retained	0		0	87	12	66	3	19
+docs/design-docs/adr-003-skills-memory.md	15480	100644	876c9c3f267af9ff2797290760d9aa49e6323f47	reference, specification or human guide	15480	retained	0		0	82	7	66	2	7
+docs/design-docs/adr-004-m4-cleanup.md	11883	100644	a7024d64ad394a2ee350953bc9c6187b56247608	reference, specification or human guide	11883	retained	0		0	44	4	62	15	14
+docs/design-docs/adr-005-builder-assistant.md	7713	100644	4993fde646f9fc9fe4d87ae771386c0caa81bb83	reference, specification or human guide	7713	retained	0		0	22	9	81	3	10
+docs/design-docs/adr-006-assistant-ui-runtime.md	10979	100644	90352ad23f9921a3928031bc2af1add3acebaedb	reference, specification or human guide	10979	retained	0		0	35	30	22	5	9
+docs/design-docs/adr-007-credentials-field-keys-cache.md	2969	100644	fc9587f86f71fcde07e5b8471c40b74828013d24	reference, specification or human guide	2969	retained	0		0	8	8	13	26	0
+docs/design-docs/adr-008-connection-entity.md	17224	100644	94a55052174b7c41769f44fb571f708558e2870b	reference, specification or human guide	17224	retained	0		0	19	81	60	21	40
+docs/design-docs/adr-009-greenfield-credentials.md	5395	100644	eecf72be9c6d3cc1d75feba3cef824ed67444df6	reference, specification or human guide	5395	retained	0		0	47	45	4	16	12
+docs/design-docs/adr-011-sse-stream-resume.md	15303	100644	3146cfc03c037e47a59870759e83e842070418d7	reference, specification or human guide	15303	retained	0		0	27	58	78	27	9
+docs/design-docs/adr-012-hitl-middleware-migration.md	15430	100644	d3dabdb4cc832db0d8f6ce3efed9622e561180ae	reference, specification or human guide	15430	retained	0		0	50	46	49	21	19
+docs/design-docs/adr-013-service-llm-key-from-credentials.md	9339	100644	1f15b76660ece46565bbef57a978f4eacfbffcf0	reference, specification or human guide	9339	retained	0		0	43	13	30	9	23
+docs/design-docs/adr-014-chat-model-factory-strategy.md	4601	100644	789c6ed9bc1a88ce6e548bd17afeac890559c30d	reference, specification or human guide	4601	retained	0		0	11	21	18	7	5
+docs/design-docs/adr-016-multiuser-auth.md	23585	100644	eb7aeb076cc25dc4a9c98794c00eab53639d54c5	reference, specification or human guide	23585	retained	0		0	65	110	70	32	29
+docs/design-docs/adr-017-marketplace-resources.md	19983	100644	04df579181e6586a49fa44f79a210153558ba65e	reference, specification or human guide	19983	retained	0		0	61	26	90	6	30
+docs/design-docs/adr-018-relative-storage-path.md	9592	100644	b71800593b1868c2078db8e1dad9ac3b61e0a536	reference, specification or human guide	9592	retained	0		0	30	41	31	23	26
+docs/design-docs/adr-019-system-llm-settings.md	7791	100644	841100ae7aab2ac77fd2c1f45c029a15287ac660	reference, specification or human guide	7791	retained	0		0	26	21	24	0	2
+docs/design-docs/adr-020-chat-run-ag-ui-adapter.md	6408	100644	f683171b4bfc8857883aef387c766e13da6e7dce	reference, specification or human guide	6408	retained	0		0	30	12	24	10	6
+docs/design-docs/adr-021-value-based-trace-redaction.md	8377	100644	f6ab6cdf1805735747bad33628708a9fd174d063	reference, specification or human guide	8377	retained	0		0	23	17	35	11	16
+docs/design-docs/adr-022-runtime-policy-lifecycle.md	10507	100644	22736bf901e9b1da84572009db35932598bdea7d	reference, specification or human guide	10507	retained	0		0	32	41	20	10	9
+docs/design-docs/adr-023-org-authz.md	33954	100644	470b47716952f9ea5c98caae5d9f4f19fbcf43e3	reference, specification or human guide	33954	retained	0		0	99	104	78	37	23
+docs/design-docs/adr-024-common-execution-contract.md	14484	100644	1dd9b09fe88de2b79db101c92fd887d189d2ced7	reference, specification or human guide	14484	retained	0		0	61	46	21	8	24
+docs/design-docs/adr-025-memory-tiers-and-run-paths.md	7304	100644	9925eb65b7c837576a1faea13ee7dde8f72c41af	reference, specification or human guide	7304	retained	0		0	16	45	10	7	12
+docs/design-docs/adr-026-workflow-execution.md	11434	100644	4d83e9e30ee5f956aa35513b0e219ac7f6920045	reference, specification or human guide	11434	retained	0		0	13	65	4	5	9
+docs/design-docs/agent-edit-workbench.md	13277	100644	6d2f9d54e2b06e7105bd047deca1ab6493b3d9ff	reference, specification or human guide	13277	retained	0		0	26	14	8	4	45
+docs/design-docs/assistant-ui-builtin-adoption-review.md	11577	100644	3b24b1ea82e24290a940e1b03ca3568e7a8ca3f3	reference, specification or human guide	11577	retained	0		0	31	4	24	15	28
+docs/design-docs/assistant-ui-langgraph-runtime-spike.md	35474	100644	655bf39b8822f9a0c8eaa2b3bf3d63273dc65a17	reference, specification or human guide	35474	retained	0		0	152	46	83	51	11
+docs/design-docs/builder-assistant-ui-spec.md	34761	100644	8ff9f33799a3a514f1b4211688778d93d12f0cd1	reference, specification or human guide	34761	retained	0		0	181	65	14	4	53
+docs/design-docs/builder-v3-architecture.md	23996	100644	35234221b239546a507c12d7562e8297b857877a	reference, specification or human guide	23996	retained	0		0	131	8	61	23	1
+docs/design-docs/chat-attachments-analysis.md	9081	100644	3c1b16a9cf973c25e4a0c07bf588e7a9cb261a44	reference, specification or human guide	9081	retained	0		0	30	22	54	5	7
+docs/design-docs/chat-attachments-dev-plan.md	26345	100644	928b0b6f7be5f968c17d505b73fbdd231e134868	reference, specification or human guide	26345	retained	0		0	81	99	43	18	38
+docs/design-docs/chat-feature-gap-analysis.md	13951	100644	07743d2b348db14f1b5f79b3b99b248259615d01	reference, specification or human guide	13951	retained	0		0	40	0	83	20	21
+docs/design-docs/chat-generative-ui-dev-plan.md	23992	100644	7e9b3650355225eeb24c477edab5c76bcfbbe96a	reference, specification or human guide	23992	retained	0		0	98	55	46	8	18
+docs/design-docs/chat-scroll-follow-streaming-ux-plan.md	70299	100644	32a492439de9079dbe78d0671a2a1061de1beada	reference, specification or human guide	70299	retained	0		0	182	148	135	8	39
+docs/design-docs/chat-subagent-streaming-visibility-plan.md	19185	100644	e4636f99288ef32712880255409f9b700f62c6e0	reference, specification or human guide	19185	retained	0		0	58	34	68	14	48
+docs/design-docs/deepagents-0.7.32-upgrade-evidence.md	4521	100644	a36da5bb140688dad3e16eef284e4909658ba537	reference, specification or human guide	4521	retained	0		0	19	12	14	10	0
+docs/design-docs/dev-plan-context-compaction-marker.md	25388	100644	33ff919bd6c6dd111c5da61643928a123c963dd7	reference, specification or human guide	25388	retained	0		0	58	74	48	2	23
+docs/design-docs/dev-plan-context-compaction.md	15999	100644	bebb5d7fd4b0b22cc40d5220f96ccdfac0db8dac	reference, specification or human guide	15999	retained	0		0	71	25	46	6	23
+docs/design-docs/feature-plan-v2-gap-audit.md	8758	100644	dfe4e1323bed76bb0bc4c93c0e7f0bd7bc92cf23	reference, specification or human guide	8758	retained	0		0	22	16	12	17	14
+docs/design-docs/generic-tool-call-grouping-plan.md	23475	100644	5592a8b850034b214d866885a1af22c3b229da9a	reference, specification or human guide	23475	retained	0		0	77	18	92	25	12
+docs/design-docs/guardrail-minimum-plan.md	40489	100644	e93c74ee395c5ded6e06a729dc96febc448fb4c4	reference, specification or human guide	40489	retained	0		0	106	139	40	57	32
+docs/design-docs/hitl-ask-user-standardization-plan.md	28313	100644	98d236f565b7a96422bfa0a7ac2134b7a11bc1be	reference, specification or human guide	28313	retained	0		0	69	105	31	12	49
+docs/design-docs/index.md	3475	100644	89049a42ba2a2b4a84e693575ae623b11be1c3e1	reference, specification or human guide	3475	retained	0		0	4	4	0	0	27
+docs/design-docs/korean-pii-detector-benchmark.md	10724	100644	c1d30402f88f449594defe97dfe2b21298963a8c	reference, specification or human guide	10724	retained	0		0	53	10	15	21	24
+docs/design-docs/langfuse-trace-debugger-plan.md	13124	100644	a98bacc0871f86407778067d3aee93aa3a6db0a7	reference, specification or human guide	13124	retained	0		0	98	73	63	21	17
+docs/design-docs/m5-connection-binding-dialog-spec.md	35172	100644	663ce86c2dc4b887712ffb17ecc61e2ffd6b31b4	reference, specification or human guide	35172	retained	0		0	60	114	71	16	28
+docs/design-docs/m5-connections-page-redesign-spec.md	26177	100644	50da5e8efd13dceece7ac46aee8cf0c69d133dc6	reference, specification or human guide	26177	retained	0		0	47	54	70	9	36
+docs/design-docs/m6-cleanup-migration-spec.md	20560	100644	1ad464b0706752c4552db1d692a401f328fb4d91	reference, specification or human guide	20560	retained	0		0	41	62	34	29	25
+docs/design-docs/marketplace-module-contracts.md	32427	100644	7b83f3ba7b9cb71ac8fc55e3a83e2feabf909508	reference, specification or human guide	731	revised	0		0	191	52	31	17	36
+docs/design-docs/marketplace-ui-spec.md	55976	100644	21e9d50da43107b1bc9e728e680a5eb33495c335	reference, specification or human guide	55976	retained	0		0	289	194	84	4	57
+docs/design-docs/multiuser-auth-ui-spec.md	34756	100644	73ced4ae71bd3ef036d16902c2bbacaa359899e4	reference, specification or human guide	34756	retained	0		0	73	173	79	8	62
+docs/design-docs/skill-execution-sandbox-isolation-plan.md	47201	100644	ddbc888540d93be3f7efa35552dfc954c8417e5e	reference, specification or human guide	47201	retained	0		0	153	117	105	21	64
+docs/design-docs/skill-sandbox-docker.md	21727	100644	795fa39e1969394f84902d0d44c3c36954c4735a	reference, specification or human guide	21727	retained	0		0	76	73	38	21	9
+docs/design-docs/skill-sandbox-opensandbox-poc.md	9836	100644	9ba76d64fa387f7790db0fb1db32b170f9dcfeda	reference, specification or human guide	9836	retained	0		0	23	25	11	40	24
+docs/design-docs/skill-studio-phase1-builder-chat-spec.md	30036	100644	0d8abddf7f9275c1972a2a6963d129ddf9db8167	reference, specification or human guide	30036	retained	0		0	108	82	45	12	61
+docs/design-docs/skill-studio-phase2-studio-spec.md	12483	100644	0cc016a19e4d62f6a5a1fedce93c30a005ce5631	reference, specification or human guide	12483	retained	0		0	33	59	37	7	27
+docs/design-docs/skill-studio-phase3-benchmark-cost-spec.md	11370	100644	c3a38881da7c6a3cf4d43ff14f68fdadbef30a5e	reference, specification or human guide	11370	retained	0		0	74	30	11	14	20
+docs/design-docs/spec-context-compaction.md	10599	100644	5189a354550a29a0e5199bf5fd4852dfc153dc9d	reference, specification or human guide	10599	retained	0		0	8	23	48	17	15
+docs/design-docs/ux-improvement-spec.md	33694	100644	109c740a1de67d829f0762214d0a0939d4bab802	reference, specification or human guide	33694	retained	0		0	142	39	56	11	25
+docs/docker-quickstart.md	22093	100644	1be3c2337372781cd6fdb4791da4d1f4ceb9fbb0	reference, specification or human guide	22093	retained	0		0	105	117	4	7	15
+docs/document-inventory.yaml	27701	100644	837328f63f2a698d7608a19f041747f20249c70c	reference, specification or human guide	26574	revised	0		0	0	0	0	0	0
+docs/e2e-coverage.md	25680	100644	61a135f2b01eddab26feae1d2b0a8ee4053f4c7b	reference, specification or human guide	25680	retained	0		0	45	22	21	66	63
+docs/exec-plans/active/2026-11-27-moldy-continuous-work-plan.html	143576	100644	77ea0590bcfe1bb7994cfc8a1e662473d1d71d50	reference, specification or human guide	143576	retained	0		0	202	514	170	112	369
+docs/exec-plans/active/2026-12-01-moldy-chat-unification.html	85072	100644	e029dd89ff803cc0cd5a2ba4d988323ff1a12179	reference, specification or human guide	85072	retained	0		0	212	473	87	23	207
+docs/exec-plans/active/2026-12-02-moldy-web-slack-ingress-pii-plan.html	181757	100644	c083a2cdd9c9cfc932dbd067abd66825627469a8	reference, specification or human guide	181757	retained	0		0	514	651	294	98	600
+docs/exec-plans/active/agents-api-plan.md	20251	100644	d320b2ef8d163b284a5fa4447723dea8c412b131	reference, specification or human guide	20251	retained	0		0	67	88	38	15	16
+docs/exec-plans/active/approval-modes-plan.md	29383	100644	9c4d10dd7dbc15bad93f54d13d54e145e8e8182e	reference, specification or human guide	29383	retained	0		0	81	59	48	17	62
+docs/exec-plans/active/conversation-gate-phase1.md	8109	100644	eafc7cbedfa658e39738d1c5441c9aaf5ccb136c	reference, specification or human guide	8109	retained	0		0	32	44	1	20	0
+docs/exec-plans/active/conversation-gate-phase2.md	22016	100644	7fb2f84b270a4a4b1cdeb5c60bfe07b7c7c1d23d	reference, specification or human guide	22016	retained	0		0	66	76	14	55	3
+docs/exec-plans/active/memory-policy-plan.md	117580	100644	9a025fcab388e9f70a761c5f018c7b621ecfe537	reference, specification or human guide	117580	retained	0		0	259	459	225	148	99
+docs/exec-plans/active/moldy-office-3d.html	201059	100644	e8c9d108043fae8cafefc43b8f91325363464d3e	reference, specification or human guide	201059	retained	0		0	589	914	311	224	372
+docs/exec-plans/active/moldy-office-design-revision.html	627629	100644	d5ee601d1571abe49e51df933c2b69ff46e2b95c	reference, specification or human guide	627629	retained	0		0	18	117	7	12	49
+docs/exec-plans/active/org-authz-plan.html	530024	100644	c85a349e1c2cd50f77844c71a1892305f6d7b54d	reference, specification or human guide	530024	retained	0		0	3624	2678	913	363	1419
+docs/exec-plans/active/org-authz-progress.md	512055	100644	a0b9357d5fec625b4415478add999e4c7fe6e608	reference, specification or human guide	512055	retained	0		0	1045	576	295	1149	93
+docs/exec-plans/active/personal-tenant-sharing-plan.md	16789	100644	08b8360c73ce9b036337a04c0bafaa089fb6ffc6	reference, specification or human guide	16789	retained	0		0	25	82	38	19	13
+docs/exec-plans/active/projects-rooms.md	56793	100644	3d5c42c4c73ecf4ecde2307448d6f86efdd31bac	reference, specification or human guide	56793	retained	0		0	175	89	113	116	8
+docs/exec-plans/active/tool-governance-plan.md	45224	100644	11e0bd54f1c1b3244ddc8b70b23afe33e75f6fcc	reference, specification or human guide	45224	retained	0		0	183	133	124	39	35
+docs/exec-plans/active/workflow-loop-plan.md	18152	100644	27c01cac6a36101afc3b203cbb097215c93b2f1a	reference, specification or human guide	18152	retained	0		0	56	51	40	18	27
+docs/exec-plans/active/workflow-nodes-plan.md	10274	100644	ad1d3401e199e04f9c551b24bb0a1c6a0f038126	reference, specification or human guide	10274	retained	0		0	1	58	16	6	29
+docs/exec-plans/active/workflow-plan.md	59306	100644	40523ba2f365a554d822fd61e60859db753e4bc0	reference, specification or human guide	59306	retained	0		0	142	124	114	61	32
+docs/exec-plans/active/workflow-starts-sharing-plan.md	8167	100644	fb4b263869fc1f85bd65823e2b0e5d8e0a92ef67	reference, specification or human guide	8167	retained	0		0	32	34	27	4	11
+docs/exec-plans/active/workflow-tool-plan.md	14624	100644	ed0523062b4f424559d9816cab3a809b4225511c	reference, specification or human guide	14624	retained	0		0	35	43	46	5	19
+docs/exec-plans/completed/backlog-c-field-keys-cache.md	7505	100644	131718e530e3364fcd5271498fe42d5948f52d59	reference, specification or human guide	7505	retained	0		0	36	32	13	10	12
+docs/exec-plans/completed/backlog-e-connection-refactor.md	14008	100644	169c9201851b4f656e76ffce0f50085f7e295cf1	reference, specification or human guide	14008	retained	0		0	73	63	42	1	28
+docs/exec-plans/completed/hitl-phase2-contract.md	26028	100644	ba0943ebe63cb4f113b9c7bfc874de9bfc0509ad	reference, specification or human guide	26028	retained	0		0	33	105	29	5	36
+docs/exec-plans/index.md	4647	100644	129b7538529e2596b3e96e6e0d6d88beeea81e95	reference, specification or human guide	4647	retained	0		0	2	3	0	25	15
+docs/lint-hardening-plan.md	18443	100644	5d31651ec0e844e8bc40218005544c7cb63ca155	reference, specification or human guide	18443	retained	0		0	52	39	58	56	5
+docs/marketplace-resources-prd.md	47417	100644	a8fe5aba2482388901f4eca640a2ec8a6e1deff4	reference, specification or human guide	47417	retained	0		0	229	199	130	67	40
+docs/marketplace-resources-spec.md	60761	100644	9973889241ca47ff0aea154973a454e386ad73b8	reference, specification or human guide	50619	revised	0		0	194	365	109	31	112
+docs/moldy-agent-builder-spec-v2.md	48743	100644	5381e03bebcf35dbc5e9096cc47df5451c4790d3	reference, specification or human guide	48743	retained	0		0	223	74	69	4	21
+docs/operator-setup.md	37931	100644	1aff8bad9d561563adf32c8b983a29879b1df7f6	reference, specification or human guide	37931	retained	0		0	96	220	47	7	40
+docs/org-authz-operations.md	33976	100644	43078147ddbe0e782d8c85dfa009c2384c0b36af	reference, specification or human guide	33976	retained	0		0	165	111	30	25	19
+docs/org-authz/org-authz-company-administration-contract.md	24373	100644	16aae89ebd1bf70ef9e034f213b74d23b8189252	reference, specification or human guide	24373	retained	0		0	81	75	12	32	12
+docs/org-authz/org-authz-event-contract.md	13194	100644	cd525af902e366540cb79fdc9f0be5859f32c1e7	reference, specification or human guide	13194	retained	0		0	44	46	14	3	3
+docs/org-authz/org-authz-handoff.md	5418	100644	ed04ee1263fada84ac6cd20ede0ae2523a98958c	reference, specification or human guide	5418	retained	0		0	20	16	9	13	11
+docs/org-authz/org-authz-native-scope-matrix.md	11059	100644	e3b6a5d47abe239903887e243e1b7307f41d5b60	reference, specification or human guide	11059	retained	0		0	39	12	9	24	5
+docs/org-authz/org-authz-pr.md	17544	100644	27d2000d33df71eb2805ff02724c5f88b0818c88	reference, specification or human guide	17544	retained	0		0	50	18	33	18	60
+docs/org-authz/org-authz-u05-study.md	37779	100644	a0f956dca09c9309c8a593e639c8f0dcc6280b2d	reference, specification or human guide	37779	retained	0		0	150	136	47	29	43
+docs/prompt/1.md/1.md	3495	100644	d3f52788d4d43c6906391b1d6cc4e34eb9035832	reference, specification or human guide	3495	retained	0		0	38	6	8	0	0
+docs/prompt/2.md	7504	100644	e09e4dba8918da9b573f983fdcab56e2a0987f57	reference, specification or human guide	7504	retained	0		0	40	12	37	0	3
+docs/prompt/Capabilities.md	1427	100644	c403e98bf7691f66b558db11428ce1cbbb37db5e	reference, specification or human guide	1427	retained	0		0	34	0	0	0	0
+docs/prompt/Identity.md	185	100644	31d7688b9197e80032062174cf36ad0042d9d480	reference, specification or human guide	185	retained	0		0	2	0	0	0	0
+docs/prompt/Language.md	57	100644	6df62855eabf72272bf564182aefe4e359c642ef	reference, specification or human guide	57	retained	0		0	0	1	0	0	0
+docs/prompt/core_principles.md	345	100644	a19631602bf7ae3345dd9adbd16176f25ec6385f	reference, specification or human guide	345	retained	0		0	0	11	0	0	0
+docs/prompt/critical_rules.md	360	100644	40548dac27928efa4496be0e739db928c6e43ce5	reference, specification or human guide	360	retained	0		0	0	6	0	0	0
+docs/prompt/decision_logic.md	0	100644	e69de29bb2d1d6434b8b29ae775ad8c2e48c5391	reference, specification or human guide	0	retained	0		0	0	0	0	0	0
+docs/prompt/out_of_scope.md	810	100644	013e861f16e3bd848b18367732dd427742e31806	reference, specification or human guide	810	retained	0		0	0	0	21	0	0
+docs/prompt/prompt_template.md	494	100644	dfecff3e596e1d0e4ad9fc7c62b2a1873c6637ef	reference, specification or human guide	494	retained	0		0	20	0	0	0	0
+docs/prompt/security_rules.md	435	100644	7648593309c6d50bc19c349af193352b9e8f79bc	reference, specification or human guide	435	retained	0		0	0	8	0	0	0
+docs/prompt/tools.md	6168	100644	5198f3fa12cfb89d8ed3822581affe613952c6b7	reference, specification or human guide	6168	retained	0		0	56	0	0	0	0
+docs/pyright-burndown-plan.md	5901	100644	c79cf9e763734543d21e2a8e40ad94e9afeedcec	reference, specification or human guide	5901	retained	0		0	7	7	15	22	21
+docs/qa/chat-transcript-stability.md	3641	100644	f28910438c72cdb5657d88a7bb477c79f2462810	reference, specification or human guide	3641	retained	0		0	3	36	2	0	11
+docs/refactoring-plan-2026-07.md	145334	100644	16dbfe3f5623b015247403d8fd369f48b4e45099	reference, specification or human guide	145334	retained	0		0	501	232	451	240	284
+docs/references/2026-11-27-ag-ui-1.0-chat-research.html	54582	100644	e6a0973a6bd66a6e234a5ab682507e862e0ac978	reference, specification or human guide	54582	retained	0		0	157	145	67	72	155
+docs/references/index.md	280	100644	220a172e9801f1d08e8457cba19e4316b6efaf6c	reference, specification or human guide	280	retained	0		0	0	0	0	0	5
+docs/superpowers/plans/2026-05-31-deep-research-tavily.md	26971	100644	203a14d2f457bb186f0fec3ab5d09f8789cd8c86	reference, specification or human guide	26971	retained	0		0	76	63	43	6	32
+docs/superpowers/plans/2026-05-31-question-flow-option-list.md	13056	100644	e7c1b0dd53aa194ff289061ad00b0157acddb3ad	reference, specification or human guide	13056	retained	0		0	38	51	34	5	6
+docs/superpowers/plans/2026-06-04-agent-api-deployment.md	63008	100644	12c5014091b930988b1fe6387550797f20a61385	reference, specification or human guide	63008	retained	0		0	192	161	41	1	70
+docs/superpowers/plans/2026-06-05-artifact-preview-panel.md	100315	100644	92990964172ee77547f7b5d58f37af84a2ee4961	reference, specification or human guide	100315	retained	0		0	245	223	170	29	151
+docs/superpowers/plans/2026-06-05-audit-system.md	4677	100644	17472f65fb610530b09dab52504bdb5f9565c805	reference, specification or human guide	4677	retained	0		0	38	27	14	0	10
+docs/superpowers/plans/2026-06-05-chat-visual-export.md	31024	100644	6a0414e55e6d0db2acdf46c626f6f0d2d4084079	reference, specification or human guide	31024	retained	0		0	83	81	55	0	19
+docs/superpowers/plans/2026-06-07-document-skills-artifact-viewers.md	48641	100644	d1993d191202ad8ba7d78a42fdaa7dd1ab709563	reference, specification or human guide	48641	retained	0		0	147	251	80	23	55
+docs/superpowers/plans/2026-06-07-executor-runtime-split.md	37966	100644	845cada4f038c0e1314206e82a53eeec1b8dca35	reference, specification or human guide	37966	retained	0		0	142	187	42	3	67
+docs/superpowers/plans/2026-06-08-mcp-oauth-atlassian.md	72290	100644	d35644222ba1d30a09750990be9113db22b13e74	reference, specification or human guide	72290	retained	0		0	218	210	54	7	94
+docs/superpowers/plans/2026-06-10-durable-chat-run-lifecycle.md	51110	100644	95bb1bf80973718e7fa548dda394d3f990b27d67	reference, specification or human guide	51110	retained	0		0	236	293	63	7	132
+docs/superpowers/plans/2026-06-13-assistant-ui-langgraph-v3-streaming.md	229079	100644	8ee6264094c1e6779834a906ea5397d4f8f28140	reference, specification or human guide	229079	retained	0		0	673	620	314	86	307
+docs/superpowers/plans/2026-06-13-skill-builder-agent.md	220544	100644	9dee50bc1d4591073675800b5d7fab315528d023	reference, specification or human guide	220544	retained	0		0	724	951	382	41	221
+docs/superpowers/plans/2026-06-16-skill-evaluation-precision-loop.md	26473	100644	65637b2a762df9823c030aeed4a116c440e39b6e	reference, specification or human guide	26473	retained	0		0	188	161	44	16	53
+docs/superpowers/plans/2026-06-16-skill-evaluation-roadmap.md	3390	100644	3fa14e1ef104f80c0d4411e411cd46f824b8edbb	reference, specification or human guide	3390	retained	0		0	9	2	40	0	13
+docs/superpowers/plans/2026-06-16-skill-evaluation-v2-foundation.md	27748	100644	112f624891eab589597e5b245160370bde161aa4	reference, specification or human guide	27748	retained	0		0	164	124	67	24	36
+docs/superpowers/plans/2026-06-17-frontend-modernization-refactor.md	81986	100644	062e5d863617a9a93857911819d6e0f7a968999b	reference, specification or human guide	81986	retained	0		0	285	221	225	44	128
+docs/superpowers/specs/2026-06-03-memory-policy-design.md	28048	100644	c78e37632e0ab0d04ff4a0d6f845fcd40b80ea20	reference, specification or human guide	28048	retained	0		0	81	61	77	14	141
+docs/tool-setup-guide.md	10002	100644	85c137da1b607b75e83fbed89e8e30f859da68d0	reference, specification or human guide	10002	retained	0		0	146	23	5	8	29
+frontend/AGENTS.md	15167	100644	a8f76942cdcd56eb2a79d324f954a0efb99651ec	coding-agent bundle		deleted	0	A,A,A	0	22	66	43	0	2
+frontend/CLAUDE.md	11	100644	43c994c2d3617f947bcb5adf1933e21dabe46bb5	coding-agent bundle		deleted	0		0	0	0	0	0	1
+frontend/DESIGN.md	8771	100644	466bec90d5f9f5e6bb65f8f801e8729421938328	reference, specification or human guide	8771	retained	0		0	54	14	2	2	4
+frontend/README.md	3951	100644	4ccd1191c0424907c5a9afdee31b091d2c9e5958	reference, specification or human guide	3951	retained	0		0	15	14	1	3	5
+frontend/e2e/fixtures/safe-content-frame/LICENSE	11358	100644	d645695673349e3947e8e5ae42332d0ac3164cd7	runtime or fixture	11358	retained	0		0	4	11	2	33	12
+office/README.md	10853	100644	58893fb1c6b8b3db78ad7ff6bd4f14ed791fc5b8	reference, specification or human guide	10853	retained	0		0	51	38	3	0	2
+office/public/fonts/jua-OFL.txt	4341	100644	4364ff4ac5be16f4c6b85d7fd5f6682f7dd0b865	legal or disclosure	4341	retained	0		0	1	0	5	70	5
+poc/opensandbox/evidence/baseline-host-executor.txt	926	100644	9d62cc4dd42785218327a7c44919d01919309399	work record	926	retained	0		0	0	24	0	24	0
+scripts/ag_ui_acceptance/README.md	10419	100644	51a287138fa939b8262fe55d49f6095448143b5e	reference, specification or human guide	10419	retained	0		0	22	30	35	0	3
+scripts/conversation_gate_verify/README.md	7917	100644	433b3ff550c351f5aec94e3daa04c74196d4af1b	reference, specification or human guide	7917	retained	0		0	13	37	0	4	2
+scripts/rooms_contract/entry_http.md	10866	100644	79fabde09b4f12e43e52872707f417dbf45ec020	reference, specification or human guide	10866	retained	0		0	30	67	0	0	4
+scripts/rooms_verify/README.md	15157	100644	37c34c738e1683b2d5988e929f3e380da092cbb1	reference, specification or human guide	15157	retained	0		0	66	23	13	25	2
+skills-lock.json	2297	100644	332c4ef4d6ca5e6e1ead4e6df62b65cfbf91d904	coding-agent bundle		deleted	0		0	0	0	0	0	0
+tasks/archive-multiuser-auth-2026-05/CHECKPOINT.md	5483	100644	d581ef6ba2188d83cfa791f6e4a8438bb5c00ad9	work record	5483	retained	0		0	9	51	5	2	12
+tasks/archive-multiuser-auth-2026-05/HANDOFF-race-in-race.md	4748	100644	299fa2405acdfb1a50bb39fd4b0f33ad3ea56916	work record	4748	retained	0		0	9	3	10	27	35
+tasks/archive-multiuser-auth-2026-05/progress.txt	21605	100644	11aeda1b88d025e093051883dace068343033535	work record	21605	retained	0		0	36	78	43	32	6
+tasks/archive/2026-05-06-service-llm-key/CHECKPOINT.md	5724	100644	ce4c133518d2732bd0fe24dfbbb538ab3734ff98	work record	5724	retained	0		0	23	20	29	8	8
+tasks/archive/2026-05-06-service-llm-key/HANDOFF-prev.md	3646	100644	795df2f053f91ad92a1118c22203c24ab6564af4	work record	3646	retained	0		0	25	2	10	11	13
+tasks/archive/2026-05-06-service-llm-key/progress.txt	118106	100644	141c97ac4422bea83762b49fcea2fcac4d7d6a20	work record	118106	retained	0		0	349	182	257	228	101
+tasks/archive/AUDIT-agent-edit-workbench.log	12189	100644	3995ac27e2f31d7e056048f55cf5658616cffae4	work record	12189	retained	0		0	10	8	11	69	4
+tasks/archive/AUDIT-backlog-e-m5.log	6153	100644	c60926e9d3407d43983f6ac4e6bc6032c6a43fdf	work record	6153	retained	0		0	14	9	7	16	1
+tasks/archive/AUDIT-backlog-e-m6.log	3087	100644	3ab60c963b346723a37be31b1a5df2655f0bff83	work record	3087	retained	0		0	3	0	2	16	1
+tasks/archive/CHECKPOINT-agent-edit-workbench.md	4338	100644	0a925ff039796749eff6982bf8e53b01ec9bbd7f	work record	4338	retained	0		0	13	32	10	5	5
+tasks/archive/CHECKPOINT-backlog-b.md	2010	100644	82836c085346f9bebfe11d6424ac0805f4e0b51a	work record	2010	retained	0		0	0	15	3	13	0
+tasks/archive/CHECKPOINT-backlog-e-m1.md	3998	100644	349b98fcb0281754bb97807db9823b004b497734	work record	3998	retained	0		0	2	42	4	22	0
+tasks/archive/CHECKPOINT-backlog-e-m2.md	3797	100644	83aef25bfbc419ca4e474817e44847ac168ea822	work record	3797	retained	0		0	10	25	7	17	8
+tasks/archive/CHECKPOINT-backlog-e-m4.md	8728	100644	d40c7b8b6b0566b61ff74e7161a30af2568fa9df	work record	8728	retained	0		0	27	39	21	8	6
+tasks/archive/CHECKPOINT-backlog-e-m5.md	9235	100644	7c89f158113019faa7ff36681a1f3104375fcec2	work record	9235	retained	0		0	51	42	24	4	3
+tasks/archive/CHECKPOINT-backlog-e-m6.md	8782	100644	f7424f5e7eb5d7c27400a05eec3275ee0ef23a9e	work record	8782	retained	0		0	11	62	25	23	2
+tasks/archive/CHECKPOINT-greenfield-credentials.md	25484	100644	43c29ec3b5287556862ed8aea1a3cdfb14a58522	work record	25484	retained	0		0	55	48	41	122	21
+tasks/archive/HANDOFF-greenfield-m0-m11.md	9601	100644	be86bd16f4c636bae0d8262abd10dee58b9cb690	work record	9601	retained	0		0	14	25	42	46	27
+tasks/archive/HANDOFF-prior-session.md	26769	100644	825ee0bd8a9bd47ee1b0def381b7154f6ca9e269	work record	26769	retained	0		0	123	43	110	60	22
+tasks/archive/HANDOFF-w3-out-m3-m5.md	4326	100644	d4134c0946c0502f85f565e5f6f813a129e831c6	work record	4326	retained	0		0	27	0	0	17	17
+tasks/archive/PLAN-greenfield-credentials.md	22092	100644	7b6df47692ce19d2772a3ac672bd72727ae69c89	work record	22092	retained	0		0	102	149	49	2	15
+tasks/archive/SPEC-deep-agent-migration.md	12181	100644	0600b1a08d7f27b80c1b46f2112b6ea9fb102181	work record	12181	retained	0		0	37	73	31	0	61
+tasks/archive/checkpoint-backlog-e-m3.md	7716	100644	2b506e0cadc6e00a8cb97ba4b0b1cfda868ce439	work record	7716	retained	0		0	28	40	7	12	10
+tasks/archive/deletion-analysis-builder-v3.md	21974	100644	e980ee12dd1d8705d4a064ed97a4f0110646572d	work record	21974	retained	0		0	101	68	65	45	71
+tasks/archive/deletion-analysis-c.md	5427	100644	7058ac0c031228451a08d25c28e04d268bdc56d3	work record	5427	retained	0		0	1	4	54	3	8
+tasks/archive/deletion-analysis-chat-ui.md	10445	100644	c7b967bad5b47788912b69cc7a3a21ce771c8c60	work record	10445	retained	0		0	60	17	27	5	15
+tasks/archive/deletion-analysis-e-m1.md	9257	100644	c79d56833eb893de7d277ed8d36dbfff63cafcb1	work record	9257	retained	0		0	23	22	45	16	9
+tasks/archive/deletion-analysis-e-m2.md	12365	100644	99df5b695c2a5597b0dc4352e20679ea1f1be055	work record	12365	retained	0		0	35	29	36	17	14
+tasks/archive/deletion-analysis-e-m3.md	23714	100644	72313c380ef241ee21243d063409f0dddd5a2648	work record	23714	retained	0		0	43	70	123	18	9
+tasks/archive/deletion-analysis-e-m4.md	13021	100644	ec712312699593217c258e1f910eaba7633bb4c0	work record	13021	retained	0		0	28	22	55	41	23
+tasks/archive/deletion-analysis-e-m5.md	12968	100644	bea6e52ade7a0eef19f5a5e724c4e14a12081fea	work record	12968	retained	0		0	10	30	44	22	26
+tasks/archive/deletion-analysis-e-m6-1.md	29640	100644	f3bc8178068ee434a642a2a1ca52b19c1b651647	work record	29640	retained	0		0	95	54	92	57	63
+tasks/archive/deletion-analysis-e-m6.md	28561	100644	e9647541a0bd63da22cc2226448eaba12624e850	work record	28561	retained	0		0	153	71	66	15	61
+tasks/archive/deletion-analysis-v2.md	10556	100644	864eb9aa16c5b5cc2b2766db043e4aec488a1079	work record	10556	retained	0		0	76	54	2	12	14
+tasks/archive/deletion-analysis-workbench.md	4489	100644	5a617cf83b2df5a3306970210b1c30f3fce5f6a3	work record	4489	retained	0		0	30	10	9	3	19
+tasks/archive/full-verification-2026-04-26.md	10798	100644	7f4bedc3740dd7d948eae4a6936fd3a5398734d2	work record	10798	retained	0		0	20	6	26	52	8
+tasks/archive/lessons-m6-1-archived-2026-04-26.md	24425	100644	e59f6955876536d081452401057404513bb3b20f	work record	24425	retained	0		0	91	52	56	38	51
+tasks/archive/m1-deletion-analysis.md	10933	100644	cf241431030268180e5f06843709f4ff150e8f00	work record	10933	retained	0		0	56	8	45	34	15
+tasks/archive/m2-deletion-analysis.md	11619	100644	03db0ac7acb198c6795ebd5c04a8a7b1c5185e4a	work record	11619	retained	0		0	57	44	50	11	12
+tasks/archive/m3-deletion-analysis.md	9664	100644	62459c38bac60cc02370231cfb5aea7a6377cc0d	work record	9664	retained	0		0	20	49	28	3	28
+tasks/archive/m4-deletion-analysis.md	10544	100644	169764156f3df35d65dba31aba03cf227a76564d	work record	10544	retained	0		0	20	49	56	18	0
+tasks/archive/manual-e2e-e-m5.md	14053	100644	2326bc1bfa3063b9cfa622464324c4deac2f4e2f	work record	14053	retained	0		0	88	37	39	12	11
+tasks/archive/manual-e2e-e-m6-1.md	13601	100644	e054f1ec5fb919c4a175133925fb78f3b969538b	work record	13601	retained	0		0	57	73	1	27	27
+tasks/archive/manual-e2e-e-m6.md	11694	100644	eac0ff13f02c68db168639a6b0d0f13a458bd445	work record	11694	retained	0		0	32	56	19	19	6
+tasks/archive/progress-agent-edit-workbench.txt	16776	100644	01ee51ed0ef29653313452191a807b44ac57d2a7	work record	16776	retained	0		0	49	46	54	31	29
+tasks/archive/progress-backlog-b.txt	4595	100644	838e71c84b1faeb77b726dc16bd418ac8ed97d65	work record	4595	retained	0		0	28	3	22	3	0
+tasks/archive/progress-backlog-c.txt	6415	100644	bee37a7f3a941e9697ebbf8a00001d78e832d22f	work record	6415	retained	0		0	25	12	18	17	2
+tasks/archive/progress-backlog-e-m1.txt	7151	100644	de5cdefb0c2fb69ce20fd4eb36f6351cc77c2f99	work record	7151	retained	0		0	15	26	7	8	14
+tasks/archive/progress-backlog-e-m2.txt	6806	100644	478c1cc3cca50412c361a124303c5a7d1db7c92d	work record	6806	retained	0		0	12	14	3	15	22
+tasks/archive/progress-backlog-e-m3.txt	19064	100644	bbf0bcd6858141150ac9e68846cdcce9dccb9683	work record	19064	retained	0		0	15	51	23	15	15
+tasks/archive/progress-backlog-e-m4.txt	44755	100644	b75dd109bf6d9dd28248c4865d9ef07cb8c029f6	work record	44755	retained	0		0	70	102	86	66	26
+tasks/archive/progress-backlog-e-m5.txt	14726	100644	5b26737158d5f11d3df65c7be6be3f3da6e24f49	work record	14726	retained	0		0	22	53	30	20	9
+tasks/archive/progress-backlog-e-m6.txt	14555	100644	cbbc6662421c2e134837370816db18f84fc2b2b9	work record	14555	retained	0		0	50	18	14	53	17
+tasks/archive/progress-credential-mgmt.txt	33705	100644	ef0f98e8dfdac18ab085a663d09e79834e64387e	work record	33705	retained	0		0	228	17	36	143	9
+tasks/archive/verification-report-e-m6-1.md	8404	100644	111edfcb153a601a5ab4de001fb4ddbf6eb6ef56	work record	8404	retained	0		0	49	53	19	32	0
+tasks/archive/verification-workbench.md	14983	100644	1a864e762a4c1ea9c24cc00d05be3205cbe9668b	work record	14983	retained	0		0	74	31	33	44	11
+tasks/captures-todo.md	12262	100644	ee4ada5edac6c8f6145fdf0cd8cea28cd6e05fa1	work record	12262	retained	0		0	35	43	3	15	2
+tasks/chat-attachments-todo.md	4254	100644	8b51d5f3f18661f8f4977a318458d9c934a8886f	work record	4254	retained	0		0	3	28	7	10	3
+tasks/chat-error-retry-todo.md	3788	100644	64533776c0c59298130a8746621be817df54d353	work record	3788	retained	0		0	1	25	9	0	7
+tasks/chat-export-search-todo.md	1713	100644	7f3a7d4e52963e8d0b324974247466bff5281907	work record	1713	retained	0		0	10	10	0	0	7
+tasks/code-review-multiuser-auth.md	11160	100644	325aae9486a772efa974062d8f528b24cc37460d	work record	11160	retained	0		0	34	31	73	34	17
+tasks/credentials-llm-key-sync-analysis.md	20852	100644	1b9dbcc007e75ed6497d70c2125ec8793fc5a008	work record	20852	retained	0		0	113	46	9	9	64
+tasks/deletion-analysis-multiuser-auth.md	19153	100644	a34aac7c4d0a7c7895a969c49797d2ed97ba7b3c	work record	19153	retained	0		0	56	64	20	10	23
+tasks/deletion-analysis-phase3.md	5696	100644	1da1ee743814ecd2a2731539a40ba058394256aa	work record	5696	retained	0		0	1	0	12	14	70
+tasks/deletion-analysis.md	24255	100644	609b4f39cd4ec0fb2f8b7dbdffec8725dddb5508	work record	24255	retained	0		0	97	81	69	49	28
+tasks/lessons.md	34845	100644	4f8b74de7b94c576754ecfad3c3afe3728996b74	work record	34845	retained	0		0	91	102	118	39	39
+tasks/phase0-todo.md	3139	100644	813e31b60795f2aa2835529a08e7deb744513cd3	work record	3139	retained	0		0	2	26	8	1	0
+tasks/phase2-todo.md	2225	100644	a13989bba400ec7d507201387ba020911f2ea066	work record	2225	retained	0		0	3	7	5	3	1
+tasks/phase5-dependency-analysis.md	20203	100644	19c43a5ef360d0019f380ef8e4a2750631725fe8	work record	20203	retained	0		0	112	56	7	14	40
+tasks/security-checklist-multiuser-auth.md	9642	100644	f02efa42be3f73fade484696f1176d68e76771da	work record	9642	retained	0		0	24	28	23	30	38
+tasks/sheet-deletion-analysis.md	7993	100644	0c90920c073150d16420e2d312574ef7c2ddc0f6	work record	7993	retained	0		0	45	14	27	20	13
+tasks/system-llm/CHECKPOINT.md	2574	100644	b36ea8afab6768bd6d71511fa0d40a082cd31d6a	work record	2574	retained	0		0	0	19	0	0	23
+tasks/system-llm/deletion-analysis.md	8487	100644	9193fad0708a4eab7a32a6005902f74264ea14ce	work record	8487	retained	0		0	4	33	25	17	9
+tasks/system-llm/progress.txt	14060	100644	63462d34e697a918454d79e70fa12e839cdbe810	work record	14060	retained	0		0	52	28	22	17	3
+tasks/todo.md	3528	100644	8162c287eed59a708b08b0fd102f2521254598f2	work record	3528	retained	0		0	0	6	1	24	7
+tasks/w3out-deletion-analysis.md	9425	100644	9b4572b17e6dee3a3e1fcbc4d163b703f3e4aa36	work record	9425	retained	0		0	21	33	63	5	9
+tasks/w3out-m1m2-verification.md	6386	100644	83a2bc29a8afcc22b517140d27a67cdc647fdfba	work record	6386	retained	0		0	14	15	6	26	10
+tasks/wave2-todo.md	3019	100644	1c34a76b82d634f08ae87ceb15df6e80ba9308f2	work record	3019	retained	0		0	15	11	4	7	1
+tasks/zuck-s3-implementation-plan.md	7023	100644	28e2dd4aba792531a256cadd862f1ae07695c0ea	work record	7023	retained	0		0	17	60	16	18	2

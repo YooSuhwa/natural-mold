@@ -1,7 +1,3 @@
-/**
- * Resource sharing types — mirror backend `app/schemas/grant.py` (plan 9.7, 10.1-10.2, 10.7).
- */
-
 export type ShareResourceType =
   | 'agent'
   | 'skill'
@@ -31,7 +27,6 @@ export interface GrantCreate {
   level: ShareLevel
   /** Allowed for Room grants and the agent consumer level. */
   expires_at?: string | null
-  /** D17: the caller saw the delegated account resources (`confirm_required`). */
   confirm_delegation?: boolean
 }
 
@@ -44,7 +39,6 @@ export interface GrantView {
   granted_at: string
 }
 
-/** The Room grant is saved before its authorization projection is confirmed. */
 export interface GrantWriteResult extends GrantView {
   projection_status?: 'pending' | 'confirmed'
 }
@@ -75,14 +69,12 @@ export interface AccessEntry {
 export interface AccessList {
   items: AccessEntry[]
   my_permissions: SharePermission[]
-  /** Agents only: the account resources it lends, shown before sharing (E-06). */
   delegations?: DelegatedAccount[]
 }
 
 export interface OwnershipTransfer {
   new_owner_id: string
   reason?: string | null
-  /** Leave the previous owner a manager grant (S17). */
   keep_manager?: boolean
 }
 
@@ -94,13 +86,11 @@ export interface OwnershipTransferResult {
   manager_grant_id: string | null
 }
 
-/** `confirm_required` `details.delegations[]` and `AccessList.delegations` (D17). */
 export interface DelegatedAccount {
   resource_type: string
   resource_id: string
   name: string
   credential_id?: string
   credential_name?: string
-  /** `null`: a company credential (no personal owner). */
   owner_name?: string | null
 }

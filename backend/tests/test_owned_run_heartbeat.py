@@ -109,8 +109,6 @@ async def test_an_owned_run_poll_retries_after_a_lost_connection(
     monkeypatch.setattr(conversation_run_worker, "_heartbeat_interval_seconds", lambda: 0.0)
     monkeypatch.setattr(run_state_observer, "_RECONNECT_SECONDS", 0.05)
     real = agent_execution_runtime.async_session
-    # The socket is refused, then the restarting server refuses the new connection
-    # (asyncpg raises that unwrapped), then the pool has nothing to hand out.
     outage: list[Exception] = [
         ConnectionRefusedError("database unreachable"),
         asyncpg.CannotConnectNowError("the database system is starting up"),
@@ -193,7 +191,6 @@ async def test_owned_poller_rechecks_committed_cancellation(
             if wakes_available:
                 await conversation_run_service.request_cancel_run(db, row)
             else:
-                # Simulate a durable update for which no notification arrives.
                 row.status = "canceling"
             await db.commit()
         await asyncio.wait_for(reading, 2)

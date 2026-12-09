@@ -7,7 +7,6 @@ import { finishOfficeLogin } from '@/lib/auth/office-return'
 import { ssoApi } from '@/lib/api/sso'
 import { isSafeCallback, persistAuth } from '@/lib/hooks/useAuth'
 
-/** Email-first discovery (plan 10.10): which login the email's company uses. */
 export function useSsoDiscovery() {
   return useMutation({ mutationFn: (email: string) => ssoApi.discover(email) })
 }
@@ -19,7 +18,6 @@ interface LdapLoginInput {
   loginCsrf: string
 }
 
-/** LDAP/AD login → the same session as the password login, then the callback URL. */
 export function useLdapLogin() {
   const router = useRouter()
   const queryClient = useQueryClient()

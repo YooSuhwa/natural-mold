@@ -35,7 +35,6 @@ describe('createServerMessageQueue acceptance', () => {
   })
 
   it('persists a normal busy send once and exposes only accepted server queue state', async () => {
-    // Given a pending server acceptance with attachment and context-bearing source content.
     const pending = queuedInput()
     submit.mockResolvedValue({
       inputId: pending.id,
@@ -52,10 +51,8 @@ describe('createServerMessageQueue acceptance', () => {
       onClaimedRun,
     })
 
-    // When ordinary Enter is represented by an explicit queue submission.
     await queue.enqueue(message('queued', ['attachment-1']))
 
-    // Then it is persisted immediately once and the official adapter reflects server state.
     expect(submit).toHaveBeenCalledOnce()
     expect(submit).toHaveBeenCalledWith(
       expect.objectContaining({ attachments: expect.any(Array) }),
@@ -90,7 +87,6 @@ describe('createServerMessageQueue acceptance', () => {
   })
 
   it('surfaces rejection without an optimistic queued or applied item', async () => {
-    // Given a server rejection.
     submit.mockRejectedValue(new Error('queue rejected'))
     vi.mocked(api.list).mockResolvedValue(queueList([]))
     const queue = createServerMessageQueue({
@@ -101,10 +97,8 @@ describe('createServerMessageQueue acceptance', () => {
       onClaimedRun,
     })
 
-    // When a normal message is submitted.
     await queue.enqueue(message('rejected'))
 
-    // Then no queue item is invented and failure remains visible.
     expect(queue.adapter.items).toEqual([])
     expect(queue.getSnapshot().lastOperation).toEqual({
       kind: 'failed',

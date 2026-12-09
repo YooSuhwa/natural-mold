@@ -68,7 +68,6 @@ async def test_progress_wire_requires_the_current_detail_and_respects_the_waterm
             text=prefixes[event.object_version - 1],
         )
 
-    # This wire test supplies the native issuer's admitted DTO. Raw trace text never enters it.
     monkeypatch.setattr(room_timeline_progress, "project_room_progress", issued_prefix)
     latest = seeds[-1]
     assert not await project_room_event(db, actor, summary, latest)

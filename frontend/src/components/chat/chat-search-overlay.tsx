@@ -15,17 +15,9 @@ import {
 interface ChatSearchOverlayProps {
   onClose: () => void
   initialQuery?: string
-  /** 검색 스코프. 여러 thread가 마운트된 페이지(설정 fix/test 탭)에서 이 thread의
-   *  viewport로 한정한다. ref로 받아 렌더 중 .current 접근을 피한다(핸들러에서 읽음).
-   *  없으면 document 전역. */
   searchRootRef?: RefObject<HTMLElement | null>
 }
 
-/**
- * 대화 내 검색(G6) Ctrl+F 오버레이. DOM 앵커에서 텍스트를 수집해 클라이언트 필터
- * 하고, 매치를 ``jumpToMessage``로 스크롤 + 하이라이트한다. Enter/Shift+Enter로
- * 다음/이전, Esc로 닫는다.
- */
 export function ChatSearchOverlay({
   initialQuery = '',
   onClose,
@@ -82,7 +74,6 @@ export function ChatSearchOverlay({
       event.preventDefault()
       onClose()
     } else if (event.key === 'Enter') {
-      // IME 조합 확정 Enter(한국어/CJK)는 이동을 트리거하지 않는다.
       if (event.nativeEvent.isComposing) return
       event.preventDefault()
       go(event.shiftKey ? -1 : 1)

@@ -32,12 +32,10 @@ class DeliveryIdentity:
     source: str
     parent_run_id: UUID | None
     checkpoint_id: str
-    # Where the sealed command is stored: a blob sealed for one place opens nowhere else.
     purpose: str = "ag_ui_command_receipts.delivery_encrypted.v1"
 
 
 def _binding(identity: DeliveryIdentity) -> str:
-    # Ordered JSON keeps opaque public IDs and checkpoint IDs unambiguous.
     return json.dumps(
         [
             identity.purpose,
@@ -67,8 +65,6 @@ class _Envelope(BaseModel):
 
 
 def _instance_delivery_key(key: cipher.CipherKey, binding: str) -> cipher.CipherKey:
-    # Format 0x01 has no AAD. Derive a scoped subkey so even a valid ciphertext
-    # from another instance-key consumer cannot be opened as a worker command.
     material = hmac.digest(key.raw, binding.encode("ascii"), "sha256")
     return cipher.CipherKey.from_hex(material.hex())
 

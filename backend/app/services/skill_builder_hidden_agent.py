@@ -28,8 +28,6 @@ from app.services.system_credential_resolver import (
 
 SKILL_BUILDER_AGENT_NAME = "스킬 빌더"
 
-# 런타임이 skill_builder 프로필 분기에서 전용 prompt.md로 교체하므로(M3)
-# row의 system_prompt는 실행에 쓰이지 않는 자리표시자다.
 _PLACEHOLDER_PROMPT = (
     "Moldy hidden skill-builder agent. The runtime replaces this prompt "
     "for runtime_profile='skill_builder'; this stored value is never used."
@@ -50,7 +48,6 @@ async def get_or_create_skill_builder_agent(
             private_scope_predicate(Agent, context),
             Agent.runtime_profile == AGENT_RUNTIME_PROFILE_SKILL_BUILDER,
         )
-        # Older installations can already have several randomly identified agents.
         .order_by(Agent.created_at.asc(), Agent.id.asc())
         .limit(1)
     )
@@ -58,8 +55,6 @@ async def get_or_create_skill_builder_agent(
     if existing is not None:
         return existing, False
 
-    # First creators in this scope lock the same future agent. The gateway checks
-    # active membership before the lifecycle lock, which lasts through session commit.
     agent_id = uuid.uuid5(context.org_id, f"moldy/skill-builder/{context.user_id}")
     await acquire_execution_proof(db, context, root_agent_id=agent_id)
     existing = await db.scalar(scoped_agent.where(Agent.id == agent_id))
@@ -86,7 +81,7 @@ async def get_or_create_skill_builder_agent(
 async def _seed_model_id(db: AsyncSession, model_name: str) -> uuid.UUID:
     """FK 충족용 모델 id — 시스템 모델과 같은 ``model_name`` 우선, 없으면 카탈로그 첫 행."""
 
-    platform = Model.tenant_id.is_(None)  # a hidden system agent never binds a company model
+    platform = Model.tenant_id.is_(None)
     result = await db.execute(
         select(Model.id).where(platform, Model.model_name == model_name).limit(1)
     )
@@ -98,7 +93,5 @@ async def _seed_model_id(db: AsyncSession, model_name: str) -> uuid.UUID:
     )
     model_id = result.scalar_one_or_none()
     if model_id is None:
-        # 모델 카탈로그가 비어 있으면 시스템 LLM 셋업이 실질적으로 미완 —
-        # 기존 SYSTEM_LLM_NOT_CONFIGURED 계약으로 수렴시킨다.
         raise SystemModelNotConfiguredError("text_primary")
     return model_id

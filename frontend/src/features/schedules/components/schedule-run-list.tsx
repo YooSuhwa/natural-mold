@@ -15,7 +15,6 @@ interface ScheduleRunListLabels {
   empty: string
 }
 
-/** `TriggerRunResponse.reason_code` (F-08 BLOCKED reason; null for ordinary runs). */
 type ScheduleRun = TriggerRun & { reason_code?: string | null }
 
 interface ScheduleRunListProps {

@@ -1,5 +1,3 @@
-/** Map artifact file extensions to Prism language ids for syntax highlight. */
-
 const EXTENSION_LANGUAGE_MAP: Record<string, string> = {
   ts: 'typescript',
   tsx: 'tsx',

@@ -67,8 +67,6 @@ function belongsToConversation(activity: AgUiActivitySnapshot, conversationId: s
   return owner === undefined || owner === conversationId
 }
 
-// The REST envelope uses public row IDs. Model usage events usually identify that
-// same row by the provider's message ID. An ambiguous provider ID cannot join rows.
 function scopedUsage(
   conversationId: string,
   activities: readonly AgUiActivitySnapshot[],
@@ -140,7 +138,6 @@ function scopedUsage(
   return { totals, latest: latestKey ? (usageByCall.get(latestKey) ?? null) : null }
 }
 
-// All values compared here have been decoded to bounded public presentation fields.
 function sameValue(left: unknown, right: unknown): boolean {
   return left === right || JSON.stringify(left) === JSON.stringify(right)
 }

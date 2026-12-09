@@ -35,13 +35,8 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/system-llm-settings", tags=["system-llm-settings"])
 
-# Credential definition_keys that are valid LLM providers for a system slot.
-# (ADR-019 — openai / anthropic / openrouter / litellm-style openai_compatible)
 _LLM_DEFINITION_KEYS = frozenset({"openai", "anthropic", "openrouter", "openai_compatible"})
 
-# Unified message for any invalid credential selection. Distinguishing
-# "missing" from "wrong type" only in the server log avoids leaking which
-# system credentials exist (enumeration oracle, security.md).
 _INVALID_CREDENTIAL_DETAIL = "credential_id must reference an existing system LLM credential"
 
 
@@ -67,7 +62,7 @@ async def _build_out(db: AsyncSession, setting: SystemLlmSetting) -> SystemLlmSe
                 payload = await open_values(cred, "system")
                 raw = payload.get("base_url")
                 base_url = str(raw) if raw else None
-            except Exception:  # noqa: BLE001
+            except Exception:
                 logger.exception("System LLM credential %s decryption failed", cred.id)
 
     configured = setting.credential_id is not None and bool(setting.model_name)
@@ -90,14 +85,12 @@ async def list_system_llm_settings(
     _user: CurrentUser = Depends(require_platform_operator),
 ) -> list[SystemLlmSettingOut]:
     """All role slots (text_primary / text_fallback / image). Super_user only."""
-    # Platform defaults only; company overrides live under /api/tenants/{id}/llm-settings.
     result = await db.execute(select(SystemLlmSetting).where(SystemLlmSetting.tenant_id.is_(None)))
     by_role = {s.role: s for s in result.scalars().all()}
     out: list[SystemLlmSettingOut] = []
     for role in SYSTEM_LLM_ROLES:
         setting = by_role.get(role)
         if setting is None:
-            # Seed missing (e.g. legacy DB) — self-heal so the screen renders.
             setting = SystemLlmSetting(role=role)
             db.add(setting)
             await db.flush()

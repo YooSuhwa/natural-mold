@@ -24,7 +24,6 @@ async def test_unavailable_checkpoint_store_stays_cleanup_pending(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given: DB deletion committed and a complete manifest authorizes raw cleanup.
     conversation_id = uuid4()
     receipt, item = await seed_cleanup_receipt(db, "raw_checkpoint", str(conversation_id))
     monkeypatch.setattr(
@@ -33,11 +32,9 @@ async def test_unavailable_checkpoint_store_stays_cleanup_pending(
         lambda: (_ for _ in ()).throw(RuntimeError("offline secret detail")),
     )
 
-    # When: the backing checkpointer is unavailable.
     result = await process_agent_purge_cleanup(db, receipt.id)
     await db.commit()
 
-    # Then: absence is never fabricated and only a stable redacted error is stored.
     assert result.state == "cleanup_pending"
     stored = await db.get(AgentPurgeCleanupItem, item.id)
     assert stored is not None
@@ -53,7 +50,6 @@ async def test_failed_checkpoint_cleanup_replays_same_item_once(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given: one prior cleanup attempt failed after relational deletion.
     conversation_id = uuid4()
     receipt, item = await seed_cleanup_receipt(db, "raw_checkpoint", str(conversation_id))
     item.status = "failed"
@@ -64,11 +60,9 @@ async def test_failed_checkpoint_cleanup_replays_same_item_once(
     saver = RecordingSaver()
     monkeypatch.setattr(agent_purge_cleanup.checkpointer, "get_checkpointer", lambda: saver)
 
-    # When: the same receipt is replayed.
     result = await process_agent_purge_cleanup(db, receipt.id)
     await db.commit()
 
-    # Then: the existing item completes without replacement or duplicate calls.
     assert result.state == "completed"
     stored = await db.get(AgentPurgeCleanupItem, item.id)
     assert stored is not None
@@ -80,7 +74,6 @@ async def test_checkpoint_cleanup_requires_matching_manifest_digest(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given: a cleanup item references a complete-looking but corrupted manifest.
     conversation_id = uuid4()
     receipt, item = await seed_cleanup_receipt(db, "raw_checkpoint", str(conversation_id))
     manifest = await db.scalar(
@@ -94,11 +87,9 @@ async def test_checkpoint_cleanup_requires_matching_manifest_digest(
     saver = RecordingSaver()
     monkeypatch.setattr(agent_purge_cleanup.checkpointer, "get_checkpointer", lambda: saver)
 
-    # When: cleanup revalidates the retained graph before deleting raw state.
     result = await process_agent_purge_cleanup(db, receipt.id)
     await db.commit()
 
-    # Then: raw deletion is not attempted and the same item remains retryable.
     assert result.state == "cleanup_pending"
     assert saver.deleted_threads == []
     stored = await db.get(AgentPurgeCleanupItem, item.id)
@@ -109,15 +100,12 @@ async def test_unproven_file_locator_fails_without_removing_bytes(
     db: AsyncSession,
     tmp_path: Path,
 ) -> None:
-    # Given: a forged cleanup item points outside the proven Agent config root.
     target = write_outside_file(tmp_path)
     receipt, item = await seed_cleanup_receipt(db, "agent_files", str(target))
 
-    # When: cleanup validates the persisted locator.
     result = await process_agent_purge_cleanup(db, receipt.id)
     await db.commit()
 
-    # Then: the item remains pending and unrelated bytes are unchanged.
     assert result.state == "cleanup_pending"
     assert target.read_text(encoding="utf-8") == "conversation-owned bytes"
     stored = await db.get(AgentPurgeCleanupItem, item.id)
@@ -129,7 +117,6 @@ async def test_symlink_escape_fails_without_removing_conversation_bytes(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    # Given: the canonical Agent directory is a symlink to conversation-owned storage.
     receipt, item = await seed_cleanup_receipt(db, "agent_files", "placeholder")
     data_root = tmp_path / "data"
     outside = tmp_path / "conversation-owned"
@@ -145,11 +132,9 @@ async def test_symlink_escape_fails_without_removing_conversation_bytes(
     await db.commit()
     monkeypatch.setattr(agent_purge_cleanup, "runtime_data_dir", lambda: data_root)
 
-    # When: cleanup resolves the persisted locator before deletion.
     result = await process_agent_purge_cleanup(db, receipt.id)
     await db.commit()
 
-    # Then: the symlink item remains retryable and external bytes survive unchanged.
     assert result.state == "cleanup_pending"
     assert await AsyncPath(target).read_bytes() == b"must survive"
     assert await AsyncPath(link).is_symlink()

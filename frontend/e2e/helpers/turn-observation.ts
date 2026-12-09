@@ -26,7 +26,6 @@ async function read(request: APIRequestContext, url: string) {
   }
 }
 
-/** Keep command receipts, saved turns, and rendered rows comparable without emitting user data. */
 export function observeChatTurns(page: Page, api: string) {
   let stage: Stage = 'starting'
   const requests = new Map<Request, ObservedTurnCommand>()
@@ -112,7 +111,6 @@ export function observeChatTurns(page: Page, api: string) {
           ),
         })
       } catch {
-        // The diagnostic must preserve the result of the original two-turn assertions.
       }
     },
   }

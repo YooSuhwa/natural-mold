@@ -112,8 +112,6 @@ def _owns_approval(
         return not choice.namespace
     if issuer.owner not in children:
         return False
-    # The native slot may include a middleware suffix after the actual child namespace.
-    # In older records it is also echoed without a namespace in the root inbox record.
     if choice.namespace and not any(
         public_subagent_id(thread, choice.namespace[:i]) == issuer.owner
         for i in range(1, len(choice.namespace) + 1)
@@ -149,8 +147,6 @@ def _match_batch(
         selected.append(matches[0])
     if len({item.call_id for item in selected}) != len(selected):
         return []
-    # Display args can have been masked or compacted. The original, ordered
-    # approval digest attests the entire recovered batch before publishing a choice.
     if digest([[item.name, item.arguments] for item in selected]) != choice.args_digest:
         return []
     return [
@@ -248,8 +244,6 @@ async def snapshot_approval_decisions(
         for ident, calls in continuations.items()
     ):
         return []
-    # runs is the snapshot's selected, fully proved branch. Its final scope and
-    # visibility are rechecked by the caller before returning this projection.
     ledger = await load_consumed_approval_decisions(
         db,
         conversation=conversation,

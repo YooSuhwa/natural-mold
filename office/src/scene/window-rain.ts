@@ -2,7 +2,6 @@ import type { MeshBasicMaterial } from "three";
 
 export type Weather = "clear" | "rain";
 
-/** The pane shader keeps weather behind the window frame at every camera angle. */
 export function windowWeather(material: MeshBasicMaterial) {
   const rain = { value: false };
   const snow = { value: false };

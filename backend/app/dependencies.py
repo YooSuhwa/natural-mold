@@ -63,8 +63,6 @@ class CurrentUser:
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
-    # Unbound company session (B-13): ``get_org_context`` binds it once the
-    # caller's company is resolved; every later transaction re-applies it.
     session = tenant_session(None)
     try:
         yield session
@@ -80,11 +78,6 @@ async def get_identity_db(db: AsyncSession = Depends(get_db)) -> AsyncSession:
     """
     await bind_identity(db)
     return db
-
-
-# ---------------------------------------------------------------------------
-# Token extraction
-# ---------------------------------------------------------------------------
 
 
 def _extract_access_token(request: Request) -> str | None:
@@ -104,11 +97,6 @@ def _extract_access_token(request: Request) -> str | None:
     return None
 
 
-# ---------------------------------------------------------------------------
-# Current user
-# ---------------------------------------------------------------------------
-
-
 async def _resolve_user(token: str, db: AsyncSession) -> CurrentUser | None:
     try:
         payload = decode_token(token, expected_type="access")
@@ -119,7 +107,7 @@ async def _resolve_user(token: str, db: AsyncSession) -> CurrentUser | None:
     except (TypeError, ValueError):
         return None
     with db.no_autoflush:
-        async with identity_scope(db, user_id):  # I-06: token user before any company
+        async with identity_scope(db, user_id):
             user = await user_service.get_by_id(db, user_id)
     if user is None or not user.is_active:
         return None
@@ -193,7 +181,7 @@ async def get_org_context(
     user: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> OrgContext:
-    async with identity_scope(db, user.id):  # I-06: own memberships before the company
+    async with identity_scope(db, user.id):
         context = await resolve_org_context(
             db,
             user,
@@ -270,8 +258,6 @@ async def owned_conversation(
     ``dependencies=[Depends(owned_conversation)]`` for a pure ownership gate.
     """
 
-    # Function-local: chat_service pulls in the runtime/model graph, importing
-    # it at module load would cycle back through dependencies.
     from app.authz.conversation_scope import load_private_conversation
     from app.error_codes import conversation_not_found
 
@@ -296,11 +282,6 @@ async def _chat_submission_conversation(
 ChatSubmissionConversation = Annotated[
     Conversation, Depends(_chat_submission_conversation, scope="request")
 ]
-
-
-# ---------------------------------------------------------------------------
-# CSRF
-# ---------------------------------------------------------------------------
 
 
 _CSRF_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})

@@ -44,11 +44,6 @@ _LINK = frozenset({"required", "link_status"})
 _CREDENTIALED = frozenset(
     {"credential_id", "credential_mode", "credential_definition_key", "user_id"}
 )
-# Class -> the columns whose UPDATE can move a 12.1 result (``None``: any column). Inserts
-# and deletes of these classes always count; e.g. ``health_status``, ``last_pinged_at``,
-# ``last_used_at`` or ``updated_at`` alone never flush the cache. Each MCP health poll
-# writes ``health_polled_at`` (with ``health_status``) and stamps listed tools'
-# ``last_seen_at``: together they say which linked tools a server no longer lists.
 WATCHED: dict[type, frozenset[str] | None] = {
     Agent: frozenset(
         {
@@ -58,20 +53,20 @@ WATCHED: dict[type, frozenset[str] | None] = {
             "archived_at",
             "user_id",
             "org_id",
-            "middleware_configs",  # a middleware that cannot run (readiness_items)
+            "middleware_configs",
         }
     ),
     AgentToolLink: _LINK,
     AgentMcpToolLink: _LINK,
     AgentSkillLink: _LINK,
     AgentSubAgentLink: _LINK,
-    AuthzOutbox: frozenset({"processed_at"}),  # tuples landed in OpenFGA
+    AuthzOutbox: frozenset({"processed_at"}),
     Credential: frozenset({"status", "user_id", "org_id", "definition_key", "is_system"}),
     GroupMember: None,
     McpServer: _CREDENTIALED | {"status", "url", "health_polled_at"},
     McpTool: frozenset({"enabled", "server_id", "last_seen_at"}),
     Model: frozenset({"is_visible", "default_credential_id", "provider"}),
-    Organization: frozenset({"status", "settings"}),  # settings: catalog policy
+    Organization: frozenset({"status", "settings"}),
     OrganizationMember: None,
     ResourceCredentialBinding: None,
     ResourceGrant: None,
@@ -81,7 +76,7 @@ WATCHED: dict[type, frozenset[str] | None] = {
 }
 _TABLES = {getattr(cls, "__tablename__", ""): cols for cls, cols in WATCHED.items()}
 Key = tuple[UUID | None, UUID | None, UUID, UUID]
-HIDDEN: dict[str, Any] = {}  # cached "not runnable for this caller" (left out of the body)
+HIDDEN: dict[str, Any] = {}
 _entries: dict[Key, tuple[float, dict[str, Any]]] = {}
 
 
@@ -90,7 +85,7 @@ def get(key: Key) -> dict[str, Any] | None:
     if hit is None or hit[0] <= time.monotonic():
         _entries.pop(key, None)
         return None
-    return hit[1]  # may be ``HIDDEN`` (identity-compared by callers)
+    return hit[1]
 
 
 def put(key: Key, value: dict[str, Any]) -> None:
@@ -133,7 +128,7 @@ def _mark_statement(state: ORMExecuteState) -> None:
     columns = _TABLES[name]
     values = getattr(state.statement, "_values", None) if state.is_update else None
     if columns is None or not state.is_update or not values:
-        state.session.info[_FLAG] = True  # insert/delete, or values not inspectable
+        state.session.info[_FLAG] = True
         return
     names = {getattr(key, "key", None) or getattr(key, "name", str(key)) for key in values}
     if names & columns:

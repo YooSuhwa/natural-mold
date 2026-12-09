@@ -64,7 +64,6 @@ class Room(Identity, Timestamps, RequiredOrgScope, Base):
     work_generation: Mapped[int] = mapped_column(server_default="0")
     spend_cap_usd: Mapped[Decimal | None] = mapped_column(Numeric(18, 8))
     response_mode: Mapped[str] = mapped_column(String(24), server_default="mention_only")
-    # Only room-visible activity may advance the shared list ordering.
     last_activity_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -118,8 +117,6 @@ class RoomAgent(_RoomChild, Created, Base):
         ),
     )
 
-    # Purging the agent clears the live reference. Its compound scope check runs
-    # after that action, leaving the room and its admission snapshots intact.
     agent_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("agents.id", ondelete="SET NULL", name="fk_room_agents_live_agent")
     )
@@ -218,9 +215,5 @@ class RoomMemberPeriod(_RoomChild, Base):
     joined_seq: Mapped[int] = mapped_column(BigInteger, server_default="0")
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # Open periods expire at the last covered deadline even before the worker
-    # sets ended_at. An unbounded access path leaves valid_until NULL.
     valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # Per-source authorization evidence and its expiry. SQL NULL means the
-    # period has no confirmation (legacy owner or an interval created at i70).
     confirmed_sources: Mapped[dict[str, str | None] | None] = mapped_column(JSON(none_as_null=True))

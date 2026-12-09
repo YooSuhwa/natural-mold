@@ -76,8 +76,6 @@ async def test_postgres_period_opens_only_after_real_openfga_recovers(
                 authz = AuthzService.from_settings(
                     fga, live_config, overlay=DbRevocationOverlay(drain_sessions)
                 )
-                # Creation authorization still checks the live store. Its tuple writes are
-                # sent to the same server with an invalid credential, so both genuinely fail.
                 with monkeypatch.context() as unavailable_writer:
                     unavailable_writer.setattr(fga, "write", rejected.write)
                     async with tenant_session(ctx, maker=sessions) as db:

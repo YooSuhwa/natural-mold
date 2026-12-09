@@ -45,13 +45,9 @@ def _recipient(ref: _Transition | ChatNotificationOutbox) -> OrgContext:
 
 
 async def _enqueue(db: AsyncSession, intent: _Transition) -> None:
-    # The installation's stop: no new notice is queued for anyone. It is about notices
-    # only; the work that ended and its result for the conversation are someone else's.
     if not settings.chat_work_notifications_enabled:
         return
 
-    # Producers run in the transaction that owns the transition. Never persist a
-    # recipient/resource pair from another scope, including when RLS is disabled.
     source = await db.scalar(
         select(Conversation.source)
         .select_from(ConversationRun)
@@ -171,8 +167,6 @@ async def drain_chat_notification_outbox(
         if created.tzinfo is None:
             created = created.replace(tzinfo=UTC)
         queue_age = max(0, int((now - created).total_seconds()))
-        # Persist the attempt in the outer transaction. On SQLite the conditional
-        # claim also serializes workers (FOR UPDATE is ignored on that dialect).
         claimed = await db.scalar(
             update(ChatNotificationOutbox)
             .where(
@@ -189,7 +183,6 @@ async def drain_chat_notification_outbox(
         processed += 1
         try:
             async with db.begin_nested():
-                # Preferences may have changed since enqueue, including while a retry waited.
                 if not await work_notices_permitted(db, _recipient(row), row.kind):
                     row.status = "suppressed"
                     row.finished_at = now
@@ -221,9 +214,6 @@ async def drain_chat_notification_outbox(
                 row.finished_at = now
         except Exception as error:
             if isinstance(error, DBAPIError) and getattr(error.orig, "sqlstate", None) == "55P03":
-                # The concurrent editor owns the parent. A second outbox UPDATE in
-                # this transaction can trigger another FK check against that same
-                # row. Its attempt is already recorded; retry on the next sweep.
                 logger.info(
                     "chat_notice_busy id=%s attempt=%d queue_age_seconds=%d",
                     row_id,
@@ -231,8 +221,6 @@ async def drain_chat_notification_outbox(
                     queue_age,
                 )
                 continue
-            # The savepoint rolled back the bell write, including failures after
-            # notify() flushed. A later attempt can safely create it once.
             retry_delay = min(5 * (2 ** min(attempts - 1, 6)), 300)
             await db.execute(
                 update(ChatNotificationOutbox)

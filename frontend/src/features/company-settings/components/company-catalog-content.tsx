@@ -18,7 +18,6 @@ function isTab(value: string): value is Tab {
   return (TABS as readonly string[]).includes(value)
 }
 
-/** S07 company models, shared credentials, service LLM and company catalog (admins only). */
 export function CompanyCatalogContent() {
   const t = useTranslations('orgAdmin.companySettings.catalogPage')
   const [tab, setTab] = useState<Tab>('models')

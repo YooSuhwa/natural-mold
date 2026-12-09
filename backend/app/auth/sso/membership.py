@@ -176,7 +176,7 @@ async def ensure_membership(
     member = await db.get(TenantMember, (tenant.id, user.id), populate_existing=True)
     if member is not None and member.status != "active":
         raise sso_error("sso_membership_blocked")
-    sync = LazySync(tenant.id, (UserSubject(tenant.id, user.id),))  # capture on first change
+    sync = LazySync(tenant.id, (UserSubject(tenant.id, user.id),))
     default: Organization | None = None
     if member is None:
         if not (connection.jit_enabled and may_join):
@@ -194,4 +194,4 @@ async def ensure_membership(
     ]
     if default is not None and not any(applied):
         await _apply(join, RoleTarget(default.id, connection.default_role), sync)
-    await sync.queue(db)  # 7.2.1 "구성원 추가": JIT/SSO joins and mapped roles/groups
+    await sync.queue(db)

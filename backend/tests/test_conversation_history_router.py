@@ -62,7 +62,6 @@ def purged_history_context(
 
 
 def test_history_run_dto_is_nullable_without_weakening_execution_dto() -> None:
-    # Given: a retained run projection whose deleted Agent foreign key is null.
     payload = {
         "id": uuid4(),
         "conversation_id": uuid4(),
@@ -76,7 +75,6 @@ def test_history_run_dto_is_nullable_without_weakening_execution_dto() -> None:
         "updated_at": datetime.now(UTC),
     }
 
-    # Then: history accepts the retained reference, while execution remains strict.
     assert ConversationRunHistoryResponse.model_validate(payload).agent_id is None
     with pytest.raises(ValidationError):
         ConversationRunResponse.model_validate(payload)
@@ -86,7 +84,6 @@ def test_history_run_dto_is_nullable_without_weakening_execution_dto() -> None:
 async def test_lifecycle_history_returns_complete_purged_manifest_and_recorded_rows(
     purged_history_context: PurgedHistoryTestContext,
 ) -> None:
-    # Given: a purged, directly owned Conversation with detached historical rows.
     client = purged_history_context.client
     db = purged_history_context.db
     seeded = await seed_purged_history(db, purged_history_context.storage)
@@ -192,7 +189,6 @@ async def test_purged_state_rejects_malformed_retained_checkpoint(
     purged_history_context: PurgedHistoryTestContext,
     invalid_values: dict[str, JsonValue],
 ) -> None:
-    # Given: a complete manifest whose retained checkpoint violates its typed contract.
     scenario = purged_history_context
     seeded = await seed_purged_history(scenario.db, scenario.storage)
     await scenario.db.execute(
@@ -213,7 +209,6 @@ async def test_purged_state_rejects_malformed_retained_checkpoint(
 async def test_purged_trace_rejects_malformed_retained_event(
     purged_history_context: PurgedHistoryTestContext,
 ) -> None:
-    # Given: a complete manifest whose retained trace event is not an event object.
     scenario = purged_history_context
     seeded = await seed_purged_history(scenario.db, scenario.storage)
     await scenario.db.execute(
@@ -223,10 +218,8 @@ async def test_purged_trace_rejects_malformed_retained_event(
     )
     await scenario.db.commit()
 
-    # When: the owner reads retained traces.
     response = await scenario.client.get(f"/api/conversations/{seeded.conversation_id}/traces")
 
-    # Then: the invalid manifest fails through a typed conflict envelope.
     assert response.status_code == 409, response.text
     assert response.json()["error"]["code"] == "CONVERSATION_HISTORY_INVALID"
 
@@ -236,7 +229,6 @@ async def test_agentless_history_denies_foreign_conversation(
     client: AsyncClient,
     db: AsyncSession,
 ) -> None:
-    # Given: purged history owned by another private actor.
     conversation = Conversation(
         agent_id=None,
         user_id=uuid4(),
@@ -270,10 +262,8 @@ async def test_agentless_history_denies_foreign_conversation(
         f"/api/conversations/{conversation.id}/artifacts/{foreign_artifact_id}/download",
     ]
 
-    # When: the current owner probes every retained-history reader.
     responses = [await client.get(path) for path in probes]
 
-    # Then: every boundary returns the same enumeration-safe not-found response.
     assert [response.status_code for response in responses] == [404] * len(probes)
 
 
@@ -288,7 +278,6 @@ async def test_lifecycle_history_keeps_stable_live_and_archived_envelopes(
     scenario: LifecycleScenario,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given: a live Agent whose current name differs from the Conversation snapshot.
     _, _, agent = await seed_agent(db, name="Renamed current agent")
     archived_at = datetime.now(UTC) if scenario.lifecycle == "archived" else None
     monkeypatch.setattr(checkpointer, "_checkpointer", InMemorySaver())

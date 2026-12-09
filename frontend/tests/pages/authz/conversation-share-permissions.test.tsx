@@ -4,8 +4,6 @@ import { ShareDialog } from '@/components/chat/share-dialog'
 import { ApiError } from '@/lib/api/errors'
 import { render, screen, userEvent, waitFor } from '../../test-utils'
 
-// Plan 13.9 row 14: conversation links stay separate from resource sharing; when the
-// organization turns public links off, creating one is disabled (old links 404 server-side).
 const mocks = vi.hoisted(() => ({ active: vi.fn(), create: vi.fn(), org: vi.fn() }))
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
@@ -50,7 +48,7 @@ describe('conversation share link', () => {
   })
 
   it('a refusal by the server is explained, and outages use the shared message', async () => {
-    orgAllows(undefined) // org info not loaded: the server decides
+    orgAllows(undefined)
     mocks.create.mockRejectedValueOnce(new ApiError(403, 'PUBLIC_SHARE_LINKS_DISABLED', 'raw'))
     render(<ShareDialog open onOpenChange={vi.fn()} conversationId="c-1" />)
     const create = screen.getByRole('button', { name: '공유 링크 만들기' })

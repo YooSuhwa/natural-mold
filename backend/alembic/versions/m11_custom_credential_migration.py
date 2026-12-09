@@ -52,8 +52,6 @@ depends_on = None
 
 logger = logging.getLogger("alembic.m11")
 
-# downgrade가 m11이 만든 connection 행만 안전히 역삭제하기 위한 마커.
-# UI로 수동 생성된 CUSTOM connection에는 이 마커가 없어 보존된다.
 M11_SEED_MARKER = "[m11-auto-seed]"
 
 
@@ -76,16 +74,10 @@ def _migrate_custom_credentials(bind) -> None:
     if not rows:
         return
 
-    # (user_id, credential_id) 단위 dedup — 같은 credential을 참조하는 여러
-    # CUSTOM tool은 하나의 connection을 공유한다 (N:1).
     groups: dict[tuple, list[uuid.UUID]] = {}
     for tool_id, user_id, credential_id in rows:
         groups.setdefault((user_id, credential_id), []).append(tool_id)
 
-    # user별 CUSTOM scope의 default 점유 여부. partial unique index가
-    # (user_id, type='custom', provider_name='custom_api_key') WHERE
-    # is_default=true 에 걸려 있으므로, 한 user 내 2건 이상을 default로
-    # INSERT하면 IntegrityError가 발생한다.
     custom_default_taken: set[uuid.UUID] = set()
     pre_existing = bind.execute(
         sa.text(
@@ -101,20 +93,6 @@ def _migrate_custom_credentials(bind) -> None:
     now = datetime.now(UTC).replace(tzinfo=None)
 
     for (user_id, credential_id), tool_ids in groups.items():
-        # idempotent + manual-respect 재사용: 사용자가 M1 connection POST API로
-        # 미리 만들어 둔 manual CUSTOM connection이 있으면 그것을 재사용해야 한다.
-        # 마커 LIKE 필터로 우리가 만든 행만 찾으면 manual connection은 고립되고
-        # 새로운 [m11-auto-seed] 행이 SOT를 가로채 ADR-008의 1-credential→
-        # 1-connection 불변이 깨진다 (Codex 2차 P1). 마커는 INSERT 시점에만
-        # 부착해 downgrade에서 정확한 역삭제를 가능하게 하고, lookup은 (user_id,
-        # type, credential_id) 단위로 넓게 매칭한다.
-        # `status = 'active'` 필터 필수 (Codex 3차 P2): pre-m11에는 legacy tool이
-        # `tool.credential_id` 경로로 실행되고 있었는데, 같은 credential에 대한
-        # disabled manual connection이 있으면 m11이 그걸 재사용해 모든 tool을
-        # disabled connection에 rebind → post-m11에 fail-closed로 일괄 실행 불가
-        # 회귀. active 행이 없으면 fall-through해 새 [m11-auto-seed] active
-        # connection을 생성 (기존 동작 보존). 사용자가 disabled 유지와 seeded
-        # connection을 어떻게 reconcile할지는 M5 UI의 몫.
         existing = bind.execute(
             sa.text(
                 "SELECT id FROM connections "
@@ -148,8 +126,6 @@ def _migrate_custom_credentials(bind) -> None:
             cred_name = (cred_row[0] if cred_row else "credential") or "credential"
             display_name = f"{M11_SEED_MARKER} {cred_name}"[:200]
 
-            # user별 CUSTOM scope의 첫 default만 is_default=true.
-            # 이후 CUSTOM connection은 is_default=false (partial unique index 회피).
             is_default = user_id not in custom_default_taken
             if is_default:
                 custom_default_taken.add(user_id)
@@ -187,12 +163,6 @@ def _migrate_custom_credentials(bind) -> None:
                 is_default,
             )
 
-        # 그룹 내 모든 tool.connection_id FK 설정. tool.credential_id 는
-        # 그대로 유지 (M6까지 legacy fallback 경로용). provenance에 tool_id를
-        # 기록해 downgrade가 대칭으로 되돌릴 수 있게 한다 (Codex adversarial 2차
-        # [high] #1) — 재사용된 manual connection에 바인딩된 tool까지 포함.
-        # 이 SELECT는 이미 `connection_id IS NULL`인 행만 필터하므로 provenance
-        # 에 기록된 tool의 pre-m11 상태는 항상 NULL이다.
         for tool_id in tool_ids:
             bind.execute(
                 sa.text(
@@ -255,8 +225,6 @@ def _dedup_preexisting_custom_duplicates(bind) -> None:
         ).fetchall()
         canonical_id = rows[0][0]
         for (dup_id,) in rows[1:]:
-            # Snapshot full row for downgrade restoration — INSERT ... SELECT로
-            # JSON 직렬화 없이 type 보존. ON CONFLICT idempotent.
             bind.execute(
                 sa.text(
                     "INSERT INTO _m11_dedup_connection_snapshot ("
@@ -271,8 +239,6 @@ def _dedup_preexisting_custom_duplicates(bind) -> None:
                 ),
                 {"id": dup_id},
             )
-            # Record tool remap BEFORE UPDATE — downgrade가 tool.connection_id를
-            # 원래 duplicate로 되돌릴 수 있도록.
             bind.execute(
                 sa.text(
                     "INSERT INTO _m11_dedup_tool_remap "
@@ -303,15 +269,6 @@ def _dedup_preexisting_custom_duplicates(bind) -> None:
 def upgrade() -> None:
     bind = op.get_bind()
 
-    # 1) Provenance 테이블 3종 — downgrade가 대칭 복원할 수 있도록.
-    # (Codex adversarial 2차/4차 [high]).
-    #
-    # - `_m11_tool_backfill_provenance`: _migrate_custom_credentials가 set한
-    #   tool_id (pre-state = NULL). downgrade에서 NULL로 복원.
-    # - `_m11_dedup_connection_snapshot`: _dedup이 삭제한 duplicate connection
-    #   행의 full snapshot. downgrade에서 INSERT로 원복.
-    # - `_m11_dedup_tool_remap`: _dedup이 repoint한 tool의 (tool_id,
-    #   original_connection_id). downgrade에서 원래 duplicate로 되돌림.
     op.execute(
         "CREATE TABLE IF NOT EXISTS _m11_tool_backfill_provenance (tool_id UUID PRIMARY KEY)"
     )
@@ -337,22 +294,10 @@ def upgrade() -> None:
         ")"
     )
 
-    # 2) CUSTOM tool credential → connection 이관.
     _migrate_custom_credentials(bind)
 
-    # 3) CREATE UNIQUE INDEX 전에 기존 duplicate 제거 — 그렇지 않으면
-    # 기존 데이터에 중복이 있으면 CREATE UNIQUE INDEX가 실패해 배포 블록
-    # (Codex adversarial 2차 [high] #2). 삭제되는 duplicate는 snapshot +
-    # tool_remap 테이블에 저장돼 downgrade에서 완전 복원 가능
-    # (Codex adversarial 4차 [high] #2).
     _dedup_preexisting_custom_duplicates(bind)
 
-    # 4) ADR-008 N:1 invariant — CUSTOM tool은 (user_id, credential_id) 당 1
-    # connection만 허용 (Codex adversarial 1차 [medium]). service-level
-    # get-or-create와 defense-in-depth — 동시 INSERT race를 DB가 차단.
-    # partial unique index로 제한: type='custom' AND credential_id IS NOT NULL.
-    # MCP / PREBUILT는 이 제약 밖 (extra_config 기반 다중 connection 허용).
-    # PG/SQLite 3.8+ partial index 지원. `IF NOT EXISTS`로 재실행 idempotent.
     op.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS "
         "uq_connections_custom_one_per_credential "
@@ -364,9 +309,6 @@ def upgrade() -> None:
 def downgrade() -> None:
     bind = op.get_bind()
 
-    # 0) Provenance 테이블 존재 보장 — 과거 버전의 m11(provenance 로직 이전)이
-    # 적용된 DB에서 downgrade 실행 시에도 안전하도록. 빈 테이블이면 아래 복원
-    # 단계들이 no-op이 되고, marker DELETE가 여전히 [m11-auto-seed] 행을 정리한다.
     op.execute(
         "CREATE TABLE IF NOT EXISTS _m11_tool_backfill_provenance (tool_id UUID PRIMARY KEY)"
     )
@@ -392,12 +334,8 @@ def downgrade() -> None:
         ")"
     )
 
-    # 1) N:1 partial unique index 제거 (upgrade step 4 역). dedup 복원이 다시
-    # duplicate를 만들 수 있으므로 반드시 먼저 drop.
     op.execute("DROP INDEX IF EXISTS uq_connections_custom_one_per_credential")
 
-    # 2) dedup이 삭제한 duplicate connection 복원 (upgrade step 3 역).
-    # INSERT … SELECT로 JSON 직렬화 없이 타입 보존. ON CONFLICT는 idempotent용.
     bind.execute(
         sa.text(
             "INSERT INTO connections ("
@@ -410,11 +348,6 @@ def downgrade() -> None:
         )
     )
 
-    # 3) dedup이 repoint한 tool을 원래 duplicate로 되돌림 (upgrade step 3 역).
-    # UPDATE ... FROM은 PG 전용. backfill_provenance NULL 복원보다 먼저 실행해야
-    # 두 집합이 disjoint함이 유지된다 (backfill set = NULL→conn, dedup set =
-    # old_conn→canonical). 순서가 뒤집히면 backfill-설정 tool 중 일부가 dedup에
-    # 기록돼 있을 때 잘못 NULL됐다가 restore로 덮어씌워지는 복잡성이 생긴다.
     bind.execute(
         sa.text(
             "UPDATE tools SET connection_id = r.original_connection_id "
@@ -423,8 +356,6 @@ def downgrade() -> None:
         )
     )
 
-    # 4) backfill provenance 기반으로 tool.connection_id를 NULL로 복원
-    # (upgrade step 2 역). pre-m11 상태는 항상 NULL이었음 (upgrade SELECT 필터).
     bind.execute(
         sa.text(
             "UPDATE tools SET connection_id = NULL "
@@ -434,9 +365,6 @@ def downgrade() -> None:
 
     marker_like = f"{M11_SEED_MARKER}%"
 
-    # 5) 마커 connection 삭제 — 수동 생성분은 마커가 없어 보존된다.
-    #    reused manual connection은 upgrade에서 canonical로 선택돼 남아있어도
-    #    마커가 없어 DELETE 대상에서 제외, 보존된다.
     bind.execute(
         sa.text(
             "DELETE FROM connections "
@@ -447,7 +375,6 @@ def downgrade() -> None:
         {"m": marker_like},
     )
 
-    # 6) Provenance 테이블 drop (upgrade step 1 역).
     op.execute("DROP TABLE IF EXISTS _m11_dedup_tool_remap")
     op.execute("DROP TABLE IF EXISTS _m11_dedup_connection_snapshot")
     op.execute("DROP TABLE IF EXISTS _m11_tool_backfill_provenance")

@@ -27,7 +27,6 @@ async def test_protected_generated_message_id_survives_full_model_identifier_che
 
     run_id, local_id = "message-run", "input187"
     wire = request([{"role": "user", "id": local_id, "content": "hello"}], runId=run_id)
-    # This ordinary command previously derived a UUID containing a Korean telephone number.
     legacy = start_message_id(CONVERSATION, run_id, local_id)
     assert legacy == "edacfecc-c032-5e02-8338-0245fa1912c7"
     assert any(f.entity == "PHONE" for f in detect(legacy, ["common", "kr"]))
@@ -182,7 +181,6 @@ def test_public_graph_clients_cannot_create_omission_metadata(message: dict[str,
     adapter = TypeAdapter(PublicGraphInput[Any])
     with pytest.raises(ValidationError):
         adapter.validate_python({"messages": [message]})
-    # The appearance of the key as plain text has no protocol meaning.
     safe = {"messages": [{"role": "user", "content": OMITTED_MEDIA_KEY}]}
     assert adapter.validate_python(safe) == safe
 

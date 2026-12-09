@@ -111,7 +111,6 @@ async def lifecycle_case(
                 select(User.id).where(User.email == "task13-member@example.com")
             )
             assert member_id is not None
-            # An explicit company admin role must not override suspension.
             db.add(TenantRoleGrant(tenant_id=TENANT, user_id=member_id, role="admin"))
             await db.commit()
             yield LifecycleCase(

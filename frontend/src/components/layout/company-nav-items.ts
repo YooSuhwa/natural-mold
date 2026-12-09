@@ -13,10 +13,6 @@ import type { TenantAccess } from '@/lib/types/tenant-admin'
 
 type Translate = (key: string) => string
 
-/**
- * Company settings entries (S05–S07, S30). Fail closed: nothing shows until the caller's
- * company authority is known. Plain members only read the company policies and guardrails.
- */
 export function companyNavItems(
   access: TenantAccess | undefined,
   t: Translate,

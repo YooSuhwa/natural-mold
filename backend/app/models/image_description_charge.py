@@ -20,8 +20,6 @@ class ImageDescriptionCharge(Base):
         ),
     )
 
-    # Shares its identity with the receipt and, once metered, the TokenUsage posting.
-    # An upload deletion removes the caption and its receipt, never this billing claim.
     id: Mapped[UUID] = mapped_column(primary_key=True)
     run_id: Mapped[UUID] = mapped_column(
         ForeignKey("conversation_runs.id", ondelete="CASCADE"), index=True
@@ -31,5 +29,4 @@ class ImageDescriptionCharge(Base):
     credential_scope: Mapped[str] = mapped_column(String(16))
     input_rate: Mapped[Decimal] = mapped_column(Numeric(12, 8))
     output_rate: Mapped[Decimal] = mapped_column(Numeric(12, 8))
-    # Only the holder that won the reservation can settle this call. Cleared on settlement.
     settlement_digest: Mapped[str | None] = mapped_column(String(64))

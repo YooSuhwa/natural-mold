@@ -28,13 +28,11 @@ export function SkillBuilderChatClient({
   const conversationId = session?.conversation_id ?? null
   const agentId = session?.agent_id ?? null
   const handleStreamEnd = useCallback(() => {
-    // finalize/validate가 세션 상태·skills 목록을 바꿀 수 있다 — 런 종료 시 재조회.
     queryClient.invalidateQueries({ queryKey: skillBuilderKeys.detail(builderSessionId) })
     queryClient.invalidateQueries({ queryKey: skillBuilderKeys.files(builderSessionId) })
     queryClient.invalidateQueries({ queryKey: skillQueryKeys.all })
   }, [builderSessionId, queryClient])
 
-  // React Compiler가 자동 메모이즈 — 수동 useMemo는 컴파일러 추론과 충돌한다.
   const emptyContent = (
     <div className="mx-auto max-w-xl space-y-3 py-10 text-center">
       <HammerIcon className="mx-auto size-8 text-muted-foreground" />
@@ -91,7 +89,6 @@ export function SkillBuilderChatClient({
           <Badge variant="outline" className="shrink-0">
             {session.mode === 'improve' ? t('modeImprove') : t('modeCreate')}
           </Badge>
-          {/* 목업 헤더 헬퍼 — 모드별 안내 문구 */}
           <span className="hidden min-w-0 truncate text-xs text-muted-foreground lg:inline">
             {session.mode === 'improve' ? t('helperImprove') : t('helperCreate')}
           </span>

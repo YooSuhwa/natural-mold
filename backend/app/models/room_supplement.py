@@ -129,8 +129,6 @@ class RoomSupplement(_RoomChild, Created, Base):
     review_required_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-# Most unit tests create metadata directly. Install the same source and immutability checks
-# after all SQLite tables exist, so its worker tests exercise the production constraints.
 _table = Base.metadata.tables[RoomSupplement.__tablename__]
 
 for _guard in sqlite_triggers():

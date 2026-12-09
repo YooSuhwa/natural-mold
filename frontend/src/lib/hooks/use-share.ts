@@ -8,7 +8,6 @@ export const shareKeys = {
   public: (shareToken: string) => ['shares', shareToken] as const,
 }
 
-/** Owner-side: fetch the active share link for a conversation. */
 export function useActiveShare(conversationId: string, enabled = true) {
   return useQuery({
     queryKey: shareKeys.active(conversationId),
@@ -17,7 +16,6 @@ export function useActiveShare(conversationId: string, enabled = true) {
   })
 }
 
-/** Owner-side: publish the conversation (idempotent). */
 export function useCreateShare(conversationId: string) {
   const qc = useQueryClient()
   return useMutation({
@@ -26,7 +24,6 @@ export function useCreateShare(conversationId: string) {
   })
 }
 
-/** Owner-side: revoke the active share (idempotent). */
 export function useRevokeShare(conversationId: string) {
   const qc = useQueryClient()
   return useMutation({
@@ -35,15 +32,11 @@ export function useRevokeShare(conversationId: string) {
   })
 }
 
-/** Public visitor: fetch the read-only conversation snapshot. */
 export function usePublicShare(shareToken: string) {
   return useQuery({
     queryKey: shareKeys.public(shareToken),
     queryFn: () => sharesApi.getPublic(shareToken),
     enabled: !!shareToken,
-    // The public snapshot is immutable per token — owner revocation is a
-    // hard 404 rather than stale data — so caching forever avoids an
-    // expensive checkpoint walk on every back-button / re-mount.
     refetchOnWindowFocus: false,
     staleTime: Infinity,
     gcTime: Infinity,

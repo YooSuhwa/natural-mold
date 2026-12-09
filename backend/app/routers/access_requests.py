@@ -91,7 +91,7 @@ async def approve_access_request(
     view = await request_view(db, request)
     await db.commit()
     await apply_lifecycle(change, authz)
-    await revalidate_object(  # a stage change may narrow access (10.2, 10.6)
+    await revalidate_object(
         authz,
         context.org_id,
         context.tenant_id,

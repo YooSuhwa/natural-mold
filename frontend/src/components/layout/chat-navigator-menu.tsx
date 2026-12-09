@@ -63,7 +63,6 @@ export function ChatNavigatorMenu({
         <MoreHorizontalIcon className="size-3.5" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" side="bottom" sideOffset={4} className="w-56">
-        {/* Base UI GroupLabel은 Menu.Group 내부에서만 렌더 가능하다 */}
         <DropdownMenuGroup>
           <DropdownMenuLabel>{t('menu.label')}</DropdownMenuLabel>
           <DropdownMenuSub>

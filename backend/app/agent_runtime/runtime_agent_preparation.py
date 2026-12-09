@@ -64,7 +64,6 @@ from app.guardrails.events import RunScope, parse_uuid
 from app.guardrails.run import effective_rules, guard_for
 from app.tenancy.checkpoint_audit import checkpoint_tenant
 
-# Preserve the facade's logger name for ``agent_prepare_timing`` records.
 logger = logging.getLogger("app.agent_runtime.runtime_component_builder")
 
 _TEMPORAL_BUILTIN_TOOL_KEYS = (
@@ -220,7 +219,6 @@ async def _prepare_runtime_components(
     """Build reusable Deep Agents runtime pieces for a parent or child agent."""
     assert_pre_marker("_prepare_runtime_components")
     if cfg.independent_job:
-        # Direct graphs do not check delegation on summary sends, retries and every tool.
         raise PermissionError("independent_job_requires_lease")
     if cfg.goal_followup and not goal_setup_allowed(
         cfg.runtime_profile, cfg.middleware_configs or []
@@ -350,7 +348,6 @@ async def _prepare_agent(
         steer=root_steer_middleware(cfg, run_id=run_id, is_trigger_mode=is_trigger_mode),
         attachments=attachments,
     )
-    # Appended after the attachment middleware so ② sees the expanded attachment text.
     guard = guard_for(
         effective_rules(cfg),
         cfg.org_context.tenant_id,
@@ -360,19 +357,14 @@ async def _prepare_agent(
             agent_id=parse_uuid(cfg.agent_id),
             run_id=run_id,
         ),
-        # Approval rules ride interrupt_on in every run; an unattended run waits or
-        # answers BLOCKED for them (app/approvals/unattended.py).
         interactive=True,
     )
     last_mark = time.perf_counter()
 
-    # 5. 에이전트 빌드 — create_deep_agent + checkpointer
     build_started = time.perf_counter()
     if cfg.room_execution is not None:
         if not isinstance(components.backend, ScopedOffloadBackend):
             raise ValueError("room_scoped_backend_required")
-        # A room's checkpoint may compact, but neither it nor its actors may
-        # retain the evicted messages or media in a separate history file.
         archive_scope = chat_archive_build(
             components.backend, writes_enabled=False, retention_days=0
         )
@@ -424,14 +416,12 @@ async def _prepare_agent(
         )
     if isinstance(saver, ProtectedCheckpointSaver):
         saver.bind_graph(agent, memory_sources=components.memory_sources)
-        # Start each step after its checkpoint becomes eligible for task writes.
         agent = agent.bind(durability="sync")
     timings["build_agent_ms"] = int((time.perf_counter() - build_started) * 1000)
     last_mark = time.perf_counter()
 
     lc_messages = runtime_attr("convert_to_langchain_messages")(messages_history)
     mark_timing("messages_ms")
-    # I-06: LangGraph copies this into checkpoint metadata for the tenant cross-check.
     configurable: dict[str, Any] = {
         "thread_id": cfg.thread_id,
         **checkpoint_tenant(cfg.org_context.tenant_id),
@@ -443,9 +433,6 @@ async def _prepare_agent(
     if recursion_limit is not None:
         config["recursion_limit"] = recursion_limit
     if cfg.checkpoint_id:
-        # LangGraph time-travel: invoking with an explicit checkpoint_id forks
-        # a new branch from that point. The new run's checkpoints chain back to
-        # this id, and `alist` reveals both branches as siblings of the parent.
         config["configurable"]["checkpoint_id"] = cfg.checkpoint_id
 
     timings["total_ms"] = int((time.perf_counter() - prepare_started) * 1000)

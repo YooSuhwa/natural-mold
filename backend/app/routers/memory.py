@@ -137,7 +137,7 @@ async def get_agent_memory_settings(
     context: OrgContext = Depends(get_org_context),
     authz: AuthzService = Depends(get_authz),
 ) -> AgentMemorySettingsOut:
-    scope = await agent_edit_context(db, authz, context, agent_id)  # F-09: can_edit holders
+    scope = await agent_edit_context(db, authz, context, agent_id)
     settings = await memory_service.get_agent_settings(db, agent_id, scope)
     if settings is None:
         raise agent_not_found()
@@ -158,7 +158,7 @@ async def update_agent_memory_settings(
     _csrf: None = Depends(verify_csrf),
     authz: AuthzService = Depends(get_authz),
 ) -> AgentMemorySettingsOut:
-    owner = await agent_edit_context(db, authz, context, agent_id)  # F-09: editors too
+    owner = await agent_edit_context(db, authz, context, agent_id)
     update = memory_service.update_agent_settings
     settings = await update(db, agent_id, owner, payload, actor=context)
     if settings is None:
@@ -208,7 +208,6 @@ async def create_memory(
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
 ) -> MemoryRecordOut:
-    # A person typed it on the memory screens: ``user_stated`` (plan 15, 5.3-1), still checked.
     result = await memory_writes.write_memory(
         db,
         context=context,
@@ -574,9 +573,6 @@ async def reject_memory_proposal(
     return MemoryProposalOut.model_validate(proposal)
 
 
-# Plan 15 (PR-B2, 5.12): "내 프로필" and "작업 메모"; 5.9: the recall preview.
-
-
 def _profile_out(view: memory_profile.ProfileView) -> MemoryProfileOut:
     return MemoryProfileOut(
         kind=view.kind,
@@ -602,7 +598,7 @@ def _profile_out(view: memory_profile.ProfileView) -> MemoryProfileOut:
 
 
 def _section_out(value: str | None) -> Literal["recent", "basics", "tips"]:
-    return value if value in ("recent", "tips") else "basics"  # type: ignore[return-value]
+    return value if value in ("recent", "tips") else "basics"
 
 
 @router.get("/api/me/memory-profile", response_model=MemoryProfilesOut)
@@ -742,9 +738,6 @@ async def preview_memory_recall(
     )
 
 
-# Plan 15 Q14: the company memory vector model (company admins; a personal tenant's owner).
-
-
 def _vector_model(model: memory_vectors.VectorModel) -> MemoryVectorModelOut:
     return MemoryVectorModelOut(
         id=model.id,
@@ -797,7 +790,6 @@ async def put_memory_vector(
         raise ValidationError("MEMORY_ORGANIZATION_CHANGED", "현재 조직을 다시 확인해 주세요")
     recall_only = payload.recall_mode is not None and not payload.drop_vectors
     if recall_only:
-        # The service checks that model_id still matches the locked company choice.
         await load_org_write_control(
             db, user, OrgControlTarget(context.org_id, "can_manage_policy"), context.tenant_id
         )
@@ -814,9 +806,6 @@ async def put_memory_vector(
         recall_mode=payload.recall_mode,
     )
     return _vector_out(result, can_manage="can_manage_tenant" in admin.permissions)
-
-
-# Plan 15 (Q9, 5.11, 5.6): the company memory policy (company admins; a personal owner).
 
 
 def _tenant_policy_out(tenant: Any, *, can_manage: bool) -> MemoryTenantPolicyOut:

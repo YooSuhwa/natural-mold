@@ -68,7 +68,6 @@ async def test_list_scopes_to_user_and_orders_desc(
     ids = [row["id"] for row in body]
     assert ids == [str(newer.id), str(older.id)]
     assert str(foreign.id) not in ids
-    # 경량 brief 계약 — 무거운 JSON 컬럼은 싣지 않는다.
     assert set(body[0]) == {
         "id",
         "mode",

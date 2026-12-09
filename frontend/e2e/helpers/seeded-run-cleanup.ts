@@ -7,8 +7,6 @@ interface SeededRun {
 }
 
 export async function retireSeededRun(request: APIRequestContext, run: SeededRun): Promise<void> {
-  // These helper-created runs have no worker to finish them. Exercise the
-  // existing stale lifecycle before deleting their fixture ownership graph.
   const aged = await request.patch(`${run.url}/runs/${run.runId}/heartbeat`, {
     headers: run.csrfHeaders,
     data: { heartbeat_age_seconds: 900 },

@@ -49,7 +49,7 @@ async def _chain(db: AsyncSession, depth: int) -> list[Agent]:
     agents = [await add_agent(db) for _ in range(depth)]
     for parent, sub in zip(agents, agents[1:], strict=False):
         db.add(AgentSubAgentLink(parent_agent_id=parent.id, sub_agent_id=sub.id))
-    db.add(AgentSubAgentLink(parent_agent_id=agents[-1].id, sub_agent_id=agents[0].id))  # cycle
+    db.add(AgentSubAgentLink(parent_agent_id=agents[-1].id, sub_agent_id=agents[0].id))
     await db.commit()
     return agents
 
@@ -98,8 +98,6 @@ async def test_carriers_take_one_query_per_depth_level(db: AsyncSession, depth: 
         await agent_carriers(db, agents[0].id)
     finally:
         event.remove(engine.sync_engine, "before_cursor_execute", count)
-    # one subagent read per depth level (the cycle back to the root ends it) + 4 carrier
-    # reads + 2 fixed-agent per_user reads (F-04; connections read only when any are lent)
     assert len(statements) == depth + 6
 
 

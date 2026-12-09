@@ -75,7 +75,6 @@ def _write(repo: Path, relative: str, content: str = "value = 1\n") -> Path:
 
 @pytest.mark.parametrize("checker", CHECKERS)
 def test_collector_unions_git_states(checker: Path, git_repo: tuple[Path, str]) -> None:
-    # Given Python paths in committed, staged, unstaged, and untracked states.
     repo, base = git_repo
     _write(repo, "committed.py")
     _git(repo, "add", "--", "committed.py")
@@ -88,10 +87,8 @@ def test_collector_unions_git_states(checker: Path, git_repo: tuple[Path, str]) 
     _write(repo, "unstaged.py", "value = 2\n")
     _write(repo, "untracked.pyi", "value: int\n")
 
-    # When a checker collects the final union.
     result = _run(checker, repo, base)
 
-    # Then each path is selected once.
     assert result.returncode == 0
     assert "selected=4" in result.stdout
 
@@ -100,23 +97,19 @@ def test_collector_unions_git_states(checker: Path, git_repo: tuple[Path, str]) 
 def test_collector_leaves_separate_projects_to_their_own_checks(
     checker: Path, git_repo: tuple[Path, str]
 ) -> None:
-    # Given a backend path and a path in mcp-runtime (its own dependencies and CI job).
     repo, base = git_repo
     _write(repo, "backend/app/x.py")
     _write(repo, "mcp-runtime/moldy_mcp_runtime/x.py")
     _write(repo, "mcp-runtimes/x.py")
 
-    # When a checker collects.
     result = _run(checker, repo, base)
 
-    # Then only the exact project folder is left out.
     assert result.returncode == 0
     assert "selected=2" in result.stdout
 
 
 @pytest.mark.parametrize("checker", CHECKERS)
 def test_collector_deduplicates_git_states(checker: Path, git_repo: tuple[Path, str]) -> None:
-    # Given one path changed in the commit, index, and worktree.
     repo, base = git_repo
     path = _write(repo, "shared.py")
     _git(repo, "add", "--", "shared.py")
@@ -125,17 +118,14 @@ def test_collector_deduplicates_git_states(checker: Path, git_repo: tuple[Path, 
     _git(repo, "add", "--", "shared.py")
     path.write_text("value = 3\n")
 
-    # When the checker collects the union.
     result = _run(checker, repo, base)
 
-    # Then the path is selected exactly once.
     assert result.returncode == 0
     assert "selected=1" in result.stdout
 
 
 @pytest.mark.parametrize("checker", CHECKERS)
 def test_collector_uses_final_rename_extension(checker: Path, git_repo: tuple[Path, str]) -> None:
-    # Given Python-to-text, text-to-Python, and deleted Python paths.
     repo, base = git_repo
     for name in ("old.py", "becomes.py.txt", "deleted.py"):
         _write(repo, name)
@@ -145,10 +135,8 @@ def test_collector_uses_final_rename_extension(checker: Path, git_repo: tuple[Pa
     _git(repo, "mv", "becomes.py.txt", "becomes.py")
     _git(repo, "rm", "-q", "deleted.py")
 
-    # When the checker collects final destinations.
     result = _run(checker, repo, base)
 
-    # Then only the final Python destination is selected.
     assert result.returncode == 0
     assert "selected=1" in result.stdout
 
@@ -160,14 +148,11 @@ def test_collector_uses_final_rename_extension(checker: Path, git_repo: tuple[Pa
 def test_collector_handles_nul_safe_names(
     checker: Path, filename: str, git_repo: tuple[Path, str]
 ) -> None:
-    # Given a filename unsafe for line parsing.
     repo, base = git_repo
     _write(repo, filename)
 
-    # When the checker collects it.
     result = _run(checker, repo, base)
 
-    # Then it is selected without being echoed.
     assert result.returncode == 0
     assert "selected=1" in result.stdout
     assert filename not in result.stdout + result.stderr
@@ -180,20 +165,16 @@ def test_collector_handles_nul_safe_names(
 def test_collector_rejects_invalid_base_without_echo(
     checker: Path, base: str, git_repo: tuple[Path, str]
 ) -> None:
-    # Given an invalid, missing, or option-like base.
     repo, _ = git_repo
 
-    # When the checker resolves it.
     result = _run(checker, repo, base)
 
-    # Then it fails without reflecting the value.
     assert result.returncode != 0
     assert base not in result.stdout + result.stderr
 
 
 @pytest.mark.parametrize("checker", CHECKERS)
 def test_collector_rejects_nonancestor(checker: Path, git_repo: tuple[Path, str]) -> None:
-    # Given a valid commit outside HEAD ancestry.
     repo, _ = git_repo
     _git(repo, "checkout", "-qb", "other")
     _write(repo, "other.txt")
@@ -202,17 +183,14 @@ def test_collector_rejects_nonancestor(checker: Path, git_repo: tuple[Path, str]
     nonancestor = _git(repo, "rev-parse", "HEAD").stdout.decode().strip()
     _git(repo, "checkout", "-q", "main")
 
-    # When a checker resolves it.
     result = _run(checker, repo, nonancestor)
 
-    # Then it fails without echoing the SHA.
     assert result.returncode != 0
     assert nonancestor not in result.stdout + result.stderr
 
 
 @pytest.mark.parametrize("checker", CHECKERS)
 def test_collector_rejects_unmerged_state(checker: Path, git_repo: tuple[Path, str]) -> None:
-    # Given an unresolved Python merge conflict.
     repo, base = git_repo
     _write(repo, "conflict.py")
     _git(repo, "add", "--", "conflict.py")
@@ -225,43 +203,35 @@ def test_collector_rejects_unmerged_state(checker: Path, git_repo: tuple[Path, s
     _git(repo, "commit", "-qam", "main")
     _git(repo, "merge", "topic", check=False)
 
-    # When a checker collects the ambiguous state.
     result = _run(checker, repo, base)
 
-    # Then collection fails closed.
     assert result.returncode != 0
     assert "selected=" not in result.stdout
 
 
 @pytest.mark.parametrize("checker", CHECKERS)
 def test_collector_rejects_final_symlink(checker: Path, git_repo: tuple[Path, str]) -> None:
-    # Given an untracked Python symlink.
     repo, base = git_repo
     outside = repo.parent / "outside.py"
     outside.write_text("value = 1\n")
     (repo / "linked.py").symlink_to(outside)
 
-    # When the checker collects it.
     result = _run(checker, repo, base)
 
-    # Then it fails without exposing the target.
     assert result.returncode != 0
     assert str(outside) not in result.stdout + result.stderr
 
 
 def test_collector_rejects_symlink_component(git_repo: tuple[Path, str]) -> None:
-    # Given a candidate below a symlinked directory.
     repo, _ = git_repo
     outside = repo.parent / "outside"
     outside.mkdir()
     (outside / "nested.py").write_text("value = 1\n")
     (repo / "alias").symlink_to(outside, target_is_directory=True)
 
-    # When the candidate is validated.
     with pytest.raises(ChangedPythonError):
         _regular_contained_python(repo, "alias/nested.py")
 
-    # Then the repository remains inspectable.
     assert _git(repo, "status", "--porcelain=v1", "-z").returncode == 0
 
 
@@ -289,22 +259,15 @@ def test_collector_rejects_symlink_component(git_repo: tuple[Path, str]) -> None
     ],
 )
 def test_collector_rejects_malformed_name_status(stream: bytes) -> None:
-    # Given malformed grammar, path, or record arity.
 
-    # When the NUL parser consumes it.
     with pytest.raises(ChangedPythonError):
         _parse_name_status(stream)
-
-    # Then parsing has failed before filesystem access.
 
 
 @pytest.mark.parametrize("status", [b"R0", b"R100", b"C0", b"C75", b"C100"])
 def test_collector_uses_valid_rename_and_copy_destinations(status: bytes) -> None:
-    # Given a valid scored rename/copy record emitted by Git.
     stream = status + b"\0old.py\0destination.py\0"
 
-    # When the stream is parsed.
     records = _parse_name_status(stream)
 
-    # Then only the final destination is returned.
     assert records == [(chr(status[0]), "destination.py")]

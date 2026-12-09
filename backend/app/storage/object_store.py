@@ -250,7 +250,6 @@ class S3ObjectStore:
         )
 
     async def put_file(self, key: str, path: Path, *, content_type: str | None = None) -> None:
-        # upload_file switches to multipart for large files.
         await self._call(
             "upload_file",
             Filename=str(path),
@@ -376,7 +375,7 @@ _STORE: ObjectStore | None = None
 
 def get_object_store() -> ObjectStore:
     """The install's store (``STORAGE_BACKEND``), built once per process."""
-    global _STORE  # noqa: PLW0603 - one client per process
+    global _STORE
     if _STORE is None:
         store: ObjectStore = (
             S3ObjectStore() if settings.storage_backend == "s3" else LocalObjectStore()
@@ -387,5 +386,5 @@ def get_object_store() -> ObjectStore:
 
 
 def reset_object_store() -> None:
-    global _STORE  # noqa: PLW0603
+    global _STORE
     _STORE = None

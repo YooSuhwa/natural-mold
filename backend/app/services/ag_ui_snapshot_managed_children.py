@@ -39,7 +39,6 @@ class _WaitingTask(NamedTuple):
 
 
 def _has_expired_slot(pending: CurrentReadInterrupts) -> bool:
-    # Deadlines are server timestamps from the current authorized approval rows.
     now = approvals.now()
     for slot in pending.interrupts:
         expiry = pending.expires_at.get(slot["id"])
@@ -105,7 +104,6 @@ async def restore_managed_children(
     exposed = issuer.get("toolCalls")
     if not isinstance(calls, list) or not isinstance(exposed, list):
         return {}
-    # Keep all occurrences: even an otherwise identical duplicate does not prove the issuer.
     native: dict[str, list[tuple[object, object]]] = defaultdict(list)
     public: dict[str, list[object]] = defaultdict(list)
     for call in calls:
@@ -134,8 +132,6 @@ async def restore_managed_children(
         bindings = visibility.bindings & current.bindings
         if not bindings:
             return {}
-        # The authorization reader pairs call, namespace and pinned participant, rechecking
-        # the live grant. Rebind/finish/cancel between reads must not restore the old handle.
         ids = [UUID(task_id) for _, _, task_id in bindings]
         task = ConversationChildTask
         rows = await db.execute(
@@ -151,7 +147,6 @@ async def restore_managed_children(
     existing: dict[str, list[Row]] = defaultdict(list)
     for child in merged.subagents:
         existing[child["subagentRunId"]].append(child)
-    # A cancelled or removed descendant must not transfer its still-visible slot to an ancestor.
     known_namespaces = visibility.namespaces | current.namespaces
     restored: dict[tuple[str, ...], str] = {}
     for child in waiting:

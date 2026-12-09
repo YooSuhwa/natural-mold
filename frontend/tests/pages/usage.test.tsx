@@ -26,8 +26,6 @@ vi.mock('@/lib/hooks/use-my-usage', () => ({
   useMyDailyUsage: (params: unknown) => mockHistory(params),
 }))
 
-// SpendLineChart/SpendBarChart는 recharts 의존성으로 jsdom에서 렌더 비용 큼.
-// Container만 stub해도 페이지 레이아웃 검증에는 충분.
 vi.mock('@/components/usage/spend-line-chart', () => ({
   SpendLineChart: () => <div data-testid="spend-line-chart" />,
 }))
@@ -121,7 +119,6 @@ describe('UsagePage', () => {
   it('shows empty state when daily entries are empty', () => {
     mockHistory.mockReturnValue({ data: [], isPending: false })
     render(<UsagePage />)
-    // Chart + Table 두 군데에 동일 EmptyState가 노출됨 — 둘 다 존재하면 OK.
     expect(screen.getAllByText('아직 사용 내역이 없습니다.').length).toBeGreaterThanOrEqual(1)
   })
 
@@ -143,7 +140,6 @@ describe('UsagePage', () => {
       isPending: false,
     })
     render(<UsagePage />)
-    // 차트 컴포넌트 stub이 렌더되는지 확인 — 빈 상태 EmptyState가 노출되지 않음.
     expect(screen.queryByText('아직 사용 내역이 없습니다.')).not.toBeInTheDocument()
   })
 })

@@ -179,11 +179,8 @@ async def _collect_manifest() -> dict[str, Any]:
 async def test_runtime_wire_contract_matches_checked_raw_to_wire_fixture() -> None:
     """Given fixed v3 inputs, the persisted and SSE projections stay reviewed."""
 
-    # Given: a production-stream manifest with fixed upstream IDs.
     manifest = await _collect_manifest()
 
-    # When: every protocol boundary is observed through the same collector.
-    # Then: stored adaptation, SSE wire, canonical input, and persisted data agree with review.
     assert_contract_matches("runtime_wire_v1.json", manifest)
 
 
@@ -191,14 +188,11 @@ async def test_runtime_wire_contract_matches_checked_raw_to_wire_fixture() -> No
 async def test_runtime_wire_contract_keeps_stable_delivery_fields_in_persisted_order() -> None:
     """Live and persisted paths retain the same stable identity and ordering fields."""
 
-    # Given: the reviewed raw-to-wire fixture spanning messages, HITL, and unknown events.
     manifest = await _collect_manifest()
 
-    # When: live wire records are paired with their append-only persisted records.
     wire_events = manifest["wire_sse"]
     persisted_events = manifest["persistable"]
 
-    # Then: persistence changes data visibility only, never event identity or order.
     assert len(wire_events) == len(persisted_events)
     assert [
         (
@@ -227,28 +221,22 @@ async def test_runtime_wire_contract_keeps_stable_delivery_fields_in_persisted_o
 async def test_runtime_wire_contract_reports_precise_mutation_paths() -> None:
     """Given reviewed output, each boundary mutation reports its exact contract path."""
 
-    # Given: the same independently collected boundary artifact as the golden test.
     expected = load_contract_fixture("runtime_wire_v1.json")
     manifest = await _collect_manifest()
 
-    # When: a required wire field is removed.
     missing_field = deepcopy(manifest)
     del missing_field["wire_sse"][1]["method"]
 
-    # Then: the validator identifies that public field rather than a generic mismatch.
     assert contract_diff_paths(expected, missing_field) == ["$.wire_sse[1].method"]
 
-    # When: the recorded lifecycle/message order changes.
     reordered = deepcopy(manifest)
     reordered["event_order"][0], reordered["event_order"][1] = (
         reordered["event_order"][1],
         reordered["event_order"][0],
     )
 
-    # Then: the two swapped positions are the complete order delta.
     assert contract_diff_paths(expected, reordered) == ["$.event_order[0]", "$.event_order[1]"]
 
-    # When: the values checkpoint namespace diverges at the persisted boundary.
     checkpoint_mutation = deepcopy(manifest)
     values_index = next(
         index
@@ -257,7 +245,6 @@ async def test_runtime_wire_contract_reports_precise_mutation_paths() -> None:
     )
     checkpoint_mutation["persistable"][values_index]["checkpoint_ns"] = "wrong-namespace"
 
-    # Then: a replay-affecting checkpoint mutation identifies its exact stored path.
     assert contract_diff_paths(expected, checkpoint_mutation) == [
         f"$.persistable[{values_index}].checkpoint_ns"
     ]
@@ -266,12 +253,9 @@ async def test_runtime_wire_contract_reports_precise_mutation_paths() -> None:
 def test_runtime_wire_contract_adapts_malformed_params_to_empty_custom_payload() -> None:
     """Malformed protocol params are normalized without leaking a raw exception."""
 
-    # Given: the checked malformed raw record.
     raw = _raw_events()[-1]
 
-    # When: the production adapter receives the malformed params field.
     event = adapt_v3_protocol_event(raw, run_id=_RUN_ID, thread_id=_THREAD_ID)
 
-    # Then: it emits the standard named-custom envelope with a null payload.
     assert event["method"] == "custom"
     assert event["data"] == {"name": "malformed_payload", "payload": None}

@@ -37,7 +37,6 @@ from app.services.trigger_schedule_service import (
 )
 
 router = APIRouter(tags=["triggers"])
-# Triggers are PRIVATE; create/update/run-now also re-check agent#can_run (plan 9.1, D-06).
 TRIGGERS = PRIVATE("agent_triggers")
 TRIGGER = PRIVATE("agent_triggers", param="trigger_id")
 
@@ -87,8 +86,6 @@ async def _record_trigger_audit(
 
 
 def _map_trigger_validation(exc: ValueError) -> None:
-    # 히든 런타임/미존재 에이전트는 enumeration-safe 404 — INVALID_SCHEDULE_CONFIG로
-    # 삼키면 "설정이 틀렸다"는 오답을 주고 존재 여부 힌트도 어긋난다.
     if "agent not found" in str(exc):
         raise agent_not_found() from exc
     if "identity_mode must be fixed" in str(exc):
@@ -200,14 +197,10 @@ async def run_trigger_now(
     from app.conversation_runs import triggers as trigger_jobs
 
     try:
-        # A run worker executes it when one serves trigger firings; otherwise it runs here.
         handled, run = await trigger_jobs.run_now(db, context, trigger_id)
         if not handled:
-            # Execution rechecks the trigger in its own session. Release this read
-            # transaction while the model runs.
             await db.commit()
             executed = await execute_trigger(str(trigger_id), force=True)
-            # Execution uses its own session and can return a partially loaded run.
             run = (
                 await get_trigger_run(db, trigger_id, user.id, executed.id)
                 if executed is not None

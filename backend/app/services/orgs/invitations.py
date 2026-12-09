@@ -44,7 +44,6 @@ def invitation_view(row: OrgInvitation) -> InvitationView:
 
 def creation_view(row: OrgInvitation) -> InvitationCreated:
     token = create_org_invitation_token(row.id)
-    # A signing-key rotation never substitutes a new token for an existing hash.
     if not secrets.compare_digest(hashlib.sha256(token.encode()).hexdigest(), row.token_hash):
         token = None
     return InvitationCreated.model_validate({**invitation_view(row).model_dump(), "token": token})

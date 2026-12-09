@@ -51,7 +51,6 @@ describe('member removal plan', () => {
       canTransfer: false,
       canDelete: true,
     })
-    // Skill bindings block the delete only; a shared credential can still move.
     expect(
       classify(owned({ resource_type: 'credential', blocked_by: { skill_bindings: ['s1'] } })),
     ).toMatchObject({ kind: 'actionable', canTransfer: true, canDelete: false })

@@ -5,9 +5,6 @@ import { useTranslations } from 'next-intl'
 import { cn } from '@/lib/utils'
 import type { DeepAgentTodo, DeepAgentTodoStatus } from '@/lib/chat/deepagents-state'
 
-// deepagents 계획(todos) 렌더 공유 모듈 — 스트리밍 로딩 패널(DeepAgentsStatePanel)과
-// 상시 노출 미션 컨트롤 바(MissionControlBar)가 같은 행/그룹 렌더를 쓴다.
-
 export const TODO_STATUS_META: Record<
   DeepAgentTodoStatus,
   { readonly Icon: LucideIcon; readonly className: string }

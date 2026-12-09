@@ -1,11 +1,3 @@
-/**
- * Top-to-bottom layout for a workflow (workflow-plan 3.7, Q7: positions are never stored).
- *
- * 1차 graphs are small DAGs (≤ 50 nodes, no loops), so a layered layout is enough and needs
- * no layout library: each node's row is its longest distance from a root, and nodes in a
- * row are ordered by the average column of their parents (branches stay under the node
- * they came from), then spread around the centre.
- */
 import type { EdgeWhen, WorkflowDefinition } from '@/lib/types/workflow'
 
 import { forwardOf } from './loops'
@@ -22,14 +14,6 @@ export const NODE_HEIGHT = 84
 const COLUMN_GAP = 56
 export const ROW_GAP = 72
 
-/**
- * Where an exit leaves its card: a two-way node has its "yes/approved" handle on the left
- * and "no/rejected" on the right, so its children are anchored half a column to that side.
- * Without it both children share the parent's column and keep definition order (a "no"
- * child listed first lands on the left, its line crossing the "yes" one), and a lone "yes"
- * child sits right under the node, so a "no" line that skips down to a later row runs
- * behind that child's card.
- */
 const EXIT_OFFSET: Partial<Record<EdgeWhen | 'next', number>> = {
   next: 0,
   true: -0.5,
@@ -38,11 +22,9 @@ const EXIT_OFFSET: Partial<Record<EdgeWhen | 'next', number>> = {
   false: 0.5,
   rejected: 0.5,
   timeout: 0.5,
-  // A loop's "limit" exit (workflow-loop-plan): further right, past the "no" child.
   limit: 1,
 }
 
-/** A switch's exits (its cases, then ``default``) spread under it like its handles. */
 function exitOffset(definition: WorkflowDefinition, from: string, when: EdgeWhen | null): number {
   const fixed = EXIT_OFFSET[when ?? 'next']
   if (fixed !== undefined) return fixed
@@ -54,7 +36,6 @@ function exitOffset(definition: WorkflowDefinition, from: string, when: EdgeWhen
 }
 
 export function layout(full: WorkflowDefinition): Map<string, Placed> {
-  // A loop's back-edge does not shape the layout: it is drawn beside the loop instead.
   const definition = forwardOf(full)
   const ids = definition.nodes.map((node) => node.id)
   const known = new Set(ids)
@@ -68,8 +49,6 @@ export function layout(full: WorkflowDefinition): Map<string, Placed> {
     children.get(edge.from)?.push(edge.to)
   }
 
-  // Longest-path rows in topological order; nodes on a cycle (a draft may have one) keep
-  // the row they had when the cycle was reached.
   const row = new Map<string, number>()
   const indegree = new Map(ids.map((id) => [id, parents.get(id)?.length ?? 0]))
   const queue = ids.filter((id) => indegree.get(id) === 0)
@@ -105,7 +84,6 @@ export function layout(full: WorkflowDefinition): Map<string, Placed> {
       return { id, anchor, index }
     })
     keyed.sort((a, b) => a.anchor - b.anchor || a.index - b.index)
-    // Spread the row around its parents' centre, one column apart.
     const centre = keyed.reduce((sum, item) => sum + item.anchor, 0) / keyed.length
     const offset = (keyed.length - 1) / 2
     keyed.forEach((item, position) => {
@@ -122,7 +100,6 @@ export function layout(full: WorkflowDefinition): Map<string, Placed> {
   return placed
 }
 
-/** Nodes in reading order (row, then left to right): the narrow-screen list view. */
 export function readingOrder(definition: WorkflowDefinition): string[] {
   const placed = layout(definition)
   return [...placed.values()].sort((a, b) => a.row - b.row || a.x - b.x).map((item) => item.id)

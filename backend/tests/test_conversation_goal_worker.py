@@ -31,7 +31,6 @@ from tests.integration._seed import seed_conversation_with_agent
 
 
 async def _empty_steers(*_args):
-    # F02 has its own independent migration, tested together at integration.
     return goals.GoalSteerState(0, 0, False)
 
 
@@ -109,7 +108,6 @@ async def test_draft_first_run_reconciliation_is_idempotent_and_can_be_recovered
     await runs.transition_run(db, run, "completed")
     conversation.source = "ui"
     await db.commit()
-    # The original process stopped here. Recovery evaluates the durable terminal run.
     await worker.reconcile_goal_run(db, run.id, conversation.id)
     await db.commit()
     await worker.reconcile_goal_run(db, run.id, conversation.id)
@@ -132,7 +130,6 @@ async def test_draft_first_run_reconciliation_is_idempotent_and_can_be_recovered
     assert claimed is not None and claimed.input.id == items[0].id
     assert (claimed.run.metadata_json or {})[worker.INPUT_KEY] == str(items[0].id)
     await db.commit()
-    # User pauses the goal after the queue claim was committed, before worker start.
     goal.status = "paused"
     await db.commit()
     assert not await worker.automatic_run_can_start(db, claimed.run, unit_context(TEST_USER_ID))
@@ -250,7 +247,6 @@ async def test_queue_denial_stops_only_its_own_tenant_scoped_reservation(
         await worker.stop_reservations_on_denial(db, conversation.id, wrong_scope, error)
         assert (goal.status, item.status) == ("active", "pending")
 
-    # The queue worker still has its recorded private company/owner after membership loss.
     await worker.stop_reservations_on_denial(
         db, conversation.id, SessionTenant(conversation.tenant_id, conversation.user_id), error
     )

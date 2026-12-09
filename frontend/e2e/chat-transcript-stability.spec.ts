@@ -212,8 +212,6 @@ test.describe('Chat transcript stability QA bundle', () => {
       setFailurePhase(testInfo.annotations, 'wait_ask_user_card')
       await expect(askUserCards).toHaveCount(1, { timeout: 30_000 })
       await expect(askUserCards.first().getByText('어떤 과일이 좋아요?')).toBeVisible()
-      // Interrupted persistence can precede browser checkpoint hydration.
-      // Wait for the saved parent message before editing the card's local state.
       const snapshot = await readAgUiSnapshot(request, acceptedRun.conversationId)
       const savedTool = snapshot.messages.flatMap((message) =>
         message.role === 'assistant'

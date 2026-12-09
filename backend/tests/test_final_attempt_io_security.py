@@ -12,15 +12,15 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-import final_attempt_io as io_module  # noqa: E402
-from final_attempt_io import (  # noqa: E402
+import final_attempt_io as io_module
+from final_attempt_io import (
     LifecycleError,
     bind_final_gate_output,
     write_bound_final_gate_output,
 )
-from operation_ledger_format import canonical_line  # noqa: E402
-from operation_ledger_writer import evidence_writer_lock  # noqa: E402
-from plan_history_support import _begin, lifecycle_arguments  # noqa: E402
+from operation_ledger_format import canonical_line
+from operation_ledger_writer import evidence_writer_lock
+from plan_history_support import _begin, lifecycle_arguments
 
 
 @pytest.mark.parametrize(

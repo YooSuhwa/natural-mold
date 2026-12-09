@@ -26,14 +26,11 @@ class OrganizationSummary(BaseModel):
     tenant_id: UUID
     tenant_name: str
     tenant_status: Literal["active", "suspended", "deletion_scheduled"]
-    # "personal": created by a REGISTRATION_POLICY=personal_tenant signup for its owner.
     tenant_kind: Literal["company", "personal"] = "company"
     is_default: bool
     is_active: bool = False
     roles: tuple[OrgRole, ...] = ()
     capabilities: tuple[OrgCapability, ...] = ()
-    # False while capabilities are not enforced (legacy/shadow): every member may create,
-    # so screens gate create buttons on ``capabilities`` only when this is True (H-05).
     capabilities_enforced: bool = False
 
 

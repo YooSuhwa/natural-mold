@@ -39,7 +39,6 @@ from app.services.conversation_run_queue_mutations import (
 from app.services.conversation_run_queue_payload import validate_queue_input_payload
 from app.services.partial_model_output import PARTIAL_OUTPUT_KEY, PARTIAL_STREAM_ERROR
 
-# These failures require review or a continuation from the saved checkpoint.
 _REVIEW_REQUIRED = {
     "recovery_effect_unconfirmed",
     "recovery_steer_unconfirmed",
@@ -69,8 +68,6 @@ def _retry_payload(
     content = last.get("content")
     if not isinstance(content, (str, list)):
         raise _retry_conflict()
-    # Legacy browser messages include text blocks and URLs. Only server-linked
-    # uploads, verified by the admission service, can supply media to a retry.
     text = content_to_text(content)
     validate_chat_text(text)
     raw_ids = queued.attachment_ids
@@ -115,8 +112,6 @@ async def _eligible_retry_input(
     require_receipt: bool = False,
     recheck: bool = False,
 ) -> ConversationRunInput:
-    # The input must still belong to the latest run visible in this conversation.
-    # Read identity and retry markers before loading any private input or tool result.
     latest_run = (
         select(ConversationRun.id)
         .where(ConversationRun.conversation_id == conversation_id, private_run_predicate(context))
@@ -147,7 +142,6 @@ async def _eligible_retry_input(
                     owned_run_predicate(context),
                     ConversationRun.conversation_id == ConversationRunInput.conversation_id,
                     ConversationRun.agent_id == ConversationRunInput.agent_id,
-                    # Unattributed legacy runs inherit scope from the same private parent.
                     or_(
                         and_(
                             ConversationRun.org_id == context.org_id,
@@ -224,7 +218,6 @@ async def load_retry_start(
     queued = await _eligible_retry_input(
         db, context=context, conversation_id=conversation.id, agent_id=agent_id, input_id=input_id
     )
-    # A retry is a fresh turn; compatibility admission cannot inherit the first turn's pin.
     await require_unprotected_input(db, queued, context)
     omitted = await validate_ag_ui_queue_delivery(
         db, context, queued, conversation_source=conversation.source

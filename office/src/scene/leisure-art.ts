@@ -14,7 +14,6 @@ export interface LeisureActor {
   setLeisurePose?(pitch: number, roll: number, bob: number, yaw: number, lean?: number): void;
 }
 
-/** A held prop follows the hands' reachable grip points before the arm pose is applied. */
 export function fitHeldProp(
   actor: LeisureActor,
   grips: readonly { side: "left" | "right"; node: Object3D }[],
@@ -22,7 +21,6 @@ export function fitHeldProp(
 ) {
   if (!actor.reachableHandPoint || !prop.parent) return;
   const target = new Vector3(), reachable = new Vector3(), world = new Vector3();
-  // Recheck the grip after moving it. The shoulder pivots as the hand comes in.
   const rounds = grips.length === 1 ? 2 : 4;
   for (let i = 0; i < rounds; i++) {
     for (const { side, node } of grips) {

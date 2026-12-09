@@ -15,7 +15,6 @@ const KINDS: readonly ModelKind[] = ['chat', 'embedding']
 
 export const DEFAULT_DIMENSIONS_INPUT = String(DEFAULT_EMBEDDING_DIMENSIONS)
 
-/** A whole number in 1–4096, or `null` when the field does not hold one. */
 export function parseEmbeddingDimensions(value: string): number | null {
   const trimmed = value.trim()
   if (!/^\d+$/.test(trimmed)) return null
@@ -23,7 +22,6 @@ export function parseEmbeddingDimensions(value: string): number | null {
   return parsed >= 1 && parsed <= MAX_EMBEDDING_DIMENSIONS ? parsed : null
 }
 
-/** The `kind` + `embedding_dimensions` pair the model APIs expect (Q14). */
 export function modelKindPayload(
   kind: ModelKind,
   dimensions: string,
@@ -34,15 +32,10 @@ export function modelKindPayload(
   }
 }
 
-/** Whether the kind fields can be submitted: an embedding model needs valid dimensions. */
 export function modelKindValid(kind: ModelKind, dimensions: string): boolean {
   return kind === 'chat' || parseEmbeddingDimensions(dimensions) !== null
 }
 
-/**
- * Memory plan Q14: the model kind selector (대화 모델 / 임베딩 모델) and, for an embedding
- * model, its required vector width. Shared by the operator and company model forms.
- */
 export function ModelKindFields({
   idPrefix,
   kind,
@@ -121,7 +114,6 @@ export function ModelKindFields({
   )
 }
 
-/** List badge: "대화" or "임베딩 · 1024차원". */
 export function ModelKindBadge({
   kind,
   dimensions,

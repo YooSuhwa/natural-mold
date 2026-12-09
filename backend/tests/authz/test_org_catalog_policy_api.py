@@ -36,7 +36,6 @@ async def catalog_fixture(db: AsyncSession, fixture: OrgFixture) -> tuple[Model,
 async def test_catalog_admin_disables_item_with_version_and_preserves_other_settings(
     db: AsyncSession, raw_client: AsyncClient, org_fixture: OrgFixture
 ) -> None:
-    # Given: catalog items and an authorized organization admin.
     model, tool, company_model = await catalog_fixture(db, org_fixture)
     await grant_admin(db, org_fixture)
     organization = await db.get(Organization, org_fixture.first)
@@ -49,13 +48,11 @@ async def test_catalog_admin_disables_item_with_version_and_preserves_other_sett
     ids = {item["id"] for item in original.json()["items"]}
     assert {str(model.id), str(tool.id), str(company_model.id)} <= ids
     headers = {**org_fixture.session.headers(), "If-Match": original.headers["etag"]}
-    # When: the organization disables one permitted catalog item.
     changed = await raw_client.put(
         path,
         json={"items": [{"type": "tool", "id": str(tool.id), "enabled": False}]},
         headers=headers,
     )
-    # Then: the override persists without losing unrelated policy.
     assert changed.status_code == 200
     item = next(row for row in changed.json()["items"] if row["id"] == str(tool.id))
     assert item["enabled"] is False
@@ -68,7 +65,6 @@ async def test_catalog_admin_disables_item_with_version_and_preserves_other_sett
 async def test_company_disabled_items_cannot_be_enabled_by_organization(
     db: AsyncSession, raw_client: AsyncClient, org_fixture: OrgFixture
 ) -> None:
-    # Given: a company restriction on a system tool.
     _, tool, _ = await catalog_fixture(db, org_fixture)
     await grant_admin(db, org_fixture)
     tenant = await db.get(Tenant, org_fixture.tenant)
@@ -81,13 +77,11 @@ async def test_company_disabled_items_cannot_be_enabled_by_organization(
     original = await raw_client.get(path)
     item = next(row for row in original.json()["items"] if row["id"] == str(tool.id))
     assert item["enabled"] is False and item["company_enabled"] is False
-    # When: the organization attempts to lift the company restriction.
     result = await raw_client.put(
         path,
         json={"items": [{"type": "tool", "id": str(tool.id), "enabled": True}]},
         headers={**org_fixture.session.headers(), "If-Match": original.headers["etag"]},
     )
-    # Then: the write fails with the policy lock contract.
     assert result.status_code == 403
     assert result.json()["error"]["code"] == "catalog_policy_locked"
 
@@ -95,7 +89,6 @@ async def test_company_disabled_items_cannot_be_enabled_by_organization(
 async def test_catalog_rejects_private_foreign_and_missing_items_without_enumeration(
     db: AsyncSession, raw_client: AsyncClient, org_fixture: OrgFixture
 ) -> None:
-    # Given: private tools and another company's model.
     _, _, company_model = await catalog_fixture(db, org_fixture)
     await grant_admin(db, org_fixture)
     await db.execute(
@@ -114,14 +107,12 @@ async def test_catalog_rejects_private_foreign_and_missing_items_without_enumera
     path = f"/api/orgs/{org_fixture.first}/catalog-policy"
     original = await raw_client.get(path)
     assert str(company_model.id) not in {item["id"] for item in original.json()["items"]}
-    # When: callers submit an inaccessible or nonexistent catalog item.
     for kind, key in (("model", company_model.id), ("tool", private.id), ("tool", uuid4())):
         result = await raw_client.put(
             path,
             json={"items": [{"type": kind, "id": str(key), "enabled": False}]},
             headers={**org_fixture.session.headers(), "If-Match": original.headers["etag"]},
         )
-        # Then: the same non-enumerating error is returned.
         assert result.status_code == 404
         assert result.json()["error"]["code"] == "not_found"
 
@@ -129,12 +120,9 @@ async def test_catalog_rejects_private_foreign_and_missing_items_without_enumera
 async def test_catalog_member_and_csrf_guards_precede_policy_mutation(
     raw_client: AsyncClient, org_fixture: OrgFixture
 ) -> None:
-    # Given: an ordinary member without policy governance.
     path = f"/api/orgs/{org_fixture.first}/catalog-policy"
-    # When: the member submits writes with and without CSRF protection.
     result = await raw_client.put(path, json={"items": []}, headers=org_fixture.session.headers())
     missing_csrf = await raw_client.put(path, json={"items": []})
-    # Then: both fail before any policy mutation.
     assert result.status_code == 403
     assert result.json()["error"]["code"] == "permission_required"
     assert missing_csrf.status_code == 403

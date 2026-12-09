@@ -67,8 +67,6 @@ class GrantChange:
 
 
 async def _lock_room(db: AsyncSession, room_id: UUID, org_id: UUID, tenant_id: UUID) -> Room | None:
-    # Workers have no actor execution prefix. Match the tenant -> organization order
-    # of member removal even when all this worker does is expire a grant.
     await db.execute(select(Tenant.id).where(Tenant.id == tenant_id).with_for_update(read=True))
     await lock_org_row(db, org_id)
     return await db.scalar(
@@ -127,7 +125,7 @@ class GrantService:
         await check_principal(db, ctx, request, resource_type=target.resource_type)
         existing = await _active(db, target, request)
         if existing is not None and existing.org_id != ctx.org_id:
-            raise authorization_error("conflict")  # another organization's grant: never touched
+            raise authorization_error("conflict")
         before = grant_row(existing) if existing is not None else None
         after = desired_row(ctx, target, request, before, now)
         marker = None
@@ -141,13 +139,13 @@ class GrantService:
         if _identity(current) != _identity(existing) or (
             current is not None and grant_row(current) != before
         ):
-            raise authorization_error("conflict")  # changed while we waited for the lock
+            raise authorization_error("conflict")
         grant = current or ResourceGrant(id=after.id, org_id=ctx.org_id, tenant_id=ctx.tenant_id)
         _assign(grant, after, request, ctx.user_id)
         db.add(grant)
         try:
             await db.flush()
-        except IntegrityError as error:  # a concurrent first share; the caller rolls back
+        except IntegrityError as error:
             raise authorization_error("conflict") from error
         ops = await change_ops(db, before=before, after=after, now=now)
         source = (MARKERS_TABLE, marker.id) if marker else (GRANTS_TABLE, grant.id)
@@ -219,8 +217,6 @@ class GrantService:
             room = await _lock_room(db, found.resource_id, found.org_id, found.tenant_id)
         now = self._now()
         if found.resource_type == "room":
-            # A renewal or revoke may have committed while this caller waited for the room.
-            # A superseded expiry must leave neither a marker nor a closed period.
             current = await db.get(ResourceGrant, found.id, populate_existing=True)
             if current is None or current.state != "active":
                 return None
@@ -243,7 +239,7 @@ class GrantService:
         await db.flush()
         ops = await change_ops(db, before=before, after=None, now=now)
         ids = await enqueue(db, ops, source_table=GRANTS_TABLE, source_id=grant.id, now=now)
-        if not ids:  # another row still projects every key: nothing to wait for
+        if not ids:
             await complete_revocations(db, [grant.id], now=now)
         delegation = grant.grant_kind == "delegation"
         action = audit_actions.DELEGATION_REVOKE if delegation else audit_actions.GRANT_REVOKE

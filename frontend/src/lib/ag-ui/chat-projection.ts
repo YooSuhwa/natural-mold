@@ -52,7 +52,6 @@ function ownedRecords(snapshot: WireChatSnapshot): SavedRecord[] {
   return records.filter(({ link }) => !repeated.has(link))
 }
 
-/** Only fully linked root paths may choose a branch or act as a tool result's owner. */
 function rootedIds(records: ReadonlyMap<string, SavedRecord>): Set<string> {
   const valid = new Set<string>()
   const invalid = new Set<string>()
@@ -97,8 +96,6 @@ function scopedExtras(
   }
   for (const { message, link } of records) {
     if (message.role !== 'tool') continue
-    // The same call ID can reappear on a sibling branch. The SDK joins the last
-    // matching call in its input, so feed it only results from this ancestor.
     let parent = link.parentMessageId
     const visited = new Set<string>()
     while (parent && !visited.has(parent)) {
@@ -128,7 +125,6 @@ function scopedExtras(
       publicCallId != null || content.tool_call_id != null || activity.parentToolCallId != null
     let candidates: readonly SavedRecord[] | undefined
     if (toolBound) {
-      // Only the public ID on the native tool call can prove a bound card's issuer.
       if (!activity.physicalRunId || typeof publicCallId !== 'string' || !publicCallId) continue
       if (activity.parentToolCallId && activity.parentToolCallId !== publicCallId) continue
       candidates = calls.get(publicCallId)
@@ -176,12 +172,9 @@ function restoredRoot(
   })
   const { link } = record
   const created = link.createdAt ?? row?.created_at
-  // Older journals have no timestamp. Never replace it with the time the tab reopened.
   const timestamp = created ? parseTimestamp(created).getTime() : 0
   const checkpoints = link.siblingCheckpointIds ?? row?.sibling_checkpoint_ids
   const checkpointId = link.checkpointId ?? row?.branch_checkpoint_id
-  // The snapshot lists branch leaves. The checkpoint that introduced this
-  // message may precede its leaf by several model or middleware steps.
   const branchIndex = link.siblingCheckpointIds
     ? link.siblingCheckpointIds.indexOf(selectedCheckpoint ?? '')
     : (row?.branch_index ?? checkpoints?.indexOf(checkpointId ?? '') ?? -1)
@@ -213,8 +206,6 @@ function restoredRoot(
   return fromThreadMessageLike(
     {
       ...like,
-      // Durable tool execution belongs to the worker. Only the checkpoint's
-      // current interrupts below can request input from a reopening client.
       ...(like.status?.type === 'requires-action' &&
         like.status.reason === 'tool-calls' && {
           status: { type: 'complete', reason: 'unknown' } as const,
@@ -315,8 +306,6 @@ export function buildAgUiChatRepository(
     return id && visibleIds.has(id) ? id : null
   }
   let headId = visibleAncestor(snapshot.activeTipMessageId)
-  // assistant-ui treats a null head on a nonempty repository as its last item.
-  // An absent or unresolvable selected tip must not open a different branch.
   if (!headId && (rootMessages.length || snapshot.activeTipMessageId)) {
     return { headId: null, messages: [] }
   }

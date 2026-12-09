@@ -65,7 +65,6 @@ export function useSetToolApprovalDefault() {
   return useMutation({
     mutationFn: ({ id, value }: { id: string; value: ToolApprovalToolV1 | null }) =>
       toolsApi.setApprovalDefault(id, value),
-    // Returned, so the caller's promise settles once the fresh row is in.
     onSettled: (_data, _error, { id }) =>
       Promise.all([
         qc.invalidateQueries({ queryKey: toolQueryKeys.all }),

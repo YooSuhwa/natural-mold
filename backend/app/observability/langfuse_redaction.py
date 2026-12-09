@@ -66,8 +66,6 @@ def redact_payload(data: Any, **_kwargs: Any) -> Any:
                 if str(key).lower() in {"input", "output", "messages", "content", "prompt"}:
                     redacted[key] = "[redacted]"
                 elif str(key).startswith(_SCOPE_KEY_PREFIXES):
-                    # I-08: trace scope metadata (company/org/run ids, tags) survives the
-                    # body redaction so the shared project stays filterable per company.
                     redacted[key] = value
                 else:
                     redacted[key] = redact_payload(value)
@@ -93,9 +91,6 @@ def redact_payload(data: Any, **_kwargs: Any) -> Any:
     if isinstance(data, list):
         return [redact_payload(item) for item in data]
     if isinstance(data, str):
-        # Value-based masking FIRST (ADR-021): strip the run's known injected
-        # secrets by exact substring, then fall back to the key/value
-        # heuristics for secrets not in the run set (LLM-generated tokens etc.).
         masked = _mask_run_secrets(data)
         masked = _TOKEN_RE.sub("[redacted]", masked)
         return _HEX_SECRET_RE.sub("[redacted]", masked)

@@ -25,7 +25,6 @@ pytestmark = pytest.mark.integration
 async def test_concurrent_first_pins_serialize_without_primary_key_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given an independently migrated disposable database and actual private actor.
     monkeypatch.setattr(settings, "registration_policy", "default_org")
     async with signup_app(monkeypatch) as stack:
         registered = await stack.client.post(
@@ -72,11 +71,9 @@ async def test_concurrent_first_pins_serialize_without_primary_key_failure(
                 await db.commit()
                 completed.append(message_id)
 
-        # When independent transactions attempt the first pin concurrently.
         async with anyio.create_task_group() as group:
             group.start_soon(pin, "assistant-1")
             group.start_soon(pin, "assistant-2")
-        # Then both writes commit without duplicate-child errors and one valid snapshot remains.
         assert sorted(completed) == ["assistant-1", "assistant-2"]
         async with stack.sessions() as db:
             row = await get_summary(db, conversation_id, context)

@@ -1,10 +1,5 @@
 'use client'
 
-/**
- * 스킬 단위 휴먼 피드백 카드 (Phase 3 §7, D2) — up/down + 코멘트.
- * 표시 전용: 통과율/health 계산에 반영되지 않는다.
- */
-
 import { useState } from 'react'
 import { ThumbsDown, ThumbsUp } from 'lucide-react'
 import { useTranslations } from 'next-intl'
@@ -36,8 +31,6 @@ export function SkillFeedbackCard({ skillId }: { readonly skillId: string }) {
   const isPending = upsert.isPending || remove.isPending
 
   function toggleComment(): void {
-    // Seed the editor from the saved comment when opening so it can be viewed
-    // and edited (never a blank box over an existing comment).
     if (!commentOpen) setComment(mine?.comment ?? '')
     setCommentOpen((open) => !open)
   }
@@ -47,8 +40,6 @@ export function SkillFeedbackCard({ skillId }: { readonly skillId: string }) {
       remove.mutate()
       return
     }
-    // Preserve the saved comment on a rating-only change — only overwrite it
-    // when the editor is open (else switching up↔down silently wipes it).
     const nextComment = commentOpen ? comment.trim() || null : (mine?.comment ?? null)
     upsert.mutate(
       { rating, comment: nextComment },

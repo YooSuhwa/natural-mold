@@ -60,16 +60,12 @@ class RoomStreamCapacity:
         try:
             yield
         finally:
-            # A previous stream can finish while a newer burst is still starting.
             if burst is self._private_idle:
                 self._private_submissions -= 1
                 if not self._private_submissions:
                     burst.set()
 
     async def before_fanout(self, readers: int) -> None:
-        # Defer bulk work before acquiring a DB slot or making any permission decision.
-        # An overlapping burst gets one head start. A slow submission must not
-        # charge that delay again for every subsequent frame.
         if (
             readers >= 8
             and self._private_submissions

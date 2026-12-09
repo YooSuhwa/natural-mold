@@ -43,15 +43,12 @@ class Job(Identity, Timestamps, Base):
             name="ck_jobs_state",
         ),
         CheckConstraint("progress >= 0 AND progress <= 100", name="ck_jobs_progress"),
-        # One live job per (company, type, key): enqueueing the same key returns it.
         UniqueConstraint("tenant_id", "type", "idempotency_key", name="uq_jobs_idempotency"),
         Index("ix_jobs_claim", "state", "run_after"),
         Index("ix_jobs_tenant_resource", "tenant_id", "type", "resource_id"),
     )
-    # Composite organization FK (``org_fk``), as every organization-scoped table.
     tenant_id: Mapped[UUID] = mapped_column(nullable=False)
     org_id: Mapped[UUID] = mapped_column(nullable=False)
-    # Who asked for it; the job runs as this person (null: a system job of the company).
     actor_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL", name="fk_jobs_actor_id_users")
     )

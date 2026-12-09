@@ -87,7 +87,6 @@ describe('upsertConversationList', () => {
     ]
     const result = upsertConversationList(existing, conversation({ id: 'a', title: 'new-a' }))
     expect(result?.map((row) => row.id)).toEqual(['a', 'b'])
-    // next의 필드가 우선, existing 필드는 next에 없을 때만 유지
     expect(result?.[0]).toMatchObject({ id: 'a', title: 'new-a', unread_count: 0 })
   })
 

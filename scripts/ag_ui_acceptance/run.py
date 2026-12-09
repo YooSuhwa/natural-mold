@@ -20,7 +20,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 import httpx
 
-# Direct CLI invocation puts this directory on sys.path. Add the shared E2E lane helpers.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from case_selection import resolve_case_specs
@@ -195,7 +194,6 @@ def browser_gate(
     if cache.is_dir() and not cache.is_symlink() and cache.resolve().is_relative_to(root):
         shutil.rmtree(cache)
     record["processes"]["next-ag_ui"] = proc.pid
-    # Companion probes may now reuse the same authenticated, production-built frontend.
     env.update(MOLDY_AGUI_BROWSER_READY="1", E2E_BASE_URL=url)
     extra_specs = resolve_case_specs(frontend, build_env, logs, probes, extra_cases, extra_specs)
     record["selected_browser_cases"] = {
@@ -428,8 +426,6 @@ def execute(args: argparse.Namespace, record: dict) -> None:
                 "MOLDY_AGUI_OBSERVER",
             }
         }
-        # Migration mode determines role separation at app startup. Only migrations use the
-        # admin DSN. The two independent worker identities each get just the non-owner app DSN.
         from stack_workers import worker_pair
 
         active_workers = stack.enter_context(ExitStack())
@@ -542,8 +538,6 @@ def execute(args: argparse.Namespace, record: dict) -> None:
                         env,
                         logs,
                     )
-                    # The reference prints one JSON line. Parse only its schema-shaped result,
-                    # excluding diagnostics emitted separately by the upstream SDK.
                     reports = []
                     for line in (logs / f"{label}.log").read_text().splitlines():
                         if line.startswith('{"versions":'):
@@ -636,8 +630,6 @@ def main() -> int:
             }
             for frame in traceback.extract_tb(exc.__traceback__)[-8:]
         ]
-        # Probe and subprocess errors can contain untrusted output. Only sanitized library
-        # exceptions from the process wrapper include log tails. Details stay local in stderr.
         print(f"{type(exc).__name__}: {exc}", file=sys.stderr)
     finally:
         record["elapsed_seconds"] = round(time.monotonic() - started, 2)

@@ -32,7 +32,7 @@ class MemberExitPlan:
     member: OrganizationMember
 
 
-ExitSettlement = Callable[[], Awaitable[None]]  # E-02 writes between the member and resource locks
+ExitSettlement = Callable[[], Awaitable[None]]
 
 
 def owner_queries(
@@ -67,7 +67,6 @@ async def require_no_owned_resources(
     for kind, query in owner_queries(user_id, org_exit=True):
         if await db.scalar(query.limit(1)) is None:
             continue
-        # m81's physical scope exists before B-06 promotes the corresponding ORM mappings.
         owned = await db.scalars(
             query.where(column("org_id", Uuid()) == context.organization.id)
             .order_by(column("id", Uuid()))
@@ -210,7 +209,7 @@ async def stop_locked_member_entry_points(
             )
             .values(revoked_at=datetime.now(UTC).replace(tzinfo=None))
         )
-    await db.execute(  # owner-bound Agent API entry points (10.7 item 4)
+    await db.execute(
         update(AgentDeployment)
         .where(
             AgentDeployment.user_id == user_id,

@@ -36,7 +36,6 @@ def upgrade() -> None:
         postgresql_where=sa.text("delivery_key IS NOT NULL"),
         sqlite_where=sa.text("delivery_key IS NOT NULL"),
     )
-    # Every instruction stored so far was typed by the conversation's user.
     op.add_column(
         _STEERS,
         sa.Column("source", sa.String(30), nullable=False, server_default="user_steer"),
@@ -63,7 +62,6 @@ def downgrade() -> None:
                 "IN ACCESS EXCLUSIVE MODE"
             )
         )
-    # Inputs bound to a newly started child also carry provenance even when source is chat.
     if bind.scalar(
         sa.text("""
         SELECT EXISTS (

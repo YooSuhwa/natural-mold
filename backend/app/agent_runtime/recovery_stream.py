@@ -66,7 +66,6 @@ def _message_has_output(data: Mapping[str, Any]) -> bool:
     if event == "content-block-delta":
         delta = data.get("delta")
         return not (isinstance(delta, Mapping) and delta.get("type") == "tool-call-delta")
-    # A fallback AIMessageChunk can contain several blocks at once.
     if data.get("type") in {"ai", "AIMessage", "AIMessageChunk"}:
         return bool(data.get("content") or data.get("tool_call_chunks"))
     return True
@@ -80,8 +79,6 @@ def current_turn_messages(messages: list[Any]) -> list[Any]:
             "human",
             "user",
         }:
-            # Count every tool or response since the original user turn. A steer can
-            # expand this scan, never erase evidence that a side effect already ran.
             metadata = message.get("response_metadata")
             if isinstance(metadata, Mapping) and metadata.get(STEER_INPUT_MARKER) is True:
                 continue
@@ -129,7 +126,6 @@ def state_output_proof(data: Mapping[str, Any], call_ids: set[str]) -> bool:
                 for block in content
             ):
                 return True
-    # The v3 updates channel nests state under values; fallback uses node names.
     return any(
         state_output_proof(value, call_ids) for value in data.values() if isinstance(value, Mapping)
     )

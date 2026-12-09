@@ -123,13 +123,13 @@ async def clean_up_files(deleted: DeletedConversation) -> None:
     conversation = str(deleted.conversation_id)
     try:
         await delete_thread(conversation)
-    except Exception:  # noqa: BLE001 - orphaned checkpoints are harmless
+    except Exception:
         logger.warning("retention checkpoint delete failed: %s", conversation, exc_info=True)
     try:
         delete_conversation_offloads(
             runtime_data_dir(), owner_id=str(deleted.owner_id), conversation_id=conversation
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.warning("retention offload delete failed: %s", conversation, exc_info=True)
     await remove_conversation_files(deleted)
 
@@ -137,13 +137,12 @@ async def clean_up_files(deleted: DeletedConversation) -> None:
 async def remove_conversation_files(deleted: DeletedConversation) -> None:
     """Attachment blobs and the local artifact tree, after the commit; failures are logged."""
     try:
-        # Files written before I-08 stay at the storage root, so both trees are removed.
         roots = (
             _artifact_root(deleted.conversation_id, deleted.tenant_id),
             _artifact_root(deleted.conversation_id),
         )
         await asyncio.to_thread(_remove_files, deleted.attachment_paths, roots)
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.warning("retention file delete failed: %s", deleted.conversation_id, exc_info=True)
 
 
@@ -161,7 +160,7 @@ async def delete_conversations(
                 await prelock(db, conversation_id)
             removed = await delete_conversation_row(db, conversation_id, matching)
             await db.commit()
-        except Exception:  # noqa: BLE001 - one bad row must not stop the sweep
+        except Exception:
             await db.rollback()
             logger.exception("retention conversation delete failed: %s", conversation_id)
             continue

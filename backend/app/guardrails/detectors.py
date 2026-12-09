@@ -42,17 +42,13 @@ class DetectorPack(Protocol):
     def detect(self, text: str) -> list[Finding]: ...
 
 
-# re.ASCII so ``\b`` also holds between a key and a Korean particle (``sk-...를``).
 _SECRET_PATTERNS = tuple(
     re.compile(p.pattern.decode(), (p.flags & re.IGNORECASE) | re.ASCII)
     for p in SECRET_CONTENT_PATTERNS
 )
 _COMMON_LABELS = frozenset({"EMAIL", "CARD", "IP"})
-# Same pattern as Presidio's KrRrnRecognizer: date-shaped front, gender digit 1-4, no checksum.
 _RRN_PATTERN = re.compile(r"(?<!\d)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])-?[1-4]\d{6}(?!\d)")
 
-# ko-pii 1.15.2 strips 는 as a topic particle before checking the verb ending
-# 드리는. Confirm the verb reading from the original object + predicate + noun.
 _ACCUSATIVE_END = re.compile(r"(?:[가-힣]|\[[가-힣]{1,16}\])[을를][ \t]+\Z")
 _HONORIFIC_STEM = re.compile(r"[가-힣]?[아어여와워해줘봐]드리")
 _ATTRIBUTIVE_NOUN = re.compile(
@@ -64,7 +60,6 @@ def _possible_attributive_verb(text: str, result: DetectionResult) -> bool:
     if result.label != "PERSON" or not _HONORIFIC_STEM.fullmatch(text, result.start, result.end):
         return False
     evidence = result.evidence
-    # Field labels, titles, learned names and unfamiliar evidence retain the finding.
     return bool(
         "pos:particle(는)" in evidence
         and all(
@@ -127,8 +122,6 @@ class KoreanRulesPack:
         return _ko_pii(text, self.name, exclude=_COMMON_LABELS) + rrn_fallback(text, self.name)
 
 
-# Prompt attacks in the user's message (①). Phrases, not single words, so ordinary
-# questions about prompts or rules are not flagged.
 _JAILBREAK_PATTERNS = tuple(
     re.compile(p, re.IGNORECASE)
     for p in (

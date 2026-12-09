@@ -161,7 +161,6 @@ async def test_source_commit_rollback_and_competing_projections(
         tenant_session(actor, maker=sessions) as reader,
     ):
         assert await _pending(writer, room_id) == 1
-        # PG's row trigger sees both raw UPDATE and the regular ORM flush.
         await writer.execute(
             text("UPDATE room_assignments SET status='running', wait_reason=NULL WHERE id=:id"),
             {"id": assignment_id},
@@ -181,7 +180,6 @@ async def test_source_commit_rollback_and_competing_projections(
         assignment.status, assignment.is_current = "canceled", False
         await writer.commit()
         assert await _pending(reader, room_id) == 4
-        # An interrupted projector commits neither its acknowledgement nor its journal rows.
         await project_room_statuses(writer, actor, room_id)
         assert len(await _history(writer, room_id)) == 3
         assert await _history(reader, room_id) == []
@@ -222,7 +220,6 @@ async def test_source_commit_rollback_and_competing_projections(
             ("canceled", None),
         ]
         assert all(e.recipient_user_id == actor.user_id for e in details)
-        # The public stream uses odd versions. A private-only reason change cannot advance it.
         assert [e.object_version for e in history] == [1, 3, 5]
         assert [e.object_version for e in details] == [2, 4, 6, 8]
         async with snapshot_journal(checked, actor, room_id=room_id) as horizon:
@@ -287,8 +284,6 @@ async def test_terminal_source_can_commit_while_room_command_waits_for_assignmen
         assert (await lock_room_command(command, actor, room_id)).id == room_id
         waiter = await command.scalar(text("SELECT pg_backend_pid()"))
         assert isinstance(waiter, int)
-        # Flushing the worker's frozen event under its late lock must not acquire a
-        # lock on any row of the command's earlier prefix, including an implicit FK lock.
         source.status, source.wait_reason = "completed", None
         follower = asyncio.create_task(command.get(RoomAssignment, source.id, with_for_update=True))
         current = await commit_after_lock_wait(worker, waiter, follower)
@@ -313,7 +308,6 @@ async def test_i77_downgrade_preserves_committed_transitions_and_skips_legacy_ba
         with database.admin.begin() as connection:
             ids = insert_work_graph(connection, database.tenant_a)
             _anchor(connection, ids, "room")
-        # Upgrade the original i77 membership before exercising the current projector.
         await asyncio.to_thread(command.upgrade, config, "head")
         with pytest.raises(RuntimeError, match="outstanding Room status"):
             await asyncio.to_thread(command.downgrade, config, "i76_room_results")
@@ -328,8 +322,6 @@ async def test_i77_downgrade_preserves_committed_transitions_and_skips_legacy_ba
                 await owner.commit()
                 journal_ids = list(await owner.scalars(select(RoomEvent.id)))
                 assert len(journal_ids) > 1
-            # Later releases publish a notification for the same transition. Verify their
-            # independent retention guard before removing just this disposable fixture's notice.
             with pytest.raises(RuntimeError, match="Retained Room notices"):
                 await asyncio.to_thread(command.downgrade, config, "i76_room_results")
             with database.admin.begin() as connection:
@@ -361,8 +353,7 @@ async def test_i77_downgrade_preserves_committed_transitions_and_skips_legacy_ba
 async def test_company_purge_removes_only_its_pending_source_snapshots(
     lab: RlsLab, sessions: async_sessionmaker[AsyncSession]
 ) -> None:
-    # This module shares an RLS lab; use distinct companies exclusively for the purge.
-    from tests.authz.i06_rls_lab import _seed_companies  # noqa: PLC2701
+    from tests.authz.i06_rls_lab import _seed_companies
 
     own_tenant, other_tenant = uuid4(), uuid4()
     _seed_companies(lab.admin, own_tenant, other_tenant)
@@ -404,7 +395,6 @@ async def test_real_leader_handoff_projects_hot_room_without_processing_closed_p
 ) -> None:
     with lab.admin.begin() as connection:
         cold = insert_work_graph(connection, lab.tenant_a)
-        # The dispatcher orders room UUIDs. Make the contended lane precede the active lane.
         contended, hot = sorted(
             (insert_work_graph(connection, lab.tenant_a, same_actor=cold) for _ in range(2)),
             key=lambda graph: graph["rooms"],
@@ -430,9 +420,8 @@ async def test_real_leader_handoff_projects_hot_room_without_processing_closed_p
     try:
         scheduler.register_room_publication_jobs()
         store.remove_job(LeaderSchedulerJobId.ROOM_RESULT_PROJECTION)
-        # A second replica's physical connection currently owns the advisory lock.
         async with engine.connect() as old_leader:
-            lock = {"id": scheduler._SCHEDULER_ADVISORY_LOCK_ID}  # noqa: SLF001
+            lock = {"id": scheduler._SCHEDULER_ADVISORY_LOCK_ID}
             assert await old_leader.scalar(text("SELECT pg_try_advisory_lock(:id)"), lock)
             assert not await scheduler.try_acquire_scheduler_leader()
             await run_leader_scheduler_job(job_id)
@@ -440,8 +429,6 @@ async def test_real_leader_handoff_projects_hot_room_without_processing_closed_p
                 assert await _history(reader, room_id) == []
             assert await old_leader.scalar(text("SELECT pg_advisory_unlock(:id)"), lock)
         assert await scheduler.try_acquire_scheduler_leader()
-        # Timestamp the committed worker transition, then let the registered 1-second
-        # job (including its real leadership check) pick it up without an explicit wake.
         async with tenant_session(actor, maker=sessions) as writer:
             await writer.execute(
                 update(RoomAssignment)

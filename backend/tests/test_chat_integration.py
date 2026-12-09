@@ -43,10 +43,6 @@ from tests.authz.unit_scope_fixture import (
 )
 from tests.conftest import TEST_USER_ID, TestSession
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 
 async def _seed_user_and_model(db: AsyncSession) -> Model:
     db.add(User(id=TEST_USER_ID, email="ci@test", name="ci"))
@@ -55,12 +51,6 @@ async def _seed_user_and_model(db: AsyncSession) -> Model:
     await db.flush()
     await ensure_unit_scope(db, CurrentUser(id=TEST_USER_ID, email="ci@test", name="ci"))
     return model
-
-
-# ---------------------------------------------------------------------------
-# Scenario 1: agent + llm_credential + tool credential → tools_config has
-# decrypted credential payload.
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -322,12 +312,6 @@ async def test_build_tools_config_blocks_mcp_credential_subject_mismatch(
     assert exc.value.code == "CREDENTIAL_SUBJECT_MISMATCH"
 
 
-# ---------------------------------------------------------------------------
-# Scenario 2: trigger executor uses the same prefetch helper, so the legacy
-# prefetch-skew bug (chat router prefetch ≠ trigger prefetch) is closed.
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_trigger_executor_uses_chat_service_prefetch() -> None:
     async with TestSession() as db:
@@ -382,9 +366,6 @@ async def test_trigger_executor_uses_chat_service_prefetch() -> None:
         await execute_trigger(str(trigger_id))
 
     assert spy.call_count == 2
-    # Lifecycle revalidation while creating the schedule conversation refreshes
-    # the Agent row. The second eager load restores runtime relationships without
-    # changing the persisted trigger owner/org/company scope.
     for call in spy.call_args_list:
         assert call.args[1] == agent.id
         assert call.args[2] == unit_context(TEST_USER_ID)
@@ -398,23 +379,12 @@ async def test_trigger_executor_uses_chat_service_prefetch() -> None:
     assert messages == [{"role": "user", "content": "run me"}]
 
 
-# ---------------------------------------------------------------------------
-# Scenario 2b: get_owned_conversation_with_agent (W3-out retrospective MED
-# follow-up) — single join + agent runtime eager-load chain. SELECT 수가
-# 기존 (get_conversation + get_agent_with_tools) 조합보다 정확히 1 적어야
-# 한다. round-trip 절감의 정량 회귀 가드.
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_owned_conv_with_agent_saves_one_roundtrip() -> None:
     from sqlalchemy import event
 
     from app.models.conversation import Conversation
 
-    # Seed 는 fresh session 1개에서, 측정은 별도 fresh session 2개에서 — 같은
-    # session 의 identity_map 캐시가 SELECT 를 우회해 카운트가 왜곡되는 것을
-    # 차단한다.
     async with TestSession() as setup_db:
         model = await _seed_user_and_model(setup_db)
         agent = Agent(
@@ -487,18 +457,10 @@ async def test_owned_conv_with_agent_saves_one_roundtrip() -> None:
             event.remove(engine, "before_cursor_execute", _on_cursor_new)
 
     assert not standalone_model_reads, "The agent row already includes its model."
-    # Conversation/Agent base reads still save one query. Membership/account
-    # refresh queries have their own security controls and aren't this invariant.
     assert select_count_new == select_count_old - 1, (
         f"old={select_count_old}, new={select_count_new} — "
         "단일 join 으로 정확히 1 query 절감 invariant 위반"
     )
-
-
-# ---------------------------------------------------------------------------
-# Scenario 3: MCP probe pulls credential fields through the unified
-# interpolation path (no shadow `env_var_resolver` module).
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

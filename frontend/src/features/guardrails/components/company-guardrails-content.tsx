@@ -16,7 +16,6 @@ import { GuardrailToolPoliciesCard } from './guardrail-tool-policies-card'
 import { GuardrailTemplatesCard } from './guardrail-templates-card'
 import { GuardrailToolRiskForm } from './guardrail-tool-risk-form'
 
-/** Company guardrails: members read the policy, company admins edit it and the templates. */
 export function CompanyGuardrailsContent() {
   const t = useTranslations('guardrails')
   return (

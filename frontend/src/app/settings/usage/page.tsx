@@ -72,7 +72,6 @@ function buildCsv(entries: UsageDailyEntry[]): string {
     const row = [
       e.date ?? '',
       e.target_id ?? '',
-      // CSV-quote labels in case they contain commas / quotes / newlines
       `"${(e.target_label ?? '').replace(/"/g, '""')}"`,
       e.total_tokens_in,
       e.total_tokens_out,
@@ -167,7 +166,6 @@ export default function UsagePage() {
         <SettingsSectionCard title={labels('overview')}>
           <MemberBudget query={budget} />
         </SettingsSectionCard>
-        {/* Summary cards — current month rollup, independent of filters. */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <SummaryCard
             label={t('summary.monthCost')}
@@ -206,7 +204,6 @@ export default function UsagePage() {
             </Button>
           </div>
         )}
-        {/* Filter bar */}
         <ResourcePanel className="flex-none overflow-visible">
           <ResourcePanel.Toolbar className="border-b-0">
             <div className="flex flex-wrap items-end gap-3" data-testid="usage-filter-bar">
@@ -298,7 +295,6 @@ export default function UsagePage() {
           </ResourcePanel.Toolbar>
         </ResourcePanel>
 
-        {/* Chart area */}
         <ResourcePanel className="flex-none">
           <ResourcePanel.Body className="space-y-3 bg-background/25">
             {history.isError ? null : dailyLoading ? (
@@ -317,7 +313,6 @@ export default function UsagePage() {
           </ResourcePanel.Body>
         </ResourcePanel>
 
-        {/* Raw data table + CSV export */}
         <SettingsSectionCard
           title={t('tableTitle')}
           actions={

@@ -114,13 +114,13 @@ async def test_company_audit_lists_company_rows_with_org_filter(
         "org.unattributed",
     }
     assert _actions(sibling) == ["org.sibling"]
-    assert _actions(far.json()) == []  # another company's org never leaks
+    assert _actions(far.json()) == []
 
 
 async def test_company_audit_403_for_members_404_for_outsiders(
     client: AsyncClient, test_app: FastAPI, db: AsyncSession
 ) -> None:
-    await grant_org_role(db, OTHER.id, "admin")  # org admin is not company oversight
+    await grant_org_role(db, OTHER.id, "admin")
     with acting_as(test_app, OTHER, TEST_ORG_ID):
         member = await client.get(TENANT)
     with acting_as(test_app, FOREIGN, OTHER_ORG_ID):
@@ -196,7 +196,6 @@ async def test_admission_counts_roundtrip_to_company_summary_without_detected_va
     await db.commit()
     await db.refresh(row)
     assert row.event_metadata == expected
-    # A historical row may not have passed the current write boundary.
     legacy = await add_event(db, action)
     legacy.event_metadata = metadata
     await db.commit()
@@ -223,9 +222,9 @@ async def test_company_summary_drops_invalid_policy_metadata(
 async def test_org_route_admits_non_member_auditors_and_hides_others(
     client: AsyncClient, test_app: FastAPI, db: AsyncSession
 ) -> None:
-    with acting_as(test_app, FOREIGN, OTHER_ORG_ID):  # sibling-org member, no role here
+    with acting_as(test_app, FOREIGN, OTHER_ORG_ID):
         hidden = await client.get(ORG_ROUTE)
-    await grant_org_role(db, FOREIGN.id, "auditor")  # granted without membership
+    await grant_org_role(db, FOREIGN.id, "auditor")
     with acting_as(test_app, FOREIGN, OTHER_ORG_ID):
         allowed = await client.get(f"{ORG_ROUTE}?action=org.mine")
     with acting_as(test_app, OTHER, TEST_ORG_ID):

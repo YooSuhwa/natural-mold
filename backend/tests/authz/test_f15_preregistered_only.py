@@ -48,7 +48,7 @@ async def test_cimd_is_used_unless_a_manual_client_id_is_set(
 
     dcr_cred = await mcp_credential(db, client_id="dcr-old", client_registration="dcr")
     _, dcr_params = await start(client, dcr_cred)
-    assert dcr_params["client_id"] == CIMD_URL  # a client Moldy registered itself yields
+    assert dcr_params["client_id"] == CIMD_URL
 
     response, params = await start(client, await mcp_credential(db))
 

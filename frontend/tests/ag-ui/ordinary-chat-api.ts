@@ -14,8 +14,6 @@ export const storedAnswerId = 'a308c6bd-d3ce-453b-914d-849ea287f196'
 const resumedPhysicalRunId = '8b35686a-4212-4ccd-85ae-e5712ee52e01'
 export const question = '합성 보고서 전송을 준비해줘'
 export const answer = '승인이 반영되었습니다.'
-// Public, model-free execute_in_skill capture from the scripted API. Native middleware
-// supplies a tool-call ID on the stream and omits it from the interrupt.
 export const docxInterruptId = docxApproval.interrupt.id
 export const docxIssuerId = docxApproval.parentMessageId
 const storedIssuerId = '3795601e-a896-4fad-8f91-43bc064d67d7'
@@ -33,7 +31,6 @@ export const nativeQuestion = {
 
 export const nativeId = 'd620d4e91a63c684077ae8cbb246f7b9'
 export const confirmName = '선택 확인 (0)'
-// Matches the public response schema generated for the native ask_user interrupt.
 const nativeResponseSchema = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
   type: 'object',

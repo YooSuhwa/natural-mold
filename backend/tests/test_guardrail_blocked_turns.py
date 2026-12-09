@@ -48,7 +48,6 @@ async def test_the_block_notice_is_not_sent_to_the_model() -> None:
     await _next_turn(agent, config, "안녕")
 
     assert "해당 내용을 빼고 다시 요청해 주세요" not in _text(model.seen[0])
-    # The user still sees the notice in the stored history.
     stored = await _stored(agent, config)
     assert any("해당 내용을 빼고 다시 요청해 주세요" in str(m.content) for m in stored)
 
@@ -157,7 +156,6 @@ async def test_blocked_tool_arguments_do_not_block_the_next_model_call() -> None
     assert len(model.seen) == 2
     second = model.seen[1]
     assert SECRET not in _text(second)
-    # The tool call and its result stay paired in the request.
     ai = next(m for m in second if isinstance(m, AIMessage) and m.tool_calls)
     result = next(m for m in second if isinstance(m, ToolMessage))
     assert ai.tool_calls[0]["id"] == result.tool_call_id == "c1"
@@ -269,7 +267,6 @@ async def test_a_refused_tool_result_is_not_a_refused_request() -> None:
 
 
 def test_a_streamed_tool_call_with_refused_arguments_reads_cleanly() -> None:
-    # A streamed Anthropic call keeps an empty ``input`` and the raw JSON beside the parsed call.
     from app.guardrails.history import BLOCKED_ARGS
 
     stored: list[AnyMessage] = [
@@ -315,7 +312,6 @@ def test_a_refused_text_is_found_by_what_it_says_when_the_blocks_moved() -> None
         id="n1",
         response_metadata={
             BLOCKED_SLOTS: [
-                # Recorded against a request copy that had more blocks than the stored message.
                 {"id": "a1", "kind": "block", "key": [5, "text"], "digest": text_digest(refused)},
                 {"id": "a1", "kind": "block", "key": [9, "text"], "digest": text_digest("gone")},
             ]
@@ -338,7 +334,6 @@ def test_a_refused_text_is_found_by_what_it_says_when_the_blocks_moved() -> None
 
 
 async def test_masking_a_secret_never_writes_the_request_copy_back() -> None:
-    # The request's copy of a message may carry attachment text the stored message does not.
     from unittest.mock import AsyncMock
 
     from langchain.agents.middleware.types import ExtendedModelResponse, ModelRequest
@@ -359,7 +354,7 @@ async def test_masking_a_secret_never_writes_the_request_copy_back() -> None:
     request = ModelRequest(
         model=_model(),
         messages=[expanded],
-        state={"messages": [stored]},  # type: ignore[arg-type]
+        state={"messages": [stored]},
     )
     handler = AsyncMock()
 

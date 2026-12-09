@@ -79,7 +79,6 @@ async def test_native_queue_claim_and_system_cancellation_after_user_revocation(
             await conversation_run_service.request_cancel_run(db, claimed.run, reason="stop")
             await db.execute(update(User).where(User.id == user.id).values(is_active=False))
             await db.commit()
-        # System cancellation must still stop work when private execution authority is revoked.
         finalized = await finalize_workerless_cancel_before_start(
             session_factory=stack.sessions,
             protected_run_ids=(),

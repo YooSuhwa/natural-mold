@@ -29,7 +29,6 @@ export const skillsApi = {
       method: 'PATCH',
       body: JSON.stringify(data),
     }),
-  /** The skill's own approval default (`null` clears it); skill editors only. */
   setApprovalDefault: (id: string, value: ToolApprovalToolV1 | null) =>
     apiFetch<Skill>(`/api/skills/${id}/approval-default`, {
       method: 'PUT',

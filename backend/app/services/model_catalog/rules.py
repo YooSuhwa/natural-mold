@@ -22,16 +22,6 @@ def apply_aliases(model_name: str, aliases: dict[str, str]) -> str:
     return aliases.get(model_name, model_name)
 
 
-# -- Input normalization -----------------------------------------------------
-#
-# Same model can be addressed via many surface forms:
-#   "gpt-4o"
-#   "openai/gpt-4o"
-#   "openrouter/openai/gpt-4o"
-#   "openai/gpt-4o:turbo"
-# A single normalize → alias-lookup pipeline collapses all variants to one
-# canonical key before any catalog lookup.
-
 KNOWN_PROVIDER_SLUGS: frozenset[str] = frozenset(
     {
         "openai",
@@ -136,15 +126,11 @@ def derive_aliases_from_ai_model_list(payload: Any) -> dict[str, str]:
     for canonical, node in models.items():
         if not isinstance(canonical, str) or not isinstance(node, dict):
             continue
-        # The bare canonical maps to itself — harmless, lets later passes
-        # treat the full table uniformly without a None check.
         out.setdefault(canonical, canonical)
         for alias in node.get("aliases") or []:
             if not isinstance(alias, str):
                 continue
             tail = alias.split("/", 1)[1] if "/" in alias else alias
-            # First-write-wins so curated aliases.json (loaded earlier) keeps
-            # precedence over ai-model-list's auto-generated map.
             out.setdefault(tail, canonical)
     return out
 
@@ -161,9 +147,7 @@ def is_excluded(model_name: str, excluded: dict[str, Any]) -> bool:
     return any(model_name.startswith(prefix) for prefix in prefixes)
 
 
-def merge_override(
-    base: dict[str, Any], override: dict[str, Any] | None
-) -> dict[str, Any]:
+def merge_override(base: dict[str, Any], override: dict[str, Any] | None) -> dict[str, Any]:
     """Shallow merge ``override`` onto ``base`` — non-null fields win.
 
     Empty dicts/lists are treated as values; only ``None`` triggers

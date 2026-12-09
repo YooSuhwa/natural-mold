@@ -59,7 +59,6 @@ def job_run_lineage(context: OrgContext, job_ids: Sequence[UUID] | None = None) 
     )
     if job_ids is not None:
         found = found.where(IndependentChatJob.id.in_(job_ids))
-    # A run the parent's follow-up started in the job's conversation continues the job.
     follow_up = (
         select(
             IndependentChatJob.id.label("job_id"),
@@ -95,7 +94,6 @@ def job_run_lineage(context: OrgContext, job_ids: Sequence[UUID] | None = None) 
         seeds.c.parent_run_id,
         seeds.c.status,
     ).cte(recursive=True)
-    # UNION terminates even when reading a malformed historical resume cycle.
     return chain.union(
         select(
             chain.c.job_id,
@@ -142,8 +140,6 @@ async def current_job_run(
 
 def _ranked_job_runs(context: OrgContext, job_ids: Sequence[UUID]) -> Subquery:
     chain = job_run_lineage(context, job_ids)
-    # Evaluate concurrent siblings in the same database snapshot. Only the
-    # latest validated resume contributes its status and destination run ID.
     return (
         select(
             chain.c.job_id,
@@ -172,7 +168,7 @@ class TaskRun:
     status: str
     source: str
     created_at: datetime
-    stopped: bool  # the task was cancelled or ran out of time
+    stopped: bool
 
     @property
     def open(self) -> bool:
@@ -239,7 +235,6 @@ async def open_agent_task_count(
     ended = [run.job_id for run in runs if not run.open and not run.stopped]
     if not ended:
         return opened
-    # A follow-up that waits to be started has opened its finished task again.
     reopened = await db.scalar(
         select(func.count(func.distinct(ConversationRunInput.sender_task_id))).where(
             ConversationRunInput.sender_task_id.in_(ended),
@@ -306,7 +301,6 @@ def _job_view(job: IndependentChatJob, run: ConversationRun, child_name: str) ->
             and run.completed_at is not None
             and run.completed_at <= job.cancel_requested_at.replace(tzinfo=None)
         ):
-            # This run had finished before the still-pending follow-up was canceled.
             status = "canceled"
         case "interrupted":
             status = "canceled" if job.cancel_requested_at else "waiting_for_approval"

@@ -1,6 +1,5 @@
 import { ApiError } from '@/lib/api/errors'
 
-/** S12 failure variants; anything else falls back to the shared `ApiErrorState`. */
 export type InviteFailure = 'mismatch' | 'expired' | 'used' | 'invalid' | 'blocked' | 'unavailable'
 
 const BY_CODE: Record<string, InviteFailure> = {
@@ -10,7 +9,6 @@ const BY_CODE: Record<string, InviteFailure> = {
   tenant_invitation_expired: 'expired',
   invitation_used: 'used',
   tenant_invitation_used: 'used',
-  // Revoked (or replaced by a resend) links read as unknown tokens on the server.
   invitation_invalid: 'invalid',
   tenant_invitation_invalid: 'invalid',
   tenant_invitation_revoked: 'invalid',

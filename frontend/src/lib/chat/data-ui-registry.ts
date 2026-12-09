@@ -6,19 +6,6 @@ import { ChartCard } from '@/components/chat/data-ui/chart-card'
 import { StatsCard } from '@/components/chat/data-ui/stats-card'
 import { TerminalCard } from '@/components/chat/data-ui/terminal-card'
 
-/**
- * Generative UI allowlist registry (chat-generative-ui-dev-plan §5.2). Maps a
- * payload ``type`` to a Zod props schema + React component. Unknown types and
- * props that fail validation resolve to ``null`` (fail-safe) — the renderer then
- * skips them, so a malformed/untrusted payload can never render arbitrary
- * content (R2 security).
- */
-
-/**
- * assistant-ui data-part ``name`` carrying generative UI payloads. The producer
- * (converter) injects ``{type:'data', name, data:{type, props}}``; the
- * ``makeAssistantDataUI({name})`` renderer dispatches via {@link resolveDataUI}.
- */
 export const MOLDY_UI_DATA_PART_NAME = 'moldy_ui'
 
 interface DataUIEntry<P> {
@@ -26,7 +13,6 @@ interface DataUIEntry<P> {
   readonly Component: ComponentType<P>
 }
 
-// Keeps each entry's props schema and component prop types aligned.
 function defineDataUI<P>(props: z.ZodType<P>, Component: ComponentType<P>): DataUIEntry<P> {
   return { props, Component }
 }
@@ -65,8 +51,6 @@ const terminalProps = z.object({
   command: z.string().optional(),
 })
 
-// Each entry is internally type-aligned via defineDataUI. Phase 2 complete:
-// data_table, chart, stats, terminal.
 export const DATA_UI_REGISTRY = {
   demo_note: defineDataUI(demoNoteProps, DemoNoteCard),
   data_table: defineDataUI(dataTableProps, DataTableCard),
@@ -80,10 +64,6 @@ export interface ResolvedDataUI {
   readonly props: Record<string, unknown>
 }
 
-/**
- * Resolve a ui_data ``type`` + raw props to a renderable component, or ``null``
- * when the type is unknown or the props fail Zod validation (fail-safe).
- */
 export function resolveDataUI(type: string, rawProps: unknown): ResolvedDataUI | null {
   if (!Object.hasOwn(DATA_UI_REGISTRY, type)) return null
   const entry = (DATA_UI_REGISTRY as Record<string, DataUIEntry<unknown>>)[type]

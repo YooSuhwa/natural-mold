@@ -70,7 +70,6 @@ describe('RegistrationNotice', () => {
     render(<RegistrationNotice type="mcp_server" id="mcp-1" state="pending" canEdit={false} />)
 
     expect(screen.getByRole('status')).toHaveAttribute('data-registration-notice', 'pending')
-    // Long enough for a request to have left, had one been made.
     await new Promise((resolve) => setTimeout(resolve, 100))
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
     expect(asked).not.toHaveBeenCalled()

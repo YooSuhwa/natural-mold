@@ -57,7 +57,6 @@ def _process_gc_run(
 
 
 def test_processes_gc_one_run_exactly_once(tmp_path: Path) -> None:
-    # Given
     backend = _backend(tmp_path)
     _write_spill(backend, "tool")
     context = multiprocessing.get_context("spawn")
@@ -68,28 +67,23 @@ def test_processes_gc_one_run_exactly_once(tmp_path: Path) -> None:
         for _ in range(4)
     ]
 
-    # When
     for worker in workers:
         worker.start()
     for worker in workers:
         worker.join(timeout=15)
 
-    # Then
     assert all(worker.exitcode == 0 for worker in workers)
     receipts = [results.get(timeout=2) for _ in workers]
     assert sorted(receipts) == [(0, 0), (0, 0), (0, 0), (1, 1)]
 
 
 def test_gc_lock_is_persistent_opaque_and_outside_offload(tmp_path: Path) -> None:
-    # Given
     owner = "raw-owner-id"
     conversation = "raw-conversation-id"
     backend = _backend(tmp_path, owner=owner, conversation=conversation)
 
-    # When
     backend.gc_spill_run()
 
-    # Then
     locks = list((tmp_path / ".moldy-internal" / "gc-lock").iterdir())
     assert len(locks) == 1
     assert locks[0].is_file() and locks[0].stat().st_size == 0
@@ -101,7 +95,6 @@ def test_gc_lock_is_persistent_opaque_and_outside_offload(tmp_path: Path) -> Non
 def test_gc_mid_delete_failure_keeps_original_path_and_retry_resumes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given
     backend = _backend(tmp_path)
     for name in ("first", "second"):
         _write_spill(backend, name, name)
@@ -118,7 +111,6 @@ def test_gc_mid_delete_failure_keeps_original_path_and_retry_resumes(
 
     monkeypatch.setattr(os, "unlink", fail_second)
 
-    # When / Then
     with pytest.raises(OSError, match="injected"):
         backend.gc_spill_run()
     assert target.is_dir() and not list(target.parent.glob(f".{target.name}.gc-*"))
@@ -132,7 +124,6 @@ def test_gc_mid_delete_failure_keeps_original_path_and_retry_resumes(
 def test_run_gc_and_conversation_delete_do_not_duplicate_counts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given
     backend = _backend(tmp_path)
     for name in ("first", "second"):
         _write_spill(backend, name, name)
@@ -161,7 +152,6 @@ def test_run_gc_and_conversation_delete_do_not_duplicate_counts(
     monkeypatch.setattr(offload_storage_lifecycle, "conversation_mutation_lock", mutate_together)
     monkeypatch.setattr(offload_storage_lifecycle, "conversation_deletion_lock", delete_together)
 
-    # When
     with ThreadPoolExecutor(max_workers=2) as executor:
         run = executor.submit(backend.gc_spill_run)
         conversation = executor.submit(
@@ -179,7 +169,6 @@ def test_run_gc_and_conversation_delete_do_not_duplicate_counts(
         else:
             run_files = run_receipt.removed_files
 
-    # Then
     assert run_files + conversation_receipt.spill_files == 2
     assert conversation_receipt.history_files == 1
     assert not backend._spill_conversation_root.exists()

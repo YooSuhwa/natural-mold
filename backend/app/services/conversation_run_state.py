@@ -100,8 +100,6 @@ async def transition_run(
     await project_owned_envelopes(db, run, api_answer=api_answer)
     await db.flush()
     await observe_room_run(db, run, previous_status=previous_status)
-    # Readers wait on the run or on its conversation. Cleanup paths load identity-only
-    # rows, so the conversation is announced only when it is at hand.
     await wake.announce(db, run.id)
     conversation_id = inspect(run).attrs.conversation_id.loaded_value
     if conversation_id is not NO_VALUE:

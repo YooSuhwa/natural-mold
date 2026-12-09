@@ -13,13 +13,8 @@ import type {
   PlatformTenantStatus,
 } from '@/lib/types/platform-tenant'
 
-/** Queued/running export jobs refresh quickly so the progress row moves (S04). */
 export const EXPORT_POLL_MS = 3_000
 
-/**
- * The operator capability (`platform_tenant_management_enabled`: super user in SaaS).
- * Fail closed: loading, errors and a missing flag all mean "not an operator".
- */
 export function usePlatformOperatorAccess(): { pending: boolean; allowed: boolean } {
   const query = useQuery({
     queryKey: keys.installation(),
@@ -92,7 +87,6 @@ export function useUpdatePlatformTenant(tenant: PlatformTenant) {
 
 export type PlatformTenantAction = 'suspend' | 'resume' | 'cancelDeletion'
 
-/** Suspend, resume or cancel a deletion schedule, with the tenant's current version. */
 export function usePlatformTenantTransition() {
   const refresh = useRefresh()
   return useMutation({

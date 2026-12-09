@@ -38,7 +38,6 @@ def legacy_journal_events(
     if not isinstance(name, str):
         return None
     if name in {event_names.MESSAGE_START, event_names.INTERRUPT, event_names.STALE}:
-        # message_start.input is a debug copy, which can include the entire prompt.
         return ()
     data = raw.get("data")
     if not isinstance(data, dict):
@@ -54,14 +53,10 @@ def legacy_journal_events(
             return None
         if not content:
             return ()
-        # Old tokens have no per-model ID. Derive one for the visible turn that
-        # remains stable when finalize_turn later populates linked_message_ids.
         message_id = uuid5(
             record.conversation_id, f"ag-ui:legacy-assistant:{record.assistant_msg_id}"
         )
         method = "messages"
-        # message_end holds the full answer, sometimes including a final suffix
-        # that never appeared in a delta. The projector reconciles full messages.
         payload = {
             "type": "AIMessageChunk" if is_delta else "ai",
             "id": str(message_id),
@@ -75,7 +70,6 @@ def legacy_journal_events(
             or not isinstance(call_id, str)
             or not call_id
         ):
-            # A guessed association can assign a result to the wrong parallel call.
             return None
         if tool_name == "ToolSelectionResponse":
             return ()
@@ -91,8 +85,6 @@ def legacy_journal_events(
             if not isinstance(result, str):
                 return None
             if tool_name in MEMORY_TOOL_NAMES:
-                # Older writers can contain the unredacted memory in JSON text.
-                # Its separately scoped event supplies the reference for a fresh lookup.
                 result = REDACTED_MEMORY_FIELD
             payload.update(event="tool-finished", content=result)
     elif name == event_names.FILE_EVENT:
@@ -118,8 +110,6 @@ def legacy_journal_events(
         method = "custom"
         payload = {"name": name, "payload": {"id": memory_id}}
     else:
-        # Error details belong to the authoritative outcome. Unrecognized
-        # application/debug events have no public representation.
         return ()
 
     raw_id = raw.get("id")

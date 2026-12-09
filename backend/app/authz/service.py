@@ -187,7 +187,7 @@ class AuthzService(AuthzDecisions):
                 p, min_visible, obj, min_visible=min_visible, resource_org_id=resource_org_id
             )
         except AuthzUnavailable:
-            return False  # fail closed; the 202 body reveals nothing either way
+            return False
         return verdict is Verdict.ALLOW
 
     def _shadow(self, sample: ShadowSample) -> None:

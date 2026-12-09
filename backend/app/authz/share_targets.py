@@ -51,7 +51,6 @@ class ShareType:
     model: type[ShareRow]
     min_visible: str
     levels: tuple[str, ...] = FULL_LEVELS
-    # Ownership transfer needs ``can_govern``; a type without it has no transfer route.
     transferable: bool = True
 
 
@@ -62,7 +61,6 @@ SHARE_TYPES: Final[dict[str, ShareType]] = {
     "mcp_server": ShareType("mcp_server", McpServer, "can_use"),
     "credential": ShareType("credential", Credential, "can_use", ("consumer", "manager")),
     "room": ShareType("room", Room, "can_view", ROOM_GRANT_LEVELS),
-    # Workflows (starts plan S6): run it, or edit and publish it. Runs stay the runner's own.
     "workflow": ShareType(
         "workflow", Workflow, "can_run", ("consumer", "editor"), transferable=False
     ),
@@ -152,7 +150,7 @@ async def require_target_permission(
         resource_org_id=None if row is None else row.org_id,
         legacy=legacy,
     )
-    if row is None:  # unreachable: require refuses a missing row
+    if row is None:
         raise denials.not_found()
     return row
 

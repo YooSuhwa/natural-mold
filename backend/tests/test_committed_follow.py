@@ -118,13 +118,12 @@ class _Reader:
 
     async def next(self, count: int = 1) -> list[str]:
         got = [await asyncio.wait_for(self.queue.get(), 5) for _ in range(count)]
-        await asyncio.sleep(0.02)  # the reader is asleep again before the writer goes on
+        await asyncio.sleep(0.02)
         return got
 
 
 @pytest.fixture(autouse=True)
 def _timers(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Only a commit's wake moves these tests on, unless a test shortens the timer.
     monkeypatch.setattr(committed, "_UNHEARD_SECONDS", 30.0)
 
 
@@ -138,7 +137,7 @@ async def test_stored_events_are_replayed_then_followed_until_the_turn_ends(
     assert await reader.next(2) == ["1", "2"]
     await _commit(db, conversation, run_id, 3)
     assert await reader.next() == ["3"]
-    await _commit(db, conversation, run_id, 3, 4)  # a retried flush stores nothing twice
+    await _commit(db, conversation, run_id, 3, 4)
     assert await reader.next() == ["4"]
     await _finalize(db, conversation, run_id)
 
@@ -197,7 +196,7 @@ async def test_the_closing_event_stored_after_the_turn_was_finalized_is_delivere
     assert await reader.next(2) == ["1", "2"]
 
     await trace_storage.finalize_turn(db, assistant_msg_id=str(run_id))
-    await db.commit()  # wakes the reader: the run is still active, the stream goes on
+    await db.commit()
     await asyncio.sleep(0.05)
     assert not reader.task.done()
     await _end_run(db, conversation, run_id, 3)
@@ -218,7 +217,7 @@ async def test_a_run_that_ends_before_its_trace_is_finalized_ends_the_stream(
     await _end_run(db, conversation, run_id, 2, status="interrupted")
 
     assert await reader.next() == ["2"]
-    await asyncio.wait_for(reader.task, 5)  # not lost: the trace is still "streaming"
+    await asyncio.wait_for(reader.task, 5)
 
 
 async def test_a_stale_run_is_reported_lost_after_what_it_stored(db: AsyncSession) -> None:
@@ -227,7 +226,6 @@ async def test_a_stale_run_is_reported_lost_after_what_it_stored(db: AsyncSessio
     reader = _Reader(_target(conversation, run_id))
     assert await reader.next() == ["1"]
 
-    # The sweep closes the run and its trace after the worker died.
     await trace_storage.finalize_turn(db, assistant_msg_id=str(run_id), status="failed")
     await _end_run(db, conversation, run_id, status="stale")
 
@@ -271,7 +269,7 @@ async def test_a_writer_that_closes_after_its_run_ended_is_followed_to_its_closi
     reader = _Reader(_closing(conversation, run_id))
     assert await reader.next() == ["1"]
 
-    await _end_run(db, conversation, run_id)  # the run ends; frames are still buffered
+    await _end_run(db, conversation, run_id)
     await asyncio.sleep(0.05)
     assert not reader.task.done()
     await _commit(db, conversation, run_id, 2)
@@ -308,7 +306,7 @@ async def test_a_stale_writer_is_reported_lost_at_once_even_with_a_finalized_tra
     await _end_run(db, conversation, run_id, status="stale")
 
     with pytest.raises(committed.RunLost):
-        await asyncio.wait_for(reader.task, 2)  # well inside the closing wait
+        await asyncio.wait_for(reader.task, 2)
 
 
 async def test_a_wake_that_never_arrives_only_costs_the_timer(
@@ -322,7 +320,7 @@ async def test_a_wake_that_never_arrives_only_costs_the_timer(
     monkeypatch.setattr(wake, "announce", lost)
     monkeypatch.setattr(committed, "_UNHEARD_SECONDS", 0.4)
     reader = _Reader(_target(conversation, run_id))
-    await asyncio.sleep(0.5)  # the reader read twice and sleeps on its timer again
+    await asyncio.sleep(0.5)
 
     await _commit(db, conversation, run_id, 1)
     await _finalize(db, conversation, run_id)
@@ -346,7 +344,7 @@ async def test_a_reader_whose_access_was_revoked_gets_nothing_more(db: AsyncSess
 
     await _commit(db, conversation, run_id, 2)
 
-    await asyncio.wait_for(reader.task, 5)  # ended without an error and without event 2
+    await asyncio.wait_for(reader.task, 5)
     assert reader.queue.empty()
 
 
@@ -378,15 +376,14 @@ async def test_a_grant_is_read_with_the_events_and_the_full_check_is_not_asked(
     assert await reader.next() == ["2"]
     assert asked == 0
 
-    # The reader's account is closed in the transaction that stores the next event.
     owner = await db.get(User, TEST_USER_ID)
     assert owner is not None
     owner.is_active = False
     await _commit(db, conversation, run_id, 3)
 
-    await asyncio.wait_for(reader.task, 5)  # ended without event 3
+    await asyncio.wait_for(reader.task, 5)
     assert reader.queue.empty()
-    assert asked == 1  # the predicate no longer held, and the full check refused too
+    assert asked == 1
 
 
 async def test_a_reader_the_grant_does_not_cover_is_decided_by_the_full_check(

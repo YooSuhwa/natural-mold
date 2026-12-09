@@ -83,17 +83,15 @@ class UsageLimits:
     async def states(db: AsyncSession, subject: Subject) -> tuple[LimitState, ...]:
         cached = _CACHE.get(subject)
         now = time.monotonic()
-        # All billing boundaries land on UTC midnight, including in DST zones.
         day = datetime.now(UTC).date()
         if cached is not None and cached[1] == day and now - cached[0] < CACHE_SECONDS:
             return cached[2]
         generation = _cache_generation
         states = await limit_states(db, subject)
         if generation != _cache_generation:
-            # A local policy commit invalidated this in-flight read.
             return states
         if _near(states):
-            _CACHE.pop(subject, None)  # ≥ 80%: every check reads fresh aggregates
+            _CACHE.pop(subject, None)
             return states
         _CACHE[subject] = (now, day, states)
         _CACHE.move_to_end(subject)

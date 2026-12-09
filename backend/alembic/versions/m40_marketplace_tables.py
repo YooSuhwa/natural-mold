@@ -40,11 +40,6 @@ branch_labels = None
 depends_on = None
 
 
-# ---------------------------------------------------------------------------
-# helpers
-# ---------------------------------------------------------------------------
-
-
 def _has_table(name: str) -> bool:
     bind = op.get_bind()
     inspector = sa.inspect(bind)
@@ -60,9 +55,7 @@ def _has_constraint(table: str, name: str, kind: str = "check") -> bool:
         return any(fk.get("name") == name for fk in inspector.get_foreign_keys(table))
     if kind == "check":
         try:
-            return any(
-                c.get("name") == name for c in inspector.get_check_constraints(table)
-            )
+            return any(c.get("name") == name for c in inspector.get_check_constraints(table))
         except NotImplementedError:
             return False
     return False
@@ -91,13 +84,7 @@ def _is_postgres() -> bool:
 LATEST_VERSION_FK = "fk_marketplace_items_latest_version"
 
 
-# ---------------------------------------------------------------------------
-# upgrade
-# ---------------------------------------------------------------------------
-
-
 def upgrade() -> None:
-    # 1. marketplace_items (without latest_version_id FK)
     if not _has_table("marketplace_items"):
         op.create_table(
             "marketplace_items",
@@ -136,7 +123,6 @@ def upgrade() -> None:
             sa.Column("source_kind", sa.String(40), nullable=True),
             sa.Column("source_url", sa.Text(), nullable=True),
             sa.Column("source_external_id", sa.String(240), nullable=True),
-            # latest_version_id added later via ALTER TABLE.
             sa.Column("tags", sa.JSON(), nullable=True),
             sa.Column("categories", sa.JSON(), nullable=True),
             sa.Column("locale", sa.String(20), nullable=True),
@@ -172,7 +158,6 @@ def upgrade() -> None:
             ),
         )
 
-    # Partial UNIQUE indexes (Postgres) — SQLite ignores ``postgresql_where``.
     if not _has_index("marketplace_items", "uq_marketplace_items_system_slug"):
         if _is_postgres():
             op.create_index(
@@ -183,15 +168,9 @@ def upgrade() -> None:
                 postgresql_where=sa.text("is_system = true"),
             )
         else:
-            # SQLite test path — partial unique index syntax is supported
-            # since 3.8 but Alembic doesn't pass through ``sqlite_where``
-            # reliably. The application-level uniqueness check is the
-            # fallback; tests don't depend on this constraint.
             pass
 
-    if _is_postgres() and not _has_index(
-        "marketplace_items", "uq_marketplace_items_owner_slug"
-    ):
+    if _is_postgres() and not _has_index("marketplace_items", "uq_marketplace_items_owner_slug"):
         op.create_index(
             "uq_marketplace_items_owner_slug",
             "marketplace_items",
@@ -207,7 +186,6 @@ def upgrade() -> None:
             ["is_listed", "visibility", "status"],
         )
 
-    # 2. marketplace_versions
     if not _has_table("marketplace_versions"):
         op.create_table(
             "marketplace_versions",
@@ -272,7 +250,6 @@ def upgrade() -> None:
             ["content_hash"],
         )
 
-    # 3. Add latest_version_id + FK to marketplace_items now that versions exists.
     if not _has_column("marketplace_items", "latest_version_id"):
         op.add_column(
             "marketplace_items",
@@ -290,7 +267,6 @@ def upgrade() -> None:
             ondelete="SET NULL",
         )
 
-    # 4. marketplace_item_acl (composite PK)
     if not _has_table("marketplace_item_acl"):
         op.create_table(
             "marketplace_item_acl",
@@ -324,7 +300,6 @@ def upgrade() -> None:
             ),
         )
 
-    # 5. marketplace_installations
     if not _has_table("marketplace_installations"):
         op.create_table(
             "marketplace_installations",
@@ -344,8 +319,6 @@ def upgrade() -> None:
             sa.Column(
                 "version_id",
                 sa.Uuid(),
-                # ON DELETE RESTRICT — installation protects version from
-                # accidental deletion. Operators must uninstall first.
                 sa.ForeignKey("marketplace_versions.id", ondelete="RESTRICT"),
                 nullable=False,
             ),
@@ -413,16 +386,13 @@ def upgrade() -> None:
             "marketplace_installations",
             ["user_id", "item_id"],
         )
-    if not _has_index(
-        "marketplace_installations", "ix_marketplace_install_user_resource"
-    ):
+    if not _has_index("marketplace_installations", "ix_marketplace_install_user_resource"):
         op.create_index(
             "ix_marketplace_install_user_resource",
             "marketplace_installations",
             ["user_id", "resource_type"],
         )
 
-    # 6. marketplace_publication_links
     if not _has_table("marketplace_publication_links"):
         op.create_table(
             "marketplace_publication_links",
@@ -494,13 +464,7 @@ def upgrade() -> None:
         )
 
 
-# ---------------------------------------------------------------------------
-# downgrade
-# ---------------------------------------------------------------------------
-
-
 def downgrade() -> None:
-    # Reverse order so PostgreSQL's referential checks are satisfied.
     if _has_index("marketplace_publication_links", "ix_pub_link_resource"):
         op.drop_index("ix_pub_link_resource", table_name="marketplace_publication_links")
     if _has_table("marketplace_publication_links"):
@@ -522,19 +486,14 @@ def downgrade() -> None:
     if _has_table("marketplace_item_acl"):
         op.drop_table("marketplace_item_acl")
 
-    # Break circular FK before dropping versions/items.
     if _is_postgres() and _has_constraint(
         "marketplace_items", LATEST_VERSION_FK, kind="foreignkey"
     ):
-        op.drop_constraint(
-            LATEST_VERSION_FK, "marketplace_items", type_="foreignkey"
-        )
+        op.drop_constraint(LATEST_VERSION_FK, "marketplace_items", type_="foreignkey")
     if _has_column("marketplace_items", "latest_version_id"):
         op.drop_column("marketplace_items", "latest_version_id")
 
-    if _has_index(
-        "marketplace_versions", "ix_marketplace_versions_content_hash"
-    ):
+    if _has_index("marketplace_versions", "ix_marketplace_versions_content_hash"):
         op.drop_index(
             "ix_marketplace_versions_content_hash",
             table_name="marketplace_versions",
@@ -544,17 +503,9 @@ def downgrade() -> None:
 
     if _has_index("marketplace_items", "ix_marketplace_items_listed"):
         op.drop_index("ix_marketplace_items_listed", table_name="marketplace_items")
-    if _is_postgres() and _has_index(
-        "marketplace_items", "uq_marketplace_items_owner_slug"
-    ):
-        op.drop_index(
-            "uq_marketplace_items_owner_slug", table_name="marketplace_items"
-        )
-    if _is_postgres() and _has_index(
-        "marketplace_items", "uq_marketplace_items_system_slug"
-    ):
-        op.drop_index(
-            "uq_marketplace_items_system_slug", table_name="marketplace_items"
-        )
+    if _is_postgres() and _has_index("marketplace_items", "uq_marketplace_items_owner_slug"):
+        op.drop_index("uq_marketplace_items_owner_slug", table_name="marketplace_items")
+    if _is_postgres() and _has_index("marketplace_items", "uq_marketplace_items_system_slug"):
+        op.drop_index("uq_marketplace_items_system_slug", table_name="marketplace_items")
     if _has_table("marketplace_items"):
         op.drop_table("marketplace_items")

@@ -8,7 +8,6 @@ import { backEdges, loopsOf, loopTargets } from '../loops'
 import { segmentsToText, textToSegments } from '../template-text'
 import { upstreamValues } from '../upstream-values'
 
-/** start → draft → review → passed? (true → done); ``stop`` unconnected. */
 function draftReview(): WorkflowDefinition {
   return {
     schema_version: 'moldy.workflow.v1',
@@ -82,7 +81,6 @@ describe('loops in the editor', () => {
   })
 
   it('steps inside a loop may still point forward inside it', () => {
-    // The back-edge must not make every step of the loop "lead back".
     const ids = nextCandidates(looped(), 'draft').map((node) => node.id)
     expect(ids).toContain('review')
     expect(ids).not.toContain('draft')

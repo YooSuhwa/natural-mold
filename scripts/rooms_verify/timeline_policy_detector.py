@@ -23,7 +23,7 @@ def _docker(*args: str) -> str:
     engine = shutil.which("docker")
     if not engine:
         raise RuntimeError("Docker is required for the private Schift sidecar")
-    return subprocess.check_output([engine, *args], text=True, timeout=40).strip()  # noqa: S603 -- argv only
+    return subprocess.check_output([engine, *args], text=True, timeout=40).strip()
 
 
 def _ready(url: str, timeout: float) -> None:
@@ -50,7 +50,6 @@ def detector_sidecar() -> Iterator[str]:
     manifest = runpy.run_path(str(SOURCE / "model_files.py"))
     if manifest["mismatched"](Path(directory)):
         raise ValueError("ROOMS_S14_MODEL_DIR does not match the pinned Schift revision")
-    # Load the exact server source of the frozen product revision with the prepared image's deps.
     name = "moldy-rooms-s14-" + uuid4().hex
     model_mount = f"type=bind,src={directory},dst=/models/schift-ko-pii-v7,readonly"
     source_mount = f"type=bind,src={SOURCE},dst=/opt/pii-detector,readonly"

@@ -48,11 +48,6 @@ from app.services.credential_resolver import resolve_credential_for_model
 router = APIRouter(prefix="/api/health", tags=["health"])
 
 
-# ---------------------------------------------------------------------------
-# Schemas (router-local — small enough to keep next to the endpoints)
-# ---------------------------------------------------------------------------
-
-
 class HealthHistoryEntry(BaseModel):
     id: uuid.UUID
     target_kind: str
@@ -77,11 +72,6 @@ class HealthSummaryEntry(BaseModel):
     error_kind: str | None = None
     error_message: str | None = None
     checked_at: UtcDatetime | None = None
-
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 
 
 async def _latest_for(
@@ -149,11 +139,6 @@ def _summary_from(
     )
 
 
-# ---------------------------------------------------------------------------
-# Endpoints
-# ---------------------------------------------------------------------------
-
-
 @router.get("/models", response_model=list[HealthSummaryEntry])
 @authz_policy(CANDIDATES("llm_model", "can_use"))
 async def list_model_health(
@@ -162,8 +147,7 @@ async def list_model_health(
     context: OrgContext | None = Depends(org_context_when_consulted),
     authz: AuthzService = Depends(get_authz),
 ):
-    company = context.tenant_id if context is not None else None  # E-07: never another's
-    # Health probes send a chat completion: embedding models are not probed (Q14).
+    company = context.tenant_id if context is not None else None
     models = (
         (await db.execute(select(Model).where(model_scope(company), Model.kind == "chat")))
         .scalars()
@@ -201,7 +185,7 @@ async def get_history(
 ):
     if target_kind == "mcp_server":
         await mcp_service.load_owned(db, target_id, context, authz=authz)
-    else:  # the platform catalog row is the legacy answer (D-10)
+    else:
         await load_model_target(db, authz, context, target_id, user)
     return (
         (
@@ -242,7 +226,7 @@ async def check_now(
 
     if target_kind == "model":
         model = await load_model_target(db, authz, context, target_id, user)
-        if credential_id is not None:  # same owner lookup and 404 as the resolver's explicit tier
+        if credential_id is not None:
             credential = await require_credential_use(
                 db, credential_id=credential_id, context=context, authz=authz
             )
@@ -256,11 +240,9 @@ async def check_now(
                     "model's default_credential_id."
                 ),
             )
-        require_same_org(authz, credential, context.org_id)  # platform model: caller's org
+        require_same_org(authz, credential, context.org_id)
         history = await health_check_service.check_model(db, model=model, credential=credential)
     else:
-        # MCP servers carry their own credential reference; fall back to
-        # the manual lookup we used before.
         server = await mcp_service.load_owned(
             db, target_id, context, authz=authz, permission="can_edit"
         )

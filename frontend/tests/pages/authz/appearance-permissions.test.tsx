@@ -2,8 +2,6 @@ import AppearanceSettingsPage from '@/app/settings/appearance/page'
 import { ApiError } from '@/lib/api/errors'
 import { render, screen, waitFor } from '../../test-utils'
 
-// Plan 13.9 row 15: /settings/appearance is a personal setting, independent of any
-// organization role, capability or resource permission.
 const apiFetch = vi.hoisted(() => vi.fn())
 
 vi.mock('@/lib/api/client', async (importOriginal) => ({

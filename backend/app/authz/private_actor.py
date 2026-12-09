@@ -36,8 +36,6 @@ async def require_private_actor(db: AsyncSession, context: OrgContext) -> None:
 async def resolve_private_actor(db: AsyncSession, resource: PrivateResourceActor) -> OrgContext:
     """Reload account/membership; saved preferences never select a detached task's org."""
     with db.no_autoflush:
-        # A caller holding one of these ORM rows expects it to be refreshed. Other
-        # readers need only a live grant (including the operator flag) for this scope.
         if not db.identity_map or not any(
             db.identity_key(model, row_id) in db.identity_map
             for model, row_id in (
@@ -49,7 +47,6 @@ async def resolve_private_actor(db: AsyncSession, resource: PrivateResourceActor
             operator = await db.scalar(current_private_actor(resource))
             if operator is not None:
                 return OrgContext(resource.org_id, resource.tenant_id, resource.user_id, operator)
-        # Distinguish denial reasons with the same checks used to refresh held rows.
         membership = (
             await db.execute(
                 active_memberships(resource.user_id)
@@ -60,7 +57,6 @@ async def resolve_private_actor(db: AsyncSession, resource: PrivateResourceActor
             )
         ).one_or_none()
         if membership is None:
-            # A missing membership and a disabled account have distinct public errors.
             if await db.scalar(select(User.is_active).where(User.id == resource.user_id)):
                 raise AppError(code="forbidden", message="권한이 없습니다", status=403)
             raise AppError(code="not_found", message="리소스를 찾을 수 없습니다", status=404)

@@ -43,8 +43,6 @@ def _dispatch(request: ToolCallRequest, fence: RunFence) -> ToolDispatch:
     call_id, name = call.get("id"), call.get("name")
     if not call_id or not name or len(call_id) > 255 or len(name) > 255:
         raise ToolRecoveryBlocked("tool_receipt_conflict")
-    # The same short id may be emitted twice by a provider. Bind it to the
-    # originating AI message, the registered tool identity and the original args.
     messages = request.state.get("messages", ()) if isinstance(request.state, Mapping) else ()
     issuer = next((m.id for m in reversed(messages) if isinstance(m, AIMessage)), None)
     tool_key = ref_of(request.tool).key if request.tool is not None else None
@@ -62,8 +60,6 @@ def _dispatch(request: ToolCallRequest, fence: RunFence) -> ToolDispatch:
 
 
 def _stored_result(call: ToolDispatch, message: ToolMessage | Command) -> dict[str, Any] | None:
-    # Persist only simple, bounded results from the two reviewed builtins. Never
-    # persist a Command, a credential-bearing tool result or privileged metadata.
     if not call.read_only or not isinstance(message, ToolMessage) or message.status != "success":
         return None
     if message.tool_call_id != call.call_id or (message.name and message.name != call.tool_name):
@@ -84,7 +80,6 @@ async def _confirm(fence: RunFence, call: ToolDispatch, result: ToolMessage | Co
     except GraphBubbleUp:
         raise
     except Exception as exc:
-        # The acknowledgement may have been lost after a remote action or DB commit.
         code = "tool_result_unavailable" if call.read_only else "recovery_effect_unconfirmed"
         raise ToolRecoveryBlocked(code) from exc
 
@@ -115,16 +110,12 @@ class RecoveryToolMiddleware(AgentMiddleware):
             and request.tool_call.get("name") == ROOM_PEER_TOOL
             and request.tool.matches(None, None)
         ):
-            # The peer receipt persists the fenced intent and the separate reply.
-            # A generic external-effect receipt cannot settle a parked graph tool.
             await _require_owner(fence)
             return await handler(request)
         native_question = is_room_question_tool(request.tool)
         if (request.tool is ask_user or native_question) and request.tool_call.get(
             "name"
         ) == ask_user.name:
-            # This exact application tool only interrupts the graph or returns the
-            # requester's answer. The Room wait is its durable receipt.
             async with open_run_session(fence) as db:
                 run = await lock_run_fence(db, fence)
                 room_run = await db.scalar(
@@ -176,20 +167,16 @@ class RecoveryToolMiddleware(AgentMiddleware):
             )
             recorded = True
 
-        # The worker may have stopped between committing intent and dispatch.
         await _require_owner(fence)
         try:
             with before_read_return(record_read if call.read_only else None):
                 response = await handler(request)
         except GraphBubbleUp:
-            # Preserve approvals and ownership cancellation exactly.
             raise
         except Exception as exc:
             if call.read_only:
                 raise
             raise ToolRecoveryBlocked("recovery_effect_unconfirmed") from exc
-        # Even an error reported by the external adapter can follow a real send.
-        # Stop here before the model can propose another dispatch under a new id.
         if not call.read_only and isinstance(response, ToolMessage) and response.status == "error":
             raise ToolRecoveryBlocked("recovery_effect_unconfirmed")
         if not recorded:
@@ -205,8 +192,6 @@ def with_recovery_fence(
     guarded = []
     for spec in children:
         if "runnable" in spec or "graph_id" in spec:
-            # The enclosing task dispatch has an external-effect receipt. A worker
-            # cannot replay an interrupted delegation into an uninstrumented graph.
             guarded.append(spec)
         else:
             stack: Sequence[Any] = spec.get("middleware") or ()

@@ -9,7 +9,7 @@ from moldy_mcp_runtime.app import create_app
 if __name__ == "__main__":
     uvicorn.run(
         create_app(),
-        host=os.environ.get("MCP_RUNTIME_HOST", "0.0.0.0"),  # container port
+        host=os.environ.get("MCP_RUNTIME_HOST", "0.0.0.0"),
         port=int(os.environ.get("MCP_RUNTIME_PORT", "8096")),
         proxy_headers=False,
     )

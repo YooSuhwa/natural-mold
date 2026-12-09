@@ -50,7 +50,6 @@ def requests(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) ->
                 "created": 1,
                 "model": "unexpected-snapshot" if omit == "wrong_model" else body["model"],
             }
-            # These are synthetic counts, including automatic hits in the omitted arm.
             returned_usage = {
                 "prompt_tokens": 2048,
                 "completion_tokens": 1,
@@ -172,7 +171,6 @@ async def test_same_wire_input_concurrent_scopes_and_opt_out(
     monkeypatch.setattr(settings, "openai_prompt_cache_org_ids", frozenset(o.org_id for o in orgs))
     chats = [uuid4(), uuid4()]
     async with model_for(leased) as model:
-        # Missing scope and opting in each use exactly the same model and messages.
         off = await model.ainvoke("same input")
         assert (
             off.usage_metadata
@@ -185,11 +183,9 @@ async def test_same_wire_input_concurrent_scopes_and_opt_out(
             keys = []
             for _ in range(2):
                 with conversation_prompt_cache(org, chat, run_path="chat"):
-                    # Distinguish concurrent results by task, without changing the input body.
                     await asyncio.sleep(0)
                     response = await model.ainvoke("same input")
                     assert response.usage_metadata == off.usage_metadata
-                    # The mock provider echoes the wire key to its own caller.
                     assert isinstance(response.content, str)
                     keys.append(response.content)
             return keys
@@ -371,8 +367,6 @@ async def test_paid_trial_entry_point_writes_only_observations_in_isolated_trans
         cached_input_usd_per_million=Decimal("0.5"),
     )
 
-    # The CLI collects provider evidence when sending live. These combined
-    # tests use local HTTP transport, so label every stored observation as a fixture.
     def fixture_only(model: ConversationCacheChatOpenAI, org: OrgContext, *, source: str):
         assert source == "provider_usage"
         return collect(model, org, source="fixture")

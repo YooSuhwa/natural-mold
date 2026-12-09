@@ -89,7 +89,7 @@ async def check_plain_http(base_url: str, transport: httpx.AsyncBaseTransport | 
     )
 
 
-def check_tls(host: str, port: int, timeout: float = 10.0) -> Finding:  # pragma: no cover - network
+def check_tls(host: str, port: int, timeout: float = 10.0) -> Finding:
     """Certificate verifies against the system trust store and TLS is 1.2+."""
     context = ssl.create_default_context()
     try:
@@ -114,9 +114,7 @@ def ids_of(payload: object) -> set[str]:
     return {str(row["id"]) for row in rows if isinstance(row, Mapping) and "id" in row}
 
 
-async def rls_parity(
-    on: Session, off: Session, paths: Sequence[str]
-) -> list[Finding]:  # same persona on the RLS-on and RLS-off deployments
+async def rls_parity(on: Session, off: Session, paths: Sequence[str]) -> list[Finding]:
     out: list[Finding] = []
     for path in paths:
         left, right = await on.call("GET", path), await off.call("GET", path)

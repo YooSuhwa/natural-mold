@@ -50,7 +50,6 @@ def verify_budget(api_url: str, fixture: dict, metrics_file: Path) -> dict:
             raise AssertionError(f"Listing did not exercise the measured application/DB: {sample}")
         if sample["returned_rooms_checked_in_batches"] != sample["limit"]:
             raise AssertionError(f"Visible rooms lacked batched OpenFGA can_view checks: {sample}")
-        # The candidate query reads 50 at a time. A second batch may supply has_more.
         if sample["room_single_checks"] or not 1 <= len(sample["room_view_batch_sizes"]) <= 2:
             raise AssertionError(f"Room checks were not batched by candidate page: {sample}")
         if sample["max_repeated_sql_shape"] >= 50:
@@ -59,7 +58,6 @@ def verify_budget(api_url: str, fixture: dict, metrics_file: Path) -> dict:
     if singleton["distinct_rooms_checked_in_batches"] != 1:
         raise AssertionError(f"Singleton control did not narrow the candidates: {singleton}")
     sql_growth = large["sql_statements"] - singleton["sql_statements"]
-    # The lookahead and scoped revocation-overlay reads are per-page work.
     if sql_growth > 5:
         raise AssertionError(f"SQL work grew beyond a second candidate page: {samples}")
     operations_growth = sum(large["openfga_requests"].values()) - sum(

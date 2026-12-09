@@ -120,7 +120,7 @@ function RoomOffice({
   });
   function chooseSkin(next: OfficeSkin) {
     setSkin(next);
-    try { localStorage.setItem(skinStorageKey, next); } catch { /* session state suffices */ }
+    try { localStorage.setItem(skinStorageKey, next); } catch {   }
   }
   const [muted, setMuted] = useState(() => {
     try { return localStorage.getItem("moldy.office.mute-reception") === "yes"; }
@@ -280,14 +280,10 @@ function RoomOffice({
   }, [staff, verified, workKnown, rosterPending, roomObject.projection, accessSuspended, departed, state.replacingRoster, arrivals, joining, deliveries, receiptIds, mailboxLabel, sharedMailboxLabel, muted, approvalLabel, questionLabel, teamLeadLabel, activityLabels, decisionAllowed, deciding, approvedIds, confirmedApprovals, readOnly]);
 
   useLayoutEffect(() => {
-    // The reader clears its projection on pagehide. Keep this entry's selection
-    // until a fresh roster confirms the employee after browser Back.
     const hide = () => {
       returning.current = true;
       resuming.current = false;
       opener.current = null;
-      // BFCache freezes a mounted document. Release its GPU resources before
-      // it freezes, and keep the personal projection off the cached screen.
       flushSync(() => {
         setDeparted(true);
         setDrawer(null);
@@ -357,8 +353,6 @@ function RoomOffice({
     if (returning.current && !staff && status === "loading") return;
     returning.current = false;
     if (state.replacingRoster && !staff) {
-      // Keep only the selection ID in this scoped component. All displayed
-      // data, the editor and the detached opener belong to the old projection.
       return;
     }
     if (selected && !current && (opened || staff || denied)) select(null);
@@ -399,8 +393,6 @@ function RoomOffice({
       heading.focus();
       return;
     }
-    // On history restoration the access boundary can remain hidden until its
-    // own room permission check finishes, after the reader has supplied staff.
     const observer = new ResizeObserver(() => {
       if (heading.getClientRects().length && !heading.closest("[inert]")) {
         heading.focus();
@@ -719,7 +711,7 @@ function RoomOffice({
                 <input type="checkbox" checked={muted} onChange={(event) => {
                   const value = event.target.checked;
                   setMuted(value);
-                  try { localStorage.setItem("moldy.office.mute-reception", value ? "yes" : "no"); } catch { /* session state suffices */ }
+                  try { localStorage.setItem("moldy.office.mute-reception", value ? "yes" : "no"); } catch {   }
                 }} />
                 {rt("muteReception")}
               </label>

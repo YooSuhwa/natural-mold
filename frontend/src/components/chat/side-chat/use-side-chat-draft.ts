@@ -6,7 +6,6 @@ import type { ResourceContextReference } from '@/lib/chat/context/resource-conte
 import { useRegisterUnsavedOrgDraft } from '@/lib/org-scope/unsaved-drafts'
 import { useSideChat } from './side-chat-context'
 
-/** Keep an unsent side draft when the responsive dialog mounts a new runtime. */
 export function useSideChatDraft(
   conversationId: string | null,
   references: readonly ResourceContextReference[],

@@ -67,7 +67,7 @@ def test_one_pending_request_per_resource_requester_and_level(lane) -> None:
     connection, module = lane
     module.upgrade()
     _insert(connection, "pending")
-    _insert(connection, "denied")  # closed rows do not count
+    _insert(connection, "denied")
     with pytest.raises(IntegrityError):
         _insert(connection, "pending")
     with pytest.raises(IntegrityError):

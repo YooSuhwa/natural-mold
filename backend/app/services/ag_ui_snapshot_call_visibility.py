@@ -61,8 +61,6 @@ def canonical_checkpoint_calls(
     The return keys are the original checkpoint message IDs. A tool result's value has the
     same issuance-based message ID as the live protocol, even when its provider supplied an ID.
     """
-    # Checkpoints here are root-only. An empty thread ID cannot affect whether a
-    # namespace's issuing owner is root, and no child ID is generated here.
     policy = PublicChildren("", visibility) if visibility is not None else None
     issued: dict[str, list[tuple[str | None, str]]] = defaultdict(list)
     for (parent, raw_id), opaque in root_issuances.items():
@@ -90,7 +88,6 @@ def canonical_checkpoint_calls(
                     distinct[raw] = None
             for raw, source in distinct.items():
                 outstanding = pending.get(raw, (0, None))[0] + 1
-                # Conflicting names and overlapping uses still consume a result.
                 pending[raw] = (outstanding, None)
                 if source is None:
                     continue
@@ -126,12 +123,8 @@ def canonical_checkpoint_calls(
             if outstanding == 1:
                 del pending[raw]
             elif outstanding > 1:
-                # A call returned, but overlapping uses stay ambiguous until
-                # every preceding completion has drained.
                 pending[raw] = (outstanding - 1, None)
             elif not count[raw]:
-                # A resume can return a call issued on a preceding physical run.
-                # Its authenticated journal must identify a single continuation.
                 ids = {value for _, value in issued.get(raw, ())}
                 if len(ids) == 1:
                     opaque = ids.pop()
@@ -156,7 +149,6 @@ def filter_checkpoint_calls(
     for row, link in checkpoint:
         if row["id"] != link.message_id or row.get("subagentRunId") != link.subagent_run_id:
             continue
-        # The public issuance ID can identify a result on a subsequent resume.
         cid = row.get("toolCallId")
         if row["role"] == "tool" and (
             not isinstance(cid, str) or len(issuers.get((link.subagent_run_id, cid), ())) != 1

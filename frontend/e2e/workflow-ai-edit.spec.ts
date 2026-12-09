@@ -3,10 +3,6 @@ import type { APIRequestContext, Page } from '@playwright/test'
 
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
-// 순번 23 W5: AI editing on the editor's AI tab, end to end on the keyless scripted model
-// (the E2E system ``text_primary``). On an empty draft the scripted model proposes
-// start → research agent → output; "E2E_WORKFLOW_ASK" makes it ask back
-// (backend/app/agent_runtime/e2e_scripted_model.py ``workflow_edit_args``).
 const API =
   process.env.E2E_API_BASE_URL ?? `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8001'}`
 const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'
@@ -83,7 +79,6 @@ test.describe('workflow AI editing', () => {
       if (path.endsWith('/assist')) legacyRequests.push(path)
     })
 
-    // A large change shows the plan first; nothing on the canvas changes yet.
     const composer = page.getByLabel('AI에게 요청')
     await composer.fill('주제를 받아 조사하고')
     await composer.press('Enter')
@@ -116,7 +111,6 @@ test.describe('workflow AI editing', () => {
     expect(kept.draft_revision).toBe(before.draft_revision)
     expect(kept.draft_definition.nodes.map((node) => node.id)).toEqual(['start'])
 
-    // Ask again and apply: an ordinary draft save, checked like any other.
     await ask(page, '주제를 받아 조사하고 요약을 결과로 내보내 줘')
     await expect(plans).toHaveCount(2, SLOW)
     await plan.getByRole('button', { name: '바뀌는 점 보기' }).click()
@@ -136,13 +130,11 @@ test.describe('workflow AI editing', () => {
     await expect(review).toHaveCount(0)
     await expect(nodes).toHaveCount(3)
 
-    // The applied proposal is one edit: undo takes it back.
     await page.getByRole('button', { name: '되돌리기' }).click()
     await expect(nodes).toHaveCount(1)
     await page.getByRole('button', { name: '다시 하기' }).click()
     await expect(nodes).toHaveCount(3)
 
-    // Re-wiring by hand: cut the research step's exit, the checks flag the dead end, wire it back.
     await page.getByRole('tab', { name: '설정' }).click()
     await nodes.filter({ hasText: '자료 조사' }).click()
     const next = page.getByLabel('끝나면')

@@ -105,7 +105,6 @@ async def check_new_web_post(
     policy = intake.inspection_policy
     if policy.mode == "off":
         return None
-    # Only permission results obtained under the eventual execution lock may authorize a write.
     with fresh_run_decision_scope():
         tree = await read_agent_tree(db, intake.agent_id)
         assert_agent_tree_executable(
@@ -165,8 +164,6 @@ async def check_new_web_post(
             )
         ),
     )
-    # This transaction contains only authentication/metadata reads. Release the connection
-    # (including the tenant GUC and any snapshot) for the entire detector call.
     await db.rollback()
     await site.require_gate_capable_workers(queue_sessions())
     scope, value = inbox_gate_value(post)

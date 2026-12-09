@@ -1,6 +1,5 @@
 """Personal file readers against same-owner artifacts and uploads in two conversation sources."""
 
-# ruff: noqa: S101 -- assertions are the acceptance criteria for this scenario.
 from __future__ import annotations
 
 import hashlib
@@ -42,8 +41,6 @@ class FileControls:
 async def _seed_files(
     fx: WorkFixture, client: httpx.AsyncClient, cid: UUID, agent_id: UUID, label: str
 ) -> Files:
-    # The 3-2 lane has no user-facing room file writer. Seed both version records with
-    # identical metadata using the real object store. All reads below use the normal API.
     name = f"synthetic-{label}-{uuid4().hex}.txt"
     content = f"Synthetic {label} file.".encode()
     created = await checked(

@@ -14,8 +14,6 @@ GENERAL_PURPOSE_ACTOR: Final = "general-purpose"
 VIRTUAL_ROOT: Final = "/.moldy-offload"
 PHYSICAL_ROOT: Final = ".moldy-internal"
 SESSION_FILE: Final = re.compile(r"session_[0-9a-f]{32}\.md\Z")
-# Deep Agents creates UUID4 history filenames. The reserved UUID version field
-# identifies archive rollbacks, including after later turns resume ordinary writes.
 ROLLBACK_SESSION_FILE: Final = re.compile(r"session_[0-9a-f]{12}f13cf13c[0-9a-f]{12}\.md\Z")
 ARCHIVE_FILE: Final = re.compile(r"archive_[0-9a-f]{32}\.md\Z")
 MEDIA_FILE: Final = re.compile(r"[0-9a-f]{16}\.[a-z0-9]{1,10}\Z")

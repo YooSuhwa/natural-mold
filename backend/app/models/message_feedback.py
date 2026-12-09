@@ -27,12 +27,11 @@ class MessageFeedback(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    # LangGraph checkpoint message id — no FK because messages aren't a DB table.
     message_id: Mapped[str] = mapped_column(String(100), nullable=False)
     conversation_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False
     )
-    rating: Mapped[str] = mapped_column(String(8), nullable=False)  # 'up' | 'down'
+    rating: Mapped[str] = mapped_column(String(8), nullable=False)
     comment: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         default=lambda: datetime.now(UTC).replace(tzinfo=None),

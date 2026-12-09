@@ -56,7 +56,7 @@ async def test_protected_worker_preserves_only_registered_room_budget_code(
 
     async def unused(cfg: AgentConfig, _input: Any, **kwargs: Any) -> AsyncGenerator[str, None]:
         raise AssertionError("The worker started a rejected turn")
-        yield ""  # pragma: no cover
+        yield ""
 
     monkeypatch.setattr(conversation_run_execution, "prepare_owned_start", refuse_start)
     registry = conversation_run_worker.RunTaskRegistry(worker_instance_id="room-budget-worker")

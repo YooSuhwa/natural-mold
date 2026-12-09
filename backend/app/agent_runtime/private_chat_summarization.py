@@ -19,8 +19,6 @@ class PolicyAwareSummarizer(SummarizationMiddleware):
     def _build_new_messages_with_path(
         self, summary: str, file_path: str | None
     ) -> list[AnyMessage]:
-        # The SDK uses None for I/O failure. An empty path records deliberate suppression
-        # without emitting its failure warning or advertising an invalid recovery location.
         return super()._build_new_messages_with_path(summary, file_path or None)
 
 

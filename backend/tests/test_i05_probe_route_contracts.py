@@ -72,7 +72,6 @@ async def test_pinned_summary_mutations_check_csrf_before_ownership(raw_client: 
         for resp in (put, delete):
             assert resp.status_code == 403, (url, resp.text)
             assert resp.json()["error"]["code"] == "csrf_mismatch"
-    # With CSRF the ownership gate still hides the foreign conversation.
     put = await raw_client.put(path, json=body, headers=other.headers())
     delete = await raw_client.delete(path, headers=other.headers())
     assert (put.status_code, delete.status_code) == (404, 404)

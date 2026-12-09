@@ -154,8 +154,6 @@ async def delete_conversation_artifact(
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
-    # 게이트 전용이지만 decorator dependencies 는 verify_csrf 보다 먼저 돌아
-    # CSRF 403 → 404 순서가 뒤집히므로 파라미터 위치(_csrf 뒤)로 순서를 보존한다.
     _conv: Conversation = Depends(owned_conversation),
 ):
     try:

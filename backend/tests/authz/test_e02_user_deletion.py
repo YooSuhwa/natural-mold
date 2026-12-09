@@ -61,7 +61,7 @@ async def test_account_deletion_counts_every_restricting_agent_owner(
         await delete_user(db, OTHER_USER_ID)
     assert (captured.value.code, captured.value.status) == ("resource_transfer_required", 409)
     assert captured.value.details == {"resources": {"agent": [str(agent.id)]}}
-    assert [g.state for g in await grants(tool_id)] == ["active"]  # refused before revoking
+    assert [g.state for g in await grants(tool_id)] == ["active"]
 
 
 async def test_deletion_revokes_the_accounts_grants_then_deletes(db: AsyncSession) -> None:
@@ -69,7 +69,7 @@ async def test_deletion_revokes_the_accounts_grants_then_deletes(db: AsyncSessio
     with patch(CHECKPOINT, AsyncMock()):
         change = (await delete_user(db, OTHER_USER_ID)).change
     await db.commit()
-    assert change.outbox_ids  # applied by the caller after commit (8.6 item 2)
+    assert change.outbox_ids
     assert await db.get(User, OTHER_USER_ID) is None
     assert [g.state for g in await grants(tool_id)] == ["revoking"]
     event = await audit_event(tool_id, "grant.revoke")
@@ -83,7 +83,7 @@ async def test_a_grant_written_after_the_revocation_pass_answers_conflict(
     tool_id = await _share_to_other(db)
 
     async def skipped(*_args: object, **_kwargs: object) -> LifecycleChange:
-        return LifecycleChange()  # the concurrent share lands after the pass
+        return LifecycleChange()
 
     monkeypatch.setattr(user_service, "revoke_account_grants", skipped)
     with patch(CHECKPOINT, AsyncMock()), pytest.raises(AppError) as captured:

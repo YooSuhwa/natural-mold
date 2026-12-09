@@ -80,8 +80,6 @@ export function createClaimedRunTracker(onClaimedRun: (runId: string) => void) {
         }
       }
     }
-    // A complete queue listing contains historical claimed rows. Follow the exact
-    // accepted operation when known; otherwise only a uniquely newest claim is safe.
     if (!claimToFollow?.run_id) return operation
 
     const selectedTimedClaim = timedClaim(claimToFollow)

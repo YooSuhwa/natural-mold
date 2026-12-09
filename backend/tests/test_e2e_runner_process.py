@@ -11,15 +11,15 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-import e2e_runner_process as process_module  # noqa: E402
-from e2e_runner_process import (  # noqa: E402
+import e2e_runner_process as process_module
+from e2e_runner_process import (
     OwnedProcessInterrupted,
     assert_ports_available,
     ports_have_no_listener,
     run_owned_process,
     start_owned_process,
 )
-from postgres_manifest_io import RunnerInterrupted  # noqa: E402
+from postgres_manifest_io import RunnerInterrupted
 
 
 def test_port_preflight_preserves_foreign_listener(

@@ -210,7 +210,7 @@ async def test_streak_follows_the_durable_request_and_counts_every_physical_run(
     root = await db.get_one(RoomRequest, ids["room_requests"])
     assignment = await db.get_one(RoomAssignment, ids["room_assignments"])
     root.max_auto_streak = 1
-    root.max_runs = 4  # initial fixture, first requester delivery, authorized replacement, resume
+    root.max_runs = 4
     root.auto_run_streak = 1
     await db.commit()
     bogus, bogus_input = await _next_run(db, ids, source="room", position=2)

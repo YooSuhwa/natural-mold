@@ -175,6 +175,8 @@ describe('URL sanitize (신뢰 경계 밖 도구 결과)', () => {
     const { sanitizeThumbnailUrl } = await import('../search-tool-data')
     expect(sanitizeThumbnailUrl('https://img.example/a.jpg')).toBe('https://img.example/a.jpg')
     expect(sanitizeThumbnailUrl('/logo.webp')).toBe('/logo.webp')
+    expect(sanitizeThumbnailUrl('https://')).toBeUndefined()
+    expect(sanitizeThumbnailUrl('https://user@example.test/image.png')).toBeUndefined()
     expect(sanitizeThumbnailUrl('//evil.example/a.jpg')).toBeUndefined()
     expect(sanitizeThumbnailUrl('javascript:alert(1)')).toBeUndefined()
   })

@@ -33,7 +33,6 @@ class RoomFilesystemBackend(SecureRuntimeFilesystemBackend):
         self._memo = ("agents", memo_agent_id, "AGENTS.md") if memo_agent_id else None
 
     def _legacy_content(self, filename: str) -> bytes | None:
-        # Only an existing, regular file beneath the original worker's exact binding can be read.
         parent = open_verified_directory(self.cwd, self._outputs, create=False)
         if parent is None:
             return None

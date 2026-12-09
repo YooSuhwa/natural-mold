@@ -298,7 +298,6 @@ async def test_expiry_and_renewal_after_a_gap_rotate_without_a_reader_or_expiry_
     await commit_sources(db, room, projection, now=START)
     [active] = await periods(room, OTHER_USER_ID)
     old_id = active.id
-    # GrantService may renew the same active grant row before the expiry worker visits it.
     direct.granted_at = START + 2 * MINUTE
     direct.expires_at = START + 3 * MINUTE
     await commit_sources(db, room, projection, now=START + 2 * MINUTE)

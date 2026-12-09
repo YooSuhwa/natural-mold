@@ -99,7 +99,6 @@ async def test_committed_worker_owns_builder_attachments(
             session: AsyncSession, *, target: RunExecutionTarget, **kwargs: Any
         ) -> None:
             agent_id = target.conversation.agent_id
-            # The agent remains runnable, but the separate create-skill capability is gone.
             monkeypatch.setattr(
                 runtime,
                 "_current",
@@ -125,7 +124,6 @@ async def test_committed_worker_owns_builder_attachments(
     if task is not None:
         await task
     else:
-        # Detached validation can reject the saved upload before spawning the worker.
         assert outcome == "detached"
     await db.refresh(claimed.run)
     if outcome == "restart":

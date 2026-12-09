@@ -37,7 +37,6 @@ const KIND_TONE: Record<ToolApprovalKind, string> = {
   auto: 'moldy-status-success',
   hidden: 'moldy-status-danger',
 }
-// The recommended runtime policy, as a stored one (tool approval needs a stored policy).
 const CUSTOM_POLICY: RuntimePolicyV1 = {
   version: 1,
   filesystem: { mode: 'artifact_write' },
@@ -47,11 +46,6 @@ const CUSTOM_POLICY: RuntimePolicyV1 = {
 
 type ToolChoice = 'default' | ToolApprovalToolV1['mode']
 
-/**
- * 도구 승인 (approval-modes-plan 3.5): the agent's mode per run path and per-tool settings,
- * saved with the agent's runtime policy, and the "실제 적용" table the server computes with
- * the same decision a run uses (it shows the saved settings). Company-locked tools show why.
- */
 export function ToolApprovalSettings({
   agentId,
   value,
@@ -69,8 +63,6 @@ export function ToolApprovalSettings({
   const setPath = (path: ToolApprovalPath, mode: 'ask_all' | 'auto') =>
     write({ ...settings, paths: { ...(settings.paths ?? {}), [path]: mode } })
   const tools = view.data?.tools ?? []
-  // A setting is saved under the tool's key. One saved by name (before keys) is read while
-  // that name means a single tool, and moves to the key on the next change.
   const shared = new Set(
     tools
       .filter((tool) => tools.some((other) => other.name === tool.name && other !== tool))
@@ -85,7 +77,6 @@ export function ToolApprovalSettings({
     if (next) entries[tool.key] = next
     write({ ...settings, tools: entries })
   }
-  // A skill or a sub-agent is only ever named by its key (a name means a tool).
   const parts = view.data?.parts ?? []
   const setPart = (part: ToolApprovalPart, next: ToolApprovalToolV1 | null) => {
     const entries = { ...(settings.tools ?? {}) }
@@ -199,7 +190,6 @@ export function ToolApprovalSettings({
   )
 }
 
-/** One tool, skill or sub-agent: its setting and how each run path decides it. */
 function ApprovalRow({
   row: tool,
   current,
@@ -251,7 +241,6 @@ function ApprovalRow({
             <option
               key={item}
               value={item}
-              // A mode the company does not allow would be ignored by the run.
               disabled={
                 item !== 'default' &&
                 item !== choice &&
@@ -296,7 +285,6 @@ function ApprovalRow({
   )
 }
 
-/** "Ask when the argument … " — one comparison over the call's args. */
 export function RuleEditor({
   tool,
   clause,

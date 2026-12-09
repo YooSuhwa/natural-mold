@@ -188,8 +188,6 @@ async def test_rejoin_during_file_io_requires_a_new_request(
     rejoined: list[UUID] = []
 
     async def rejoin() -> None:
-        # Revoke the editor's last source, then confirm a new one in a separate
-        # membership transaction while the upload or object read is in flight.
         async with TestSession() as other:
             room = await other.get_one(Room, room_id)
             old_grant = await other.get_one(ResourceGrant, grant_id)

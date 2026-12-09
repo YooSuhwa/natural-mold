@@ -1,5 +1,4 @@
 # pyright: reportMissingImports=false
-# Runs in the backend venv: the packs under test are app.guardrails.detectors.
 """Moldy guardrail detector packs on the same K-PII-Bench sample and scorer as bench.py.
 
 Usage (from backend/): uv run python ../poc/korean-pii-bench/bench_packs.py \
@@ -20,9 +19,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from bench_schift import GOLD, match, prf, sample  # noqa: E402
+from bench_schift import GOLD, match, prf, sample
 
-from app.guardrails.model_pack import detect_texts  # noqa: E402
+from app.guardrails.model_pack import detect_texts
 
 PRED = {
     "PERSON": "PERSON",

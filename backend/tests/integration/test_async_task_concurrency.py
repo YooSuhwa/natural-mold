@@ -162,7 +162,6 @@ async def test_runs_ending_at_once_hand_out_each_free_turn_once(family: Family) 
             await transition_run(db, run, "completed")
         await db.commit()
 
-    # Three workers finish three runs and look for free turns in separate sessions.
     async with asyncio.timeout(30):
         started = await asyncio.gather(
             *(slots.release_parent(family.scope.conversation_id, ctx) for _ in range(3))
@@ -197,7 +196,6 @@ async def test_a_task_waiting_for_approval_frees_its_turn_and_resumes_in_line(
     working = await _working(family)
     assert len(working) == 3 and waiting not in working
 
-    # The user's decision is accepted while three tasks work: it is kept, not started.
     async with tenant_session(ctx, maker=family.sessions) as db:
         run = await db.get(ConversationRun, waiting)
         assert run and run.agent_id
@@ -226,7 +224,6 @@ async def test_a_task_waiting_for_approval_frees_its_turn_and_resumes_in_line(
         await db.commit()
     await asyncio.gather(*(slots.release_after_run(busy[0], ctx) for _ in range(2)))
     after = await _working(family)
-    # The freed turn goes to the approved task before a task that never started.
     assert accepted.run_id in after and len(after) == 3
 
 
@@ -285,8 +282,6 @@ async def test_follow_up_waits_for_result_delivery_without_locking_the_task_firs
         await transition_run(courier, first, "failed")
         await courier.commit()
 
-        # Pause the transaction delivering the child's terminal result after it takes the
-        # parent proof, then let the other process try to give that child a follow-up.
         await lock_steer_conversation(courier, family.scope.conversation_id, ctx)
         backend_pid: asyncio.Future[int] = asyncio.get_running_loop().create_future()
 
@@ -380,7 +375,7 @@ async def test_cancel_parent_with_children_while_a_completed_child_delivers(fami
         async with asyncio.timeout(20), asyncio.TaskGroup() as group:
             cancel = group.create_task(stop_parent())
             pid = await backend_pid
-            while not await courier.scalar(  # noqa: ASYNC110 - observe the database lock wait
+            while not await courier.scalar(
                 text("SELECT pg_backend_pid() = ANY(pg_blocking_pids(:pid))"), {"pid": pid}
             ):
                 assert not cancel.done()
@@ -420,7 +415,6 @@ async def test_a_follow_up_waits_for_a_task_slot_before_restarting(family: Famil
         )
         await db.commit()
         child_id = task.job.child_conversation_id
-        # The follow-up's run is accepted at once; what waits is its turn to work.
         picked = await claim_next_input(db, conversation_id=child_id, context=ctx)
         assert picked and picked.input.id == receipt.queued.id
         await enqueue_run(db, ctx, run_id=picked.run.id, input_id=picked.input.id)

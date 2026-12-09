@@ -1,6 +1,5 @@
 import * as T from "three";
 
-/** One textured slab keeps the plank seams and growth rings at every camera angle. */
 export function woodFloor() {
   const canvas = document.createElement("canvas");
   canvas.width = 2048;
@@ -27,8 +26,6 @@ export function woodFloor() {
       ctx.fillRect(x, top, width, 32);
       ctx.fillStyle = "rgba(255,201,136,.32)";
       ctx.fillRect(x, top + 0.4, width, 1.4);
-      // Long bands follow the sawn face. The same grain controls tiny changes
-      // in surface relief so the light picks it up as the sun moves.
       const knot = x + random() * width;
       const crown = top + 7 + random() * 17;
       const sweep = 0.4 + random() * 1.2;

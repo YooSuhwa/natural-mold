@@ -31,15 +31,6 @@ const REASON_KEYS: Record<string, string> = {
   scope_upgrade: 'reasonScopeUpgrade',
 }
 
-/**
- * `auth_required` card (plan 11.5, S22): lists the connections a paused run needs and
- * answers with `retry` / `skip` / `cancel`. My OAuth connections get "연결하기" (popup +
- * shared OAuth receiver, G-05), answering `retry` once authorized; when the agent's S21
- * check can bind one of my other connections, "연결하기" opens it and answers `retry`
- * after the S23 dialog connected; otherwise a note points to the credentials screen
- * (G-04); owner-fixable items
- * only say the owner was notified. A re-ask (`attempt` > 1) says it is still not connected.
- */
 export function AuthRequiredCard({
   args,
   result,
@@ -63,7 +54,6 @@ export function AuthRequiredForm({
   const hitl = useHiTL()
   const generation = useApprovalGeneration(hitl)
   const routeAgentId = useParams<{ agentId?: string }>()?.agentId
-  // The thread's own agent (side chat may sit on another agent's route), else the route's.
   const agentId = allowConnections ? hitl?.agentId || routeAgentId : undefined
   return (
     <AuthRequiredAttempt
@@ -141,7 +131,6 @@ function AuthRequiredAttempt({
     setState('sending')
     setFailed(false)
     try {
-      // G-06: the attempt lets the server refuse an answer to an older re-ask.
       const attempt = typeof args?.attempt === 'number' ? args.attempt : undefined
       const decision = authRequiredDecision(response, attempt)
       if (typeof args?.hitl_action_index === 'number' && hitl?.registerDecision) {
@@ -206,7 +195,7 @@ function AuthRequiredAttempt({
                   credentialId={item.credentialId ?? ''}
                   resourceName={item.resourceName}
                   disabled={state === 'sending'}
-                    canContinue={mayAct}
+                  canContinue={mayAct}
                   onConnected={() => void answer('retry')}
                 />
               ) : (

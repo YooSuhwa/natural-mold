@@ -385,7 +385,6 @@ def run_test_child(env: dict[str, str], kind: ScenarioKind) -> tuple[int, str]:
             "import os,signal;os.kill(os.getpid(),signal.SIGINT)",
         ],
     }
-    # The 241-test company lane needs more than ten minutes on native PostgreSQL.
     timeout = {"all": 1800, "company-administration": 1200}.get(kind, 600)
     if kind in {"shard-1", "shard-2", "shard-3"}:
         command = commands["all"]

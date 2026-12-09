@@ -74,8 +74,6 @@ def watch_assistant_edit(
             if run is None:
                 raise RunOwnershipLost("Assistant write lost its conversation worker")
             revision = datetime.now(UTC)
-            # Flush first so a scalar Agent write cannot overwrite this revision
-            # with its default on-update timestamp.
             session.flush()
             session.execute(
                 update(Agent)

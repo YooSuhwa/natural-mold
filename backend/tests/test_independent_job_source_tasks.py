@@ -26,8 +26,6 @@ from tests import test_independent_chat_jobs as independent_routes
 from tests.test_conversation_child_tasks_router import Delegation
 from tests.test_independent_chat_jobs import JobRequest
 
-# The two real child tasks and their participant records are created by F04's ordinary
-# conversation fixture. The F05 fixture only holds the post-commit queue wakeup.
 delegation = child_routes.delegation
 launch = independent_routes.launch
 
@@ -155,7 +153,6 @@ async def test_split_idempotency_keys_do_not_alias_different_child_calls(
     for request, source in [(handoff, delegation.child_id), (second_request, other_call)]:
         created = await client.post(request.create_path, json=card(request, source))
         assert created.status_code == 201, created.text
-    # Each key individually names an accepted job but they point to different work.
     split = await client.post(handoff.create_path, json=card(handoff, other_call))
     assert split.status_code == 409
     conflict = await client.post(
@@ -192,7 +189,6 @@ async def test_wrong_or_cancelled_source_cannot_create_independent_work(
         )
         await db.commit()
     else:
-        # Same owner, parent agent and child agent. Only the originating chat differs.
         parent = await db.get(ConversationRun, delegation.run_id)
         assert parent and parent.agent_id
         conversation = await chat_service.create_conversation(
@@ -248,7 +244,6 @@ async def test_changed_resumed_parent_cannot_authorize_original_source_card(
         ConversationRunAgent.agent_id_snapshot == delegation.child_agent_id,
     )
     if broken == "unrelated-run":
-        # This valid same-chat run has no resume relationship to the original.
         await transition_run(db, run, "completed")
         await db.commit()
         orphan = await admit_chat_execution(

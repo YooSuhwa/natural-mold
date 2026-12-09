@@ -79,7 +79,6 @@ export function restrictOfficeCollaboration(
   }
 }
 
-/** The server includes appearance rows for every visible agent, including those without a saved outfit. */
 export function parseOfficeRoster(roomId: string, value: unknown): OfficeRoster {
   const result = roster.parse(value)
   if (!result.permissions.includes('can_view')) throw new Error('Missing room view permission')

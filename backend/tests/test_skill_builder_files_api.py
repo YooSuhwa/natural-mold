@@ -60,8 +60,8 @@ async def _make_session(
     (root / "SKILL.md").write_text(_SKILL_MD, encoding="utf-8")
     (root / "references" / "guide.md").write_text("guide body\n", encoding="utf-8")
     (root / "agents" / "moldy.yaml").write_text(_MOLDY_YAML, encoding="utf-8")
-    (root / "inputs" / "sample.csv").write_text("a,b\n", encoding="utf-8")  # 제외 대상
-    (root / "logo.png").write_bytes(b"\x89PNG\x00binary")  # 바이너리 skip
+    (root / "inputs" / "sample.csv").write_text("a,b\n", encoding="utf-8")
+    (root / "logo.png").write_bytes(b"\x89PNG\x00binary")
     session.draft_workspace_path = path
     await db.commit()
     return session

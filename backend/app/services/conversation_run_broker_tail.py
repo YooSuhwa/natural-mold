@@ -34,7 +34,7 @@ async def terminal_broker_tail(
     try:
         run_id = uuid.UUID(broker.run_id)
     except ValueError:
-        return []  # Older local streams can have no durable run.
+        return []
     try:
         async with tenant_session(context, maker=conversation_stream_service.async_session) as db:
             conversation = await load_private_conversation(db, conversation_id, context)
@@ -61,8 +61,6 @@ async def terminal_broker_tail(
                         start = index if include_cursor else index + 1
                         break
                 else:
-                    # A live-only cursor may be missing from an older journal.
-                    # In that case only the closing frame is known to be new.
                     if (
                         not delivered
                         or not events

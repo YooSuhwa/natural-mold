@@ -17,7 +17,7 @@ def test_fair_index_prefers_the_least_busy_company_then_the_oldest_item() -> Non
     assert fair_index([], {}) == -1
     assert fair_index([A, A, B], {}) == 0
     assert fair_index([A, A, B, C], {A: 2, B: 1, C: 1}) == 2
-    assert fair_index([A, A], {A: 5}) == 0  # alone in the queue: still served
+    assert fair_index([A, A], {A: 5}) == 0
 
 
 def test_queue_interleaves_companies_while_items_run() -> None:
@@ -28,7 +28,7 @@ def test_queue_interleaves_companies_while_items_run() -> None:
     first = [queue.pop_next() for _ in range(3)]
     assert [item.tenant_id for item in first if item] == [A, B, None]
     assert first[1] is not None
-    queue.finish(first[1])  # B's run finished: B is now the least busy
+    queue.finish(first[1])
     assert (item := queue.pop_next()) is not None and item.tenant_id == B
     assert (item := queue.pop_next()) is not None and item.tenant_id == A
     assert (item := queue.pop_next()) is not None and item.tenant_id == A
@@ -77,5 +77,5 @@ async def test_a_cancelled_run_never_leaks_its_company_slot() -> None:
     assert await worker.start(session_factory=lambda: None)  # type: ignore[arg-type,return-value]
     worker.enqueue(uuid.uuid4(), tenant_id=A, user_id=USER)
     await _settle(worker, 1)
-    await worker.stop(timeout_seconds=0.01)  # cancels the blocked run
+    await worker.stop(timeout_seconds=0.01)
     assert dict(worker._running) == {}

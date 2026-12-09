@@ -132,7 +132,6 @@ async def test_denied_launch_and_cleanup_read_no_private_content(
     queue_resource_case: QueueResourceCase,
     variant: tuple[WorkerDenial, bool],
 ) -> None:
-    # Given a committed claim whose current actor or exact execution binding is invalid.
     case = queue_resource_case
     denial, operator = variant
     run = await claim_case(db, case)
@@ -143,11 +142,9 @@ async def test_denied_launch_and_cleanup_read_no_private_content(
     await revoke_case(db, case, denial)
     revision = case.queued.revision
 
-    # When the actual detached consumer attempts launch and terminal cleanup.
     with queue_resource_sql(db) as statements:
         result = await conversation_run_queue_worker.launch_claimed_input(case.queued.id)
 
-    # Then failure changes only lifecycle fields without hydrating protected content.
     assert private_selects(statements) == []
     await db.refresh(case.queued)
     await db.refresh(run)
@@ -177,7 +174,6 @@ async def test_live_registry_requires_actor_before_return_and_skips_payload(
     queue_resource_case: QueueResourceCase,
     control: tuple[bool, bool],
 ) -> None:
-    # Given an actual live task already registered for this committed claim.
     case = queue_resource_case
     read_order, revoked = control
     run = await claim_case(db, case)
@@ -189,7 +185,6 @@ async def test_live_registry_requires_actor_before_return_and_skips_payload(
     try:
         if revoked:
             await revoke_case(db, case, "membership")
-        # When duplicate detached launch encounters the live local task.
         with queue_resource_sql(db) as statements:
             result = await conversation_run_queue_worker.launch_claimed_input(case.queued.id)
     finally:
@@ -197,7 +192,6 @@ async def test_live_registry_requires_actor_before_return_and_skips_payload(
         await task
         registry.discard(run.id)
 
-    # Then current actor SQL precedes the return, with no payload/runtime hydration or writes.
     assert result is not None and result.id == run.id
     if read_order:
         assert any("organization_members" in sql.lower() for sql in statements)
@@ -216,19 +210,16 @@ async def test_cleanup_after_revocation_uses_only_bound_terminal_metadata(
     db: AsyncSession,
     queue_resource_case: QueueResourceCase,
 ) -> None:
-    # Given a legitimately bound queued run after organization membership loss.
     case = queue_resource_case
     run = await claim_case(db, case)
     await revoke_case(db, case, "membership")
     revision = case.queued.revision
 
-    # When membership-independent failure cleanup runs.
     with queue_resource_sql(db) as statements:
         await conversation_run_queue_worker._fail_claimed_input(
             case.queued.id, error_code="queue_rehydrate_failed"
         )
 
-    # Then only lifecycle metadata is read and the exact input/run terminalize once.
     assert private_selects(statements) == []
     assert not any("organization_members" in sql.lower() for sql in statements)
     await db.refresh(run)
@@ -242,7 +233,6 @@ async def test_recovery_claim_collector_reads_ids_without_payload(
     queue_resource_case: QueueResourceCase,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given a committed claim and a recording launch boundary.
     case = queue_resource_case
     run = await claim_case(db, case)
     launched: list[ConversationRunInput] = []
@@ -254,11 +244,9 @@ async def test_recovery_claim_collector_reads_ids_without_payload(
 
     monkeypatch.setattr(conversation_run_queue_worker, "launch_claimed_input", record_launch)
 
-    # When recovery enumerates claim-before-launch gaps.
     with queue_resource_sql(db) as statements:
         recovered = await conversation_run_queue_worker.recover_conversation_queue()
 
-    # Then one exact claim is forwarded using an ID-only Input projection.
     assert recovered == 1 and launched == [case.queued]
     collector = [
         sql

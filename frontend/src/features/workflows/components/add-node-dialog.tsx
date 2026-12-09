@@ -12,7 +12,6 @@ import { ADDABLE_KINDS, NODE_ICONS } from '../lib/node-catalog'
 
 export type AddChoice = { type: AddableType; agentId?: string; label?: string }
 
-/** Search node kinds and the agents the person can use; one list, keyboard friendly. */
 export function AddNodeDialog({
   open,
   onOpenChange,
@@ -51,7 +50,6 @@ function AddNodeDialogInner({
     onOpenChange(false)
   }
   const AgentIcon = NODE_ICONS.agent
-  // Kinds that run an agent start on the first agent the person can use (changed in settings).
   const firstAgent = agents.data?.[0]
   return (
     <DialogShell open={open} onOpenChange={onOpenChange} size="md">

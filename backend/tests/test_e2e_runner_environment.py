@@ -9,9 +9,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-import e2e_runner_environment as environment_module  # noqa: E402
-from e2e_runner_contract import E2eContractError, Project, build_e2e_dsns  # noqa: E402
-from e2e_runner_environment import assert_node22, build_lane_environment  # noqa: E402
+import e2e_runner_environment as environment_module
+from e2e_runner_contract import E2eContractError, Project, build_e2e_dsns
+from e2e_runner_environment import assert_node22, build_lane_environment
 
 
 def _environment(tmp_path: Path, project: Project = "scripted-smoke") -> dict[str, str]:
@@ -89,13 +89,10 @@ def test_server_timezone_matches_the_utc_browser(
 def test_isolated_next_build_directory_uses_dot_next_component(
     tmp_path: Path, project: Project
 ) -> None:
-    # Given: every supported isolated project.
     environment = _environment(tmp_path, project)
 
-    # When: the runner derives its Next output directory.
     build_directory = Path(environment["E2E_NEXT_BUILD_DIR"])
 
-    # Then: Next sees its standard ignored build component and never the watched legacy path.
     assert build_directory == tmp_path / "frontend" / ".next" / project
     assert build_directory.parent.name == ".next"
     assert tmp_path / "frontend" / "next" / project != build_directory

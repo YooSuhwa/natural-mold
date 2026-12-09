@@ -36,7 +36,7 @@ async def test_enforce_hides_fully_granted_skill_of_another_org(client: AsyncCli
         db.add(Organization(id=other_org, tenant_id=TEST_TENANT_ID, name="Other", slug="other"))
         await db.commit()
     await _move_skill(skill_id, org_id=other_org)
-    await _share(skill_id, org=other_org)  # granted in the DB and in OpenFGA alike
+    await _share(skill_id, org=other_org)
     use_authz.append(_enforce(*_all_skill_grants(f"skill:{skill_id}")))
     detail = await client.get(f"/api/skills/{skill_id}")
     assert detail.status_code == 404
@@ -47,8 +47,6 @@ async def test_enforce_hides_fully_granted_skill_of_another_org(client: AsyncCli
 async def test_enforce_platform_skill_follows_the_allowed_org_answer(
     client: AsyncClient, use_authz
 ):
-    # FakeAuthz stands for OpenFGA's computed answer: can_use/can_view on a platform
-    # skill exist only through the org's allowed_org fan-out tuple (model.fga).
     skill_id = await _skill(name="platform")
     await _move_skill(skill_id, is_system=True, org_id=None, tenant_id=None)
     obj = f"skill:{skill_id}"
@@ -63,7 +61,7 @@ async def test_enforce_platform_skill_follows_the_allowed_org_answer(
 async def test_enforce_create_then_get_reads_its_own_write(
     client: AsyncClient, use_authz, monkeypatch
 ):
-    monkeypatch.setattr("app.database.async_session", TestSession)  # outbox apply sessions
+    monkeypatch.setattr("app.database.async_session", TestSession)
     store = OwnerModelStore()
     use_authz.append(AuthzService(store, mode="enforce"))
     body = {"name": "fresh", "description": "d", "content": _skill_md("fresh")}
@@ -80,7 +78,7 @@ async def test_enforce_create_then_get_reads_its_own_write(
 async def test_lifecycle_tuples_are_queued_not_written_before_apply():
     store = OwnerModelStore()
     context = unit_context(TEST_USER_ID)
-    await _skill(name="seed")  # caller membership
+    await _skill(name="seed")
     async with TestSession() as db:
         skill = await create_test_text_skill(
             db,

@@ -248,8 +248,6 @@ function RoomTaskCards({
   const t = useTranslations('roomTimeline.assignments')
   const label = useRoomParticipantLabel()
   const [receipt, setReceipt] = useState<FollowupReceipt | null>(null)
-  // A successful follow-up can replace its source attempt before the receipt arrives.
-  // Keep only the verified disposition with its request and task, never the instruction.
   const receive: RoomFollowupAction | undefined =
     onFollowup &&
     (async (source, text, id) => {

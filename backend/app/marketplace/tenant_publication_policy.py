@@ -8,7 +8,7 @@ from app.models.organization import Tenant
 from app.schemas.tenant_publication import TenantPublishPolicy
 
 SETTING: Final = "marketplace_tenant_publish"
-DEFAULT_POLICY: Final[TenantPublishPolicy] = "approval"  # 10.2 / S05: 기본 승인
+DEFAULT_POLICY: Final[TenantPublishPolicy] = "approval"
 _ADAPTER: Final = TypeAdapter(TenantPublishPolicy)
 
 

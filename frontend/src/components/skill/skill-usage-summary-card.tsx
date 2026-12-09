@@ -1,10 +1,5 @@
 'use client'
 
-/**
- * 스킬 축 usage 30일 요약 (Phase 3 §3.1/§5, D3 — 실측 귀속만).
- * 평가 런의 실제 LLM 토큰/비용 + 채팅 execute_in_skill 실행 횟수.
- */
-
 import { useTranslations } from 'next-intl'
 
 import { Skeleton } from '@/components/ui/skeleton'

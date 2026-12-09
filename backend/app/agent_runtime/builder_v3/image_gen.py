@@ -47,7 +47,6 @@ async def is_image_generation_available() -> bool:
     ADR-019: 운영자가 System LLM 설정에서 image 슬롯(credential + model)을
     선택했으면 True. node가 이 결과로 phase 진입을 결정한다.
     """
-    # TODO(8.9): filter tenant_id IS NULL once per-company system LLM overrides land.
     async with platform_session("system_llm.resolve", maker=async_session) as db:
         try:
             await resolve_system_model(db, "image")
@@ -78,7 +77,7 @@ def public_url_for(session_id: str, filename: str) -> str:
 
 def resolve_local_path(session_id: str, filename: str) -> Path | None:
     """공개 URL의 filename으로 디스크 경로를 찾는다 (라우터에서 서빙용)."""
-    safe = Path(filename).name  # path traversal 방어
+    safe = Path(filename).name
     candidate = _builder_image_dir(session_id) / safe
     if candidate.exists() and candidate.is_file():
         return candidate
@@ -98,7 +97,6 @@ async def generate_agent_image(
     Raises:
         ImageGenerationError: provider 미설정 또는 호출 실패
     """
-    # TODO(8.9): filter tenant_id IS NULL once per-company system LLM overrides land.
     async with platform_session("system_llm.resolve", maker=async_session) as db:
         try:
             resolved = await resolve_system_model(db, "image")
@@ -169,7 +167,6 @@ async def generate_agent_image(
     except RuntimeError as exc:
         raise ImageGenerationError(str(exc)) from exc
 
-    # 파일 확장자 magic bytes로 판별
     if image_bytes[:3] == b"\xff\xd8\xff":
         ext = "jpg"
     elif image_bytes[:4] == b"RIFF" and image_bytes[8:12] == b"WEBP":

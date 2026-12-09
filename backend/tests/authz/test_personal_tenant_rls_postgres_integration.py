@@ -47,7 +47,7 @@ async def client(lab: RlsLab) -> AsyncIterator[AsyncClient]:
     app = create_app()
 
     async def request_session() -> AsyncGenerator[AsyncSession, None]:
-        async with tenant_session(None, maker=maker) as db:  # production get_db semantics
+        async with tenant_session(None, maker=maker) as db:
             yield db
 
     app.dependency_overrides[get_db] = request_session
@@ -102,7 +102,6 @@ async def test_personal_signup_commits_its_company_under_forced_rls(
     assert kind == "personal"
     assert roles == {"admin"}
     assert {"tenant.create", "tenant.member_add", "auth.register"} <= actions
-    # The new account resolves its own company context through the app role.
     scoped = await client.get("/api/access-requests", params={"box": "outbox"})
     assert scoped.status_code == 200, scoped.text
 

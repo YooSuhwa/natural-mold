@@ -59,7 +59,7 @@ class OrgRef:
     tenant_id: UUID
     name: str
     settings: dict[str, JsonValue]
-    tenant_kind: str = "company"  # plan 15 (Q5): the experience-memory default
+    tenant_kind: str = "company"
 
 
 @dataclass(frozen=True, slots=True)

@@ -16,7 +16,6 @@ from typing import Any, Final
 from app.guardrails.rules import RuleSet
 
 LEGACY_PII_TYPE: Final = "pii"
-# PIIMiddleware ``pii_type`` → the guardrail entity the common pack reports.
 _ENTITIES: Final[Mapping[str, str]] = {"email": "EMAIL", "credit_card": "CARD", "ip": "IP"}
 
 

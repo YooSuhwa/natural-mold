@@ -46,9 +46,6 @@ _AG_UI_INPUT_FIELDS = frozenset(
 def _safe_validation_details(
     exc: RequestValidationError, declared: Mapping[str, Collection[str]]
 ) -> list[dict[str, object]]:
-    # A union error can repeat the supplied discriminator in its message and context.
-    # A nested location may also contain a submitted object key. Expose only the
-    # public input field whose value needs correction.
     fields: dict[tuple[str, ...], str] = {}
     for error in exc.errors():
         location = tuple(error.get("loc", ()))
@@ -63,8 +60,6 @@ def _safe_validation_details(
 
 
 def _room_validation_fields(route: APIRoute) -> dict[str, Collection[str]]:
-    # Use only names from the route definition. Extra body keys and nested
-    # locations originate in the request and must not be echoed in diagnostics.
     def model_fields(annotation: object) -> Collection[str]:
         if isinstance(annotation, type) and issubclass(annotation, BaseModel):
             return annotation.model_fields.keys()
@@ -85,7 +80,6 @@ def _internal_error_response(request: Request) -> JSONResponse:
     return JSONResponse(
         status_code=500,
         content={"error": {"code": "INTERNAL_ERROR", "message": "서버 오류가 발생했습니다"}},
-        # The outer server-error handler may respond before request middleware can.
         headers=room_response_headers(request.scope["path"]),
     )
 
@@ -128,7 +122,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             }
             if protected:
                 event["request_id_override"] = str(uuid.uuid4())
-            if org_context is None:  # denied before a company was resolved
+            if org_context is None:
                 await audit_service.record_platform_event_best_effort(**event)
             else:
                 await audit_service.record_event_best_effort(tenant=org_context, **event)
@@ -141,7 +135,6 @@ def register_exception_handlers(app: FastAPI) -> None:
     async def execution_proof_error_handler(
         request: Request, exc: ExecutionProofError
     ) -> JSONResponse:
-        # Canonical execution-order violations are conflicts, never 500s.
         template = getattr(request.scope.get("route"), "path", "")
         logger.warning(
             "execution proof denied: %s %s",
@@ -225,7 +218,5 @@ def register_exception_handlers(app: FastAPI) -> None:
         template = getattr(request.scope.get("route"), "path", "")
         if room_log_route(template) is None:
             raise exc
-        # A SQL exception may carry search text and identifiers as bind parameters.
-        # Handle it before the server's catch-all also logs the full exception.
         logger.error("Database error on %s (%s)", template, type(exc).__name__)
         return _internal_error_response(request)

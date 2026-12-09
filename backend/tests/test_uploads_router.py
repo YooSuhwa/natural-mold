@@ -30,8 +30,6 @@ async def test_upload_text_file_roundtrip(client: AsyncClient, tmp_path: Path):
     assert body["size_bytes"] == 8
     assert body["url"].startswith("/api/uploads/")
 
-    # GET serves the bytes back with nosniff. text/* is NOT inline-safe (could be
-    # html/script in our origin), so it's served as an attachment (download).
     upload_id = body["id"]
     resp = await client.get(f"/api/uploads/{upload_id}")
     assert resp.status_code == 200
@@ -59,8 +57,6 @@ async def test_get_upload_disposition_inline_only_for_preview_safe_types(
         ("a.png", "image/png", "inline"),
         ("b.svg", "image/svg+xml", "attachment"),
         ("c.html", "text/html", "attachment"),
-        # The mime is client-supplied: case + params must not bypass the svg
-        # exclusion into an inline (scriptable) render.
         ("d.svg", "image/svg+XML", "attachment"),
         ("e.svg", "image/svg+xml; charset=utf-8", "attachment"),
     ]
@@ -93,7 +89,6 @@ async def test_get_upload_content_404_for_non_text(client: AsyncClient, tmp_path
     settings.upload_dir = str(tmp_path / "uploads")
     files = {"file": ("a.png", io.BytesIO(b"\x89PNG\r\n"), "image/png")}
     upload_id = (await client.post("/api/uploads", files=files)).json()["id"]
-    # Non-text uploads have no text body (images/pdf preview from the URL).
     assert (await client.get(f"/api/uploads/{upload_id}/content")).status_code == 404
 
 
@@ -127,7 +122,6 @@ async def test_get_upload_other_user_is_404(client: AsyncClient, db: AsyncSessio
     )
     await db.commit()
 
-    # ``client`` is authenticated as TEST_USER_ID — not the owner.
     resp = await client.get(f"/api/uploads/{upload_id}")
     assert resp.status_code == 404
 

@@ -120,8 +120,6 @@ async def test_real_prepared_chat_adapter_freezes_and_tracks_only_linked_child(
     context = seeded.graph.context
     run = await db.get(ConversationRun, seeded.run_id)
     assert run is not None
-    # The canned adapter seed predates immutable participant identities.
-    # Enter through the actual chat admission to capture the owner and child pins.
     await db.delete(run)
     await db.commit()
     accepted = await admit_chat_execution(

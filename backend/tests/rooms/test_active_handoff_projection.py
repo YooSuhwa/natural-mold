@@ -214,8 +214,6 @@ async def test_office_only_returns_the_authorized_pinned_result_and_material(
 
     completed, _ = await _finish_and_publish(client, scene, successor.id)
     assert completed.status == "completed"
-    # Use the same assignment and requester for both reads. The second policy
-    # revokes the successor agent's run grant while preserving room membership.
     revoked = direct_work_authz(scene.room, [first])
     async with TestSession() as db:
         await project_room_statuses(db, scene.actor, scene.room.id)

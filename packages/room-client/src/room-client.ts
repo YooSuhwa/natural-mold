@@ -148,7 +148,6 @@ async function observeOnce(
   }
 }
 
-/** Cancel backoff when the room closes, including after Retry-After. */
 function wait(delay: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal.aborted) return resolve()

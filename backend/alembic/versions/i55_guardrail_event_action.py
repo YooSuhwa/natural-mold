@@ -16,6 +16,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # PostgreSQL rejects narrowing when a longer audit value exists, preserving the rows.
     with op.batch_alter_table("guardrail_events") as batch:
         batch.alter_column("action", existing_type=sa.String(32), type_=sa.String(10))

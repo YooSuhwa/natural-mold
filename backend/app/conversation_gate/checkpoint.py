@@ -61,8 +61,6 @@ from app.conversation_gate.room_question_fields import room_question_runtime_ena
 from app.conversation_gate.stream_text import checked_message_text
 
 _MAX_ITEMS = 512
-# A new text-only run can read completed tool messages. Its graph has no consumers for
-# these structured working channels and must not inherit their original-bearing blobs.
 _TOOL_WORKING_STATE = {"files", "todos", "_blob_payloads"}
 _MEMORY_NODE = "MemoryMiddleware.before_agent"
 _TODO_NODE = "TodoListMiddleware.after_model"
@@ -92,7 +90,6 @@ def _approval_dispatch_paths(graph: Any, approval_nodes: set[str]) -> frozenset[
         return frozenset()
     edges = {(edge.source, edge.target) for edge in graph.get_graph().edges}
     senders = {node for node in approval_nodes if (node, "tools") in edges}
-    # Deep Agents emits Send from the final Todo hook after HITL has approved the call.
     if (_TODO_NODE, "tools") in edges and any(
         (node, _TODO_NODE) in edges for node in approval_nodes
     ):
@@ -108,8 +105,6 @@ def _approval_dispatch_paths(graph: Any, approval_nodes: set[str]) -> frozenset[
 def _previous_run_state(
     saved: CheckpointTuple, nodes: set[str]
 ) -> tuple[Checkpoint, list[PendingWrite]]:
-    # Reload the memo from this run's authorized mount. Remove prior versions as well as
-    # values: PostgreSQL resolves immutable blobs through the version on the *new* row.
     omitted = _TOOL_WORKING_STATE | {"memory_contents"}
     retired_memory = _MEMORY_NODE not in nodes
     if retired_memory:
@@ -171,7 +166,6 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
 
     def bind_graph(self, graph: Any, *, memory_sources: Sequence[str] | None = None) -> None:
         self._memory_sources = frozenset(memory_sources or ())
-        # Bind to server-compiled names, including the middleware actually installed on this agent.
         self._nodes.update(graph.nodes)
         self._channels.update(graph.channels)
         self._room_question = room_question_runtime_enabled(self.policy) and room_question_bound(
@@ -216,9 +210,7 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
             or self._clock_paths
             or self._room_news
         ):
-            # LangGraph keeps interrupt/resume as task writes, outside graph.channels.
             self._channels.update({INTERRUPT, RESUME})
-            # On resume the graph remembers which channel versions its interrupt observed.
             self._nodes.add(INTERRUPT)
 
     def with_allowlist(
@@ -252,7 +244,6 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
             if key in values:
                 _require(values[key] == expected and expected is not None)
                 identity[key] = _uuid(expected)
-        # The Postgres saver implicitly persists extra configurable and metadata scalar fields.
         return {"configurable": identity}
 
     def _metadata(self, meta: CheckpointMetadata) -> CheckpointMetadata:
@@ -411,7 +402,6 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         ]
 
     async def _tuple(self, saved: CheckpointTuple) -> CheckpointTuple:
-        # Treat older checkpoint contents as input under the current run's pinned policy.
         checkpoint: Checkpoint = saved.checkpoint
         pending = saved.pending_writes or []
         metadata = self._metadata(saved.metadata)
@@ -434,7 +424,7 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         self,
         config: RunnableConfig | None,
         *,
-        filter: dict[str, Any] | None = None,  # noqa: A002
+        filter: dict[str, Any] | None = None,
         before: RunnableConfig | None = None,
         limit: int | None = None,
     ) -> AsyncIterator[CheckpointTuple]:
@@ -470,7 +460,6 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         checked = self._config(config)
         checkpoint_id = _uuid(checkpoint["id"])
         _require(checkpoint_id not in self._pending)
-        # LangGraph may submit writes for this ID while its snapshot is still being inspected.
         done = self._pending[checkpoint_id] = asyncio.Event()
         try:
             async with _inspection():
@@ -541,8 +530,6 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         checkpoint_id = checked.get("configurable", {}).get("checkpoint_id", "")
         if pending := self._pending.get(checkpoint_id):
             await pending.wait()
-        # LangGraph can submit tasks for a later superstep even when its snapshot never ran.
-        # In particular, a rejected predecessor must not leave orphan Postgres task rows.
         _require(checkpoint_id in self._committed)
         await self.upstream.aput_writes(checked, safe, task_id, task_path)
 

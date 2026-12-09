@@ -53,8 +53,6 @@ def _visible_message(
     name = _saved_field(message, "name")
     extra = _saved_field(message, "additional_kwargs")
     response = _saved_field(message, "response_metadata")
-    # Harness notifications (including summaries) can have a human *role*.
-    # The two named model-only notes are normally injected after checkpointing.
     if (
         (isinstance(name, str) and name in _MODEL_INPUT_NAMES)
         or (isinstance(extra, Mapping) and extra.get("lc_source"))
@@ -79,15 +77,12 @@ def _visible_message(
         call_id = _saved_field(message, "tool_call_id")
         if not isinstance(call_id, str) or not call_id or name == "ToolSelectionResponse":
             return None
-        # The journal's public tool result is authoritative. A checkpoint may hold
-        # private documents, memory, model-only feedback or an unverified MCP widget.
         result.update(toolCallId=call_id, content="")
     else:
         content = _saved_field(message, "content")
         result["content"] = (
             content_to_text(content) if isinstance(content, (str, dict, list)) else ""
         )
-        # The selector occasionally returns its schema as an assistant text response.
         if (
             role == "assistant"
             and '"tools"' in result["content"]
@@ -166,7 +161,6 @@ def legacy_user_messages(
     submitted = messages[-1]
     if (submitted.get("type") or submitted.get("role")) not in ("human", "user"):
         return []
-    # Match the stable legacy-state ID when the old trace had no client message ID.
     index = len(messages) - 1
     result = _visible_message(
         submitted,

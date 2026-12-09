@@ -20,8 +20,6 @@ const MASK = '[이메일]'
 const TIMEOUT = 90_000
 
 async function observeDisplay(send) {
-  // Use the browser monotonic clock at the actual click and the first rendering of this answer.
-  // Accumulate only timestamps and booleans, never the submitted value.
   await send.evaluate((button, markers) => {
     const sample = { clicked: null, firstSafe: null, final: null, partial: false, exposed: false,
       userExposed: false, partialBodyLengths: [] }
@@ -64,7 +62,6 @@ async function expectVisibleAnswer(expect, assistant, answer) {
     return
   }
   const body = assistant.locator('.prose-chat')
-  // The chat renderer uses a bold paragraph for Markdown headings.
   await expect(body.locator('p').first()).toHaveClass(/font-bold/)
   await expect(body.locator('p')).toHaveText([PREFIX, ...answer.split('\n\n').slice(1)])
 }
@@ -163,8 +160,6 @@ async function runSample(ctx, agent, mode) {
   assert.equal(reconnect.status(), 200)
   const reconnectWire = await reconnect.text()
   await writeFile(path.join(outDir, mode + '-reconnected-sse.txt'), reconnectWire)
-  // A socket reconnect validates its cursor and replays a full SDK sequence starting
-  // with RUN_STARTED. The paginated events API above returns just the suffix.
   const reconnected = parseSse(reconnectWire)
   assert.equal(reconnected[0].event.type, 'RUN_STARTED')
   assert.deepEqual(replayEvidence(reconnected), replayEvidence(frames))

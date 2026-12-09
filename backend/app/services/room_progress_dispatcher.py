@@ -57,11 +57,10 @@ class RoomProgressDispatcher:
             if work in self.active:
                 return
         if work in self.active:
-            # A real commit racing a scan needs one more pass after its current transaction.
             self.dirty.add(work)
             return
         if work not in self.pending and len(self.pending) >= self.capacity:
-            return  # The leader will find the committed trace again.
+            return
         self.pending[work] = None
         if horizon is not None:
             self.recent[work] = (horizon, asyncio.get_running_loop().time() + _RETRY_SECONDS)
@@ -73,14 +72,12 @@ class RoomProgressDispatcher:
     def _launch(self) -> None:
         while self.open and self.pending and len(self.active) < self.concurrency:
             work, _ = self.pending.popitem(last=False)
-            # No worker fence, request-scoped FGA cache, current session or API credentials
-            # cross the commit. The tenant actor identifies the work for fresh runtime checks.
             self.active[work] = asyncio.create_task(self._run(work), context=Context())
 
     async def _run(self, work: _Work) -> None:
         try:
             await _recover(*work)
-        except Exception as error:  # noqa: BLE001 - one interrupted assignment cannot stall peers
+        except Exception as error:
             logger.warning(
                 "Room progress deferred run_id=%s error=%s", work[1], type(error).__name__
             )
@@ -113,7 +110,7 @@ def start_room_progress() -> None:
 
 
 async def stop_room_progress() -> None:
-    global _scan_after  # noqa: PLW0603 - discard the process-local scan position at shutdown
+    global _scan_after
     await _dispatcher.close()
     _scan_after = None
 
@@ -135,14 +132,10 @@ async def _candidates(
     physical, request, assignment = RoomAssignmentRun, RoomRequest, RoomAssignment
     run_key = cast(run.id, String)
     trace_key = trace.assistant_msg_id
-    # SQLite stores native UUID columns without hyphens; PostgreSQL's indexed trace key
-    # matches the canonical text of the run UUID directly.
     matching_trace = (
         (trace_key == run_key) if is_postgres(db) else (func.replace(trace_key, "-", "") == run_key)
     )
     if is_postgres(db):
-        # Old traces may contain a scalar or object. Pass only arrays to the set-returning
-        # function so such a trace cannot prevent discovery of other Rooms.
         payload = case(
             (func.json_typeof(cast(chunk.events, JSON)) == "array", cast(chunk.events, JSON)),
             else_=literal([], type_=JSON),
@@ -155,8 +148,6 @@ async def _candidates(
         )
         frames = func.json_each(payload).table_valued(column("value", JSON), column("type", String))
         frame = type_coerce(case((frames.c.type == "object", frames.c.value), else_="{}"), JSON)
-    # A control frame in a mixed flush is unmarked. A takeover must only rediscover
-    # chunks containing at least one privately stamped message from its own generation.
     checked = (
         select(1)
         .select_from(frames)
@@ -245,7 +236,7 @@ async def _candidates(
 
 async def recover_room_progresses() -> None:
     """Leader fallback for a lost wake, queued-work overflow, or process replacement."""
-    global _scan_after  # noqa: PLW0603 - rotate the bounded leader scan across running Rooms
+    global _scan_after
     if not room_text_commands_available() or not _dispatcher.open:
         return
     async with platform_session("rooms.progress_projection") as db:

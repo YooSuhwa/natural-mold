@@ -1,17 +1,5 @@
 'use client'
 
-/**
- * Daily spend trend chart (M10).
- *
- * Plain SVG by design — the M9 health-history-chart establishes the pattern
- * (viewBox + path, < 100 data points, status-coloured points) and adding a
- * 60kB chart dependency for one line + one path violates "Minimal Impact".
- *
- * Renders a single metric (cost / tokens / requests) over time. Entries are
- * expected to be sorted ascending by date, but we tolerate gaps by treating
- * missing dates as zero rather than breaking the line.
- */
-
 import { useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 
@@ -24,7 +12,6 @@ interface SpendLineChartProps {
   data: UsageDailyEntry[]
   metric: UsageMetric
   className?: string
-  /** Optional override of the chart label shown above the y-axis hint. */
   label?: string
 }
 
@@ -86,7 +73,6 @@ export function SpendLineChart({ data, metric, className, label }: SpendLineChar
         )} L ${PAD_X.toFixed(1)} ${(H - PAD_Y).toFixed(1)} Z`
       : ''
 
-  // 4 evenly spaced y-axis ticks for context.
   const ticks = [0, 0.33, 0.66, 1].map((t) => min + t * (max - min))
 
   const accent = USAGE_METRIC_ACCENT[metric]
@@ -109,7 +95,6 @@ export function SpendLineChart({ data, metric, className, label }: SpendLineChar
         role="img"
         aria-label={`${heading} trend chart`}
       >
-        {/* Y-axis grid */}
         {ticks.map((tick, i) => {
           const y = yScale(tick)
           return (
@@ -134,11 +119,8 @@ export function SpendLineChart({ data, metric, className, label }: SpendLineChar
             </g>
           )
         })}
-        {/* Filled area under the curve */}
         <path d={areaPath} fill={accent} fillOpacity="0.12" />
-        {/* Line */}
         <path d={linePath} fill="none" stroke={accent} strokeWidth="1.75" strokeLinejoin="round" />
-        {/* Points with native tooltip */}
         {sorted.map((d, i) => {
           const x = PAD_X + xStep * i
           const v = metricValue(d, metric)
@@ -159,7 +141,6 @@ export function SpendLineChart({ data, metric, className, label }: SpendLineChar
           )
         })}
       </svg>
-      {/* X-axis labels — show first / mid / last to avoid overlap */}
       {sorted.length > 0 && (
         <div className="mt-1 flex justify-between moldy-ui-micro text-muted-foreground">
           <span>{sorted[0].date}</span>

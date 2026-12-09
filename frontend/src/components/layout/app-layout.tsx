@@ -15,9 +15,7 @@ import { AppHeader } from '@/components/layout/app-header'
 import { OnboardingDialog } from '@/components/auth/OnboardingDialog'
 import { AssistantSideChatProvider } from '@/components/agent/assistant-side-chat-provider'
 
-/** Routes that must render bare (no sidebar/header) — public visitor pages. */
 const BARE_ROUTE_PREFIXES = ['/shared/', '/invite/'] as const
-/** Auth pages render their own centered layout — no sidebar/header. */
 const BARE_ROUTES = new Set<string>(['/login', '/register'])
 
 function OfficeLoginReturn() {
@@ -44,10 +42,6 @@ export function AppLayout({
     BARE_ROUTE_PREFIXES.some((prefix) => pathname?.startsWith(prefix))
   const isSettingsRoute = pathname === '/settings' || pathname?.startsWith('/settings/')
 
-  // QueryProvider and TooltipProvider live outside the bare/full conditional so
-  // the QueryClient instance survives route transitions (e.g. /login → /).
-  // If they were inside each branch, React would unmount+remount them on every
-  // auth-state change, destroying the cache and causing a loading flash.
   return (
     <QueryProvider>
       {pathname === '/' && <OfficeLoginReturn />}

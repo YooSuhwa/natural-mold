@@ -119,8 +119,6 @@ async def test_resolver_rejects_other_users_explicit(db: AsyncSession) -> None:
     result = await resolve_credential_for_model(
         db, model, other_cred.id, unit_context(TEST_USER_ID)
     )
-    # Explicit-but-invalid does NOT silently fall through to default — the
-    # mismatch usually indicates stale UI state and we want it surfaced.
     assert result is None
 
 

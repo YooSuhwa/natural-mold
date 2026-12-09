@@ -36,11 +36,11 @@ from app.schemas.readiness import (
 from app.services import readiness_service
 
 router = APIRouter(prefix="/api/agents", tags=["agents"])
-SUMMARY_RATE = "60/minute"  # dashboard refreshes, per caller (each call checks <= 50 agents)
-NOTIFY_RATE = "10/minute"  # a button press; the notice itself merges for 24 hours
+SUMMARY_RATE = "60/minute"
+NOTIFY_RATE = "10/minute"
 
 
-caller_rate_key = caller_key("readiness-summary")  # per (company, user), I-08
+caller_rate_key = caller_key("readiness-summary")
 
 
 @router.post(
@@ -103,5 +103,4 @@ async def notify_readiness_owner(
         for item in readiness.items
         if item.result == "owner_must_connect" and item.owner_credential is not None
     }
-    # Each owner's credential and membership are read in the owner's company session.
     return OwnerNotifyResponse(notified=await owner_needed_count(owners))

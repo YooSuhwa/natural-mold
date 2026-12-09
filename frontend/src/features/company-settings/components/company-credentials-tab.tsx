@@ -24,7 +24,6 @@ import type { TenantCredential } from '@/lib/types/tenant-admin'
 import { CompanyCredentialDialog } from './company-credential-dialog'
 import { useOrgNames } from './org-multi-select'
 
-/** S07 "공용 자격증명" (`scope=tenant`): values are never shown, only field names. */
 export function CompanyCredentialsTab({ tenantId }: { tenantId: string }) {
   const t = useTranslations('orgAdmin.companySettings.credentials')
   const errorMessage = useOrgErrorMessage()

@@ -54,7 +54,6 @@ async def test_platform_reads_only_routing_ids_and_hands_each_row_to_its_tenant(
     actor_col: str | None,
 ) -> None:
     module = importlib.import_module(f"app.services.{module_name}")
-    # Two companies with unrelated actor IDs make using the preceding row's scope observable.
     rows = [(uuid4(), uuid4(), uuid4(), uuid4()) for _ in range(2)]
     routed = []
     scopes = []

@@ -440,7 +440,7 @@ def _reject_external_seal(
         os.close(descriptor)
     if not isinstance(pointer, dict):
         raise LedgerError("final-attempt pointer cannot be trusted")
-    status = pointer.get("status")
+    pointer_status = pointer.get("status")
     base = {"schema_version", "attempt_id", "attempt_dir", "status", "head"}
     extras = {
         "open": set(),
@@ -449,8 +449,9 @@ def _reject_external_seal(
         "reopened": {"transition_id", "frozen_inventory", "seal_id", "seal_sha256"},
     }
     if (
-        status not in extras
-        or set(pointer) != base | extras[str(status)]
+        not isinstance(pointer_status, str)
+        or pointer_status not in extras
+        or set(pointer) != base | extras[pointer_status]
         or canonical_line(pointer) != payload
         or pointer.get("schema_version") != 1
         or not isinstance(pointer.get("attempt_id"), str)
@@ -472,7 +473,6 @@ def _reject_external_seal(
     if "frozen_inventory" in pointer and not _valid_inventory(pointer["frozen_inventory"]):
         raise LedgerError("final-attempt pointer inventory is invalid")
     pointer_attempt = pointer["attempt_id"]
-    pointer_status = pointer["status"]
     if pointer_status in {"open", "sealed"} and active_attempt != pointer_attempt:
         raise LedgerError("final-attempt pointer disagrees with lifecycle relations")
     if pointer_status in {"abandoned", "reopened"} and active_attempt is not None:
@@ -552,9 +552,7 @@ def _pending_lifecycle_journal(evidence_lock: EvidenceWriterLock) -> dict[str, J
         ):
             raise LedgerError("lifecycle journal directory is unsafe")
         pending: dict[str, JSONValue] | None = None
-        for name in sorted(
-            os.listdir(directory)  # noqa: PTH208 - descriptor-bound enumeration
-        ):
+        for name in sorted(os.listdir(directory)):
             if not name.endswith(".json"):
                 raise LedgerError("lifecycle journal namespace is unsafe")
             descriptor = os.open(

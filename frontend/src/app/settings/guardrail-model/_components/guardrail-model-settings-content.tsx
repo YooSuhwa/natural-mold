@@ -43,11 +43,6 @@ const URL_ERROR_REASONS = [
   'query_or_fragment',
 ] as const
 
-/**
- * Guardrail model service (guardrail-minimum-plan.md §2.1): turn the Korean model pack on or
- * off, point it at a pii-detector service and test the address. super_user only; the backend
- * enforces it, this guard only avoids 403 noise for a bookmarked URL.
- */
 export function GuardrailModelSettingsContent() {
   const t = useTranslations('guardrailModel')
   const router = useRouter()
@@ -86,8 +81,6 @@ function GuardrailModelSettings() {
       {isLoading || !setting ? (
         <p className="text-sm text-muted-foreground">{t('loading')}</p>
       ) : (
-        // Remount on a new server value so the form never keeps a stale copy after a save,
-        // a reset or another operator's change.
         <SettingForm
           key={`${setting.source}|${setting.updated_at ?? ''}|${setting.environment_url}`}
           setting={setting}

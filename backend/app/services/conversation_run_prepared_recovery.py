@@ -95,8 +95,6 @@ async def _candidates(
     if run_id is not None:
         query = query.where(ConversationRun.id == run_id)
     elif not settings.prepared_run_lease_enabled:
-        # A rollback of new materializations does not erase a Room's previously
-        # committed lease. A lost one still has to release its assignment slot.
         query = query.where(Conversation.source.in_((INDEPENDENT_JOB_SOURCE, ROOM_SOURCE)))
     result = await db.execute(query)
     return list(result.all())
@@ -128,8 +126,6 @@ async def _terminalize(
             )
             run = await lock_executable_run(db, target)
         if run is None:
-            # Gateway denied (archived org, suspended tenant, revoked membership):
-            # worker loss must still terminalize, via the narrow terminal-only path.
             await db.rollback()
             async with sessions() as denied:
                 return await terminalize_denied_orphan(
@@ -158,7 +154,6 @@ async def terminalize_orphaned_prepared_runs(
 ) -> list[uuid.UUID]:
     """Terminalize every orphaned paired run; return the terminalized run IDs."""
 
-    # conversation_run_worker imports the sweep module — keep the import call-local.
     from app.services.conversation_run_worker import get_run_task_registry
 
     tasks = get_run_task_registry()
@@ -186,6 +181,6 @@ async def terminalize_orphaned_prepared_runs(
                 stale_before=stale_before,
             ):
                 failed.append(row.id)
-        except Exception:  # noqa: BLE001 - isolate rows; the next sweep retries
+        except Exception:
             logger.exception("prepared run recovery failed run_id=%s", row.id)
     return failed

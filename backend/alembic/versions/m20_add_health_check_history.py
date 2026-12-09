@@ -24,11 +24,6 @@ branch_labels = None
 depends_on = None
 
 
-# ---------------------------------------------------------------------------
-# Helpers — dialect-aware UUID column type and timestamp default.
-# ---------------------------------------------------------------------------
-
-
 def _uuid_col() -> sa.types.TypeEngine:
     bind = op.get_bind()
     if bind.dialect.name == "postgresql":
@@ -59,11 +54,6 @@ def _has_index(table: str, name: str) -> bool:
     return any(ix["name"] == name for ix in inspector.get_indexes(table))
 
 
-# ---------------------------------------------------------------------------
-# upgrade / downgrade
-# ---------------------------------------------------------------------------
-
-
 def upgrade() -> None:
     uuid_type = _uuid_col()
     now_default = _utc_now_default()
@@ -87,9 +77,7 @@ def upgrade() -> None:
             ),
         )
 
-    if not _has_index(
-        "health_check_history", "ix_health_check_history_target_checked_at"
-    ):
+    if not _has_index("health_check_history", "ix_health_check_history_target_checked_at"):
         op.create_index(
             "ix_health_check_history_target_checked_at",
             "health_check_history",
@@ -98,9 +86,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    if _has_index(
-        "health_check_history", "ix_health_check_history_target_checked_at"
-    ):
+    if _has_index("health_check_history", "ix_health_check_history_target_checked_at"):
         op.drop_index(
             "ix_health_check_history_target_checked_at",
             table_name="health_check_history",

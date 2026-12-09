@@ -37,8 +37,8 @@ from app.models.conversation_run import ConversationRun
 from app.models.room_work import RoomAssignment
 from app.models.room_work_wait import RoomQuestionWait
 from app.services.ag_ui_pending_checkpoint import (
-    _journal_namespaces,  # noqa: PLC2701
-    _selected_head,  # noqa: PLC2701
+    _journal_namespaces,
+    _selected_head,
     decode_pending_checkpoint,
 )
 from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
@@ -146,8 +146,6 @@ async def _paused_cells(
     namespaces = await _journal_namespaces(db, run.conversation_id, run.id, pending)
     if namespaces is None:
         return []
-    # Normalized action_requests alone cannot prove that the graph called the
-    # canonical Room ask tool. Retain the native field only for its actual task cell.
     cells = read_task_statuses(saved.pending_writes or ())
     result: list[service.PendingInterrupt] = []
     for item in pending.interrupts:
@@ -405,8 +403,6 @@ async def record_room_wait(
             or wait.assignment_id != room_context.assignment_id
         ):
             return None
-    # Retain only the slot identifiers, so a reader can authenticate siblings of the
-    # run's primary interrupt without opening the checkpointer or exposing its cells.
     await _stamp_run_member(db, run.id, "room_interrupts", dict.fromkeys(sorted(kinds), True))
     if approvals:
         rows = await service.record_pending(

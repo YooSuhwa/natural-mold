@@ -87,7 +87,7 @@ def order_connection_guard[T](
         return middleware
     merged = _merged(interrupt_on, permissions)
     if merged is None:
-        return middleware  # no approval step: the guard keeps its own slot
+        return middleware
     guard.take_slot(HITL_SLOT)
     rest = [m for m in middleware if m is not guard]
     return [*rest, GuardedApprovalMiddleware(interrupt_on=merged), guard]
@@ -119,12 +119,10 @@ def settle_connection_guard_approval[T](
     if index is None:
         if merged is None:
             return middleware
-        # The policy gained approvals after ordering: take the slot now.
         guard.take_slot(HITL_SLOT)
         at = list(middleware).index(guard)
         return [*middleware[:at], GuardedApprovalMiddleware(interrupt_on=merged), *middleware[at:]]
     if merged is None:
-        # Nothing is asked any more (an unattended run, say): the guard keeps its own slot.
         guard.take_slot(GUARD_NAME)
         return [m for i, m in enumerate(middleware) if i != index]
     settled = list(middleware)

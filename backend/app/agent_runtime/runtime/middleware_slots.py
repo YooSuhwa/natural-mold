@@ -23,8 +23,6 @@ class _InputSlots(TypedDict):
     memory_recall: NotRequired[Sequence[Middleware]]
 
 
-# Deep Agents keeps its filesystem, subagent and summarization slots. This is the
-# relative order of the Moldy input middleware passed to its public graph factory.
 SUMMARY_SLOT: Final = "SummarizationMiddleware"
 
 

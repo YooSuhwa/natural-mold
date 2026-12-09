@@ -66,8 +66,6 @@ async function loseCommittedResponse(ctx, composer, id) {
 }
 
 async function refusedInput(ctx, { name, marker, preferences, status, code }) {
-  // Keep an already-open chat while the operator changes the policy. A fresh page also gates
-  // its history reads, so a detector outage there can prevent the composer from mounting.
   await publishPolicy(ctx, STRICT)
   const { conversation, composer } = await openChat(ctx, name)
   await publishPolicy(ctx, { ...STRICT, ...preferences })

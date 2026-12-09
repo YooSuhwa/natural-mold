@@ -98,7 +98,7 @@ async def test_a_tool_run_to_an_allowed_host_carries_the_credential(db: AsyncSes
     wire = Wire()
     result = await _test_run(db, tool, wire)
     assert result.success, result.error
-    assert wire.leaked()  # the bearer reached the allowed host
+    assert wire.leaked()
 
 
 async def test_a_credentialed_http_tool_refuses_http(db: AsyncSession) -> None:
@@ -175,7 +175,7 @@ async def test_empty_allowed_hosts_work_only_in_the_owners_own_chat(
     assert wire.leaked()
 
     unattended = {**own, "credential_destination": {**own["credential_destination"]}}
-    unattended["credential_destination"]["empty_ok"] = False  # trigger/API/shared run shape
+    unattended["credential_destination"]["empty_ok"] = False
     wire = Wire()
     with pytest.raises(OutboundBlockedError, match="no allowed hosts"):
         await _invoke(unattended, wire, monkeypatch)
@@ -184,7 +184,7 @@ async def test_empty_allowed_hosts_work_only_in_the_owners_own_chat(
 
 async def test_a_trigger_style_run_marks_empty_hosts_as_not_usable(db: AsyncSession) -> None:
     tool = await _bearer_tool(db, "https://api.example.com/v1", allowed=None)
-    config = await _runtime_config(db, tool, None)  # no identity: trigger-style owner run
+    config = await _runtime_config(db, tool, None)
     assert config["credential_destination"] == {"allowed_hosts": [], "empty_ok": False}
 
 

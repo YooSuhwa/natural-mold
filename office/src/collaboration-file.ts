@@ -2,7 +2,6 @@ import { ApiError } from "@moldy/room-client/api-errors";
 import { readPublishedRoomFiles } from "@moldy/room-client/room-file";
 import type { OfficePublication } from "./room-collaboration";
 
-/** The timeline item version and the immutable file version ID are independent. */
 export async function resolveFilePublication(
   roomId: string,
   row: OfficePublication,

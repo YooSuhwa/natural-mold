@@ -83,7 +83,6 @@ def test_held_clock_note_arrives_once_after_a_matching_successful_tool(system_sc
     assert final.content == ROOM_CLOCK_HELD_FINAL and not final.tool_calls
     assert "".join(str(c.content) for c in model.stream(resumed)) == ROOM_CLOCK_HELD_FINAL
 
-    # Both the native envelope and the single, trailing scalar note are required.
     for malformed in (
         [*resumed, note],
         [*prefix, note, prior, result, note],

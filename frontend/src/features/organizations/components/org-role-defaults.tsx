@@ -19,11 +19,6 @@ type MatrixRow = OrgCapability | 'view_activity'
 
 const ROLES: readonly MatrixRole[] = ['admin', 'builder', 'member', 'auditor']
 
-/**
- * Fixed role defaults (S14 ✓ columns). Mirrors backend `app/authz/org_permissions.py`
- * (`BUILDER_CAPABILITIES`, `ADMIN_CAPABILITIES`) and `can_view_usage`/`can_view_audit`
- * for admins and auditors (plan 9.6). Display only; the server decides.
- */
 const BUILDER: readonly MatrixRow[] = [
   'cap_create_agent',
   'cap_create_skill',
@@ -48,7 +43,6 @@ const ROWS: readonly MatrixRow[] = [
   'view_activity',
 ]
 
-/** S14: what each role has by default (fixed); extra grants are edited below. */
 export function RoleDefaultsMatrix() {
   const t = useTranslations('orgAdmin.roles')
   return (

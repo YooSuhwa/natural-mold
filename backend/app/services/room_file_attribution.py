@@ -171,7 +171,6 @@ async def published_file_views(
         await read_room_publication_policy(db, actor.tenant_id)
     ).version != directory.policy_version:
         raise GateRejected(GateReason.STALE_POLICY)
-    # The requester can retain file access while the uploader leaves and rejoins.
     periods = {
         receipt.member_period_id for _, _, receipt in origins.values() if receipt.member_period_id
     }

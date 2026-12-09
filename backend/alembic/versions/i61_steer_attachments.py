@@ -13,14 +13,11 @@ _TABLE = "conversation_run_steers"
 
 
 def upgrade() -> None:
-    # Uploads of this conversation the instruction refers to, in the order sent.
     op.add_column(
         _TABLE,
         sa.Column("attachment_ids", sa.JSON(), nullable=False, server_default=sa.text("'[]'")),
     )
-    # The image destination allowed when the instruction was accepted (as on queued inputs).
     op.add_column(_TABLE, sa.Column("image_description_admission", sa.JSON(), nullable=True))
-    # The referenced resources as the server froze them when it accepted the instruction.
     op.add_column(_TABLE, sa.Column("resource_context", sa.JSON(), nullable=True))
 
 

@@ -50,7 +50,6 @@ async def test_google_sync_sdk_client_is_the_owned_seam_client_closed_once(wire:
     assert api_client._httpx_client is sync_http
     assert api_client._http_options.httpx_client is sync_http
 
-    # Even a direct SDK sync call that skips the mixin lands on the in-process wire.
     with pytest.raises(httpx.ConnectError):
         cast(Any, model.client).models.count_tokens(model=model.model, contents="hello")
     assert wire.sends == 1 and wire.hosts == ["generativelanguage.googleapis.com"]

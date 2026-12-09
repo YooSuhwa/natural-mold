@@ -163,13 +163,9 @@ async def create_or_get_active_share(
     try:
         await db.commit()
     except IntegrityError:
-        # Concurrent POST raced with us — partial unique index
-        # ``uq_share_links_active_per_conversation`` (m30) blocks the second
-        # active row. Roll back, return the winning row.
         await db.rollback()
         winner = await get_active_share_for_conversation(db, conversation.id, context)
         if winner is None:
-            # Vanishingly unlikely (race + immediate revoke); re-raise.
             raise
         return winner
     await db.refresh(link)
@@ -188,8 +184,6 @@ async def revoke_share(
     await resolve_private_actor(
         db, PrivateResourceActor(context.user_id, context.org_id, context.tenant_id)
     )
-    # Withdrawing an existing publication needs the owner's current membership,
-    # even when delegation for the private child conversation has ended.
     owned = private_scoped(
         select(Conversation.id).where(Conversation.id == conversation_id), Conversation, context
     )
@@ -244,9 +238,6 @@ async def load_share_with_conversation_and_agent(
             .limit(1)
         )
         link = result.scalar_one_or_none()
-        # Checked on every public read before any snapshot cache, so turning the
-        # setting off or suspending the company takes effect immediately without
-        # keying the cache on it.
         if link is None or not await public_share_open(db, link):
             return None
 

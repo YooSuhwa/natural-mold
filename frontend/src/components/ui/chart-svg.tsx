@@ -44,7 +44,6 @@ function valueY(value: number, max: number): number {
   return baseline - Math.min(1, Math.max(0, value / max)) * PLOT_H
 }
 
-/** Shared accessible SVG renderer for compact data-driven line and bar charts. */
 export function MoldyChartSvg({ ariaLabel, className, series, variant }: MoldyChartSvgProps) {
   const max = Math.max(0, ...series.map((point) => point.value))
   const barWidth = (PLOT_W / series.length) * 0.6

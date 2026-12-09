@@ -111,15 +111,12 @@ async def _seed_restorable_graph() -> tuple:
 async def test_archive_is_idempotent_and_archived_list_is_metadata_only(
     client: AsyncClient,
 ) -> None:
-    # Given: one active Agent with pending queue work.
     agent_id, _, _, input_id, _, _, _ = await _seed_restorable_graph()
 
-    # When: compatibility DELETE is repeated.
     first = await client.delete(f"/api/agents/{agent_id}")
     second = await client.delete(f"/api/agents/{agent_id}")
     archived = await client.get("/api/agents/archived")
 
-    # Then: the input is canceled once and governance exposes metadata only.
     assert first.status_code == second.status_code == 204
     assert archived.status_code == 200, archived.text
     item = next(row for row in archived.json() if row["agent_id"] == str(agent_id))
@@ -142,7 +139,6 @@ async def test_archive_is_idempotent_and_archived_list_is_metadata_only(
 async def test_restore_keeps_revoked_and_disabled_resources_inactive(
     client: AsyncClient,
 ) -> None:
-    # Given: archive has revoked every current entry point and is fully stopped.
     (
         agent_id,
         child_id,
@@ -155,11 +151,9 @@ async def test_restore_keeps_revoked_and_disabled_resources_inactive(
     archived = await client.delete(f"/api/agents/{agent_id}")
     assert archived.status_code == 204
 
-    # When: the owner restores twice.
     first = await client.post(f"/api/agents/{agent_id}/restore")
     second = await client.post(f"/api/agents/{agent_id}/restore")
 
-    # Then: execution metadata returns active without reviving revoked resources.
     assert first.status_code == second.status_code == 200
     assert first.json()["lifecycle_state"] == "active"
     async with TestSession() as db:
@@ -186,7 +180,6 @@ async def test_restore_keeps_revoked_and_disabled_resources_inactive(
 async def test_nonowner_governance_routes_never_select_private_agent_payload(
     client: AsyncClient,
 ) -> None:
-    # Given: a persisted organization administrator governing another user's Agent.
     agent_id, _, _, _, _, _, _ = await _seed_restorable_graph()
     async with TestSession() as db:
         owner = User(email="lifecycle-owner@example.test", name="Lifecycle owner")

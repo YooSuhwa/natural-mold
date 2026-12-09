@@ -75,9 +75,6 @@ FORBIDDEN_TRANSPORT_KEYS = frozenset(
     }
 )
 
-# Request-config-only keys a caller could pass per invocation to change how many
-# requests one logical send issues (Google automatic function calling) or how
-# the response is consumed; rejected before any permit opens.
 REQUEST_ONLY_FORBIDDEN_KEYS = frozenset(
     {"automatic_function_calling", "should_return_http_response"}
 )
@@ -170,7 +167,7 @@ class LeaseSendGuard:
             try:
                 async with self._permit():
                     return await attempt()
-            except Exception as exc:  # noqa: BLE001 — classified by the retry policy
+            except Exception as exc:
                 await self._backoff_or_raise(exc, number)
             number += 1
 
@@ -221,15 +218,12 @@ class LeaseSendGuard:
                 admitted = False
                 try:
                     async with self._permit():
-                        # The SDK base or operator allowlist may have changed during backoff.
                         if pending_gateway_error is not None and not retryable(
                             pending_gateway_error
                         ):
                             raise pending_gateway_error
                         pending_gateway_error = None
                         admitted = True
-                        # Count the previous response as retried only when its
-                        # replacement is admitted. A stop in backoff has one send.
                         record("retry")
                         unreported_send = number
                         first = await anext(chunks, _END)
@@ -243,7 +237,7 @@ class LeaseSendGuard:
                 except (DispatchDeniedError, LeaseProviderTransportError, StreamAttemptDenied):
                     record("denied")
                     raise
-                except Exception as exc:  # noqa: BLE001 — classify only the unopened response
+                except Exception as exc:
                     if enabled and not admitted:
                         record("denied")
                         raise
@@ -252,8 +246,6 @@ class LeaseSendGuard:
                         if enabled:
                             raise PartialModelStreamError() from exc
                         raise
-                    # Every SSE error passes this boundary, even for providers
-                    # outside the opt-in. Its body code is not an HTTP status.
                     if not retryable(exc):
                         record("unclassified")
                         raise

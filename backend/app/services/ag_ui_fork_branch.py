@@ -28,7 +28,7 @@ async def adopt_fork_branch(
     db: AsyncSession, conversation: Conversation, context: OrgContext, run: ConversationRun
 ) -> None:
     """The private conversation and the finalizing run are locked in canonical order."""
-    from app.services.ag_ui_pending_checkpoint import _selected_head  # noqa: PLC2701
+    from app.services.ag_ui_pending_checkpoint import _selected_head
 
     if not tracks_fork_branch(run) or run.conversation_id != conversation.id:
         return

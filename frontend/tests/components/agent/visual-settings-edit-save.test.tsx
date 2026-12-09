@@ -5,7 +5,6 @@ import type { Agent, AgentUpdateRequest, ModelParams } from '@/lib/types'
 
 import { render, screen, userEvent, waitFor } from '../../test-utils'
 
-// Stable like react-query's: the flow puts these callbacks in effect deps.
 const { updateAgent, unused } = vi.hoisted(() => ({
   updateAgent: vi.fn<(request: AgentUpdateRequest) => Promise<unknown>>(),
   unused: { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false },
@@ -21,7 +20,6 @@ vi.mock('@/lib/hooks/use-triggers', () => ({
   useUpdateTrigger: () => unused,
   useDeleteTrigger: () => unused,
 }))
-// The canvas needs a measured layout; saving only needs the toolbar.
 vi.mock('@xyflow/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@xyflow/react')>()),
   ReactFlow: () => null,

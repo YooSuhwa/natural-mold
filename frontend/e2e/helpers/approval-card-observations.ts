@@ -80,7 +80,6 @@ function durableSnapshot(body: string | null, threadId: string, requested: boole
     try {
       value = record(JSON.parse(body))
     } catch {
-      /* A failed read has no durable evidence. */
     }
   }
   const valid = value.threadId === threadId && Array.isArray(value.interrupts)
@@ -141,7 +140,6 @@ function httpStatus(observation: Observation) {
   return status !== undefined && status >= 100 && status <= 599 ? status : null
 }
 
-/** Capture only counts and agreement from the exact current chat's normal browser requests. */
 export function observeApprovalCard(
   page: Page,
   {
@@ -237,7 +235,6 @@ export function observeApprovalCard(
           ),
         })
       } catch {
-        /* Preserve the assertion that triggered the observation. */
       }
     },
   }

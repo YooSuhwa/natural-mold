@@ -98,8 +98,6 @@ def _sources() -> Select[
 ]:
     from app.models.room_supplement import RoomSupplement
 
-    # Keep a persisted supplement even if one of its source rows is unavailable. The
-    # verifier must reject the whole input, including when batch-reading a queued delivery.
     return (
         select(RoomSupplement, RoomCommandReceipt, RoomAssignment, RoomRequest, RoomMessage)
         .select_from(RoomSupplement)

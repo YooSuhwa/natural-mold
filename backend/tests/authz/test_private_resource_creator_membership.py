@@ -88,7 +88,6 @@ async def create_root(db: AsyncSession, target: CreateTarget) -> UUID:
 async def test_private_creator_denies_revoked_captured_membership(
     db: AsyncSession, private_scopes: PrivateScopes, writer: Writer
 ) -> None:
-    # Given a valid captured context and actual owned positive service-writer control.
     context = private_scopes.first
     model = Model(provider="openai", model_name="fixture", display_name="Fixture")
     db.add(model)
@@ -107,7 +106,6 @@ async def test_private_creator_denies_revoked_captured_membership(
     )
     await db.commit()
     before_files = {path async for path in Path(settings.data_root).rglob("SKILL.md")}
-    # When that same caller invokes the production creator after authority is revoked.
     denied = False
     created_id: UUID | None = None
     try:
@@ -116,5 +114,4 @@ async def test_private_creator_denies_revoked_captured_membership(
     except AppError:
         denied = True
     after_files = {path async for path in Path(settings.data_root).rglob("SKILL.md")}
-    # Then neither a durable row nor a new private Skill file may have been produced.
     assert denied and created_id is None and after_files == before_files

@@ -46,8 +46,6 @@ export function MemberBudgetForm({
   const t = useTranslations('orgAdmin.budgetForm')
   const orgError = useOrgErrorMessage()
   const id = useId()
-  // Freeze the form's version on the first edit. Refetching a different policy cannot
-  // silently authorize an older draft to overwrite it.
   const [base, setBase] = useState<VersionedUsageLimit | null>(null)
   const [draft, setDraft] = useState<MemberLimitChanges>({})
   const [conflict, setConflict] = useState(false)

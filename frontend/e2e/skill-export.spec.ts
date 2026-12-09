@@ -75,7 +75,6 @@ test.describe('Skill package export', () => {
       return route.fulfill({ status: 404, json: { detail: pathName } })
     })
 
-    // Phase 2 스튜디오 — 내보내기는 설정 탭이 소유한다 (D1).
     await page.goto(`/skills/${packageSkill.id}/settings`)
     await expect(page.getByTestId('studio-context-bar')).toContainText('Portable Export')
 

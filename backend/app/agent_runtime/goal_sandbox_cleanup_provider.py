@@ -38,7 +38,6 @@ async def _owned(
         if info.id != provider_id:
             raise WorkspaceIdentityError("Provider returned another sandbox.")
     else:
-        # A worker can die between provider creation and recording its id.
         page = await manager.list_sandbox_infos(SandboxFilter(metadata=metadata, page_size=2))
         if not page.sandbox_infos and page.pagination.total_items == 0:
             return None
@@ -79,7 +78,6 @@ async def delete(
     async with _manager() as manager:
         info = await _owned(manager, workspace_id, provider_id)
         if info is None:
-            # A different provider configuration may point to a server that never had it.
             return not require_match
         try:
             await manager.kill_sandbox(info.id)
@@ -87,10 +85,7 @@ async def delete(
             if exc.status_code != 404:
                 raise
         if not require_match:
-            # Kill is asynchronous; a subsequent tick checks the same resource.
             return await _owned(manager, workspace_id, info.id) is None
-        # Here the current provider proved ownership. Confirm removal on this connection
-        # because a later maintenance tick could be using a different provider again.
         for _ in range(10):
             if await _owned(manager, workspace_id, info.id) is None:
                 return True
@@ -106,7 +101,6 @@ async def read_completed_outputs(
         if info is None:
             return None
         if info.status.state.lower() != "running":
-            # A stale executing attempt is not woken to run code while its files are recovered.
             raise WorkspaceIdentityError("Recovered writer is not in a readable state.")
         sandbox = await Sandbox.connect(
             info.id, connection_config=skill_sandbox.connection_config(15)
@@ -114,14 +108,9 @@ async def read_completed_outputs(
         try:
             files: dict[str, bytes] = {}
             total = 0
-            # Read only the root-owned export prepared before the worker persisted
-            # the pending receipt. Re-running a skill or snapshot command here can
-            # race the original process and replace the very result being recovered.
             for name in names:
                 if not valid_output_name(name):
                     raise ValueError("Invalid filename in workspace receipt.")
-                # The pinned SDK implements an async generator here. Its Protocol
-                # annotates this method as an async def without a yield.
                 chunks = cast(
                     AsyncGenerator[bytes, None],
                     sandbox.files.read_bytes_stream(f"/workspace/.moldy-export/{name}"),

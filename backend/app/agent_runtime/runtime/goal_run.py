@@ -17,7 +17,6 @@ from app.agent_runtime.filesystem_permissions import UnsafeFilesystemPath, canon
 from app.config import settings
 from app.storage.artifact_paths import ArtifactPathError, validate_artifact_relative_path
 
-# These are product-owned read operations selected by their factory keys, never model aliases.
 GOAL_READ_BUILTINS = frozenset(
     {
         "builtin:web_search",
@@ -34,7 +33,6 @@ type ToolResult = ToolMessage | Command[Any]
 
 
 def readable_goal_tool_configs(configs: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    # Discovery may start a local server. Exclude nonselected sources before construction.
     return [
         config
         for config in configs
@@ -43,8 +41,6 @@ def readable_goal_tool_configs(configs: Iterable[dict[str, Any]]) -> list[dict[s
 
 
 def goal_setup_allowed(runtime_profile: str, configs: Iterable[Mapping[str, Any]]) -> bool:
-    # ShellToolMiddleware can open a session before the model ever calls a tool. Unknown
-    # configurations must not be initialized in an automatic run. Keep safety checks intact.
     permitted = {
         "summarization",
         "context_editing",

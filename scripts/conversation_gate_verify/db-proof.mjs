@@ -33,13 +33,11 @@ function withFixtureCalls(state, output) {
   return result
 }
 
-/** A single read-only snapshot of the browser's disposable verify-moldy database. */
 export function dbProof(state, conversationId, markers = []) {
   const input = proofInput(state, conversationId, markers)
   return withFixtureCalls(state, execFileSync(python, [script], { ...options, input }))
 }
 
-/** Let the browser's local detector relay serve the app while Python inspects PostgreSQL. */
 export async function dbProofAsync(state, conversationId, markers = []) {
   const input = proofInput(state, conversationId, markers)
   const output = await new Promise((resolve, reject) => {

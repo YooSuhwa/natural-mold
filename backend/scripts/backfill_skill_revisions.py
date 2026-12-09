@@ -1,11 +1,5 @@
-# /// script
-# requires-python = ">=3.12"
-# ///
-# --- How to run ---
 # Dry run:
 #   uv run python scripts/backfill_skill_revisions.py --dry-run
-# Apply:
-#   uv run python scripts/backfill_skill_revisions.py --batch-size 100
 
 from __future__ import annotations
 

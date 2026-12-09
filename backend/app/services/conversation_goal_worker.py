@@ -95,8 +95,6 @@ async def capture_new_run(
 async def _supersede_older_queue_items(
     db: AsyncSession, conversation: Conversation, claiming_id: str | None
 ) -> None:
-    # A newer owner turn takes precedence over a reservation even when it was accepted
-    # in the gap between evaluation and the worker's next dispatch.
     query = select(ConversationRunInput.id).where(
         ConversationRunInput.conversation_id == conversation.id,
         owned_input_predicate(conversation),
@@ -127,7 +125,6 @@ async def configure_goal_runtime(db: AsyncSession, run: ConversationRun, cfg: Ag
         cfg.goal_context = None
         return
     metadata = run.metadata_json or {}
-    # On an approval resume the secured tool policy persists even if the goal was disabled.
     cfg.goal_followup = bool(metadata.get(INPUT_KEY))
     cfg.goal_context = None
     attempt = metadata.get(ATTEMPT_KEY)
@@ -164,7 +161,6 @@ async def enqueue_reserved_followup(
         conversation_id=conversation.id,
         agent_id=conversation.agent_id,
         user_id=conversation.user_id,
-        # The delivery receipt uses a server-assigned UUID, independent of user request IDs.
         client_request_id=str(uuid4()),
         status="pending",
         source=GOAL_INPUT_SOURCE,
@@ -202,7 +198,6 @@ async def reconcile_goal_run(db: AsyncSession, run_id: UUID, conversation_id: UU
     except (AppError, HTTPException) as exc:
         if block_reason(exc) in TRANSIENT or getattr(exc, "status", 0) >= 500:
             raise
-        # The gateway could not authorize the conversation. Only serialize the stop.
         await db.scalar(
             select(Conversation.id).where(Conversation.id == conversation_id).with_for_update()
         )
@@ -381,8 +376,6 @@ async def stop_reservations_on_denial(
     if org_id is None:
         return False
     owner = OrgContext(org_id=org_id, tenant_id=scope.tenant_id, user_id=scope.user_id)
-    # Every goal writer takes the conversation lock first. The denial path needs
-    # only lifecycle and ownership columns, including for the resulting notice.
     rows = await db.execute(
         select(ConversationGoal, GoalAttempt)
         .join(GoalAttempt, GoalAttempt.goal_id == ConversationGoal.id)

@@ -161,8 +161,6 @@ async def historical_child_visibility(
             if children is None:
                 return _HIDDEN
             proven = list(children)
-            # The approval may belong to a later root tool. Children completed
-            # before that pause still belong to earlier dispatches of this run.
             for checkpoint in original.earlier_issuer_checkpoints:
                 previous = await read_historical_child_bindings(
                     saver, checkpoint, tenant_id=context.tenant_id, lineage={run.id}
@@ -199,5 +197,4 @@ async def historical_child_visibility(
                 historical_bindings=frozenset(pairs),
             )
         except (AppError, RuntimeError, TypeError, ValueError, AttributeError, KeyError):
-            # An unavailable or ambiguous historic root cannot certify prior child output.
             return _HIDDEN

@@ -1,9 +1,3 @@
-/**
- * Builder Conversational UI 한정 색 토큰.
- *
- * 빌더 카드 군(ProgressRail, IntentSummary, ToolRecommendation 등)에서 공유.
- * 다른 화면에서도 재사용되면 globals.css `@theme`로 승격할 것.
- */
 export const BUILDER_TOKENS = {
   surface: 'var(--builder-surface)',
   surfaceAlt: 'var(--builder-surface-alt)',

@@ -68,7 +68,6 @@ async def test_m67_upgrade_downgrade_roundtrip_sqlite(
             mod.upgrade()
             columns = {c["name"] for c in inspect(conn).get_columns("agents")}
             assert "runtime_profile" in columns
-            # 기존 row는 server_default로 standard 백필.
             row = conn.exec_driver_sql(
                 "SELECT runtime_profile FROM agents WHERE id='a1'"
             ).fetchone()

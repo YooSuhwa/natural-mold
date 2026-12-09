@@ -192,7 +192,6 @@ test.describe('Chat MCP Apps', () => {
       try {
         frameUrl = request_.frame().url()
       } catch {
-        // Requests without a frame remain observable and fail classification below.
       }
       requestFailures.push({
         url: request_.url(),
@@ -327,8 +326,6 @@ test.describe('Chat MCP Apps', () => {
       expect(unexpectedErrors).toEqual({ consoleErrors: [], requestFailures: [] })
       expect(errors.console).toEqual(consoleErrors.map((error) => error.text))
       expect(errors.page).toEqual([])
-      // Optional shim telemetry varies by network availability. Account for
-      // only the narrowly classified shim failures in the shared collector.
       const shimFailureCodes = requestFailures
         .filter((failure) => isKnownShimRequestFailure(failure, new URL(page.url()).origin))
         .map((failure) =>

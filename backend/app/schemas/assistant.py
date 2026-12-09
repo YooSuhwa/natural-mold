@@ -33,11 +33,6 @@ class AssistantEditResult(BaseModel):
     revision: str
 
 
-# ---------------------------------------------------------------------------
-# Assistant 도구 입출력 스키마
-# ---------------------------------------------------------------------------
-
-
 class AgentConfigSnapshot(BaseModel):
     """get_agent_config 도구 반환값 — 에이전트 현재 설정 스냅샷."""
 
@@ -57,7 +52,7 @@ class AgentToolInfo(BaseModel):
 
     name: str
     description: str | None = None
-    tool_type: str = ""  # builtin, prebuilt, custom, mcp
+    tool_type: str = ""
     config: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -74,11 +69,6 @@ class AgentSkillInfo(BaseModel):
 
     name: str
     description: str | None = None
-
-
-# ---------------------------------------------------------------------------
-# 도구 카탈로그 조회 결과
-# ---------------------------------------------------------------------------
 
 
 class AvailableToolItem(BaseModel):
@@ -109,11 +99,6 @@ class AvailableModelItem(BaseModel):
     model_id: str
 
 
-# ---------------------------------------------------------------------------
-# 리소스 추가/제거 도구 입력
-# ---------------------------------------------------------------------------
-
-
 class AddResourceInput(BaseModel):
     """add_tool_to_agent / add_middleware_to_agent 등의 입력."""
 
@@ -126,16 +111,11 @@ class RemoveResourceInput(BaseModel):
     names: list[str] = Field(..., min_length=1)
 
 
-# ---------------------------------------------------------------------------
-# 시스템 프롬프트 수정 도구 입력
-# ---------------------------------------------------------------------------
-
-
 class EditSystemPromptInput(BaseModel):
     """edit_system_prompt 도구 입력."""
 
     old_string: str = Field(..., min_length=1)
-    new_string: str  # 빈 문자열 = 삭제
+    new_string: str
     replace_all: bool = False
 
 
@@ -161,13 +141,8 @@ class SearchSystemPromptResult(BaseModel):
 class PromptSearchMatch(BaseModel):
     """프롬프트 내 키워드 매치 결과."""
 
-    text: str  # 매치된 텍스트 (전후 컨텍스트 포함)
+    text: str
     line_number: int = 0
-
-
-# ---------------------------------------------------------------------------
-# 모델 설정 도구
-# ---------------------------------------------------------------------------
 
 
 class UpdateModelConfigInput(BaseModel):
@@ -180,25 +155,15 @@ class UpdateModelConfigInput(BaseModel):
     top_k: int | None = None
 
 
-# ---------------------------------------------------------------------------
-# 크론 스케줄 도구
-# ---------------------------------------------------------------------------
-
-
 class CronScheduleInput(BaseModel):
     """create_cron_schedule 도구 입력."""
 
     schedule_type: str = Field(..., pattern="^(recurring|one_time)$")
-    cron_expression: str | None = None  # recurring일 때 필수
-    scheduled_at: str | None = None  # one_time일 때 필수 (ISO 8601)
+    cron_expression: str | None = None
+    scheduled_at: str | None = None
     timezone: str = "Asia/Seoul"
     message: str = Field(..., min_length=1)
     metadata: dict[str, Any] = Field(default_factory=dict)
-
-
-# ---------------------------------------------------------------------------
-# Clarifying Question 도구
-# ---------------------------------------------------------------------------
 
 
 class AskClarifyingQuestionInput(BaseModel):
@@ -214,12 +179,7 @@ class ClarifyingQuestionOutput(BaseModel):
     """ask_clarifying_question 도구 출력 (프론트엔드에 표시)."""
 
     question: str
-    options: list[str]  # 3개 옵션 + "직접 입력"
-
-
-# ---------------------------------------------------------------------------
-# Secrets 확인 도구
-# ---------------------------------------------------------------------------
+    options: list[str]
 
 
 class RequiredSecretsResult(BaseModel):
@@ -230,5 +190,4 @@ class RequiredSecretsResult(BaseModel):
     missing: list[str]
 
 
-# Pydantic v2 forward reference 해결
 SearchSystemPromptResult.model_rebuild()

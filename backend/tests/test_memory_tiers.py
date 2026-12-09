@@ -56,7 +56,7 @@ def _tool_names(run_path: str, *, is_trigger_mode: bool = False) -> set[str]:
     [
         ("chat", False, _WRITE_TOOLS),
         ("trigger", False, {"save_agent_memory"}),
-        ("chat", True, {"save_agent_memory"}),  # the schedule entry before its path is set
+        ("chat", True, {"save_agent_memory"}),
         ("api", False, set()),
         ("subagent", False, set()),
         ("unknown", False, set()),
@@ -127,7 +127,7 @@ async def test_a_schedule_still_writes_its_agent_memory(db: AsyncSession) -> Non
         ("chat", "agent", "agent"),
         ("trigger", "both", "agent"),
         ("trigger", "user", None),
-        ("workflow", "agent", None),  # reads this agent's memory, writes none
+        ("workflow", "agent", None),
         ("api", "both", None),
         ("chat", None, None),
     ],

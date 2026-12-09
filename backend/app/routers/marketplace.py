@@ -89,8 +89,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/marketplace", tags=["marketplace"])
 
-# Plan 9.6 route policies (D-05). Operators get no implicit item access when enforced;
-# only the two admin routes are SUPER (moderation: see app.authz.marketplace_access).
 LIST = CANDIDATES("marketplace_item", "can_view")
 VIEW = RES("marketplace_item", "can_view", param="item_id", min_visible="can_view")
 VERSION_VIEW = RES("marketplace_item", "can_view", param="version_id", min_visible="can_view")
@@ -196,11 +194,6 @@ async def _grant_changes(
     return merge(created, await sync_item_grants(db, context, item, mode=authz.mode))
 
 
-# ---------------------------------------------------------------------------
-# Catalog
-# ---------------------------------------------------------------------------
-
-
 @router.get("/items", response_model=list[MarketplaceItemOut])
 @authz_policy(LIST)
 async def list_items(
@@ -303,7 +296,6 @@ async def get_item(
         db, user=user, context=context, item_id=item_id, authorize=gate
     )
     if item is None:
-        # Branch (not-exists vs forbidden) is logged for ops only.
         logger.info(
             "marketplace_item_not_found user=%s item=%s",
             user.id,
@@ -367,11 +359,6 @@ async def get_version(
     return version
 
 
-# ---------------------------------------------------------------------------
-# Install / update / uninstall (Slice B — Spec §10.3)
-# ---------------------------------------------------------------------------
-
-
 @router.post(
     "/items/{item_id}/install",
     response_model=MarketplaceInstallationOut,
@@ -401,7 +388,7 @@ async def install_item(
     )
     created = await installation_created(db, authz, context, installation)
     await db.commit()
-    await apply_lifecycle(created, authz)  # read-your-writes before responding (8.6)
+    await apply_lifecycle(created, authz)
     preparation_result = await evaluation_preparation.prepare_installed_skill_evaluation_set(
         db,
         installation=installation,
@@ -514,11 +501,6 @@ async def delete_installation(
     return Response(status_code=204)
 
 
-# ---------------------------------------------------------------------------
-# Publish / manage (Slice C — Spec §10.4)
-# ---------------------------------------------------------------------------
-
-
 @router.post(
     "/items/from-skill/{skill_id}",
     response_model=MarketplaceItemOut,
@@ -548,8 +530,6 @@ async def publish_item_from_skill(
         db, skill_id=skill_id, user=user, context=context, body=body_copy
     )
     change = await _grant_changes(db, authz, context, item, published=True)
-    # Audit joins the publish in a single transaction — a failure here
-    # rolls back the publish instead of silently dropping the audit row.
     await _record_marketplace_item_audit(
         db,
         user=user,
@@ -564,10 +544,7 @@ async def publish_item_from_skill(
         },
     )
     await db.commit()
-    await apply_lifecycle(change, authz)  # read-your-writes before responding (8.6)
-    # Re-fetch via the catalog service so the projection has
-    # ``latest_version`` + ``acl_entries`` eager-loaded (avoids
-    # MissingGreenlet on lazy access in async context).
+    await apply_lifecycle(change, authz)
     view = item_gate(db, authz, context, user, "can_view")
     loaded = await catalog_service.get_item(
         db, user=user, context=context, item_id=item.id, authorize=view
@@ -601,7 +578,6 @@ async def publish_item_from_mcp(
         db, server_id=server_id, user=user, context=context, body=body_copy
     )
     change = await _grant_changes(db, authz, context, item, published=True)
-    # Audit + publish commit together (single transaction).
     await _record_marketplace_item_audit(
         db,
         user=user,
@@ -615,7 +591,7 @@ async def publish_item_from_mcp(
         },
     )
     await db.commit()
-    await apply_lifecycle(change, authz)  # read-your-writes before responding (8.6)
+    await apply_lifecycle(change, authz)
     view = item_gate(db, authz, context, user, "can_view")
     loaded = await catalog_service.get_item(
         db, user=user, context=context, item_id=item.id, authorize=view
@@ -649,7 +625,6 @@ async def publish_item_from_agent(
         db, agent_id=agent_id, user=user, context=context, body=body_copy
     )
     change = await _grant_changes(db, authz, context, item, published=True)
-    # Audit + publish commit together (single transaction).
     await _record_marketplace_item_audit(
         db,
         user=user,
@@ -663,7 +638,7 @@ async def publish_item_from_agent(
         },
     )
     await db.commit()
-    await apply_lifecycle(change, authz)  # read-your-writes before responding (8.6)
+    await apply_lifecycle(change, authz)
     view = item_gate(db, authz, context, user, "can_view")
     loaded = await catalog_service.get_item(
         db, user=user, context=context, item_id=item.id, authorize=view
@@ -699,8 +674,6 @@ async def publish_new_version(
     current settings — use ``PATCH`` for metadata edits.
     """
 
-    # Fetch via the catalog service so ``acl_entries`` is eager-loaded
-    # (lazy access would trip MissingGreenlet under the async session).
     view = item_gate(db, authz, context, user, "can_view")
     item = await catalog_service.get_item(
         db, user=user, context=context, item_id=item_id, authorize=view
@@ -730,7 +703,6 @@ async def publish_new_version(
         authorize=item_gate(db, authz, context, user, "can_manage"),
     )
     change = await _grant_changes(db, authz, context, updated)
-    # Audit + publish commit together (single transaction).
     await _record_marketplace_item_audit(
         db,
         user=user,
@@ -743,7 +715,7 @@ async def publish_new_version(
         },
     )
     await db.commit()
-    await apply_lifecycle(change, authz)  # read-your-writes before responding (8.6)
+    await apply_lifecycle(change, authz)
     view = item_gate(db, authz, context, user, "can_view")
     loaded = await catalog_service.get_item(
         db, user=user, context=context, item_id=updated.id, authorize=view
@@ -798,7 +770,6 @@ async def publish_new_agent_version(
         authorize=item_gate(db, authz, context, user, "can_manage"),
     )
     change = await _grant_changes(db, authz, context, updated)
-    # Audit + publish commit together (single transaction).
     await _record_marketplace_item_audit(
         db,
         user=user,
@@ -811,7 +782,7 @@ async def publish_new_agent_version(
         },
     )
     await db.commit()
-    await apply_lifecycle(change, authz)  # read-your-writes before responding (8.6)
+    await apply_lifecycle(change, authz)
     view = item_gate(db, authz, context, user, "can_view")
     loaded = await catalog_service.get_item(
         db, user=user, context=context, item_id=updated.id, authorize=view
@@ -866,7 +837,6 @@ async def publish_new_mcp_version(
         authorize=item_gate(db, authz, context, user, "can_manage"),
     )
     change = await _grant_changes(db, authz, context, updated)
-    # Audit + publish commit together (single transaction).
     await _record_marketplace_item_audit(
         db,
         user=user,
@@ -879,7 +849,7 @@ async def publish_new_mcp_version(
         },
     )
     await db.commit()
-    await apply_lifecycle(change, authz)  # read-your-writes before responding (8.6)
+    await apply_lifecycle(change, authz)
     view = item_gate(db, authz, context, user, "can_view")
     loaded = await catalog_service.get_item(
         db, user=user, context=context, item_id=updated.id, authorize=view
@@ -913,8 +883,6 @@ async def patch_item(
     )
     await db.flush()
     change = await _grant_changes(db, authz, context, item)
-    # Audit + state change commit together (single transaction) — a failure
-    # here rolls back the change instead of silently dropping the audit row.
     await _record_marketplace_item_audit(
         db,
         user=user,
@@ -924,10 +892,7 @@ async def patch_item(
         metadata={"changed_fields": sorted(body.model_fields_set)},
     )
     await db.commit()
-    await apply_lifecycle(change, authz)  # read-your-writes before responding (8.6)
-    # Re-fetch via the catalog service so the projection has
-    # ``latest_version`` + ``acl_entries`` eager-loaded (avoids
-    # MissingGreenlet on lazy access in async context).
+    await apply_lifecycle(change, authz)
     view = item_gate(db, authz, context, user, "can_view")
     loaded = await catalog_service.get_item(
         db, user=user, context=context, item_id=item.id, authorize=view
@@ -961,7 +926,6 @@ async def replace_item_acl(
     )
     await db.flush()
     change = await _grant_changes(db, authz, context, item)
-    # Audit + state change commit together (single transaction).
     await _record_marketplace_item_audit(
         db,
         user=user,
@@ -971,10 +935,7 @@ async def replace_item_acl(
         metadata={"acl_user_count": len(body.user_ids), "permission": body.permission},
     )
     await db.commit()
-    await apply_lifecycle(change, authz)  # read-your-writes before responding (8.6)
-    # Re-fetch via the catalog service so the projection has
-    # ``latest_version`` + ``acl_entries`` eager-loaded (avoids
-    # MissingGreenlet on lazy access in async context).
+    await apply_lifecycle(change, authz)
     view = item_gate(db, authz, context, user, "can_view")
     loaded = await catalog_service.get_item(
         db, user=user, context=context, item_id=item.id, authorize=view
@@ -1040,7 +1001,6 @@ async def disable_item(
         db, item_id=item_id, user=user, context=context, authorize=manage
     )
     await db.flush()
-    # Audit + state change commit together (single transaction).
     await _record_marketplace_item_audit(
         db,
         user=user,
@@ -1049,9 +1009,6 @@ async def disable_item(
         item=item,
     )
     await db.commit()
-    # Re-fetch via the catalog service so the projection has
-    # ``latest_version`` + ``acl_entries`` eager-loaded (avoids
-    # MissingGreenlet on lazy access in async context).
     view = item_gate(db, authz, context, user, "can_view", moderation="disable")
     loaded = await catalog_service.get_item(
         db, user=user, context=context, item_id=item.id, authorize=view
@@ -1084,7 +1041,6 @@ async def enable_item(
         db, item_id=item_id, user=user, context=context, authorize=manage
     )
     await db.flush()
-    # Audit + state change commit together (single transaction).
     await _record_marketplace_item_audit(
         db,
         user=user,
@@ -1102,11 +1058,6 @@ async def enable_item(
     return await catalog_service.project_item(
         db, item=loaded, user=user, context=context, authorize=view
     )
-
-
-# ---------------------------------------------------------------------------
-# Admin (super_user) — listing approval (Spec §10.5)
-# ---------------------------------------------------------------------------
 
 
 @router.post(
@@ -1133,7 +1084,6 @@ async def admin_set_item_listed(
 
     item = await db.get(MarketplaceItem, item_id)
     if item is None:
-        # 404 enumeration oracle (Spec §10.7).
         raise marketplace_item_not_found()
 
     item.is_listed = body.is_listed
@@ -1158,11 +1108,6 @@ async def admin_set_item_listed(
     return await catalog_service.project_item(
         db, item=loaded, user=user, context=context, authorize=view
     )
-
-
-# ---------------------------------------------------------------------------
-# Admin (super_user) — k-skill sync status (Spec §10.4 admin)
-# ---------------------------------------------------------------------------
 
 
 @router.post("/admin/k-skill/sync")

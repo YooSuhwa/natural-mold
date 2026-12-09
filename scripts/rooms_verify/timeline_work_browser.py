@@ -18,8 +18,6 @@ async def verify(fx: WorkFixture, stack: TimelineStack, folder: Path) -> dict:
     async with fx.client("requester") as requester, fx.client("manager") as manager:
         posted = await post(requester, room, "공유 초안 업무 검토", recipient_ids=(fx.agent_a,))
         attempt = posted["assignmentIds"][0]
-        # Consent names a particular assignment state. Prepare a finished attempt so
-        # completing the frontend production build cannot invalidate that decision.
         async with asyncio.timeout(120):
             while True:
                 async with fx.db() as db:

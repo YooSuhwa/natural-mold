@@ -37,11 +37,7 @@ import {
 import { createElement } from 'react'
 import { cn } from '@/lib/utils'
 
-// Icon registry — domain `icon_id` → Lucide icon. We never ship third-party
-// brand assets; provider-specific IDs map to category-appropriate Lucide
-// glyphs so the UI stays visually consistent and bundle-friendly.
 export const DOMAIN_ICONS = {
-  // generic
   box: Box,
   plug: Plug,
   code: Code,
@@ -74,7 +70,6 @@ export const DOMAIN_ICONS = {
   models: Brain,
   storage: HardDrive,
   filesystem: HardDrive,
-  // categories
   search: Search,
   mail: Mail,
   email: Mail,
@@ -103,7 +98,6 @@ export const DOMAIN_ICONS = {
   stdio: Code,
   sse: Globe,
   streamable_http: Globe,
-  // common credential definitions
   openai: Sparkles,
   anthropic: Brain,
   google: Globe,
@@ -135,7 +129,6 @@ export const DOMAIN_ICONS = {
   http_basic: Lock,
   mcp_oauth2: Server,
   http_request: Globe,
-  // MCP registry provider IDs map to neutral Lucide categories.
   github: Code,
   linear: Workflow,
   jira: Workflow,

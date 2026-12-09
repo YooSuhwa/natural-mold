@@ -94,7 +94,7 @@ async def installation_created(
         )
         rows += list(tools)
     created = [await on_resource_created(db, row, mode=authz.mode) for row in rows]
-    return pending_change(db, *created)  # plus F-02 revocations of a snapshot refresh
+    return pending_change(db, *created)
 
 
 async def installation_resources_deleting(
@@ -108,6 +108,6 @@ async def installation_resources_deleting(
         ctx.user_id,
         ctx.org_id,
     ):
-        return LifecycleChange()  # the service answers 404
+        return LifecycleChange()
     rows = await _installed_rows(db, installation, ctx)
     return merge(*[await on_resource_deleted(db, row, mode=authz.mode) for row in rows])

@@ -23,15 +23,15 @@ from app.authz.principal import Principal
 from app.authz.service import AuthzService, Verdict
 from app.exceptions import AppError
 
-_Key = tuple[str, str, str, str]  # principal, run source, permission, object
+_Key = tuple[str, str, str, str]
 
 
 @dataclass(slots=True)
 class RunDecisionMemo:
     answers: dict[_Key, bool] = field(default_factory=dict)
     sealed: bool = False
-    asked_after_seal: int = 0  # misses answered "no" without OpenFGA (fail closed)
-    unavailable: bool = False  # OpenFGA was down while deciding: sealed misses stay 503
+    asked_after_seal: int = 0
+    unavailable: bool = False
     consistency: Consistency = "MINIMIZE_LATENCY"
 
     def seal(self) -> None:

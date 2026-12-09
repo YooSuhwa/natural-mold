@@ -2,12 +2,6 @@ import { API_BASE, apiDeleteOk, apiGetJson, apiPostJson, expect, loginApi, test 
 import { installAuthPause } from './helpers/ag-ui-auth-card'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
-// G-05 (plan 13.6, 11.5): an `auth_required` card for one of my OAuth connections survives
-// a reload (thread state with the latest attempt), its 연결하기 opens the OAuth popup, and
-// the shared receiver (`use-oauth-completion`) answers `respond: retry` with that attempt
-// when the callback page posts `moldy.oauth.completed`. The OAuth start and the provider
-// are route-mocked; the callback is simulated by posting the message the backend callback
-// page sends. Opt in with E2E_ORG_AUTHZ=1.
 
 interface IdRow {
   id: string
@@ -71,20 +65,17 @@ test.describe('Auth card → OAuth popup → retry (G-05)', () => {
       const url = `/agents/${agent.id}/conversations/${conversation.id}`
       await page.goto(url)
       await expect(page.getByText('연결이 필요합니다')).toBeVisible({ timeout: 20_000 })
-      // 1. A reload restores the same pending card (latest attempt → "still not connected").
       await page.reload()
       await expect(page.getByText('연결이 필요합니다')).toBeVisible({ timeout: 20_000 })
       await expect(page.getByText('아직 연결되지 않았어요', { exact: false })).toBeVisible()
 
       expect(submissions).toHaveLength(0)
 
-      // 2. 연결하기 opens the OAuth popup at the provider.
       const popupPromise = page.waitForEvent('popup')
       await page.getByRole('button', { name: 'Slack 연결하기' }).click()
       const popup = await popupPromise
       await expect(page.getByText('팝업에서 연결을 마치면 다시 시도해요')).toBeVisible()
 
-      // 3. The callback page posts the completion; the card answers retry for attempt 2.
       await page.evaluate((credentialId) => {
         window.postMessage({ type: 'moldy.oauth.completed', credentialId }, window.location.origin)
       }, CREDENTIAL_ID)

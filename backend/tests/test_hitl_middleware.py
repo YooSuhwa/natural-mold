@@ -86,11 +86,6 @@ def test_native_room_ask_user_retains_approval_saved_by_builtin_key() -> None:
     assert policy is not None and policy["ask_user"] == required
 
 
-# ---------------------------------------------------------------------------
-# 1. 명시 dict 제공 → top-level interrupt_on 전달
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 @patch("app.agent_runtime.checkpointer.get_checkpointer")
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
@@ -113,7 +108,6 @@ async def test_hitl_policy_passed_through_top_level_when_interrupt_on_provided(
     mock_convert.return_value = []
     mock_build.return_value = MagicMock()
 
-    # send_email 도구 mock — interrupt_on 키와 일치
     fake_tool = MagicMock()
     fake_tool.name = "send_email"
     mock_factory.return_value = fake_tool
@@ -140,11 +134,6 @@ async def test_hitl_policy_passed_through_top_level_when_interrupt_on_provided(
     build_kwargs = mock_build.call_args[1]
     assert build_kwargs["interrupt_on"] == _expected_policy(extra={"send_email": True})
     assert _hitl_instances(build_kwargs["middleware"]) == []
-
-
-# ---------------------------------------------------------------------------
-# 2. 트리거 모드 차단
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -203,11 +192,6 @@ async def test_hitl_middleware_not_injected_in_trigger_mode(
     assert "ask_user" not in tool_names
 
 
-# ---------------------------------------------------------------------------
-# 3. 도구별 정책 그대로 전달
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 @patch("app.agent_runtime.checkpointer.get_checkpointer")
 @patch("app.agent_runtime.agent_stream_runner.stream_agent_response")
@@ -256,11 +240,6 @@ async def test_hitl_middleware_per_tool_policy_applied(
     build_kwargs = mock_build.call_args[1]
     assert build_kwargs["interrupt_on"] == _expected_policy(extra=policy)
     assert _hitl_instances(build_kwargs["middleware"]) == []
-
-
-# ---------------------------------------------------------------------------
-# 4. risk metadata 기반 자동 추출
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -326,11 +305,6 @@ async def test_hitl_middleware_auto_extraction_from_risk_metadata(
         extra={"create_calendar_event": {"allowed_decisions": ["approve", "edit", "reject"]}}
     )
     assert _hitl_instances(build_kwargs["middleware"]) == []
-
-
-# ---------------------------------------------------------------------------
-# 5. ask_user 기본 respond 정책
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

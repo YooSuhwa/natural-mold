@@ -40,7 +40,6 @@ async def _create_model(client: AsyncClient) -> str:
 async def test_agent_crud(client: AsyncClient):
     model_id = await _create_model(client)
 
-    # Create
     resp = await client.post(
         "/api/agents",
         json={
@@ -54,23 +53,19 @@ async def test_agent_crud(client: AsyncClient):
     agent = resp.json()
     assert agent["name"] == "Test Agent"
     assert agent["model"]["display_name"] == "GPT-4o"
-    # 채팅 컴포저 컨텍스트 게이지가 참조하는 context_window가 ModelBrief로 노출된다.
     assert agent["model"]["context_window"] == 128000
     assert agent["identity_mode"] == "per_user"
     assert agent["runtime_name"].startswith("agent_")
     agent_id = agent["id"]
 
-    # List
     resp = await client.get("/api/agents")
     assert resp.status_code == 200
     assert len(resp.json()) == 1
 
-    # Get
     resp = await client.get(f"/api/agents/{agent_id}")
     assert resp.status_code == 200
     assert resp.json()["name"] == "Test Agent"
 
-    # Update
     resp = await client.put(
         f"/api/agents/{agent_id}",
         json={"name": "Updated Agent"},
@@ -78,7 +73,6 @@ async def test_agent_crud(client: AsyncClient):
     assert resp.status_code == 200
     assert resp.json()["name"] == "Updated Agent"
 
-    # Delete
     resp = await client.delete(f"/api/agents/{agent_id}")
     assert resp.status_code == 204
 
@@ -240,12 +234,10 @@ async def test_toggle_favorite(client: AsyncClient):
     agent_id = resp.json()["id"]
     assert resp.json()["is_favorite"] is False
 
-    # Toggle on
     resp = await client.patch(f"/api/agents/{agent_id}/favorite")
     assert resp.status_code == 200
     assert resp.json()["is_favorite"] is True
 
-    # Toggle off
     resp = await client.patch(f"/api/agents/{agent_id}/favorite")
     assert resp.status_code == 200
     assert resp.json()["is_favorite"] is False
@@ -397,7 +389,6 @@ async def test_opener_questions_create_and_update(client: AsyncClient):
     """Create + PUT update with opener_questions; round-trip via GET."""
     model_id = await _create_model(client)
 
-    # Create with opener_questions
     resp = await client.post(
         "/api/agents",
         json={
@@ -413,7 +404,6 @@ async def test_opener_questions_create_and_update(client: AsyncClient):
     assert body["opener_questions"] == ["오늘 날씨?", "오늘 며칠?"]
     agent_id = body["id"]
 
-    # Update with new list
     resp = await client.put(
         f"/api/agents/{agent_id}",
         json={"opener_questions": ["새 질문 1", "새 질문 2", "새 질문 3"]},
@@ -421,12 +411,10 @@ async def test_opener_questions_create_and_update(client: AsyncClient):
     assert resp.status_code == 200
     assert resp.json()["opener_questions"] == ["새 질문 1", "새 질문 2", "새 질문 3"]
 
-    # GET round-trip
     resp = await client.get(f"/api/agents/{agent_id}")
     assert resp.status_code == 200
     assert resp.json()["opener_questions"] == ["새 질문 1", "새 질문 2", "새 질문 3"]
 
-    # Update with empty list — clears the openers
     resp = await client.put(
         f"/api/agents/{agent_id}",
         json={"opener_questions": []},
@@ -482,17 +470,9 @@ async def test_list_middlewares(client: AsyncClient):
     assert isinstance(data, list)
     assert len(data) > 0
     types = {item["type"] for item in data}
-    # deepagents 자동 주입 타입(summarization, todo_list 등)은 제외됨
     assert "summarization" not in types
     assert "tool_retry" in types
-    # ``human_in_the_loop`` 는 executor 가 명시 인스턴스화하지만 사용자가
-    # 도구별 ``interrupt_on`` 정책을 정의해야 동작하므로 카탈로그에 노출.
     assert "human_in_the_loop" in types
-
-
-# ---------------------------------------------------------------------------
-# sub-agents (M17)
-# ---------------------------------------------------------------------------
 
 
 async def _create_named_agent(client: AsyncClient, model_id: str, name: str) -> str:
@@ -540,7 +520,6 @@ async def test_update_sub_agents_replace(client: AsyncClient):
     sub_b = await _create_named_agent(client, model_id, "Sub B")
     sub_c = await _create_named_agent(client, model_id, "Sub C")
 
-    # Create with [A]
     resp = await client.post(
         "/api/agents",
         json={
@@ -554,7 +533,6 @@ async def test_update_sub_agents_replace(client: AsyncClient):
     parent_id = resp.json()["id"]
     assert [s["id"] for s in resp.json()["sub_agents"]] == [sub_a]
 
-    # Update to [B, C]
     resp = await client.put(
         f"/api/agents/{parent_id}",
         json={"sub_agent_ids": [sub_b, sub_c]},
@@ -563,7 +541,6 @@ async def test_update_sub_agents_replace(client: AsyncClient):
     sub_ids = [s["id"] for s in resp.json()["sub_agents"]]
     assert sub_ids == [sub_b, sub_c]
 
-    # Update with [] clears
     resp = await client.put(
         f"/api/agents/{parent_id}",
         json={"sub_agent_ids": []},
@@ -626,17 +603,14 @@ async def test_sub_agent_cascade_delete(client: AsyncClient):
     )
     parent_id = resp.json()["id"]
 
-    # Confirm link exists
     async with TestSession() as session:
         result = await session.execute(select(AgentSubAgentLink))
         links = result.scalars().all()
         assert len(links) == 1
 
-    # Delete the parent
     resp = await client.delete(f"/api/agents/{parent_id}")
     assert resp.status_code == 204
 
-    # Confirm cascade purged the link
     async with TestSession() as session:
         result = await session.execute(select(AgentSubAgentLink))
         links = result.scalars().all()
@@ -717,7 +691,6 @@ async def test_sub_agent_cross_user_owner_rejected(client: AsyncClient):
     model_id = await _create_model(client)
     parent_id = await _create_named_agent(client, model_id, "Parent")
 
-    # 다른 user_id로 직접 agent INSERT
     foreign_user_id = _uuid.uuid4()
     foreign_agent_id = _uuid.uuid4()
     async with TestSession() as session:

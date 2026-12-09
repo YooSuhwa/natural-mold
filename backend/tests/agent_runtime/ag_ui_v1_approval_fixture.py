@@ -98,7 +98,6 @@ async def capture_approval_journals(
         FIRST_RUN, {"messages": [{"role": "user", "id": "approval-user", "content": "문서 생성"}]}
     )
     assert not executions
-    # A child interrupt is also forwarded to the root namespace with the same ID.
     (pending,) = {
         event["data"]["interrupt_id"] for event in first if event["method"] == "input.requested"
     }

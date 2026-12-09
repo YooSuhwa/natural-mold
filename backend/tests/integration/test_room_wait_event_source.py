@@ -18,7 +18,7 @@ from tests.authz.i06_rls_lab import RlsLab
 from tests.authz.test_ag_ui_command_receipt_integration import lab as lab
 from tests.authz.test_ag_ui_command_receipt_integration import sessions as sessions
 from tests.integration.room_work_graph import insert_work_graph
-from tests.integration.test_room_assignment_status_outbox import _actor, _anchor  # noqa: PLC2701
+from tests.integration.test_room_assignment_status_outbox import _actor, _anchor
 
 
 def _approval(

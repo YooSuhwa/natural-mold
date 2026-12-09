@@ -38,7 +38,6 @@ async def test_direct_text_claim_and_replacement_fence_old_shutdown_and_completi
     monkeypatch.setattr(settings, "chat_run_recovery_enabled", True)
     monkeypatch.setattr(settings, "prepared_run_lease_enabled", False)
     monkeypatch.setattr(conversation_run_worker, "async_session", TestSession)
-    # A run accepted without the steering capture takes nothing while it works.
     monkeypatch.setattr(settings, "inbox_agent_sources_enabled", False)
     conversation_id = await seed_conversation_with_agent()
     async with TestSession() as db:
@@ -57,7 +56,6 @@ async def test_direct_text_claim_and_replacement_fence_old_shutdown_and_completi
     cfg = replace(
         await run_fixture_config(run_id, TestSession),
         api_key="fixture-key",
-        # Entry configuration can predate the run acceptance transaction.
         steer_store=CONVERSATION_STEERS,
         model_id=str(uuid.uuid4()),
         resolved_model_credential_id=str(uuid.uuid4()),
@@ -110,7 +108,6 @@ async def test_direct_text_claim_and_replacement_fence_old_shutdown_and_completi
         current = await lock_run_fence(db, second)
         assert current.status == "running" and current.cancel_requested_at is None
 
-    # A fresh resolver saw a company toggle after this run was created.
     pinned.steer_store = CONVERSATION_STEERS
     adopted, restored, payload = await prepare_owned_start(
         run_id=run_id,

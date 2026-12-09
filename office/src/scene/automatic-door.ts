@@ -4,7 +4,6 @@ export type DoorKind = "entrance" | "greenhouse";
 
 type Occupant = { position: FloorPoint; radius: number };
 
-/** Both west-wall doors slide along Z. The sensor spans the panel and its pulls. */
 export class AutomaticDoor {
   private fraction = 0;
   private hold = 0;

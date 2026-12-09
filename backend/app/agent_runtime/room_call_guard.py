@@ -50,8 +50,6 @@ def _room_token_ids(text: str) -> list[int]:
 
 
 class _RoomCallback(BaseCallbackHandler):
-    # bind_tools may deep-copy its Pydantic model. Both listeners must retain the
-    # same process-local decision store and actor across all bindings of that model.
     def __deepcopy__(self, memo: dict[int, Any]) -> Self:
         return self
 
@@ -74,8 +72,6 @@ class _ProviderAdmission(_RoomCallback):
         )
 
     async def on_chat_model_start(self, *_args: Any, run_id: UUID, **_kwargs: Any) -> None:
-        # A sync caller runs pending async callbacks in a copied context *after*
-        # denial. Its callback must never put a reusable decision in the caller.
         decisions = dict(self.decisions.get() or {})
         self.decisions.set(decisions)
         try:
@@ -85,7 +81,7 @@ class _ProviderAdmission(_RoomCallback):
                 await self.guard.verify(
                     before_model=True, model_id=self.model_id, auxiliary_model=self.auxiliary_model
                 )
-        except Exception as exc:  # noqa: BLE001 - the witness re-raises the original denial
+        except Exception as exc:
             stop_room_dispatch_retry(exc)
             decisions[run_id] = exc
         else:
@@ -93,10 +89,6 @@ class _ProviderAdmission(_RoomCallback):
 
 
 class _RequireAsyncAdmission(_RoomCallback):
-    # The sync LangChain callback manager logs async errors and continues. Its sync
-    # callbacks run before those coroutines. Only an already-admitted async send passes.
-    # LangChain awaits all inline callbacks first, then schedules its other listeners
-    # together. Raising here also lets it dispose of every queued tracing coroutine.
     run_inline = False
     raise_error = True
 
@@ -149,7 +141,6 @@ class RoomCallGuard(AgentMiddleware):
         from app.authz.organization_execution_gateway import acquire_execution_proof
         from app.authz.room_execution_scope import recheck_room_execution
 
-        # Release the tenant connection and transaction before the model or tool runs.
         async with _dispatch_session(self.context) as db:
             await recheck_room_execution(
                 db,
@@ -180,8 +171,6 @@ class RoomCallGuard(AgentMiddleware):
 
                 if not before_model or self.context.run_id is None:
                     raise PermissionError("room_model_requires_physical_run")
-                # The provider can charge even after a timeout. Commit the missing-usage
-                # marker under the same room proof before its one authorized HTTP send.
                 await record_unmetered_room_call(
                     db,
                     run_id=self.context.run_id,
@@ -203,8 +192,6 @@ class RoomCallGuard(AgentMiddleware):
         *,
         auxiliary_model: _AuxiliaryRoute | None = None,
     ) -> BaseChatModel:
-        # Copy callbacks onto this run's client view. The shared provider client,
-        # underlying SDK class, profile, tool binding and existing tracers stay intact.
         admission = _ProviderAdmission(self, model_id, auxiliary_model)
         witness = _RequireAsyncAdmission(admission)
         callbacks = model.callbacks
@@ -214,8 +201,6 @@ class RoomCallGuard(AgentMiddleware):
             callbacks.add_handler(witness, inherit=False)
         else:
             callbacks = [*(callbacks or []), admission, witness]
-        # Some SDK counters send the supplied messages to a remote endpoint, and
-        # token ID lookup can download a tokenizer. Room context edits use local estimates.
         return model.model_copy(
             update={
                 "callbacks": callbacks,
@@ -260,7 +245,6 @@ def guard_room_children(
     guarded = []
     for spec in children:
         if "runnable" in spec or "graph_id" in spec:
-            # Only the prepared compiler proves dispatch authority for opaque children.
             raise PermissionError("room_child_authority_unavailable")
         stack = list(spec.get("middleware") or ())
         child = next((item for item in stack if isinstance(item, RoomCallGuard)), None)

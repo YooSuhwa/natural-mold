@@ -29,7 +29,7 @@ class DefaultEnrollment:
     scope: RegistrationOrganization
     user: User
     bootstrap: bool
-    personal: bool = False  # the account's own new company: it administers it
+    personal: bool = False
 
 
 async def enroll_default_organization(
@@ -43,7 +43,7 @@ async def enroll_default_organization(
     ensure_signup_scope_active(enrollment.scope)
     administrator = enrollment.bootstrap or enrollment.personal
     if not administrator:
-        await require_member_capacity(db, company.id)  # H-06 member_limit
+        await require_member_capacity(db, company.id)
     sync = await capture_user(db, company.id, user.id, org.id)
     db.add(TenantMember(tenant_id=company.id, user_id=user.id))
     db.add(
@@ -84,7 +84,7 @@ async def enroll_default_organization(
         events.append((audit_actions.TENANT_ROLE_GRANT, "tenant", company.id, {"role": "admin"}))
     user.last_active_org_id = org.id
     bump_version(org)
-    await sync.queue(db)  # 7.2.1 "구성원 추가": member/role tuples without the nightly reconcile
+    await sync.queue(db)
     for action, target_type, target_id, details in events:
         company_action = action in (
             audit_actions.TENANT_MEMBER_ADD,

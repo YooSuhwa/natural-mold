@@ -31,14 +31,11 @@ async def test_gc_deletes_rows_past_retention_only() -> None:
     now = datetime.now(UTC)
     async with TestSession() as db:
         user = await make_user(db)
-        # Way past cutoff (10 days expired) — should be deleted.
         old_revoked = await make_refresh_token(
             db, user.id, expires_at=now - timedelta(days=10), revoked=True
         )
         old_active = await make_refresh_token(db, user.id, expires_at=now - timedelta(days=10))
-        # Just inside retention (12h past expiry) — should survive.
         recent_expired = await make_refresh_token(db, user.id, expires_at=now - timedelta(hours=12))
-        # Still valid — never touch.
         future = await make_refresh_token(db, user.id, expires_at=now + timedelta(days=15))
         await db.commit()
         old_revoked_id = old_revoked.id
@@ -104,7 +101,7 @@ async def test_gc_handles_chain_links_via_set_null() -> None:
             db, user.id, expires_at=now - timedelta(days=10), revoked=True
         )
         survivor = await make_refresh_token(db, user.id, expires_at=now + timedelta(days=30))
-        survivor.replaced_by_id = old.id  # downstream points UP the chain
+        survivor.replaced_by_id = old.id
         await db.commit()
         survivor_id = survivor.id
 
@@ -116,7 +113,4 @@ async def test_gc_handles_chain_links_via_set_null() -> None:
         row = (
             await db.execute(select(RefreshToken).where(RefreshToken.id == survivor_id))
         ).scalar_one()
-        # SQLite test path doesn't enforce the FK, so this assertion is
-        # opportunistic — Postgres production path is exercised by the
-        # alembic migration's ON DELETE SET NULL.
         assert row is not None

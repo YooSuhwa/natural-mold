@@ -177,8 +177,6 @@ class _HistoryProjection:
                 value, "server" if value in self.verified_checkpoint_ids else "runtime"
             )
         except GateRejected as failure:
-            # Checkpoint navigation is optional. A scoped branch can contain a
-            # server-generated ID whose digits the current policy cannot publish.
             if (
                 failure.reason != GateReason.POLICY_BLOCKED
                 or value not in self.verified_checkpoint_ids
@@ -190,7 +188,6 @@ class _HistoryProjection:
         return value
 
     async def sibling_checkpoints(self, values: list[str]) -> list[str]:
-        # The picker uses the original positions of the parallel sibling lists.
         checked = [await self.checkpoint(value) for value in values]
         return [] if None in checked else values
 
@@ -208,8 +205,6 @@ class _HistoryProjection:
         self, envelope: MessagesEnvelope, *, linked_rows: set[str] | None = None
     ) -> MessagesEnvelope:
         rows: list[MessageResponse] = []
-        # The public UI UUID can be a deterministic projection of a non-UUID
-        # provider ID. Independently reproduce that binding before using server rules.
         derived = {
             row.id
             for row in envelope.messages
@@ -220,8 +215,6 @@ class _HistoryProjection:
                 and row.runtime_message_id in self.verified_input_ids
             )
         }
-        # The legacy transcript has no run links. It can include the current model's
-        # partial checkpoint after the last user message, even when the stream failed.
         last_user = len(envelope.messages)
         if linked_rows is None and (
             envelope.unfinished_turn
@@ -252,7 +245,6 @@ class _HistoryProjection:
                 await self.ui_identifier(row.parent_id, derived=derived, runtime=True)
             for sibling in row.siblings:
                 await self.ui_identifier(sibling, derived=derived, runtime=True)
-            # Snapshot sidecars carry metadata only. Transcript rows own their complete bodies.
             content = ""
             if linked_rows is None:
                 content = await self.text(row.content)
@@ -324,7 +316,6 @@ class _HistoryProjection:
         if base_checkpoint and await self.checkpoint(base_checkpoint) is None:
             from app.services.ag_ui_read_target import snapshot_required
 
-            # A delta would echo this anchor. A fresh full snapshot has no base.
             raise snapshot_required()
         await self.identifiers(
             *(value for key, value in ids.items() if key not in {"run_id", "active_run_id"}),
@@ -338,8 +329,6 @@ class _HistoryProjection:
         )
         if snapshot.run_status not in (None, "completed") and snapshot.selected_physical_run_id:
             unfinished.add(snapshot.selected_physical_run_id)
-        # Older checkpoints may be ahead of the journal, including a text prefix
-        # which by itself does not contain a recognizable email or account number.
         complete_links = {
             link.message_id
             for link in snapshot.message_links
@@ -434,8 +423,6 @@ class _HistoryProjection:
             for message in messages
             if message.role == "user" and message.id in self.verified_input_ids
         }
-        # Resolve against the already authorized branch graph. A tool or unfinished
-        # answer can sit between two visible turns (or itself be the current tip).
         parents = {link.message_id: link.parent_message_id for link in snapshot.message_links}
         resolved: dict[str, str | None] = {
             message.id: message.id
@@ -463,8 +450,6 @@ class _HistoryProjection:
             refs = link.model_dump(include=_LINK_IDS)
             parent = retained_ancestor(link.parent_message_id)
             refs["parent_message_id"] = parent if parent != link.message_id else None
-            # Message/parent IDs were inspected with their own roles above. A public
-            # run ID remains client-supplied even if identical to a runtime reference.
             await self.identifiers(link.run_id)
             if link.ui_message_id == link.message_id and link.message_id in verified_user_rows:
                 await self.user_identifier(link.message_id)
@@ -518,7 +503,6 @@ class _HistoryProjection:
                 "error_code": snapshot.error_code
                 if snapshot.error_code in PUBLIC_RUN_ERROR_CODES
                 else None,
-                # Minted by the authorized journal reader using this request's scope.
                 "cursor": None
                 if any(
                     isinstance(m, AssistantMessage)

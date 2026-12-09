@@ -129,7 +129,6 @@ async def test_suspension_denies_every_representative_new_request(
     assert {name: _code(r) for name, r in denied.items()} == dict.fromkeys(
         denied, "tenant_suspended"
     )
-    # The persisted-org Agent API key keeps its existing redacted 401 contract.
     api_list = await case.member.get("/v1/agents", headers=api_headers)
     api_thread = await case.member.post(
         "/v1/threads", headers=api_headers, json={"agent_id": work.deployment_public_id}
@@ -137,7 +136,6 @@ async def test_suspension_denies_every_representative_new_request(
     assert [api_list.status_code, api_thread.status_code] == [401, 401]
     assert {_code(api_list), _code(api_thread)} == {"AGENT_API_KEY_INVALID"}
     assert await _api_usage(work) == usage
-    # The scheduler entry is denied by the fresh prefix before any run row.
     with caplog.at_level(logging.INFO, logger="app.agent_runtime.trigger_executor"):
         assert await trigger_executor.execute_trigger(str(work.trigger_id)) is None
     assert "authorization: tenant_suspended" in caplog.text

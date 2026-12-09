@@ -53,7 +53,6 @@ async def test_fresh_signup_sees_catalog_models_in_enforce_after_the_drain(
     raw_test_app: FastAPI,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given: the default organization's catalog fanout is projected; OpenFGA then goes down.
     monkeypatch.setattr("app.database.async_session", TestSession)
     operator = await make_user(db, is_super_user=True)
     model = Model(provider="openai", model_name="visible", display_name="Visible")
@@ -65,17 +64,14 @@ async def test_fresh_signup_sees_catalog_models_in_enforce_after_the_drain(
     await drain(store)
     store.failing_objects = {f"organization:{ORG}", f"tenant:{TENANT}"}
     monkeypatch.setattr(raw_test_app.state, "authz", AuthzService(store, mode="enforce"), False)
-    # When: a new account signs up into the default organization.
     await register_session(raw_client, email="fresh-signup@example.com", name="Fresh")
     user = await db.scalar(select(User).where(User.email == "fresh-signup@example.com"))
     assert user is not None
-    # Then: the immediate apply failed, the rows wait in the outbox and no model is usable.
     assert user_tuples(store, user.id) == set() and await pending_rows() > 0
     listed = await raw_client.get("/api/models")
     assert listed.status_code == 200 and str(model.id) not in {m["id"] for m in listed.json()}
-    # And: once OpenFGA is back the drain alone (no reconcile) makes the catalog visible.
     store.failing_objects = set()
-    await drain(store, now=datetime.now(UTC) + timedelta(minutes=10))  # past the backoff
+    await drain(store, now=datetime.now(UTC) + timedelta(minutes=10))
     assert ("member", f"organization:{ORG}") in user_tuples(store, user.id)
     listed = await raw_client.get("/api/models")
     assert str(model.id) in {m["id"] for m in listed.json()}
@@ -104,13 +100,11 @@ async def test_member_add_suspend_reactivate_and_remove_track_expected_tuples(
     user = await _company_user(db, org_fixture, "joiner@example.com")
     store = await reconciled_store()
     org, path = f"organization:{org_fixture.first}", f"/api/orgs/{org_fixture.first}/members"
-    # Join: the member tuple is queued with the membership row.
     headers = await _headers(raw_client, org_fixture, "/members")
     added = await raw_client.post(path, json={"user_id": str(user.id)}, headers=headers)
     assert added.status_code == 201
     await assert_parity(store)
     assert ("member", org) in user_tuples(store, user.id)
-    # A direct share follows the membership (admission needs an active member).
     tool = f"tool:{uuid4()}"
     db.add(
         ResourceGrant(
@@ -125,7 +119,6 @@ async def test_member_add_suspend_reactivate_and_remove_track_expected_tuples(
     )
     await db.commit()
     store = await reconciled_store()
-    # Suspension and removal delete it behind a membership marker; reactivation writes it.
     for status in ("suspended", "active"):
         headers = await _headers(raw_client, org_fixture, "/members")
         changed = await raw_client.patch(
@@ -140,7 +133,7 @@ async def test_member_add_suspend_reactivate_and_remove_track_expected_tuples(
     await assert_parity(store)
     assert user_tuples(store, user.id) == {("member", f"tenant:{org_fixture.tenant}")}
     assert await markers(f"user:{user.id}") == [
-        ("grant", org_fixture.first, True),  # the exit settlement revoked the share
+        ("grant", org_fixture.first, True),
         ("membership", org_fixture.first, True),
         ("membership", org_fixture.first, True),
     ]
@@ -181,7 +174,6 @@ async def test_role_capability_and_group_changes_track_expected_tuples(
         assert changed.status_code == 200, changed.text
         await assert_parity(store)
     assert ("auditor", f"organization:{org_fixture.first}") in user_tuples(store, user.id)
-    # Group membership: add and remove the new member, then delete the group.
     headers = await _headers(raw_client, org_fixture, "/members")
     members = f"{base}/groups/{group.id}/members"
     added = await raw_client.post(members, json={"user_id": str(user.id)}, headers=headers)
@@ -202,7 +194,6 @@ async def test_role_capability_and_group_changes_track_expected_tuples(
     assert not any(t.object == f"group:{group.id}" for t in store.stored())
     scopes = {scope for scope, _, done in await markers(f"user:{user.id}") if done}
     assert scopes == {"role", "capability", "group_member"}
-    # The group's role revocation named its member (the fixture user) as well.
     assert ("role", org_fixture.first, True) in await markers(f"user:{org_fixture.user.id}")
 
 
@@ -233,7 +224,7 @@ async def test_group_deletion_revokes_the_groups_grants_through_grant_service(
         f"/api/orgs/{org_fixture.first}/groups/{group.id}", headers=headers
     )
     assert deleted.status_code == 204, deleted.text
-    await assert_parity(store)  # the drain also completes the revocation
+    await assert_parity(store)
     async with TestSession() as fresh:
         row = await fresh.get(ResourceGrant, grant.id)
         assert row is not None and row.state == "revoked" and row.revoked_at is not None

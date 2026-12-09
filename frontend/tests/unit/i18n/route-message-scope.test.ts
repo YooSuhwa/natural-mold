@@ -3,9 +3,6 @@ import { dirname, join, resolve } from 'node:path'
 
 import { ROOT_MESSAGE_NAMESPACES } from '@/i18n/scoped-messages'
 
-// A route layout hands its subtree only the namespaces it lists (plus the root set).
-// A component that asks for another one renders raw keys, and component tests do not
-// notice because they mount with every message. This walks what each route imports.
 
 const SRC = resolve(__dirname, '../../../src')
 const APP = join(SRC, 'app')
@@ -61,7 +58,6 @@ function layoutNamespaces(layout: string): string[] | null {
 }
 
 function scopeOf(file: string): Set<string> | null {
-  // Only a route under a scoped layout is checked; the nearest providers stack.
   const scope = new Set<string>(ROOT_MESSAGE_NAMESPACES)
   let scoped = false
   for (let dir = dirname(file); dir.startsWith(APP) && dir !== APP; dir = dirname(dir)) {
@@ -81,8 +77,6 @@ function missing(): string[] {
     const scope = scopeOf(file)
     if (!scope) continue
     const route = file.slice(APP.length + 1).split('/')[0]
-    // The route's own file and what it imports directly: deeper imports reach shared
-    // surfaces (chat, dialogs) that many routes pull in without ever rendering them.
     const direct = read(file).imports.filter((path) => !path.startsWith(APP))
     for (const current of [file, ...direct]) {
       for (const namespace of read(current).namespaces) {
@@ -99,7 +93,6 @@ describe('route message scope', () => {
   it.each([
     'settings/company/policies/page.tsx',
     'settings/organization/page.tsx',
-    // The user's settings and the agent editor explain a locked control with the same copy.
     'settings/appearance/page.tsx',
     'agents/[agentId]/settings/page.tsx',
     'agents/new/manual/page.tsx',

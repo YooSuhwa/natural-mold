@@ -124,7 +124,6 @@ async def test_peer_keepalive_cannot_confirm_an_unanswered_probe(
                     text("SELECT pg_notify(:channel, :value)"),
                     {"channel": wake.CHANNEL, "value": payload},
                 )
-        # Delivery of the final key proves the earlier peer probes reached this listener.
         assert await waiting.wait(2)
         assert not wake.listening()
 
@@ -167,14 +166,11 @@ async def test_trace_notifies_only_for_committed_chunks(connections: Connections
             await db.commit()
             assert await frames.wait(2)
 
-            # A replay has no new chunk. The failed insertion has a valid last
-            # ID, but its first ID exceeds the chunk column's size.
             await append("stored")
             await db.commit()
             with pytest.raises(DBAPIError):
                 await append("x" * 256, "valid-tail")
             await db.rollback()
-            # The listener processes the barrier after all previous commits.
             barrier = uuid4()
             with wake.Waiter(barrier) as caught_up:
                 await wake.announce(db, barrier)

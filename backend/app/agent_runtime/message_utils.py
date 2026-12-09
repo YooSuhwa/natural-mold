@@ -34,7 +34,6 @@ type RuntimeMessageContent = str | list[str | dict[str, JsonValue]]
 class RuntimeMessage(TypedDict, total=False):
     role: Required[str]
     content: Required[RuntimeMessageContent]
-    # Server-written attachment references (``attachment_inputs``).
     additional_kwargs: dict[str, JsonValue]
 
 
@@ -168,8 +167,6 @@ def langchain_messages_to_response(
         else:
             created_at = fallback_base + timedelta(milliseconds=idx)
 
-        # W7 — AIMessage가 들고 다니는 ``usage_metadata``를 평탄화. user/tool
-        # 메시지는 None. cache_* 필드가 없으면 0으로 채움.
         usage = extract_usage_breakdown(
             msg,
             cost_per_input_token=cost_per_input_token,

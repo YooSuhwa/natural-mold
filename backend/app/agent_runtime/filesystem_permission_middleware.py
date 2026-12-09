@@ -196,7 +196,6 @@ class MoldyFilesystemMiddleware(FilesystemMiddleware):
         if permissions is not None:
             _require_safe_backend(backend)
         effective_permissions = None if permissions is None else list(permissions)
-        # Read by ``_create_tools`` during ``super().__init__``, so it is set first.
         self._moldy_permissions = effective_permissions
         super().__init__(
             backend=backend,

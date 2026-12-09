@@ -69,7 +69,6 @@ function createChatConnection(initial: ChatSessionOptions) {
   }
 }
 
-/** The keyed chat owns one transport. A prop refresh must not replace an active reader. */
 export function useChatSession(options: ChatSessionOptions) {
   const [connection] = useState(() => createChatConnection(options))
   useLayoutEffect(() => {
@@ -81,7 +80,6 @@ export function useChatSession(options: ChatSessionOptions) {
     mounted.current = true
     return () => {
       mounted.current = false
-      // React Strict Mode can immediately reattach the same component.
       queueMicrotask(() => {
         if (mounted.current) return
         connection.agent.dispose()

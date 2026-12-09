@@ -113,7 +113,6 @@ async def _share_roundtrip(
                 preview.status_code == 200 and preview.json()["text"] == FILE_TEXT,
                 "shared file preview changed",
             )
-            # A second valid token must not resolve a real file from this conversation.
             _, other_cid = await gate.create_chat("Unrelated public conversation")
             other_route = f"/api/conversations/{other_cid}/share"
             unrelated = await gate.owner_b.json("POST", other_route)
@@ -270,7 +269,6 @@ async def _agent_api(gate: Gate, aid: str) -> None:
 
 
 async def _assistant_panel(gate: Gate, aid: str) -> None:
-    # The Assistant uses the platform primary role independently of the conversation's model.
     rows = await gate.sql(
         "SELECT c.definition_key AS provider,s.model_name FROM system_llm_settings s "
         "LEFT JOIN credentials c ON c.id=s.credential_id WHERE s.role='text_primary' "
@@ -329,7 +327,6 @@ async def _branch_roundtrip(gate: Gate, cid: str, original: dict[str, Any]) -> N
 
     statement = "SELECT count(*) AS n FROM conversation_runs WHERE conversation_id=%s"
     before = await gate.sql(statement, (UUID(cid),))
-    # Existing and edited branches should both remain selectable from either worker.
     for expected in (original, fork, original):
         checkpoint = expected["active_checkpoint_id"]
         expect_status(

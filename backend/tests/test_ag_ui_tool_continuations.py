@@ -432,8 +432,6 @@ async def test_cached_issuer_rechecks_middle_source_bytes(
     assert await approved.read(checkpoint_id=approved.pin, cache=cache) == first
     assert project.await_count == 1
 
-    # Keep the physical IDs, ordinals, terminal marker, and number of events.
-    # The source no longer contains the model's tool proposal at ordinal two.
     changed = list(source.events)
     changed[1] = {**changed[1], "data": {**changed[1]["data"], "tool_calls": []}}
     source.events = changed

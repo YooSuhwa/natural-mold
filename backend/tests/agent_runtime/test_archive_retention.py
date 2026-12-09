@@ -61,7 +61,7 @@ def test_only_expired_segments_are_unreadable_and_purged(
     assert not b"".join(backend.iter_archive_bytes(short))
     assert purge_expired_archive_chunks(tmp_path, boundary) == 1
     assert purge_expired_archive_chunks(tmp_path, boundary) == 0
-    backend.archive_days = 90  # A retry after a policy increase keeps its original deadline.
+    backend.archive_days = 90
     assert backend.archive_compaction(first, content, previous_file_path=legacy) == short
     assert all(b"short-lived" not in f.read_bytes() for f in tmp_path.rglob("*") if f.is_file())
     assert b"pre-policy" in b"".join(backend.iter_archive_bytes(legacy))
@@ -114,7 +114,6 @@ async def test_prepared_and_scoped_child_summarizers_skip_raw_and_media_files(
         middleware = _with_actor_summarization([], model=model, backend=child)
     assert len(middleware) == 1 and isinstance(middleware[0], NoArchiveSummarizer)
     backend = Mock(spec=StateBackend)
-    # Prepared root and children use this same backend-free offload implementation.
     for summarizer in (private_chat_summarizer(model, backend), middleware[0]):
         messages: list[AnyMessage] = [
             HumanMessage(
@@ -159,7 +158,6 @@ async def test_prepared_compilation_suppresses_raw_files_in_root_and_child_graph
     assert child_stacks
     for stack in child_stacks:
         summaries = [m for m in stack if m.name == "SummarizationMiddleware"]
-        # Wrapped in place so it reads refused turns as placeholders (A2).
         assert len(summaries) == 1 and isinstance(summaries[0], RefusalCopySummarizationMiddleware)
         assert isinstance(summaries[0].inner, NoArchiveSummarizer)
     graph = compile_root(

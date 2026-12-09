@@ -47,10 +47,6 @@ interface DraftConfigArgs extends BuilderApprovalTarget {
   summary?: string
 }
 
-// ---------------------------------------------------------------------------
-// Shared pieces — header + summary (mint tokens, builder-card 일관성)
-// ---------------------------------------------------------------------------
-
 function DraftHeader({ title, variant }: { title: string; variant: 'plain' | 'gradient' }) {
   return (
     <PhaseCardHeader variant={variant}>
@@ -131,10 +127,6 @@ function DraftConfigSummary({
   )
 }
 
-// ---------------------------------------------------------------------------
-// Phase 7 — DraftConfig 표시 (자동 진행, 입력 폼 없음)
-// ---------------------------------------------------------------------------
-
 function DraftConfigCardView({ args }: { args: DraftConfigArgs }) {
   const t = useTranslations('chat.builderApproval')
   const draft = args.draft || {}
@@ -155,10 +147,6 @@ export function DraftConfigCardToolUI({
 }: ToolCallMessagePartProps<DraftConfigArgs, unknown>) {
   return <DraftConfigCardView args={args} />
 }
-
-// ---------------------------------------------------------------------------
-// Phase 8 — 최종 승인 (interrupt approval) — 민트 button + frozen footer
-// ---------------------------------------------------------------------------
 
 function FeedbackTextarea({
   value,
@@ -253,7 +241,6 @@ function DraftApprovalView({
       <PhaseCard
         header={<DraftHeader title={args.title || t('finalConfirmTitle')} variant="gradient" />}
         footer={
-          // 결정 끝나면 footer(수정 요청 / 최종 승인 + textarea) 전체 unmount.
           form.isLocked ? null : (
             <PhaseCardFooter>
               {feedbackOpen && (

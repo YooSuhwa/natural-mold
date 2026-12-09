@@ -55,7 +55,6 @@ function StopJob({
   )
 }
 
-/** The task's latest steps (tool names only) and, once it finished, its answer. */
 function JobProgress({ job }: { job: IndependentChatJob }) {
   const t = useTranslations('chat.independentJobs')
   const progress = useIndependentJobProgress(job, true)
@@ -138,7 +137,6 @@ function JobRow({
   )
 }
 
-/** Summary groups in display order; a group with no task is left out. */
 const SUMMARY_GROUPS = [
   { key: 'completed', statuses: ['completed'] },
   { key: 'waiting', statuses: ['waiting_for_approval'] },
@@ -166,7 +164,6 @@ function JobSummary({ jobs }: { jobs: IndependentChatJob[] }) {
   )
 }
 
-/** The approval requests this conversation's tasks wait on, decided here as in the inbox. */
 function TaskApprovals({
   conversationId,
   jobs,

@@ -53,7 +53,6 @@ async def test_room_bell_checks_recipient_and_never_discloses_physical_work(
         approval.id,
     )
     assert stored.payload == {"source": "room"} and stored.link == link
-    # The read path derives the destination anew, even for damaged or stale materialized text.
     stored.link = f"/conversations/{rows.conversation.id}"
     stored.payload = {"target_name": "private preview", "run": str(rows.run.id)}
     stored.actor_id = OTHER_USER_ID

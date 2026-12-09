@@ -25,8 +25,6 @@ class ShieldedAsyncSession(AsyncSession):
         await close_session_shielded(self)
 
 
-# Pool knobs apply only to postgresql URLs — sqlite's NullPool/StaticPool
-# rejects them (dev/test envs may point DATABASE_URL at sqlite).
 _pool_kwargs: dict[str, int] = (
     {
         "pool_size": settings.db_pool_size,
@@ -46,23 +44,10 @@ class Base(DeclarativeBase):
     pass
 
 
-# ---------------------------------------------------------------------------
-# Scoped sessions (plan 8.8, B-13). Only these factories create sessions; the
-# scope lives in ``session.info`` and ``after_begin`` re-applies it with
-# transaction-local ``set_config(..., true)`` on every transaction, so commits
-# inside one request never drop it. Settings are issued only on PostgreSQL with
-# ``DB_RLS_ENABLED`` on, so the default install has zero runtime change.
-#
-# I-06: pre-company lookups use ``identity_scope``/``platform_scope``; the
-# LangGraph checkpointer (own psycopg pool, outside RLS) is gated by
-# ``agent_runtime.conversation_checkpointer``.
-# ---------------------------------------------------------------------------
-
 logger = logging.getLogger(__name__)
 
 SCOPE_INFO_KEY = "moldy_db_scope"
 REASON_INFO_KEY = "moldy_db_reason"
-# Audit attribution only (14.1, H-03): never part of the RLS scope above.
 ORG_INFO_KEY = "moldy_db_org"
 _SETTINGS = ("app.tenant_id", "app.user_id", "app.scope")
 
@@ -97,7 +82,7 @@ def _tenant_values(ctx: TenantScoped) -> dict[str, str]:
 
 
 def _scoped[S](session: S, values: dict[str, str] | None, reason: str | None = None) -> S:
-    info = getattr(session, "info", None)  # test doubles may return context managers
+    info = getattr(session, "info", None)
     if isinstance(info, dict):
         if values is not None:
             info[SCOPE_INFO_KEY] = values
@@ -212,7 +197,7 @@ def _apply_scope(
 
 def session_tenant(session: object) -> UUID | None:
     """The company a scoped session is bound to, else ``None`` (E-08 audit retention)."""
-    info = getattr(session, "info", None)  # test doubles may not carry a dict
+    info = getattr(session, "info", None)
     values = info.get(SCOPE_INFO_KEY) if isinstance(info, dict) else None
     raw = values.get("app.tenant_id") if isinstance(values, dict) else None
     return UUID(raw) if isinstance(raw, str) else None
@@ -273,7 +258,7 @@ async def bind_identity(session: AsyncSession) -> None:
     Call sites are pinned by ``tests/authz/test_i06_identity_scope.py``.
     """
     info = getattr(session, "info", None)
-    if not isinstance(info, dict):  # test doubles
+    if not isinstance(info, dict):
         return
     current = info.get(SCOPE_INFO_KEY)
     if current is not None and current.get("app.scope") != "identity":
@@ -295,7 +280,6 @@ async def _projection_tenant(
         yield
         return
 
-    # Flush caller writes in their original scope before narrowing this transaction.
     await session.flush()
     company = {"app.tenant_id": str(tenant_id)}
     session.info[SCOPE_INFO_KEY] = company
@@ -305,7 +289,7 @@ async def _projection_tenant(
         await session.flush()
     except BaseException:
         session.info[SCOPE_INFO_KEY] = original
-        with suppress(SQLAlchemyError):  # an aborted transaction loses its local settings
+        with suppress(SQLAlchemyError):
             await _apply_now(session, original)
         raise
     session.info[SCOPE_INFO_KEY] = original
@@ -365,7 +349,7 @@ async def _lookup_scope(session: AsyncSession, values: dict[str, str]) -> AsyncI
     except BaseException:
         if info.get(SCOPE_INFO_KEY) is values:
             del info[SCOPE_INFO_KEY]
-            with suppress(SQLAlchemyError):  # an aborted transaction keeps nothing
+            with suppress(SQLAlchemyError):
                 await _apply_now(session, {})
         raise
     if info.get(SCOPE_INFO_KEY) is values:

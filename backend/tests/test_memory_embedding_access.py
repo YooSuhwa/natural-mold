@@ -97,7 +97,6 @@ async def test_company_model_uses_only_its_active_designated_organization(db: As
     foreign.settings = with_designation({}, MODEL_ORGS_KEY, model.id, [foreign_org.id])
     assert await access.resolve_org_model(db, foreign.id, foreign_org.id, model.id) is None
 
-    # Retain both ORM objects in the worker session while the database changes.
     await db.execute(
         update(Organization)
         .where(Organization.id == org.id)

@@ -44,8 +44,6 @@ from app.agent_runtime.runtime_snapshot_catalog import (
 from app.authz.room_execution_context import RoomExecutionContext
 
 READ_ONLY_ERROR = "permission_denied: prepared snapshot paths are read-only"
-# Escape refusals (ValueError) and path-resolution failures (OSError, and
-# RuntimeError for symlink loops on Python 3.12) are error results, never raises.
 _REFUSALS = (ValueError, OSError, RuntimeError)
 
 
@@ -77,7 +75,7 @@ class FrozenSnapshotBackend(StateBackend):
         file_path: str,
         old_string: str,
         new_string: str,
-        replace_all: bool = False,  # noqa: FBT001, FBT002 - installed signature
+        replace_all: bool = False,
     ) -> EditResult:
         return EditResult(error=READ_ONLY_ERROR)
 
@@ -127,7 +125,7 @@ class RunRootBackend(FilesystemBackend):
         file_path: str,
         old_string: str,
         new_string: str,
-        replace_all: bool = False,  # noqa: FBT001, FBT002 - installed signature
+        replace_all: bool = False,
     ) -> EditResult:
         try:
             return super().edit(file_path, old_string, new_string, replace_all)

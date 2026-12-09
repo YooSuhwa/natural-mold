@@ -202,7 +202,6 @@ async def held_followup_pin(
 async def _human_decision(
     db: AsyncSession, child: ConversationRun, assignment_id: UUID
 ) -> tuple[UUID, str] | None:
-    # Automatic expiry is allowed to resume the rejection but cannot release a human follow-up.
     approval = await db.scalar(
         select(ApprovalRequest.id).where(
             ApprovalRequest.room_assignment_id == assignment_id,

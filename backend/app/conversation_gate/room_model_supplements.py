@@ -174,8 +174,6 @@ async def room_supplements(
                     for ident in answered
                 )
             ):
-                # Dispatch was committed before the SDK call. A worker cannot infer whether
-                # the first provider answered after a timeout or crash.
                 raise GateRejected(GateReason.INVALID_ADMISSION)
         pending = [row for row in rows if row.dispatched_run_id is None]
         if pending:

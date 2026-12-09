@@ -62,8 +62,6 @@ from app.models.room_work_execution import RoomAssignmentRun
 logger = logging.getLogger(__name__)
 _POLL_SECONDS: Final = 1.0
 _START_TRIES: Final = 3
-# A takeover that did not happen (not stale enough for its owner check, not enrolled, or
-# refused) is not asked again every second.
 _TAKEOVER_SECONDS: Final = 15.0
 
 
@@ -81,7 +79,6 @@ def _run_binding(context: OrgContext, run_id: uuid.UUID) -> Select:
             assignment_run.input_id.label("room_input_id"),
             run.metadata_json["queue_input_id"].as_string().label("queued_ref"),
             run.metadata_json[ADMISSION_METADATA_KEY].label("run_pin"),
-            # Both supported databases distinguish an absent key from JSON null with ->.
             run.metadata_json.op("->")(ADMISSION_METADATA_KEY).is_not(None).label("has_run_pin"),
             run.metadata_json[ROOM_CONTROL_METADATA_KEY].label("control_pin"),
             run.metadata_json.op("->")(ROOM_CONTROL_METADATA_KEY)
@@ -118,7 +115,6 @@ def _run_binding(context: OrgContext, run_id: uuid.UUID) -> Select:
 
 
 def protected_job_type(detector_version: str | None) -> str:
-    # Keep the immutable mapping for existing jobs and their idempotent re-enqueue.
     return LEGACY_GATED_RUN_JOB if is_legacy_detector_pin(detector_version) else GATED_RUN_JOB
 
 
@@ -171,7 +167,6 @@ def _bound_job_type(row: Row[Any], tenant_id: uuid.UUID, input_id: uuid.UUID | N
     run_policy = GatePolicy.from_snapshot(tenant_id, row.run_pin) if row.has_run_pin else None
     version = verified_control_version(row.control_pin, present=row.has_control_pin)
     if row.conversation_source == ROOM_SOURCE:
-        # Even an off policy is a saved and checked Room admission receipt.
         if policy is None or policy != run_policy:
             raise GateRejected(GateReason.INVALID_ADMISSION)
         return room_job_type(
@@ -232,8 +227,6 @@ async def enqueue_run(
             payload,
             resource_id=str(run_id),
             idempotency_key=str(run_id),
-            # Starting over is the run's own business (its recovery attempts); the job only
-            # needs enough claims to outlive the workers that die while holding it.
             max_attempts=settings.chat_run_recovery_max_attempts + 1,
             run_after=slots.start_time(db, run_id),
         ),
@@ -290,7 +283,6 @@ async def _state(
         if row.is_active or row.conversation_source == ROOM_SOURCE:
             expected_type = _bound_job_type(row, context.tenant_id, input_id)
         elif row.has_run_pin:
-            # Queue retention can remove the input after completion. The run keeps its pin.
             policy = GatePolicy.from_snapshot(context.tenant_id, row.run_pin)
             expected_type = protected_job_type(policy.detector_version)
         else:
@@ -349,8 +341,6 @@ async def _take_over(run_id: uuid.UUID) -> None:
 
 
 async def run_job(context: JobContext) -> dict[str, Any]:
-    # Graph tasks inherit this specific claim, including when dispatch or takeover
-    # finishes after its worker has already lost database connectivity.
     run_id = uuid.UUID(str(context.payload["run_id"]))
     with site.holding_job_lease(run_id, context.lease_lost):
         return await _hold_run(context, run_id)
@@ -371,7 +361,6 @@ async def _hold_run(context: JobContext, run_id: uuid.UUID) -> dict[str, Any]:
             return {"status": "lease_lost"}
         task = tasks.get(run_id)
         if task is not None:
-            # The run records its own outcome; its task's exception is not the job's.
             if site.stopping():
                 tasks.request_cancel(run_id, reason="shutdown")
             await asyncio.wait({task}, timeout=_POLL_SECONDS)
@@ -385,8 +374,6 @@ async def _hold_run(context: JobContext, run_id: uuid.UUID) -> dict[str, Any]:
         status, active, beat, source, is_room = state
         if not active:
             if source == "resume" and not is_room and context.actor_id is not None:
-                # The executor died before its finally block. Reconcile from the durable
-                # terminal state before acknowledging the job, including on a retry.
                 from app.approvals.waiters import settle_reclaimed
 
                 await settle_reclaimed(
@@ -407,7 +394,6 @@ async def _hold_run(context: JobContext, run_id: uuid.UUID) -> dict[str, Any]:
             if tasks.get(run_id) is None:
                 await asyncio.sleep(_POLL_SECONDS)
             continue
-        # Running or stopping somewhere else: the worker that held this job before us.
         stale_before = datetime.now(UTC).replace(tzinfo=None) - timedelta(
             seconds=settings.chat_run_job_lease_seconds
         )

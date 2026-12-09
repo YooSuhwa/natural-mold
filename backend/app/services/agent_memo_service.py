@@ -72,7 +72,7 @@ async def _audit(
         target_name_snapshot=agent.name,
         target_owner_user_id=agent.user_id,
         outcome="success",
-        metadata=metadata,  # ids, sizes and the switch only, never memo text
+        metadata=metadata,
     )
 
 
@@ -120,17 +120,12 @@ async def create_memo_proposal(
     reason: str | None,
     conversation_id: uuid.UUID | None,
 ) -> MemoryProposal:
-    # A runner's proposal is checked like a memory write: high-risk personal data is
-    # refused and sensitive, contact, other-person and instruction-like text is marked
-    # for the owner who decides it (D3-b).
     checked = memory_service.with_check(
         memory_service.MemoryShape(), memory_service.check_text(content)
     )
     memory_service.validate_memory_text(reason)
     if not await memo_enabled(db, agent.id):
         raise _disabled()
-    # A run can still hold its proposal tool after a company administrator disables it.
-    # Share the tenant row lock with other writers of proposals until admission commits.
     settings = await db.scalar(
         select(Tenant.settings).where(Tenant.id == context.tenant_id).with_for_update(read=True)
     )
@@ -224,7 +219,7 @@ async def decide_memo_proposal(
     if approve:
         try:
             await commit_then_write(agent.id, lambda now: _appended(now, final), db.commit)
-        except ValidationError:  # over the size cap: nothing was committed or written
+        except ValidationError:
             await db.rollback()
             raise
     else:

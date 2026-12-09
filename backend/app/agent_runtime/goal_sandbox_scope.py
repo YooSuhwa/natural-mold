@@ -44,7 +44,6 @@ def goal_sandbox_scope(run_id: str, runner: GoalSandboxRunner) -> Iterator[None]
     try:
         yield
     finally:
-        # A copied task context may outlive the worker that authorized this callback.
         scope.runner = None
         _scope.reset(token)
 

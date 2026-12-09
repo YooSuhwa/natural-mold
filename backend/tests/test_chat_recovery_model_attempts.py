@@ -75,7 +75,7 @@ def test_bounded_record_allows_long_live_run_and_closes_displaced_generation() -
     for _ in range(255):
         assert reserve_model_attempt(run, _attempt(run.conversation_id))
     overflow = _attempt(run.conversation_id)
-    assert reserve_model_attempt(run, overflow)  # Saves the owning generation before any send.
+    assert reserve_model_attempt(run, overflow)
     assert not reserve_model_attempt(run, _attempt(run.conversation_id))
     assert len(json.dumps(run.recovery_model_attempts)) < 20 * 1024
     with pytest.raises(RecoveryModelAttemptBlocked, match="recovery_model_attempt_limit"):

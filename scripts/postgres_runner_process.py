@@ -36,7 +36,7 @@ def run_command(
         child_environment = docker_subprocess_environment(env)
     if docker is not None:
         verify_docker_identity(docker)
-    process = subprocess.Popen(  # noqa: S603 - internal fixed runner argv only
+    process = subprocess.Popen(
         command,
         cwd=BACKEND_ROOT,
         env=child_environment,

@@ -95,7 +95,6 @@ async def test_files_endpoint_merges_generated_and_attached(
     assert generated["editable"] is True
     assert generated["name"] == "report.md"
 
-    # Single created_at-sorted (newest first) stream.
     times = [i["created_at"] for i in items]
     assert times == sorted(times, reverse=True)
 
@@ -115,7 +114,6 @@ async def test_generated_file_jump_uses_linked_message_id_not_run_id(
     conv_id, agent_id = await seed_artifact_conversation()
     await _seed_generated_artifact(conv_id, agent_id, tmp_path)
 
-    # finalize links the artifact to the turn's assistant message id(s).
     real_msg_id = "019f0d8e-3c19-7469-bd30-57cd567fca07"
     await db.execute(
         update(ConversationArtifact)
@@ -128,7 +126,7 @@ async def test_generated_file_jump_uses_linked_message_id_not_run_id(
             select(ConversationArtifact).where(ConversationArtifact.conversation_id == conv_id)
         )
     ).scalar_one()
-    assert artifact.assistant_msg_id != real_msg_id  # run id differs from the message id
+    assert artifact.assistant_msg_id != real_msg_id
 
     resp = await client.get(f"/api/conversations/{conv_id}/files")
     generated = next(i for i in resp.json() if i["source"] == "generated")
@@ -140,7 +138,7 @@ async def test_files_endpoint_excludes_unsent_attachments(
     client: AsyncClient, db: AsyncSession
 ) -> None:
     conv_id, _agent_id = await seed_artifact_conversation()
-    db.add(_attachment(conv_id, message_id=None))  # never sent → message_id NULL
+    db.add(_attachment(conv_id, message_id=None))
     await db.commit()
 
     resp = await client.get(f"/api/conversations/{conv_id}/files")

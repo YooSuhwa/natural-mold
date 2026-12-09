@@ -83,8 +83,6 @@ async def test_checkpoint_writer_death_rolls_back_data_before_next_generation(
         old = RecoveryCheckpointSaver(upstream, first)
         saved = await old.aput(config, empty_checkpoint(), {"step": 0}, {})
 
-        # Park after the upstream INSERT returned, but before the surrounding
-        # transaction commits. Another session must still see the run lock.
         parked: asyncio.Future[int] = asyncio.get_running_loop().create_future()
         release = asyncio.Event()
         real_put = AsyncPostgresSaver.aput

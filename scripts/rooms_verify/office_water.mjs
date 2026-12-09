@@ -1,4 +1,3 @@
-/** Check physical contact, dispenser ownership and desk return in the Vite scene. */
 import { officeStudioUrl } from "./office_studio_url.mjs";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -15,7 +14,6 @@ if (!url || !output)
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage();
-  // Measure one consistent scene while Vite discovers or rebuilds other modules.
   await page.routeWebSocket(
     (socket) => socket.pathname.startsWith("/office/"),
     () => {},
@@ -48,7 +46,6 @@ try {
     const { radiusAt } = await import(
       new URL("/office/src/characters/moldy/surface.js", location.href).href
     );
-    // The face texture paints the mouth on the front meridian at this height.
     const mouthY = 0.485;
     function bodyMesh(actor) {
       let body;

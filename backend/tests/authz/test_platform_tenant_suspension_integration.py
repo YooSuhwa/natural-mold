@@ -48,7 +48,7 @@ async def _audits(case: NativeSuspension, action: str) -> int:
 async def _owned_rows(case: NativeSuspension, model: type) -> int:
     async with case.lane.sessions() as db:
         query = select(func.count()).select_from(model)
-        query = query.where(model.user_id == case.context.user_id)  # type: ignore[attr-defined]
+        query = query.where(model.user_id == case.context.user_id)
         return int(await db.scalar(query) or 0)
 
 
@@ -66,7 +66,6 @@ async def test_native_concurrent_suspends_have_one_winner_and_one_audit(
         winner, loser = await finish(first), await finish(second)
 
         assert winner.status_code == 200 and winner.json()["status"] == "suspended"
-        # The loser re-reads the locked row: its version is now stale.
         assert loser.status_code == 409 and loser.json()["error"]["code"] == "stale_version"
         assert await case.status() == "suspended"
         assert await _audits(case, "tenant.suspend") == 1
@@ -146,7 +145,6 @@ async def test_native_suspend_does_not_wait_for_in_flight_leaf_and_next_permit_d
         )
         try:
             async with provider_permit(lease, suspension_lane.sessions):
-                # The leaf is "in flight": the permit must already have released locks.
                 suspended = await asyncio.wait_for(case.transition("suspend"), 5)
                 assert suspended.status_code == 200
             with pytest.raises(DispatchDeniedError) as denied:

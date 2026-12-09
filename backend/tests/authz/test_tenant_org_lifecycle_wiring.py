@@ -157,7 +157,6 @@ async def test_archive_endpoint_routes_through_enumeration_and_terminalization(
     assert response.status_code == 200 and response.json()["status"] == "archived"
     [scope] = spies.calls["lock_archive_scope"]
     assert scope.agent_ids == w.agent_ids
-    # Exactly the four live conversations; the completed run's consumed input is excluded.
     assert scope.conversation_ids == w.conversation_ids
     assert w.done_conversation_id not in scope.conversation_ids
     assert w.done_input_id not in {item.id for item in scope.inputs}

@@ -119,8 +119,6 @@ async def update_e2e_conversation_run_heartbeat(
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
-    # 게이트 전용이지만 decorator dependencies 는 verify_csrf 보다 먼저 돌아
-    # CSRF 403 → 404 순서가 뒤집히므로 파라미터 위치(_csrf 뒤)로 순서를 보존한다.
     _conv: Conversation = Depends(owned_conversation),
 ):
     _require_e2e_user(user)
@@ -173,8 +171,6 @@ async def sweep_e2e_stale_conversation_runs(
         stale_before=_utc_now_naive() - timedelta(seconds=settings.chat_run_stale_after_seconds),
         worker_instance_id="e2e-helper",
         include_workerless=True,
-        # path 의 conversation 으로 스코프 — 병렬 E2E 테스트가 서로의 active run
-        # 을 stale 처리하는 cross-test 간섭 방지.
         conversation_id=conv.id,
     )
     await db.commit()

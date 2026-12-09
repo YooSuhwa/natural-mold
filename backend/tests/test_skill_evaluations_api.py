@@ -148,9 +148,9 @@ async def test_estimate_baseline_off_uses_two_calls(
         json={"baseline_comparison": False},
     )
 
-    assert default_estimate.json()["model_call_count"] == 6  # 2 cases × 3
+    assert default_estimate.json()["model_call_count"] == 6
     assert default_estimate.json()["uses_baseline_comparison"] is True
-    assert baseline_off.json()["model_call_count"] == 4  # 2 cases × 2
+    assert baseline_off.json()["model_call_count"] == 4
     assert baseline_off.json()["uses_baseline_comparison"] is False
 
 
@@ -185,7 +185,6 @@ async def test_estimate_and_create_run(
     assert detail.status_code == 200, detail.text
     assert detail.json()["latest_run"]["id"] == run.json()["id"]
     assert evaluation_worker.enqueued_run_ids == [uuid.UUID(run.json()["id"])]
-    # H-07: the queue item names the skill's company and the requester.
     assert evaluation_worker.enqueued_scopes == [(skill.tenant_id, skill.user_id)]
     assert evaluation_worker.reserved_slots == 0
 

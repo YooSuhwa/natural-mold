@@ -9,14 +9,12 @@ import { announceHealthResult } from '@/lib/health-check-toast'
 import { useMcpHealth, useRunHealthCheck } from '@/lib/hooks/use-health'
 import type { HealthCheckEntry } from '@/lib/types/health'
 
-/** Latest health probe per server and the "check now" action. */
 export function useMcpHealthCheck() {
   const t = useTranslations('mcp.page')
   const errorMessage = useApiErrorMessage()
   const { data: healthEntries } = useMcpHealth()
   const runHealthCheck = useRunHealthCheck()
 
-  // Falls back to the server's own `status` field when no probe row exists yet.
   const healthByServer = useMemo(() => {
     const map = new Map<string, HealthCheckEntry>()
     ;(healthEntries ?? []).forEach((h) => map.set(h.target_id, h))

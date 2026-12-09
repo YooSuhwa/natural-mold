@@ -31,8 +31,6 @@ class HookRegistry:
     def __init__(self) -> None:
         self._hooks: list[CustomHook] = []
 
-    # -- Registration --------------------------------------------------------
-
     def register(self, hook: CustomHook) -> None:
         existing = {h.name: idx for idx, h in enumerate(self._hooks)}
         if hook.name in existing:
@@ -48,15 +46,13 @@ class HookRegistry:
 
         self._hooks.clear()
 
-    # -- Dispatch ------------------------------------------------------------
-
     async def run_pre(self, ctx: HookContext) -> None:
         for hook in self._hooks:
             if not hook.enabled:
                 continue
             try:
                 await hook.async_pre_call_hook(ctx)
-            except Exception:  # noqa: BLE001 — failure isolation
+            except Exception:
                 logger.warning(
                     "pre-call hook %s raised; continuing",
                     hook.name,
@@ -69,7 +65,7 @@ class HookRegistry:
                 continue
             try:
                 await hook.async_post_call_hook(ctx, result)
-            except Exception:  # noqa: BLE001 — failure isolation
+            except Exception:
                 logger.warning(
                     "post-call hook %s raised; continuing",
                     hook.name,
@@ -86,7 +82,7 @@ class HookRegistry:
                 continue
             try:
                 await hook.async_failure_hook(ctx, error)
-            except Exception:  # noqa: BLE001 — failure isolation
+            except Exception:
                 logger.warning(
                     "failure hook %s raised; continuing",
                     hook.name,
@@ -94,7 +90,6 @@ class HookRegistry:
                 )
 
 
-# Module-global singleton — imported by the runtime + builtin hooks.
 hooks = HookRegistry()
 
 

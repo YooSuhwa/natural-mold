@@ -58,12 +58,9 @@ async def _persist_session(
         async with tenant_session(state_tenant(state), maker=async_session_factory) as db:
             row = await require_execution_session(db, state)
             payload: dict[str, Any] = draft.model_dump(mode="json")
-            # image_url은 항상 명시적으로 set — None은 사용자가 phase6에서 skip한 의미.
             payload["image_url"] = state.get("image_url")
             row.draft_config = payload
             row.system_prompt = draft.system_prompt
-            # ToolRecommendation/MiddlewareRecommendation 전체 객체 저장
-            # (BuilderSessionResponse 스키마가 description/reason 필수)
             row.tools_result = list(state.get("tools") or [])
             row.middlewares_result = list(state.get("middlewares") or [])
             row.current_phase = 7
@@ -78,7 +75,6 @@ async def _persist_session(
 async def phase7_save(state: BuilderState) -> dict:
     draft = _build_draft(state)
     draft_dict: dict[str, Any] = draft.model_dump(mode="json")
-    # image_url은 항상 명시적으로 set — None이면 사용자가 phase6에서 skip한 의미.
     draft_dict["image_url"] = state.get("image_url")
 
     await _persist_session(state, draft)

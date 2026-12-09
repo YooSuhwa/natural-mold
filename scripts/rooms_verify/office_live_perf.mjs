@@ -1,4 +1,3 @@
-/** Profile the shipping, subscribed room on the same gateway used by its original room page. */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -14,7 +13,6 @@ const screenSizes = {
   touch: { width: 390, height: 844 },
 }
 
-// CDP without Playwright's foreground emulation lets Chrome hide the original tab natively.
 async function usingChrome(run) {
   const profile = await mkdtemp(join(os.tmpdir(), 'moldy-live-room-perf-'))
   const executable =
@@ -64,11 +62,8 @@ async function usingChrome(run) {
   }
 }
 
-// Three publishes the live scene and renderer to its standard devtools observer at construction.
 function installRenderObserver() {
   if (!location.pathname.startsWith('/office/rooms/')) return
-  // Chrome can omit Network.loadingFailed on a back/forward-cache transition.
-  // Track each successful live response and the AbortSignal owned by that exact request.
   const streamKey = 'moldy-office-perf-' + crypto.randomUUID()
   const pending = new Set()
   let sequence = 0
@@ -163,8 +158,6 @@ function installRenderObserver() {
     lifecycle: () => ({ key: streamKey, ids: [...pending], restored, rendererGeneration }),
     readiness: () => ({ firstWebGLFrameMs, firstSubscribedMs }),
     prepareToLeave() {
-      // Register after the running room has installed its native lifecycle handlers.
-      // At initialization, a window-level observer can see the state before React cleans up.
       const previous = rendererRef
       window.addEventListener(
         'pagehide',
@@ -416,7 +409,6 @@ async function verifySize({
     const performance = await page.evaluate(() => window.officeRoomPerf.total())
     const memoryAfter = await measureMemory(page, cdp)
     assert.equal(memoryAfter.contextLost, false)
-    // Capture through CDP to preserve native foreground and touch emulation.
     const { data } = await cdp.send('Page.captureScreenshot', {
       format: 'png',
       fromSurface: true,
@@ -469,7 +461,6 @@ async function verifySize({
     if (device === 'desktop' && count === 6) {
       for (let i = 0; i < historyRepetitions; i++) {
         const { source, receipt } = await leaveRoom()
-        // Each history restoration checks current authorization before constructing the new room.
         await Promise.all([page.waitForResponse(isRoster), page.goBack({ waitUntil: 'commit' })])
         await expect(page).toHaveURL(new URL('/office/rooms/' + roomId, fixture.app_url).href)
         await subscribedCast()

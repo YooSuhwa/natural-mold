@@ -29,14 +29,11 @@ from app.security import key_provider
 from app.security.cipher import CipherKey
 from app.tools.keys import ref_of
 
-# OpenAI's documented pattern (Anthropic's is no stricter); Gemini also wants a leading
-# letter or underscore.
 OPENAI = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 GEMINI = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_.:-]{0,63}$")
 
 SECRET_URL = "https://alice:SuperSecretPassw0rd@a.example.test/mcp?token=sk-query-secret"
 PLAIN_URL = "https://b.example.test/mcp"
-# No renamed name may carry any part of a URL; no log line the credentials.
 URL_PARTS = ("alice", "SuperSecretPassw0rd", "sk-query-secret", "example")
 CREDENTIALS = ("alice", "SuperSecretPassw0rd", "sk-query-secret")
 LONG = "repos.list_collaborators_for_the_organization_with_their_permissions"
@@ -110,7 +107,6 @@ async def test_colliding_names_are_provider_safe_and_carry_no_url_part(
         assert not any(part in name for part in URL_PARTS), name
     for tool in tools:
         assert not any(part in tool.description for part in CREDENTIALS)
-    # Readable for the model: the server's name leads, the tool's name follows.
     assert names[0].startswith("hub_work_") and names[0].endswith("_search")
     assert names[2].startswith("hub_personal_") and names[2].endswith("_search")
     assert len(names[1]) == 64 and names[1].startswith("hub_work_")
@@ -129,7 +125,6 @@ async def test_renamed_names_are_the_same_in_every_process(
     first = [tool.name for tool in await _build(monkeypatch, configs, listed)]
     again = [tool.name for tool in await _build(monkeypatch, configs, listed)]
 
-    # Fixed values: ``hash()`` (PYTHONHASHSEED-randomized) could never produce them.
     assert first == again == ["hub_work_ec6af44c_search", "hub_personal_2a46ed7b_search"]
 
 
@@ -158,7 +153,7 @@ async def test_names_survive_a_credential_rotation(monkeypatch: pytest.MonkeyPat
     ("a_name", "b_name", "prefix"),
     [
         ("Jira", "Jira", "jira_"),
-        ("1Password", "1Password", "mcp_1password_"),  # Gemini: a name starts with a letter
+        ("1Password", "1Password", "mcp_1password_"),
         ("사내 위키", "개인 위키", "mcp_"),
         (None, None, "mcp_"),
     ],
@@ -171,7 +166,6 @@ async def test_names_stay_unique_when_two_servers_give_the_same_prefix(
     prefix: str,
     with_ids: bool,
 ) -> None:
-    # Two long names alike until past the cut, as well as one short name.
     cut_a, cut_b = f"{LONG}_alpha", f"{LONG}_beta"
     configs = []
     for url, name in ((SECRET_URL, a_name), (PLAIN_URL, b_name)):
@@ -193,8 +187,6 @@ async def test_names_stay_unique_when_two_servers_give_the_same_prefix(
 async def test_long_server_names_named_alike_keep_each_digest(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Server names run to 150 characters (``mcp_servers.name``). A label taking the whole 64
-    # would cut off the digest, and two servers named alike would give the same names.
     alike = ("Engineering Knowledge Base " * 6)[:149]
     configs = [
         _config(url, tool, server_id, alike + last)
@@ -213,7 +205,6 @@ async def test_long_server_names_named_alike_keep_each_digest(
     assert len(set(names.values())) == 4
     for config in configs:
         name = names[f"mcp:{config['mcp_tool_id']}"]
-        # The digest covers the server's id and the tool's name.
         material = f"{config['mcp_server_id']}\0{config['mcp_tool_name']}"
         digest = hashlib.sha256(material.encode()).hexdigest()[:8]
         assert len(name) <= 64 and f"_{digest}_" in name, name
@@ -234,11 +225,10 @@ async def test_only_colliding_names_change_and_refs_keep_the_original_name(
     )
 
     by_ref = {ref_of(tool).key: tool for tool in tools}
-    assert by_ref[f"mcp:{configs[1]['mcp_tool_id']}"].name == "fetch"  # as it was
+    assert by_ref[f"mcp:{configs[1]['mcp_tool_id']}"].name == "fetch"
     for config in (configs[0], configs[2]):
         tool = by_ref[f"mcp:{config['mcp_tool_id']}"]
         assert tool.name != "search" and tool.name.endswith("_search")
-        # Settings are read through the ref, saved under the name before the rename.
         assert ref_of(tool).name == "search"
 
 
@@ -296,7 +286,7 @@ async def test_logs_name_the_server_never_its_credentials(
     configs = [
         _blocked(_config(SECRET_URL, "post", str(uuid.uuid4()), "Blocked Hub")),
         _config(gone_url, "gone", str(uuid.uuid4()), "Weather Hub"),
-        _config(down_url, "down", str(uuid.uuid4()), None),  # no name: its URL, cleaned
+        _config(down_url, "down", str(uuid.uuid4()), None),
         _config(auth_url, "secured", str(uuid.uuid4()), "Slack"),
     ]
 
@@ -344,15 +334,12 @@ async def test_urls_that_differ_only_in_credentials_never_share_a_connection(
         return [_tool("search")]
 
     monkeypatch.setattr("app.agent_runtime.mcp_tool_loader.load_server_tools", load)
-    # One run each, same headers and no identity fields: only the URL keeps them apart.
     await _build_mcp_tools([_config(SECRET_URL, "search", None, None)])
     await _build_mcp_tools([_config(other_url, "search", None, None)])
     both = await _build_mcp_tools(
         [_config(SECRET_URL, "search", None, None), _config(other_url, "search", None, None)]
     )
 
-    # The second run is not served the first one's cached tools, and a run with both keeps
-    # two servers (each from its own cache entry: nothing is discovered again).
     assert discovered == [SECRET_URL, other_url]
     assert len({tool.name for tool in both}) == 2
 
@@ -360,22 +347,17 @@ async def test_urls_that_differ_only_in_credentials_never_share_a_connection(
 @pytest.mark.parametrize(
     ("a_url", "b_url"),
     [
-        # ``urlparse`` cut ``;params`` off the path and dropped them, credential and all.
         (
             "https://mcp.example.test/mcp;key=ALICE-SECRET",
             "https://mcp.example.test/mcp;key=BOB-SECRET",
         ),
-        ("https://mcp.example.test/mcp;", "https://mcp.example.test/mcp"),  # another path still
-        # Without the scheme, the https server's calls could go out over http.
+        ("https://mcp.example.test/mcp;", "https://mcp.example.test/mcp"),
         ("http://mcp.example.test/mcp", "https://mcp.example.test/mcp"),
-        # ".", ":" and "/" all became "_": two hosts.
         ("https://mcp.corp.co.kr/mcp", "https://mcp.corp.co/kr/mcp"),
     ],
     ids=["path-params", "empty-params", "scheme", "dot-or-slash"],
 )
 def test_distinct_urls_never_share_a_key_or_a_connection(a_url: str, b_url: str) -> None:
-    # One key is one connection: the second server's tools would be listed and called at the
-    # first one's URL, with the first one's credentials.
     a = _config(a_url, "search", str(uuid.uuid4()), "Hub A")
     b = _config(b_url, "fetch", str(uuid.uuid4()), "Hub B")
 
@@ -385,7 +367,6 @@ def test_distinct_urls_never_share_a_key_or_a_connection(a_url: str, b_url: str)
     assert planned == sorted([(a_url, ["search"]), (b_url, ["fetch"])])
     keys = [_url_to_server_key(url) for url in (a_url, b_url)]
     assert len(set(keys)) == 2
-    # No key holds a credential, and a URL gives the same key on every call.
     assert not any("SECRET" in key for key in keys)
     assert keys == [_url_to_server_key(url) for url in (a_url, b_url)]
 
@@ -404,9 +385,6 @@ def test_a_trailing_slash_names_the_same_server() -> None:
 async def test_keys_and_lease_ids_of_a_credentialed_url_need_the_master_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # A lease id (``srv_<id>``) shows in tool names and failure reasons; without a server id it
-    # comes from the plan key. Were it a plain hash of the URL, anyone who knows the host and
-    # path could test guesses of a short token.
     url = "https://mcp.example.test/mcp?pin=482913"
 
     async def unreachable(*_args: Any) -> list[BaseTool]:
@@ -426,18 +404,13 @@ async def test_keys_and_lease_ids_of_a_credentialed_url_need_the_master_key(
     key, reason = await seen("30" * 32)
     other_key, other_reason = await seen("31" * 32)
 
-    # Same URL, another master key: neither follows from the URL alone.
     assert other_key != key and other_reason != reason
-    # Fixed values: one master key gives the same ones in every process (a HiTL resume
-    # prepares the lease again, maybe in another worker).
     assert key == "https://c404f72f6a7b67b4@mcp.example.test/mcp"
     assert reason == "discovery:srv_cadee25b11d23072"
 
 
 @pytest.mark.asyncio
 async def test_a_header_token_reaches_lease_ids_only_keyed(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Transport headers usually hold the token. A plain hash of them in the lease id of a server
-    # without an id would let anyone who sees it test guesses of a short one, as with a query.
     url = "https://mcp.example.test/mcp"
 
     async def unreachable(*_args: Any) -> list[BaseTool]:
@@ -457,10 +430,9 @@ async def test_a_header_token_reaches_lease_ids_only_keyed(monkeypatch: pytest.M
 
     pin = {"X-Pin": "4829"}
     first = await reason("30" * 32, pin)
-    assert await reason("30" * 32, pin) == first  # the same in every process for one key
-    assert await reason("30" * 32, {"X-Pin": "4830"}) != first  # another token, another server
-    assert await reason("31" * 32, pin) != first  # does not follow from the headers alone
-    # No headers, nothing secret: the id is the same under any master key.
+    assert await reason("30" * 32, pin) == first
+    assert await reason("30" * 32, {"X-Pin": "4830"}) != first
+    assert await reason("31" * 32, pin) != first
     assert await reason("30" * 32, None) == await reason("31" * 32, None)
 
 
@@ -501,10 +473,6 @@ async def _lease_failure(configs: list[dict[str, Any]]) -> str:
 async def test_a_server_with_an_id_keeps_its_lease_names_under_any_master_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # A HiTL resume prepares the lease again and must give the tools the names the checkpoint
-    # holds: after a master-key rotation, in a process of a rolling restart that still has
-    # the other active key, and after the token changed. The plan key holds master-key HMACs
-    # of the URL credentials and the headers; the server's id holds none of them.
     a_id, b_id = str(uuid.uuid4()), str(uuid.uuid4())
 
     def configs(token: str) -> list[dict[str, Any]]:
@@ -520,7 +488,6 @@ async def test_a_server_with_an_id_keeps_its_lease_names_under_any_master_key(
         _use_master_keys(monkeypatch, master_keys)
         seen.append((await _lease(configs(token), "search"), await _lease_failure(configs(token))))
 
-    # Names, descriptors and failure reasons come from the server's id alone: all alike.
     a_lease, b_lease = (_lease_id(f"server_id\0{server_id}") for server_id in (a_id, b_id))
     named = sorted((f"{lease}_search", f"mcp:{lease}:search") for lease in (a_lease, b_lease))
     assert seen == [(named, f"discovery:{a_lease}")] * 3
@@ -529,9 +496,6 @@ async def test_a_server_with_an_id_keeps_its_lease_names_under_any_master_key(
 async def test_one_server_over_two_connections_gets_two_lease_ids(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # A token that changed between two of a run's links gives one server two connections, and
-    # the lease keeps apart what the plan keeps apart: named by the server's id alone, a tool
-    # both connections list would get one name and one descriptor.
     _use_master_keys(monkeypatch, "30" * 32)
     server_id = str(uuid.uuid4())
     configs = [
@@ -547,8 +511,6 @@ async def test_one_server_over_two_connections_gets_two_lease_ids(
 async def test_a_connection_two_servers_share_is_named_by_its_plan_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Two servers at one URL with the same headers share a connection (one discovery). It is
-    # neither server's, and one id taken from the two could differ from process to process.
     _use_master_keys(monkeypatch, "30" * 32)
     shared = [
         _config(PLAIN_URL, "search", str(uuid.uuid4()), "Hub One"),

@@ -44,8 +44,6 @@ _STARTED = "/workspace/.moldy-started"
 SANDBOX_UID = 1000
 MAX_OUTPUT_FILE_BYTES = 52_428_800
 MAX_OUTPUT_TOTAL_BYTES = 209_715_200
-# Seconds the sandbox outlives the command, so a backend that dies mid-run still
-# leaves a sandbox the server expires on its own.
 _LIFETIME_MARGIN_SECONDS = 120
 _INTERNAL_RANGES = (
     "0.0.0.0/8",
@@ -60,8 +58,6 @@ _INTERNAL_RANGES = (
     "fe80::/10",
 )
 _DOMAIN = re.compile(r"^(\*\.)?([a-z0-9-]{1,63}\.)+[a-z]{2,63}$")
-# Skills that keep a workspace outside the conversation (OpenWiki clones into the
-# shared ``workspaces`` directory). A throwaway sandbox cannot hold it yet.
 HOST_WORKSPACE_SKILLS = frozenset({"openwiki"})
 
 
@@ -108,8 +104,6 @@ def network_policy(domains: Sequence[str]) -> NetworkPolicy:
 
     if not domains:
         return NetworkPolicy(defaultAction="deny", egress=[])
-    # Rules are evaluated in order: an allowed name resolving to an internal address
-    # still hits a deny first.
     rules = [NetworkRule(action="deny", target=cidr) for cidr in _INTERNAL_RANGES]
     rules += [NetworkRule(action="allow", target=domain) for domain in domains]
     return NetworkPolicy(defaultAction="deny", egress=rules)
@@ -131,7 +125,7 @@ def trace_span(run_id: str | None, metadata: dict[str, Any]) -> Iterator[Any]:
                 trace_context={"trace_id": langfuse._trace_id_for_run(client, run_id)},  # noqa: SLF001
                 metadata=metadata,
             )
-        except Exception:  # noqa: BLE001 - tracing never fails the run
+        except Exception:
             logger.debug("sandbox trace span not started", exc_info=True)
     if span_cm is None:
         yield None
@@ -222,7 +216,6 @@ async def run_in_sandbox(
         logger.warning("skill sandbox run failed: %s", type(exc).__name__)
         raise SkillSandboxError("skill sandbox stopped before the command finished.") from exc
     finally:
-        # A cancelled run must still delete its sandbox.
         await asyncio.shield(_discard(sandbox))
 
 
@@ -260,11 +253,8 @@ async def _upload(
     entries += [WriteEntry(path=f"{OUTPUT_DIR}/{name}", data=data) for name, data in outputs or ()]
     if entries:
         await sandbox.files.write_files(entries)
-    # execd rejects a missing working directory; the stamp marks what the command wrote.
     ownership = f"chown -R {SANDBOX_UID}:{SANDBOX_UID} /workspace"
     if outputs is None:
-        # The unprivileged script may work inside its disposable skill directory.
-        # Neither the output directory nor its parent can be replaced by that user.
         ownership = (
             f"chown 0:0 /workspace {OUTPUT_DIR} && chmod 0755 /workspace && "
             f"chmod 0555 {OUTPUT_DIR} && chown -R {SANDBOX_UID}:{SANDBOX_UID} {SKILL_DIR}"
@@ -282,7 +272,6 @@ async def run_command(
     from opensandbox.models.execd import RunCommandOpts
 
     started = asyncio.get_running_loop().time()
-    # execd v1.1 takes shell text only; every argument is quoted.
     execution = await sandbox.commands.run(
         shlex.join(sandbox_argv(args)),
         opts=RunCommandOpts(
@@ -327,9 +316,9 @@ async def _download(sandbox: Sandbox, output_dir: Path) -> None:
 async def _discard(sandbox: Sandbox) -> None:
     try:
         await sandbox.kill()
-    except Exception:  # noqa: BLE001 - the server expires it after its lifetime
+    except Exception:
         logger.warning("skill sandbox delete failed: %s", sandbox.id, exc_info=True)
     try:
         await sandbox.close()
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.debug("skill sandbox close failed", exc_info=True)

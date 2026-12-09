@@ -129,9 +129,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Older workers can rehydrate a claimed input or resume approval without
-    # checking independent-job authority. Preserve every retained child, including
-    # a child whose parent deletion already removed its handoff row.
     bind = op.get_bind()
     if bind.dialect.name == "postgresql":
         bind.execute(sa.text("SET LOCAL app.scope = 'platform'"))

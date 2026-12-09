@@ -58,8 +58,6 @@ async def _owner_is_running(
         )
         .exists(),
     )
-    # A finishing or replaced owner may already hold its physical row. Let it commit; a
-    # later wake may revisit ongoing work. Never make a worker wait for our room locks.
     if lock:
         statement = statement.options(load_only(run.id)).with_for_update(
             read=True, of=run, skip_locked=True
@@ -92,7 +90,6 @@ async def recover_room_progress(
         if source is None:
             return None
         policy = await read_room_text_policy(db, actor.tenant_id)
-    # Inspection may contact the detector. Release the source connection before doing so.
     if await checked_room_progress_text(policy, source) is None:
         return None
     digests = progress_source_digest(
@@ -110,8 +107,6 @@ async def recover_room_progress(
             fresh = await room_context_for_run(db, run_id, actor=actor)
             if fresh != context:
                 return None
-            # The proof locks the room before the conversation and locally rechecks the original
-            # requester, member period, roster, assignment and binding against its fresh preflight.
             await acquire_execution_proof(db, fresh)
         except AppError as error:
             if error.status in (403, 404):
@@ -120,8 +115,6 @@ async def recover_room_progress(
         if not await _owner_is_running(db, actor, run_id, owner_generation, lock=True):
             return None
         await recheck_room_policy(db, actor.tenant_id, policy)
-        # The native chunk must still reconstruct the same bytes after release inspection.
-        # This read only replays checked local storage and re-resolves owner-held secrets.
         persisted = await load_room_run_progress_source(
             db,
             run_id=run_id,

@@ -45,7 +45,6 @@ async def register_followup_runtime(
         return
     fence = current_run_fence()
     if fence is None:
-        # A non-owning builder or read-only replay cannot advertise a live receiver.
         return
     if (
         run_id is None

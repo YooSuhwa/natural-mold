@@ -117,7 +117,6 @@ async def test_fifo_turns_run_on_the_leaf_selected_after_enqueue(
     await graph.ainvoke({"messages": [HumanMessage("other branch")]}, trunk)
     other = (await graph.aget_state(root)).config
     assert _checkpoint_id(other) != selected
-    # Child graphs have their own checkpoint sequence under the same conversation.
     child = {**root["configurable"], "checkpoint_ns": "task:child"}
     await saver.aput({"configurable": child}, empty_checkpoint(), {}, {})
 
@@ -131,8 +130,6 @@ async def test_fifo_turns_run_on_the_leaf_selected_after_enqueue(
     results: list[list[str]] = []
     pending: list[UUID] = []
 
-    # The real queue owns claim, persisted run identity, authz and config rehydration.
-    # Execute its graph input synchronously so each assertion observes a completed turn.
     async def run_graph(
         *, run_id: UUID, cfg: AgentConfig, input_payload: MessagesState, **_: object
     ) -> None:
@@ -149,7 +146,6 @@ async def test_fifo_turns_run_on_the_leaf_selected_after_enqueue(
                 pending.append((await _enqueue(scope, conversation_id, "second")).id)
             await scope.commit()
         if not checkpoints:
-            # A send arriving during the first run cannot claim a position on the old leaf.
             assert (
                 await conversation_run_queue_worker.dispatch_next_for_conversation(conversation_id)
                 is None
@@ -240,7 +236,6 @@ async def test_older_claim_without_checkpoint_uses_only_the_default_ag_ui_branch
     conversation.active_branch_checkpoint_id = selected
     await db.commit()
     with monkeypatch.context() as old_worker:
-        # Claim from the old binary: all normal locks/creation, no branch capture.
         old_worker.setattr(
             "app.services.conversation_run_queue_claim.pin_selected_queue_head",
             AsyncMock(return_value=True),

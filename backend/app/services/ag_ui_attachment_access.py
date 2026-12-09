@@ -31,8 +31,6 @@ async def readable_artifact_versions(
         artifact.status != "deleted",
     )
     scope = await readable_artifact_predicate(db, context, *filters)
-    # Old records can lack an explicit current-version pointer. As in the private
-    # file GET, only a null pointer falls back to the latest version of that file.
     latest = (
         select(version.id)
         .where(version.artifact_id == artifact.id)

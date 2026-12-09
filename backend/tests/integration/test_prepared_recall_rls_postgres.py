@@ -115,8 +115,6 @@ async def test_prepared_recall_separates_owner_organization_and_company(
             old_turn = _run(home, conversation_id=home.conversation_ids[1])
             seed.add_all([run, hidden, old_turn])
             await seed.flush()
-            # Imported resume with an RLS-hidden parent or a visible parent from
-            # an unrelated conversation. Neither is a new authorized recall root.
             invalid_resumes = [_run(home, parent_id=row.id) for row in (hidden, old_turn)]
             seed.add_all(invalid_resumes)
             found = _fact(owner, "세션 만료 시간은 30분이다")
@@ -188,7 +186,6 @@ async def test_prepared_recall_separates_owner_organization_and_company(
             async with tenant_session(owner, maker=maker) as observer:
                 assert await observer.scalar(receipts) == 0
             await locked.commit()
-        # An already recorded selection must not become reusable in another scope.
         for other in (sibling, teammate, visitor):
             await assert_denied(other)
         async with tenant_session(visitor, maker=maker) as other_company:

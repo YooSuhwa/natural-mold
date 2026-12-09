@@ -34,7 +34,7 @@ from tests.rooms.room_held_provider_fixture import (
     assert_held_model_delivery,
     enable_held_test_model,
 )
-from tests.rooms.test_room_answer_commands import PausedQuestion, _pause  # noqa: PLC2701
+from tests.rooms.test_room_answer_commands import PausedQuestion, _pause
 from tests.rooms.test_room_message_commands import send
 from tests.rooms.test_room_retry_versions import scene
 
@@ -42,7 +42,6 @@ __all__ = ["scene"]
 
 
 async def _enable_steer(scene: DirectWork, monkeypatch: pytest.MonkeyPatch) -> None:
-    # Steering must be authorized both at the original run's acceptance and at delivery.
     monkeypatch.setattr(settings, "chat_steer_enabled", True)
     monkeypatch.setattr(settings, "chat_run_execution", "api")
     async with TestSession() as db:
@@ -144,8 +143,6 @@ async def test_held_text_only_binds_to_the_decided_child_on_its_original_branch(
     async with TestSession() as db:
         assert (await db.get_one(RoomQuestionWait, pause.wait_id)).status == "answered"
         if change_branch:
-            # Select the same authentic graph head explicitly. The checkpoint still contains
-            # the same answerable interrupt, but the held command pinned a different selector.
             head = await pause.saver.aget_tuple(
                 {"configurable": {"thread_id": str(pause.conversation_id), "checkpoint_ns": ""}}
             )
@@ -203,7 +200,6 @@ async def test_held_text_only_binds_to_the_decided_child_on_its_original_branch(
             assert row.delivery_run_id == child.id
             assert row.review_required_at is None
             assert await held_supplement_ids(db, context) == (supplement_id,)
-        # Binding to an authorized decision does not itself claim provider delivery.
         assert row.dispatched_at is None
     if not change_branch:
         await assert_held_model_delivery(context, supplement_id)

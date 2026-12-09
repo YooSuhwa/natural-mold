@@ -28,7 +28,6 @@ function ControlledRuntimePolicySettings(
   return <RuntimePolicySettings {...props} value={value} onValueChange={setValue} />
 }
 
-/** Keeps the value like the settings draft does and records every change. */
 function RecordedRuntimePolicySettings({
   initialValue,
   record,
@@ -219,7 +218,6 @@ describe('RuntimePolicySettings', () => {
     })
     expect(toggle).toBeChecked()
 
-    // Reconnecting past conversations leaves only what differs from the default.
     await user.click(screen.getByRole('switch', { name: '과거 대화 참조 연결' }))
     expect(record).toHaveBeenLastCalledWith({
       ...CUSTOM,
@@ -378,7 +376,6 @@ describe('RuntimePolicySettings', () => {
 })
 
 const RESEARCHER = { id: '48cd7b2e-a918-403c-a796-471cd63640d5', name: '조사 담당' }
-/** Everything the agent can save that depends on a feature, set away from its default. */
 const SAVED: RuntimePolicyV1 = {
   ...CUSTOM,
   reference: { past_conversations: false, conversation_messages: true },
@@ -387,7 +384,6 @@ const SAVED: RuntimePolicyV1 = {
   },
 }
 
-/** A feature as it applies to me in this organization: on, or off because of `blockedBy`. */
 function mySetting(key: string, blockedBy: SettingLayer | null): MySetting {
   return {
     key,
@@ -450,7 +446,6 @@ describe('RuntimePolicySettings with features the organization has off', () => {
       expect(toggle).toHaveAttribute('aria-disabled', 'true')
     }
     expect(strategy).toBeDisabled()
-    // What the agent saved is still what the screen shows.
     expect(past).not.toBeChecked()
     expect(messages).toBeChecked()
     expect(allow).toBeChecked()
@@ -459,9 +454,7 @@ describe('RuntimePolicySettings with features the organization has off', () => {
 
     const user = userEvent.setup()
     for (const toggle of [past, messages, allow, notify]) await user.click(toggle)
-    // The draft is never touched, so saving the agent keeps every value.
     expect(onValueChange).not.toHaveBeenCalled()
-    // The settings that do not depend on a feature still work.
     await user.click(screen.getByRole('switch', { name: '할 일 목록 사용' }))
     expect(onValueChange).toHaveBeenCalledExactlyOnceWith({ ...SAVED, todo: { enabled: false } })
   })
@@ -486,7 +479,6 @@ describe('RuntimePolicySettings with features the organization has off', () => {
   })
 
   it('works as before, with no reason, for the features that are on', async () => {
-    // Past conversations is off so the test can tell when the settings have arrived.
     api.mine.mockResolvedValue({
       settings: [
         mySetting('chat.past_conversations', 'organization'),

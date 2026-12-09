@@ -25,11 +25,6 @@ const EDITABLE_KEYS = [
   'trigger_memory_policy_override',
 ] as const
 
-/**
- * Whether the company lets this agent store new memories as `override` (D3-b): `inherit`
- * and `off` only follow or narrow, `ask` needs the company to reach at least "approve",
- * `auto` needs it to reach "auto".
- */
 function overrideAllowed(
   override: AgentMemoryPolicyOverride,
   ceiling: CompanyRecordsCeiling,
@@ -72,7 +67,6 @@ function AgentMemorySettingsForm({
   const update = useUpdateAgentMemorySettings(agentId)
   const [draft, setDraft] = useState<AgentMemorySettings>(settings)
   const dirty = JSON.stringify(draft) !== JSON.stringify(settings)
-  // A server or mock without the field predates D3-b, which allowed every override.
   const ceiling: CompanyRecordsCeiling = settings.company_records_ceiling ?? 'auto'
   const writeNoteId = useId()
   const writeOptions = (['inherit', 'off', 'ask', 'auto'] as const).map((value) => ({
@@ -80,7 +74,6 @@ function AgentMemorySettingsForm({
     label: t(`writePolicyOptions.${value}`),
     disabled: !overrideAllowed(value, ceiling),
   }))
-  // Only a stored value can be out of range: the chooser never offers a wider one.
   const writeNote = !overrideAllowed(draft.memory_policy_override, ceiling)
     ? 'notApplied'
     : writeOptions.some((option) => option.disabled)
@@ -88,8 +81,6 @@ function AgentMemorySettingsForm({
       : null
 
   async function handleSave() {
-    // Send only what changed: an untouched stored override the company has since narrowed
-    // would otherwise be refused along with the change the person did make.
     const changes: AgentMemorySettingsUpdate = {}
     for (const key of EDITABLE_KEYS) {
       if (draft[key] !== settings[key]) Object.assign(changes, { [key]: draft[key] })
@@ -212,7 +203,6 @@ function PanelSelect({
   testId: string
   value: string
   options: Array<{ value: string; label: string; disabled?: boolean }>
-  /** Why some options cannot be chosen, shown under the control. */
   note?: ReactNode
   noteId?: string
   onChange: (value: string) => void

@@ -315,7 +315,6 @@ async def test_missing_journal_keeps_native_child_cancellation_binding(
             db, conversation=conversation, context=ctx, parent_run=agent_run, pending=pending
         )
         assert pending.interrupts[0]["ns"] == child.checkpoint_ns.split("|")
-        # Simulate a fresh read after cancellation without a retained journal.
         pending.interrupts[0]["ns"] = []
         await db.commit()
         await child_tasks_api.cancel_child(db, conversation_id, child.id, ctx)
@@ -332,7 +331,6 @@ async def test_reading_mixed_pending_children_acquires_no_locks_and_never_flushe
 ) -> None:
     conversation, parent, researcher, writer = await _suspend(db, delegation)
     pending = _pending(_slot("root", []), _slot("research", researcher), _slot("write", writer))
-    # A dirty object exposes accidental autoflush even if the read path itself inserts nothing.
     conversation.title = "Not yet saved"
     with queue_resource_sql(db) as statements:
         legacy = await read_pending_child_authority(

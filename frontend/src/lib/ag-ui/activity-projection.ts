@@ -57,8 +57,6 @@ function addToMap<T>(map: Map<string, T[]>, key: string, value: T) {
   else map.set(key, [value])
 }
 
-/** Scope aliases to the authorized branch and run. The activity's own ID is an entity
- * ID; it need not equal any assistant message ID. */
 export function indexMoldyMessageActivities(
   activities: readonly AgUiActivitySnapshot[],
   links: readonly AgUiMessageLink[],
@@ -92,8 +90,6 @@ export function indexMoldyMessageActivities(
         ids.add('wire:' + owner)
       }
     }
-    // The SDK folds the whole child run into its own distinctly identified nested
-    // assistant message. A child update must never decorate its parent's bubble.
     if (activity.subagentRunId && ids.size) {
       addToMap(indexed, 'child:' + activity.subagentRunId, activity)
       continue
@@ -131,8 +127,6 @@ export function messageActivityPresentation(
     const { content } = activity
     if (activity.activityType === 'moldy.file_event') {
       const file = fileActivitySummary(content, conversationId)
-      // A bare pointer also represents a pending or denied current lookup. Discard
-      // a retained descriptor for exactly that version until authorization succeeds.
       const change = file ?? fileActivityPointer(content)
       if (change) {
         result.fileEvents ??= []

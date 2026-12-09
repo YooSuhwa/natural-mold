@@ -19,7 +19,6 @@ const KNOWN_ERRORS = new Set([
   'ldap_unavailable',
 ])
 
-/** i18n message for an S30 error code (unknown codes get the generic message). */
 export function useSsoErrorText() {
   const t = useTranslations('orgAdmin.sso.errors')
   return (error: unknown): string => {

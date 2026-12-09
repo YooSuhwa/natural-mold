@@ -207,7 +207,6 @@ async def agent_node_issues(db: AsyncSession, context: OrgContext, nodes: list[A
     issues: list[Issue] = []
     for use in uses:
         row = rows.get(ids[use.key])
-        # Hidden runtimes (skill builder etc.) read as missing, never as "hidden".
         if (
             row is None
             or row.runtime_profile != STANDARD_PROFILE
@@ -323,7 +322,6 @@ class AgentUsage:
     workflow: Workflow
     in_draft: bool
     in_published: bool
-    # The agent's settings no longer match the published pin: the next run is refused (Q1).
     drifted: bool
 
 

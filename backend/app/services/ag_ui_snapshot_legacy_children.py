@@ -23,8 +23,6 @@ if TYPE_CHECKING:
 
 
 def _issuing_message(history: SnapshotHistory) -> SnapshotMessageRef | None:
-    # The native ToolNode Send inspector proves calls on the latest root AIMessage.
-    # Looking farther back could reassociate a provider-local ID from an older turn.
     for ref in reversed(history.messages):
         role = _saved_field(ref.message, "type") or _saved_field(ref.message, "role")
         if role in ("ai", "assistant"):
@@ -109,8 +107,6 @@ def restore_legacy_children(
             func = call.get("function")
             names_by_id[cid].append(func.get("name") if isinstance(func, Mapping) else None)
 
-    # Several current interrupts can share one task. A raw call assigned to two
-    # namespaces, or a single namespace with incompatible proof, cannot be joined.
     unique = tuple(dict.fromkeys(bindings.values()))
     namespaces = Counter(binding.checkpoint_ns for binding in unique)
     raw_ids = Counter(binding.tool_call_id for binding in unique)

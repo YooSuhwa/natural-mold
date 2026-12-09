@@ -23,7 +23,6 @@ interface HistoryOptions {
   readonly onSettled?: () => void
 }
 
-/** The official history adapter owns initial import. Later reads reconcile server IDs and approvals. */
 export function useDurableAgUiHistory({
   runtime,
   session,
@@ -128,7 +127,6 @@ export function useDurableAgUiHistory({
         )
           return
         const state = session.getSnapshot()
-        // The terminal frame can be delivered while the read model still shows that run as active.
         if (
           state.activeRunId &&
           state.activeRunId === state.terminalRunId &&
@@ -139,13 +137,11 @@ export function useDurableAgUiHistory({
         }
         refreshRejected = false
         retryDelay = 200
-        // A permission check can return the same pause. Preserve the user's local approval draft.
         if (
           !recheckAccess ||
           !previous ||
           replaceEqualDeep(previous, state.snapshot) !== previous
         ) {
-          // Tool IDs survive policy changes, but their previously visible arguments may not.
           if (previous && previous.outputPolicyVersion !== state.snapshot?.outputPolicyVersion)
             thread.unstable_notifySessionReset()
           thread.import(repo)
@@ -193,14 +189,11 @@ export function useDurableAgUiHistory({
       const sequence = session.getSnapshot().terminalSequence
       const parentId = thread.getState().messages.at(-1)?.id ?? null
       try {
-        // HttpAgent.connect consumes this selection rather than the SDK's synthetic resume ID.
         await thread.resumeRun({
           parentId,
           runConfig: { custom: { moldy: { attachRunId: publicRunId } } },
         })
-      } catch {
-        // A truncated response follows the same snapshot recovery as a clean EOF before RUN_FINISHED.
-      }
+      } catch {}
       if (!mounted) return
       attaching = false
       const state = session.getSnapshot()
@@ -217,7 +210,6 @@ export function useDurableAgUiHistory({
     function legacyApprovalVisible() {
       const state = session.getSnapshot()
       const native = thread.getState()
-      // The snapshot parser only grants this marker to a current interrupt whose child and run match.
       return (
         !currentReadOnly.current &&
         document.visibilityState === 'visible' &&
@@ -311,7 +303,6 @@ export function useDurableAgUiHistory({
     function threadChanged() {
       if (thread.getState().isRunning) {
         wasRunning = true
-        // A new local submission supersedes reads even when its stream finishes between React renders.
         if (read) {
           session.invalidateHistoryRead()
           read = null
@@ -334,7 +325,6 @@ export function useDurableAgUiHistory({
       else schedule()
     }
     function pageHidden() {
-      // Browser navigation does not unmount React before it discards active response readers.
       agent.detachDocument()
       session.cancelHistoryReads()
       readScope.abort()
@@ -351,13 +341,9 @@ export function useDurableAgUiHistory({
       requestFreshHistory()
     }
     refresh.current = () => {
-      // A changed server run can predate the response of a GET already in flight.
-      // Discard that response and coalesce server transitions into one trailing read.
       session.invalidateHistoryRead()
       if (!thread.getState().isLoading) requestFreshHistory()
     }
-    // The authorized display resolves the composer's read-only state. Keep its in-flight
-    // history import alive when the display arrives or is temporarily withdrawn.
     readOnlyChanged.current = () => {
       if (currentReadOnly.current && agent.isRunning) {
         agent.abortRun()
@@ -400,7 +386,6 @@ export function useDurableAgUiHistory({
       },
     })
     const offThread = thread.subscribe(threadChanged)
-    // A lost response can finalize HttpAgent after the last observable assistant-ui state update.
     const agentEvents = agent.subscribe({ onRunFinalized: schedule })
     window.addEventListener(MOLDY_BRANCH_SWITCHED_EVENT, branchChanged)
     window.addEventListener('pagehide', pageHidden)

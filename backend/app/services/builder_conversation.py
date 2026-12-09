@@ -86,8 +86,6 @@ async def bind_builder_conversation(
         prompt="Moldy conversational agent builder",
     )
 
-    # The original graph already uses the authorized session UUID as its thread key.
-    # Reusing that UUID lets the standard conversation reader restore its checkpoints.
     conversation = await chat_service.create_conversation(
         db,
         carrier.id,

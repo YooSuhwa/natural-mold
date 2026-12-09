@@ -22,9 +22,7 @@ STORAGE = frozenset(
         "credentials/boundary.py",
         "credentials/service.py",
         "credentials/tenant_encryption.py",
-        # H-08: storage layer of the SSO connection secret (client secret / bind password).
         "auth/sso/secret_box.py",
-        # Storage layer of the guardrail pseudonym map (encrypted conversation values).
         "guardrails/pseudonyms.py",
     }
 )
@@ -33,7 +31,6 @@ PURPOSES: dict[str, frozenset[str]] = {
         {
             "credentials/run_resolution.py",
             "agent_runtime/credential_resolution.py",
-            # Scoped auxiliary vision call after fresh model, credential and attachment decisions.
             "services/chat/image_description_provider.py",
         }
     ),
@@ -43,7 +40,7 @@ PURPOSES: dict[str, frozenset[str]] = {
     "refresh": frozenset({"mcp/auth.py", "mcp/oauth.py", "credentials/oauth_service.py"}),
     "probe": frozenset(
         {
-            "services/model_test_run.py",  # F-13: model test probe after its decisions
+            "services/model_test_run.py",
             "routers/credentials.py",
             "services/health_check.py",
             "services/model_discovery.py",
@@ -53,7 +50,7 @@ PURPOSES: dict[str, frozenset[str]] = {
         {
             "routers/system_llm_settings.py",
             "services/system_credential_resolver.py",
-            "guardrails/model_settings.py",  # guardrail model service bearer token
+            "guardrails/model_settings.py",
         }
     ),
     "install": frozenset({"marketplace/credential_requirements.py"}),

@@ -73,7 +73,6 @@ function notifications(orgId: string, agentId: string | null, member1AgentId: st
   ]
 }
 
-/** H-01 access requests, H-02 notifications, H-04 authz sync, H-05 read-only, invite page. */
 export async function accessSteps(t: TourContext): Promise<void> {
   const { page, seed: s, dialog } = t
   await t.step('h01-permission', async () => {
@@ -145,7 +144,6 @@ export async function accessSteps(t: TourContext): Promise<void> {
   await inviteSteps(t)
 }
 
-/** H-05 runner (read-only) agent settings notice (route-played). */
 async function readOnlySteps(t: TourContext): Promise<void> {
   const { page, seed: s } = t
   async function agentWithPermissions(permissions: string[], file: string): Promise<void> {
@@ -175,7 +173,6 @@ async function readOnlySteps(t: TourContext): Promise<void> {
   )
 }
 
-/** /invite/[token] accept page: signed in (mismatch), invalid token, signed out. */
 async function inviteSteps(t: TourContext): Promise<void> {
   const { page, seed: s } = t
   await t.step('invite-valid', async () => {

@@ -30,7 +30,6 @@ async def test_protocol_retry_eviction_reserves_one_durable_gap(
     conv_id = await _seed_conversation()
     physical_run = uuid4()
     run_id = str(physical_run)
-    # Pre-chunk legacy history can also contain frames without SSE IDs.
     async with TestSession() as db:
         db.add(MessageEvent(conversation_id=conv_id, assistant_msg_id=run_id, events=[{}, {}]))
         db.add(
@@ -70,7 +69,6 @@ async def test_protocol_retry_eviction_reserves_one_durable_gap(
         )
         wire.append(await writer.emit(event))
         if seq == 0:
-            # Start the pending first write before accumulating the rest.
             await asyncio.sleep(0)
     release_write.set()
     await writer.close()
@@ -85,7 +83,6 @@ async def test_protocol_retry_eviction_reserves_one_durable_gap(
     assert [evt["id"] for evt in published] == [evt["id"] for evt in trace]
     assert JOURNAL_GAP_BEFORE not in str(published)
 
-    # A retry carrying the marker may partially overlap the committed batch.
     await append(final_batch)
     await append([*final_batch, {"id": "next", "data": {JOURNAL_GAP_BEFORE: "user value"}}])
     await append(final_batch)

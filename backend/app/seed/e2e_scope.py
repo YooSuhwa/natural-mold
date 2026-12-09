@@ -54,8 +54,6 @@ async def seed_e2e_scope(db: AsyncSession, user: User) -> None:
         await db.flush()
     features = (tenant.settings or {}).get(FEATURES_KEY)
     if not isinstance(features, dict) or CHAT_STEER not in features:
-        # The fixture company allows what a company keeps off by default; a stack that must
-        # not steer stops it with ``CHAT_STEER_ENABLED=false``.
         allowed = {**(features if isinstance(features, dict) else {}), CHAT_STEER: True}
         tenant.settings = {**(tenant.settings or {}), FEATURES_KEY: allowed}
         await db.flush()
@@ -120,4 +118,4 @@ async def seed_e2e_scope(db: AsyncSession, user: User) -> None:
         )
     if user.last_active_org_id is None:
         user.last_active_org_id = E2E_ORG_ID
-    await sync.queue(db)  # the drain projects the fixture's tuples in shadow/enforce runs
+    await sync.queue(db)

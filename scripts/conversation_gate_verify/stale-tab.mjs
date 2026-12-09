@@ -8,7 +8,6 @@ const sent = 'E2E_CONVERSATION_GATE Contact ' + marker
 const approved = 'E2E_CONVERSATION_GATE Contact [이메일]'
 const reply = 'E2E scripted document model is ready.'
 
-// Runs in Chromium, including in the new document after reload.
 function watchRenderedText(marker) {
   const sample = { sawOriginal: false, sawMask: false, frames: 0 }
   window.staleTabVisibility = sample

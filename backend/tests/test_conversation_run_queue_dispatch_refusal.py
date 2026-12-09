@@ -20,11 +20,8 @@ def _install(monkeypatch: pytest.MonkeyPatch, error: HTTPException) -> tuple[Asy
 
 
 async def test_archived_conversation_dispatches_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Given: the claim refuses the conversation with the queue's opaque 404 (org archived).
     claim, launch = _install(monkeypatch, HTTPException(status_code=404, detail="gone"))
     conversation_id = await seed_conversation_with_agent()
-    # When: a finished run's teardown dispatches the next queued input.
-    # Then: nothing is launched and the teardown does not raise.
     assert await worker.dispatch_next_for_conversation(conversation_id) is None
     claim.assert_awaited_once()
     launch.assert_not_awaited()

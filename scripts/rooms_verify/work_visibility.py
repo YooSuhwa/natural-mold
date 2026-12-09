@@ -1,7 +1,5 @@
 """Compare the internal recipient decision with ordinary HTTP readers across memberships."""
 
-# ruff: noqa: S101 -- assertions are the acceptance criteria for this scenario.
-
 from __future__ import annotations
 
 import asyncio
@@ -53,8 +51,6 @@ class Material:
 
 
 async def material(fx: WorkFixture, workers: WorkProcesses, post: UUID) -> Material:
-    # Admission chooses an execution host once. Register the real worker before
-    # submitting the request whose private detail is exercised by this scenario.
     await workers.start()
     trigger = await fx.approved(agent_ids=[fx.agent_a])
     request = await fx.admit(trigger, [fx.agent_a])
@@ -82,8 +78,6 @@ async def material(fx: WorkFixture, workers: WorkProcesses, post: UUID) -> Mater
             ConversationRun.worker_instance_id.is_not(None),
         )
     )
-    # The SQL observer finds physical IDs for the assertions. All reader decisions below
-    # go through the product audience policy or authenticated HTTP API.
     try:
         async with asyncio.timeout(120):
             while True:
@@ -114,7 +108,6 @@ async def eligible(
             try:
                 result = await require_room_work_audience(db, fx.actor(role), room_id, target)
             except AppError as exc:
-                # An outage or malformed probe is not observed reader isolation.
                 if exc.status != 404:
                     raise
                 continue
@@ -217,8 +210,6 @@ async def verify(fixture: WorkFixture, workers: WorkProcesses) -> dict:
             await checked(client, "GET", f"/api/rooms/{fx.room_id}", 404)
             await checked(client, "GET", f"/api/rooms/{other.room_id}", 200)
 
-    # A newly joined non-requester can read retained shared history without access to
-    # the agent itself, the original wait, its internal run, or its private file.
     async with fx.client("manager") as manager:
         newcomer_grant = await give(
             manager, "room", str(fx.room_id), "user", str(fx.outsider_id), "member"

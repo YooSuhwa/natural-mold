@@ -26,8 +26,6 @@ _OPERATIONS = (
 
 @contextmanager
 def _existing_triggers() -> Iterator[None]:
-    # SQLite copies tables for ALTER. Remove cross-table triggers while names temporarily
-    # disappear, then restore the original DDL, including the i77 status outbox triggers.
     db = op.get_bind()
     original: list[tuple[str, str]] = []
     if db.dialect.name == "sqlite":

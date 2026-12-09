@@ -87,4 +87,4 @@ async def commit_item_change(
     if authz.mode != "legacy":
         change = await sync_item_fanout(db, kind, item_id, actor_id, tenant_id=tenant_id)
     await db.commit()
-    await apply_lifecycle(change, authz)  # 8.6 item 2: before responding
+    await apply_lifecycle(change, authz)

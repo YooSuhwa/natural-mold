@@ -63,7 +63,6 @@ async def test_two_signed_details_share_one_live_check_and_reject_only_the_chang
         agent.runtime_name = f"agent_{agent.id.hex[:8]}"
         await db.flush()
         first = await seed_room_execution(db, actor=actor, agent=agent)
-        # The room-agent lane admits its next task only after the previous run completes.
         first.assignment.status = "completed"
         first.run.status = "completed"
         await db.flush()
@@ -204,7 +203,7 @@ async def test_shared_reader_receives_a_commit_before_snapshot_apply_and_after_l
                 asyncio.gather(*(t.next_candidates() for t in tabs)), 3
             )
             assert all(page == (RoomEventRef(1, first.event_id),) for page in received)
-            assert len(key_selects) <= 2  # first page and a coalesced hint, regardless of tabs
+            assert len(key_selects) <= 2
             await wake.close()
             assert not wake.listening()
             async with tenant_session(owner.context, maker=sessions) as db:

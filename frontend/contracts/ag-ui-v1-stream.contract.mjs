@@ -1,6 +1,4 @@
 // From the repo root: pnpm --dir frontend exec node --test contracts/ag-ui-v1-stream.contract.mjs
-// The only model is a local deterministic test double. HttpAgent reads the Python encoder's
-// SSE response via its ordinary HTTP transport with fetch replaced at the network boundary.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { before, test } from 'node:test'
@@ -58,7 +56,6 @@ function response(wire) {
   const bytes = new TextEncoder().encode(wire)
   const body = new ReadableStream({
     start(controller) {
-      // The SSE decoder also sees chunk boundaries inside UTF-8 characters and JSON.
       for (let i = 0; i < bytes.length; i += 31) controller.enqueue(bytes.subarray(i, i + 31))
       controller.close()
     },

@@ -27,7 +27,6 @@ export interface RoomMessageRowProps
 }
 
 export function RoomMessageRow(props: RoomMessageRowProps) {
-  // Discard form text and its receipt identity when another revision replaces this row.
   return (
     <ProjectedMessage
       key={`${props.roomId}/${props.message.id}/${props.message.version}`}

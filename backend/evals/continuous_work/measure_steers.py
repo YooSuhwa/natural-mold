@@ -234,8 +234,6 @@ async def trial(number: int) -> dict[str, Any]:
             )
             instruction_ids = [steer_message_id(UUID(row["id"])) for row in receipts]
             require(probe.positions[1][1:] == ["clock", *instruction_ids], "Misplaced input IDs")
-            # Terminal status and the checkpoint-based receipt reconciliation commit separately.
-            # Poll only to verify durable delivery. The measured endpoint was already captured.
             checks = 0
             expected = [(row["id"], "applied") for row in receipts]
             async with asyncio.timeout(5):

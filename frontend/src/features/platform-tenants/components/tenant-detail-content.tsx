@@ -22,10 +22,6 @@ import { TenantDataSection } from './tenant-data-section'
 import { TenantLimitsForm } from './tenant-limits-form'
 import { TenantStatusChip } from './tenant-status-chip'
 
-/**
- * S04 회사 상세 (plan 13.14): overview, limits, data (exports and deletion schedule).
- * No tab reaches the company's content (agents, conversations).
- */
 export function TenantDetailContent({ tenantId }: { tenantId: string }) {
   const t = useTranslations('appSettings.platformTenants.detail')
   const query = usePlatformTenant(tenantId)
@@ -64,7 +60,6 @@ export function TenantDetailContent({ tenantId }: { tenantId: string }) {
         }
       />
       <TenantOverview tenant={tenant} />
-      {/* Keyed by version: a refetch after a change reseeds the form. */}
       <TenantLimitsForm key={tenant.updated_at} tenant={tenant} />
       <TenantDataSection tenant={tenant} dueAt={dueAt} />
     </div>

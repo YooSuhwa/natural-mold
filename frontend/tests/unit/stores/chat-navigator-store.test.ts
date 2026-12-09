@@ -13,7 +13,6 @@ import {
 
 describe('chat navigator store', () => {
   beforeEach(() => {
-    // atomWithStorage가 다른 테스트의 localStorage 값을 읽지 않도록 격리한다
     window.localStorage.clear()
   })
 

@@ -40,7 +40,6 @@ function newestBy<T extends { version: number }>(
   return result;
 }
 
-/** The complete read supplies active membership. A partial timeline can retire or update those rows. */
 export function reconcileWork(
   active: readonly ActiveAssignment[],
   timeline: Pick<RoomTimelineState, "assignments" | "messages">,
@@ -88,7 +87,6 @@ export function reconcileWork(
           can_decide: undefined,
         };
       } else if (row.detail_allowed && !event.detailAllowed) {
-        // Equal-version replay may lose private fields after access is rechecked.
         item = {
           ...row,
           detail_allowed: false,
@@ -125,10 +123,8 @@ export function reconcileWork(
           .slice(0, 160)
           .join("") !== row.message_label)
     ) {
-      // Active rows carry no message version. A disagreement cannot establish which title is current.
       item = { ...item, thread_id: undefined, message_label: undefined };
     } else if (row.detail_allowed && !item.detail_allowed && !message) {
-      // The public message has its own visibility contract. Wait for a new projection before using its old link.
       item = { ...item, thread_id: undefined, message_label: undefined };
     }
     const wait = officeWaitReason(item.wait_reason);

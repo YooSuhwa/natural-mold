@@ -47,7 +47,7 @@ from app.services import (
     conversation_run_worker,
     trace_storage,
 )
-from app.services.conversation_run_transitions import _transition  # noqa: PLC2701
+from app.services.conversation_run_transitions import _transition
 from app.tenancy.checkpoint_audit import run_configurable
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
 from tests.test_ag_ui_pending_checkpoint import Answers, ask

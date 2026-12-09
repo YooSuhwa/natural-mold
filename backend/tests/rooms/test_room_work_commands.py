@@ -266,7 +266,6 @@ async def test_unknown_effect_needs_explicit_requester_decision(
     enabled: bool,
 ) -> None:
     current = await db.get_one(RoomAssignment, work.original)
-    # The physical observer has finished the run and left an external write for human review.
     current.status = "waiting"
     current.wait_reason = "result_unknown"
     current.outcome = "stop_unconfirmed"
@@ -280,7 +279,6 @@ async def test_unknown_effect_needs_explicit_requester_decision(
     if not enabled:
         tenant = await db.get_one(Tenant, work.scene.actor.tenant_id)
         tenant.settings = with_feature(tenant.settings, PROJECTS_ROOMS, False)
-        # SQLite stores server timestamps to the second. Give each settings edit its own ETag.
         tenant.updated_at += timedelta(seconds=1)
         await db.commit()
     choice = await work.send(work.scene.actor, decision, expected=work.original)
@@ -324,8 +322,6 @@ async def test_deferred_retry_keeps_unknown_result_if_protection_changes(
     receipt = await work.send(work.scene.actor, "confirm_retry", expected=work.original)
     assert receipt.status == "held"
 
-    # The requester's confirmation reached the server while dispatch was paused.
-    # Enabling Rooms under changed protection cannot reuse the earlier inspection.
     tenant.settings = {
         **with_feature(tenant.settings, PROJECTS_ROOMS, True),
         SETTINGS_KEY: ConversationGateConfig(web_mode="enforce").model_dump(mode="json"),

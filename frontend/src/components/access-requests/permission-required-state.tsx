@@ -10,7 +10,6 @@ import type { RequestLevel, RequestableType } from '@/lib/types/access-request'
 
 import { RequestAccessDialog } from './request-access-dialog'
 
-/** 8.4: a visible resource the caller lacks the permission for (403 `permission_required`). */
 export function isPermissionRequired(error: unknown): error is ApiError {
   return error instanceof ApiError && error.code === 'permission_required'
 }
@@ -21,11 +20,9 @@ interface PermissionRequiredStateProps {
   resourceId: string
   resourceName?: string | null
   levels?: readonly RequestLevel[]
-  /** Extra actions (e.g. back to the list). */
   children?: ReactNode
 }
 
-/** S02/S18 "권한 안내" with the request button; hidden when the server says no request. */
 export function PermissionRequiredState({
   error,
   resourceType,

@@ -25,8 +25,6 @@ class RoomAssignmentStatusOutbox(RequiredOrgScope, Base):
         Index("ix_room_status_source_room", "room_id", "seq"),
         {"sqlite_autoincrement": True},
     )
-    # An FK to a Room would take a key-share lock while the worker holds a run lock.
-    # Scope comes from the trigger's source. Room deletion explicitly cleans the outbox.
     seq: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True)
     room_id: Mapped[UUID] = mapped_column()
     request_id: Mapped[UUID] = mapped_column()
@@ -42,7 +40,6 @@ class RoomAssignmentStatusOutbox(RequiredOrgScope, Base):
     coarse_changed: Mapped[bool] = mapped_column(Boolean)
 
 
-# In-memory test databases use metadata.create_all, while PostgreSQL uses Alembic.
 _outbox = Base.metadata.tables[RoomAssignmentStatusOutbox.__tablename__]
 for _source in (RoomAssignment, RoomQuestionWait, ApprovalRequest):
     _outbox.add_is_dependent_on(Base.metadata.tables[_source.__tablename__])

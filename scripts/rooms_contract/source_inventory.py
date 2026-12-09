@@ -361,7 +361,6 @@ def concerns_origin(node: ast.AST, file: str, aliases: set[str]) -> bool:
 
 
 def contextual_predicate(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> ast.AST:
-    # Preserve switching AND to OR or dropping negation around a predicate.
     while parent := parents.get(node):
         if (
             isinstance(parent, (ast.BoolOp, ast.UnaryOp))
@@ -377,7 +376,6 @@ def contextual_predicate(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> ast.
 
 
 def authority_sql_slot(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> str | None:
-    # A predicate projected as a SELECT column does not filter the bound rows.
     while parent := parents.get(node):
         if isinstance(parent, ast.Call) and node in parent.args:
             slot = name(parent.func)
@@ -446,8 +444,6 @@ def discover_file(file: str, source: str, switches: dict | None = None) -> list[
                 for target in node.targets
                 if isinstance(target, ast.Name) and name(target) != "source"
             )
-    # A local variable named "room" can stand for a verified execution context
-    # in one function and an ordinary Room row in another.
     assignable_markers = any(marker in source for marker in ROOM_CONTEXT_MARKERS)
     for node in ast.walk(tree):
         if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
@@ -506,8 +502,6 @@ def discover_file(file: str, source: str, switches: dict | None = None) -> list[
         ):
             selected = node
         elif isinstance(node, (ast.If, ast.IfExp, ast.While, ast.Assert)):
-            # A helper may decide the path without an inline equality (e.g.
-            # `not protects_storage_path(cfg.run_path)`).
             if isinstance(node, ast.IfExp) and (
                 selectors(node.test)[0] & room_markers or selectors(node)[0] & ROOM_JOB_TYPES
             ):
@@ -679,8 +673,6 @@ def discover(root: Path, switches: dict | None = None) -> list[Site]:
     if switches is None:
         switches = SWITCHES
     app = root / "backend/app"
-    # These terms cover every grammar rule above. Most application modules have
-    # neither a conversation selector nor a run origin, so avoid parsing those.
     relevant = re.compile(
         r"source|run_path|['\"](?:ui|chat)['\"]|room|CHAT_JOBS|load_execution_conversation"
         r"|execution_conversation_id",

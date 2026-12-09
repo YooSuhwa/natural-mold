@@ -1,0 +1,5 @@
+extend = "../../../pyproject.toml"
+force-exclude = true
+
+[lint]
+unfixable = ["ALL"]

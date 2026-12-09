@@ -117,7 +117,6 @@ async def test_takeover_crossing_seoul_midnight_keeps_the_prompt_but_the_clock_t
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     cfg = _config()
-    # 23:59 on Nov 27 in Seoul; the SQL column stores a timezone-naive UTC value.
     start = datetime(2026, 11, 27, 14, 59)
     wall = start.replace(tzinfo=UTC)
     coerce = temporal._coerce_now
@@ -168,9 +167,9 @@ def test_unpinned_resources_are_not_reconstructed() -> None:
 def test_stored_middleware_that_never_runs_keeps_the_run_recoverable() -> None:
     cfg = _config()
     never = [
-        {"type": "shell_tool", "params": {}},  # disabled
-        {"type": "model_fallback", "params": {}},  # disabled; the fallback list runs instead
-        {"type": "retired_type", "params": {}},  # unknown
+        {"type": "shell_tool", "params": {}},
+        {"type": "model_fallback", "params": {}},
+        {"type": "retired_type", "params": {}},
     ]
     pinned = recovery_runtime_digest(replace(cfg, middleware_configs=never))
     assert pinned is not None and pinned != recovery_runtime_digest(cfg)

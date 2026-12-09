@@ -95,7 +95,6 @@ async def test_public_post_attribution_ends_with_its_writers_membership_period(
         first = await writer.accept("room_post", text="Public notes from the first meeting.")
     event = await _event(db, first["messageId"])
 
-    # The group still covers the writer after the direct grant ends.
     direct.state = "revoked"
     await _settle(db, room, service)
     [continuous] = await periods(room, author.user_id)
@@ -120,7 +119,6 @@ async def test_public_post_attribution_ends_with_its_writers_membership_period(
     retained = await project_message(db, work.actor, absent, event)
     assert retained is not None and retained.author.kind == "anonymous"
 
-    # The very same group grant admits the returning user, so only their period changed.
     db.add(GroupMember(**group_subject))
     await _settle(db, room, service)
     closed, new_period = await periods(room, author.user_id)

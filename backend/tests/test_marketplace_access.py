@@ -48,7 +48,6 @@ from app.models.marketplace import (
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, ensure_unit_scope
 from tests.conftest import TestSession, override_get_db
 
-# Stable user identities for the matrix.
 OWNER_ID = uuid.UUID("11111111-1111-1111-1111-111111111111")
 ACL_USER_ID = uuid.UUID("22222222-2222-2222-2222-222222222222")
 UNRELATED_ID = uuid.UUID("33333333-3333-3333-3333-333333333333")
@@ -101,11 +100,6 @@ def _build_item(
     return item
 
 
-# ===========================================================================
-# Predicate matrix — pure-function unit tests
-# ===========================================================================
-
-
 class TestCanViewItem:
     """View visibility matrix per Spec §12."""
 
@@ -139,7 +133,6 @@ class TestCanViewItem:
 
         item = _build_item(visibility="public", status="draft")
         assert can_view_item(item, _user(UNRELATED_ID)) is False
-        # Owner can still see their own draft.
         assert can_view_item(item, _user(OWNER_ID)) is True
 
     def test_unlisted_published_visible_to_anyone_with_link(self) -> None:
@@ -153,9 +146,7 @@ class TestCanViewItem:
     def test_disabled_item_hidden_from_unrelated_user(self) -> None:
         item = _build_item(visibility="public", status="disabled", is_listed=True)
         assert can_view_item(item, _user(UNRELATED_ID)) is False
-        # super_user keeps view rights (admin moderation flow).
         assert can_view_item(item, _user(SUPER_ID, is_super=True)) is True
-        # Owner can still see their own disabled item.
         assert can_view_item(item, _user(OWNER_ID)) is True
 
 
@@ -168,7 +159,6 @@ class TestCanInstallItem:
             acl=[ACL_USER_ID],
             acl_permission="view",
         )
-        # View-only ACL can SEE but not install.
         assert can_view_item(view_only_item, _user(ACL_USER_ID)) is True
         assert can_install_item(view_only_item, _user(ACL_USER_ID)) is False
 
@@ -186,8 +176,6 @@ class TestCanInstallItem:
     def test_disabled_item_install_blocked_for_non_super_user(self) -> None:
         item = _build_item(visibility="public", status="disabled", is_listed=True)
         assert can_install_item(item, _user(UNRELATED_ID)) is False
-        # Owner can re-install their own disabled draft for testing.
-        # super_user can install for rescue.
         assert can_install_item(item, _user(SUPER_ID, is_super=True)) is True
 
     def test_public_published_installable_by_any_authenticated_user(
@@ -218,7 +206,6 @@ class TestCanManageItem:
             acl=[ACL_USER_ID],
             acl_permission="install",
         )
-        # 'install' ACL is not 'manage' ACL.
         assert can_manage_item(item, _user(ACL_USER_ID)) is False
 
 
@@ -230,14 +217,7 @@ class TestIsOwner:
 
     def test_system_item_has_no_owner(self) -> None:
         item = _build_item(visibility="system", is_system=True, owner_id=None)
-        # Even when the caller passes the OWNER_ID, ownership predicate
-        # must be False (system items have no owner row).
         assert is_owner(item, _user(OWNER_ID)) is False
-
-
-# ===========================================================================
-# Router-level enumeration-oracle test (CRITICAL — Phase 1 출시 게이트)
-# ===========================================================================
 
 
 async def _client_for_user(user: CurrentUser) -> AsyncClient:
@@ -313,7 +293,6 @@ class TestEnumerationOracleSafety:
         async with await _client_for_user(_user(UNRELATED_ID)) as client:
             resp = await client.get(f"/api/marketplace/items/{item.id}")
 
-        # NOT 403 — that would tell the attacker the item exists.
         assert resp.status_code == 404, resp.text
         body = resp.json()
         assert body.get("error", {}).get("code") == "MARKETPLACE_ITEM_NOT_FOUND"
@@ -325,8 +304,6 @@ class TestEnumerationOracleSafety:
         """Truly missing item vs. hidden-from-user item must return the
         SAME body so the response shape itself is not an oracle."""
 
-        # Seed a hidden item so the schema/route is exercised, then ask
-        # for two ids: the hidden one and a random unused one.
         hidden = await _seed_private_item(db_session, owner_id=OWNER_ID)
         random_id = uuid.uuid4()
 
@@ -336,7 +313,6 @@ class TestEnumerationOracleSafety:
 
         assert r_hidden.status_code == 404
         assert r_missing.status_code == 404
-        # Same envelope structure.
         assert r_hidden.json() == r_missing.json()
 
     @pytest.mark.asyncio
@@ -351,12 +327,6 @@ class TestEnumerationOracleSafety:
         assert resp.status_code == 200, resp.text
         body = resp.json()
         assert body["id"] == str(item.id)
-        # Publication summary가 owner 본인에게 정상 노출되는지만 검증한다.
-        # 카탈로그 서비스는 publication_link가 있을 때만 published_* 상태를
-        # 표시한다 (orphaned owner — source skill을 삭제한 케이스 — 에서는
-        # not_published로 떨어뜨려야 자기 publish 백업본을 다시 install 가능).
-        # 이 fixture는 publication_link 없이 draft row만 만들므로
-        # "draft" 또는 "not_published" 둘 다 valid 한 owner view.
         assert body["publication_summary"]["state"] in ("draft", "not_published")
 
     @pytest.mark.asyncio
@@ -399,6 +369,5 @@ class TestEnumerationOracleSafety:
             resp = await client.get(f"/api/marketplace/versions/{version.id}")
 
         assert resp.status_code == 404
-        # ``MARKETPLACE_VERSION_NOT_FOUND`` (or item — both 404, both opaque).
         code = resp.json().get("error", {}).get("code") or ""
         assert code.startswith("MARKETPLACE_") and code.endswith("_NOT_FOUND")

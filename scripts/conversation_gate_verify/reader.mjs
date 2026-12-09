@@ -44,8 +44,6 @@ export async function createChat(admin, owner, label, message = `E2E_CONVERSATIO
 }
 
 async function holdAfterFirstText(reader, chat) {
-  // Chromium reads an actual streaming fetch, then deliberately stops consuming after the first text.
-  // The fixture holds its later model chunks so there are also bytes the API has not sent yet.
   await reader.evaluate(({ path, runId, start }) => {
     const capture = { frames: [], held: false, cursor: null, done: false, failure: null }
     window.gateCapture = capture
@@ -175,8 +173,6 @@ async function checkPolicy(admin, owner, reader) {
     assert.ok(text.includes('[이메일]'), `reauthorized ${source} contains the redacted contact`)
     assert.ok(!text.includes(outputEmail) && !text.includes(inputEmail), `reauthorized ${source} masks both sentinels`)
   }
-  // This is the original, still-mounted chat. Its own subscription and snapshot
-  // must reconcile both bubbles when the policy changes mid-response.
   await admin.expect(userBubble).toHaveCount(1)
   await admin.expect(userBubble).toHaveText(userMessage.content, { timeout: 45000 })
   await admin.expect(assistantBody).toHaveCount(1)

@@ -22,7 +22,7 @@ def assert_node22() -> None:
     if node is None:
         raise E2eContractError("node_version_unavailable")
     try:
-        result = subprocess.run(  # noqa: S603 - resolved Node executable with sanitized PATH
+        result = subprocess.run(
             [node, "--version"],
             env=env,
             capture_output=True,
@@ -74,8 +74,6 @@ def build_lane_environment(
     frontend_port, backend_port = (3100, 8101) if lane == "scripted" else (3200, 8201)
     env.update(
         {
-            # Match Playwright's UTC browser so SSR and client clock-derived
-            # text agree on hosts using other timezones.
             "TZ": "UTC",
             "MOLDY_DISABLE_ENV_FILE": "true",
             "MOLDY_GATE_PYTHON": sys.executable,

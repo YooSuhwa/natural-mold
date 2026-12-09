@@ -15,7 +15,6 @@ interface FormModeProps {
 
   selectedSubAgentIds: Set<string>
   onToggleSubAgent: (id: string) => void
-  /** 자기 자신 필터링용. 매뉴얼 페이지는 빈 문자열 전달. */
   currentAgentId: string
 
   modelId: string
@@ -39,11 +38,9 @@ interface FormModeProps {
   selectedMiddlewareTypes: Set<string>
   onToggleMiddleware: (type: string) => void
 
-  /** Only manual creation exposes the optional advanced runtime policy. */
   runtimePolicy?: RuntimePolicyV1 | null
   onRuntimePolicyChange?: (value: RuntimePolicyV1 | null) => void
   modelContextWindow?: number | null
-  /** S29 "필수" marks; the agent editor only (creation has no links yet). */
   requiredLinkIds?: ReadonlySet<string>
   onToggleRequired?: (id: string) => void
 }

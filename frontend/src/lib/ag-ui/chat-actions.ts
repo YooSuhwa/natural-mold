@@ -154,7 +154,6 @@ export function useAgUiChatActions({
       ) {
         throw new Error('The failed input does not belong to this conversation.')
       }
-      // If both the receipt and reconciliation GET were lost, reuse the original command ID.
       const requestId = scope.retryRequests.get(input.id) ?? newWebCommandId()
       scope.retryRequests.set(input.id, requestId)
       scope.retrying.add(input.id)

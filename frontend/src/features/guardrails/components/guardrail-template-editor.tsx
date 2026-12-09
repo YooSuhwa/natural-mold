@@ -31,10 +31,6 @@ interface GuardrailTemplateEditorProps {
   onClose: () => void
 }
 
-/**
- * Edits a template's draft: each rule's action and stages, pseudonym options, removal.
- * What a rule detects (packs, entities) stays as copied; publishing makes the draft a version.
- */
 export function GuardrailTemplateEditor({
   tenantId,
   template,

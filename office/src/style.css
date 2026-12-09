@@ -214,7 +214,6 @@ section p {
   gap: 0.4rem;
 }
 
-/* Product controls share the 2D theme; the studio has its own reviewed lighting and palette. */
 :is(.office-product, .room-roster, .real-office) {
   color-scheme: light;
   color: var(--foreground);

@@ -32,7 +32,7 @@ COMPANY_TUPLE = f"tenant:{TEST_TENANT_ID}#member installer "
 
 @pytest.fixture(autouse=True)
 async def _scope(db: AsyncSession, test_app: FastAPI, monkeypatch):
-    monkeypatch.setattr("app.database.async_session", TestSession)  # outbox apply sessions
+    monkeypatch.setattr("app.database.async_session", TestSession)
     await seed_scope(db)
     await seed_outsider(db)
     with acting_as(test_app, MEMBER, TEST_ORG_ID):
@@ -95,7 +95,6 @@ async def test_pending_is_hidden_from_other_orgs_then_approval_writes_the_compan
     pending = await client.post(f"{BASE}/items/{item.id}/tenant-publication")
     assert pending.status_code == 200, pending.text
     assert pending.json()["tenant_publication"] == "pending"
-    # OpenFGA would allow the outsider, but the pending row is not a company candidate.
     assert await _outsider(client, test_app, item.id) == (404, False, 404)
     assert await _company_ops(item.id) == []
     approved = await client.post(f"{TENANT}/publication-requests/{item.id}/approve")

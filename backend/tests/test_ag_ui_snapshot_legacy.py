@@ -51,11 +51,9 @@ async def test_read_old_groups_in_order_without_runs_or_tool_bodies(db: AsyncSes
     before = datetime(2026, 5, 1)
     later = before + timedelta(hours=1)
     first, second = uuid4(), uuid4()
-    # The earliest emitter had a completed answer even when there was no input copy.
     old = _trace(
         first, ("message_start", {"id": str(first)}), ("message_end", {"content": "first answer"})
     )
-    # Later SSE encoders retained the submitted user text. An old tool often had no call ID.
     newer = _trace(
         second,
         _start(second, "second question"),
@@ -153,7 +151,6 @@ async def test_ambiguous_delegate_file_caption_wrong_namespace_and_partial_turn(
             ),
         ]
     )
-    # A durable prefix without message_end cannot certify an assistant response.
     await trace_storage.append_events(
         db,
         conversation_id=chat.id,

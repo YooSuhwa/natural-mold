@@ -21,7 +21,7 @@ from app.agent_runtime.runtime.connection_guard_items import AuthDecision, decis
 
 logger = logging.getLogger(__name__)
 
-try:  # private LangGraph key (pinned 1.2.x; canary: test_g03_scratchpad_canary.py)
+try:
     from langgraph._internal._constants import CONFIG_KEY_SCRATCHPAD
 except ImportError:  # pragma: no cover - a LangGraph upgrade moved it
     CONFIG_KEY_SCRATCHPAD = None
@@ -35,13 +35,13 @@ def recorded_answers() -> int:
     """
 
     if CONFIG_KEY_SCRATCHPAD is None:
-        return 0  # fallback: the first answer only (pre-G-03 behaviour)
+        return 0
     try:
         scratchpad = get_config().get("configurable", {})[CONFIG_KEY_SCRATCHPAD]
         return len(scratchpad.resume) + (scratchpad.get_null_resume(False) is not None)
-    except RuntimeError:  # outside a graph run
+    except RuntimeError:
         return 0
-    except Exception:  # noqa: BLE001 - a changed scratchpad shape must not break the run
+    except Exception:
         logger.warning("connection_guard: resume scratchpad unreadable", exc_info=True)
         return 0
 
@@ -51,8 +51,6 @@ def ask(payload: dict[str, Any], asked: int, recorded: int) -> tuple[AuthDecisio
 
     namespace = get_config().get("configurable", {}).get("checkpoint_ns")
     if isinstance(namespace, str) and namespace:
-        # LangGraph gives successive resume slots separate IDs. Its first-slot ID is
-        # stable for this task and also matches the ID saved by older checkpoints.
         payload = {**payload, "auth_request_id": Interrupt.from_ns(None, namespace).id}
     asked += 1
     decision = decision_of(interrupt({**payload, "attempt": asked}))

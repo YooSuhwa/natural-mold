@@ -157,7 +157,6 @@ function sources(
   for (const id of new Set([...events.keys(), ...rows.keys()])) {
     const e = events.get(id),
       a = rows.get(id);
-    // An attempt cannot acquire a different task, root message, request, or assignee ID.
     if (
       e &&
       a &&
@@ -174,7 +173,6 @@ function sources(
     if (a && (!e || a.version >= e.version)) {
       if (attempts.get(a.task_id) !== a.attempt_no || !a.collaboration)
         continue;
-      // Missing optional fields in a fresh equal-version read revoke their old projection.
       const c = a.collaboration;
       result.set(id, {
         origin: {
@@ -199,7 +197,6 @@ function sources(
         e.status === "running" ||
         e.status === "waiting" ||
         e.status === "queued";
-      // Active membership is complete. A missing attempt in that read is not a live participant.
       if (inProgress && (!a || attempts.get(e.taskId) !== e.attemptNo))
         continue;
       result.set(id, {
@@ -354,7 +351,6 @@ export function projectRoomCollaboration(
         recipientId: member(exchange.recipient),
         detailAssignmentId,
         state,
-        // Scoped peer summaries always have a source message. Opening it rechecks private detail or public thread access.
         canOpen: true,
       });
     }
@@ -371,8 +367,6 @@ export function projectRoomCollaboration(
       const materials = (handoff.materials ?? []).map(
         ({ resultId, version }) => ({ resultId, version }),
       );
-      // The server already authorized all pinned material. Known withdrawals and superseded
-      // versions in this newer window take precedence, even before the next active fetch.
       const canOpen = [handoff, ...materials].every(
         (ref) =>
           readable(ref.resultId) &&

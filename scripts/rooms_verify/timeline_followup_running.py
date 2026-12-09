@@ -1,6 +1,5 @@
 """R13: deliver an authorized supplement at a later model call of the same running turn."""
 
-# ruff: noqa: S101 -- each assertion is a native acceptance condition.
 from __future__ import annotations
 
 import asyncio
@@ -163,7 +162,6 @@ def _check_provider(observations: Path, run_id: UUID) -> None:
         for row in rows
     )
     calls = [row for row in rows if row["kind"] in {"model_stream", "model_generate"}]
-    # The real scripted model can call its own generator from its stream implementation.
     streams = sum(row["kind"] == "model_stream" for row in calls)
     assert (streams or len(calls)) == 2, "Expected exactly two outer calls in this physical run"
     markers = [

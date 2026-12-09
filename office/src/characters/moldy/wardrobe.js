@@ -1,4 +1,3 @@
-// Mesh recipes from the original 3d-moldy wardrobe, in body-local coordinates.
 import * as THREE from "three";
 import {
   buildCompanionProp,
@@ -17,7 +16,6 @@ const G = {
 };
 
 export function createWardrobe(kit, body) {
-  // Parts are attached to their slot with the original relative transforms.
   const mount = new THREE.Group();
   function finish(color, { side, transparent, opacity } = {}) {
     if (!side && !transparent) return color;

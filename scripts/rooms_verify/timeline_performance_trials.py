@@ -25,7 +25,6 @@ class PublicPost:
 async def post_once(client: Any, room_id: UUID) -> PublicPost:
     from timeline_client import post
 
-    # Consonants keep the harmless correlation value stable under entity redaction.
     syllables = "bcdfghjklmnpqrtv"
     marker = "".join(syllables[int(char, 16)] for char in uuid4().hex)
     text = f"공개 소식 {marker}"
@@ -100,8 +99,6 @@ async def catch_up(
     *,
     checkpoint: Callable[[dict], None] | None = None,
 ) -> dict:
-    # No stateful call is retried; one intentional new public post lands while the
-    # clients are disconnected, and each one resumes using its own applied cursor.
     posts = [
         await post_once(cohort.manager(0), room)
         for room in dict.fromkeys(r.room_id for r in previous)
@@ -160,7 +157,6 @@ async def load_trial(
         for i in range(timing.steady):
             target = start + i
             if posts:
-                # A delayed request must not create a catch-up burst.
                 target = max(target, posts[-1].start_ns / 1e9 + 1)
             await asyncio.sleep(max(0, target - time.monotonic()))
             posts.append(await post_once(cohort.manager(i % 2), targets[i % len(targets)]))

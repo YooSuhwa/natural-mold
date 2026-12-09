@@ -4,8 +4,6 @@ import type { AddressInfo } from 'node:net'
 import { test, expect } from './fixtures'
 import type { APIRequestContext } from '@playwright/test'
 
-// Guardrail model settings (operator screen, guardrail-minimum-plan.md §2.1). A tiny fake
-// pii-detector on a free local port answers the connection test; the backend probes it.
 const API =
   process.env.E2E_API_BASE_URL ?? `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8001'}`
 const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'
@@ -75,18 +73,15 @@ test.describe('Guardrail model settings (super_user)', () => {
     const url = page.getByLabel('서비스 주소')
     const probe = page.getByTestId('guardrail-model-probe')
 
-    // A dead port: the probe reports it without saving anything.
     await url.fill('http://127.0.0.1:9')
     await page.getByRole('button', { name: '연결 테스트' }).click()
     await expect(probe).toContainText('서비스에 연결할 수 없습니다', { timeout: 15_000 })
 
-    // The fake detector: connected, with its model name.
     await url.fill(detectorUrl)
     await page.getByRole('button', { name: '연결 테스트' }).click()
     await expect(probe).toContainText('연결되었습니다', { timeout: 15_000 })
     await expect(probe).toContainText('fake-detector@e2e')
 
-    // Save it switched on, then off: the saved row wins over the environment either way.
     const toggle = page.getByRole('switch', { name: '모델 사용' })
     for (const enabled of [true, false]) {
       if ((await toggle.isChecked()) !== enabled) await toggle.click()
@@ -104,7 +99,6 @@ test.describe('Guardrail model settings (super_user)', () => {
       await expect(readiness).toContainText('schift-io/schift-ko-pii-v7@9d9bc145')
     }
 
-    // Reset: the environment applies again.
     await page.getByRole('button', { name: '기본값으로 되돌리기' }).click()
     await expect(page.getByText('기본값(환경변수)', { exact: true })).toBeVisible({
       timeout: 15_000,

@@ -94,7 +94,6 @@ def _decode_conversation_cursor(
         is_pinned = bool(payload["is_pinned"]) if scope == "agent" else None
         timestamp = datetime.fromisoformat(str(payload["timestamp"]))
         if timestamp.tzinfo is not None:
-            # DB 컬럼은 naive UTC — aware 커서는 UTC로 환산 후 naive로 정규화
             timestamp = timestamp.astimezone(UTC).replace(tzinfo=None)
         return ConversationPageCursor(
             scope=expected_scope,
@@ -190,8 +189,6 @@ async def list_global_conversations_page(
         )
         .where(
             private_scope_predicate(Conversation, context),
-            # 히든 런타임 에이전트(스킬 빌더 등)의 대화는 네비게이터/최근 대화에
-            # 노출하지 않는다 — 빌더 라우트가 전용 진입점이다.
             or_(Agent.id.is_(None), Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD),
             Conversation.source == "ui",
         )

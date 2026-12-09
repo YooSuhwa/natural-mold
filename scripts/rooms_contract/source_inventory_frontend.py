@@ -16,8 +16,6 @@ from pathlib import Path
 MANIFEST = Path(__file__).with_suffix(".json")
 ROOT = Path(__file__).resolve().parents[2]
 SUFFIXES = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".mts", ".cts", ".cjs"}
-# Strong sentinel names may travel through aliases, sets, a switch or a type union.
-# Lower-case channel names also name models, screens and commands. Match them in source context.
 SENTINEL = re.compile(
     r"""\b(?:conversation_source|conversationSource|run_path|runPath|runSource|run_source|
              INDEPENDENT_JOB_SOURCE|DEDICATED_CHAT_SOURCES|PRIVATE_CHAT_SOURCES|ROOM_SOURCE|
@@ -46,8 +44,6 @@ ORIGIN_TYPE = re.compile(
 CONTEXT_VALUE = re.compile(
     r"""['"](?:chat|room|draft|side_chat|api|trigger|subagent|channel|workflow)['"]"""
 )
-# A room component can reach ordinary chat using a client or URL without spelling
-# the origin. Also cover shared navigation, approval cards and adapters with a room ID.
 ROOM_MODULE = re.compile(r"(?:^|/)(?:projects|rooms?)(?:/|[-.])|/use-rooms?(?:[-.])")
 ROOM_CONTEXT = re.compile(r"\b(?:roomId|room_id)\b|/api/rooms\b")
 PRIVATE_CHAT = re.compile(
@@ -60,8 +56,6 @@ ROOM_PROVENANCE = re.compile(
     r"\b(?:source|origin|submissionSource|submission_source|executionSource|execution_source)"
     r"\s*(?:\??:|[!=]=|\?\?)"
 )
-# Room commands address a public room. The stream has its own subscription run,
-# room/assignment scope and commit cursor. None of these keys identifies a chat run.
 ROOM_OBSERVATION = re.compile(
     r"\bmroom1:subscribe:|\bmctl1:\$\{|\b(?:run|value)\.threadId\s*[!=]==?"
     r"|\bvalue\.roomId\s*[!=]==?|\b(?:assignmentId|assignment\.id)\s*[!=]==?\s*store\."
@@ -92,7 +86,6 @@ WIRE_SOURCE = re.compile(
     r"[^}]*?^\s*(source\??:[^\n]+)",
     re.MULTILINE,
 )
-# Mask comments without interpreting comment delimiters inside string literals.
 STRINGS_AND_COMMENTS = re.compile(
     r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|//[^\n]*|/\*[\s\S]*?\*/"""
 )
@@ -116,7 +109,6 @@ def scan_source(source: str, *, file: str = "") -> Counter[str]:
         lambda m: "\n" * m[0].count("\n") if m[0].startswith(("//", "/*")) else m[0],
         source,
     )
-    # A changed predicate must produce a different entry even if its path/count stays fixed.
     lines: list[str] = []
     for line in code.splitlines():
         line = line.strip()

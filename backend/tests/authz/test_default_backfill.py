@@ -26,7 +26,6 @@ async def test_backfill_preserves_creator_precedence_and_is_idempotent() -> None
             metadata = schema_metadata(scope_columns=True)
             expected = await conn.run_sync(seed, metadata)
             for _ in range(2):
-                # When: the full data migration is run, including its repeat.
                 await conn.run_sync(execute, m82.upgrade)
                 conversations = metadata.tables["conversations"]
                 rows = (
@@ -34,7 +33,6 @@ async def test_backfill_preserves_creator_precedence_and_is_idempotent() -> None
                     .tuples()
                     .all()
                 )
-                # Then: the API/side caller and hidden-session user retain their private data.
                 assert dict(rows) == expected
                 assert (
                     await conn.scalar(
@@ -83,11 +81,9 @@ async def test_unresolved_hidden_session_aborts_instead_of_assigning_agent_owner
             metadata = schema_metadata(scope_columns=True)
             await conn.run_sync(seed, metadata)
             await conn.execute(sa.delete(metadata.tables["skill_builder_sessions"]))
-            # Given: a hidden conversation lacks its source session owner.
             with pytest.raises(ValueError, match="Cannot resolve conversation owners"):
                 async with conn.begin_nested():
                     await conn.run_sync(execute, m82.upgrade)
-            # Then: the failed migration transaction has not committed default membership.
             assert (
                 await conn.scalar(
                     sa.select(sa.func.count()).select_from(metadata.tables["tenant_members"])

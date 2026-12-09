@@ -12,8 +12,6 @@ type EstimateMutateOptions = {
 
 const mockUseSkillEvaluationSets = vi.fn()
 const mockUseSkillEvaluationRuns = vi.fn()
-// Default: resolve synchronously with the shared fixture. Tests that need to
-// control resolution order override this; beforeEach restores it.
 function autoResolveEstimate(_baselineComparison: boolean, options?: EstimateMutateOptions): void {
   options?.onSuccess?.(evaluationEstimate)
 }
@@ -45,7 +43,6 @@ vi.mock('@/lib/hooks/use-skill-evaluations', () => ({
     mutate: mockCancelRun,
     isPending: false,
   }),
-  // Phase 3 hooks — the tab now also renders version stats + case feedback.
   useSkillEvaluationVersionStats: () => ({ data: [], isLoading: false }),
   useSkillEvaluationCaseFeedback: () => ({ data: [], isLoading: false }),
   useUpsertSkillCaseFeedback: () => ({ mutate: vi.fn(), isPending: false }),
@@ -182,7 +179,6 @@ describe('SkillEvaluationTab', () => {
     await user.click(screen.getByRole('button', { name: '품질 평가 평가 다시 실행' }))
 
     expect(mockEstimateRun).toHaveBeenCalledOnce()
-    // The default run keeps baseline comparison on.
     expect(mockEstimateRun).toHaveBeenLastCalledWith(true, expect.anything())
     expect(mockCreateRun).not.toHaveBeenCalled()
     expect(screen.getByRole('alertdialog', { name: '평가 실행 확인' })).toBeInTheDocument()
@@ -219,11 +215,9 @@ describe('SkillEvaluationTab', () => {
     await user.click(screen.getByRole('button', { name: '품질 평가 평가 다시 실행' }))
     expect(mockEstimateRun).toHaveBeenLastCalledWith(true, expect.anything())
 
-    // Accessible name is the title alone, not the long hint paragraph.
     expect(screen.getByRole('checkbox', { name: '기준선 비교' })).toBeInTheDocument()
 
     await user.click(screen.getByTestId('estimate-baseline-toggle'))
-    // Toggling off refetches the estimate so the shown numbers stay honest.
     expect(mockEstimateRun).toHaveBeenLastCalledWith(false, expect.anything())
 
     await user.click(screen.getByRole('button', { name: '평가 실행' }))
@@ -232,10 +226,6 @@ describe('SkillEvaluationTab', () => {
 
   it('ignores a stale estimate response that resolves after a newer one', async () => {
     const user = userEvent.setup()
-    // Capture estimates without resolving so we can drive their resolution
-    // order. The race: toggle refetch (#1) is in flight, the user cancels and
-    // reopens (#2), then the superseded #1 resolves LAST — it must not overwrite
-    // the shown numbers with a baseline the toggle/run no longer reflects.
     const calls: EstimateMutateOptions[] = []
     mockEstimateRun.mockImplementation((_baseline: boolean, options?: EstimateMutateOptions) => {
       calls.push(options ?? {})
@@ -276,17 +266,14 @@ describe('SkillEvaluationTab', () => {
 
     render(<SkillEvaluationTab skillId="skill-1" />)
 
-    // Open (#0, baseline on) and resolve it so the dialog appears.
     await user.click(screen.getByRole('button', { name: '품질 평가 평가 다시 실행' }))
     await act(async () => calls[0].onSuccess?.(withBaseline))
     expect(screen.getByTestId('estimate-cost')).toHaveTextContent('$0.0231')
 
-    // Toggle off (#1) but leave it unresolved; cancel, reopen (#2), resolve #2.
     await user.click(screen.getByTestId('estimate-baseline-toggle'))
     await user.click(screen.getByRole('button', { name: '취소' }))
     await user.click(screen.getByRole('button', { name: '품질 평가 평가 다시 실행' }))
     await act(async () => calls[2].onSuccess?.(withBaseline))
-    // Superseded #1 resolves last — the request-id guard must drop it.
     await act(async () => calls[1].onSuccess?.(withoutBaseline))
 
     expect(screen.getByTestId('estimate-cost')).toHaveTextContent('$0.0231')
@@ -389,9 +376,6 @@ describe('SkillEvaluationTab', () => {
     expect(screen.getByText('트리거 정확도 50%')).toBeInTheDocument()
     expect(screen.getByText('평균 1.3초')).toBeInTheDocument()
     expect(screen.getByText('토큰 -18')).toBeInTheDocument()
-    // Benchmark deltas are now rendered only by SkillBenchmarkPanel (which
-    // needs a with_skill_pass_rate) — the legacy duration-delta line was
-    // removed to stop the double render (review finding).
     expect(screen.getByText('담당자와 마감일을 찾았습니다.')).toBeInTheDocument()
     expect(screen.getByText('액션 아이템 표')).toBeInTheDocument()
 

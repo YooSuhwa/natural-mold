@@ -22,7 +22,6 @@ def _write_executable(path: Path) -> None:
 def test_trusted_system_paths_skip_unsafe_optional_prefix(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given: an optional reviewed prefix is unsafe but mandatory roots are safe.
     toolchain = load_module("project_gate_toolchain")
     candidates = ("/optional", "/usr/bin", "/bin")
     metadata = {
@@ -41,17 +40,14 @@ def test_trusted_system_paths_skip_unsafe_optional_prefix(
     monkeypatch.setattr(toolchain, "SYSTEM_PATH_CANDIDATES", candidates)
     monkeypatch.setattr(toolchain, "Path", SystemPath)
 
-    # When: the project-gate environment is restricted to reviewed system paths.
     trusted = toolchain._trusted_system_paths()
 
-    # Then: the unsafe optional root is unavailable to Docker and tool resolution.
     assert trusted == ("/usr/bin", "/bin")
 
 
 def test_trusted_system_paths_reject_unsafe_mandatory_prefix(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given: /usr/bin loses its mandatory safe-directory property.
     toolchain = load_module("project_gate_toolchain")
     candidates = ("/usr/local/bin", "/usr/bin", "/bin")
     metadata = {
@@ -70,13 +66,11 @@ def test_trusted_system_paths_reject_unsafe_mandatory_prefix(
     monkeypatch.setattr(toolchain, "SYSTEM_PATH_CANDIDATES", candidates)
     monkeypatch.setattr(toolchain, "Path", SystemPath)
 
-    # When/Then: the gate refuses to construct a PATH without a safe mandatory root.
     with pytest.raises(toolchain.ProjectGateError, match=r"^runtime_preflight_failed$"):
         toolchain._trusted_system_paths()
 
 
 def test_fixed_candidates_exclude_omitted_system_prefix() -> None:
-    # Given: /usr/local/bin was excluded while /usr/local/opt remains a separate fixed root.
     toolchain = load_module("project_gate_toolchain")
     candidates = (
         Path("/usr/local/opt/node@22/bin/node"),
@@ -85,10 +79,8 @@ def test_fixed_candidates_exclude_omitted_system_prefix() -> None:
         Path("/usr/bin/python3"),
     )
 
-    # When: fixed tool candidates are restricted by the retained system roots.
     trusted = toolchain._filter_candidates_for_system_paths(candidates, ("/usr/bin", "/bin"))
 
-    # Then: no candidate under the omitted /usr/local/bin root can be auto-selected.
     assert trusted == (Path("/usr/local/opt/node@22/bin/node"), Path("/usr/bin/python3"))
 
 
@@ -97,15 +89,12 @@ def test_selected_tool_symlink_cannot_target_omitted_system_prefix(
     tmp_path: Path,
     tool_name: str,
 ) -> None:
-    # Given: a retained home candidate links into an omitted, unsafe system prefix.
     toolchain = load_module("project_gate_toolchain")
     launcher = tmp_path / tool_name
     launcher.symlink_to(Path("/usr/local/bin") / tool_name)
 
-    # When: one reviewed symlink hop is resolved.
     selected = toolchain._one_hop_executable(launcher)
 
-    # Then: the resolved target cannot re-enter the omitted system prefix.
     with pytest.raises(toolchain.ProjectGateError, match=r"^runtime_preflight_failed$"):
         toolchain._require_candidate_outside_omitted_system_paths(
             selected,
@@ -119,7 +108,6 @@ def test_executable_identity_cannot_end_below_omitted_system_prefix(
     monkeypatch: pytest.MonkeyPatch,
     tool_name: str,
 ) -> None:
-    # Given: a selected launcher ultimately resolves into an omitted system root.
     toolchain = load_module("project_gate_toolchain")
     retained_root = tmp_path / "retained"
     omitted_root = tmp_path / "omitted"
@@ -138,7 +126,6 @@ def test_executable_identity_cannot_end_below_omitted_system_prefix(
     )
     identity = toolchain._capture_executable(launcher)
 
-    # When/Then: the captured final target cannot re-enter the omitted root.
     with pytest.raises(toolchain.ProjectGateError, match=r"^runtime_preflight_failed$"):
         toolchain._require_identity_targets_outside_omitted_system_paths(
             (identity,),
@@ -149,7 +136,6 @@ def test_executable_identity_cannot_end_below_omitted_system_prefix(
 def test_trusted_system_paths_reject_optional_stat_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given: an optional prefix cannot be inspected due to an I/O error.
     toolchain = load_module("project_gate_toolchain")
     candidates = ("/optional", "/usr/bin", "/bin")
     metadata = {
@@ -169,7 +155,6 @@ def test_trusted_system_paths_reject_optional_stat_error(
     monkeypatch.setattr(toolchain, "SYSTEM_PATH_CANDIDATES", candidates)
     monkeypatch.setattr(toolchain, "Path", SystemPath)
 
-    # When/Then: only an absent optional path may be skipped; inspection errors fail closed.
     with pytest.raises(toolchain.ProjectGateError, match=r"^runtime_preflight_failed$"):
         toolchain._trusted_system_paths()
 
@@ -178,7 +163,6 @@ def test_resolve_toolchain_excludes_candidates_below_omitted_system_prefix(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given: /usr/local/bin is excluded and automatic tool selection must continue safely.
     toolchain = load_module("project_gate_toolchain")
     selections: list[tuple[Path, ...]] = []
     returned = iter((tmp_path / "node", tmp_path / "pnpm", tmp_path / "uv"))
@@ -194,11 +178,9 @@ def test_resolve_toolchain_excludes_candidates_below_omitted_system_prefix(
     monkeypatch.setattr(toolchain, "_first_executable", first_executable)
     monkeypatch.setattr(toolchain.shutil, "which", lambda _command, *, path: None)
 
-    # When: the automatic project-gate toolchain lookup starts.
     with pytest.raises(toolchain.ProjectGateError, match=r"^runtime_preflight_failed$"):
         toolchain.resolve_toolchain(tmp_path)
 
-    # Then: direct pnpm/uv paths below the omitted root are never selectable.
     assert Path("/usr/local/bin/pnpm") not in selections[1]
     assert Path("/usr/local/bin/uv") not in selections[2]
     assert Path("/usr/local/opt/node@22/bin/node") in selections[0]

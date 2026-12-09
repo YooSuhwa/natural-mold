@@ -24,7 +24,7 @@ from app.models.tool import AgentToolLink, Tool
 
 PER_USER = "per_user"
 Carrier = tuple[str, uuid.UUID, uuid.UUID]
-Lent = tuple[str, uuid.UUID, uuid.UUID | None, uuid.UUID]  # kind, rid, credential, owner
+Lent = tuple[str, uuid.UUID, uuid.UUID | None, uuid.UUID]
 
 
 async def _lent(db: AsyncSession, agents: set[uuid.UUID]) -> list[Lent]:

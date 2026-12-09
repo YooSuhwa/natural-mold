@@ -85,7 +85,6 @@ const palettes = {
   },
 } satisfies Record<Daypart, object>;
 
-// The same ridgelines, village and orchard persist as the sun crosses the windows.
 export function paintWindowPanorama(
   c: CanvasRenderingContext2D,
   period: Daypart,
@@ -157,7 +156,6 @@ export function paintWindowPanorama(
       }
     }
   } else {
-    // A low bank of rain clouds hides the celestial disc, retaining the warm dusk horizon.
     const deck = c.createLinearGradient(0, 0, 0, 189);
     deck.addColorStop(0, period === "night" ? "#303b50" : "#6c8394");
     deck.addColorStop(0.61, period === "night" ? "#4b596c" : "#95a7b0");

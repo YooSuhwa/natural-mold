@@ -118,7 +118,6 @@ async def test_room_product_job_requires_the_pinned_worker_in_all_modes(
     )
     assert await jobs.run_job(worker) == {"status": "completed"}
 
-    # A changed run must no longer be executable under the durable job already claimed.
     changed = dict(rows.run.metadata_json or {})
     if control:
         del changed["room_control_version"]
@@ -256,7 +255,6 @@ async def test_worker_suspended_during_state_read_cannot_dispatch_after_lease_ex
     context.lease_deadline = clock() + 90
 
     async def delayed_read(claim: JobContext, _: UUID, __: UUID | None) -> tuple:
-        # The event loop resumes after its deadline before the overdue timer runs.
         claim.lease_deadline = clock() - 1
         return "queued", True, service.now(), "chat", True
 

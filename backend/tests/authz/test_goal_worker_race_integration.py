@@ -32,7 +32,7 @@ from app.services.conversation_goal_evidence import inspect_goal_evidence
 from app.services.conversation_run_queue_mutations import require_queue_executable
 from app.services.conversation_run_service import transition_run
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
-from tests.authz.test_goal_rls_integration import _actor  # noqa: PLC2701
+from tests.authz.test_goal_rls_integration import _actor
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
@@ -54,7 +54,6 @@ def _target(revision: int, path: str) -> GoalWriteRequest:
 
 
 async def _no_steers(*_args: object) -> goals.GoalSteerState:
-    # This integration composes i41 with the existing ordinary-chat worker.
     return goals.GoalSteerState(0, 0, False)
 
 
@@ -172,7 +171,6 @@ async def test_goal_settles_once_under_concurrent_transactions(
 
             async with asyncio.timeout(15), asyncio.TaskGroup() as group:
                 concurrent = group.create_task(settle_again())
-                # Observe actual database contention before allowing the first owner to commit.
                 while not await first.scalar(
                     sa.text("SELECT :holder = ANY(pg_blocking_pids(:waiter))"),
                     {"holder": holder, "waiter": waiter},

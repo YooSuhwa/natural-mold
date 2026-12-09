@@ -93,7 +93,6 @@ def prepare(run: str, skill: Path, local: bool, *, rls: bool = False) -> Path:
         'VERIFY_ROOT="$VERIFY_REPO/.verify-moldy"',
         f'VERIFY_ROOT="$VERIFY_REPO/{relative}"',
     )
-    # Every command takes a run ID; independent launches need no shared current link.
     replace_once(scripts / "up.sh", 'ln -sfn "runs/$RUN_ID" "$VERIFY_ROOT/current"', ":")
     drive = scripts / "drive.mjs"
     drive.write_text(drive.read_text().replace("'.verify-moldy'", repr(relative)))
@@ -182,8 +181,7 @@ def main() -> None:
         cmd = ["node", str(scripts / "drive.mjs"), args.journey, "--run", args.run]
     else:
         cmd = ["bash", str(scripts / (args.action + ".sh")), args.run]
-    # The requested local skill and journey are executable fixtures, passed as argv.
-    process = subprocess.run(cmd, cwd=ROOT, env=env, check=False)  # noqa: S603
+    process = subprocess.run(cmd, cwd=ROOT, env=env, check=False)
     if args.action == "up" and process.returncode == 0:
         capture_frontend(args.run, scripts)
     if args.action == "down" and process.returncode == 0:

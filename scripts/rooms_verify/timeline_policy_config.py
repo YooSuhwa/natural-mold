@@ -146,8 +146,6 @@ async def _wait_tenant_lock(
     lock_clause: str,
     request: asyncio.Future,
 ) -> int:
-    # Do not print query text. A locked, parameterized SELECT can be identified by its
-    # relation and lock clause. pg_blocking_pids handles both holders and queued waiters.
     query = text("""
         SELECT pid FROM pg_stat_activity
         WHERE datname = current_database() AND usename = current_user

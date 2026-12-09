@@ -40,7 +40,6 @@ class ResourcePolicy(Identity, Timestamps, Base):
     )
     org_id: Mapped[UUID | None] = mapped_column(nullable=True)
     resource_key: Mapped[str] = mapped_column(String(120))
-    # What the key meant when the row was saved, for people (a deleted tool keeps its name).
     resource_name: Mapped[str] = mapped_column(String(200), default="")
     enabled: Mapped[bool | None] = mapped_column(nullable=True)
     default_mode: Mapped[str | None] = mapped_column(String(10), nullable=True)

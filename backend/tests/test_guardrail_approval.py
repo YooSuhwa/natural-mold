@@ -126,7 +126,7 @@ def test_a_tool_that_always_asks_keeps_its_own_entry() -> None:
     merged = with_approvals({"send": own}, [_send(calls)], RULES)
 
     assert merged["send"] is own
-    assert callable(merged["write_file"]["when"])  # Deep Agents' own tools too
+    assert callable(merged["write_file"]["when"])
 
 
 def test_the_answer_is_the_same_for_the_same_arguments() -> None:
@@ -141,7 +141,7 @@ def test_the_answer_is_the_same_for_the_same_arguments() -> None:
     [
         {"stages": ["llm_send"], "packs": ["kr"]},
         {"stages": ["tool_args", "output"], "packs": ["kr"]},
-        {"stages": ["tool_args"], "packs": ["kr_model"]},  # a service answer can change
+        {"stages": ["tool_args"], "packs": ["kr_model"]},
     ],
 )
 def test_approval_is_for_tool_arguments_with_rule_packs_only(rule: dict[str, Any]) -> None:

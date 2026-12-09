@@ -17,11 +17,6 @@ import {
 const SELECT_CLASS =
   'h-8 rounded-md border bg-background px-2 text-sm focus-visible:ring-2 focus-visible:ring-ring'
 
-/**
- * On an agent's settings (workflow-tool-plan 3.5): the published workflows the agent may call
- * as tools in chat. Saved right away (not part of the agent draft); only the person's own
- * published workflows can be added, and one that stopped being usable says why.
- */
 export function AgentWorkflowTools({ agentId }: { agentId: string }) {
   const t = useTranslations('workflows.chatTool.settings')
   const linked = useAgentWorkflowTools(agentId)

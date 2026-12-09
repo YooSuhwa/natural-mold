@@ -37,7 +37,6 @@ async def test_exact_twenty_native_private_roots_are_disjoint_across_companies(
 ) -> None:
     monkeypatch.setattr(settings, "registration_policy", "default_org")
     async with signup_app(monkeypatch) as stack:
-        # Given actual JWT registrations and two companies for the same resource owner.
         for email in ("native-matrix@example.com", "native-operator@example.com"):
             registered = await stack.client.post(
                 "/api/auth/register",
@@ -94,7 +93,6 @@ async def test_exact_twenty_native_private_roots_are_disjoint_across_companies(
             )
             assert len(first_rows.rows) == len(second_rows.rows) == len(M81_SCOPED) == 20
             assert {row.__tablename__ for row in first_rows.rows} == set(M81_SCOPED)
-            # When every real mapped table is queried through the mandatory private boundary.
             for left, right in zip(first_rows.rows, second_rows.rows, strict=True):
                 entity = type(left)
                 assert entity is type(right)
@@ -115,7 +113,6 @@ async def test_exact_twenty_native_private_roots_are_disjoint_across_companies(
                 operator_rows = list(
                     await db.scalars(private_scoped(select(entity.id), entity, operator_context))
                 )
-                # Then foreign IDs, invalid pairs and ungranted operator reads are absent.
                 assert foreign is None and invalid_pair is None and operator_rows == [], (
                     entity.__tablename__
                 )
@@ -140,7 +137,6 @@ async def test_exact_twenty_native_private_roots_are_disjoint_across_companies(
             assert candidate_ids == private_ids | {platform.id}
             await db.commit()
             original_rows = await capture_rows(db, first_rows)
-        # Production HTTP guards are exercised separately from the generic ORM queries.
         login = await stack.client.post(
             "/api/auth/login",
             json={"email": "native-matrix@example.com", "password": "native-matrix-password"},

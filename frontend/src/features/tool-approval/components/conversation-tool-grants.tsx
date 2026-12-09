@@ -18,15 +18,9 @@ function useAgentId(): string | undefined {
   return typeof params?.agentId === 'string' ? params.agentId : undefined
 }
 
-/**
- * "이 대화 동안 허용" on an approval card (approval-modes-plan Q5): shown only for a tool the
- * company cap and the agent's settings let a conversation lift. It does not decide this
- * call; later calls of the tool in this conversation run without the card.
- */
 export function ConversationGrantButton({ tool }: { tool: string | undefined }) {
   const agentId = useAgentId()
   const conversationId = useChatConversationId() ?? undefined
-  // Outside a conversation page (tests, previews) there is nothing to allow.
   if (!agentId || !conversationId || !tool) return null
   return <GrantButton agentId={agentId} conversationId={conversationId} tool={tool} />
 }
@@ -44,7 +38,6 @@ function GrantButton({
   const view = useToolApproval(agentId)
   const grants = useToolGrants(conversationId)
   const { grant } = useToolGrantMutations(conversationId)
-  // The card knows the tool by name; a name two tools share cannot say which one to allow.
   const named = view.data?.tools.filter((item) => item.name === tool) ?? []
   const row = named.length === 1 ? named[0] : undefined
   if (!row?.grantable) return null
@@ -68,7 +61,6 @@ function GrantButton({
   )
 }
 
-/** The tools allowed for this conversation, each revocable (above the thread). */
 export function ConversationToolGrantChips() {
   const conversationId = useChatConversationId()
   const agentId = useAgentId()
@@ -78,7 +70,6 @@ export function ConversationToolGrantChips() {
 function GrantChips({ conversationId, agentId }: { conversationId: string; agentId?: string }) {
   const t = useTranslations('toolApproval.grant')
   const view = useToolApproval(agentId)
-  // A grant is stored under the tool's key; people read its name.
   const label = (key: string) => {
     const row = view.data?.tools.find((item) => item.key === key)
     if (!row) return key

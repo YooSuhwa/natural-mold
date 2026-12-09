@@ -38,7 +38,6 @@ from tests.test_guardrail_middleware import RecordingModel
 _THREAD = UUID("15f7a82c-2dea-4c37-8d1f-9e00129f8351")
 _PUBLIC_RUN = "normal-run"
 _PUBLIC_MSG = "normal-message-10"
-# The old pre-gate web send creates a UUIDv5 with a local postal candidate crossing a dash.
 _LEGACY_ID = "6fd95fcf-c624-585f-aa52-acef6db709f4"
 
 
@@ -65,7 +64,7 @@ async def test_old_web_receipt_restores_the_exact_human_identity_without_restori
     ]
     graph_id = UUID(_LEGACY_ID)
     prove = partial(is_receipted_input, db, context, _THREAD)
-    assert not await prove(graph_id)  # The receipt exists but its queued turn has not run.
+    assert not await prove(graph_id)
     old_run = await _run(db, _THREAD, agent.id, context)
     queued.status, queued.run_id = "claimed", old_run.id
     await db.commit()

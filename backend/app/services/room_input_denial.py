@@ -47,8 +47,6 @@ _HARD_BUDGET_REASONS = {
 
 
 def _pending_inputs(tenant_id: UUID) -> Select[tuple[UUID]]:
-    # An accepted receipt survives retries and cancellation. Its matching pending input
-    # and the absence of an active physical run prove the lane can still be handed back.
     active = (
         select(RoomAssignmentRun.id)
         .join(ConversationRun, ConversationRun.id == RoomAssignmentRun.run_id)
@@ -84,7 +82,6 @@ def _denial(error: AppError | HTTPException) -> tuple[str, str]:
             return "failed", error.reason
         raise error
     if isinstance(error, GateRejected):
-        # The original admission was pinned at its first write. A retry cannot repin it.
         if error.reason == GateReason.STALE_POLICY or error.status == 422:
             return "rejected", error.reason.name.lower()
         return "queued", error.reason.name.lower()
@@ -139,8 +136,6 @@ async def settle_room_queue_denial(
     _, assignment = target
     state, reason = _denial(error)
     if state == "recheck":
-        # The authority or binding may have changed during the failed transaction.
-        # Recheck this input under the same room lock as a new claim.
         try:
             await room_context_for_input(db, input_id)
         except (HTTPException, AppError) as current:

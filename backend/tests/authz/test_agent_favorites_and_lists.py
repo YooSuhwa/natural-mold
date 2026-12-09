@@ -38,7 +38,7 @@ async def test_enforce_lists_shared_agents_confirmed_by_openfga(
         listed = (await client.get("/api/agents")).json()
         summary = (await client.get("/api/agents/summary")).json()
     by_id = {item["id"]: item for item in listed}
-    assert set(by_id) == {mine, shared}  # never a candidate without a grant
+    assert set(by_id) == {mine, shared}
     assert by_id[mine]["system_prompt"] == "secret prompt"
     assert by_id[shared]["view"] == "runner" and "system_prompt" not in by_id[shared]
     assert {row["id"]: row["my_permissions"] for row in summary} == {
@@ -55,7 +55,7 @@ async def test_owner_favorite_stays_on_the_legacy_column(client: AsyncClient):
         agent = await db.get(Agent, uuid.UUID(agent_id))
         prefs = (await db.scalars(select(AgentUserPreference))).all()
     assert agent is not None and agent.is_favorite is True
-    assert prefs == []  # owners never write preference rows (column is the truth until P8)
+    assert prefs == []
 
 
 @pytest.mark.parametrize("mode", ["shadow", "enforce"])
@@ -145,7 +145,7 @@ def test_d02_migration_creates_an_empty_table_and_downgrades() -> None:
             rows = connection.execute(
                 text("SELECT agent_id, user_id, is_favorite FROM agent_user_preferences")
             ).all()
-            assert rows == []  # owners stay on agents.is_favorite until P8
+            assert rows == []
             migration.downgrade()
             assert "agent_user_preferences" not in {
                 r[0] for r in connection.execute(text("SELECT name FROM sqlite_master"))

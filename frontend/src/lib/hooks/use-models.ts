@@ -12,13 +12,7 @@ import type {
 } from '@/lib/types/model'
 
 interface UseModelsOptions {
-  /**
-   * Super-user only. When true, the request also returns rows where
-   * `is_visible=false`. Cached separately from the default (visible-only)
-   * query so the agent-creation selector stays clean.
-   */
   includeHidden?: boolean
-  /** Chat models by default (every picker); the operator catalog passes `all` (Q14). */
   kind?: ModelListKind
 }
 
@@ -72,11 +66,6 @@ export function useDeleteModel() {
   })
 }
 
-/**
- * Discovery is a mutation rather than a query because it triggers a remote
- * network probe (provider list endpoint) and shouldn't be cached as a normal
- * read — the user explicitly clicks "Discover" each time.
- */
 export function useDiscoverModels() {
   return useMutation({
     mutationFn: ({ credentialId, kind }: { credentialId: string; kind: ModelKind }) =>
@@ -84,10 +73,6 @@ export function useDiscoverModels() {
   })
 }
 
-/**
- * Test connection — supports both registered and preview modes through one
- * mutation surface. Caller picks shape; we route to the right backend route.
- */
 export function useTestModel() {
   return useMutation({
     mutationFn: (

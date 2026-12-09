@@ -44,8 +44,6 @@ ROOM_QUESTION = "agent_runtime/tools/room_question.py"
 ROOM_NEWS = "agent_runtime/room_news_connection.py"
 TOOL_FACTORY = "agent_runtime/tool_factory.py"
 
-# Each reviewed entry has a destination contract. An empty selector tuple means the
-# originating run supplies the conversation, or the tool lists within that run's scope.
 REVIEW = {
     "Exclude room origins and targets from personal history and delegation": {
         Entry(REFERENCE, "search_conversations"),
@@ -113,7 +111,6 @@ REVIEW = {
     },
 }
 
-# Every registration in these families can implicitly use the server's current run.
 SCOPED_FAMILIES = {REFERENCE, MESSAGES, ASYNC_TASKS, MEMORY, MEMO, WORKFLOW, QUESTIONS, SKILLS}
 IDENTIFIER = re.compile(
     r"(?:conversation|thread|artifact|task|roomassignment|roomexecutionbinding)ids?$", re.IGNORECASE
@@ -236,8 +233,6 @@ def scan_module(module: str, source: str) -> set[Entry]:
             aliases.get(_symbol(base), _symbol(base)) == "StructuredTool" for base in model.bases
         )
     }
-    # A shared builtin factory also constructs the Room-specific clock. The
-    # registration belongs to the native entry only while this specialization exists.
     native_factories = {
         _symbol(call.func)
         for call in nodes
@@ -281,7 +276,6 @@ def scan_module(module: str, source: str) -> set[Entry]:
             found.add(Entry(module, "execute"))
 
     if module == CHILD and "TASK_TOOL_NAME" in constants:
-        # The installed TaskToolSchema defines the task selector read by the dispatcher.
         for n in nodes:
             if (
                 isinstance(n, ast.Attribute)
@@ -295,7 +289,7 @@ def scan_module(module: str, source: str) -> set[Entry]:
     ) -> None:
         fn = functions.get(callback)
         if fn is None:
-            return  # An adapter forwards to a callback supplied by its registration site.
+            return
         tool = callback
         if isinstance(name, ast.Constant) and isinstance(name.value, str):
             tool = name.value
@@ -320,8 +314,6 @@ def scan_module(module: str, source: str) -> set[Entry]:
         room_execution = bool(keys & ROOM_EXECUTION)
         ids = {field for field in fields if IDENTIFIER.search(field.replace("_", ""))}
         if room_execution:
-            # Only a room execution binding can turn these unqualified IDs into a hidden
-            # conversation. Ordinary room metadata and MCP binding IDs are separate.
             ids.update(
                 field
                 for field in fields
@@ -371,7 +363,6 @@ def scan_module(module: str, source: str) -> set[Entry]:
                 native=n in native_registrations,
             )
         elif factory == "tool" and len(n.args) >= 3:
-            # The C1 and A3 factories wrap from_function(name, callback, model, ...).
             name, fn, schema = n.args[:3]
             record(_symbol(fn), name, schema)
     return found

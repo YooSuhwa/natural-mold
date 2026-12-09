@@ -66,15 +66,11 @@ def _schedule(**overrides: Any) -> dict[str, Any]:
     }
 
 
-# --- timing -------------------------------------------------------------------------------
-
-
 def test_next_fire_follows_the_kind_and_time_zone() -> None:
-    noon = datetime(2026, 11, 9, 3, 0)  # 12:00 in Seoul
+    noon = datetime(2026, 11, 9, 3, 0)
     assert starts.next_fire("interval", {"minutes": 30}, "Asia/Seoul", noon) == datetime(
         2026, 11, 9, 3, 30
     )
-    # 09:00 every day in Seoul is 00:00 UTC: tomorrow's, since today's has passed.
     daily = starts.next_fire("cron", {"expression": "0 9 * * *"}, "Asia/Seoul", noon)
     assert daily == datetime(2026, 11, 10, 0, 0)
     later = (noon + timedelta(hours=1)).replace(tzinfo=UTC).isoformat()
@@ -96,9 +92,6 @@ def test_bad_timing_is_refused(kind: str, config: dict[str, Any]) -> None:
     with pytest.raises(starts.AppError) as raised:
         starts.check_timing(kind, config, "Asia/Seoul")
     assert raised.value.status == 422
-
-
-# --- schedules ------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -153,7 +146,6 @@ async def test_a_due_schedule_fires_once_and_moves_on(
     seen = row.next_run_at
     assert seen is not None
     assert await starts.fire_due() == {"started": 1}
-    # A second sweep that read the same time (a second leader) does not start it again.
     async with TestSession() as other:
         assert await starts.fire_one(other, unit_context(TEST_USER_ID), row.id, seen) == "skipped"
     await db.refresh(row)
@@ -203,9 +195,6 @@ async def test_three_refused_starts_pause_the_schedule_and_tell_its_maker(
     assert (await db.execute(sa.select(WorkflowRun))).scalars().all() == []
 
 
-# --- webhooks -------------------------------------------------------------------------------
-
-
 async def _webhook(client: AsyncClient, workflow_id: str) -> dict[str, Any]:
     made = await client.post(f"{BASE}/{workflow_id}/webhooks", json={"name": "주문 시스템"})
     assert made.status_code == 201, made.text
@@ -220,7 +209,7 @@ async def test_a_webhook_starts_runs_and_reads_only_its_own(
     hook = await _webhook(client, workflow_id)
     assert hook["token"].startswith("mwh_") and hook["token"].endswith(hook["token_hint"])
     listed = (await client.get(f"{BASE}/{workflow_id}/webhooks")).json()
-    assert "token" not in listed[0]  # shown once
+    assert "token" not in listed[0]
     url = f"/hooks/workflows/{hook['public_id']}/runs"
     auth = {"Authorization": f"Bearer {hook['token']}"}
     no_token = await client.post(url, json={"inputs": {"inquiry": "x"}})
@@ -243,7 +232,6 @@ async def test_a_webhook_starts_runs_and_reads_only_its_own(
     assert read.json()["output"] == {"category": "other", "note": "분류: other"}
     run = await db.get(WorkflowRun, uuid.UUID(run_id))
     assert run is not None and (run.started_from, str(run.webhook_id)) == ("webhook", hook["id"])
-    # A run it did not start reads as missing.
     manual = (
         await client.post(f"{BASE}/{workflow_id}/runs", json={"inputs": {"inquiry": "y"}})
     ).json()

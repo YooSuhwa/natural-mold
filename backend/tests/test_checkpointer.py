@@ -11,10 +11,6 @@ from app.agent_runtime.checkpointer import (
     shutdown_checkpointer,
 )
 
-# ---------------------------------------------------------------------------
-# get_checkpointer — not initialized
-# ---------------------------------------------------------------------------
-
 
 def test_get_checkpointer_not_initialized():
     """get_checkpointer raises RuntimeError before init."""
@@ -27,11 +23,6 @@ def test_get_checkpointer_not_initialized():
             get_checkpointer()
     finally:
         mod._checkpointer = orig_cp
-
-
-# ---------------------------------------------------------------------------
-# get_checkpointer — after init
-# ---------------------------------------------------------------------------
 
 
 def test_get_checkpointer_after_set():
@@ -57,11 +48,6 @@ def test_checkpointer_pool_size_kwargs_are_configurable(monkeypatch: pytest.Monk
     assert mod._pool_size_kwargs() == {"min_size": 2, "max_size": 9}
 
 
-# ---------------------------------------------------------------------------
-# init_checkpointer + shutdown_checkpointer
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_init_and_shutdown_checkpointer():
     """init_checkpointer sets up pool and checkpointer, shutdown cleans up."""
@@ -74,7 +60,6 @@ async def test_init_and_shutdown_checkpointer():
     mock_saver = AsyncMock()
 
     try:
-        # Patch at the point where they're imported inside init_checkpointer
         with (
             patch.dict("sys.modules", {}),
             patch(
@@ -89,11 +74,8 @@ async def test_init_and_shutdown_checkpointer():
             mock_pool_cls.return_value = mock_pool
             mock_saver_cls.return_value = mock_saver
 
-            # We need to handle the local imports inside init_checkpointer
-            # by directly patching the function's import behavior
             pass
 
-        # Simpler approach: directly set module globals and test shutdown
         mod._pool = mock_pool
         mod._checkpointer = mock_saver
 
@@ -106,11 +88,6 @@ async def test_init_and_shutdown_checkpointer():
     finally:
         mod._pool = orig_pool
         mod._checkpointer = orig_cp
-
-
-# ---------------------------------------------------------------------------
-# shutdown when no pool
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -129,11 +106,6 @@ async def test_shutdown_checkpointer_noop():
     finally:
         mod._pool = orig_pool
         mod._checkpointer = orig_cp
-
-
-# ---------------------------------------------------------------------------
-# delete_thread
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

@@ -67,7 +67,7 @@ class UsageLimitGuardMiddleware(AgentMiddleware):
         try:
             async with self.sessions() as db:
                 budget = await UsageLimits.assessment(db, self.subject)
-        except Exception:  # noqa: BLE001 - never fail a model call on the check itself
+        except Exception:
             tenant = self.subject.tenant_id
             logger.warning("usage limit check failed tenant=%s", tenant, exc_info=True)
             return None
@@ -116,7 +116,7 @@ async def configured_guard(
         async with asyncio.timeout(PREPARE_TIMEOUT), sessions() as db:
             if not await UsageLimits.states(db, subject):
                 return None
-    except Exception:  # preparation stays available on a failed lookup
+    except Exception:
         logger.warning("usage limit lookup failed tenant=%s", subject.tenant_id, exc_info=True)
         return None
     return UsageLimitGuardMiddleware(subject, room=room, sessions=sessions)
@@ -127,8 +127,6 @@ async def with_usage_guard(middleware: list[Any], cfg: Any) -> list[Any]:
     subject = subject_of_cfg(cfg)
     if subject is None:
         return middleware
-    # A child's stop ends its subgraph. The root guard records the assignment's
-    # outcome only when it ends the physical run itself.
     context = cfg.org_context
     is_root = getattr(cfg, "usage_root_agent_id", None) is None
     room = context if isinstance(context, RoomExecutionContext) and is_root else None

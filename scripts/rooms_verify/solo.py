@@ -33,8 +33,6 @@ def _elapsed(start: float) -> float:
 
 
 def _command(conversation_id: str) -> dict[str, Any]:
-    # The first-party composer encodes UUIDv4 nibbles as consonants so public
-    # command IDs are independent of detectors' phone/name classifications.
     letters = "bcdfghjklmnpqrtv"
     run_id = "moldy-" + "".join(letters[int(digit, 16)] for digit in uuid.uuid4().hex)
     return {
@@ -85,8 +83,6 @@ async def _turn(client: httpx.AsyncClient, agent_id: str, policy_mode: str) -> d
     if first_text_ms is None or terminal_ms is None or "".join(visible_text) != _REPLY:
         raise UnexpectedReply("missing terminal event or incorrect scripted model response")
 
-    # Readback is outside the measured window. Check actual enforcement for
-    # each sample, including that the same synthetic email survives when off.
     snapshot = await client.get(
         f"{base}/ag-ui/snapshot", params={"runId": command["runId"], "display": "true"}
     )

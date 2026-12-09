@@ -234,8 +234,6 @@ async def build_public_snapshot(db: AsyncSession, share: PublicShare) -> SharedC
     secrets = tuple(
         await chat_secrets.collect_conversation_secret_values(db, conversation, context)
     )
-    # W6: turn별 SSE event trace를 함께 노출 → 공개 페이지에서 도구/Skill
-    # 칩 렌더용. trace가 없는(W5 이전에 만든) 대화는 빈 list로 응답.
     traces = _filter_public_share_traces(
         await trace_storage.get_traces_for_conversation(db, conversation.id),
         conversation_id=conversation.id,

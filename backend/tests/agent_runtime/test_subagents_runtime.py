@@ -203,8 +203,6 @@ async def test_build_subagents_config_uses_child_identity_tools_skills_and_inter
         "app.agent_runtime.subagents.chat_service.build_agent_skills", fake_agent_skills
     )
 
-    # F-06 boundary: the child's legacy owner check ran inside the faked
-    # ``build_agent_skills`` before; these transient rows have no loaded relations.
     async def fake_plan(planner: RuntimeAccessPlanner, agent: Agent, **_: object):
         subject = subject_for_agent(agent, planner.context, planner.identity)
         return RuntimeAccessPlan(agent, subject, (), (), (), ())
@@ -241,7 +239,6 @@ async def test_build_subagents_config_uses_child_identity_tools_skills_and_inter
     assert observed_cfgs[0].api_key == "child-key"
     assert observed_cfgs[0].credential_subject_user_id == str(caller_id)
     assert observed_cfgs[0].runtime_policy is parent_cfg.runtime_policy
-    # Memory policy plan 15 (5.2): a child reads no personal memory and gets no writes.
     assert observed_cfgs[0].run_path == "subagent"
 
 
@@ -285,7 +282,7 @@ async def test_leaf_uses_the_locked_tree_without_loading_runtime_relationships(
         await db.flush()
         db.add(AgentSubAgentLink(parent_agent_id=parent.id, sub_agent_id=child.id))
         await db.commit()
-        assert parent.sub_agent_links == []  # the cached relationship predates the new edge
+        assert parent.sub_agent_links == []
         with pytest.raises(AppError) as error:
             await build_subagents_config(parent, db=db, parent_cfg=cfg, is_trigger_mode=False)
         assert error.value.code == "AGENT_ARCHIVED"

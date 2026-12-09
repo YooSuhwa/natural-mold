@@ -129,8 +129,6 @@ async def _wait(fx: WorkFixture, message: UUID, agent: UUID) -> dict[str, Any]:
 
 
 async def _clock(fx: WorkFixture, paused: dict[str, Any]) -> None:
-    # Advance just this pending test request's clock. Leave the decision, checkpoint, wait,
-    # assignment, queue and all physical runs to the application's expiry/worker services.
     async with fx.db() as db:
         result = await db.execute(
             text("""
@@ -231,7 +229,6 @@ async def _unschedulable(
     )
     assert final["resumed_run_id"] is None
     if revoked:
-        # Revocation retires an unanswered wait. No human decision was made.
         assert final["decision_no"] == 0 and not final["decisions"]
     else:
         assert final["decision_no"] == 1 and final["channel"] == "expiry" and not final["decisions"]
@@ -253,8 +250,6 @@ async def _verify(fixture: WorkFixture, workers: Any) -> dict[str, Any]:
     )
     await _projection(fx, first, second)
     directory = Path(os.environ["ROOMS_WORK_OBSERVATIONS"])
-    # Deliberately pause one real worker after it receives an actual job. The occupied
-    # slot provides a deterministic backlog while the API remains available to deciders.
     armed = directory / "hold-next-claimed-job"
     held_before = len(observations_for(directory, "held_claim"))
     armed.touch(exist_ok=False)

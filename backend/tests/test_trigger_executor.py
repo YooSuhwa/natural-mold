@@ -21,10 +21,6 @@ from app.models.user import User
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, ensure_unit_scope
 from tests.conftest import TEST_USER_ID, TestSession
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 
 async def _seed_full_setup(
     *,
@@ -83,11 +79,6 @@ async def _seed_full_setup(
         return trigger.id, agent.id
 
 
-# ---------------------------------------------------------------------------
-# Tests
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_execute_trigger_success():
     """Successful trigger creates conversation, updates state."""
@@ -107,7 +98,6 @@ async def test_execute_trigger_success():
 
         await execute_trigger(str(trigger_id))
 
-    # Verify trigger state updated
     async with TestSession() as db:
         trigger = await db.get(AgentTrigger, trigger_id)
         assert trigger is not None
@@ -141,7 +131,6 @@ async def test_execute_trigger_not_found():
     ):
         from app.agent_runtime.trigger_executor import execute_trigger
 
-        # Should not raise
         await execute_trigger(fake_id)
 
 
@@ -158,7 +147,6 @@ async def test_execute_trigger_inactive():
 
         await execute_trigger(str(trigger_id))
 
-    # run_count should still be 0
     async with TestSession() as db:
         from sqlalchemy import select
 
@@ -184,7 +172,6 @@ async def test_execute_trigger_agent_not_found():
         await db.flush()
         await ensure_unit_scope(db, CurrentUser(id=user.id, email=user.email, name=user.name))
 
-        # Create trigger pointing to non-existent agent
         fake_agent_id = uuid.uuid4()
         trigger = AgentTrigger(
             org_id=TEST_ORG_ID,
@@ -423,7 +410,6 @@ async def test_execute_trigger_passes_messages():
 
         await execute_trigger(str(trigger_id))
 
-    # args: (cfg: AgentConfig, messages_history: list)
     assert captured_args[0].provider_api_keys == {"openai": "test-api-key"}
     assert captured_args[0].runtime_policy.source == "legacy_compat"
     assert captured_args[1] == [{"role": "user", "content": "뉴스 검색해줘"}]
@@ -562,7 +548,6 @@ async def test_execute_trigger_with_tools_config():
 
         await execute_trigger(str(trigger_id))
 
-    # args[0] is AgentConfig — check tools_config on it
     cfg = captured_args[0]
     assert len(cfg.tools_config) == 1
     entry = cfg.tools_config[0]
@@ -632,13 +617,7 @@ async def test_execute_trigger_passes_user_message():
 
         await execute_trigger(str(trigger_id))
 
-    # args: (cfg: AgentConfig, messages_history: list)
     assert captured_args[1] == [{"role": "user", "content": "뉴스 검색해줘"}]
-
-
-# ---------------------------------------------------------------------------
-# SEC-3 — in-flight duplicate guard
-# ---------------------------------------------------------------------------
 
 
 async def _insert_running_run(
@@ -692,7 +671,7 @@ async def test_execute_trigger_skips_when_run_in_flight():
             .scalars()
             .all()
         )
-        assert [row.id for row in rows] == [in_flight_id]  # no second run created
+        assert [row.id for row in rows] == [in_flight_id]
 
 
 @pytest.mark.asyncio

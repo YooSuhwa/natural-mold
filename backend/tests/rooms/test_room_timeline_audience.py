@@ -169,7 +169,6 @@ async def test_dirty_directory_reprojects_once_per_viewer_and_only_resets_change
     work = await make_direct_work(db)
     actor, agent = work.actor, work.agents[0]
     key = RoomStreamKey(actor.tenant_id, actor.org_id, work.room.id)
-    # The fake OpenFGA's permission tuples are already visible. Settle its local outbox.
     await db.execute(update(AuthzOutbox).values(processed_at=datetime.now(UTC)))
     agent.name = "/.moldy-offload/private"
     await db.commit()
@@ -245,7 +244,7 @@ async def test_cancelling_a_check_before_its_first_turn_wakes_the_recipient() ->
     member = RoomStreamMember(uuid4(), uuid4())
     request = asyncio.create_task(audience.for_frame(key, member))
     await asyncio.sleep(0)
-    (check,) = audience._checks  # noqa: SLF001 -- cancel the scheduled, not-yet-started batch
+    (check,) = audience._checks
     check.cancel()
     assert await asyncio.wait_for(request, 1) == UNAVAILABLE
 

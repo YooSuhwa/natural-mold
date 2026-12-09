@@ -1,3 +1,4 @@
+import { userMessageBubble } from './message-bubble'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { isAbsolute } from 'node:path'
@@ -32,7 +33,6 @@ function backendTiming(conversationId: string, sampleId: string) {
     errors.push('backend_observer_unavailable')
   }
 
-  // Attach six known numeric samples only. Never retain observer output or stderr.
   function at(source: unknown, ordinal: number, field: string): number | null {
     if (!Array.isArray(source)) return null
     const rows = source.filter((row) => isRecord(row) && row.ordinal === ordinal)
@@ -55,17 +55,6 @@ function backendTiming(conversationId: string, sampleId: string) {
   }
 }
 
-/**
- * Streaming PERFORMANCE tripwire (text-only E2E_SLOW_STREAM: 6 chunks x 0.75s
- * server-side = ~4.5s spread). Not a tight benchmark — the shared checkpointer
- * pool makes absolute latency vary (see repo CLAUDE.md). Instead this guards two
- * coarse, meaningful properties and records the measured numbers:
- *   1. no hang / gross slowdown (generous upper bounds on TTFT + total)
- *   2. the stream renders PROGRESSIVELY, not buffered-and-dumped at the end
- *      (the first chunk must become visible well before the last).
- *
- * Run with --workers=1 to keep the shared-pool variance down.
- */
 test.describe('Chat streaming performance', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
 
@@ -77,10 +66,6 @@ test.describe('Chat streaming performance', () => {
     test.setTimeout(120_000)
     const setup = await setupLangGraphV3Agent(request)
     const sampleId = process.env.E2E_AGUI_PERF_TIMING === '1' ? randomUUID() : null
-    // The assistant message starts with chunk 1 ("E2E slow ") and ends with the
-    // full sentence; ``firstChunk`` matches as soon as streaming begins, ``final``
-    // only once the last chunk lands. The prompt uses "E2E_SLOW_STREAM" (underscore)
-    // so it never matches the lowercase "E2E slow" chunk text.
     const firstChunk = page.getByText('E2E slow', { exact: false }).last()
     const final = page.getByText('E2E slow stream completed after detached navigation.').last()
     const standardChat = true
@@ -142,11 +127,8 @@ test.describe('Chat streaming performance', () => {
         description: `TTFT=${Math.round(ttftMs)}ms total=${Math.round(totalMs)}ms spread=${Math.round(spreadMs)}ms`,
       })
 
-      // Tripwire bounds (catch hangs, not micro-regressions).
       expect(ttftMs, `time-to-first-token too slow: ${Math.round(ttftMs)}ms`).toBeLessThan(20_000)
       expect(totalMs, `total stream too slow: ${Math.round(totalMs)}ms`).toBeLessThan(40_000)
-      // Progressive rendering: the 6x0.75s stream must spread over time, not
-      // appear all at once (which would signal a buffering bottleneck).
       expect(
         spreadMs,
         `stream not progressive (first->last spread only ${Math.round(spreadMs)}ms)`,
@@ -158,7 +140,7 @@ test.describe('Chat streaming performance', () => {
           turn: { activeTipMessageId: string; messageLinks: { messageId: string; uiMessageId: string }[] }
         }
         const storedId = turn.messageLinks.find((link) => link.messageId === turn.activeTipMessageId)
-        await expect(page.getByText(prompt, { exact: true })).toBeVisible()
+        await expect(userMessageBubble(page, prompt)).toBeVisible()
         await expect(
           page.locator('[data-moldy-message-role="assistant"]').filter({ has: final }),
         ).toHaveAttribute('data-moldy-message-id', storedId?.uiMessageId ?? '')

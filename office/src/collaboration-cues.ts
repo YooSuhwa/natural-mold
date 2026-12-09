@@ -104,8 +104,6 @@ function remainsVisible(cue: Pending, row: Assignment) {
   );
 }
 
-/** Only journal groups after the admitted live marker can enqueue a gesture. A fresh read
- * confirms its participants and exact object before it reaches the scene. */
 export class OfficeCollaborationTracker {
   private readonly committed = new Map<string, Baseline>();
   private readonly firstRead = new Map<string, Baseline>();
@@ -165,8 +163,6 @@ export class OfficeCollaborationTracker {
       let before = this.committed.get(row.id);
       if (old && (!before || old.version > before.version))
         before = fromRow(old);
-      // A complete GET can run ahead of its matching journal frame. The first
-      // queued frame of the next attempt is still a live creation in that case.
       const earlier = (taskId: string, attemptNo: number) =>
         taskId === row.taskId && attemptNo === row.attemptNo - 1;
       const newAttempt =
@@ -281,8 +277,6 @@ export class OfficeCollaborationTracker {
         continue;
       }
       const key = peerKey(ask.assignmentId, id, "replied");
-      // The current scoped read can confirm the answer before its journal frame.
-      // This only completes a question already shown during this live session.
       if (
         row.state === "replied" &&
         row.version > ask.version &&
@@ -316,7 +310,6 @@ export class OfficeCollaborationTracker {
         continue;
       }
       const version = versions.get(cue.assignmentId);
-      // A GET started before the live event may still corroborate an older board.
       if (version !== undefined && version < cue.version) continue;
       const confirmed = cues.length;
       if (cue.kind === "handoff") {
@@ -373,9 +366,6 @@ export class OfficeCollaborationTracker {
           else this.awaitingReplies.delete(cue.exchangeId);
         }
       }
-      // A read begun before this journal commit may return no assignment at all.
-      // The active read can also lose completed work before its journal frame
-      // makes it eligible for a current historical grant.
       if (
         cues.length > confirmed ||
         (readStart >= cue.committedAt &&
@@ -440,8 +430,6 @@ export class OfficeCollaborationTracker {
         this.awaitingReplies.set(id, { ...ask, resumeUntil: ask.resumeUntil ?? Date.now() + 12_000 });
       else this.awaitingReplies.delete(id);
     }
-    // A server-requested re-read can interrupt a live reply before its current
-    // placement is confirmed. Only keep an unshown reply from the old cursor.
     for (const [key, cue] of unshown)
       this.pending.set(key, { ...cue, resumeUntil: cue.resumeUntil ?? Date.now() + 12_000 });
   }

@@ -1,7 +1,6 @@
 import { apiFetch } from '@/lib/api/client'
 import type { CompactionEvidenceTarget } from '@/lib/api/conversation-history-evidence'
 
-/** A live summary gets its checkpoint from the assistant turn that owns its saved marker. */
 export async function resolveAgUiCompactionCheckpoint(
   target: CompactionEvidenceTarget,
   signal: AbortSignal,

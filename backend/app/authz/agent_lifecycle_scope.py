@@ -31,8 +31,6 @@ from app.tenancy.context import resolve_tenant_context
 
 AgentLifecycleAction = Literal["archive", "restore", "purge"]
 AgentLifecycleState = Literal["active", "archived_stopping", "archived_stopped", "purged"]
-# Set by the E-08 retention sweep around ``purge_agent``: extra ``agent.purge`` audit
-# metadata marking a system purge (audit only; it grants nothing).
 PURGE_AUDIT_METADATA: ContextVar[Mapping[str, object] | None] = ContextVar(
     "agent_purge_audit_metadata", default=None
 )
@@ -160,7 +158,7 @@ async def authorize_agent_lifecycle(
     db: AsyncSession, actor: CurrentUser, request: AgentLifecycleAuthorization
 ) -> AgentLifecycleAuthority:
     """Authorize one lifecycle action against fresh persisted authority."""
-    if request.action == "archive":  # F-02: archive revokes subagent delegations
+    if request.action == "archive":
         mark_org_writer(db)
     if request.context is not None:
         if request.context.user_id != actor.id:

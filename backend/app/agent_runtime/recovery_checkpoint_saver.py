@@ -50,9 +50,6 @@ async def _locked_saver(
     saver: BaseCheckpointSaver[Any], fence: RunFence
 ) -> AsyncIterator[BaseCheckpointSaver[Any]]:
     if isinstance(saver, AsyncPostgresSaver):
-        # Put the row lock and checkpoint write in ONE server-side transaction.
-        # If the worker process disappears, PostgreSQL releases the lock only
-        # after committing or rolling back the very same checkpoint mutation.
         statement = run_fence_statement(fence).with_only_columns(ConversationRun.id)
         compiled = statement.compile(dialect=dialect(), compile_kwargs={"render_postcompile": True})
         async with _postgres_connection(saver) as connection, connection.transaction():
@@ -66,7 +63,6 @@ async def _locked_saver(
                 raise RunOwnershipLost()
             yield AsyncPostgresSaver(connection, serde=saver.serde)
         return
-    # Development/test savers have no checkpoint database connection.
     async with open_run_session(fence) as db:
         await lock_run_fence(db, fence)
         yield saver
@@ -118,15 +114,13 @@ class RecoveryCheckpointSaver(BaseCheckpointSaver[Any]):
         self,
         config: RunnableConfig | None,
         *,
-        filter: dict[str, Any] | None = None,  # noqa: A002 - upstream signature
+        filter: dict[str, Any] | None = None,
         before: RunnableConfig | None = None,
         limit: int | None = None,
     ) -> AsyncIterator[CheckpointTuple]:
         self._check(config)
         if before is not None:
             self._check(before)
-        # Do not hold a row lock or database connection while graph code runs
-        # between yielded items. A new owner fences further reads immediately.
         remaining = limit
         while remaining is None or remaining > 0:
             async with _locked_saver(self._upstream, self._fence) as saver:
@@ -156,8 +150,6 @@ class RecoveryCheckpointSaver(BaseCheckpointSaver[Any]):
     ) -> RunnableConfig:
         self._check(config)
         async with _locked_saver(self._upstream, self._fence) as saver:
-            # LangGraph can pass only a thread/namespace/checkpoint on a later
-            # write. Persist the trusted binding even when that config is thin.
             owned = cast(
                 CheckpointMetadata,
                 {

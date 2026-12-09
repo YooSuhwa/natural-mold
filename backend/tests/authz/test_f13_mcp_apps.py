@@ -74,7 +74,7 @@ async def test_mcp_app_call_refuses_after_can_invoke_is_revoked(
     assert (await _call(mcp_app_case)).status_code == 200
     wire.assert_awaited_once()
 
-    _enforce(monkeypatch)  # can_invoke revoked
+    _enforce(monkeypatch)
     assert (await _widget(db, mcp_app_case)).status_code == 403
     denied = await _call(mcp_app_case)
     assert (denied.status_code, denied.json()["error"]["code"]) == (
@@ -109,7 +109,7 @@ async def test_mcp_app_call_refuses_after_the_connection_is_removed(
     assert (await _call(mcp_app_case)).status_code == 200
     wire.assert_awaited_once()
 
-    await db.execute(delete(ResourceCredentialBinding))  # the caller's connection removed
+    await db.execute(delete(ResourceCredentialBinding))
     await db.commit()
     assert (await _widget(db, mcp_app_case)).status_code == 409
     denied = await _call(mcp_app_case)

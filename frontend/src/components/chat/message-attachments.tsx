@@ -19,7 +19,6 @@ import {
 import { useConversationFiles } from '@/lib/hooks/use-conversation-files'
 import type { ChatImageDescription, FileItem, MessageAttachmentBrief } from '@/lib/types'
 
-/** Unified-files attachment row → the brief the preview cards consume. */
 export function fileItemToBrief(file: FileItem): MessageAttachmentBrief {
   return {
     id: file.id,
@@ -30,13 +29,6 @@ export function fileItemToBrief(file: FileItem): MessageAttachmentBrief {
   }
 }
 
-/**
- * 비이미지 첨부(PDF/문서/텍스트…)의 미리보기 다이얼로그.
- *
- * 이미지가 여는 ``ChatImage`` 라이트박스와 **같은 풀스크린 ``DialogShell`` 껍데기**를
- * 써서 두 뷰어가 시각적으로 일관되게 보이게 한다(내용은 ``ArtifactPreview``로 타입별
- * 렌더 — 미지원은 다운로드 fallback). ``open``일 때만 마운트해 불필요한 fetch를 막는다.
- */
 export function AttachmentPreviewDialog({
   brief,
   open,
@@ -67,13 +59,6 @@ export function AttachmentPreviewDialog({
   )
 }
 
-/**
- * 보낸 메시지 버블에 표시되는 첨부 1개.
- * - 이미지: 채팅 공용 ``ChatImage`` 재사용 → 마크다운/인라인 이미지와 동일한
- *   썸네일 + 클릭 시 풀스크린 라이트박스(일관 UX).
- * - 그 외(PDF/문서/텍스트): 파일 칩 → ``ArtifactPreview`` 다이얼로그(미지원은 다운로드 fallback).
- * 보낸 첨부이므로 읽기 전용(제거/수정 없음).
- */
 export function MessageAttachmentItem({ brief }: { brief: MessageAttachmentBrief }) {
   const tMessageArtifacts = useTranslations('chat.message.artifacts')
   const [open, setOpen] = useState(false)
@@ -131,16 +116,11 @@ function ImageDescription({ description }: { description: ChatImageDescription }
   return <p className="moldy-ui-caption max-w-prose text-left text-muted-foreground">{t(reason)}</p>
 }
 
-/** 실행 기록상 모델에 전달되지 않은 첨부 형식(``attachment_form``). */
 const NOT_SENT_REASONS = {
   image_no_vision: 'notSentNoVision',
   unsupported: 'notSentUnsupported',
 } as const
 
-/**
- * 모델에 전달되지 않은 첨부 아래에 붙는 작은 표시. 전달된 첨부(이미지·텍스트·PDF)와
- * 기록이 없는 첨부에는 아무것도 렌더하지 않는다.
- */
 export function AttachmentModelInputNote({ modelInput }: { modelInput?: string | null }) {
   const t = useTranslations('chat.message.artifacts')
   const reason =
@@ -160,12 +140,9 @@ export function AttachmentModelInputNote({ modelInput }: { modelInput?: string |
   )
 }
 
-/** Resolve previews and descriptions from the conversation's authorized file listing. */
 export function UserMessageAttachments() {
   const conversationId = useChatConversationId()
   const activity = useMoldyAgUiActivities()
-  // /files links an upload to its stored message UUID. Before link hydration
-  // a usage row may also identify the precise turn by its original runtime ID.
   const messageId = useAuiState((s) => {
     const message = s.message
     if (message?.role !== 'user') return null
@@ -174,7 +151,6 @@ export function UserMessageAttachments() {
     const link = findChatMessageLink(message, activity.links)
     if (link) return link.uiMessageId ?? link.messageId
     const wire = wireChatMessageId(message)
-    // A reused provider ID is insufficient to pick a sibling or a child row.
     if (activity.links.some((entry) => entry.messageId === wire)) return null
     return wire
   })
@@ -188,7 +164,6 @@ export function UserMessageAttachments() {
       const runtime = exact ? [] : uses?.filter((entry) => entry.runtime_message_id === messageId)
       const use = exact ?? (runtime?.length === 1 ? runtime[0] : undefined)
       if (!use && file.message_id !== messageId) return []
-      // An upload can be reused on a fork with a different question.
       const description = uses === undefined ? file.image_description : use?.image_description
       return [{ file, description }]
     })

@@ -9,8 +9,6 @@ from app.services.model_filtering import (
     should_include_model,
 )
 
-# -- is_custom_openai_endpoint -----------------------------------------------
-
 
 @pytest.mark.parametrize(
     ("url", "expected"),
@@ -28,13 +26,10 @@ def test_is_custom_openai_endpoint(url: str | None, expected: bool) -> None:
     assert is_custom_openai_endpoint(url) is expected
 
 
-# -- should_include_model: custom API short-circuit --------------------------
-
-
 @pytest.mark.parametrize(
     "model_id",
     [
-        "babbage-002",  # blocked on official OpenAI
+        "babbage-002",
         "text-embedding-3-large",
         "whisper-1",
         "tts-1",
@@ -47,9 +42,6 @@ def test_custom_api_includes_everything(model_id: str) -> None:
     assert should_include_model("openai", model_id, is_custom_api=True) is True
 
 
-# -- should_include_model: OpenAI official rules -----------------------------
-
-
 @pytest.mark.parametrize(
     "model_id",
     [
@@ -59,11 +51,11 @@ def test_custom_api_includes_everything(model_id: str) -> None:
         "dall-e-3",
         "text-embedding-3-large",
         "tts-1",
-        "gpt-4o-tts",  # substring rule
+        "gpt-4o-tts",
         "whisper-1",
         "omni-moderation-latest",
         "sora-1",
-        "gpt-4o-realtime-preview",  # substring rule
+        "gpt-4o-realtime-preview",
         "gpt-3.5-turbo-instruct",
     ],
 )
@@ -88,9 +80,6 @@ def test_openai_allows_chat_models(model_id: str) -> None:
 
 def test_openai_empty_id_rejected() -> None:
     assert should_include_model("openai", "", is_custom_api=False) is False
-
-
-# -- Other providers ---------------------------------------------------------
 
 
 def test_anthropic_passthrough() -> None:

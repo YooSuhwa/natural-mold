@@ -62,8 +62,6 @@ async def readable_widget_bindings(
         ):
             return frozenset()
 
-        # Commands and replay share the live policy check. Compare the private
-        # database bindings on either side of remote authorization as well.
         stamps = (
             query.add_columns(
                 binding.resource_uri,

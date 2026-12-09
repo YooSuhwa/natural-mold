@@ -9,26 +9,6 @@ import {
   warmUpChatRoute,
 } from './_capture-helpers'
 
-/**
- * Wave 10 — HITL approval DECISION states. The existing chat-state matrix
- * (wave4) only captures the initial approval cards (single + multi). This spec
- * drives each decision to its result and captures the screen changes from the
- * HITL edit-hardening work:
- *
- *  - allowed_decisions gating: execute_in_skill ([approve, reject]) shows NO 수정
- *    button, while edit_file ([approve, edit, reject]) DOES — the visible contrast.
- *  - the field-based editor that replaced the raw JSON textarea, with the
- *    sensitive key locked read-only (<redacted>).
- *  - approve / reject / edit result badges (승인됨 / 거부됨 / 수정 승인됨).
- *
- * Split into two tests so the multi-action pair gets its own timeout budget (the
- * single+edit set alone spends most of one). Each scenario runs in a FRESH
- * conversation for isolation; best-effort per item so one failing scenario never
- * drops the rest. The CARD (data-testid="approval-action-N") is element-scoped so
- * the shot is just the card; after a decision the card becomes a badge with no
- * testid, so badge/multi states fall back to a full-page screenshot of the (short)
- * conversation. Gated by E2E_CAPTURE_TOUR=1.
- */
 
 const WAVE = 'wave10-hitl-decisions'
 const SINGLE_PROMPT = '문서 생성 도구를 사용해 승인 후 실행해줘'
@@ -133,7 +113,6 @@ test.describe('Wave 10 — HITL approval decision captures', () => {
 
     try {
       await runSteps([
-        // ── Single (execute_in_skill → [approve, reject], NO 수정 button) ──
         {
           file: '01-single-card.png',
           run: async () => {
@@ -167,7 +146,6 @@ test.describe('Wave 10 — HITL approval decision captures', () => {
             await capture(page, WAVE, '03-single-rejected.png')
           },
         },
-        // ── Edit-capable (edit_file → [approve, edit, reject], 수정 button shown) ──
         {
           file: '04-edit-card.png',
           run: async () => {
@@ -180,7 +158,6 @@ test.describe('Wave 10 — HITL approval decision captures', () => {
           run: async () => {
             await sendAndWaitCard('HITL field editor', 'E2E_HITL_EDIT')
             await page.getByRole('button', { name: '수정', exact: true }).last().click()
-            // One control per arg; the sensitive key (api_key) is locked read-only.
             await expect(page.getByLabel('file_path').last()).toBeVisible({ timeout: 10_000 })
             await expect(page.getByLabel('api_key').last()).toBeDisabled()
             await page.waitForTimeout(400)
@@ -193,7 +170,6 @@ test.describe('Wave 10 — HITL approval decision captures', () => {
             await sendAndWaitCard('HITL 수정 후 승인', 'E2E_HITL_EDIT')
             await page.getByRole('button', { name: '수정', exact: true }).last().click()
             await expect(page.getByLabel('new_string').last()).toBeVisible({ timeout: 10_000 })
-            // Edit a non-secret field to show the editor is interactive.
             await page.getByLabel('new_string').last().fill('region: eu-west-1')
             await page.getByRole('button', { name: '수정 후 승인' }).last().click()
             await expect(page.getByText('수정 승인됨', { exact: true }).last()).toBeVisible({
@@ -238,8 +214,6 @@ test.describe('Wave 10 — HITL approval decision captures', () => {
         }
       }
       await sendMessage(page, 'E2E_HITL_MULTI')
-      // Every action remains mounted for one batched resume, but the interaction
-      // surface pages through exactly one active decision at a time.
       await expect(
         page.locator('[data-testid^="approval-action-"][data-hitl-active="true"]'),
       ).toBeVisible({ timeout: 40_000 })
@@ -252,8 +226,6 @@ test.describe('Wave 10 — HITL approval decision captures', () => {
           file: '07-multi-card.png',
           run: async () => {
             await gotoSendMulti('HITL 멀티 카드')
-            // ONE grouped container wrapping both mounted decisions, with only
-            // the current action visible (ask_user-style paging).
             await expect(group).toBeVisible({ timeout: 20_000 })
             await expect(card).toHaveCount(2, { timeout: 20_000 })
             await expect(
@@ -267,7 +239,6 @@ test.describe('Wave 10 — HITL approval decision captures', () => {
           file: '08-multi-approved.png',
           run: async () => {
             await gotoSendMulti('HITL 멀티 승인')
-            // One "모두 승인" click drives every action; the coordinator resumes once.
             await page.getByTestId('approval-approve-all-button').click()
             await expect(page.getByText('승인됨', { exact: true })).toHaveCount(2, {
               timeout: 30_000,

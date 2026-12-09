@@ -1,12 +1,4 @@
-/**
- * End-to-end render proof for the generative UI path A: a ``moldy_ui`` data part
- * (as the converter injects) renders through the registered ``MoldyDataUI`` +
- * allowlist registry, using the REAL assistant-ui external store runtime. This
- * is the unit-level proof of regression-gate item C10.
- */
 import { describe, expect, it } from 'vitest'
-// test-utils render wraps NextIntl + Query + Tooltip providers (DataTable needs
-// useTranslations); demo_note doesn't but data_table does.
 import { render, screen, waitFor } from '../../../../tests/test-utils'
 import {
   AssistantRuntimeProvider,
@@ -29,14 +21,12 @@ function convertMessage(message: SourceMessage): ThreadMessageLike {
     id: message.id,
     content: [
       { type: 'text', text: 'assistant answer' },
-      // What the path-A converter injects from message.uiData.
       { type: 'data', name: 'moldy_ui', data: { type: message.uiType, props: message.props } },
     ],
   }
 }
 
 function AssistantMessage() {
-  // Mirrors assistant-thread.tsx: render data parts via dataRendererUI.
   return (
     <MessagePrimitive.Root>
       <MessagePrimitive.Parts>
@@ -129,7 +119,6 @@ describe('generative UI render (path A)', () => {
 
   it('renders nothing for an unknown type (fail-safe, no crash)', async () => {
     render(<Harness uiType="unknown_type" props={{ text: 'x' }} />)
-    // The text part still renders; the unknown data part is safely skipped.
     expect(await screen.findByText('assistant answer')).toBeInTheDocument()
     expect(screen.queryByTestId('data-ui-demo-note')).not.toBeInTheDocument()
   })

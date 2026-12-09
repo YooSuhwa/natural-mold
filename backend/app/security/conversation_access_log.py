@@ -17,18 +17,14 @@ def room_log_route(path: str) -> str | None:
     for root in ("/api/rooms", "/api/resources/room"):
         if path == root or path.startswith(root + "/"):
             return root
-    # The shared revoke URL contains only a grant ID. At access-log time it could
-    # belong to a room, even when the request fails before a resource lookup.
     if _GRANT_PATH.fullmatch(path):
         return "/api/grants/{grant_id}"
-    # The room invite and transfer dialogs use the organization principal picker.
     if _PRINCIPAL_SEARCH_PATH.fullmatch(path):
         return "/api/orgs/{org_id}/principals"
     return None
 
 
 def room_response_headers(path: str) -> dict[str, str]:
-    # Room access can be revoked between requests, including within one browser session.
     return {"Cache-Control": "private, no-store"} if room_log_route(path) is not None else {}
 
 
@@ -43,7 +39,6 @@ def private_log_route(template: str) -> bool:
 class ConversationAccessFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         args = record.args
-        # Uvicorn supplies (client address, method, path with query, HTTP version, status).
         if not isinstance(args, tuple) or len(args) != 5 or not isinstance(args[2], str):
             return True
         path = args[2].partition("?")[0]
@@ -63,8 +58,6 @@ conversation_access_filter = ConversationAccessFilter()
 
 
 def room_rate_limit_filter(record: logging.LogRecord) -> bool:
-    # SlowAPI shares the limiter bucket (tenant/user) and raw endpoint path with
-    # its warning logger after deciding to reject the request.
     args = record.args
     if (
         record.msg == "ratelimit %s (%s) exceeded at endpoint: %s"

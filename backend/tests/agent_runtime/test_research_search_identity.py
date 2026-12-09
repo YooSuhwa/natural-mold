@@ -45,7 +45,7 @@ async def test_runtime_uses_trusted_scope_and_only_summarizes_provider_and_count
         {
             "definition_key": key,
             "name": "search_friendly_name",
-            "user_id": str(uuid4()),  # Fixed agent owner can differ from the caller.
+            "user_id": str(uuid4()),
             "scope_user_id": str(TEST_USER_ID),
             "org_id": str(TEST_ORG_ID),
             "tenant_id": str(TEST_TENANT_ID),

@@ -43,7 +43,7 @@ def lane(
         (tmp_path / "agents" / str(agent_id) / "AGENTS.md").write_text(text)
     (tmp_path / "agents" / "not-a-uuid").mkdir()
     (tmp_path / "agents" / "not-a-uuid" / "AGENTS.md").write_text("ignored")
-    (tmp_path / "agents" / str(uuid.uuid4())).mkdir()  # memo of an agent row that is gone
+    (tmp_path / "agents" / str(uuid.uuid4())).mkdir()
     engine = create_engine("sqlite://")
     with engine.begin() as connection:
         for statement in PRIOR:
@@ -85,7 +85,7 @@ def test_upgrade_widens_the_scope_and_switches_on_agents_with_memo_content(lane)
         connection.exec_driver_sql("INSERT INTO memory_proposals VALUES ('p2', 'other')")
     assert _settings(connection) == {
         WITH_MEMO.hex: (True, "inherit"),
-        SETTINGS_ROW.hex: (True, "off"),  # existing row kept, only the switch set
+        SETTINGS_ROW.hex: (True, "off"),
     }
 
 

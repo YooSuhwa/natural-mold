@@ -29,7 +29,6 @@ function MarketplaceShareBody({ item, onClose }: { item: MarketplaceItem; onClos
   )
 }
 
-/** Restricted-item recipients (replaces the old ACL list); ACL API until I-04. */
 export function MarketplaceShareDialog({ item, open, onOpenChange }: MarketplaceShareDialogProps) {
   return (
     <ShareDialogFrame open={open} onOpenChange={onOpenChange} resourceName={item.name}>

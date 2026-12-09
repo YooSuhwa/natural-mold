@@ -16,7 +16,6 @@ function topRow(view: HTMLElement): RoomAnchor | undefined {
   if (id && visible) return { id, offset: visible.getBoundingClientRect().top - top }
 }
 
-/** Keep an overlapping window in each independently scrollable timeline. */
 export function useRoomMessageWindow(
   rows: readonly RoomTimelineMessage[],
   root: RefObject<HTMLElement | null>,
@@ -52,7 +51,6 @@ export function useRoomMessageWindow(
     correction.current = undefined
   }, [root, origin, start, end])
 
-  // Once someone scrolls up, a burst of new posts must not evict the row they are reading.
   useLayoutEffect(() => {
     const view = root.current?.querySelector<HTMLElement>('[data-room-read-viewport]')
     if (!view) return

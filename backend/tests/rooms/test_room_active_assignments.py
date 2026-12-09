@@ -70,7 +70,7 @@ async def test_active_options_match_full_projection_without_computing_action_con
                     "room_file_publications.can_publish_assignment_file",
                     "room_followups.followup_placement",
                 ]
-                if not collaboration:  # This approval wait needs no peer summary.
+                if not collaboration:
                     unused.extend(
                         (
                             "room_collaboration.plan_progress",

@@ -148,7 +148,6 @@ async def test_unresolved_tool_call_and_nested_namespace_are_not_chat_fork_targe
             operation="regenerate",
         )
     )[1][-1].content == "result"
-    # Mirror a real checkpoint into a nested namespace with an ID absent from the root.
     row = await saver.aget_tuple(config)
     assert row
     nested_id = str(uuid.uuid4())

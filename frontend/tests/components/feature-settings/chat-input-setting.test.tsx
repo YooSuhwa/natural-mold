@@ -17,7 +17,6 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
 vi.mock('next-themes', () => ({ useTheme: () => ({ theme: 'system', setTheme: vi.fn() }) }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
-/** The steer feature as it applies to me: on, or off because of `blockedBy`. */
 function steerFeature(blockedBy: SettingLayer | null): MySetting {
   return {
     key: CHAT_STEER,
@@ -99,7 +98,6 @@ describe('채팅 입력 설정', () => {
       '조직 설정 → 기능에서 ‘진행 중인 작업에 지시 추가’ 기능을 먼저 켜야 합니다. 조직 관리자에게 요청해 주세요.'
     expect(screen.getByTestId('running-enter-steer-reason')).toHaveTextContent(reason)
     expect(steer).toHaveAccessibleDescription(reason)
-    // The other choice still works, and nothing was written to get here.
     expect(screen.getByTestId('running-enter-queue')).toBeEnabled()
     expect(api.patchMine).not.toHaveBeenCalled()
   })
@@ -197,7 +195,6 @@ describe('과거 대화 참조 설정', () => {
     const locked = past(false, 'organization')
     api.mine.mockResolvedValue({ settings: [{ ...locked.settings[0], stored: null }] })
     const { unmount } = render(<AppearanceSettingsContent />)
-    // I follow the organization: it comes back on once the organization allows it.
     const toggle = await screen.findByTestId('past-conversations-switch')
     await waitFor(() => expect(toggle).toBeChecked())
     expect(toggle).toHaveAttribute('aria-disabled', 'true')

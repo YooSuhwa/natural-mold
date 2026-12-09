@@ -73,7 +73,6 @@ async def binding_connection_visible(db: AsyncSession, binding: AuthorizedBindin
             if credential.status not in USABLE_STATUSES:
                 return False
             if decisions.answers:
-                # The user's connection can change while the remote grant is checked.
                 proved = (credential.id, credential.user_id)
                 decisions.seal()
                 current = await credential_for_context(db, binding)

@@ -26,17 +26,12 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
-# Field names whose values should never leak. Case-insensitive. Order
-# doesn't matter — the compiled alternation matches any substring.
 _SENSITIVE_KEY_PATTERN = re.compile(
     r"(password|api[_-]?key|secret|token|access[_-]?key|refresh[_-]?token|"
     r"client[_-]?secret|private[_-]?key)",
     re.IGNORECASE,
 )
 
-# Values shorter than this are considered low signal — partial matches
-# on e.g. ``id="x"`` or ``count=0`` would scrub user-visible output for
-# no benefit. ``len(value) > 4`` lifted from Sat's Stage 4 brief.
 _MIN_REDACT_LEN = 5
 
 _REDACTED_KEY_PLACEHOLDER = "<redacted>"

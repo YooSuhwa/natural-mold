@@ -24,7 +24,6 @@ import { officeWaitReason } from "./room-work";
 
 type ResultRef = { resultId: string; version: number };
 
-/** Joins recipient-scoped reads without making approval pagination part of room admission. */
 export class LiveRoomCollaboration {
   private readonly approvals: OfficeApprovalQueue;
   private readonly tracker = new OfficeCollaborationTracker();
@@ -151,7 +150,6 @@ export class LiveRoomCollaboration {
         ) this.liveCompletions.set(row.id, row);
       }
     }
-    // Wait targets can be resolved or replaced without changing the parent status.
     if (previous.items !== next.items) {
       const old = new Map(
         previous.items
@@ -200,7 +198,6 @@ export class LiveRoomCollaboration {
     if (status === "ready" && collaboration && this.latest)
       this.update({
         ...collaboration,
-        // A withdrawal or an assignment recheck may complete before an old queue page.
         approvals: this.project(this.latest).approvals,
       });
   }
@@ -231,7 +228,6 @@ export class LiveRoomCollaboration {
     const initial = row();
     if (!initial?.canOpen || lifetime.aborted) return null;
     try {
-      // A tab may have remained open while this principal's role or source changed.
       await this.recheck();
       if (lifetime.aborted) return null;
       const confirmed = row();
@@ -256,7 +252,6 @@ export class LiveRoomCollaboration {
         return null;
       if (!target && selection.kind === "handoff" && this.latest) {
         this.deniedEnvelopes.set(selection.id, this.readCount);
-        // The result can still be public after access to its recipient assignment is lost.
         this.update(this.project(this.latest));
       }
       return target;

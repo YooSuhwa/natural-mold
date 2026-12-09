@@ -36,7 +36,7 @@ def _runtime(monkeypatch: pytest.MonkeyPatch, *allowed: tuple[str, str]) -> None
     monkeypatch.setattr("app.authz.runtime._current", service)
 
 
-async def _account_tool(db: AsyncSession, *, owner: uuid.UUID, system: bool = False):  # noqa: ANN202
+async def _account_tool(db: AsyncSession, *, owner: uuid.UUID, system: bool = False):
     tool = await add_tool(db, owner=owner, name=f"t-{uuid.uuid4().hex[:6]}")
     tool.credential_id = (await add_credential(db, owner=owner)).id
     if system:
@@ -57,7 +57,7 @@ async def test_owned_and_platform_account_resources_need_no_decision(
         await _account_tool(db, owner=TEST_USER_ID, system=True),
     )
     plain_foreign = await add_tool(db, owner=OTHER_USER_ID, name="no-account")
-    _runtime(monkeypatch)  # enforce with no tuples: any decision would refuse
+    _runtime(monkeypatch)
     await require_attachable(db, CTX, tool_ids=[mine.id, system.id, plain_foreign.id])
 
 
@@ -135,4 +135,4 @@ async def test_agent_create_and_update_pass_the_added_resources(
     path = f"/api/agents/{created.json()['id']}"
     updated = await client.put(path, json={"tool_ids": [str(first.id), str(second.id)]})
     assert updated.status_code == 200, updated.text
-    assert spy[-1] == {"tool_ids": [str(second.id)], "mcp_tool_ids": []}  # only the added one
+    assert spy[-1] == {"tool_ids": [str(second.id)], "mcp_tool_ids": []}

@@ -26,7 +26,7 @@ ISOLATED_RUN_ROOT_PREFIX = ".moldy-test-run."
 
 
 def _run_measurement(argv: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> None:
-    subprocess.run(argv, cwd=cwd, env=env, check=True)  # noqa: S603 - reviewed argv
+    subprocess.run(argv, cwd=cwd, env=env, check=True)
 
 
 def _require_fresh_report(path: Path) -> None:
@@ -128,7 +128,6 @@ def run_gate(
             pytest_temp_root.mkdir(mode=0o700)
             environment = dict(os.environ)
             environment["TMPDIR"] = str(pytest_temp_root)
-            # Coverage data (and xdist worker shards) stay inside the private root.
             environment["COVERAGE_FILE"] = str(report_root / ".coverage")
             uv = _backend_uv()
             parallel = [] if workers is None else ["-n", str(workers)]

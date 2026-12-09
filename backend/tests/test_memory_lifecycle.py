@@ -91,7 +91,7 @@ async def test_a_revoked_memory_leaves_recall_and_comes_back_on_restore(
     assert await memory_lifecycle.revoke(db, context=context, memory_id=record.id, reason="틀림")
     assert TEXT not in await _recalled(db, agent_id, "회의록 요약은 어떻게 써?")
     revoked = await db.get(MemoryRecord, record.id)
-    assert revoked is not None and revoked.content == TEXT  # kept for a second look
+    assert revoked is not None and revoked.content == TEXT
     restored = await memory_lifecycle.restore(db, context=context, memory_id=record.id)
     assert restored is not None and restored.status == "active"
     assert TEXT in await _recalled(db, agent_id, "회의록 요약은 어떻게 써?")
@@ -245,7 +245,7 @@ async def test_retention_removes_old_experience_and_long_revoked_memories(
     assert removed == 2
     left = set(await db.scalars(select(MemoryRecord.id)))
     assert left == {recent.id, fact.id}
-    assert await db.scalar(select(MemoryErasure.id)) is None  # expiry is not an erasure
+    assert await db.scalar(select(MemoryErasure.id)) is None
 
 
 @pytest.mark.parametrize(

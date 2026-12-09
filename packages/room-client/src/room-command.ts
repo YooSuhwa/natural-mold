@@ -11,7 +11,6 @@ import {
 
 const id = z.guid().toLowerCase()
 
-// The API counts Unicode code points, including supplementary characters, as one each.
 function nonblankText(maxLength: number) {
   return z.string().refine((value) => value.trim().length > 0 && [...value].length <= maxLength)
 }
@@ -200,7 +199,6 @@ function commandRunId(operation: RoomCommand['operation'], requestId: string): s
   return `mctl1:${operation}:${requestId}`
 }
 
-/** Only the structured command, never local conversation history, is submitted. */
 export function roomCommandInput(
   roomId: string,
   command: RoomCommand,
@@ -282,8 +280,6 @@ const acknowledgement = z.tuple([
   }),
 ])
 
-// Rotations report the successor only once applied. A pending/rejected operation
-// keeps its original assignment, including the absence of one on an unassigned task.
 function matchesRotation(receipt: RoomCommandReceipt, originalId: string | null): boolean {
   if (!receipt.workStatus) return false
   const original = originalId?.toLowerCase()

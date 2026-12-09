@@ -42,7 +42,6 @@ from app.models.organization import Organization, OrganizationMember
 from app.models.organization_group import GroupMember
 
 MERGE_WINDOW: Final = timedelta(hours=1)
-# ``workflow.notify``: each notify step is its own notice (never merged into an earlier one).
 WINDOWS: Final = {
     "connection.owner_needed": timedelta(hours=24),
     "workflow.notify": timedelta(0),
@@ -192,12 +191,10 @@ async def notify(
     stamp = now()
     body: dict[str, PayloadValue] = {"target_name": target.name if target else None}
     body.update(payload or {})
-    # The persisted request supplies provenance; never trust a caller's payload marker.
     body.pop(INDEPENDENT_APPROVAL_MARKER, None)
     independent = False
     room_request: ApprovalRequest | None = None
     if target is not None and target.type == ROOM_APPROVAL_TARGET:
-        # Only a persisted approval can produce a Room notice and choose its destination.
         return []
     if kind in APPROVAL_KINDS and target is not None and target.type == "approval_request":
         request = (

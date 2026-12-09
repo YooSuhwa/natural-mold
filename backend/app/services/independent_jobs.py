@@ -138,8 +138,6 @@ async def _accept_authorized_job(
     context: OrgContext,
     started_by: AgentStart | None,
 ) -> AcceptedJob:
-    # Authorize before acquiring row locks, then recheck under the parent proof.
-    # Concurrent requests may have won the same acceptance in the meantime.
     _, capability_sha256 = await authorize_independent_target(db, run, context, data.target_id)
     run = await owned_run(db, parent.id, run.id, context, lock=True)
     await db.refresh(run, ["status"])
@@ -155,10 +153,6 @@ async def _accept_authorized_job(
                 "이 에이전트의 모델 또는 실행 설정은 백그라운드 작업을 지원하지 않습니다",
                 status=409,
             )
-        # The execution proof already holds this parent conversation. Check after the
-        # replay lookup so parallel starts share one limit and a retry counts once.
-        # Only unfinished tasks are capped here; how many work at once is decided when
-        # the run is handed to the workers.
         opened = await reached_open_task_limit(db, parent.id, context)
         if opened is not None:
             raise AppError(
@@ -213,7 +207,6 @@ async def _accept_authorized_job(
         tool_call_id=started_by.tool_call_id if started_by else None,
         notify_parent=bool(started_by and started_by.notify_parent),
         update_strategy=started_by.update_strategy if started_by else "enqueue",
-        # Work the agent started stays open until the end of its run has been settled.
         result_owed=started_by is not None,
     )
     db.add(job)
@@ -229,7 +222,6 @@ async def _accept_authorized_job(
                     {"role": "user", "content": data.instruction, "id": str(data.request_id)}
                 ]
             },
-            # Work the agent started says which run of which conversation asked for it.
             sender=InputSender(parent.id, run.id, job_id) if started_by else None,
         ),
     )

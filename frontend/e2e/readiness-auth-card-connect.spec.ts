@@ -3,11 +3,6 @@ import { readinessServer } from './helpers/readiness-server'
 import { installAuthPause } from './helpers/ag-ui-auth-card'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
-// Plan 16.5 E2E #5 (G-04 card side): "대화 중 토큰 만료 → 인증 카드 → 연결 → 이어서 실행".
-// The conversation is real. Its AG-UI history projects the pending auth interrupt left
-// after a mocked MCP 401. The card's 연결하기 opens the S21 check, S23 connects my
-// account and the card resumes with `respond: retry`. The run itself (scripted model +
-// mock MCP 401) needs the 16.5 enforce fixtures. Opt in with E2E_ORG_AUTHZ=1.
 
 interface IdRow {
   id: string
@@ -61,20 +56,17 @@ test.describe('Auth card → connect → continue (E2E #5)', () => {
       const submissions = await installAuthPause(page, conversation.id, INTERRUPT)
 
       await page.goto(`/agents/${agent.id}/conversations/${conversation.id}`)
-      // 1. The pending interrupt is restored as the S22 card on load.
       await expect(page.getByText('연결이 필요합니다')).toBeVisible({ timeout: 20_000 })
       await expect(page.getByText('Slack', { exact: true }).first()).toBeVisible()
 
       expect(submissions).toHaveLength(0)
 
-      // 2. 연결하기 → S21 check → S23 connect my account.
       await page.getByRole('button', { name: '연결하기', exact: true }).first().click()
       const panel = page.getByRole('dialog')
       await panel.getByRole('button', { name: '연결하기' }).click()
       await page.getByRole('button', { name: '내 Slack 연결' }).click()
       await expect(page.getByText('연결했어요')).toBeVisible()
 
-      // 3. The card answers `retry` for the same interrupt (G-03/G-06 resume decision).
       await expect.poll(() => submissions.length).toBe(1)
       await expect(page.getByText('연결이 필요합니다')).toHaveCount(0)
       expect(submissions).toHaveLength(1)

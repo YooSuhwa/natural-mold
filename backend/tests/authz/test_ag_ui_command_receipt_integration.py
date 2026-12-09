@@ -34,7 +34,7 @@ from app.services.conversation_run_queue_persistence import enqueue_input
 from app.services.conversation_run_state import request_cancel_run
 from app.tenancy.checkpoint_audit import checkpoint_tenant
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
-from tests.authz.test_goal_rls_integration import _actor  # noqa: PLC2701
+from tests.authz.test_goal_rls_integration import _actor
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 _PUBLIC = "test-ui:run-01"
@@ -92,7 +92,6 @@ async def enqueue_pending(db: AsyncSession, owner: Actor) -> UUID:
         db,
         conversation_id=owner.conversation,
         context=owner.context,
-        # Distinct downstream request IDs ensure this test detects a second admission.
         client_request_id=str(uuid4()),
         source="chat",
         input_payload={"messages": [{"role": "user", "content": "hello"}]},
@@ -205,7 +204,6 @@ async def test_receipt_scope_target_retention_and_conversation_deletion(
         admission = await commands.find_or_reserve(db, context, conversation, _PUBLIC, _DIGEST)
         queued_id = await enqueue_and_bind(db, owner, admission)
         await db.commit()
-        # The app role cannot move the receipt across the RLS company boundary.
         with pytest.raises(DBAPIError) as denied:
             await db.execute(
                 sa.update(AgUiCommandReceipt)
@@ -225,7 +223,6 @@ async def test_receipt_scope_target_retention_and_conversation_deletion(
         )
         assert await commands.load_run_binding(db, other.context, conversation, _PUBLIC) is None
     async with tenant_session(context, maker=sessions) as db:
-        # A stray target deletion cannot turn an accepted public run into a new request.
         await db.execute(
             sa.delete(ConversationRunInput).where(ConversationRunInput.id == queued_id)
         )
@@ -333,7 +330,6 @@ async def test_workerless_cancel_resolves_only_one_scoped_physical_run(
     async with tenant_session(context, maker=sessions) as db:
         ambiguous = await commands.load_run_binding(db, context, conversation, _PUBLIC)
         assert ambiguous is not None and ambiguous.run_id is None and ambiguous.input_id == input_id
-        # A one-item page must also consider the second match outside the requested page.
         assert await commands.load_public_run_id(db, context, conversation, run_id) is None
         assert await commands.load_public_run_id(db, context, conversation, copied.id) is None
 
@@ -387,7 +383,6 @@ async def test_selected_queue_claim_rolls_back_unpinned_run_under_rls(
         )
 
     async with tenant_session(context, maker=sessions) as db:
-        # The old claimant flushed a new run before it bound the pending queue input.
         queued = await db.get(ConversationRunInput, input_id)
         assert queued is not None
         unpinned = ConversationRun(

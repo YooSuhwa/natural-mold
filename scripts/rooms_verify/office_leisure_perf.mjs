@@ -1,4 +1,3 @@
-/** Measure the real six-employee scene using the observer hook shipped with Three.js. */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -41,8 +40,6 @@ const recipes = [
 ];
 const output = join(out, (baseline ? "baseline-" : "") + device + ".json");
 await mkdir(out, { recursive: true });
-// Chrome launched by Playwright keeps focus emulation enabled even on an inactive tab.
-// Attach without overrides to exercise native visibilitychange events on a fresh profile.
 const profile = await mkdtemp(join(os.tmpdir(), "moldy-office-perf-"));
 const binary =
   process.env.CHROME_BIN ??
@@ -94,7 +91,6 @@ const report = {
   start: new Date().toISOString(),
 };
 
-// Count frames actually drawn by Three. Browser animation callbacks alone may outlive the scene.
 function installProbe() {
   const hook = new EventTarget();
   window.__THREE_DEVTOOLS__ = hook;
@@ -268,7 +264,6 @@ function track(page) {
           tint: data.appearance.tint,
         };
     } catch {
-      /* Navigation may dispose the previous response body. */
     }
   });
 }
@@ -346,7 +341,6 @@ async function startRecipe(panel, recipe, index) {
     const value = JSON.parse(await state.getAttribute("data-leisure-state"));
     return value.runs.some((run) => run.key === recipe && run.actors.includes(Number(actor)));
   };
-  // A previous user may still be walking back to their desk after releasing a pair activity.
   await expect
     .poll(
       async () => {
@@ -377,8 +371,6 @@ async function hideAndReturn(page, panel) {
     background: false,
   });
   await expect.poll(() => page.evaluate(() => document.hidden), { timeout: 8_000 }).toBe(true);
-  // Chrome coalesces the React status poll to one second in a background tab.
-  // Read the first reflected hidden-frame state before comparing a later poll.
   await delay(1600);
   const suspended = await activeState();
   const a = await page.evaluate(() => window.officePerf.snapshot().frames);
@@ -473,7 +465,6 @@ try {
   );
   await cdp.send("HeapProfiler.collectGarbage");
   report.afterGarbageCollection = await sample(page, cdp);
-  // Closing a real page destroys its target. Re-entry must start one healthy, fresh renderer.
   const tabSession = await browser.newBrowserCDPSession();
   const { targetInfo } = await cdp.send("Target.getTargetInfo");
   const targetId = targetInfo.targetId;

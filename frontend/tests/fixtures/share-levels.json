@@ -1,0 +1,9 @@
+{
+  "agent": ["consumer", "viewer", "editor", "manager"],
+  "skill": ["consumer", "viewer", "editor", "manager"],
+  "tool": ["consumer", "viewer", "editor", "manager"],
+  "mcp_server": ["consumer", "viewer", "editor", "manager"],
+  "credential": ["consumer", "manager"],
+  "workflow": ["consumer", "editor"],
+  "room": ["member", "editor", "manager"]
+}

@@ -5,8 +5,6 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Final
 
-# Every integration module added by B11/B12 and parent Task 10 (prepared leases), relative to
-# backend/. The ordinary registry contract compares this tuple with the files on disk.
 COMPANY_ADMINISTRATION_MODULES: Final[tuple[str, ...]] = (
     "tests/authz/test_ag_ui_command_receipt_integration.py",
     "tests/authz/test_conversation_gate_postgres_replay.py",
@@ -14,6 +12,7 @@ COMPANY_ADMINISTRATION_MODULES: Final[tuple[str, ...]] = (
     "tests/integration/test_conversation_gate_migration.py",
     "tests/integration/test_tenant_role_audit_migration.py",
     "tests/integration/test_room_schema_migration.py",
+    "tests/integration/test_migrated_model_tables.py",
     "tests/integration/test_room_member_confirmation_migration.py",
     "tests/integration/test_room_work_migration.py",
     "tests/integration/test_room_work_constraints.py",
@@ -126,7 +125,6 @@ COMPANY_ADMINISTRATION_MODULES: Final[tuple[str, ...]] = (
     "tests/integration/test_prepared_recall_rls_postgres.py",
     "tests/integration/test_independent_notification_files.py",
 )
-# Selected B04/B05/B08 nodes the company claims depend on (plan Task 14 legacy registry).
 COMPANY_ADMINISTRATION_LEGACY_NODES: Final[tuple[str, ...]] = (
     "tests/authz/test_org_catalog_invitation_integration.py"
     "::test_live_catalog_scope_and_serialized_invitation_retries",

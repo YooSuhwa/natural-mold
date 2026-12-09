@@ -18,7 +18,6 @@ import { useOrgErrorMessage } from '@/features/organizations/lib/error-message'
 import { usePublicationDecisions, usePublicationRequests } from '@/lib/hooks/use-tenant-admin'
 import type { PublicationRequestItem } from '@/lib/types/tenant-admin'
 
-/** S05 "공개 승인": pending company-public items; the item contents are never shown (D8). */
 export function CompanyPublicationRequests({ tenantId }: { tenantId: string }) {
   const t = useTranslations('orgAdmin.companySettings.publications')
   const errorMessage = useOrgErrorMessage()

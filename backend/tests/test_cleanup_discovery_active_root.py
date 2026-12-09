@@ -21,23 +21,19 @@ from tests.cleanup_discovery_support import (
 def test_discovery_excludes_only_verified_active_wrapper_root(
     tmp_path: Path, absent_probes: Path
 ) -> None:
-    # Given: the exact private owned active wrapper root under system temp.
     root = tmp_path / "evidence"
     root.mkdir(mode=0o700)
     active = absent_probes / ".moldy-test-run.a1B2c3D4"
     active.mkdir(mode=0o700)
 
-    # When: discovery receives the wrapper-owned root explicitly.
     summary = discovery.discover_and_probe(root, active_run_root=str(active))
 
-    # Then: only that verified root is excluded.
     assert summary.receipts == ()
 
 
 def test_discovery_rejects_same_name_active_root_replacement(
     tmp_path: Path, absent_probes: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given: the verified active root is replaced after its first directory-entry stat.
     root = tmp_path / "evidence"
     root.mkdir(mode=0o700)
     active = absent_probes / ".moldy-test-run.a1B2c3D4"
@@ -61,7 +57,6 @@ def test_discovery_rejects_same_name_active_root_replacement(
 
     monkeypatch.setattr(discovery.os, "stat", replace_after_stat)
 
-    # When/Then: a stable name cannot hide a changed device/inode identity.
     with pytest.raises(ManifestValidationError, match=r"^probe_error$"):
         discovery.discover_and_probe(root, active_run_root=str(active))
     assert replaced is True
@@ -70,13 +65,11 @@ def test_discovery_rejects_same_name_active_root_replacement(
 def test_discovery_rejects_forged_active_wrapper_exclusion(
     tmp_path: Path, absent_probes: Path
 ) -> None:
-    # Given: an arbitrary directory lies outside the system temp root.
     root = tmp_path / "evidence"
     root.mkdir(mode=0o700)
     forged = tmp_path / ".moldy-test-run.forged"
     forged.mkdir(mode=0o700)
 
-    # When/Then: it cannot suppress global orphan detection.
     with pytest.raises(ManifestValidationError, match=r"^active_run_root$"):
         discovery.discover_and_probe(root, active_run_root=str(forged))
 
@@ -84,13 +77,11 @@ def test_discovery_rejects_forged_active_wrapper_exclusion(
 def test_discovery_rejects_unbound_active_wrapper_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given: only the exclusion variable is forged without wrapper binding flags.
     monkeypatch.setenv("MOLDY_TEST_RUN_ROOT", "/tmp/.moldy-test-run.a1B2c3D4")
     monkeypatch.delenv("MOLDY_BACKEND_SOURCE_ROOT", raising=False)
     monkeypatch.delenv("MOLDY_DISABLE_ENV_FILE", raising=False)
     monkeypatch.delenv("PYTHON_DOTENV_DISABLED", raising=False)
 
-    # When/Then: the CLI adapter refuses to honor the exclusion.
     with pytest.raises(ManifestValidationError, match=r"^active_run_root$"):
         discovery._active_from_environment()
 
@@ -98,7 +89,6 @@ def test_discovery_rejects_unbound_active_wrapper_environment(
 def test_discovery_rejects_fully_forged_active_wrapper_environment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given: public environment flags and an owned matching directory are forged directly.
     system_temp = tmp_path / "system-temp"
     system_temp.mkdir(mode=0o700)
     candidate = system_temp / ".moldy-test-run.a1B2c3D4"
@@ -114,7 +104,6 @@ def test_discovery_rejects_fully_forged_active_wrapper_environment(
         lambda argv, _timeout: subprocess.CompletedProcess(argv, 0, "/bin/zsh\n", ""),
     )
 
-    # When/Then: flags alone cannot authorize a residue exclusion.
     with pytest.raises(ManifestValidationError, match=r"^active_run_root$"):
         discovery._active_from_environment()
 
@@ -122,7 +111,6 @@ def test_discovery_rejects_fully_forged_active_wrapper_environment(
 def test_discovery_accepts_active_root_from_canonical_wrapper_parent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given: the exact canonical wrapper is the checker's parent process.
     system_temp = tmp_path / "system-temp"
     system_temp.mkdir(mode=0o700)
     candidate = system_temp / ".moldy-test-run.a1B2c3D4"
@@ -147,7 +135,6 @@ def test_discovery_accepts_active_root_from_canonical_wrapper_parent(
         lambda argv, _timeout: subprocess.CompletedProcess(argv, 0, parent_command, ""),
     )
 
-    # When/Then: the checker may exclude only the wrapper-created current root.
     assert discovery._active_from_environment() == str(candidate)
 
 
@@ -155,7 +142,6 @@ def test_discovery_accepts_active_root_from_canonical_wrapper_parent(
 def test_discovery_rejects_inside_temp_forged_active_root(
     tmp_path: Path, absent_probes: Path, kind: str
 ) -> None:
-    # Given: an inside-temp path is not the exact wrapper-owned directory shape.
     root = tmp_path / "evidence"
     root.mkdir(mode=0o700)
     candidate = absent_probes / (
@@ -170,6 +156,5 @@ def test_discovery_rejects_inside_temp_forged_active_root(
         if kind == "writable":
             candidate.chmod(0o770)
 
-    # When/Then: forged exclusions fail closed.
     with pytest.raises(ManifestValidationError, match=r"^active_run_root$"):
         discovery.discover_and_probe(root, active_run_root=str(candidate))

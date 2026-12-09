@@ -139,8 +139,8 @@ async def test_recalled_memory_follows_the_path(
     ("path", "trigger_mode", "expected"),
     [
         ("chat", False, "auto"),
-        ("chat", True, "off"),  # the schedule policy (default off)
-        ("trigger", False, "off"),  # a resumed schedule keeps the schedule policy
+        ("chat", True, "off"),
+        ("trigger", False, "off"),
         ("api", True, "off"),
         ("api", False, "off"),
         ("subagent", False, "off"),
@@ -184,7 +184,7 @@ async def test_a_resume_chain_keeps_its_origin_path(db: AsyncSession, origin: st
     root = _run(conversation_id, agent_id, origin)
     db.add(root)
     await db.flush()
-    first = _run(conversation_id, agent_id, "CHAT", root)  # resumes enter as chat
+    first = _run(conversation_id, agent_id, "CHAT", root)
     db.add(first)
     await db.flush()
     second = _run(conversation_id, agent_id, "CHAT", first)
@@ -197,7 +197,7 @@ async def test_a_resume_chain_keeps_its_origin_path(db: AsyncSession, origin: st
 async def test_a_broken_chain_reads_as_no_personal_memory(db: AsyncSession) -> None:
     agent_id, conversation_id = await _seed_agent(db)
     orphan = _run(conversation_id, agent_id, "CHAT")
-    orphan.parent_run_id = uuid.uuid4()  # the parent is gone
+    orphan.parent_run_id = uuid.uuid4()
     assert await origin_run_path(db, orphan) == "channel"
 
 

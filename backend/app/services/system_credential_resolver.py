@@ -63,7 +63,7 @@ class SystemModelNotConfiguredError(Exception):
 class ResolvedSystemModel:
     """Everything needed to build a chat/image model for a system role."""
 
-    provider: str  # credential.definition_key (anthropic|openai|openrouter|openai_compatible)
+    provider: str
     model_name: str
     api_key: str | None
     base_url: str | None
@@ -82,7 +82,7 @@ async def resolve_system_api_key(db: AsyncSession, provider: str) -> str | None:
         return None
     try:
         payload = await open_values(cred, "system")
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.exception("System credential %s decryption failed", cred.id)
         return None
     api_key = payload.get("api_key") or payload.get("token")
@@ -141,7 +141,7 @@ async def resolve_system_model(
         if not configured:
             if not allows_system_models(tenant):
                 raise SystemModelNotConfiguredError(role)
-            setting, tenant = None, None  # inherit the platform default
+            setting, tenant = None, None
     if setting is None:
         setting = await get_setting(db, role)
     if setting is None or setting.credential_id is None or not setting.model_name:
@@ -149,8 +149,6 @@ async def resolve_system_model(
 
     cred = await setting_credential(db, setting.credential_id, tenant=tenant)
     if cred is None:
-        # Credential deleted between selection and use (SET NULL not yet
-        # applied, or race). Treat as unconfigured.
         raise SystemModelNotConfiguredError(role)
 
     payload = await open_values(cred, "system")

@@ -78,14 +78,14 @@ def test_approval_allows_each_actions_whitelist_and_name_less_edit(response: Any
 @pytest.mark.parametrize(
     "response",
     [
-        _d({"type": "edit", "edited_action": {"args": {}}}, {"type": "approve"}),  # skill: no edit
+        _d({"type": "edit", "edited_action": {"args": {}}}, {"type": "approve"}),
         _d({"type": "respond", "message": "x"}, {"type": "approve"}),
-        _d({"type": "approve"}),  # count mismatch
+        _d({"type": "approve"}),
         _d({"type": "approve"}, {"type": "approve"}, {"type": "approve"}),
-        _d({"type": "approve"}, {"type": "edit"}),  # edit without edited_action.args
+        _d({"type": "approve"}, {"type": "edit"}),
         _d({"type": "approve", "tool": "x"}, {"type": "approve"}),
         _d({"type": "reject", "scope": "session"}, {"type": "approve"}),
-        {"type": "approve"},  # not the decisions envelope
+        {"type": "approve"},
     ],
 )
 def test_approval_refuses_decisions_outside_the_allow_list(response: Any) -> None:
@@ -141,7 +141,7 @@ async def test_legacy_trace_cannot_authorize_reexecution_on_its_own(
     from app.agent_runtime import event_names
     from app.models.message_event import MessageEvent
 
-    conversation = await seed_conversation(db)  # no interrupted run row: legacy trace only
+    conversation = await seed_conversation(db)
     db.add(
         MessageEvent(
             conversation_id=conversation.id,

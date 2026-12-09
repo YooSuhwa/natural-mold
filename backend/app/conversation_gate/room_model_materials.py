@@ -60,14 +60,10 @@ async def room_materials(
             current = await read_room_text_policy(db, room.tenant_id)
             if current.version != policy.version:
                 raise GateRejected(GateReason.STALE_POLICY)
-            # A resumed worker can restore its policy snapshot; the fresh read
-            # supplies the process-local attestation used under the dispatch lock.
             policy = current
         for version_id in versions:
             name, content = await read_assignment_file(db, room, version_id=version_id)
             files.append((version_id, _digest(name, content)))
-            # Separate header and body leave the full supported file size available
-            # to the ordinary model message gate. Both have user-level authority.
             documents.extend(
                 (
                     HumanMessage(content=f"User-selected reference file: {name}"),
@@ -85,7 +81,6 @@ def with_materials(request: ModelRequest, documents: list[HumanMessage]) -> Mode
     if not documents:
         return request
     messages = list(request.messages)
-    # Keep the actual question as the last user input.
     index = next(
         (i for i in reversed(range(len(messages))) if isinstance(messages[i], HumanMessage)),
         len(messages),
@@ -108,12 +103,8 @@ async def recheck_material_bytes(db: AsyncSession, room: RoomExecutionContext) -
 
 
 async def recheck_locked_materials(db: AsyncSession, room: RoomExecutionContext) -> None:
-    # File revocation and message pinning serialize on the same Room lock. Recheck
-    # their cheap SQL facts after taking it, without doing object I/O under lock.
     pending = _sending.get()
     if pending is None:
-        # A direct/auxiliary provider outside the checked text middleware cannot
-        # substitute its own prompt on an assignment that requires selected files.
         if await _version_ids(db, room):
             raise GateRejected(GateReason.INVALID_ADMISSION)
         return

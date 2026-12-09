@@ -21,7 +21,6 @@ describe('useIsMobile', () => {
   beforeEach(() => {
     listeners.clear()
     removeEventListener.mockClear()
-    // jsdom may not have matchMedia, so define it directly
     window.matchMedia = vi.fn().mockImplementation((query: string) => ({
       matches: window.innerWidth < 768,
       media: query,

@@ -153,7 +153,6 @@ async def run_prepared_child(
         refusal = classify_refusal(exc)
         if refusal is None:
             raise
-        # Keep the refused child turn out of the parent, preserving its tool-call pair.
         result = {"messages": [AIMessage(content=refusal_notice(refusal))]}
     finally:
         if not child.done():

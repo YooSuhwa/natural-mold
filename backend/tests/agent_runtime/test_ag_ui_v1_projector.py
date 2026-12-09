@@ -119,8 +119,6 @@ def test_interrupted_child_status_and_unprovable_child_action() -> None:
             "outcome": {"type": "suspended", "interruptIds": []},
         }
     ]
-    # One of the current slots belongs to a child no longer readable. LangGraph
-    # may repeat the very same slot with its namespace omitted at the root.
     item = {
         "id": "hidden",
         "value": {"action_requests": [{"name": "private", "args": {"text": "SECRET"}}]},
@@ -371,7 +369,6 @@ def test_ambiguous_historical_call_and_current_slot_never_create_actions() -> No
     assert "parentToolCallId" not in started
     assert stream.child_task_handles == {}
     approval = {"type": "ask_user", "question": "Old private request?"}
-    # The original journal can repeat this slot on a root values frame first.
     stream.project(event("values", {"__interrupt__": [{"id": "spent-slot", "value": approval}]}))
     stream.project(
         event("input.requested", {"interrupt_id": "spent-slot", "payload": approval}, CHILD)
@@ -522,8 +519,6 @@ def test_root_interrupt_keeps_sibling_outcomes_separate(proof: str) -> None:
                 interrupts=[slot],
                 child_terminal_statuses={("role:writer",): "completed"},
             )
-        # Recover from the missing independent proof without losing any
-        # lifecycle headers or emitting a false child result.
         hints = {b: "completed"}
     frames = wire(stream.finish("interrupted", interrupts=[slot], child_terminal_statuses=hints))
     closed = {

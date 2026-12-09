@@ -58,8 +58,6 @@ def _bound_links(snapshot: AgUiSnapshot) -> dict[str, AgUiSnapshotMessageLink]:
 def _issued_calls(
     snapshot: AgUiSnapshot, links: dict[str, AgUiSnapshotMessageLink]
 ) -> tuple[_Issuers, dict[str, list[ToolCall]]]:
-    # SnapshotAssembly qualifies a checkpoint call by its run, issuer and raw
-    # provider ID before publishing it, including calls recovered from old rows.
     issuers: _Issuers = {}
     calls: dict[str, list[ToolCall]] = defaultdict(list)
     for message in snapshot.messages:
@@ -171,7 +169,6 @@ async def project_snapshot_children(
     )
     result.subagents.extend(children.values())
 
-    # All assistant rows are settled before usage and tool results reference them.
     for message in snapshot.messages:
         if not isinstance(message, AssistantMessage):
             continue

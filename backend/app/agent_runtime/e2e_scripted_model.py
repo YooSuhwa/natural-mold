@@ -89,9 +89,6 @@ ROOM_LITERAL_MENTION_PARTS = (
     "@검토 ",
     "지금 실행",
 )
-# G2 — 런을 강제로 실패시켜 채팅 에러 버블 + retry(fork 재실행) 경로를
-# E2E/capture로 검증한다. 예외는 LangGraph 스트림에서 잡혀 run.status="failed"로
-# 이어진다(streaming.py). scripted 모델 게이트라 프로덕션엔 존재하지 않는다.
 ERROR_MARKER = "E2E_ERROR"
 SLOW_STREAM_PARTS = (
     "E2E slow ",
@@ -220,9 +217,6 @@ CHAT_RICH_OUTPUT_CONTENT = "\n".join(
     )
 )
 DAILY_GREETING_MARKER = "E2E_DAILY_GREETING"
-# Warm, natural daily-assistant opener for the conversation-capture tour. Kept as a
-# dedicated marker so the bare fallback ("E2E scripted document model is ready.") stays
-# byte-identical — many specs poll on that exact sentinel for the marker-less turn.
 DAILY_GREETING_CONTENT = "\n".join(
     (
         "안녕하세요! 일상을 도와드리는 비서예요. 😊",
@@ -238,12 +232,6 @@ DAILY_GREETING_CONTENT = "\n".join(
 )
 HITL_APPROVAL_MARKER = "E2E_HITL_APPROVAL"
 HITL_MULTI_MARKER = "E2E_HITL_MULTI"
-# Two execute_in_skill calls in ONE AIMessage. langchain's HumanInTheLoopMiddleware
-# batches every interrupting tool call from a single AIMessage into ONE interrupt
-# with N action_requests, so this fixture drives the multi-action approval-card +
-# HiTL coordinator path (collect both decisions, resume once). Distinct ids keep the
-# two synthetic request_approval cards from collapsing, and distinct docx outputs let
-# both skills execute successfully against the single installed docx-document skill.
 HITL_MULTI_TOOL_CALLS = (
     {
         "id": "call_e2e_hitl_multi_0",
@@ -268,21 +256,10 @@ HITL_MULTI_TOOL_CALLS = (
         },
     },
 )
-# A rejected tool call returns to the model as a ToolMessage with status="error"
-# (HumanInTheLoopMiddleware). The scripted model must acknowledge the cancellation
-# instead of reusing the generic "완료" completion line — otherwise a rejected
-# approval reads as if the tool had run.
 HITL_REJECTED_ACK_CONTENT = (
     "알겠습니다. 요청하신 도구 실행은 취소했어요. 다른 도움이 필요하면 말씀해 주세요."
 )
 HITL_EDIT_MARKER = "E2E_HITL_EDIT"
-# Single ``edit_file`` call. Unlike ``execute_in_skill`` (allowed_decisions
-# ``[approve, reject]``), ``edit_file`` carries the ``[approve, edit, reject]``
-# policy (``default_deepagents_interrupt_policy``), so its approval card shows the
-# 수정 button → the field-based editor. The args MIX editable fields with a
-# sensitive key (``api_key``) so the editor demonstrates the read-only secret
-# lock (``<redacted>``, restored by the backend by index). Capture-only: the run
-# is meant to pause on the card; the tool itself never needs to execute cleanly.
 HITL_EDIT_TOOL_CALL = {
     "id": "call_e2e_hitl_edit",
     "name": "edit_file",
@@ -293,20 +270,11 @@ HITL_EDIT_TOOL_CALL = {
         "api_key": "sk-live-9d8f7a6b5c4e3210fedcba98",
     },
 }
-# --- 스킬 빌더 챗 (skill-studio phase 1, M6 E2E) -----------------------------
-# 결정론 시퀀스: WRITE(드래프트 파일 2개 write_file — 빌더 분기는 파일 도구
-# 승인 카드를 제외하므로 즉시 실행) → VALIDATE(validate_skill) →
-# TEST(test_skill_draft, CODE_EXECUTION 승인 카드 + "이 세션에서 계속 허용") →
-# RETEST(동의 후 무카드 — args가 달라야 승인 카드 pill-strip 키와 충돌하지
-# 않는다, HITL_MULTI의 distinct-output 선례) → FINALIZE(finalize_skill, 항상
-# 승인 카드). WRITE 메시지는 마커 뒤에 워크스페이스 가상 경로를 실어 보낸다
-# (scripted model은 세션 id를 알 수 없다).
 SKILL_BUILDER_WRITE_MARKER = "E2E_SKILL_BUILDER_WRITE"
 SKILL_BUILDER_VALIDATE_MARKER = "E2E_SKILL_BUILDER_VALIDATE"
 SKILL_BUILDER_TEST_MARKER = "E2E_SKILL_BUILDER_TEST"
 SKILL_BUILDER_RETEST_MARKER = "E2E_SKILL_BUILDER_RETEST"
 SKILL_BUILDER_FINALIZE_MARKER = "E2E_SKILL_BUILDER_FINALIZE"
-# CONFLICT는 FINALIZE를 부분 문자열로 포함 — 매처에서 반드시 먼저 검사(RETEST 선례).
 SKILL_BUILDER_FINALIZE_CONFLICT_MARKER = "E2E_SKILL_BUILDER_FINALIZE_CONFLICT"
 _SKILL_DRAFT_PATH_RE = re.compile(r"/skill-drafts/[0-9a-fA-F-]{36}")
 SKILL_BUILDER_SANDBOX_OUTPUT = "E2E_DRAFT_SANDBOX_OK"
@@ -330,16 +298,9 @@ SKILL_BUILDER_FINALIZE_CONFLICT_FINAL = (
 )
 
 
-# --- Phase 3 llm-2 measured A/B evaluation arms -----------------------------
-# The evaluator sends [SystemMessage, HumanMessage] per call; the system
-# prompt's first line is a stable marker (see skill_evaluation_ab_arms.py —
-# kept as literals here to avoid an app.services import cycle, same reasoning
-# as UI_DATA_KIND_BY_MARKER). Responses carry usage_metadata so the measured
-# cost/token plumbing lights up deterministically in E2E.
 SKILL_EVAL_WITH_ARM_PROMPT_HEAD = "You are Moldy's skill evaluation with-skill arm."
 SKILL_EVAL_WITHOUT_ARM_PROMPT_HEAD = "You are Moldy's skill evaluation baseline arm."
 SKILL_EVAL_AB_GRADER_PROMPT_HEAD = "You are Moldy's skill evaluation A/B grader."
-# Legacy llm-1 run-level grader — kept answerable so older paths don't hang.
 SKILL_EVAL_LEGACY_GRADER_PROMPT_HEAD = "You are Moldy's skill evaluation grader."
 SKILL_EVAL_WITH_ARM_ANSWER = (
     "담당자/마감일 표\n| 담당자 | 마감일 |\n| --- | --- |\n| 김철수 | 7월 15일 |"
@@ -446,8 +407,6 @@ def _skill_builder_final_content(human_text: str) -> str | None:
     if SKILL_BUILDER_RETEST_MARKER in human_text or SKILL_BUILDER_TEST_MARKER in human_text:
         return SKILL_BUILDER_TEST_FINAL
     if SKILL_BUILDER_FINALIZE_CONFLICT_MARKER in human_text:
-        # 도구가 SOURCE_SKILL_CHANGED를 반환한 뒤 "에이전트가 사용자에게 설명"
-        # 하는 §2-3 계약의 결정론 재현.
         return SKILL_BUILDER_FINALIZE_CONFLICT_FINAL
     if SKILL_BUILDER_FINALIZE_MARKER in human_text:
         return SKILL_BUILDER_FINALIZE_FINAL
@@ -460,20 +419,6 @@ ROOM_CLOCK_APPROVAL_FINAL = "E2E room clock approval complete."
 ROOM_CLOCK_HELD_MARKER = "rooms_s15_held_clock_note"
 ROOM_CLOCK_HELD_FINAL = "E2E room clock continued with the held note."
 TOOL_GROUP_MARKER = "E2E_TOOL_GROUP"
-# Generic tool-call grouping fixture. ONE AIMessage emits N≥2 *consecutive*
-# tool_calls of the SAME tool (``current_datetime`` ×3) plus ONE call of a
-# DIFFERENT tool (``resolve_relative_date`` ×1). The frontend
-# ``MessagePrimitive.GroupedParts`` must collapse the three identical calls into
-# a single group container ("current_datetime · 3회") while the single different
-# call renders as its own pill.
-#
-# Both tools are the always-appended temporal builtins
-# (``_append_temporal_tools`` in ``runtime_component_builder``): no network, no
-# external API, no flakiness, and — unlike ``write_file``/``execute_in_skill`` —
-# they carry NO default HITL ``interrupt_on`` policy, so the run streams to
-# completion without pausing on an approval card. Neither tool name maps to a
-# ``chat.toolGroup.labels.*`` key, so the group header falls back to the raw
-# tool name, which the E2E asserts on directly (locale-independent, robust).
 TOOL_GROUP_GROUPED_TOOL = "current_datetime"
 TOOL_GROUP_GROUPED_COUNT = 3
 TOOL_GROUP_SEPARATE_TOOL = "resolve_relative_date"
@@ -500,19 +445,6 @@ def _tool_group_tool_calls() -> list[dict[str, Any]]:
 
 
 SEARCH_GROUP_MARKER = "E2E_SEARCH_GROUP"
-# Search-tool grouping + source-aggregate fixture (LITE deep-research source row).
-# ONE AIMessage emits ``tavily_search`` ×3 *consecutive same-tool* calls with
-# DISTINCT queries. ``tavily_search`` is the deterministic, no-network scripted
-# search builtin (``builtin:e2e_scripted_search`` in ``tool_factory``) that the
-# runtime appends only when ``e2e_scripted_model_enabled`` is set. Each query
-# returns a different multi-domain slice, so the frontend search-group aggregate
-# collapses the 3 calls into ONE container ("웹 검색 · 3회") whose header shows
-# domain badges + "출처 N개". ``tavily_search`` maps to label key ``webSearch``
-# and carries NO HITL interrupt, so the run streams to completion uninterrupted.
-#
-# Source math (see ``_E2E_SCRIPTED_SEARCH_RESULTS``): 3 calls × 3 results = 9
-# unique URLs across 5 unique domains (react.dev, vercel.com, nextjs.org,
-# typescriptlang.org, developer.mozilla.org) → sourceCount = 9.
 SEARCH_GROUP_TOOL = "tavily_search"
 SEARCH_GROUP_QUERIES = ("react routing", "react hooks", "typescript generics")
 SEARCH_GROUP_COUNT = len(SEARCH_GROUP_QUERIES)
@@ -532,10 +464,6 @@ def _search_group_tool_calls() -> list[dict[str, Any]]:
     ]
 
 
-# W2-6 memory lifecycle fixtures. ONE memory-tool call per turn; the tool's
-# policy branch decides the outcome — write_policy=auto → memory_saved (직접
-# 저장 pill), write_policy=ask → memory_proposed (제안 카드: 승인/수정/거부).
-# The spec flips the policy via PATCH /api/me/memory-settings between scenes.
 MEMORY_SAVE_MARKER = "E2E_MEMORY_SAVE"
 MEMORY_SAVE_CONTENT = "사용자는 결론 먼저, 표 중심의 보고서를 선호한다."
 MEMORY_SAVE_REASON = "사용자가 보고서 형식을 명시적으로 지정함"
@@ -545,12 +473,6 @@ MEMORY_PROPOSE_REASON = "반복 일정 선호로 보임 — 저장 여부는 사
 MEMORY_FINAL_CONTENT = "E2E memory tool run complete."
 
 
-# W2-2 rich search card fixtures. ONE standalone ``tavily_search`` call (not a
-# group — grouping needs N≥2 consecutive same-tool calls) so the pill renders
-# expanded with result cards. ``E2E_SEARCH_RICH``'s query is curated in
-# ``tool_factory`` to return an ``answer`` (summary box) + content snippets;
-# ``E2E_SEARCH_SHOP``'s ``shop:`` prefix returns the Naver shopping ``items``
-# shape (thumbnail/lprice/mallName → 썸네일+가격 카드).
 SEARCH_RICH_MARKER = "E2E_SEARCH_RICH"
 SEARCH_RICH_QUERY = "에이전트 실행 환경 오버뷰"
 SEARCH_RICH_FINAL_CONTENT = "E2E rich search rendering complete."
@@ -570,12 +492,6 @@ def _single_search_tool_call(marker: str, query: str) -> list[dict[str, Any]]:
 
 
 UI_DATA_DEMO_MARKER = "E2E_UI_DATA_DEMO"
-# Generative UI demo fixtures (chat-generative-ui-dev-plan §7.3). ONE AIMessage
-# calls the E2E-only ``e2e_ui_data_demo`` tool (with a ``kind`` arg) whose JSON
-# result projects into a ``moldy.ui_data`` event; the follow-up turn streams a
-# final message. Tool name matches ``tool_factory.E2E_UI_DATA_DEMO_TOOL_NAME``
-# (kept as a literal to avoid an import cycle). Each marker maps to a ui_data
-# ``kind`` so Phase 2 component types extend by adding one entry here + a fixture.
 UI_DATA_TOOL_NAME = "e2e_ui_data_demo"
 UI_DATA_TOOL_CALL_ID = "call_e2e_ui_data_demo"
 UI_DATA_DEMO_FINAL_CONTENT = "E2E generative UI demo rendered."
@@ -586,7 +502,6 @@ UI_DATA_KIND_BY_MARKER = {
     "E2E_UI_DATA_STATS": "stats",
     "E2E_UI_DATA_TERMINAL": "terminal",
 }
-# Backward-compatible aliases.
 UI_DATA_DEMO_TOOL_NAME = UI_DATA_TOOL_NAME
 UI_DATA_DEMO_TOOL_CALL_ID = UI_DATA_TOOL_CALL_ID
 
@@ -615,10 +530,6 @@ ASK_USER_FRUIT_TOOL_ARGS = {
     "maxSelections": 1,
 }
 
-# Additional ask_user shape variants (capture matrix). Each marker → one
-# AIMessage that calls ``ask_user`` with a different payload shape so every
-# renderer (text input, multi-select option_list, multi-step question_flow) is
-# exercised. The follow-up turn (after the ToolMessage) streams ``final``.
 ASK_USER_VARIANTS: dict[str, dict[str, Any]] = {
     "E2E_ASK_USER_ROOM_OPTION": {
         "preface": "Choose a summary format.",
@@ -630,7 +541,6 @@ ASK_USER_VARIANTS: dict[str, dict[str, Any]] = {
     },
     "E2E_ASK_USER_TEXT": {
         "preface": "어떤 톤으로 작성할까요?",
-        # mode omitted + no options → free-text input card (user-input-ui).
         "args": {"question": "원하시는 글의 톤을 자유롭게 적어주세요. (예: 친근하게, 전문적으로)"},
         "final": "E2E ask_user text input received.",
     },
@@ -715,19 +625,12 @@ def _is_ask_user_fruit_request(human_text: str) -> bool:
 
 
 def _is_hitl_approval_request(human_text: str) -> bool:
-    # Explicit marker always wins so a generic prompt like "도구 승인 절차를
-    # 설명해줘" (explain the tool-approval flow) does not accidentally fire an
-    # ``execute_in_skill`` tool call.
     if HITL_APPROVAL_MARKER in human_text:
         return True
 
     lowered = human_text.lower()
     mentions_tool = "mcp" in lowered or "도구" in human_text or "tool" in lowered
     mentions_hitl = "hitl" in lowered or "승인" in human_text or "approval" in lowered
-    # Require an explicit execution intent in addition to the tool/approval
-    # mention so descriptive prompts ("설명/알려줘") are not mistaken for an
-    # approval-triggering request. Backward compatible with existing specs that
-    # phrase the prompt as "도구 사용 승인" / "tool ... HITL".
     mentions_execution = (
         "사용" in human_text or "실행" in human_text or "use" in lowered or "run" in lowered
     )
@@ -735,14 +638,10 @@ def _is_hitl_approval_request(human_text: str) -> bool:
 
 
 def _is_hitl_multi_request(human_text: str) -> bool:
-    # Explicit marker only — there is no natural-language form. The multi-action
-    # fixture must never fire accidentally because it stalls the run on two
-    # approval cards until both are resolved.
     return HITL_MULTI_MARKER in human_text
 
 
 def _is_hitl_edit_request(human_text: str) -> bool:
-    # Explicit marker only — stalls the run on an edit-capable approval card.
     return HITL_EDIT_MARKER in human_text
 
 
@@ -823,8 +722,6 @@ def _matches_clock_call(prior: BaseMessage | None, result: ToolMessage) -> bool:
 
 
 def _room_clock_held_message(messages: list[BaseMessage], room_script: str | None) -> AIMessage:
-    # Observe the actual provider arguments: the worker adds its one held note after the
-    # approved tool result. Previous turns, content blocks and repeated notes cannot attest it.
     if (
         len(messages) >= 4
         and isinstance(messages[-1], HumanMessage)
@@ -852,7 +749,6 @@ def _room_clock_message(messages: list[BaseMessage], tools: Sequence[str]) -> AI
     turn = sum(isinstance(message, HumanMessage) for message in messages)
     last = messages[-1]
     if isinstance(last, ToolMessage):
-        # The Room worker may replace a provider ID before checkpointing the call.
         prior = next(
             (m for m in reversed(messages[:-1]) if isinstance(m, (AIMessage, HumanMessage))), None
         )
@@ -872,8 +768,6 @@ def _room_clock_message(messages: list[BaseMessage], tools: Sequence[str]) -> AI
     )
 
 
-# Workflow agent steps (순번 23): the structured output tool ``ToolStrategy`` binds. The scripted
-# model answers it with values made from its schema; this marker turns yes/no fields to yes.
 WORKFLOW_OUTPUT_TOOL = "WorkflowOutput"
 WORKFLOW_YES_MARKER = "E2E_WORKFLOW_YES"
 
@@ -890,7 +784,6 @@ def _scripted_value(schema: dict[str, Any], yes: bool) -> Any:
     if kind in ("integer", "number"):
         return 1
     if kind == "array":
-        # Two items, so a workflow's for_each step runs more than once (workflow-nodes-plan).
         item = schema.get("items") or {}
         return [_scripted_value(item, yes), _scripted_value(item, yes)]
     if kind == "object":
@@ -903,13 +796,7 @@ def workflow_output_args(properties: dict[str, Any], human_text: str) -> dict[st
     return {name: _scripted_value(spec, yes) for name, spec in properties.items()}
 
 
-# Workflow AI editing (순번 23 W5): the scripted model answers the ``WorkflowEdit`` tool. On an
-# empty draft it builds start → research agent → output from the first offered agent; the
-# ask marker makes it ask back instead.
 WORKFLOW_EDIT_TOOL = "WorkflowEdit"
-# Workflow chat tools (workflow-tool-plan): with this marker the scripted chat model calls the
-# first bound ``workflow_<id>`` tool with the message as its first argument, then answers with
-# the tool's result.
 WORKFLOW_CALL_MARKER = "E2E_CALL_WORKFLOW"
 WORKFLOW_ASK_MARKER = "E2E_WORKFLOW_ASK"
 
@@ -1191,9 +1078,6 @@ class E2EScriptedChatModel(BaseChatModel):
             message = AIMessage(content="", tool_calls=[call])
             return ChatResult(generations=[ChatGeneration(message=message)])
         if ERROR_MARKER in human_text:
-            # RateLimitError prefix triggers public_stream_error_message masking so
-            # the error bubble shows the production-representative provider failure
-            # message (and run.error_message stores that masked value).
             raise RuntimeError("RateLimitError: E2E scripted model error simulation")
         if is_langgraph_v3_subagent_prompt(human_text):
             return ChatResult(
@@ -1222,11 +1106,6 @@ class E2EScriptedChatModel(BaseChatModel):
             return ChatResult(generations=[ChatGeneration(message=runtime_todo_message)])
 
         if messages and isinstance(messages[-1], ToolMessage):
-            # A REJECTED tool call comes back as an error ToolMessage carrying a
-            # rejection notice. Distinguish it from a genuine tool EXECUTION error
-            # (e.g. an approved edit that ran and failed) by the message text, not
-            # just status="error" — otherwise an edit-approve whose tool errors
-            # would wrongly read as "취소했어요".
             if _is_rejected_tool_message(messages[-1]):
                 message = AIMessage(content=HITL_REJECTED_ACK_CONTENT)
                 return ChatResult(generations=[ChatGeneration(message=message)])
@@ -1331,8 +1210,6 @@ class E2EScriptedChatModel(BaseChatModel):
         variant = _ask_user_variant(human_text)
         if variant is not None:
             marker, spec = variant
-            # deepcopy the args (nested options/questions lists) so a downstream
-            # in-place mutation can't corrupt the module-level variant spec.
             message = AIMessage(
                 content=spec["preface"],
                 tool_calls=[
@@ -1353,18 +1230,11 @@ class E2EScriptedChatModel(BaseChatModel):
         if _is_hitl_multi_request(human_text):
             message = AIMessage(
                 content="",
-                # Deep-copy each call's args too (not just the outer dict) so a
-                # downstream in-place mutation can't corrupt the module-level
-                # HITL_MULTI_TOOL_CALLS constant across runs — matching the
-                # dict(tool_args) copy in _document_tool_call.
                 tool_calls=[{**call, "args": dict(call["args"])} for call in HITL_MULTI_TOOL_CALLS],
             )
             return ChatResult(generations=[ChatGeneration(message=message)])
 
         if _is_hitl_edit_request(human_text) or room_script == HITL_EDIT_MARKER:
-            # ONE edit_file call → an edit-capable approval card (수정 button +
-            # field editor). Fresh args dict so the module constant can't be
-            # mutated downstream.
             message = AIMessage(
                 content="",
                 tool_calls=[{**HITL_EDIT_TOOL_CALL, "args": dict(HITL_EDIT_TOOL_CALL["args"])}],
@@ -1373,11 +1243,6 @@ class E2EScriptedChatModel(BaseChatModel):
 
         ui_data_kind = _ui_data_marker_kind(human_text)
         if ui_data_kind is not None:
-            # ONE AIMessage calls the demo tool with the requested kind; its JSON
-            # result projects into a ``moldy.ui_data`` event. The tool_call_id is
-            # per-kind so a multi-turn conversation (different kinds) never reuses
-            # one id within a thread — duplicate ids confuse LangGraph state and
-            # collapse the frontend's per-turn tool_call_id attach. Fresh args.
             args: dict[str, Any] = {} if ui_data_kind == "demo_note" else {"kind": ui_data_kind}
             message = AIMessage(
                 content="",
@@ -1392,9 +1257,6 @@ class E2EScriptedChatModel(BaseChatModel):
             return ChatResult(generations=[ChatGeneration(message=message)])
 
         if SEARCH_GROUP_MARKER in human_text:
-            # ONE AIMessage with N≥2 consecutive same-tool search calls (distinct
-            # queries → distinct scripted result slices). Fresh dicts every call
-            # so the downstream graph cannot mutate shared module state.
             message = AIMessage(content="", tool_calls=_search_group_tool_calls())
             return ChatResult(generations=[ChatGeneration(message=message)])
 
@@ -1446,9 +1308,6 @@ class E2EScriptedChatModel(BaseChatModel):
             return ChatResult(generations=[ChatGeneration(message=message)])
 
         if TOOL_GROUP_MARKER in human_text or room_script == TOOL_GROUP_MARKER:
-            # ONE AIMessage with N≥2 consecutive same-tool calls + 1 different
-            # tool. _tool_group_tool_calls() builds fresh dicts every call so the
-            # downstream graph cannot mutate shared module state across runs.
             message = AIMessage(content="", tool_calls=_tool_group_tool_calls())
             return ChatResult(generations=[ChatGeneration(message=message)])
 
@@ -1503,9 +1362,6 @@ class E2EScriptedChatModel(BaseChatModel):
                 )
             return
         if ERROR_MARKER in human_text:
-            # RateLimitError prefix triggers public_stream_error_message masking so
-            # the error bubble shows the production-representative provider failure
-            # message (and run.error_message stores that masked value).
             raise RuntimeError("RateLimitError: E2E scripted model error simulation")
         if is_langgraph_v3_subagent_prompt(human_text):
             for part in langgraph_v3_subagent_parts(human_text):
@@ -1548,7 +1404,6 @@ class E2EScriptedChatModel(BaseChatModel):
         if CONVERSATION_GATE_MARKER in human_text:
             logger.info("E2E conversation gate model invocation")
             for i, part in enumerate(_conversation_gate_parts(human_text)):
-                # Leave time after the safe prefix for a second reader to attach and change policy.
                 if self.slow_stream_delay_seconds > 0:
                     time.sleep(self.slow_stream_delay_seconds * (6 if i == 1 else 1))
                 yield ChatGenerationChunk(message=AIMessageChunk(content=part))

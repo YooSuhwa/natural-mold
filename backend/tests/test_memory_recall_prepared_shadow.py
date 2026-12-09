@@ -25,7 +25,7 @@ from tests.test_memory_recall_shadow import (
     _drain_shadow,
     _observations,
 )
-from tests.test_memory_recall_shadow import approved as approved  # noqa: F401 (pytest fixture)
+from tests.test_memory_recall_shadow import approved as approved
 from tests.test_memory_service import _seed_agent
 
 pytestmark = pytest.mark.asyncio
@@ -59,14 +59,11 @@ async def case(
     monkeypatch.setattr(memory_embedder, "resolve_embedder", AsyncMock(return_value=approved))
     embed = AsyncMock(return_value=[memory_embedder.normalized([1, 0, 0])])
     monkeypatch.setattr(memory_embedder.OpenAIShapedEmbedder, "embed", embed)
-    # Receipt and local ranking tests should survive slow SQLite scheduling in CI.
     monkeypatch.setattr(memory_recall.settings, "memory_recall_statement_timeout_ms", 10_000)
     monkeypatch.setattr(memory_recall_shadow.settings, "memory_embedding_timeout_seconds", 10.0)
     schedule = Mock(wraps=memory_recall_shadow.schedule)
     monkeypatch.setattr(memory_recall_shadow, "schedule", schedule)
 
-    # Use the same named SQLite database, on separate physical connections. Closing the
-    # ranking reader must never roll back the owner session or invalidate its savepoint.
     readers = create_async_engine(engine.url, poolclass=NullPool)
     try:
         yield PreparedCase(
@@ -96,7 +93,6 @@ async def test_prepared_shadow_runs_once_after_outer_commit(
     assert await _count(db, MemoryRecallRun) == 1
     if enclosing is not None:
         await enclosing.commit()
-    # Savepoints unrelated to the receipt can end either way during preparation.
     async with db.begin_nested():
         await db.scalar(select(1))
     savepoint = await db.begin_nested()
@@ -133,7 +129,6 @@ async def test_rolled_back_preparation_is_discarded_and_next_commit_cannot_repla
     else:
         await db.rollback()
 
-    # Reuse the same owner for an unrelated transaction, then retry the original run.
     assert await _count(db, MemoryRecallRun) == 0
     assert await _count(db, MemoryRecall) == 0
     await db.commit()
@@ -156,8 +151,6 @@ async def test_local_preparation_keeps_keyword_recall_without_provider_or_shadow
     monkeypatch: pytest.MonkeyPatch,
     mode: str,
 ) -> None:
-    # Model choice, an index projection and stored Nori tokens are all present. The
-    # local preparation must derive suffix tokens on both sides of the comparison.
     model_lookup = AsyncMock(return_value=replace(approved, recall_mode=mode))
     nori = AsyncMock(side_effect=AssertionError("unexpected analyzer call"))
     monkeypatch.setattr(memory_embedder, "resolve_embedder", model_lookup)

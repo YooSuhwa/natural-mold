@@ -35,7 +35,6 @@ def test_connection_provider_observes_exact_native_tool_result_and_note(
     assert call["name"] == "naver_search_news" and call["args"] == {"query": "Room reports"}
     assert [c for chunk in model.stream(source) for c in chunk.tool_calls] == [call]
 
-    # The worker assigns its own call identity when rehydrating a protected graph.
     call["id"] = "captured-news-call"
     prior = AIMessage(content="", tool_calls=[call])
     success = ToolMessage(content="17", tool_call_id="captured-news-call", name=call["name"])

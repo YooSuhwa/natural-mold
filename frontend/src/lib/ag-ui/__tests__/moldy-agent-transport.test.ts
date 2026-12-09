@@ -927,7 +927,6 @@ describe('MoldyAgUiAgent HTTP contract', () => {
         await result
       }
       if (replacementResult) {
-        // Any remaining frames from the old clone retain their original public ID.
         for (const [, context] of onPublicEvent.mock.calls) {
           expect(context).toEqual({ source: 'run', runId: publicRunId })
         }

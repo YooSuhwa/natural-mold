@@ -39,7 +39,6 @@ async def run_if_eligible(
     env: dict[str, str],
     timeout_seconds: float,
 ) -> SkillRunResult | None:
-    # These calls have no new side effects or DB work at all in ordinary deployments.
     if (
         not settings.goal_sandbox_enabled
         or not ctx.goal_sandbox_run_id
@@ -81,8 +80,6 @@ async def run_if_eligible(
             timeout_seconds=timeout_seconds,
             retention_seconds=retention_seconds,
         )
-        # A create/attach can block. Verify the same goal, policy and permission
-        # after provisioning and immediately before dispatching the command.
         async with tenant_session(actor) as db:
             authorized = await resolve_goal_sandbox_scope(db, ctx, descriptor, skill_hash=digest)
             if authorized != scope:

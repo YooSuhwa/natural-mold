@@ -29,7 +29,6 @@ function sameDraft(left: Draft, right: Draft) {
   )
 }
 
-/** Keep a server-bound draft in the composer until the server confirms receipt. */
 export function useAgUiQueueComposer(
   actions: AgUiChatActions | null,
   conversationId: string | null,

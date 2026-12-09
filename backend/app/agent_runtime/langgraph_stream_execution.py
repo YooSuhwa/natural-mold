@@ -57,15 +57,6 @@ async def _run_langgraph_agent_stream(
     langfuse_sink: list[LangfuseTraceRecord] | None = None,
     run_metrics: RunMetricsAccumulator | None = None,
 ) -> AsyncGenerator[str, None]:
-    # ADR-021 C1 — install the run-scoped secret set BEFORE ``_prepare_agent``
-    # (mirrors agent_stream_runner.py:119/144) so the lazy skill-credential
-    # union in ``_prepare_runtime_components`` (incl. subagents) mutates the
-    # same object, and so the redaction ContextVar is live for the whole
-    # streaming generator. ``emit`` (langgraph_streaming) and the
-    # ``persist_callback`` both run in this same async task — directly, not via
-    # a spawned task — so the ContextVar survives across yields (ADR §2 / C5).
-    # ``reset`` happens in ``finally`` so the set never leaks into the next run
-    # on this task.
     effective_run_id = run_id or str(_uuid.uuid4())
     secret_token = langgraph_attr("set_run_secrets")(cfg.secret_values)
     try:
@@ -133,8 +124,6 @@ async def _stream_langgraph_with_secrets(
             and str(cfg.room_execution.run_id) == run_id
         )
     ):
-        # The Room worker has already checked the sealed response against the
-        # pending interrupt. Its fenced command resumes the existing checkpoint.
         actual_input = stream_input
     elif isinstance(cfg, WorkflowEditGraphConfig):
         if (
@@ -212,7 +201,6 @@ async def _stream_langgraph_body(
     if langfuse_sink is not None and langfuse_ctx.trace is not None:
         langfuse_sink.append(langfuse_ctx.trace)
 
-    # Prepared leases skip the DB-writing hooks (outside the I14 write capability).
     ctx = langgraph_attr("_hook_ctx_for_agent")(cfg) if hooks_enabled else None
     if ctx is not None:
         await langgraph_attr("hooks").run_pre(ctx)
@@ -254,15 +242,9 @@ async def _stream_langgraph_body(
                 run_id=run_id,
                 artifact_recorder=artifact_recorder,
                 subagent_display_names=cfg.subagent_display_names,
-                # W2-3 — _prepare_agent(위)가 회상된 memory brief를 cfg에
-                # 채워두면 stream head에서 moldy.memory_recalled로 방출된다.
                 recalled_memories=cfg.recalled_memories,
-                # AD-5 — resolve_agent_context가 드래프트 요약을 cfg에 채우면
-                # stream head에서 moldy.skill_draft로 방출된다 (동일 계약).
                 skill_draft_brief=cfg.skill_draft_brief,
-                # F-06 / 13.6 — moldy.excluded_capabilities (counts only, no ids).
                 excluded_capabilities=excluded_capabilities_of(cfg),
-                # AD-4 — 인터럽트 review_configs에 세션 동의 옵션 플래그 주석.
                 session_consent_tools=cfg.skill_builder_consent_offer_tools,
                 steer_receipts=steer_receipts,
                 run_metrics=run_metrics,

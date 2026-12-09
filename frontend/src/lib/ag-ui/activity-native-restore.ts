@@ -45,8 +45,6 @@ function childrenInParentOrder(
   return ordered
 }
 
-/** A retained message proves its call and output, but it cannot establish when
- * streaming ended or whether a response was in flight at snapshot time. */
 export function restoreAgUiNativeActivities(snapshot: WireChatSnapshot): readonly RunActivity[] {
   const selected =
     snapshot.physicalRunId ??
@@ -125,8 +123,6 @@ export function restoreAgUiNativeActivities(snapshot: WireChatSnapshot): readonl
       (link.parentToolCallId && link.parentToolCallId !== message.toolCallId)
     )
       continue
-    // A child can deliver its parent's tool result. In that case the snapshot's
-    // verified issuing message, rather than the executor lane, identifies the call.
     const call = link.parentMessageId
       ? byIssuer.get(JSON.stringify([link.parentMessageId, message.toolCallId]))
       : byLane.get(JSON.stringify([message.subagentRunId ?? null, message.toolCallId]))

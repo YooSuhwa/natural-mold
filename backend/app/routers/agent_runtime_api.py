@@ -41,7 +41,6 @@ from app.schemas.agent_api import (
 )
 from app.services import audit_service
 
-# KEY routes re-check the key owner's agent#can_deploy in the runtime services (D-06).
 router = APIRouter(
     prefix="/v1", tags=["agent-runtime-api"], dependencies=[Depends(bind_agent_api_authz)]
 )
@@ -364,7 +363,6 @@ async def _run_wait_response(
         request.agent_id,
         required_scope="invoke",
     )
-    # Decided before anything is written: where this run will execute.
     handed = await run_jobs.handed()
     if thread_id is not None:
         thread = await runtime_service.get_thread_for_public_id(
@@ -401,7 +399,6 @@ async def _run_wait_response(
     )
     handoff = None
     if handed:
-        # A run worker executes it: the run and its job are accepted together.
         handoff = run_jobs.Handoff(db, principal, native=native)
     run = await runtime_service.create_run_row(
         db,
@@ -426,7 +423,6 @@ async def _run_wait_response(
         )
     try:
         if handoff is not None:
-            # The queue wait outlives the request's original authorization decision.
             try:
                 with fresh_decision_scope():
                     owned_execution = await run_jobs.prepare_accepted_wait(
@@ -447,8 +443,6 @@ async def _run_wait_response(
                 api_run_id=run.id,
                 approval=runtime_service.approval_mode(deployment, native_wait=native),
             )
-        # Execution owns its transactions. Release the admission/readback connection
-        # before a long model call so completion can use a fresh connection.
         await db.commit()
         await runtime_service.execute_owned_wait(owned_execution)
         await db.refresh(run)
@@ -528,8 +522,6 @@ class _AgentStreamResponse(StreamingResponse):
         try:
             await super().stream_response(send)
         except BaseException:
-            # send() can fail before the generator enters its own cleanup, or while it
-            # is suspended at a yield. Close it before checking the durable run.
             with anyio.CancelScope(shield=True):
                 try:
                     await self._body.aclose()
@@ -573,7 +565,6 @@ class _StreamFrames:
             await self.frames.aclose()
         finally:
             if not self._succeeded:
-                # Runs to its end even while the request itself is being cancelled.
                 await asyncio.shield(
                     run_jobs.stop_stream(self._principal, self._run.conversation_run_id)
                 )
@@ -609,7 +600,6 @@ async def _run_stream_response(
         request.agent_id,
         required_scope="stream",
     )
-    # Decided before anything is written: where this run will execute.
     handoff = run_jobs.Handoff(db, principal, native=False) if await run_jobs.handed() else None
     messages = runtime_service.validate_messages(request)
     if thread_id is not None:
@@ -698,7 +688,7 @@ async def _run_stream_response(
                 async for chunk in adapted:
                     yield chunk
                 await stream.succeeded()
-            except Exception as exc:  # noqa: BLE001 - stream errors must be visible to clients
+            except Exception as exc:
                 await stream.failed(exc)
                 yield format_sse("error", {"message": str(exc)})
             finally:
@@ -720,7 +710,6 @@ async def _run_openai_stream_response(
         request.agent_id,
         required_scope="stream",
     )
-    # Decided before anything is written: where this run will execute.
     handoff = run_jobs.Handoff(db, principal, native=False) if await run_jobs.handed() else None
     messages = runtime_service.validate_messages(request)
     conversation = await runtime_service.create_api_conversation(
@@ -772,7 +761,7 @@ async def _run_openai_stream_response(
                 async for chunk in adapted:
                     yield chunk
                 await stream.succeeded()
-            except Exception as exc:  # noqa: BLE001 - stream errors must be visible to clients
+            except Exception as exc:
                 await stream.failed(exc)
                 yield format_openai_data_sse({"error": {"message": str(exc)}})
                 yield format_openai_data_sse("[DONE]")

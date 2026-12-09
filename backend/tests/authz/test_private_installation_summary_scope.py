@@ -110,7 +110,6 @@ async def test_bulk_installation_annotation_is_scoped_to_selected_company(
 async def test_foreign_publication_annotation_is_absent(
     db: AsyncSession, installed_fixture: InstalledFixture, private_scopes: PrivateScopes
 ) -> None:
-    # Given a publication linked to a private skill in organization A.
     context = private_scopes.first
     item = MarketplaceItem(
         owner_user_id=context.user_id,
@@ -133,14 +132,12 @@ async def test_foreign_publication_annotation_is_absent(
         )
     )
     await db.flush()
-    # When publication summaries are requested in organization B.
     single = await origin_service.derive_publication_summary_for_skill(
         db, installed_fixture.skill, private_scopes.second
     )
     bulk = await origin_service.bulk_derive_publication_summaries_for_skills(
         db, [installed_fixture.skill], private_scopes.second
     )
-    # Then neither result includes the foreign publication or sharing count.
     assert single.state == "not_published" and single.item_id is None
     assert bulk[installed_fixture.skill.id].state == "not_published"
 
@@ -148,12 +145,10 @@ async def test_foreign_publication_annotation_is_absent(
 async def test_foreign_installed_child_is_absent_from_owned_installation_annotations(
     db: AsyncSession, installed_fixture: InstalledFixture, private_scopes: PrivateScopes
 ) -> None:
-    # Given an own installation with a malformed child reference into another company.
     skill = installed_fixture.skill
     skill.org_id = private_scopes.second.org_id
     skill.tenant_id = private_scopes.second.tenant_id
     await db.flush()
-    # When the installation's organization requests its catalog annotations.
     single = await origin_service.derive_installation_summary(
         db, item=installed_fixture.item, context=private_scopes.first
     )
@@ -163,7 +158,6 @@ async def test_foreign_installed_child_is_absent_from_owned_installation_annotat
     skill_annotations = await origin_service.bulk_derive_skill_installation_summaries(
         db, [skill], private_scopes.first
     )
-    # Then the foreign private resource identity is absent from every projection.
     assert single.installed is False and single.installed_resource_id is None
     assert bulk[installed_fixture.item.id].installed is False
     assert skill_annotations.get(skill.id) is None
@@ -172,16 +166,13 @@ async def test_foreign_installed_child_is_absent_from_owned_installation_annotat
 async def test_reuse_rejects_foreign_installed_child_before_materialization(
     db: AsyncSession, installed_fixture: InstalledFixture, private_scopes: PrivateScopes
 ) -> None:
-    # Given a private installation pointing into another organization.
     installed_fixture.skill.org_id = private_scopes.second.org_id
     installed_fixture.skill.tenant_id = private_scopes.second.tenant_id
     await db.flush()
     context = private_scopes.first
     user = CurrentUser(id=context.user_id, email="fixture@example.com", name="Fixture")
-    # When reuse tries to select that malformed installation.
     with pytest.raises(AppError) as rejected:
         await _existing_installation(db, item=installed_fixture.item, user=user, context=context)
-    # Then the private dependency is denied before any materialization or mutation.
     assert rejected.value.status == 404
 
 

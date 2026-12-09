@@ -130,7 +130,6 @@ def extract_package(zip_bytes: bytes, target_dir: Path) -> PackageInfo:
             rel = member.filename
             if prefix:
                 if not rel.startswith(prefix):
-                    # File outside the skill subdir — skip silently (siblings).
                     continue
                 rel = rel[len(prefix) :].lstrip("/\\")
             if not rel:

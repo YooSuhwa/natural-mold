@@ -46,12 +46,11 @@ class VaultSecretsProvider(SecretsProvider):
             raise RuntimeError("vault provider requires vault_url and vault_token")
 
         try:
-            import hvac  # local import — optional dep
+            import hvac
         except ImportError as exc:  # pragma: no cover — packaged at install
             self.state = ProviderState.ERROR
             raise RuntimeError("hvac is required for the Vault secrets provider") from exc
 
-        # I-09 (15.2.1): a private CA bundle path, otherwise the default trust store.
         verify: str | bool = self._ca_cert or True
         self._client = hvac.Client(url=self._url, token=self._token, verify=verify)
         if not self._client.is_authenticated():
@@ -86,15 +85,13 @@ class VaultSecretsProvider(SecretsProvider):
                 mount_point=self._mount,
                 raise_on_deleted_version=True,
             )
-        except Exception as exc:  # noqa: BLE001 — hvac raises broad exceptions
+        except Exception as exc:
             logger.warning("vault read failed for %s: %s", name, exc)
             return None
         data = (response or {}).get("data", {}).get("data") or {}
         if field is not None:
             value = data.get(field)
             return None if value is None else str(value)
-        # Return a deterministic string representation when no field is given.
-        # Callers should normally include a field component.
         if not data:
             return None
         if len(data) == 1:
@@ -110,7 +107,7 @@ class VaultSecretsProvider(SecretsProvider):
         client: Any = self._client
         try:
             response = client.secrets.kv.v2.list_secrets(path="", mount_point=self._mount)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.warning("vault list failed: %s", exc)
             return []
         return list(response.get("data", {}).get("keys", []) or [])
@@ -118,7 +115,7 @@ class VaultSecretsProvider(SecretsProvider):
     async def test(self) -> tuple[bool, str | None]:
         try:
             await self.connect()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return False, str(exc)
         return True, None
 

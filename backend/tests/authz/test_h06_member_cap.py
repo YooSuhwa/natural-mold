@@ -34,7 +34,7 @@ async def test_adding_a_member_beyond_the_limit_is_429_members(
     tenant_members_fixture: TenantMembersFixture,
 ) -> None:
     fixture = tenant_members_fixture
-    await _cap(fixture.db, fixture.tenant, 3)  # admin, peer admin, member
+    await _cap(fixture.db, fixture.tenant, 3)
     session = await fixture.login(fixture.admin)
     response = await fixture.client.post(
         f"/api/tenants/{fixture.tenant.id}/members",
@@ -48,7 +48,7 @@ async def test_adding_a_member_beyond_the_limit_is_429_members(
     member = await fixture.db.get(TenantMember, (fixture.tenant.id, fixture.target.id))
     assert member is None
 
-    await _cap(fixture.db, fixture.tenant, None)  # no limit: unchanged behaviour
+    await _cap(fixture.db, fixture.tenant, None)
     retry = await fixture.client.post(
         f"/api/tenants/{fixture.tenant.id}/members",
         json={"user_id": str(fixture.target.id)},
@@ -83,7 +83,7 @@ async def test_inviting_a_new_person_needs_room_but_a_member_does_not(
     )
     assert response.status_code == 429, response.text
     assert response.json()["error"]["details"]["kind"] == "members"
-    await require_invite_capacity(db, tenant.id, org_fixture.user.email.upper())  # a member
+    await require_invite_capacity(db, tenant.id, org_fixture.user.email.upper())
     with pytest.raises(AppError) as caught:
         await require_member_capacity(db, tenant.id)
     assert caught.value.status == 429

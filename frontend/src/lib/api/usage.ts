@@ -22,12 +22,6 @@ export const usageApi = {
     ),
   summary: (period?: string) =>
     apiFetch<UsageSummary>(`/api/usage/summary${period ? `?period=${period}` : ''}`),
-  /**
-   * GET /api/usage/daily — daily aggregated spend (M10).
-   *
-   * `group_by='date'` returns rows keyed by day (date populated, target_id null).
-   * `group_by='target'` returns rows keyed by target id (date null, target_id populated).
-   */
   daily: (params: UsageDailyParams) =>
     apiFetch<UsageDailyEntry[]>(`/api/usage/daily?${buildDailyQuery(params)}`),
 }

@@ -151,7 +151,6 @@ async def test_execute_in_skill_keeps_curl_from_reading_a_curlrc_in_the_scripts_
     assert not diverted.exists()
 
 
-# What a host-mode script or its client library keeps under ``~``, the run's skill copy.
 _SKILL_HOME_FILES = {
     ".netrc": "machine api login owner password derived-netrc-token",
     ".config/demo/session.json": '{"session": "derived-session-token"}',
@@ -181,8 +180,6 @@ async def test_execute_in_skill_keeps_curl_file_urls_out_of_the_scripts_home(
     for name, body in {**_SKILL_HOME_FILES, **package}.items():
         (copy / name).parent.mkdir(parents=True, exist_ok=True)
         (copy / name).write_text(body)
-    # scripts/link leads one level deeper. curl drops ``..`` before it follows links, so to it
-    # scripts/link/../.. is the copy's top; following the link first gives scripts/.
     (copy / "scripts" / "sub" / "deeper").mkdir(parents=True)
     (copy / "scripts" / "link").symlink_to(copy / "scripts" / "sub" / "deeper")
     descriptor = SkillRuntimeDescriptor(

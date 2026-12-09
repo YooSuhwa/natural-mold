@@ -69,9 +69,6 @@ async def _events(db: AsyncSession, action: str) -> list[AuditEvent]:
     return list(found)
 
 
-# --- reading and saving --------------------------------------------------------------
-
-
 async def test_without_a_saved_row_the_environment_applies(
     client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -97,13 +94,12 @@ async def test_saving_overrides_the_environment_and_is_audited(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings, "guardrail_pii_model_url", ENV_URL)
-    assert (await model_settings.current()).url == ENV_URL  # cached before the change
+    assert (await model_settings.current()).url == ENV_URL
 
     resp = await client.put(BASE, json={"enabled": True, "url": " http://10.0.0.5:8095/ "})
 
     assert resp.status_code == 200, resp.text
     assert (resp.json()["source"], resp.json()["url"]) == ("saved", "http://10.0.0.5:8095/")
-    # Saving clears the cache: the next check already uses the new address.
     assert await model_settings.current() == model_settings.ModelService(
         True, "http://10.0.0.5:8095/", "saved"
     )
@@ -252,9 +248,6 @@ async def test_only_a_system_bearer_credential_is_accepted(
     assert await db.get(GuardrailModelSetting, SINGLETON_ID) is None
 
 
-# --- connection test ----------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("handler", "expected"),
     [
@@ -328,9 +321,6 @@ async def test_the_probe_uses_the_chosen_credential_and_does_not_save(
     assert await db.get(GuardrailModelSetting, SINGLETON_ID) is None
 
 
-# --- access and the cache -------------------------------------------------------------
-
-
 @pytest.fixture
 async def non_super_client():
     from httpx import ASGITransport
@@ -371,7 +361,7 @@ async def test_other_workers_see_a_change_within_the_cache_window(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert (await model_settings.current()).source == "environment"
-    async with TestSession() as db:  # another worker saved it
+    async with TestSession() as db:
         db.add(GuardrailModelSetting(id=SINGLETON_ID, enabled=False, url=""))
         await db.commit()
 

@@ -54,7 +54,6 @@ def _resume_lineage(run: ConversationRun | _ResumeOrigin) -> Select[tuple[UUID]]
         .where(ConversationRun.id == run.id)
         .cte("child_run_lineage", recursive=True)
     )
-    # UNION (distinct) is also safe if a corrupt row contains a cycle.
     lineage = lineage.union(
         select(ConversationRun.id, ConversationRun.source, ConversationRun.parent_run_id)
         .join(lineage, ConversationRun.id == lineage.c.parent_run_id)
@@ -131,8 +130,6 @@ async def begin_child_task(
         raise ChildTaskStopped("revoked")
     legacy = all(mode is None for mode in pins.values())
     if legacy or not allow_create:
-        # Original pre-feature invocations continue through their normal handler.
-        # A lost pin on an already-bound invocation must never open that path.
         scoped_run = await db.get(ConversationRun, run_id)
         if scoped_run is None:
             raise ChildTaskStopped("revoked")
@@ -152,7 +149,6 @@ async def begin_child_task(
     if run.conversation_id != conversation_id:
         raise ChildTaskStopped("revoked")
 
-    # A chat's run row serializes registrations, including parallel calls from siblings.
     query = select(ConversationChildTask).where(ConversationChildTask.tool_call_id == tool_call_id)
     with claimed_locks(db):
         child = await db.scalar(
@@ -391,10 +387,7 @@ async def settle_parent_children(db: AsyncSession, run: ConversationRun) -> None
     }.get(run.status)
     if status is None:
         return
-    # Parent run lock is already held. Every writer locks parent first.
     with claimed_locks(db):
-        # Queue recovery and cancellation may hold only the run ID and status.
-        # Fetch the private lineage coordinates only when this run resumes a parent.
         result = await db.execute(
             select(
                 ConversationRun.id,

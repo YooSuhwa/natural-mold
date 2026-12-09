@@ -38,7 +38,5 @@ class RecoverySafeReadTool(StructuredTool):
         result = await super()._arun(*args, config=config, run_manager=run_manager, **kwargs)
         callback = _before_read_return.get()
         if callback is not None:
-            # BaseTool.arun calls on_tool_end after this returns but before the outer
-            # agent middleware regains control. Include only the typed tool result.
             await callback(self.name, result)
         return result

@@ -123,7 +123,6 @@ export function projectMcpApp(
   }
 }
 
-/** Adds only the assistant-ui metadata consumed by the installed MCP Apps renderer. */
 export function attachMcpAppsMetadata(
   messages: readonly ThreadMessage[],
 ): readonly ThreadMessage[] {

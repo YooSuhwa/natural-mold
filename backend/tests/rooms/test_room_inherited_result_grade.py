@@ -17,8 +17,8 @@ from tests.conftest import TestSession
 from tests.rooms.direct_work_fixture import DirectWork
 from tests.rooms.room_model_supplement_fixture import start_supplement_room
 from tests.rooms.room_result_grade_fixture import assert_run_output_grade
-from tests.rooms.test_room_followup_versions import _replacement  # noqa: PLC2701
-from tests.rooms.test_room_retry_versions import _send, _start_first_run, scene  # noqa: PLC2701
+from tests.rooms.test_room_followup_versions import _replacement
+from tests.rooms.test_room_retry_versions import _send, _start_first_run, scene
 
 __all__ = ["scene"]
 

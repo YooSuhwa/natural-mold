@@ -24,7 +24,6 @@ class RequestContextMiddleware:
                 headers = MutableHeaders(scope=message)
                 headers["X-Request-Id"] = request_id
                 headers.update(room_response_headers(scope["path"]))
-            # A Room's next per-frame authorization starts only when this send returns.
             await send(message)
 
         await self.app(scope, receive, send_with_headers)

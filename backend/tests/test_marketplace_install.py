@@ -89,7 +89,6 @@ async def _make_published_skill_item(
 ) -> tuple[MarketplaceItem, MarketplaceVersion]:
     """Build a published skill item + version with snapshot bytes on disk."""
 
-    # Snapshot is a directory containing a SKILL.md file (package kind).
     import asyncio
 
     await asyncio.to_thread(_seed_snapshot, storage_path)
@@ -136,11 +135,6 @@ async def _make_published_skill_item(
     return item, version
 
 
-# ---------------------------------------------------------------------------
-# Tests
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_install_creates_skill_and_installation(
     client: AsyncClient, db: AsyncSession, tmp_path: Path
@@ -166,13 +160,11 @@ async def test_install_creates_skill_and_installation(
         assert body["installed_skill_id"] is not None
         assert body["is_dirty"] is False
 
-        # Installed skill row exists and filesystem snapshot was copied.
         skill = await db.get(Skill, uuid.UUID(body["installed_skill_id"]))
         assert skill is not None
         assert skill.user_id == TEST_USER_ID
         assert skill.source_marketplace_item_id == item.id
         assert skill.origin_kind in ("community", "imported_by_me")
-        # Filesystem assertions go via a sync helper to satisfy ASYNC240.
         import asyncio
 
         from app.storage.paths import resolve_data_path
@@ -181,7 +173,7 @@ async def test_install_creates_skill_and_installation(
         exists, has_skill_md = await asyncio.to_thread(
             _check_skill_files, resolve_data_path(skill.storage_path)
         )
-        assert exists  # package storage_path is dir
+        assert exists
         assert has_skill_md
 
 
@@ -278,7 +270,6 @@ async def test_install_reuse_returns_existing_installation(
 
     assert r1.status_code == 201
     assert r2.status_code == 201
-    # Same installation row — reuse_or_update is idempotent.
     assert r1.json()["id"] == r2.json()["id"]
 
 
@@ -349,7 +340,6 @@ async def test_delete_installation_soft_then_hard(
         installation_id = r1.json()["id"]
         skill_id = uuid.UUID(r1.json()["installed_skill_id"])
 
-        # Soft delete — installation marked uninstalled, skill row stays.
         r2 = await client.delete(f"/api/marketplace/installations/{installation_id}")
         assert r2.status_code == 204
 
@@ -358,7 +348,6 @@ async def test_delete_installation_soft_then_hard(
     assert inst.install_status == "uninstalled"
     assert (await db.get(Skill, skill_id)) is not None
 
-    # Hard delete — cascades into the skill row + filesystem.
     with patch.object(skill_service.settings, "data_root", str(tmp_path)):
         r3 = await client.delete(
             f"/api/marketplace/installations/{installation_id}",
@@ -366,7 +355,6 @@ async def test_delete_installation_soft_then_hard(
         )
     assert r3.status_code == 204
 
-    # Re-query — both gone.
     rows = (
         await db.execute(
             select(MarketplaceInstallation).where(

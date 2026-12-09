@@ -48,7 +48,6 @@ class WorkflowSummary(BaseModel):
 
 class WorkflowDetail(WorkflowSummary):
     draft_definition: dict[str, Any]
-    # Sharing (starts plan 3.3): what the caller may do here, and whether it owns it.
     my_permissions: list[str] = Field(default_factory=list)
     is_owner: bool = True
 
@@ -98,9 +97,7 @@ class WorkflowRunSummary(BaseModel):
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
-    # Started by a chat's workflow tool (workflow-tool-plan 3.4): the conversation it came from.
     parent_conversation_id: uuid.UUID | None = None
-    # manual | chat_tool | schedule | webhook (workflow-starts-sharing-plan 3.1-3.2).
     started_from: str = "manual"
 
 
@@ -111,7 +108,6 @@ class WorkflowStepRunOut(BaseModel):
     position: int
     node_id: str
     node_type: str
-    # Loop round (workflow-loop-plan 3.3): 1, then +1 each time a loop runs the node again.
     round: int = 1
     status: str
     branch: str | None
@@ -121,14 +117,11 @@ class WorkflowStepRunOut(BaseModel):
     conversation_id: uuid.UUID | None
     started_at: datetime | None
     finished_at: datetime | None
-    # A child row (workflow-nodes-plan 3.1): one agent of a for_each/parallel step, keyed by
-    # item index or branch name. The run's chain is the rows without a parent.
     parent_step_id: uuid.UUID | None = None
     branch_key: str | None = None
 
 
 class WorkflowRunDetail(WorkflowRunSummary):
-    # The agent of the conversation that started it (the run page links back to the chat).
     parent_agent_id: uuid.UUID | None = None
     input: dict[str, Any]
     output: dict[str, Any] | None
@@ -202,9 +195,6 @@ class AgentWorkflowTool(BaseModel):
     broken_reason: str | None = None
 
 
-# --- schedules and webhooks (workflow-starts-sharing-plan 3.1-3.2) ---------------------
-
-
 class WorkflowScheduleIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     kind: Literal["interval", "cron", "once"]
@@ -259,7 +249,6 @@ class WorkflowWebhookOut(BaseModel):
 
 
 class WorkflowWebhookCreated(WorkflowWebhookOut):
-    # Shown once: only its hash is kept.
     token: str
 
 

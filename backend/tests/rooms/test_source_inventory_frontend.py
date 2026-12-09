@@ -11,7 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 
-from rooms_contract.source_inventory_frontend import (  # noqa: E402
+from rooms_contract.source_inventory_frontend import (
     MANIFEST,
     ROOT,
     WIRE_SOURCE,
@@ -25,12 +25,10 @@ def test_each_reviewed_expression_detects_a_changed_origin(row: dict) -> None:
     file, expression = row["file"], row["expression"]
     original = (ROOT / file).read_text()
     pattern = re.escape(expression).replace(r"\ ", r"\s+")
-    # Some complete statements also occur inside a different reviewed conditional.
     match = re.search(rf"^[ \t]*{pattern}[ \t]*$", original, re.MULTILINE) or re.search(
         pattern, original
     )
     if match:
-        # A union or chained lookup may span several lines in the real source.
         changed = re.sub(
             r"'room'|source|Source|run_path|room_id|assignment_id|conversationId|conversation_id|conversations"
             r"|isRoomApprovalNotification|projects|mroom1|mctl1|threadId|roomId|runId|assignmentId"
@@ -44,7 +42,6 @@ def test_each_reviewed_expression_detects_a_changed_origin(row: dict) -> None:
         )
         mutated = original[: match.start()] + changed + original[match.end() :]
     else:
-        # Wire fields are qualified by interface, since several are named "source".
         span = next(
             match.span(2)
             for match in WIRE_SOURCE.finditer(original)

@@ -70,8 +70,6 @@ def set_auth_cookies(
         refresh_token,
         **_common_kwargs(settings.refresh_token_expire_days * 86400, http_only=True),
     )
-    # CSRF is intentionally not HttpOnly — the SPA reads it from
-    # ``document.cookie`` and echoes via ``X-CSRF-Token``.
     response.set_cookie(
         settings.cookie_name_csrf,
         csrf_token,

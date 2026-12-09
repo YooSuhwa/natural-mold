@@ -67,7 +67,6 @@ function parseReviewConfig(value: unknown): ReviewConfig | null {
     .map((item) => decisionType(item))
     .filter((item): item is DecisionType => item !== null)
   if (allowed.length === 0) return null
-  // 스킬 빌더 AD-4 — 백엔드 wire가 주입한 세션 동의 플래그를 보존한다.
   const sessionConsent = value.session_consent_eligible === true
   return sessionConsent
     ? { action_name: actionName, allowed_decisions: allowed, session_consent_eligible: true }
@@ -173,8 +172,6 @@ export function standardPayloadsFromInterrupts(
   for (const [index, interrupt] of interrupts.entries()) {
     const payload = standardPayloadFromInterrupt(interrupt, index)
     if (!payload) continue
-    // Older checkpoints reused their first interrupt ID on every auth attempt.
-    // A retry in current LangGraph carries its request ID and a new ID for respond().
     const requestId = payload.auth_request_id ?? payload.interrupt_id
     const existing = byRequest.get(requestId)
     if (existing) {

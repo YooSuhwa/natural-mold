@@ -92,7 +92,6 @@ function VisibleUserMessage() {
   const fromInbox = useAuiState((s) => s.message.metadata?.custom?.isInboxInput === true)
   const isInboxMessage =
     fromInbox || (wireId && inboxIds.has(wireId)) || (messageId && inboxIds.has(messageId))
-  // An agent sent this one: it is not the user's to edit or branch from.
   if (isInboxMessage) {
     return (
       <div
@@ -194,8 +193,6 @@ function AssistantMessage() {
   const position = useAuiState((s) =>
     steeredAnswerPosition(s.thread.messages, s.message.index, liveSteerIds),
   )
-  // The SDK streams TEXT_MESSAGE frames into assistant slots even for a user frame.
-  // Use the root user event or restored profile to identify supplemental instructions.
   if (steer) return <UserMessage />
   const isFailedNotice = terminalNotice === 'failed'
   const metaRow = isFailedNotice ? null : (

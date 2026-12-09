@@ -80,7 +80,6 @@ it.each([
       this: MoldyAgUiAgent,
       ...args
     ) {
-      // Hold the transport before it gets a chance to clear the SDK's synchronous append.
       await release.promise
       return originalRun.apply(this, args)
     })
@@ -368,8 +367,6 @@ it('offers a native answer only after its checkpoint commits and applies the fir
   await waitFor(() => expect(api.snapshotReads).toHaveBeenCalled())
   await user.type(await screen.findByRole('textbox'), question + '{Enter}')
 
-  // The stream has already published RUN_FINISHED.interrupt, but the selected
-  // database read still identifies the parent run as running with no pending slots.
   await waitFor(() => expect(api.observedRunningCheckpoint).toHaveBeenCalled())
   const premature = screen.queryByRole('button', { name: confirmName })
   if (premature) expect(premature).toBeDisabled()
@@ -455,8 +452,6 @@ it('rejects the captured execute_in_skill request only after confirmation', asyn
   await expectIssuerDecision('거부됨')
   reopened.unmount()
 
-  // The tool's error text remains identical. A subsequent authorized read may
-  // withhold its approval record, in which case the decision must disappear.
   api.withholdDecisionEvidence()
   openChat()
   expect(await screen.findByText(answer)).toBeVisible()

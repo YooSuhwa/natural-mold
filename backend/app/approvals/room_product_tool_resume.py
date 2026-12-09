@@ -208,8 +208,6 @@ async def _check_native_tool(
         )
         if checked_slot != slot:
             raise _invalid()
-        # The root origin above verifies the slot and namespace. The current policy has
-        # the original protection semantics, including its detector and mandatory rules.
         call = await news_approval_call(current, native)
         [action] = native["action_requests"]
         if call["args"] != action["args"]:

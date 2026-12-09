@@ -13,7 +13,6 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 async def test_runtime_resources_close_after_real_postgres_use(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given the runner-configured engine and explicit runtime resource owners.
     from app import database
     from app.agent_runtime import checkpointer
     from app.config import settings
@@ -43,7 +42,6 @@ async def test_runtime_resources_close_after_real_postgres_use(
     registry = RunTaskRegistry(worker_instance_id="postgres-lifecycle-probe")
 
     try:
-        # When each resource is opened and closed through its public lifecycle.
         async with database.engine.connect() as connection:
             assert await connection.scalar(text("SELECT 1")) == 1
         await checkpointer.init_checkpointer(settings.database_url_sync, min_size=1, max_size=1)
@@ -55,7 +53,6 @@ async def test_runtime_resources_close_after_real_postgres_use(
         await worker.stop(timeout_seconds=1)
         await database.shutdown_database()
 
-        # Then no owner retains a live resource.
         assert checkpointer._pool is None
         assert checkpointer._checkpointer is None
         assert registry.active_run_ids() == set()

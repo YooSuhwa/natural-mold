@@ -118,7 +118,6 @@ async def test_recovery_delivers_one_confirmed_approval_to_its_native_graph(
         assert accepted.run_id is not None
         lost_launch.assert_awaited_once_with(accepted.run_id)
 
-    # Losing the wake after commit must leave both the sealed resume and its worker job.
     jobs = list(await chat.db.scalars(select(Job).where(Job.type == "conversation.run")))
     assert [job.payload for job in jobs] == (
         [{"run_id": str(accepted.run_id)}] if worker_available else []

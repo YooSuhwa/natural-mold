@@ -20,8 +20,6 @@ async def test_pending_reassignment_survives_input_version_backfill(db: AsyncSes
     request = await db.get_one(RoomRequest, previous.request_id)
     message = await db.get_one(RoomMessage, request.message_id)
     pending = await db.get_one(RoomWorkCommand, accepted.id)
-    # i72 contained the consent terms but no revision fields. i73 supplies v1
-    # for its existing messages, requests and attempts in the same migration.
     pending.snapshot = {
         key: value
         for key, value in pending.snapshot.items()

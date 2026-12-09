@@ -92,7 +92,7 @@ class ReplicaObserver:
         event.listen(self.pool, "checkout", checked_out)
         event.listen(Engine, "before_cursor_execute", statement)
         event.listen(self.pool, "detach", detached)
-        get = self.pool._do_get  # noqa: SLF001 -- count only real QueuePool checkout failures.
+        get = self.pool._do_get
 
         def get_slot() -> Any:
             try:
@@ -101,7 +101,7 @@ class ReplicaObserver:
                 self.timeouts += 1
                 raise
 
-        self.pool._do_get = get_slot  # noqa: SLF001
+        self.pool._do_get = get_slot
 
     def install_result_hold(self) -> None:
         from app.authz.org_context import OrgContext
@@ -116,7 +116,7 @@ class ReplicaObserver:
                 waiting.touch(mode=0o600)
                 try:
                     limit = time.monotonic() + 45
-                    while path.is_file() and time.monotonic() < limit:  # noqa: ASYNC110
+                    while path.is_file() and time.monotonic() < limit:
                         await asyncio.sleep(0.05)
                 finally:
                     waiting.unlink(missing_ok=True)
@@ -144,8 +144,6 @@ class ReplicaObserver:
             self: RoomTimelineAudience, key: RoomStreamKey, member: RoomStreamMember
         ) -> str | None:
             tag = _probe.get()
-            # The producer also invokes for_frame before projection. Only the actual
-            # stream task's decision immediately before a frame yield belongs here.
             if tag is None or _sender.get() is not asyncio.current_task():
                 return await authorize(self, key, member)
             started = time.monotonic_ns()
@@ -301,17 +299,14 @@ class ReplicaObserver:
                 if delay.is_file():
                     waiting.write_text(str(os.getpid()), encoding="ascii")
                     try:
-                        # One slow but functioning local transport. Completing each write before
-                        # the 3s network deadline lets the real backlog reach its own age limit.
                         until = time.monotonic() + 1.4
-                        while delay.is_file() and time.monotonic() < until:  # noqa: ASYNC110
+                        while delay.is_file() and time.monotonic() < until:
                             await asyncio.sleep(0.025)
                     finally:
                         waiting.unlink(missing_ok=True)
                 data, size = sent_data_count(message["body"]), len(message["body"])
                 started = time.monotonic_ns()
                 await send(message)
-                # Keep only frame classification, time and size in the private fault trace.
                 with writes.open("a", encoding="ascii") as out:
                     out.write(f"{started} {time.monotonic_ns()} {size} {data}\n")
                 if not held_cursor and replay.is_file():
@@ -326,7 +321,7 @@ class ReplicaObserver:
                             waiting.write_text(str(os.getpid()), encoding="ascii")
                             try:
                                 until = time.monotonic() + 2.7
-                                while replay.is_file():  # noqa: ASYNC110 -- marker owned by caller
+                                while replay.is_file():
                                     if time.monotonic() >= until:
                                         expired.touch(mode=0o600)
                                         break

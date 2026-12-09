@@ -62,7 +62,6 @@ describe('MemoryRecallChip', () => {
     })
     renderChip(store)
     await user.click(screen.getByText('title'))
-    // 조인 성공 → 원문 복원. 삭제된 기억은 hiddenContent 폴백.
     expect(screen.getByText('한국어로 답변 선호')).toBeInTheDocument()
     expect(screen.getByText('hiddenContent')).toBeInTheDocument()
     expect(screen.queryByText('<redacted>')).not.toBeInTheDocument()
@@ -99,7 +98,6 @@ describe('MemoryRecallChip', () => {
     })
     renderChip(store)
     expect(screen.getByText('count(2)')).toBeInTheDocument()
-    // 접힌 기본 상태.
     expect(screen.queryByText('한국어로 답변 선호')).not.toBeInTheDocument()
     await user.click(screen.getByText('title'))
     expect(screen.getByText('한국어로 답변 선호')).toBeInTheDocument()
@@ -113,11 +111,9 @@ describe('MemoryRecallChip', () => {
     const store = createStore()
     store.set(chatMemoryRecallAtom, {
       'conv-1': [
-        // 사람이 직접 쓴 프로필 줄: 근거 기억이 없어 id가 없다.
         { lineId: 'line-1', scope: 'user', content: '이름은 지수', path: 'profile' },
         { id: 'm2', scope: 'agent', content: '보고서는 표로', path: 'auto' },
         { id: 'm3', scope: 'user', content: 'KTX 선호', path: 'tool' },
-        // PR-B2 이전에 영속된 brief (path 없음).
         { id: 'm4', scope: 'user', content: '옛 회상' },
       ],
     })

@@ -27,7 +27,7 @@ from app.models.conversation import Conversation
 from app.models.message_attachment import MessageAttachment
 from app.models.organization import OrganizationMember
 
-if TYPE_CHECKING:  # app.dependencies imports this module through user_service
+if TYPE_CHECKING:
     from app.authz.grants import GrantService
     from app.authz.resource_lifecycle import LifecycleChange
 
@@ -88,7 +88,7 @@ async def revoke_account_grants(
 ) -> "LifecycleChange":
     """Revoke every active grant naming the account, one organization context each;
     ``actor_id`` (the operator) is the revoker and audit actor."""
-    from app.authz.grants import GrantService  # call-time: import cycle via dependencies
+    from app.authz.grants import GrantService
     from app.authz.resource_lifecycle import LifecycleChange
 
     grants = service or GrantService()

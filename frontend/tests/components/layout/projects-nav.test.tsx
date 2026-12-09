@@ -26,7 +26,6 @@ vi.mock('@/components/ui/sidebar', async (importOriginal) => {
   }
 })
 
-// Simulate Next's same-tab navigation in jsdom, which has no App Router.
 vi.mock('next/link', () => ({
   default: ({
     onNavigate,

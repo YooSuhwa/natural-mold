@@ -78,7 +78,6 @@ async def test_competing_replays_freeze_one_set_and_dispatch_each_target_once(
         assert {item.assignment_id for item in pending} == {row.id for row in attempts}
         assert all(item.status == "pending" and item.input_id is None for item in pending)
 
-    # Each target is picked up by two concurrent workers after the freeze commits.
     dispatches = [*attempts, *reversed(attempts)]
     start = asyncio.Barrier(len(dispatches))
 

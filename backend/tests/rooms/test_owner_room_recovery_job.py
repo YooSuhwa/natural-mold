@@ -63,7 +63,6 @@ async def test_fenced_owner_job_recovers_dirty_room_without_openfga(
         assert list(await db.scalars(periods)) == [TEST_USER_ID]
         await db.refresh(room)
         assert room.membership_check_at is None
-        # The projection outbox takes over when both permissions are enforced.
         authz = AuthzService(UnconsultedClient(), mode="enforce")
         scheduler.register_room_membership_recovery_job()
         assert store.get_job(job_id) is None

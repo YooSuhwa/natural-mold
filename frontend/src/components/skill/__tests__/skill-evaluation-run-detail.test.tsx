@@ -65,8 +65,6 @@ describe('SkillEvaluationRunDetail', () => {
   })
 
   it('shows "토큰 미측정" instead of 0 tokens when usage_metadata was absent', () => {
-    // review R5 — a priced/real run with no usage_metadata must not present 0
-    // tokens as a measured quantity (unknown ≠ zero).
     render(
       <SkillEvaluationRunDetail
         run={completedRun({

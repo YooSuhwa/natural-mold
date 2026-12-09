@@ -7,8 +7,6 @@ import { McpServersPageClient } from '@/app/mcp-servers/_components/mcp-servers-
 import { ApiError } from '@/lib/api/errors'
 import type { McpServer, McpTool } from '@/lib/types/mcp'
 
-/** Plan 13.9 row 6 — MCP: server can_* decides test/edit (hidden from runners);
- * registering (wizard, import) needs cap_register_mcp. */
 const state = vi.hoisted(() => ({
   server: null as unknown,
   error: null as unknown,
@@ -179,7 +177,6 @@ describe('MCP tool review (D11)', () => {
     )
   })
 
-  // G13: reviewing a tool definition is the manager's, not the editor's.
   it.each([
     ['viewer', ['can_use', 'can_view']],
     ['editor', ['can_use', 'can_view', 'can_edit']],
@@ -188,7 +185,6 @@ describe('MCP tool review (D11)', () => {
     state.permissions = permissions
     renderDetail()
 
-    // Wait for the permissions to land before reading what they leave out.
     await waitFor(() =>
       permissions.includes('can_edit')
         ? expect(screen.getByLabelText('자격 증명')).toBeEnabled()
@@ -308,7 +304,6 @@ describe('MCP server detail by permission level', () => {
     expect(await screen.findByRole('button', { name: /테스트/ })).toBeInTheDocument()
     expect(screen.getByLabelText('자격 증명')).toBeEnabled()
     expect(screen.queryByRole('button', { name: '삭제' })).not.toBeInTheDocument()
-    // Server editors set the server's approval default.
     await userEvent.selectOptions(screen.getByLabelText('이 서버 도구의 승인 기본값'), 'never')
     expect(state.approvalDefault).toHaveBeenCalledWith({
       toolId: undefined,

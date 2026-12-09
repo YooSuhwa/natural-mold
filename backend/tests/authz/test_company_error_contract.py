@@ -35,25 +35,17 @@ from app.authz.error_codes import ERRORS, ErrorCode, authorization_error
 def test_company_error_code_has_exact_typed_contract(
     code: ErrorCode, status: int, message: str
 ) -> None:
-    # Given: a Task-3 company error required by the approved route contract.
-    # When: the shared authorization error factory creates its envelope error.
     assert code in ERRORS
     error = authorization_error(code)
-    # Then: status, code, and redacted message are exact.
     assert (error.status, error.code, error.message) == (status, code, message)
 
 
 def test_tenant_namespace_collision_error_does_not_disclose_namespace() -> None:
-    # Given: the internal namespace uniqueness failure required by B12 creation.
-    # When: the shared typed error is constructed.
     error = authorization_error("tenant_namespace_collision")
-    # Then: the message contains no namespace representation.
     assert "tenants/" not in error.message
 
 
 def test_company_audit_actions_have_exact_stable_names() -> None:
-    # Given: B11/B12 changes that must emit auditable events.
-    # When: their action constants are read by a service.
     actions = (
         audit_actions.TENANT_CREATE,
         audit_actions.TENANT_UPDATE,
@@ -68,7 +60,6 @@ def test_company_audit_actions_have_exact_stable_names() -> None:
         audit_actions.TENANT_INVITATION_RESEND,
         audit_actions.TENANT_INVITATION_REISSUE,
     )
-    # Then: each value remains the machine-consumed audit action identifier.
     assert actions == (
         "tenant.create",
         "tenant.update",

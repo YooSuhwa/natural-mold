@@ -75,8 +75,6 @@ def test_cumulative_usage_groups_distinct_calls_and_models_and_discards_replayed
         metadata=metadata,
         usage_metadata={"input_tokens": 7, "output_tokens": 2},
     )
-    # The journal deduplicates equal raw assistant IDs and counts globally.
-    # The child's current provider observation still contributes its own call.
     record(
         tracker,
         "b",

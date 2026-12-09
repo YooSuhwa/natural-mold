@@ -427,7 +427,6 @@ async def test_stale_remote_allow_cannot_replace_removed_agent_share(db: AsyncSe
     service = enforced(rows)
     original = await room_context_for_run(db, rows.run.id, authz=service)
     assert original.credential_subject_user_id == OTHER_USER_ID
-    # The SQL grant is already retired; this replica still receives the old FGA answer.
     grant.state = "revoked"
     await db.flush()
     with pytest.raises(AppError) as error:

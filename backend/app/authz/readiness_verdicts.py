@@ -22,13 +22,9 @@ from app.models.agent import Agent
 @dataclass(frozen=True, slots=True)
 class LinkVerdicts:
     subject: RunSubject
-    # (planner kind ``tool``/``mcp_tool``/``skill``/``agent``, linked row id) -> reason.
     denied: Mapping[tuple[str, UUID], Reason] = field(default_factory=dict)
     model_denied: bool = False
-    # The planner's effective ``required`` per decided link (partial enforcement forces
-    # a non-owned link of a type not yet enforced to required, as the run does).
     required: Mapping[tuple[str, UUID], bool] = field(default_factory=dict)
-    # FGA objects confirmed here (the credential resolver does not ask them again).
     decided: frozenset[str] = frozenset()
 
     def reason(self, kind: str, target: UUID) -> Reason | None:

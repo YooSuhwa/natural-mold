@@ -27,7 +27,6 @@ pytestmark = pytest.mark.integration
 def test_postgres_writer_cannot_commit_between_verification_and_restoration(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given: a committed m82 migration in a fresh, uniquely named owned schema.
     engine = sa.create_engine(os.environ["INTEGRATION_DATABASE_URL"])
     schema = "authz_rollback_lock_" + uuid4().hex
     preflight_complete, release_restore = Event(), Event()
@@ -69,7 +68,6 @@ def test_postgres_writer_cannot_commit_between_verification_and_restoration(
             try:
                 assert preflight_complete.wait(10), "rollback did not reach its verified window"
 
-                # When: a real second transaction inserts an FK child after preflight.
                 def conflicting_writer() -> None:
                     with engine.begin() as writer:
                         writer.execute(sa.text(f'SET LOCAL search_path TO "{schema}"'))
@@ -88,7 +86,6 @@ def test_postgres_writer_cannot_commit_between_verification_and_restoration(
             finally:
                 release_restore.set()
             pending.result(timeout=10)
-        # Then: no concurrent event committed, and verified rollback restored its originals.
         with engine.begin() as connection:
             connection.execute(sa.text(f'SET LOCAL search_path TO "{schema}"'))
             assert connection.scalar(sa.select(sa.func.count()).select_from(event)) == 0

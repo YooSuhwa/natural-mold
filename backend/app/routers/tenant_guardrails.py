@@ -252,9 +252,6 @@ async def revert_guardrail_template(
     )
 
 
-# --- company policy per tool (tool-governance-plan 3.4) ---------------------------------
-
-
 @router.get("/tool-policies", response_model=ToolPolicyListOut)
 @authz_policy(SELF)
 async def list_tool_policies(
@@ -301,9 +298,6 @@ async def preview_tool_policy_impact(
     context: TenantAdminContext = Depends(company_context),
 ) -> ToolPolicyImpactOut:
     return await tool_policies_admin.impact(db, context, resource_key, payload)
-
-
-# --- who may register tools, MCP servers, skills, agents (tool-governance-plan 3.6) -----
 
 
 @router.get("/registration", response_model=RegistrationSettingsOut)

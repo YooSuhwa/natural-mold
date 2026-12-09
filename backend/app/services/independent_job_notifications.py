@@ -22,8 +22,6 @@ logger = logging.getLogger(__name__)
 
 
 async def lock_job_for_terminal(db: AsyncSession, run_id: UUID) -> IndependentChatJob | None:
-    # Cancellation takes the job lock before its run lock. The worker follows the
-    # same order so the committed decision wins even when both arrive together.
     return await db.scalar(
         select(IndependentChatJob)
         .join(Conversation, Conversation.id == IndependentChatJob.child_conversation_id)
@@ -86,8 +84,6 @@ async def project_job_terminal(
 
     from app.services.chat_notification_outbox import enqueue_independent_completion
 
-    # The job delegates a request with no designated output file. Link to the
-    # child's exact completed run, which retains its replies and artifact links.
     job.pending_approval_run_id = None
     await enqueue_independent_completion(
         db,
@@ -120,16 +116,12 @@ async def reconcile_job_approval(db: AsyncSession, job_id: UUID, context: OrgCon
         if run and run.id == job.pending_approval_run_id and run.status == "interrupted":
             rows = await record_independent_approvals(db, job=job, run=run, context=context)
             if rows is None:
-                # The owning interrupt isn't visible yet. Retry on the next pass.
                 return False
     job.pending_approval_run_id = None
     return True
 
 
 async def recover_independent_job_approvals() -> None:
-    # Read routing identifiers in index order, then access the checkpoint and
-    # approval in the job owner's scoped session. An unavailable checkpoint
-    # must not block later jobs or another tenant.
     after: UUID | None = None
     while True:
         query = (

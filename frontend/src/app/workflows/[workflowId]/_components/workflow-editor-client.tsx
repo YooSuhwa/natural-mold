@@ -64,7 +64,6 @@ import type { WorkflowAssistResponse } from '@/lib/types/workflow'
 import { cn } from '@/lib/utils'
 
 const AUTOSAVE_MS = 800
-// A proposal that adds, removes or changes this many steps shows its plan before the diff.
 const LARGE_CHANGE = 3
 const DIFF_TONE = {
   added: 'moldy-status-success',
@@ -103,7 +102,6 @@ export function WorkflowEditorClient({ workflowId }: { workflowId: string }) {
       </div>
     )
   }
-  // A reload after a conflict remounts the editor on the server's draft (fresh history).
   return (
     <Editor
       key={`${query.data.id}:${generation}`}
@@ -130,15 +128,12 @@ function Editor({ detail, onReload }: { detail: WorkflowDetail; onReload: () => 
   const router = useRouter()
   const save = useSaveWorkflowDraft(detail.id)
   const publish = usePublishWorkflow(detail.id)
-  // Shared to run only (starts plan 3.3): the draft is read-only and has no issue list.
   const canEdit = detail.my_permissions?.includes('can_edit') ?? true
   const canShare = detail.my_permissions?.includes('can_share') ?? false
   const issues = useWorkflowIssues(detail.id, revision, canEdit)
   const agents = useAgents()
   const definition = history.present
 
-  // Autosave: one request at a time, always from the latest saved revision; edits made
-  // while a save is in flight are sent right after it. A 409 stops saving until reload.
   const latest = useRef<WorkflowDefinition>(detail.draft_definition)
   const saved = useRef<WorkflowDefinition>(detail.draft_definition)
   const revisionRef = useRef(detail.draft_revision)
@@ -302,7 +297,6 @@ function Editor({ detail, onReload }: { detail: WorkflowDetail; onReload: () => 
   }
   const acceptProposal = () => {
     if (!proposed || !proposal) return
-    // The proposal changes the draft it was made on; an edit since then would be lost.
     if (revision !== proposal.response.base_revision || status !== 'saved') {
       toast.error(t('ai.stale'))
     } else {
@@ -466,8 +460,6 @@ function Editor({ detail, onReload }: { detail: WorkflowDetail; onReload: () => 
           <div className="min-h-0 flex-1">
             {review ? (
               <WorkflowCanvas
-                // A new canvas fits the proposal into view; the draft canvas does the same
-                // when the review closes.
                 key="review"
                 definition={review.merged}
                 titleOf={proposalTitleOf}

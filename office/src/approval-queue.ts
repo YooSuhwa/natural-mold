@@ -95,7 +95,6 @@ export class OfficeApprovalQueue {
       const first = await readRoomApprovals(this.roomId, 0, combined);
       let next = first;
       if (previous && first.total === previous.total) {
-        // Offset pages have no generation token. Reconfirm the displayed prefix before appending.
         for (
           let offset = 0;
           offset <= previous.items.length;

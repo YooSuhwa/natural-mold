@@ -57,7 +57,6 @@ async def test_public_share_rechecks_persisted_graph_after_cached_control(
         )
     await db.commit()
     rejected = await share_service.load_share_with_conversation_and_agent(db, link.share_token)
-    # A fresh session must agree with the same persisted capability in a cached session.
     db.expunge_all()
     fresh = await share_service.load_share_with_conversation_and_agent(db, link.share_token)
     assert fresh is None

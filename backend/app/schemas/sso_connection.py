@@ -32,8 +32,6 @@ class _Common(BaseModel):
 
     jit_enabled: bool = False
     default_role: Role = "member"
-    # Without an ``email_verified`` claim (LDAP never sends one) the email is trusted for
-    # attaching to an existing account only when this is on.
     trust_email_claim: bool = False
     group_role_mapping: dict[str, JsonValue] = Field(default_factory=dict)
 

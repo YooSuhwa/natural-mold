@@ -58,8 +58,6 @@ async def test_room_work_receipt_is_absent_from_personal_bell_and_direct_routes(
     await db.refresh(notice)
     assert notice.read_at is None
 
-    # A bell can outlive the outbox row when its conversation is purged.
-    # Without the receipt the personal API cannot establish the work's origin.
     receipt = (await db.scalars(select(ChatNotificationOutbox))).one()
     await db.delete(receipt)
     await db.commit()

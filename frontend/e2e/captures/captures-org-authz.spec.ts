@@ -6,17 +6,6 @@ import { log } from '../helpers/org-authz-api'
 import { seed } from '../helpers/org-authz-seed'
 import { runOrgAuthzTour, tourContext, type ScreenOptions } from '../helpers/org-authz-tour'
 
-/**
- * Org-authz capture tour (U-01..U-04, E-04, G-04/G-05, H-01..H-08). Gated by
- * E2E_CAPTURE_TOUR=1. Needs E2E_SEED_USER_ENABLED=true (seeded super user = company + org
- * admin of the E2E scope). DEPLOYMENT_MODE=multi_tenant gives real platform tenants;
- * without it the U-01 screens are route-played.
- *
- * Real data is seeded over the API. States that only exist in AUTHZ_MODE=enforce
- * (403 permission_required, runner views, readiness/auth cards, access-request inbox) are
- * played over `page.route` the same way the opt-in org-authz specs do. The walk itself is
- * shared with the axe scan (e2e/a11y/org-authz-axe.spec.ts).
- */
 
 const OUT_DIR = path.join('..', 'output', 'captures', 'org-authz')
 const VIEWPORT = { width: 1440, height: 900 } as const
@@ -38,8 +27,6 @@ test.describe('Org-authz screens — capture tour', () => {
         done.push(file)
         return
       }
-      // The app shell scrolls an inner container, so `fullPage` alone stays at the
-      // viewport: grow the viewport by the inner overflow, capture, then restore.
       const overflow = await target.evaluate(() => {
         let extra = 0
         for (const el of Array.from(document.querySelectorAll<HTMLElement>('*'))) {

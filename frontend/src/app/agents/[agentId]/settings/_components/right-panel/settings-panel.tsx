@@ -25,7 +25,6 @@ interface SettingsPanelProps {
   onRuntimePolicyChange?: (value: RuntimePolicyV1 | null) => void
   modelContextWindow: number | null
   showSharedMemo: boolean
-  /** The draft's connected subagents, for the background-run settings. */
   subAgentIds?: ReadonlySet<string>
 }
 
@@ -54,7 +53,6 @@ export function SettingsPanel({
   }
 
   function handleRemove() {
-    // 이미지 제거 API는 다음 PR — placeholder
     toast.info(tc('comingSoon.default'))
   }
 

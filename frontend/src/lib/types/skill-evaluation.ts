@@ -34,16 +34,13 @@ export type SkillEvaluationRunEstimate = {
   readonly estimated_tokens_in?: number
   readonly estimated_tokens_out?: number
   readonly estimated_cost_usd: number
-  /** false → runner 모델 단가 미보유. cost 0은 "무료"가 아니라 "모름". */
   readonly pricing_available?: boolean
   readonly runner_model?: string | null
   readonly uses_baseline_comparison: boolean
 }
 
-/** llm-2 실측 usage rollup — 레거시/deterministic 런은 null. */
 export type SkillEvaluationRunUsage = {
   readonly measured?: boolean
-  /** false → 콜은 했지만 usage_metadata가 없어 토큰 수치가 "미측정"(0 아님). */
   readonly tokens_measured?: boolean
   readonly model_calls?: number
   readonly tokens_in?: number

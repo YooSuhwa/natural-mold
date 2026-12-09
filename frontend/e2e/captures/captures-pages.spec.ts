@@ -8,11 +8,6 @@ import {
   settle,
 } from './_capture-helpers'
 
-/**
- * Wave 2 — page/route capture tour. Navigates every authenticated surface and
- * screenshots it. Each page is wrapped so one bad surface never aborts the rest.
- * Gated by E2E_CAPTURE_TOUR=1. Needs E2E_SEED_USER_ENABLED=true for operator pages.
- */
 
 const WAVE = 'wave2-pages'
 
@@ -48,8 +43,6 @@ const OPERATOR_PAGES: ReadonlyArray<readonly [string, string]> = [
 ]
 
 async function tourCapture(page: Page, url: string, file: string): Promise<void> {
-  // Best-effort with a retry: Next dev compiles each route on first visit, so a
-  // cold heavy route (dashboard, builder) can exceed the first goto budget.
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     try {
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90_000 })

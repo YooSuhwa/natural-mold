@@ -15,7 +15,6 @@ import { http, HttpResponse } from 'msw'
 import { server } from '../setup'
 import { mockAgent, mockConversation, mockMessageList } from '../mocks/fixtures'
 
-// Mock scrollIntoView for jsdom
 Element.prototype.scrollIntoView = vi.fn()
 
 const mockPush = vi.fn()
@@ -37,14 +36,12 @@ vi.mock('next/link', () => ({
   ),
 }))
 
-// Override: pins useParams/usePathname to the chat route fixture.
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: mockPush, replace: mockReplace }),
   useParams: () => ({ conversationId: 'conv-1' }),
   usePathname: () => '/agents/agent-1/conversations/conv-1',
 }))
 
-// Mock React.use() for params Promise
 vi.mock('react', async () => {
   const actual = await vi.importActual('react')
   return {
@@ -93,7 +90,6 @@ vi.mock('@/lib/hooks/use-conversations', () => ({
     mockUpsertConversationNavigatorCache(...args),
   invalidateConversationNavigators: (...args: unknown[]) =>
     mockInvalidateConversationNavigators(...args),
-  // W2-7 follow-up 고스트 — 페이지 테스트에선 제안 fetch를 no-op으로.
   useFollowupSuggestionMutation: () => ({
     mutateAsync: async () => ({ suggestion: null }),
   }),

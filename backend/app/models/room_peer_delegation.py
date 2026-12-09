@@ -68,7 +68,6 @@ class RoomPeerDelegation(_RoomChild, Created, Base):
     request_id: Mapped[UUID] = mapped_column()
     parent_task_id: Mapped[UUID] = mapped_column()
     parent_assignment_id: Mapped[UUID] = mapped_column()
-    # Preserve the originating worker identity across physical run retention.
     parent_run_id: Mapped[UUID] = mapped_column()
     owner_generation: Mapped[int] = mapped_column()
     target_roster_id: Mapped[UUID] = mapped_column()

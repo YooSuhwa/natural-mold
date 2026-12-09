@@ -46,7 +46,6 @@ def _encoded(messages: Sequence[BaseMessage]) -> bytes:
 
 
 def _large_batch() -> list[ToolMessage]:
-    # Distinct tool results cross chunk boundaries, including a multibyte code point.
     return [
         ToolMessage(
             content=(f"업체 {i}의 가격·자료출처 🔍\n" * 8000) + f"결론 {i}",
@@ -181,7 +180,6 @@ def test_wrong_scope_cannot_read_or_link_to_archive(tmp_path: Path) -> None:
             other.archive_compaction(
                 "new-cp", [AIMessage(content="후속")], previous_file_path=archive
             )
-        # Knowing the leaf cannot substitute for permission on the physical actor directory.
         forged = archive.replace(backend.artifacts_root, other.artifacts_root)
         assert other.read(forged).error
 
@@ -249,7 +247,7 @@ def test_rollback_reuses_verifiable_prefix_and_later_legacy_turns_follow_deletio
 
     native = create_summarization_middleware(FakeListChatModel(responses=["요약"]), resumed)
     appended = HumanMessage(content="세 번째 근거", id="new")
-    payload = native._aoffload_to_backend(resumed, [appended], session)  # noqa: SLF001
+    payload = native._aoffload_to_backend(resumed, [appended], session)
     assert asyncio.run(payload) == legacy
     assert resumed.archive_checkpoint_to_legacy(prior, session, [restored]) == legacy
 

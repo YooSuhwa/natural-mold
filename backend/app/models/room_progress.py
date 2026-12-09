@@ -54,7 +54,6 @@ class RoomProgressSource(_RoomChild, Created, Base):
             name="fk_room_progress_trace",
             ondelete="CASCADE",
         ),
-        # Link each newer revision to the same progress identity, physical run and worker fence.
         ForeignKeyConstraint(
             ["progress_id", "run_id", "owner_generation", "previous_version"],
             [

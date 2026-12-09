@@ -58,7 +58,7 @@ class RunTokenMiddleware:
 def run_claims() -> tokens.RunClaims:
     request = get_http_request()
     claims = getattr(request.state, "moldy_claims", None)
-    if not isinstance(claims, tokens.RunClaims):  # only RunTokenMiddleware sets it
+    if not isinstance(claims, tokens.RunClaims):
         raise TypeError("tool reached without a verified run token")
     return claims
 
@@ -79,7 +79,7 @@ async def healthz(_request: Request) -> Response:
 
 
 def create_app() -> Starlette:
-    tokens.secret()  # fail at start, not at the first call, when the secret is missing
+    tokens.secret()
     diagnostics = diagnostics_server().http_app(path="/", stateless_http=True, json_response=True)
 
     @contextlib.asynccontextmanager
@@ -91,7 +91,6 @@ def create_app() -> Starlette:
         routes=[
             Route("/healthz", healthz),
             Mount(f"/mcp/{DIAGNOSTICS}", app=RunTokenMiddleware(diagnostics, server=DIAGNOSTICS)),
-            # The gateway relay to external MCP servers (relay.py checks its own tokens).
             Mount("/relay", app=relay),
         ],
         lifespan=lifespan,

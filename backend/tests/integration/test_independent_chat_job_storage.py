@@ -49,7 +49,6 @@ def _seed(db: Session, tenant: UUID) -> Handoffs:
     scope = {"tenant_id": tenant, "org_id": org.id, "user_id": user.id}
 
     def seed_agent(name: str) -> sa.Row[tuple[UUID, str]]:
-        # Inbox migration tests also seed these rows at the older i67 schema.
         agent_id = uuid4()
         statement = (
             sa.insert(Agent)
@@ -141,8 +140,6 @@ def test_native_uniqueness_and_parent_deletion(lab: RlsLab) -> None:
         first.source_child_task_id = uuid4()
         db.flush()
 
-        # Initially both rows had NULL source IDs. A real source and each stable
-        # handoff identity are single-use, regardless of the client process.
         for field, constraint in (
             ("request_id", "uq_independent_chat_jobs_request"),
             ("source_child_task_id", "uq_independent_chat_jobs_source_task"),
@@ -237,8 +234,6 @@ def test_migration_recreates_model_constraints(
     table = IndependentChatJob.__table__
     assert isinstance(table, sa.Table)
     with Session(lab.admin) as db, db.begin():
-        # This database belongs to this test module. Isolate the orphan case
-        # from any still-linked children created by earlier tests.
         db.execute(sa.delete(Conversation).where(Conversation.source == "independent_job"))
         existing = _seed(db, lab.tenant_a)
         db.execute(sa.delete(Conversation).where(Conversation.id == existing.parent))
@@ -249,8 +244,6 @@ def test_migration_recreates_model_constraints(
     with pytest.raises(RuntimeError, match="Cannot downgrade while independent child"):
         command.downgrade(config, revision.down_revision)
     assert sa.inspect(lab.admin).has_table(table.name)
-    # The lab owns an isolated database. Remove the test's child conversations
-    # before checking that an empty installation can be rolled back.
     with lab.admin.begin() as db:
         db.execute(sa.delete(Conversation).where(Conversation.source == "independent_job"))
     command.downgrade(config, revision.down_revision)

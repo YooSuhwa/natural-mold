@@ -93,7 +93,6 @@ describe('DeepAgentsStatePanel', () => {
     expect(onOpenPreview).toHaveBeenCalledWith(previewState.files[0])
     expect(onCopyFile).toHaveBeenCalledWith(previewState.files[0])
     expect(onDownloadFile).toHaveBeenCalledWith(previewState.files[0])
-    // Downloads go through apiFetchBinary (plan 13.10), not a bare href.
     expect(downloadApiFile).toHaveBeenCalledWith(
       'http://localhost:8001/api/artifacts/artifact-md/download',
       expect.any(String),
@@ -124,10 +123,8 @@ describe('DeepAgentsStatePanel', () => {
   it('hides the todos section but keeps files when showTodos is false', () => {
     render(<DeepAgentsStatePanel state={state} showTodos={false} />)
 
-    // Todos are deferred to the message "Plan" card, so they do not render here.
     expect(screen.queryByText('작업 목록')).not.toBeInTheDocument()
     expect(screen.queryByText('Plan work')).not.toBeInTheDocument()
-    // Files stay live-only and remain visible.
     expect(screen.getByText('파일')).toBeInTheDocument()
   })
 

@@ -1,4 +1,3 @@
-/** Existing Rooms invitations and agent-owned outfits through the public Room and Office UIs. */
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { enterOffice, expect, loginOfficeContext } from './office_live_session.mjs'
@@ -10,7 +9,6 @@ const row = (page, id) => page.locator('[data-office-roster-id="' + id + '"]')
 const api = (room) => '/api/rooms/' + room
 const outfitPath = (room, id) => api(room) + '/agents/' + id + '/appearance'
 
-// An agent's original uncustomized palette is fixed by its ID across releases and rooms.
 function expectedDefault(id) {
   let hash = 2166136261
   for (const char of id) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619)
@@ -56,7 +54,6 @@ async function remove(page, room, id, name) {
 }
 
 async function captureFirstLooks(page, ids) {
-  // Read the first configuration reported by the rendered actor, before any correction on a subsequent frame.
   await page.addInitScript((ids) => {
     const looks = Object.create(null)
     window.__officeStaffFirstLooks = looks
@@ -201,7 +198,6 @@ export async function runOfficeLiveStaff(browser, fixture, output) {
     await expect(worker).toHaveAttribute('data-office-seat', seat)
     await expect(worker).toHaveAttribute('data-office-work-pose', status)
     await expect(worker).toHaveAttribute('data-office-hand-visible', String(status !== 'running'))
-    // Refocus the already-open second room; the recipient revalidates its own view.
     await mobile.bringToFront()
     await expect.poll(() => look(mobile, working), timing).toEqual(updated.appearance)
     await expect(actor(mobile, working)).toHaveAttribute('data-office-seat', siblingSeat)
@@ -215,8 +211,6 @@ export async function runOfficeLiveStaff(browser, fixture, output) {
 
     await desktop.bringToFront()
     const heading = desktop.locator('[data-office-panel-title]')
-    // Removing another member invalidates the whole roster. Hide private details until
-    // the new roster confirms the selected employee, then restore their panel and focus.
     await row(desktop, working).click()
     await expect(heading).toHaveText(names[working] + ' 업무', timing)
     await expect(heading).toBeFocused(timing)
@@ -230,7 +224,6 @@ export async function runOfficeLiveStaff(browser, fixture, output) {
     await expect(heading).toHaveText(names[working] + ' 업무', timing)
     await expect(heading).toBeFocused(timing)
 
-    // An employee actually removed from the fresh roster cannot regain a panel.
     await row(desktop, fresh).click()
     await expect(heading).toHaveText(names[fresh] + ' 업무', timing)
     await expect(heading).toBeFocused(timing)

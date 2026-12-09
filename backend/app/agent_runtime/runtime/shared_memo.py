@@ -68,12 +68,11 @@ async def load_shared_memo(cfg: AgentConfig, db: AsyncSession | None) -> SharedM
             )
         if not enabled:
             return SharedMemo()
-        # Prompt injection of the memo must respect the same file boundary as a mounted memo.
         backend = SecureRuntimeFilesystemBackend(root_dir=runtime_data_dir(), virtual_mode=True)
         (file,) = backend.download_files([f"/agents/{agent_id}/AGENTS.md"])
         content = (file.content or b"").decode("utf-8")[:MEMO_PROMPT_MAX_CHARS]
         return SharedMemo(True, content)
-    except Exception:  # noqa: BLE001 — the memo is helpful context, never a hard dependency
+    except Exception:
         logger.warning("shared memo load failed", exc_info=True)
         return SharedMemo()
 
@@ -94,10 +93,9 @@ async def memo_proposals_enabled(cfg: AgentConfig, db: AsyncSession | None) -> b
             settings = await session.scalar(
                 select(Tenant.settings).where(Tenant.id == cfg.org_context.tenant_id)
             )
-        # On unless the company switched it off (the default of both tenant kinds).
         stored = settings.get("memory") if isinstance(settings, dict) else None
         return not (isinstance(stored, dict) and stored.get("shared_memo_proposals") is False)
-    except Exception:  # noqa: BLE001 — without the answer the run simply cannot propose
+    except Exception:
         logger.warning("shared memo proposal policy load failed", exc_info=True)
         return False
 
@@ -106,7 +104,6 @@ def render_shared_memo_prompt(memo: SharedMemo) -> str:
     text = memo.content.strip().replace("<", "‹").replace(">", "›")
     if not memo.enabled or not text:
         return ""
-    # Keep memo line breaks inside the JSON string so they cannot introduce prompt headings.
     data = json.dumps({"notes": text}, ensure_ascii=False).replace("\u2028", "\\u2028")
     data = data.replace("\u2029", "\\u2029").replace("\u0085", "\\u0085")
     return (

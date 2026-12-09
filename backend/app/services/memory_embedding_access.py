@@ -25,8 +25,6 @@ from app.services.system_credential_resolver import open_model_key
 async def _org_model(
     db: AsyncSession, tenant_id: UUID, org_id: UUID, model_id: UUID, *, lock: bool = False
 ) -> tuple[Tenant, Model, CompanyTier] | None:
-    # A worker can process several organizations in a tenant session. Read current policy
-    # from the actual record's organization on every resolution, including after a commit.
     query = (
         select(Tenant, Organization, Model)
         .join_from(Tenant, Organization, Organization.tenant_id == Tenant.id)
@@ -43,8 +41,6 @@ async def _org_model(
         .execution_options(populate_existing=True)
     )
     if lock:
-        # Publication retries a concurrent catalog/lifecycle change; those writers may
-        # acquire tenant and organization rows in different orders.
         query = query.with_for_update(read=True, nowait=True)
     row = (await db.execute(query)).one_or_none()
     if row is None:
@@ -105,8 +101,6 @@ async def _credential(
 def _allows_destination(
     credential: Credential, endpoint: str, key_url: str | None, *, sends_key: bool
 ) -> bool:
-    # A tenant model may use a platform key, but only at that key's intended provider.
-    # For generic gateways the operator selected the endpoint in the credential itself.
     try:
         hosts = tuple(credential.allowed_hosts or ())
         if key_url:
@@ -157,7 +151,7 @@ async def org_embedder_for(
             )
         except SQLAlchemyError:
             raise
-        except Exception:  # noqa: BLE001 - an unreadable service key disables this org's embedding
+        except Exception:
             return None
         if api_key or (key_url and compatible):
             embedder = memory_vectors.bind_embedder(
@@ -167,8 +161,6 @@ async def org_embedder_for(
                 credential, embedder.base_url, key_url, sends_key=bool(api_key)
             ):
                 return embedder
-    # A different platform gateway's optional fallback key must never be sent here.
-    # An unbound, explicitly registered compatible server can still accept a keyless call.
     if keyless:
         return memory_vectors.bind_embedder(
             tenant, model, api_key=None, key_base_url=None, org_id=org_id

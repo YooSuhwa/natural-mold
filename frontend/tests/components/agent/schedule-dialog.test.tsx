@@ -87,7 +87,6 @@ describe('ScheduleForm', () => {
     await user.type(screen.getByLabelText('최대 실행 횟수'), '3')
     await user.click(screen.getByRole('button', { name: '최대 실행 횟수 무제한' }))
 
-    // 17.3: a new schedule pauses itself after 10 failures unless turned off.
     expect(screen.getByLabelText('실패 허용 횟수')).toHaveValue(10)
     await user.clear(screen.getByLabelText('실패 허용 횟수'))
     await user.type(screen.getByLabelText('실패 허용 횟수'), '2')

@@ -48,7 +48,6 @@ async def _locked_target(
     mutation: TenantOrganizationMutation, context: TenantAdminContext, org_id: UUID
 ) -> Organization:
     db = mutation.db
-    # HTML plan API table: archive/restore require can_create_org (company admin).
     await load_tenant_admin_context(
         db, context.actor, TenantAdminTarget(context.tenant.id, "can_create_org")
     )
@@ -113,8 +112,6 @@ async def archive_organization(
             raise authorization_error("default_organization_archive_forbidden")
         require_current_version(organization, mutation.expected_version)
         if organization.status != "active":
-            # Archived or suspended rows are not archivable (restore must never
-            # loosen a suspension), and the admin already passed authorization.
             raise authorization_error("organization_unavailable")
         if payload.confirm_name != organization.name:
             raise authorization_error("organization_archive_name_mismatch")
@@ -136,7 +133,7 @@ async def archive_organization(
     _stop_local_runs(failed_run_ids)
     try:
         await asyncio.to_thread(_unschedule, paused_trigger_ids)
-    except Exception:  # noqa: BLE001 - the archive is committed; never turn it into a 500
+    except Exception:
         logger.exception("archive unschedule failed org_id=%s", org_id)
     return await _summary(mutation, organization)
 
@@ -154,7 +151,7 @@ def _stop_local_runs(run_ids: tuple[UUID, ...]) -> None:
     for run_id in run_ids:
         try:
             registry.request_cancel(run_id, reason="stop")
-        except Exception:  # noqa: BLE001 - best effort after commit
+        except Exception:
             logger.exception("archive local run cancel failed run_id=%s", run_id)
 
 

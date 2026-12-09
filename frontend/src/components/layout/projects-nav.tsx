@@ -48,7 +48,6 @@ function placeCurrentRoom(
   return rows
 }
 
-/** Keep the selected slot across mobile Sheet unmounts. Room data always comes from the query. */
 export function useProjectsNav(pathname: string): ProjectsNavProps | null {
   const { roomId } = parseChatRoute(pathname)
   const listActive = pathname === '/projects' || pathname === '/projects/'

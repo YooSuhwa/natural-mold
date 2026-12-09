@@ -7,7 +7,6 @@ function ownerKey(messageId: string, physicalRunId: string, childId: string | un
   return JSON.stringify([messageId, physicalRunId, childId ?? null])
 }
 
-/** An individual action can be decided once. Contradictory proofs authorize no label. */
 export function indexApprovalDecisions(receipts: readonly AgUiApprovalDecision[]) {
   const actions = new Map<string, AgUiApprovalDecision | null>()
   for (const receipt of receipts) {
@@ -54,7 +53,6 @@ export function approvalDecisionsForMessage(
   return accepted.size ? accepted : undefined
 }
 
-/** This metadata is attached by the authenticated history projection to the issuing assistant. */
 export function restoredToolDecision(
   custom: Readonly<Record<string, unknown>>,
   toolCallId: string,

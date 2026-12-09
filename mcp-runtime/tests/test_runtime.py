@@ -45,10 +45,10 @@ async def test_a_valid_token_reaches_the_tool_with_its_claims(runtime_url: str) 
         "not-a-jwt",
         make_token(_key="another-secret-" + "y" * 32),
         make_token(exp=int(time.time()) - 10),
-        make_token(server="openapi/123"),  # made for another server
+        make_token(server="openapi/123"),
         make_token(aud="someone-else"),
         make_token(iss="someone-else"),
-        make_token(exp=int(time.time()) + 3600),  # longer than five minutes
+        make_token(exp=int(time.time()) + 3600),
         make_token(run_id=None),
         make_token(tenant_id="not-a-uuid"),
     ],

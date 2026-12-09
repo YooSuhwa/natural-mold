@@ -245,8 +245,6 @@ async def project_initial_room_statuses(
             .order_by(source.seq)
         )
     )
-    # The request is uncommitted and no competing worker can modify these assignments.
-    # Single-target dispatch can already have advanced from queued in this transaction.
     seen: set[UUID] = set()
     for row in rows:
         if row.assignment_id not in seen:
@@ -283,7 +281,6 @@ async def project_room_statuses(
     for row in rows:
         anchor = await _anchor(db, row)
         if anchor is None:
-            # 3-2 synthetic runs and backfills have no published human command as a root.
             continue
         if row.origin_kind == "assignment":
             await _publish_assignment_status(db, actor, row, anchor)
@@ -297,7 +294,7 @@ async def project_room_statuses(
 
 async def recover_room_statuses() -> None:
     """The leader only discovers routing IDs. Each room drains in its own bounded transaction."""
-    global _scan_after  # noqa: PLW0603 - fair scan across rooms when a lane cannot make progress
+    global _scan_after
     source = RoomAssignmentStatusOutbox
     candidates = select(source.room_id, source.tenant_id, source.org_id)
     reviews = pending_reviews()
@@ -305,7 +302,6 @@ async def recover_room_statuses() -> None:
         candidates = candidates.where(source.room_id > _scan_after)
         reviews = reviews.where(RoomSupplement.room_id > _scan_after)
     pending = candidates.union(reviews).subquery()
-    # A former or suspended owner must not block status updates for the remaining members.
     period = RoomMemberPeriod
     now = datetime.now(UTC)
     actor_id = (
@@ -349,12 +345,10 @@ async def recover_room_statuses() -> None:
         try:
             async with tenant_session(actor) as db:
                 if is_postgres(db):
-                    # A busy room retains its source rows for the next pass without monopolizing
-                    # the leader or a connection needed by unrelated readers and writers.
                     await db.execute(text("SET LOCAL lock_timeout = '200ms'"))
                 await project_room_statuses(db, actor, room_id)
                 await db.commit()
-        except Exception as error:  # noqa: BLE001 - retain this lane's unconsumed sources
+        except Exception as error:
             logger.warning(
                 "Room status projection deferred room_id=%s error=%s", room_id, type(error).__name__
             )

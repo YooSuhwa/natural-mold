@@ -39,7 +39,7 @@ from tests.test_agents import _create_model
         ("llm_tool_selector", {"always_include": ["ok", 3]}, "always_include"),
         ("openai_moderation", {"model": "openai:omni-moderation-latest"}, "model"),
         ("openai_moderation", {"client": {}}, "client"),
-        ("pii", {"detector": "(a+)+$"}, "detector"),  # honoured only as stored before
+        ("pii", {"detector": "(a+)+$"}, "detector"),
         ("pii", {"pii_type": "api_key"}, "pii_type"),
         (
             "openai_moderation",
@@ -67,7 +67,7 @@ def test_undeclared_or_out_of_range_params_are_named(
 @pytest.mark.parametrize(
     ("middleware_type", "params"),
     [
-        ("tool_call_limit", {"limit": 3}),  # stored before run_limit
+        ("tool_call_limit", {"limit": 3}),
         ("tool_call_limit", {"run_limit": 5, "thread_limit": 50, "tool_name": "search"}),
         ("llm_tool_selector", {"model": "openai:gpt-5.4-mini", "max_tools": 3}),
         ("openai_moderation", {"model": "omni-moderation-latest", "check_tool_results": True}),
@@ -94,7 +94,6 @@ def test_nested_unhashable_values_are_named_not_raised() -> None:
 @pytest.mark.parametrize(
     ("config", "attribute", "expected"),
     [
-        # Constructor kwargs honoured before the schema keep their effect at run time.
         (
             {"type": "tool_retry", "params": {"tools": ["web_search"]}},
             "_tool_filter",
@@ -153,7 +152,7 @@ def test_a_bare_model_name_never_reaches_the_environment_key() -> None:
     [bare] = build_middleware_instances(
         [{"type": "llm_tool_selector", "params": {"model": "gpt-4o"}}]
     )
-    assert bare.model is None  # the agent's own model selects
+    assert bare.model is None
 
     resolved = GenericFakeChatModel(messages=iter([]))
     [kept] = build_middleware_instances(
@@ -216,7 +215,7 @@ async def test_update_keeps_an_unchanged_stored_entry_and_rejects_a_changed_one(
     agent = await db.get(Agent, uuid.UUID(agent_id))
     assert agent is not None
     legacy = {"type": "tool_retry", "params": {"max_retries": 3, "old_knob": True}}
-    agent.middleware_configs = [legacy]  # saved before the schema existed
+    agent.middleware_configs = [legacy]
     await db.commit()
 
     kept = await client.put(f"/api/agents/{agent_id}", json={"middleware_configs": [legacy]})

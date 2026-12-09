@@ -34,7 +34,7 @@ def test_stored_tenant_values_override_defaults_and_bad_values_are_ignored() -> 
         }
     )
     assert policy.allowed_modes == frozenset({"approve_all", "read_only"})
-    assert policy.default_mode == "approve_all"  # partial_auto is no longer allowed
+    assert policy.default_mode == "approve_all"
     assert policy.consolidation_enabled is False
 
 
@@ -44,7 +44,7 @@ def test_stored_tenant_values_override_defaults_and_bad_values_are_ignored() -> 
         (False, "partial_auto", "auto", "off"),
         (True, None, "off", "read_only"),
         (True, None, "auto", "partial_auto"),
-        (True, None, "ask", "approve_all"),  # the old default takes the company default
+        (True, None, "ask", "approve_all"),
         (True, "auto_notify", "ask", "auto_notify"),
     ],
 )

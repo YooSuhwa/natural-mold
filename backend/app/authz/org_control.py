@@ -45,7 +45,7 @@ async def load_org_control(
         query = select(Organization).where(Organization.id == target.org_id)
         if target.permission is not None and target.lock_organization:
             query = query.with_for_update()
-        async with identity_scope(db, actor.id):  # I-06: the organization picks the company
+        async with identity_scope(db, actor.id):
             organization = await db.scalar(query.execution_options(populate_existing=True))
         if organization is None:
             raise authorization_error("not_found")

@@ -30,7 +30,6 @@ export function pingPong(k: ModelKit, g: Group) {
   const steel = "#41494b",
     graphite = "#303a3e",
     edge = "#e9e4d0";
-  // Two leaves of the folding table meet below the net.
   for (const sign of [-1, 1]) {
     const x = sign * 0.837;
     k.box(g, steel, 1.665, 0.105, 1.83, x, 0.96, 0, 0.026);
@@ -137,7 +136,6 @@ function gameScreen() {
     c.fillStyle = "#ff9c86";
     c.fillRect(74, 37, 20, 12);
     c.fillRect(77, 33, 14, 19);
-    // Two pixel-art mountain ranges with a river opening toward the player.
     for (let x = 0; x < 128; x += 4) {
       const ridge =
         Math.round((10 * Math.cos(x / 15) + 6 * Math.sin(x / 7)) / 3) * 3;
@@ -164,7 +162,6 @@ export function arcade(k: ModelKit, g: Group) {
   const purple = "#54446e",
     dark = "#332f43",
     rose = "#dd6884";
-  // One continuous cabinet side follows the coin box, control lip, slanted CRT and canopy.
   const profile = new Shape();
   profile.moveTo(-0.44, 0.1);
   for (const [z, y] of [

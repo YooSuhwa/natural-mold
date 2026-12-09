@@ -35,7 +35,6 @@ async def test_role_delta_updates_one_principal_and_protects_last_admin(
         headers={**org_fixture.session.headers(), "If-Match": original.headers["etag"]},
     )
     assert denied.status_code == 409 and denied.json()["error"]["code"] == "last_admin"
-    # An empty group does not qualify as an effective administrator backup.
     assigned = await raw_client.put(
         f"/api/orgs/{org_fixture.first}/roles",
         json={"principal": {"type": "group", "id": str(group.id)}, "roles": ["auditor"]},
@@ -114,7 +113,6 @@ async def test_grant_lists_filter_to_one_principals_full_set(
     raw_client: AsyncClient,
     org_fixture: OrgFixture,
 ) -> None:
-    # Given: an admin user plus a group granted the auditor role.
     await grant_admin(db, org_fixture)
     group = Group(org_id=org_fixture.first, tenant_id=org_fixture.tenant, name="Filter target")
     db.add(group)
@@ -128,10 +126,8 @@ async def test_grant_lists_filter_to_one_principals_full_set(
         headers=headers,
     )
     assert assigned.status_code == 200
-    # When: each list is filtered to the group, page size 1 so paging must be honoured.
     group_filter = f"principal_type=group&principal_id={group.id}"
     first = await raw_client.get(f"{base}/roles?{group_filter}&limit=1")
-    # Then: only that principal's grants are returned.
     assert first.status_code == 200
     rows = first.json()["items"]
     assert [(row["principal"]["id"], row["role"]) for row in rows] == [(str(group.id), "auditor")]
@@ -143,6 +139,5 @@ async def test_grant_lists_filter_to_one_principals_full_set(
     assert all(row["principal"]["type"] == "user" for row in user_rows)
     capabilities = await raw_client.get(f"{base}/capabilities?{group_filter}")
     assert capabilities.status_code == 200 and capabilities.json()["items"] == []
-    # And: a half-specified filter is rejected rather than silently ignored.
     partial = await raw_client.get(f"{base}/roles?principal_type=group")
     assert partial.status_code == 422

@@ -31,7 +31,6 @@ from app.services import audit_service, memory_embedder, memory_index, memory_re
 from app.services.system_credential_resolver import open_model_key
 
 MODEL_KEY: Final = "embedding_model_id"
-# Bumped on every change, so choosing a model again starts a new re-embedding job.
 GENERATION_KEY: Final = "embedding_generation"
 _DEFAULT_BASE_URL: Final = "https://api.openai.com/v1"
 _INDEXED: Final = ("active", "superseded")
@@ -140,7 +139,7 @@ async def _configured_model(
         api_key, key_base_url = await open_model_key(
             db, credential_id=model.default_credential_id, provider=model.provider, tenant=tenant
         )
-    except Exception:  # noqa: BLE001 - an unavailable credential leaves recall on keywords
+    except Exception:
         return None
     return bind_embedder(tenant, model, api_key=api_key, key_base_url=key_base_url)
 
@@ -177,7 +176,7 @@ class VectorModel:
     model_name: str
     provider: str
     dimensions: int
-    source: str  # platform | company
+    source: str
 
     @classmethod
     def of(cls, model: Model) -> VectorModel:
@@ -195,9 +194,9 @@ class VectorModel:
 class VectorStatus:
     model: VectorModel | None
     candidates: list[VectorModel]
-    total: int  # memories recall may embed (active and replaced ones)
-    embedded: int  # of those, with a vector of the chosen model
-    other_vectors: int  # vectors of any other model (removed after a re-embedding)
+    total: int
+    embedded: int
+    other_vectors: int
     job_state: str | None
     job_progress: int | None
     floor_measured: bool
@@ -295,7 +294,6 @@ async def change(
     model = None
     if model_id is not None:
         model = await db.scalar(select(Model).where(Model.id == model_id, _usable(tenant.id)))
-        # Withdrawing an existing opt-in remains possible after catalog revocation.
         clearing_trial = model_id == previous and recall_mode == "off"
         if (model is None or not _company_offers(tenant, model)) and not clearing_trial:
             raise AppError(

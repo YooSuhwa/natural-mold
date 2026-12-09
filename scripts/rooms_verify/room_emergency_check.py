@@ -1,7 +1,5 @@
 """Compare an operator-stopped Rooms installation with its live control instance."""
 
-# ruff: noqa: S101 -- assertions are the acceptance criteria for this test.
-
 import asyncio
 from urllib.parse import urlsplit
 

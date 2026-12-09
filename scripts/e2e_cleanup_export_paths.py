@@ -1,7 +1,5 @@
 """Descriptor-relative E2E export validation and native exporter filesystem helper."""
 
-# allow: SIZE_OK - checker and exporter must share one audited dir_fd implementation.
-
 from __future__ import annotations
 
 import base64
@@ -433,7 +431,7 @@ def _write_tree(directory_fd: int, files: list[dict[str, str]]) -> None:
 def _remove_tree_at(parent_fd: int, name: str) -> None:
     child = _open_child(parent_fd, name, "export_directory")
     try:
-        for entry in os.listdir(child):  # noqa: PTH208 - fd-relative traversal is required
+        for entry in os.listdir(child):
             metadata = os.stat(entry, dir_fd=child, follow_symlinks=False)
             if stat.S_ISDIR(metadata.st_mode):
                 _remove_tree_at(child, entry)

@@ -49,14 +49,14 @@ async def test_dead_worker_is_logged_and_closes_the_recorder(caplog) -> None:
         raise RuntimeError("worker bug")
 
     rec = recorder(answering(Verdict.ALLOW))
-    rec._run = boom  # type: ignore[method-assign]
+    rec._run = boom
     rec.start()
     await asyncio.sleep(0)
     await asyncio.sleep(0)
     assert any("recorder closed" in r.getMessage() for r in caplog.records)
     rec.submit(sample())
     assert rec.counters().dropped == 1
-    await asyncio.wait_for(rec.stop(), 1)  # no hang on a dead worker, no restart
+    await asyncio.wait_for(rec.stop(), 1)
 
 
 async def test_decisions_in_a_batch_run_concurrently_up_to_the_limit() -> None:

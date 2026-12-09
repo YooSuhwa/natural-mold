@@ -62,7 +62,6 @@ describe("automatic office door", () => {
     walk(door, first, doorway.x);
     settle(door, [first]);
     expect(door.openness).toBe(1);
-    // As the first person clears the sensor, another approaches from inside.
     const away = person(3, radius);
     for (let i = 0; i < 180 && door.openness === 1; i++) {
       door.advance(dt, [away]);

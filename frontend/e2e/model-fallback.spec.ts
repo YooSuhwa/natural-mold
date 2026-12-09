@@ -1,14 +1,5 @@
 import { test, expect } from './fixtures'
 
-// E2E: Model Fallback UI (M10).
-//
-// Backend interactions are mocked via Playwright `page.route` so this spec
-// runs whether or not FastAPI is up. Coverage:
-//
-//   1. Open /agents/{id}/settings → Model dialog → Fallback Models section.
-//   2. Click "+ Add Fallback" → row appears with default model selected.
-//   3. Save → PATCH /api/agents/{id} body includes `model_fallback_ids`.
-//   4. "Fallback set" success toast surfaces via the saved-toast text.
 
 const ISO = new Date().toISOString()
 
@@ -149,25 +140,16 @@ test.describe('Model Fallback', () => {
 
     await page.goto(`/agents/${AGENT_ID}/settings`)
 
-    // Wait for the name input to receive the loaded value so we know the page
-    // mounted with our mocked agent.
     const nameInput = page.locator('input[placeholder]').first()
     await expect(nameInput).toHaveValue('Research Assistant')
 
-    // Open the Model dialog (configure button next to the model row).
     await page.getByRole('button', { name: /model configuration|모델 설정/i }).click()
 
-    // Fallback section is part of the dialog body.
     const fallbackSection = page.getByTestId('fallback-section')
     await expect(fallbackSection).toBeVisible()
 
-    // Section is closed by default when there are no fallbacks — open it.
     const summary = fallbackSection.locator('summary')
     const addButton = page.getByTestId('fallback-add-button')
-    // The dialog can re-render while its model query settles. A pointer click waits
-    // for geometric stability and may chase a replaced <summary> indefinitely in
-    // the full lane. Keyboard activation exercises the same native <details>
-    // control while reacquiring the locator across those harmless re-renders.
     await expect(async () => {
       const isOpen = await fallbackSection.evaluate(
         (element) => element instanceof HTMLDetailsElement && element.open,
@@ -178,19 +160,15 @@ test.describe('Model Fallback', () => {
     await expect(addButton).toBeEnabled()
     await addButton.click()
 
-    // A row appears.
     await expect(page.getByTestId('fallback-row-0')).toBeVisible()
     await expect(page.getByTestId('fallback-select-0')).toBeVisible()
 
-    // Close the dialog so the Save button at the page header is reachable.
     await page.getByRole('button', { name: /^done$|^완료$/i }).click()
 
-    // Save the agent.
     const saveButton = page.getByRole('button', { name: /^save$|^저장$/i })
     await expect(saveButton).toBeEnabled()
     await saveButton.click()
 
-    // Saved toast confirms the PATCH cycle.
     await expect(page.getByText(/저장되었습니다|saved/i).first()).toBeVisible()
 
     expect(lastPatchBody, 'PATCH body should have been captured').not.toBeNull()
@@ -198,7 +176,6 @@ test.describe('Model Fallback', () => {
     expect(patched?.['model_fallback_ids'], 'fallback_ids field present').toBeTruthy()
     const ids = (patched?.['model_fallback_ids'] as string[]) ?? []
     expect(ids.length).toBeGreaterThan(0)
-    // Whichever default the dialog picked must be a known fallback model id.
     expect(['model-fallback-a', 'model-fallback-b']).toContain(ids[0])
   })
 })

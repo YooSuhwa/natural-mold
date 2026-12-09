@@ -44,8 +44,6 @@ HANDOFFS = frozenset(
 )
 
 ENTRIES = {
-    # Capture the maximum audience at both admission boundaries. Recovery and projection
-    # may narrow this audience after policy changes and revocation.
     "services.room_result_grade._public_input_policy": (
         "assignment",
         "_assignment_supplements supplement_id read_execution_text result_file_format_for_row "
@@ -148,8 +146,6 @@ ENTRIES = {
         "CheckedPublishAccess _anchor compare_digest room_command_held "
         "recheck_room_policy read_room_publication_policy",
     ),
-    # An administrative lease identifies the result to inspect. The job still needs the
-    # original requester's current authority and a sealed file before it can write.
     "services.room_generated_result.register_jobs": ("dispatch", "job:FILE_RESULT_JOB/_run"),
     "services.room_generated_result.enqueue_requested_result_file": (
         "dispatch",

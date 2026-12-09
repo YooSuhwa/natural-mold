@@ -9,26 +9,15 @@ import {
   settle,
 } from './_capture-helpers'
 
-/**
- * Wave 3 — dialog/modal captures. Navigates to a resource page, clicks its
- * primary CTA (trying several Korean label candidates), waits for the dialog,
- * and screenshots it. Best-effort per dialog so a moved/renamed button never
- * drops the rest. Gated by E2E_CAPTURE_TOUR=1.
- */
 
 const WAVE = 'wave3-dialogs'
 
 type DialogCase = {
   readonly url: string
   readonly file: string
-  /** Button label candidates (first visible one is clicked to open the dialog). */
   readonly open: ReadonlyArray<string | RegExp>
 }
 
-// Dialogs that open from a labeled CTA on a list page (generic flow). The three
-// that DON'T fit this shape — tool (opens from a catalog card), schedule (created
-// per-agent, not on /settings/schedules), api-key (button disabled until a
-// deployment exists) — are dedicated tests below.
 const DIALOGS: ReadonlyArray<DialogCase> = [
   { url: '/settings/credentials', file: '01-credential-create.png', open: [/자격증명 추가|추가|새 자격증명|등록/] },
   { url: '/skills', file: '03-skill-create.png', open: [/새 스킬|스킬 추가|스킬 만들기|첫 스킬|추가|만들기|업로드/] },
@@ -128,8 +117,6 @@ test.describe('Wave 3 — dialog captures', () => {
     }
   })
 
-  // Tool create opens from a catalog card (the /tools 'all' tab), not a CTA button,
-  // so the generic label-matching flow can't reach it.
   test('captures the tool create dialog (from catalog card)', async ({ page, request }) => {
     test.setTimeout(120_000)
     await loginApi(request)
@@ -146,8 +133,6 @@ test.describe('Wave 3 — dialog captures', () => {
     }
   })
 
-  // Schedules are created PER-AGENT (settings → 스케줄 tab → 추가), not on the
-  // /settings/schedules list page (which only manages existing triggers).
   test('captures the schedule create dialog (per-agent)', async ({ page, request }) => {
     test.setTimeout(180_000)
     const csrfHeaders = await loginApi(request)
@@ -169,8 +154,6 @@ test.describe('Wave 3 — dialog captures', () => {
     }
   })
 
-  // The API-key CTA is disabled until a deployment exists, so seed one first
-  // (requires a fixed-identity agent — createConfiguredAgent provides that).
   test('captures the api-key create dialog', async ({ page, request }) => {
     test.setTimeout(180_000)
     const csrfHeaders = await loginApi(request)

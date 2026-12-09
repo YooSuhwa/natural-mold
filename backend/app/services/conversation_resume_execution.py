@@ -55,10 +55,6 @@ from app.workflows.tool_waits import adapt_resume as adapt_workflow_resume
 StartConversationRun = Callable[..., Awaitable[Any]]
 
 
-# M8-2 — 인터럽트 SSE 이벤트는 스트림 도중 즉시 클라이언트에 flush되지만,
-# 부모 run의 "interrupted" 상태 커밋은 워커 finalize 단계다. 카드가 보이자마자
-# 승인하면 전이 전에 resume이 도착할 수 있어, 활성 run이 전이를 마칠 때까지
-# 짧게 기다린다 (활성 run이 아예 없으면 진짜 not-found — 즉시 포기).
 _RESUME_INTERRUPT_WAIT_TIMEOUT_S = 2.0
 _RESUME_INTERRUPT_WAIT_INTERVAL_S = 0.05
 
@@ -104,8 +100,6 @@ async def resume_conversation(
     resume = build_resume_payload(params)
     expected_parent_id = None
     if wait_for_parent and resume.interrupt_id:
-        # The public command has only performed private reads here. Its execution
-        # locks would block the worker's terminal trace FK insert while we wait.
         expected_parent_id = await _wait_for_interrupted_parent_run(
             db, conversation=conversation, context=context
         )
@@ -162,7 +156,6 @@ async def resume_conversation(
             message=exc.message,
             status_code=exc.status,
         ) from exc
-    # Session consent must be durable before the resumed Agent is rebuilt.
     consented_tools = await apply_session_consent_decisions(
         db,
         SessionConsentTarget(conversation.id, context),
@@ -178,14 +171,9 @@ async def resume_conversation(
         context=context,
         include_subagents=not restricted,
     )
-    # Plan 15 (5.2): a resumed schedule or API run keeps its path (inbox resumes come here).
     cfg.run_path = await origin_run_path(db, parent_run)
-    # 순번 23 W2c: a workflow step keeps its output schema and keeps waiting for the inbox.
     await adapt_workflow_resume(db, parent_run, cfg)
     await db.commit()
-    # Decided before the acceptance writes anything: a run worker starts the resumed run
-    # from the answer stored with it, whoever recorded the decision (the chat, the approval
-    # inbox, the expiry sweep, a finished workflow).
     from app.services import conversation_run_queue_worker
 
     handed = await requires_task_worker(
@@ -195,8 +183,6 @@ async def resume_conversation(
     )
 
     try:
-        # Consent and runtime hydration have committed in separate transactions. Recheck
-        # the current policy under the same execution lock that will write the private answer.
         if web_resume:
             if handed:
                 await prepare_delivery_key(db, context)
@@ -233,7 +219,6 @@ async def resume_conversation(
             raise ResumeRefused(code="MULTITASK_REJECTED", message=str(exc.detail)) from exc
         raise
     try:
-        # One decision per approval request (17.2): the inbox may have decided first.
         await claim_resume(
             db,
             parent_run_id=parent_run.id,
@@ -265,8 +250,6 @@ async def resume_conversation(
     )
     run_id = accepted.run_id
     if handed:
-        # The answer is stored as it was submitted and the job is issued with the run. The
-        # job is the transaction's last step (issuing it opens a savepoint).
         resumed = await conversation_run_service.get_run_for_user(
             db, conversation_id=conversation.id, run_id=run_id, context=context
         )

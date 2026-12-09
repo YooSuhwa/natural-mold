@@ -12,11 +12,8 @@ from __future__ import annotations
 
 from urllib.parse import urlparse
 
-# Hosts considered "official" for OpenAI's API surface. Any other host triggers
-# the custom-API branch (filters disabled, source treated as user-curated).
 _OFFICIAL_OPENAI_HOSTS: frozenset[str] = frozenset({"api.openai.com"})
 
-# OpenAI: drop completion-only / non-chat / deprecated families.
 _OPENAI_PREFIX_BLOCK: tuple[str, ...] = (
     "babbage",
     "davinci",
@@ -78,28 +75,20 @@ def should_include_model(
             return False
         if any(snippet in model_id for snippet in _OPENAI_SUBSTR_BLOCK):
             return False
-        # Filter out the legacy text-completion family (gpt-3.5-turbo-instruct).
         return not (model_id.startswith("gpt-") and "instruct" in model_id)
 
     if provider_norm == "anthropic":
-        # Anthropic ships only chat models in its public surface.
         return True
 
     if provider_norm == "google_genai":
-        # Google's /v1beta/models response carries supportedGenerationMethods,
-        # which the discovery layer checks before calling here. Pass-through.
         return True
 
     if provider_norm == "openrouter":
-        # OpenRouter curates its own catalog; trust it.
         return True
 
     if provider_norm == "openai_compatible":
-        # Same logic as the custom-API short-circuit above, kept explicit.
         return True
 
-    # Unknown providers default to inclusive — better to over-list than to
-    # silently swallow a model the user wants.
     return True
 
 

@@ -21,7 +21,6 @@ async def rotation_supplement(
     """Recheck the signed supplement, including the receipt that introduced a new one."""
     source_id = previous.supplement_id if previous and "handoff" not in command.snapshot else None
     if command.snapshot.get("input_version") is not None:
-        # The requester explicitly selected the root message revision for this retry.
         source_id = None
     if command.operation == "followup":
         supplied = command.snapshot.get("supplement_id")
@@ -72,8 +71,6 @@ async def has_fresh_supplement(
 
     if assignment.requester_supplement_consumed:
         return False
-    # Queued supplements can only be deposited before this assignment's native
-    # delivery is accepted. The inbox verifies the ordered set again on claim.
     queued = (
         select(RoomSupplement.id)
         .join(RoomCommandReceipt, RoomCommandReceipt.id == RoomSupplement.receipt_id)
@@ -94,8 +91,6 @@ async def has_fresh_supplement(
     source = assignment.supplement_id
     if source is None:
         return bool(await db.scalar(select(queued.exists())))
-    # Inheriting an earlier supplement on reassignment is not a new user input.
-    # Only its own accepted follow-up command can authorize a fresh reset.
     matching_receipt = (
         select(RoomSupplement.id)
         .join(RoomCommandReceipt, RoomCommandReceipt.id == RoomSupplement.receipt_id)

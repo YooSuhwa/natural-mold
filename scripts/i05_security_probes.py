@@ -21,7 +21,6 @@ def _body(method: str) -> dict[str, Any]:
     return {} if method in ("GET", "HEAD", "DELETE") else {"json": {}}
 
 
-# Shared non-404 answers that still hide existence: plan 13.12.1 "현재 조직 구성원이 아님".
 HIDING_DENIALS = frozenset({(403, "org_access_denied")})
 GATE_NOT_REACHED = "gate not reached: request validation answered first (needs a valid body); "
 

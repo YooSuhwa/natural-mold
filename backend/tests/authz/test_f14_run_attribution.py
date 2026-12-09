@@ -76,7 +76,7 @@ async def _envelope(
         return None
     db.add(row)
     await db.flush()
-    return ExecutionEnvelopeRef(source, row.id)  # type: ignore[arg-type]
+    return ExecutionEnvelopeRef(source, row.id)
 
 
 async def _accept(db: AsyncSession, source: str, conversation: Conversation, user: uuid.UUID):
@@ -215,7 +215,6 @@ async def test_owner_runs_record_source_scope_and_owner_identity(
     root, child, conversation = await _seed_execution_tree(db)
     owner = root.user_id
     run, parts = await _accept(db, source, conversation, owner)
-    # The trigger owner / key owner / chat caller is the requester and the billed user.
     assert (run.org_id, run.tenant_id, run.user_id) == (TEST_ORG_ID, TEST_TENANT_ID, owner)
     assert (run.run_source, *_identity(run)) == (run_source, invoker, owner, owner, owner)
     assert _identity(parts["root"]) == (invoker, owner, owner, owner)
@@ -259,7 +258,7 @@ async def test_shared_caller_pays_and_identity_follows_the_agent_mode(
     monkeypatch.setattr(runtime, "_current", AuthzService(FakeAuthz(allowed), mode="enforce"))
     run, parts = await _accept(db, "chat", conversation, CALLER)
     expected = owner if acting == "owner" else CALLER
-    assert run.user_id == CALLER  # the shared caller is billed (Q8)
+    assert run.user_id == CALLER
     assert _identity(run) == ("user", owner, expected, expected)
     assert _identity(parts["subagent"]) == ("subagent", child.user_id, expected, expected)
     await persist_run_metrics_and_usage(db, run=run, snapshot=_snapshot(), model_name="m")

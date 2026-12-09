@@ -61,7 +61,6 @@ async def test_an_administrator_allows_background_work_and_leaves_the_notices_of
 ) -> None:
     await make_admin(db)
     before = await _screen(client, COMPANY)
-    # A new company: both off, and each can be switched by itself.
     assert _state(before[TASKS]) == (False, "company", "company_off", True)
     assert _state(before[NOTICES]) == (False, "company", "company_off", True)
 
@@ -75,7 +74,6 @@ async def test_an_administrator_allows_background_work_and_leaves_the_notices_of
     assert all(company[key]["active"] for key in (ASYNC_MAX_CONCURRENT, ASYNC_MAX_OPEN))
     mine = await _mine(client)
     assert (mine[TASKS]["value"], mine[NOTICES]["value"]) == (True, False)
-    # The other way round is as free: the notices without the work.
     assert (await _put(client, COMPANY, TASKS, False)).status_code == 200
     assert (await _put(client, COMPANY, NOTICES, True)).status_code == 200
     mine = await _mine(client)
@@ -92,9 +90,7 @@ async def test_an_organization_turns_off_what_its_company_allows(
 
     assert changed.status_code == 200, changed.text
     organization = await _screen(client, ORG)
-    # Off here, and this screen can turn it on again.
     assert _state(organization[TASKS]) == (False, "organization", "organization_off", True)
-    # What depends on it is off because of it, and this screen is where to fix it.
     assert _state(organization[BY_USER]) == (False, "organization", f"requires:{TASKS}", False)
     limit = organization[ASYNC_MAX_CONCURRENT]
     assert (limit["active"], limit["blocked_by"], limit["reason"]) == (
@@ -106,7 +102,6 @@ async def test_an_organization_turns_off_what_its_company_allows(
     refused = await _put(client, ORG, BY_USER, True)
     assert refused.json()["error"]["code"] == "SETTING_EXCEEDS_PARENT"
     assert (await _mine(client))[TASKS]["blocked_by"] == "organization"
-    # The company's own screen is not affected by its organization.
     assert _state((await _screen(client, COMPANY))[TASKS]) == (True, None, None, True)
 
 
@@ -123,7 +118,6 @@ async def test_a_company_going_off_and_on_keeps_what_the_organization_stored(
 
     organization = await _screen(client, ORG)
     row = organization[TASKS]
-    # The organization's own choice is still "on"; the company is why it does not apply.
     assert (row["stored"], row["own"]) == (True, True)
     assert _state(row) == (False, "company", "company_off", False)
     assert (organization[BY_USER]["stored"], organization[BY_USER]["blocked_by"]) == (
@@ -132,7 +126,6 @@ async def test_a_company_going_off_and_on_keeps_what_the_organization_stored(
     )
     limit = organization[ASYNC_MAX_OPEN]
     assert (limit["stored"], limit["active"], limit["blocked_by"]) == ("10", False, "company")
-    # The organization cannot turn on what its company has off.
     refused = await _put(client, ORG, TASKS, True)
     assert refused.status_code == 422
     assert refused.json()["error"]["code"] == "SETTING_EXCEEDS_PARENT"
@@ -192,7 +185,6 @@ async def test_an_installation_stop_shows_on_both_screens_and_refuses_to_be_over
         assert screen[running]["value"] is True, path
     refused = await _put(client, COMPANY, stopped, True)
     assert refused.status_code == 422
-    # Clearing a value is still possible, and what was stored comes back with the feature.
     monkeypatch.setattr(settings, flag, True)
     assert _state((await _screen(client, COMPANY))[stopped]) == (True, None, None, True)
 
@@ -209,7 +201,6 @@ async def test_a_member_reads_the_same_state_and_cannot_change_it(
 
     screen = await _screen(client, ORG)
 
-    # The same value and the same reason an administrator is shown.
     assert _state(screen[TASKS]) == (False, "organization", "organization_off", True)
     assert _state(screen[BY_USER]) == (False, "organization", f"requires:{TASKS}", False)
     assert screen[ASYNC_MAX_OPEN]["active"] is False

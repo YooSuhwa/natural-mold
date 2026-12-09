@@ -115,7 +115,6 @@ type PairFrame = {
   winner?: number;
   bookmark?: boolean;
 };
-/** Update the two-player rally at the cadence of the modeled CRT. */
 function arcadeDisplay(kit: ModelKit) {
   const canvas = document.createElement("canvas");
   canvas.width = 96;
@@ -178,7 +177,6 @@ function arcadeDisplay(kit: ModelKit) {
   return { material, draw };
 }
 
-/** The table and cabinet are single shared props. Mugs and visiting books belong to their participants. */
 export function pairLeisureArt(
   room: ReturnType<typeof createRoom>,
   cast: readonly LeisureActor[],
@@ -264,8 +262,6 @@ export function pairLeisureArt(
             new T.Euler(1.39, 0.17 * swing, -0.19 * swing),
           ),
         );
-      // A smaller employee raises their elbow to the same playing surface. Keeping the
-      // swing outside the end line also leaves room for the wrist and the return stroke.
       const end = i === 0 ? -1 : 1;
       const forehand = table.localToWorld(
         new T.Vector3(
@@ -282,7 +278,6 @@ export function pairLeisureArt(
       if (hand) poseAtWorld(paddles[i], forehand.add(hand.sub(handle)), q);
       grip(frame, actor, "right", paddles[i].name, world(grips[i]));
     }
-    // One hit each second, clearing the net then bouncing once on the receiving court.
     const hitter = leg % 2,
       receiver = 1 - hitter;
     const contactCenter = (face: T.Object3D) =>
@@ -361,7 +356,6 @@ export function pairLeisureArt(
     if (sofa) {
       restorePillow();
       restoreOtherPillow();
-      // Shift the loose cushions into the gap between the two occupied seats.
       pillow.position.set(-0.24, 0.96, -0.26);
       otherPillow.position.set(0.31, 0.96, -0.26);
     }
@@ -410,8 +404,6 @@ export function pairLeisureArt(
         .applyQuaternion(q);
       const lift = raised ** 3;
       const cupCenter = resting.lerp(mouth.sub(rimOffset), lift);
-      // The side-to-lip chord cuts across a round cheek. Swing around it,
-      // closing the clearance arc only when the modeled rim touches the mouth.
       const forward = new T.Vector3(0, 0, 1).applyQuaternion(
         a.root.getWorldQuaternion(new T.Quaternion()),
       );

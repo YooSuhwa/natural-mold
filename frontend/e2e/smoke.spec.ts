@@ -61,7 +61,6 @@ test.describe('Smoke Test - Static Pages', () => {
     await expect(
       page.getByRole('main').getByRole('heading', { name: '템플릿으로 시작하기' }),
     ).toBeVisible()
-    // Category tabs (custom pill-group with role="tab")
     await expect(page.getByRole('tab', { name: '전체' })).toBeVisible()
 
     expect(errors.console).toEqual([])
@@ -159,16 +158,11 @@ test.describe('Smoke Test - Dynamic Pages', () => {
 
     const main = page.getByRole('main')
 
-    // Agent name appears in multiple headings (sidebar h2, chat header h1, empty state h2).
-    // smoke 검증은 적어도 하나가 보이면 OK.
     await expect(main.getByRole('heading', { name: 'E2E Smoke Agent' }).first()).toBeVisible()
-    // 사이드바 통합 이후 '새 대화'/'설정'은 채팅 헤더의 더보기 메뉴 항목으로 이동했다.
-    // 메뉴는 portal로 렌더되므로 menuitem은 page 레벨에서 찾는다.
     await main.getByRole('button', { name: '더보기 메뉴' }).click()
     await expect(page.getByRole('menuitem', { name: '새 대화' })).toBeVisible()
     await expect(page.getByRole('menuitem', { name: '설정' })).toBeVisible()
     await page.keyboard.press('Escape')
-    // Empty conversation prompt
     await expect(main.getByText('대화를 시작해보세요.')).toBeVisible()
 
     expect(errors.console).toEqual([])
@@ -182,13 +176,9 @@ test.describe('Smoke Test - Dynamic Pages', () => {
     const main = page.getByRole('main')
 
     await expect(page.locator('header input').first()).toHaveValue('E2E Smoke Agent')
-    // Form labels
     await expect(main.getByText('시스템 프롬프트')).toBeVisible()
-    // "저장" button
     await expect(main.getByRole('button', { name: '저장' })).toBeVisible()
-    // "에이전트 삭제" button
     await expect(main.getByRole('button', { name: '에이전트 삭제' })).toBeVisible()
-    // AssistantPanel은 우측 패널로 통합 — 별도 트리거 버튼 없음
 
     expect(errors.console).toEqual([])
     expect(errors.network).toEqual([])
@@ -196,11 +186,9 @@ test.describe('Smoke Test - Dynamic Pages', () => {
 
   test('/agents/[id] - redirects to conversation', async ({ page, errors }) => {
     await page.goto(`/agents/${agentId}`)
-    // Should redirect to a conversation URL
     await page.waitForURL(`**/agents/${agentId}/conversations/**`, { timeout: 10_000 })
     await page.waitForLoadState('domcontentloaded')
 
-    // Verify we landed on the chat page (heading 여러 곳 — first 매칭으로 충분)
     await expect(
       page.getByRole('main').getByRole('heading', { name: 'E2E Smoke Agent' }).first(),
     ).toBeVisible()
@@ -257,7 +245,6 @@ test.describe('Smoke Test - Chat Navigator', () => {
     await page.goto(`/agents/${agentId}/conversations/${conversationId}`)
     await page.waitForLoadState('domcontentloaded')
 
-    // 통합 내비게이터: 에이전트 그룹과 세션 행이 사이드바에 렌더된다
     await expect(page.getByText('E2E Navigator Smoke Agent').first()).toBeVisible()
     const sessionRow = page.locator(
       `[data-chat-session-href="/agents/${agentId}/conversations/${conversationId}"]`,
@@ -265,7 +252,6 @@ test.describe('Smoke Test - Chat Navigator', () => {
     await expect(sessionRow).toBeVisible()
     await expect(sessionRow.getByText('Navigator smoke session')).toBeVisible()
 
-    // 행 메뉴는 hover 시 노출되고, 메뉴 항목은 portal로 렌더된다
     await sessionRow.hover()
     await sessionRow.getByRole('button', { name: '대화 메뉴' }).click()
     await expect(page.getByRole('menuitem', { name: /이름 변경/ })).toBeVisible()
@@ -347,7 +333,6 @@ test.describe('Smoke Test - Dialogs', () => {
     await expect(page.getByTestId('show-hidden')).toBeVisible()
 
     await page.getByRole('button', { name: '새 모델' }).click()
-    // Verify dialog content
     const dialog = page.getByRole('dialog')
     await expect(dialog.getByRole('heading', { name: '모델 추가' })).toBeVisible()
     await expect(
@@ -355,7 +340,6 @@ test.describe('Smoke Test - Dialogs', () => {
         '자격증명으로 모델을 탐색하거나, 프리뷰/비공개 배포용 사용자 지정 ID를 직접 입력하세요.',
       ),
     ).toBeVisible()
-    // Close by pressing Escape
     await page.keyboard.press('Escape')
 
     expect(errors.console).toEqual([])
@@ -372,7 +356,6 @@ test.describe('Smoke Test - Dialogs', () => {
       .click()
     const dialog = page.getByRole('dialog')
     await expect(dialog.getByRole('heading', { name: /새 (HTTP 요청|HTTP Request)/ })).toBeVisible()
-    // Close
     await page.keyboard.press('Escape')
 
     expect(errors.console).toEqual([])
@@ -383,36 +366,25 @@ test.describe('Smoke Test - Dialogs', () => {
     await page.goto('/tools')
     await page.waitForLoadState('domcontentloaded')
 
-    // Find a prebuilt tool with a key config button. The seeded catalog may not
-    // contain one; that is a valid no-credential state, not a skipped test.
     const authButtons = page.getByRole('button', { name: /키 설정|개별 키 설정|키 변경/ })
 
     if ((await authButtons.count()) > 0) {
       const authButton = authButtons.first()
       await expect(authButton).toBeVisible()
-      // Normal click opens both the Card's detail Sheet and the auth Dialog.
       await authButton.click()
 
-      // Both Sheet and Dialog are role="dialog" in base-ui.
-      // Wait for at least one dialog to appear.
       await page.waitForSelector('[role="dialog"]', { timeout: 5_000 })
 
-      // The detail Sheet opens. Close it first, then verify the auth dialog.
-      // If two dialogs opened, one is the Sheet and one is the auth Dialog.
-      // Check if auth dialog content is present anywhere on the page.
       const authDialogContent = page.getByText('이 도구를 사용하려면 API 키를 설정하세요.')
       if (await authDialogContent.isVisible({ timeout: 2_000 }).catch(() => false)) {
         await expect(authDialogContent).toBeVisible()
       } else {
-        // Sheet opened instead of auth dialog - close Sheet and try clicking button again
         await page.keyboard.press('Escape')
         await expect(page.getByRole('dialog').first()).toBeHidden({ timeout: 5_000 })
 
-        // Try clicking the auth button again (now no sheet is open)
         await authButton.click()
         await page.waitForSelector('[role="dialog"]', { timeout: 5_000 })
 
-        // Now check for auth dialog or Sheet - at minimum verify no crash
         const dialogVisible = await page
           .getByText('이 도구를 사용하려면 API 키를 설정하세요.')
           .isVisible({ timeout: 2_000 })
@@ -421,16 +393,10 @@ test.describe('Smoke Test - Dialogs', () => {
         if (dialogVisible) {
           await expect(page.getByText('이 도구를 사용하려면 API 키를 설정하세요.')).toBeVisible()
         }
-        // If still not visible, the Card click always takes precedence - this is a known
-        // event propagation issue. The button renders correctly, which is what the smoke
-        // test verifies.
       }
 
-      // Close any open overlays
       await page.keyboard.press('Escape')
     } else {
-      // Verify the page itself is healthy when no credential-backed tool is
-      // seeded for this lane.
       await expect(page.getByRole('heading', { name: '도구' })).toBeVisible()
     }
 
@@ -455,16 +421,13 @@ test.describe('Smoke Test - Dialogs', () => {
     await page.waitForLoadState('domcontentloaded')
 
     await page.getByRole('button', { name: '에이전트 삭제' }).click()
-    // Verify alert dialog content
     const dialog = page.getByRole('alertdialog')
     await expect(dialog.getByText('에이전트를 삭제하시겠습니까?')).toBeVisible()
     await expect(
       dialog.getByText('이 작업은 되돌릴 수 없습니다. 에이전트와 관련된 모든 대화가 삭제됩니다.'),
     ).toBeVisible()
-    // Cancel and confirm buttons inside dialog
     await expect(dialog.getByRole('button', { name: '취소' })).toBeVisible()
     await expect(dialog.getByRole('button', { name: '삭제' })).toBeVisible()
-    // Close by clicking Cancel
     await dialog.getByRole('button', { name: '취소' }).click()
 
     expect(errors.console).toEqual([])
@@ -474,7 +437,6 @@ test.describe('Smoke Test - Dialogs', () => {
 
 test.describe('Smoke Test - Conversational Creation', () => {
   test('/agents/new/conversational - page loads with mocked session', async ({ page, errors }) => {
-    // Mock the creation session start API
     await page.route('**/api/agents/create-session', (route) => {
       if (route.request().method() === 'POST') {
         return route.fulfill({
@@ -494,7 +456,6 @@ test.describe('Smoke Test - Conversational Creation', () => {
     await page.goto('/agents/new/conversational')
     await page.waitForLoadState('domcontentloaded')
 
-    // Header
     await expect(page.getByRole('heading', { name: '에이전트 만들기' })).toBeVisible()
     await expect(page.getByRole('heading', { name: '자연어로 에이전트 만들기' })).toBeVisible()
     await expect(page.getByPlaceholder('메시지 입력...')).toBeVisible()

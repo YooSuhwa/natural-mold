@@ -56,7 +56,6 @@ async function resolveHandoff(
     !materials.every((ref, i) => sameResult(ref, row.materials[i]))
   )
     return null;
-  // The result itself can remain public after access to this recipient's envelope is revoked.
   return publishedResult(roomId, material ?? handoff, signal);
 }
 
@@ -87,8 +86,6 @@ async function publishedResult(
   ) {
     return null;
   }
-  // A late publication increments the timeline item revision. The message retains
-  // the pinned result version; its freshly authorized projection supplies the thread.
   const msg = page.messages.find((message) => message.id === item.messageId);
   if (
     !msg ||

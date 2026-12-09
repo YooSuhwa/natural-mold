@@ -36,11 +36,10 @@ class TenantPolicies(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     marketplace_tenant_publish: TenantPublishPolicy
-    audit_retention_days: int  # E-08, 14.1 (default 365)
+    audit_retention_days: int
     model_refusal_retry: ModelRefusalRetry = ModelRefusalRetry()
     execution: CompanyExecutionSettings = CompanyExecutionSettings()
     updated_at: datetime
-    # ``PUT`` only: a shortened audit retention was not saved; resend with ``confirm``.
     preview: RetentionPreview | None = None
 
 

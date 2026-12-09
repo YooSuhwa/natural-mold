@@ -81,7 +81,6 @@ def _read_file_prefix(path: Path, byte_count: int) -> bytes:
 async def _storage_local_path(
     storage: ArtifactStorageBackend, object_key: str, tenant_id: uuid.UUID | None
 ) -> Path:
-    # ``ValueError`` covers another company's key (I-08 ``ForeignTenantPathError``) → 404.
     try:
         return await storage.local_path(object_key=object_key, tenant_id=tenant_id)
     except (FileNotFoundError, ValueError) as exc:

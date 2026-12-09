@@ -127,7 +127,6 @@ class FgaClient:
                 self.sdk.read_authorization_model({"authorization_model_id": pin}),
             )
         except (AuthzUnavailable, TypeError, ValueError):
-            # Metadata is optional. The ordinary individual relation checks still run.
             return
         model = getattr(reply, "authorization_model", None)
         if model is None or model.id != pin or model.schema_version != "1.1":
@@ -156,7 +155,6 @@ class FgaClient:
             FgaValidationException,
             ValidationError,
         ) as exc:
-            # 14.3 ``authz_check_errors``: low-cardinality labels only (H-04).
             logger.warning(
                 "authz_check_errors", extra={"operation": operation, "error": type(exc).__name__}
             )
@@ -203,8 +201,6 @@ class FgaClient:
             self.sdk.get_store_id(),
             self.sdk.get_authorization_model_id(),
         ):
-            # A direct alias asks the identical live question. Only equal input contexts
-            # in this one batch share an answer; every subsequent send checks again.
             options["authorization_model_id"] = self._room_batch_pin[1]
             checks, positions = self._distinct_room_checks(queries)
         response = await self.sdk.batch_check(

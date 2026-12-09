@@ -61,7 +61,7 @@ async def book_prepared_usage(
             await hooks.run_failure(ctx, stream_errors[0].error)
         else:
             await hooks.run_post(ctx, result)
-    except Exception:  # noqa: BLE001 - booking must never fail the run
+    except Exception:
         logger.warning(
             "prepared run usage booking failed run_id=%s",
             binding.run_id,

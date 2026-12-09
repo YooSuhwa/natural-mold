@@ -148,8 +148,6 @@ async function requesterSession(requester) {
   safeProjection(await page.locator('a').evaluateAll((links) => links.map((link) => link.getAttribute('href'))))
   const reject = card.getByRole('button', { name: '거절', exact: true })
   await reject.click()
-  // Headless Chromium keeps both tabs visible. Trigger the foreground event and
-  // wait for the ordinary query to reauthorize the card against the real API.
   const [refreshed] = await Promise.all([
     page.waitForResponse(responseFor('GET', '/api/approvals', 'pending'), timing),
     page.evaluate(() => window.dispatchEvent(new Event('visibilitychange'))),

@@ -132,8 +132,6 @@ async def recheck_resource_connections(
 
                 if not isinstance(ctx, RoomExecutionContext) or entry.credential_id is None:
                     raise room_not_found()
-                # The native guard needs the original, expired binding to present its card.
-                # Only the reviewed tool can open it, after a separate active-credential check.
                 await require_room_news_selection(
                     db, ctx, RoomNewsSelection(entry.resource_id, entry.credential_id), plan=plan
                 )

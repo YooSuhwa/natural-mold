@@ -31,8 +31,6 @@ def public_file(
     event: StoredProtocolEvent,
     readable_versions: frozenset[tuple[str, str]],
 ) -> dict[str, Any] | None:
-    # The row is a notification. Current file metadata comes from the artifact
-    # service after its independent conversation and version ownership check.
     if (
         payload.get("conversation_id") != event["thread_id"]
         or payload.get("run_id") != event["run_id"]
@@ -97,7 +95,6 @@ def public_memory(payload: Mapping[str, Any]) -> dict[str, Any] | None:
     scope = payload.get("scope")
     if scope not in ("user", "agent"):
         return None
-    # Rendering reads the contents under the viewer's current memory grants.
     out = {"scope": scope, "content": REDACTED_MEMORY_FIELD}
     for key in ("id", "line_id", "proposal_id", "memory_id"):
         if ref := canonical_uuid(payload.get(key)):

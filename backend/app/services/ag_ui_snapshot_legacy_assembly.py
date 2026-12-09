@@ -17,7 +17,6 @@ type Pair = tuple[Row, AgUiSnapshotMessageLink]
 
 
 def _identity(value: str) -> str:
-    # A UUID may have been serialized with capitals, braces or without hyphens.
     try:
         return str(UUID(value))
     except ValueError:
@@ -67,7 +66,6 @@ def _reserved_ids(merged: AssembledSnapshot, accepted: Mapping[UUID, Conversatio
 
 
 def _old_rows(pairs: Sequence[Pair], reserved: set[str]) -> list[Pair]:
-    # A reused client ID cannot identify which historical turn should survive.
     counts = Counter(_identity(link.message_id) for _, link in pairs)
     visible_users: dict[str, datetime | None] = {}
     clean: list[Pair] = []
@@ -93,8 +91,6 @@ def _old_rows(pairs: Sequence[Pair], reserved: set[str]) -> list[Pair]:
         elif parent is not None:
             if parent not in visible_users:
                 continue
-            # The producer links messages within the same persisted turn. A turn
-            # remains adjacent even when only one message has a recorded time.
             at = visible_users[parent]
         clean.append(
             (
@@ -127,8 +123,6 @@ def _turn_starts(
         if run and run.is_active:
             active_start = min(starts[-1], active_start)
         end = max(end, last_position[rid] if rid else index)
-    # An undated physical turn stays beside the following dated one, or after
-    # the historical transcript when there is no following timestamp.
     clocks = [datetime.max.replace(tzinfo=UTC)] * len(dates)
     for index in reversed(range(len(dates))):
         if dates[index] is not None:
@@ -142,8 +136,6 @@ def _turn_starts(
         and active_start == len(merged.messages)
         and any(run.is_active for run in runs.values())
     ):
-        # A claimed run may have emitted no public frame yet. Pin older history
-        # before its visible predecessor, including when only a child spoke later.
         tip_index = next(
             (
                 i
@@ -172,7 +164,6 @@ def insert_legacy_transcript(
     for pair in old:
         position = bisect_left(clocks, _clock(pair[1].created_at))
         slot = starts[position] if position < len(starts) else len(merged.messages)
-        # A migrated clock cannot displace the current execution's active head.
         slots[min(slot, active_start)].append(pair)
 
     messages: list[Row] = []
@@ -186,8 +177,6 @@ def insert_legacy_transcript(
         if index < len(merged.messages):
             row, link = merged.messages[index], merged.message_links[index]
             if row["role"] in ("user", "assistant") and not link.subagent_run_id:
-                # Splice the linear lineage. Explicit links to other branches and
-                # parent links that attach tool/child messages retain their targets.
                 if link.parent_message_id == canonical_parent and previous != canonical_parent:
                     link = link.model_copy(update={"parent_message_id": previous})
                 canonical_parent = previous = row["id"]

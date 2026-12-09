@@ -6,7 +6,6 @@ Both immediate callbacks and their independently scheduled retries are listed.
 """
 
 ENTRIES = {
-    # A successful terminal commit can hand work to several independent consumers.
     "services.conversation_run_execution._run_conversation": (
         "assignment",
         "private_callbacks _settle_personal_conversation "
@@ -102,7 +101,6 @@ ENTRIES = {
         "_readable_scope",
         "Revoked room approval notices must not disclose counts.",
     ),
-    # Room decisions and connection answers have separate persisted wakeups.
     "approvals.inbox._expire_room": ("approval", "decide_room_approval retire_unresumable"),
     "approvals.room_recording.record_parked_room_run": (
         "approval",
@@ -196,7 +194,6 @@ ENTRIES = {
         "approval",
         "authorized_room_approval_ids",
     ),
-    # These generic terminal hooks settle separate schedule, API and workflow waiters.
     "approvals.waiters.persist_completed_outputs": (
         "terminal",
         "settle_in_transaction",
@@ -239,7 +236,6 @@ ENTRIES = {
         "An authorized emergency stop may terminate a room run or retire its approval. A "
         "release must not restart the room assignment.",
     ),
-    # C1 has a separate lineage (parent, child, task and physical run) and parked jobs.
     "services.independent_jobs.accept_independent_job": (
         "personal",
         "owned_run _find_replayed_job _accept_authorized_job",
@@ -326,7 +322,6 @@ ENTRIES = {
         "Resolve C1 and goal notices through their personal destinations. A room requires "
         "a room notification and reader-safe destination.",
     ),
-    # C3 requests and replies may be represented by an input, a steer, or its rollover.
     "conversation_messages.service.send": (
         "personal",
         "origin_run message_target admit_inbox_post",
@@ -352,7 +347,6 @@ ENTRIES = {
         "A refused destination can be marked sent. Verify that no inbox item or steer "
         "was written and no queue was dispatched.",
     ),
-    # Shared inbox writers must retain the source and verify the sender on replay too.
     "conversation_runs.inbox.admit_inbox_post": (
         "personal",
         "admit_unenforced post_to_inbox",
@@ -374,7 +368,6 @@ ENTRIES = {
         "C1 and C3 cannot send to or from rooms. Room sources need a separately verified "
         "sender, recipient and assignment.",
     ),
-    # Workflow tools and automatic personal goal follow-ups are closed for rooms.
     "scheduler.resume_workflow_chats": ("dispatch", "resume_finished_chats"),
     "workflows.chat_resume.resume_finished_chats": ("dispatch", "_due resume_one"),
     "workflows.chat_resume.resume_one": (

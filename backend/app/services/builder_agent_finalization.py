@@ -87,7 +87,6 @@ async def confirm_build(
         created = await on_resource_created(db, agent, mode=authz.mode)
         await commit_and_apply(db, authz, created)
     else:
-        # Repair sessions whose old image transfer rolled back the status after creation.
         session.status = BuilderStatus.COMPLETED
         session.error_message = None
         await db.commit()
@@ -101,14 +100,11 @@ async def confirm_build(
 async def _create_agent_from_draft(
     db: AsyncSession, session: BuilderSession, context: OrgContext, config: dict[str, Any]
 ) -> Agent:
-    # 모델 매칭 — strict 조회 실패 시 fallback
     model_name = config.get("model_name", "")
     model = await resolve_model(db, model_name, strict=True) if model_name else None
     if not model:
-        # strict 실패 → default 모델로 fallback
         model = await resolve_model(db, "", strict=False)
     if not model:
-        # default도 없으면 → DB의 아무 모델 사용
         from app.models.model import Model as ModelORM
 
         any_result = await db.execute(select(ModelORM).limit(1))
@@ -119,20 +115,17 @@ async def _create_agent_from_draft(
             "사용 가능한 모델이 없습니다. 모델 설정 페이지에서 모델을 등록해주세요.",
         )
 
-    # 항목 매칭 — 이름으로 Tool / McpTool / Skill 3-way 분리 조회
     tools_to_link, mcp_tools_to_link, skills_to_link = await _resolve_tools(
         db, context, config.get("tools", [])
     )
 
     await registration.admit(db, context, "agent")
-    # D17 (E-06): account-carrying tools/MCP servers need can_share unless owned.
     await require_attachable(
         db,
         context,
         tool_ids=[t.id for t in tools_to_link],
         mcp_tool_ids=[mt.id for mt in mcp_tools_to_link],
     )
-    # 에이전트 생성
     agent = Agent(
         user_id=context.user_id,
         org_id=context.org_id,
@@ -144,23 +137,21 @@ async def _create_agent_from_draft(
         identity_mode=validate_identity_mode(
             config.get("identity_mode") or AGENT_IDENTITY_PER_USER
         ),
-        # Only types the settings picker offers: the builder model may write a name the
-        # catalog lacks or a type the runtime installs itself, and neither would run.
         middleware_configs=[
             {"type": mw_name, "params": {}}
             for mw_name in config.get("middlewares", [])
             if is_offered(mw_name)
         ],
     )
-    actor = context.user_id  # F-02: delegator of the links (10.6)
+    actor = context.user_id
     agent.tool_links = [AgentToolLink(tool_id=t.id, delegated_by=actor) for t in tools_to_link]
     agent.mcp_tool_links = [
         AgentMcpToolLink(mcp_tool_id=mt.id, delegated_by=actor) for mt in mcp_tools_to_link
     ]
     agent.skill_links = [AgentSkillLink(skill_id=s.id, delegated_by=actor) for s in skills_to_link]
-    await lock_delegations(db, context)  # E-02 order: org row before the agent/link writes
+    await lock_delegations(db, context)
     db.add(agent)
-    await db.flush()  # agent.id 할당을 위해 flush 필요
+    await db.flush()
 
     added = await added_keys(
         db,
@@ -168,7 +159,7 @@ async def _create_agent_from_draft(
         mcp_tool_ids=[mt.id for mt in mcp_tools_to_link],
         skill_ids=[s.id for s in skills_to_link],
     )
-    await sync_agent_delegations(db, context, agent.id, added=added)  # F-02: 위임 기록
+    await sync_agent_delegations(db, context, agent.id, added=added)
     session.status = BuilderStatus.COMPLETED
     session.agent_id = agent.id
     session.error_message = None

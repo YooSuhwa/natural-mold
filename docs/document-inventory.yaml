@@ -1,38 +1,8 @@
 schema_version: 1
 documents:
-  - path: .agents/skills/deep-agents-core/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/deep-agents-memory/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/deep-agents-orchestration/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/framework-selection/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/langchain-dependencies/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/langchain-fundamentals/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/langchain-middleware/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/langchain-rag/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/langgraph-fundamentals/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/langgraph-human-in-the-loop/SKILL.md
-    lifecycle: reference/spec
-    status: reference
-  - path: .agents/skills/langgraph-persistence/SKILL.md
-    lifecycle: reference/spec
-    status: reference
+  - path: .agents/skills/delete-comment/SKILL.md
+    lifecycle: canonical-current
+    status: current
   - path: .agents/skills/verify-trigger-admission/SKILL.md
     lifecycle: reference/spec
     status: reference
@@ -279,6 +249,50 @@ documents:
     status: accepted
     index: adr
   - path: docs/design-docs/adr-026-workflow-execution.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-029-room-visibility-on-refresh.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-030-chat-navigator-route.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-031-removed-feature-dependencies.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-032-verification-isolation.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-033-deployment-boundaries.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-034-scheduler-leadership.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-035-usage-and-billing.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-036-office-rendering.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-037-skill-authoring-and-evaluation.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-038-model-catalog.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
+  - path: docs/design-docs/adr-039-research-search.md
     lifecycle: decision-record
     status: accepted
     index: adr
@@ -550,6 +564,12 @@ documents:
   - path: docs/qa/chat-transcript-stability.md
     lifecycle: reference/spec
     status: reference
+  - path: docs/qa/instruction-ablation/PREREGISTRATION.md
+    lifecycle: generated-evidence
+    status: generated
+  - path: docs/qa/instruction-ablation/REPORT.md
+    lifecycle: generated-evidence
+    status: generated
   - path: docs/refactoring-plan-2026-07.md
     lifecycle: active-plan
     status: active
@@ -611,12 +631,6 @@ documents:
     lifecycle: reference/spec
     status: reference
     index: references
-  - path: frontend/AGENTS.md
-    lifecycle: canonical-current
-    status: current
-  - path: frontend/CLAUDE.md
-    lifecycle: canonical-current
-    status: current
   - path: frontend/DESIGN.md
     lifecycle: reference/spec
     status: reference

@@ -116,7 +116,6 @@ async def handoff(
     create = IndependentJobCreate(request_id=uuid4(), target_id=child.id, instruction="research")
     handoff = await accept_independent_job(db, conversation, parent.id, create, ctx)
     await db.commit()
-    # The accepting process stops before calling the queue's local wake-up.
     kit.fresh_registry(monkeypatch)
     monkeypatch.setattr(conversation_run_worker, "get_checkpointer", checkpointer.get_checkpointer)
     akit.patch_keys(monkeypatch)
@@ -175,8 +174,6 @@ async def test_stale_sweep_then_restart_claims_aged_child_only_once_after_parent
     assert len(kit.SENDS) == int(not revoke)
     outbox = Base.metadata.tables["chat_notification_outbox"]
 
-    # Commit includes exactly one completion intent. Re-polling recovery never
-    # creates another child execution or another notice for the same result.
     count = await db.scalar(
         select(func.count())
         .select_from(outbox)
@@ -338,10 +335,7 @@ async def test_child_approves_one_tool_after_parent_finished(
     db: AsyncSession, handoff: Handoff, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     job, ctx = handoff.job, handoff.context
-    # Without agents' inbox entries a job's conversation takes no instructions at all.
     monkeypatch.setattr(settings, "inbox_agent_sources_enabled", False)
-    # Interrupt the best-effort projection after the child committed "interrupted".
-    # The persisted marker and the actual graph checkpoint must survive recovery.
     monkeypatch.setattr(
         "app.services.conversation_run_execution.record_interrupted_run_best_effort", AsyncMock()
     )
@@ -395,7 +389,6 @@ async def test_child_approves_one_tool_after_parent_finished(
 async def test_recovered_child_rechecks_new_spend_cap_before_its_first_send(
     db: AsyncSession, handoff: Handoff, weekly: bool
 ) -> None:
-    # A separate worker has lowered the cap since the original admission.
     if weekly:
         member = await db.get_one(
             OrganizationMember, (handoff.context.org_id, handoff.context.user_id)
@@ -425,8 +418,6 @@ async def test_recovered_child_rechecks_new_spend_cap_before_its_first_send(
 async def test_active_child_stops_before_another_send_when_parent_delegation_is_revoked(
     db: AsyncSession, handoff: Handoff, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # This tool round trip requires a second model call. Revoke the delegation
-    # after the first real permit opens and before the next tool or model permit.
     first = AIMessage("", tool_calls=[{"name": "ls", "args": {"path": "/"}, "id": "list-1"}])
     handoff.factory.scripts = {handoff.model_name: [first, AIMessage("should not run")]}
     generate = kit.GuardedScriptedModel._agenerate

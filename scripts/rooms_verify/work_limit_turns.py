@@ -1,7 +1,5 @@
 """Check one original requester message across fan-out and subsequent reassignment."""
 
-# ruff: noqa: S101 -- assertions define the acceptance criteria.
-
 from __future__ import annotations
 
 import asyncio
@@ -69,7 +67,6 @@ async def verify_turns(fx: WorkFixture) -> dict:
     assert held.run is None
     assert await _turns(room, root.id) == recorded
 
-    # The next original requester message has its own budget, even in the same room.
     fresh = await room.admit(await room.approved(agent_ids=[room.agent_a]), [room.agent_a])
     [independent] = await attempts(room, fresh.id)
     await completed(room, fresh.id, currents={independent.id})

@@ -22,7 +22,6 @@ function json(method: string, body?: unknown, headers?: Record<string, string>):
 const idPath = (tenantId: string, kind: string, id: string) =>
   tenantPath(tenantId, `/${kind}/${encodeURIComponent(id)}`)
 
-/** S07 company models, shared credentials, service LLM and catalog (E-07). */
 export const tenantCatalogApi = {
   listModels: (tenantId: string) => apiFetch<TenantModelList>(tenantPath(tenantId, '/models')),
   putPromptCache: (tenantId: string, orgIds: string[] | null, version: string) =>

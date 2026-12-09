@@ -74,7 +74,6 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
     try:
         return await check_triggers(fx, stack)
     except Exception:
-        # Retain only application filenames, line numbers and functions from synthetic-service traces.
         frames = []
         for log in stack.logs.glob("*.log"):
             if log.name == "timeline.log":

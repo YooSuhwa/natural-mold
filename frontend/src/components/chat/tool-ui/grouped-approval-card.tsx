@@ -14,20 +14,9 @@ type SubmittedBatch = {
   readonly slots: readonly { interruptId?: string | null; actionIndex: number }[]
 }
 
-/**
- * Groups the N `request_approval` cards of ONE multi-action interrupt into a
- * single container: a "승인 대기 N건" header + a "모두 승인" (approve all) button,
- * with each action rendered below as a compact, headerless `ApprovalCard`
- * (`children`). Approving all fires every undecided card's registered approve
- * callback; the HiTL coordinator already batches the N decisions and resumes
- * once. Single-action interrupts never reach here (the group render passes them
- * through unwrapped), so the standalone card is unaffected.
- */
 export function GroupedApprovalCard(props: GroupProps) {
   const hitl = useHiTL()
   const [submitted, setSubmitted] = useState<SubmittedBatch>()
-  // A partial vote is only valid for the checkpoint that was reviewed. A fully
-  // submitted group also belongs in history when another group's approval opens.
   const unrelated =
     hitl?.canRespondTo &&
     !submitted?.slots.some(({ interruptId, actionIndex }) =>
@@ -46,9 +35,6 @@ function ApprovalGroup({
   const t = useTranslations('chat.approval')
   const hitl = useHiTL()
   const canRespond = hitl?.canRespond !== false
-  // Each compact card registers its approve callback here (keyed by action index)
-  // and unregisters when a row enters another decision flow, so "모두 승인"
-  // only drives rows that are still eligible for automatic approval.
   const approversRef = useRef(new Map<number, () => Promise<boolean>>())
   const [hasApprovers, setHasApprovers] = useState(false)
   const [resolvedActionIndexes, setResolvedActionIndexes] = useState<ReadonlySet<number>>(

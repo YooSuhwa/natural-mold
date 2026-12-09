@@ -11,15 +11,8 @@ from wcmatch import glob as wcglob
 FilesystemAccess = Literal["allow", "deny", "interrupt"]
 FilesystemOperation = Literal["read", "write"]
 FILESYSTEM_PERMISSION_DENIED: Final = "Error: filesystem permission denied"
-# DOTGLOB: ``*`` and ``**`` also match leading-dot names, so a run's own tree covers
-# ``.gitignore`` or ``.github/`` and each protected tree's deny names its dot-paths. Deep
-# Agents reads its rules this way from 0.7.43. The guard lets an interrupt-mode path through
-# because Deep Agents' approval step has already asked, so both must read a pattern alike.
 _MATCH_FLAGS: Final = wcglob.GLOBSTAR | wcglob.BRACE | wcglob.DOTGLOB
 _RULE_META: Final = frozenset("*?[]{}!%")
-# Folders the server writes inside a run's own trees: image previews sit next to conversation
-# files and are served as immutable, so a run that rewrote one would change what people see.
-# Matched without case: on macOS and Docker Desktop bind mounts ``.PREVIEWS`` is that folder.
 _SERVER_WRITTEN_NAMES: Final = frozenset({".previews"})
 
 
@@ -203,9 +196,6 @@ def build_filesystem_permissions(
             )
         )
 
-    # 빌더(드래프트 마운트) 런은 conversation 트리에 쓸 이유가 없다 — 부여하면
-    # user-visible 파일이 아티팩트로 인덱싱되어 히든 에이전트 이름이 라이브러리에
-    # 노출될 수 있다. 드래프트 워크스페이스가 유일한 쓰기 표면이다.
     if not draft_workspace_path:
         permissions.append(
             FilesystemPermission(
@@ -216,8 +206,6 @@ def build_filesystem_permissions(
         )
 
     if agent_id and agent_memory_file:
-        # Read only: everyone who uses the agent shares this memo, so a run never writes it.
-        # A change goes through a proposal the agent's owner decides (``propose_agent_memo``).
         permissions.append(
             FilesystemPermission(
                 operations=["read"],
@@ -228,9 +216,6 @@ def build_filesystem_permissions(
 
     if draft_workspace_path:
         stripped = draft_workspace_path.strip("/")
-        # 불변식 가드: 빈 문자열이면 _path_and_descendants가 "/**" allow를
-        # 만들어 first-match-wins로 전체 FS가 열린다. 서버 생성 경로라 위반은
-        # 버그이므로 fail-closed.
         if not stripped or not stripped.startswith("skill-drafts/"):
             raise ValueError(
                 f"draft_workspace_path must live under skill-drafts/: {draft_workspace_path!r}"
@@ -251,11 +236,7 @@ def build_filesystem_permissions(
             _protected_tree("/agents"),
             _protected_tree("/runtime"),
             _protected_tree("/conversations"),
-            # 타 세션 드래프트 워크스페이스 차단 — unmatched 기본이 allow라 필수.
             _protected_tree("/skill-drafts"),
-            # data/uploads holds every user's chat attachment blobs. Unmatched
-            # paths default to allow, so without this rule any agent could
-            # ``ls``/``read_file`` other users' uploads (cross-user exposure).
             _protected_tree("/uploads"),
             _protected_tree("/artifacts"),
             _protected_tree("/.moldy-offload"),

@@ -704,7 +704,6 @@ async def test_only_original_recipient_sees_undelivered_supplement_for_the_check
     await mark_followup_review(
         db, assignment_id=rows.assignment.id, source_run_id=rows.run.id, placement=placement
     )
-    # The background worker can use a different active organization member as its DB context.
     assert await project_followup_reviews(db, reader, rows.room.id, limit=5) == 1
     assert await project_followup_reviews(db, reader, rows.room.id, limit=5) == 0
     stored = (

@@ -22,7 +22,6 @@ from tests.rooms.room_execution_fixture import ExecutionRows
 async def admit_room_execution_text(
     db: AsyncSession, rows: ExecutionRows, *, version: int = 1
 ) -> RoomMessageVersion:
-    # Worker capability lookup and field inspection use independent sessions.
     await db.commit()
     message = await db.get_one(RoomMessage, rows.request.message_id)
     policy = await read_room_text_policy(db, rows.actor.tenant_id)

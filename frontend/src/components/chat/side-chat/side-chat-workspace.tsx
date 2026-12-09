@@ -39,7 +39,6 @@ export function SideChatWorkspace({
     if (sideId || inFlight.current) return
     setLoading(true)
     setError(false)
-    // Surface failures without losing the selected excerpt; retry reuses the draft.
     inFlight.current = createSideChat(conversationId)
       .then((conversation) => setSideId(conversation.id))
       .catch(() => setError(true))

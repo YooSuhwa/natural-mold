@@ -16,7 +16,6 @@ from tests.conftest import TEST_USER_ID, TestSession, seed_agent
 async def test_settings_duplicate_recovery_returns_missing_when_owner_was_deleted(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch, update: bool
 ) -> None:
-    # Given: deletion wins after a duplicate INSERT transaction is rolled back.
     _, _, agent = await seed_agent(db)
     await db.commit()
     agent_id = agent.id
@@ -29,7 +28,6 @@ async def test_settings_duplicate_recovery_returns_missing_when_owner_was_delete
 
     monkeypatch.setattr(db, "commit", deletion_wins_commit)
 
-    # When: GET or PATCH tries to recover the competing settings insert.
     if update:
         result = await memory_service.update_agent_settings(
             db,
@@ -40,5 +38,4 @@ async def test_settings_duplicate_recovery_returns_missing_when_owner_was_delete
     else:
         result = await memory_service.get_agent_settings(db, agent_id, unit_context(TEST_USER_ID))
 
-    # Then: both router paths can return ownership-safe 404 instead of 500.
     assert result is None

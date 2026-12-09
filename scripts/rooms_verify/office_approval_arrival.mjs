@@ -232,7 +232,6 @@ try {
       await command('room_post', { text: '여덟 건 결재 검수 E2E_ROOM_CLOCK_APPROVAL',
         recipientIds: [{ kind: 'agent', id }] })
     }
-    // Let the eight real tool runs settle before checking the refreshed room projections.
     await expect.poll(async () => {
       const response = await context.request.get(roomPath + '/work-items?group=decisions&kind=approval&limit=8')
       if ([429, 503].includes(response.status())) return -1

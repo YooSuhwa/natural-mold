@@ -127,7 +127,6 @@ async def first_unread_message(
 
 
 def merge_observations(frontier: int, intervals: list[list[int]]) -> tuple[int, list[list[int]]]:
-    # Each range is (previous eligible position, last observed position].
     pending: list[list[int]] = []
     for start, end in sorted(intervals):
         if start <= frontier:
@@ -149,7 +148,6 @@ async def record_room_read(
             db, scope, scope.thread_id
         ):
             raise room_not_found()
-        # Serialize all tabs for this period, including the first INSERT for a new scope.
         period = await db.scalar(_period(scope).with_for_update())
         if period is None or (
             period.valid_until is not None and period.valid_until.replace(tzinfo=UTC) <= now

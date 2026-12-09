@@ -25,7 +25,6 @@ async def job_progress(
     db: AsyncSession, conversation_id: UUID, job_id: UUID, context: OrgContext
 ) -> IndependentJobProgressOut:
     """The parent conversation's task, read as its list reads it; anything else is 404."""
-    # A replayed link cannot disclose child progress after its delegation was revoked.
     if job_id not in await readable_job_conversations(db, context, job_ids=[job_id]):
         raise resume_not_found()
     job = await db.scalar(

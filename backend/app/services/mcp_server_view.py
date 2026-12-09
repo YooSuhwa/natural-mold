@@ -83,7 +83,7 @@ async def export_names(
         if server.user_id != ctx.user_id:
             label = "system" if server.is_system else owners.get(server.user_id, "shared")
             name = f"{name} ({label})"
-        if name in taken and server.user_id != ctx.user_id:  # owned rows: legacy keys
+        if name in taken and server.user_id != ctx.user_id:
             name = f"{name} [{str(server.id)[:8]}]"
         taken.add(name)
         names[server.id] = name

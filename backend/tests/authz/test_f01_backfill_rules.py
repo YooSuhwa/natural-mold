@@ -15,7 +15,7 @@ from tests.authz.test_f01_connection_delegation import (
     _delegations,
     _seed_graph,
 )
-from tests.authz.test_f01_connection_delegation import lane as lane  # noqa: F401 (fixture)
+from tests.authz.test_f01_connection_delegation import lane as lane
 
 
 def test_cross_org_objects_and_archived_subagents_get_a_delegator_but_no_grant(
@@ -46,7 +46,7 @@ def test_cross_org_objects_and_archived_subagents_get_a_delegator_but_no_grant(
 
     lane.migration.upgrade()
 
-    assert _delegations(lane.connection) == []  # D21: the F-02 ``_grantable`` rule
+    assert _delegations(lane.connection) == []
     for table in ("agent_tools", "agent_subagents"):
         owner = lane.connection.scalar(text(f"SELECT delegated_by FROM {table}"))  # noqa: S608
         assert UUID(str(owner)) == lane.owner
@@ -55,7 +55,7 @@ def test_cross_org_objects_and_archived_subagents_get_a_delegator_but_no_grant(
 def test_rerun_adds_nothing_and_downgrade_removes_delegations(lane: Lane) -> None:
     _seed_graph(lane)
     lane.migration.upgrade()
-    lane.migration._backfill_grants(lane.connection)  # a rerun of the data step
+    lane.migration._backfill_grants(lane.connection)
     grants = _delegations(lane.connection)
     assert len(grants) == 6
     grant_id = lane.connection.scalar(text("SELECT id FROM resource_grants LIMIT 1"))

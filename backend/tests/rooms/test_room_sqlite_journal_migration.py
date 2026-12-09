@@ -26,7 +26,6 @@ type Migration = tuple[Config, Engine, dict[str, sa.Table], list[int], int]
 
 
 def _seed(cfg: Config, db: Connection) -> dict[str, sa.Table]:
-    # Only the historical parent keys used by these five i72 tables are needed.
     db.exec_driver_sql(
         "CREATE TABLE rooms(id CHAR(32) PRIMARY KEY, org_id CHAR(32), tenant_id CHAR(32), "
         "UNIQUE(id, org_id, tenant_id))"
@@ -121,7 +120,6 @@ def migration(
         closed.append(setting[0])
         cursor.close()
 
-    # Use the same engine for Alembic so its physical connection can be observed at close.
     monkeypatch.setattr(
         sqlalchemy_asyncio, "async_engine_from_config", lambda *_args, **_kwargs: migration_engine
     )

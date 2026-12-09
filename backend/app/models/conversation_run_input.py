@@ -84,7 +84,6 @@ class ConversationRunInput(Base):
             "(status IN ('claimed', 'failed') AND run_id IS NOT NULL)",
             name="ck_conversation_run_inputs_binding",
         ),
-        # One delivery per sender: a retried result or request is the row already stored.
         Index(
             "uq_conversation_run_inputs_delivery",
             "conversation_id",
@@ -146,18 +145,14 @@ class ConversationRunInput(Base):
         JSON(none_as_null=True)
     )
     attachment_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
-    # JSON null on older inputs means no external image description was admitted.
     image_description_admission: Mapped[dict[str, JsonValue] | None] = mapped_column(
         JSON(none_as_null=True), nullable=True
     )
     checkpoint_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    # Set for input an agent put here (a subagent's result, another conversation's request).
     sender_conversation_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     sender_run_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     sender_task_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     delivery_key: Mapped[str | None] = mapped_column(String(200), nullable=True)
-    # For a request from another conversation: ``expected`` until the run that handled
-    # it ends and its answer is sent back, then ``sent``. NULL expects no reply.
     reply_state: Mapped[str | None] = mapped_column(String(10), nullable=True)
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
     created_at: Mapped[datetime] = mapped_column(

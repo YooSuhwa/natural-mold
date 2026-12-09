@@ -28,12 +28,10 @@ well_known_router = APIRouter(prefix="/.well-known", tags=["credentials"])
 
 
 def _script_json(value: Any) -> str:
-    return json.dumps(value).replace("<", "\\u003c")  # never closes the <script>
+    return json.dumps(value).replace("<", "\\u003c")
 
 
 def _oauth_callback_html(credential_id: uuid.UUID, target_origin: str | None) -> HTMLResponse:
-    # Never ``"*"`` (G-05 review): the start request's origin, else the app origins only;
-    # ``postMessage`` drops a message whose target origin does not match the opener.
     targets = [target_origin] if target_origin else settings.cors_origins_list
     message = {"type": "moldy.oauth.completed", "credentialId": str(credential_id)}
     body = f"""<!doctype html>
@@ -95,7 +93,7 @@ async def oauth2_callback(
     try:
         result = await oauth_service.handle_callback(db, code=code, state=state, iss=iss)
     except oauth_service.OAuthResponseRejected:
-        await db.commit()  # persist the consumed state, then answer the generic 400
+        await db.commit()
         raise
     await db.commit()
     return _oauth_callback_html(result.credential_id, result.return_to)

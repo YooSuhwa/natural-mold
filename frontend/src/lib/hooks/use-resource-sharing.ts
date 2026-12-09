@@ -21,7 +21,6 @@ import type {
   ShareResourceType,
 } from '@/lib/types/grant'
 
-/** Resource list roots refreshed after any sharing change (owner badges, menus). */
 const RESOURCE_ROOTS: Record<ShareResourceType, readonly string[]> = {
   agent: agentQueryKeys.all,
   skill: skillQueryKeys.all,
@@ -36,7 +35,6 @@ export function useResourceAccess(type: ShareResourceType, id: string, enabled =
   const viewId = useId()
   const key = grantQueryKeys.access(type, id)
   return useQuery({
-    // A newly opened Room needs its own server decision even if an earlier read is in flight.
     queryKey: type === 'room' ? [...key, viewId] : key,
     queryFn: () => grantsApi.access(type, id),
     enabled: enabled && !!id,
@@ -51,7 +49,6 @@ export function useResourceAccess(type: ShareResourceType, id: string, enabled =
   })
 }
 
-/** Grants of the resource plus its list root (share badges, menus, visibility). */
 function useInvalidateSharing(type: ShareResourceType, id: string) {
   const qc = useQueryClient()
   return () =>
@@ -120,7 +117,6 @@ export function useRevokeGrant(type: ShareResourceType, id: string) {
         )
       }
     },
-    // A concurrent revoke (another tab) also lands here: refresh either way.
     onSettled: invalidate,
   })
 }

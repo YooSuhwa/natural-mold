@@ -98,7 +98,6 @@ describe('AG-UI history session', () => {
       'third',
     ])
     expect(session.getSnapshot().olderCursor).toBe('second')
-    // A policy change between pages invalidates even a matching branch and message ID.
     const protectedPage = page('first', null, 'second')
     protectedPage.snapshot.outputPolicyVersion = 'b'.repeat(64)
     readHistoryPage.mockResolvedValueOnce(protectedPage)
@@ -275,7 +274,6 @@ describe('AG-UI history session', () => {
   })
 
   it('binds queued activities to the first matching claim without reopening a finished run', async () => {
-    // The previous worker may still be visible when the server enqueues a new input.
     const session = sessionFor(async () =>
       snapshot({ activeRunId: 'previous-run', physicalRunId: physical }),
     )

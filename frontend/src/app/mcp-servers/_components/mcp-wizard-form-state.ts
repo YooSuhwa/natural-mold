@@ -36,7 +36,6 @@ export type McpWizardFormState = {
 
 export type McpWizardFormPatch = Partial<McpWizardFormState>
 
-// The completion message check moved to the shared receiver (G-05); re-exported here.
 export {
   isOAuthCompletedMessage,
   type OAuthCompletedMessage as McpOAuthCompletedMessage,

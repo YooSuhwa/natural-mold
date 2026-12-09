@@ -34,8 +34,6 @@ def merge_coverage(shards: list[Path], config: Path, report: Path) -> None:
         config_file=str(config),
     )
     for shard in shards:
-        # combine(strict=True) accepts a good file alongside a corrupt one.
-        # Read each database explicitly so both must contribute coverage.
         data = CoverageData(basename=str(shard / "coverage.db"))
         data.read()
         if not data.measured_files():

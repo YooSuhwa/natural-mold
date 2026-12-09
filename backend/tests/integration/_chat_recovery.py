@@ -62,7 +62,6 @@ async def stale_chat(
     monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncIterator[StaleRun]:
     sessions, engine = _postgres_session_factory()
-    # Exercise the production credential lookup; the root unit fixture substitutes a model key.
     monkeypatch.setattr(
         "app.services.conversation_stream_service.resolve_llm_api_key_for_agent",
         resolve_llm_api_key_for_agent,
@@ -122,8 +121,6 @@ async def stale_chat(
                 )
             )
             assert run.recovery_runtime_digest
-            # These tests stop at the launch boundary. The compiled graph's preparation
-            # digest is checked by the receiving worker before its first model/tool call.
             run.metadata_json = {
                 **(run.metadata_json or {}),
                 "recovery_preparation_digest": "1" * 64,

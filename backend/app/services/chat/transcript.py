@@ -29,7 +29,6 @@ async def read_transcript(
     if conv.source in DEDICATED_CHAT_SOURCES:
         raise conversation_not_found()
     if view == "export":
-        # Serialize the decision, branch selection and checkpoint read with admission.
         conv = await lock_private_conversation(db, conversation_id, context)
         if conv.source in PRIVATE_CHAT_SOURCES:
             raise conversation_not_found()
@@ -98,8 +97,6 @@ async def read_transcript(
 
     export_title = None
     if view == "export":
-        # An unfinished turn has no final policy decision. Run previews, exceptions
-        # and metric payloads are independent copies outside the viewer projection.
         active_run_response = latest_run_response = None
         if (
             tree is not None

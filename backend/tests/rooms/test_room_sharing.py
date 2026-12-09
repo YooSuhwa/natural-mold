@@ -319,7 +319,6 @@ async def test_routine_disable_preserves_existing_access_management_without_broa
     obj = f"room:{room.id}"
     allowed = _permissions(room, "can_view", "can_share") | tuples(OTHER_USER_ID, ("can_view", obj))
     authz.use(client=GraphFake(allowed=set(allowed)))
-    # A real, independently revocable grant stays available to each actor under test.
     group_body = _share("group", target)
     granted = await client.post(f"{path}/grants", json=group_body)
     assert granted.status_code == 201, granted.text
@@ -334,7 +333,6 @@ async def test_routine_disable_preserves_existing_access_management_without_broa
     before = {row.id: row.relation for row in await grants(room.id, state="active")}
     await _enable_rooms(db, False)
     actor = TEST_USER_ID if role == "owner" else OTHER_USER_ID
-    # Even stale broad OpenFGA allows cannot exceed this actor's effective database role.
     authz.use(
         tuples(actor, *((p, obj) for p in ("can_view", "can_share", "can_revoke", "can_govern")))
     )

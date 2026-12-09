@@ -43,8 +43,6 @@ const subagentSnapshot = {
 describe('SubagentPanelContent', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    // The panel reads the display-name map from the default Jotai store; reset it
-    // so cases without an injected mapping keep showing the raw runtime name.
     getDefaultStore().set(chatSubagentNamesAtom, {})
     mocks.useSharedSubagentRuntime.mockReturnValue(null)
     mocks.useMessages.mockReturnValue([])

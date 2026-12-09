@@ -56,7 +56,6 @@ def _probe(environment: dict[str, str]) -> subprocess.CompletedProcess[str]:
 def test_lane_path_preserves_case_insensitive_explicit_override(
     tmp_path: Path, field_name: str, case: str
 ) -> None:
-    # Given: one contained explicit override using a Pydantic-supported env-name case.
     run_root = tmp_path / "run"
     explicit = run_root / "custom" / field_name
     environment_name = field_name.upper()
@@ -68,19 +67,15 @@ def test_lane_path_preserves_case_insensitive_explicit_override(
             for index, character in enumerate(environment_name)
         )
 
-    # When: the real module-level settings boundary loads the lane.
     result = _probe({"MOLDY_TEST_RUN_ROOT": str(run_root), environment_name: str(explicit)})
 
-    # Then: the parsed explicit value survives lane-default derivation.
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)[field_name] == str(explicit)
 
 
 def test_lane_path_defaults_remain_contained_and_outside_override_fails(tmp_path: Path) -> None:
-    # Given: an absent override and one explicit value outside the lane root.
     run_root = tmp_path / "run"
 
-    # When: defaults and an escaping lowercase override are loaded independently.
     defaults = _probe({"MOLDY_TEST_RUN_ROOT": str(run_root)})
     escaped = _probe(
         {
@@ -89,7 +84,6 @@ def test_lane_path_defaults_remain_contained_and_outside_override_fails(tmp_path
         }
     )
 
-    # Then: defaults are contained and the explicit escape fails closed.
     assert defaults.returncode == 0, defaults.stderr
     assert all(
         Path(value).is_relative_to(run_root) for value in json.loads(defaults.stdout).values()

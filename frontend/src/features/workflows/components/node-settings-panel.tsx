@@ -42,14 +42,12 @@ const SELECT_CLASS =
 
 type Props = {
   workflowId: string
-  /** The caller manages sharing: the approver list can name the people it is shared with. */
   canShare?: boolean
   definition: WorkflowDefinition
   node: WorkflowNode
   labelOf: LabelOf
   onChange: (node: WorkflowNode) => void
   onInputsChange: (inputs: WorkflowInput[]) => void
-  /** Point one exit at another step (``null`` disconnects it). */
   onNext: (when: EdgeWhen | null, target: string | null) => void
   onDelete: () => void
 }
@@ -63,7 +61,6 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   )
 }
 
-/** The right-hand step settings (workflow-plan 3.7, appendix D): one form per node kind. */
 export function NodeSettingsPanel({
   workflowId,
   canShare = false,
@@ -157,7 +154,6 @@ export function NodeSettingsPanel({
                     variant={current ? 'default' : 'outline'}
                     role="radio"
                     aria-checked={current}
-                    // The judgment-model way waits for item 22 (workflow-nodes-plan N9).
                     disabled={kind === 'model'}
                     title={kind === 'model' ? t('settings.evaluatorLater') : undefined}
                     onClick={() => {
@@ -434,7 +430,6 @@ function FieldTemplates({
   )
 }
 
-/** Where each exit leads: re-wiring without deleting and adding the step again. */
 function NextSteps({
   definition,
   node,

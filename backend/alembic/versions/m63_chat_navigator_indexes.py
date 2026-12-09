@@ -53,8 +53,6 @@ def upgrade() -> None:
         ["source", "created_at", "id", "agent_id"],
     )
     op.create_index("ix_agents_user_id_id", "agents", ["user_id", "id"])
-    # 이 인덱스를 쓰던 쿼리는 source equality를 포함하거나 leading agent_id로 충분하다
-    # — 전부 신규 인덱스가 대체한다
     op.drop_index("ix_conversations_agent_pinned_updated_id", table_name="conversations")
     op.drop_index("ix_conversations_agent_updated", table_name="conversations")
 

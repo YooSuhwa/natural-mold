@@ -1,7 +1,6 @@
 import type { ServerMessageQueueController } from '@/lib/chat/message-queue/server-message-queue-contract'
 import { conversationGateFailure } from '@/lib/chat-runs/conversation-gate-error'
 
-/** A lost POST reply can be accepted later by the controller's read-only queue poll. */
 export function waitForChatQueueReceipt(
   queue: ServerMessageQueueController,
   requestId: string,

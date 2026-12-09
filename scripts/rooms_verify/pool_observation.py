@@ -8,7 +8,7 @@ from sqlalchemy.util.queue import Empty
 
 
 def observe_queue(pool: Any, record: Callable[[int, int, int], None]) -> None:
-    queue = pool._pool  # noqa: SLF001 -- checkout events occur after both wait and connection.
+    queue = pool._pool
     get = queue.get
 
     def measured_get(block: bool = True, timeout: float | None = None) -> Any:

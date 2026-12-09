@@ -62,10 +62,6 @@ async def _run_on_host(
         await proc.wait()
         return SkillRunResult(stdout="", stderr="", returncode=None, timed_out=True)
     except asyncio.CancelledError:
-        # run cancel(Stop)/worker shutdown 이 이 await 를 취소하면 timeout
-        # kill 경로도 함께 취소되어 subprocess 가 고아로 남는다 — 즉시
-        # 종료시켜 취소된 대화 디렉토리에 출력이 계속 쌓이는 것을 막고
-        # 취소를 전파한다.
         if proc.returncode is None:
             proc.kill()
         await proc.wait()
@@ -153,7 +149,6 @@ class RootGoalSkillTool(StructuredTool):
     _child_coroutine: Callable[[str, str], Awaitable[str]] = PrivateAttr()
 
     def for_subagent(self) -> StructuredTool:
-        # Preserve the tool's schema, approvals, risk and any existing descriptions.
         return self.model_copy(update={"coroutine": self._child_coroutine})
 
 
@@ -169,8 +164,6 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
     body — see Bezos OI-3.
     """
 
-    # Only personal conversation files can be exchanged with a skill sandbox.
-    # Room result versions are admitted by their own checked file tool.
     output_dir = None if ctx.requires_sandbox else ctx.output_dir
     api_file_prefix = (
         f"/api/conversations/{ctx.thread_id}/files/"
@@ -187,26 +180,15 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
                 (예: /runtime/<thread_id>/skills/<slug>/).
             command: 실행할 명령어 (예: python scripts/mark_seat.py search 회의실)
         """
-        # ``Path(skill_directory).name`` extracts the final segment
-        # regardless of leading slashes / trailing slashes — the LLM may
-        # pass any of ``/skills/<slug>``, ``<slug>``, ``<slug>/``.
         requested_slug = Path(skill_directory.strip("/")).name
         descriptor = ctx.descriptors.get(requested_slug)
         if descriptor is None:
-            # Selected-skill mount (Spec §9) — even if the slug resolves
-            # to a real on-disk directory, refuse it when it wasn't
-            # attached to this agent. This is the regression guard for
-            # the legacy broad ``/skills/`` mount that leaked siblings.
             return f"Error: skill not attached to this agent: {requested_slug}"
 
-        # Resolve against the per-thread runtime root so traversal
-        # attempts (``../``, absolute paths like ``/etc/passwd``) all
-        # fail the ``is_relative_to`` check below.
         resolved = descriptor.runtime_storage_path.resolve()
         if not resolved.is_relative_to(ctx.runtime_root.resolve()) or not resolved.is_dir():
             return f"Error: invalid skill directory: {skill_directory}"
 
-        # A sandboxed command sees its own copies at fixed paths and the image's PATH.
         sandboxed = settings.skill_sandbox_enabled
         if ctx.requires_sandbox and not sandboxed:
             return "Error: a room skill requires an isolated skill sandbox."
@@ -235,11 +217,6 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
                 value = os.environ.get(key)
                 if value:
                     env[key] = value
-        # Slice E Stage 3 — credential env injection (Spec §8.2).
-        # ``descriptor.credential_bindings`` is populated by
-        # ``build_skill_runtime_context`` at agent build time so the
-        # hot path here only does an in-memory copy; no decrypt, no DB.
-        # ``env_map`` shape: ``{credential_field_name: env_var_name}``.
         injected_env: dict[str, str] = {}
         injected_credentials: list[tuple[str, ResolvedCredential]] = []
         for requirement_key, rc in descriptor.credential_bindings.items():
@@ -317,18 +294,8 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
         if run.returncode != 0:
             result += f"\nSTDERR: {run.stderr}"
         if sandboxed and output_dir is not None:
-            # Copied-back outputs live in output_dir; the rewrite below expects that path.
             result = result.replace(f"{skill_sandbox.OUTPUT_DIR}/", f"{output_dir}/")
 
-        # Phase 3 skill-axis usage (spec §5.3 — "성공 경로에서") — count a
-        # SUCCESSFUL (exit 0) sandbox execution for agent runs (chat + scheduled
-        # triggers + Agent-API; all use the default "execute_in_skill"
-        # audit_kind). Evaluation runs ("skill_evaluation") and builder draft
-        # tests ("skill_builder.draft_test") set a different audit_kind — and
-        # drafts carry no persisted skill row — so they never reach this ledger.
-        # Trigger/API runs whose thread_id is not a conversation UUID record with
-        # conversation_id NULL (self-describing). A failed script (nonzero exit)
-        # is NOT counted — the "실행" stat reflects successful executions.
         if run.returncode == 0 and ctx.audit_kind == "execute_in_skill" and ctx.user_id is not None:
             from app.services.skill_usage_service import record_chat_execution_nonfatal
 
@@ -340,11 +307,9 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
                 tenant_id=ctx.tenant_id,
             )
 
-        # IMAGE: 절대경로 → API URL 자동 변환
         if _path_re and str(output_dir) in result:
             result = _path_re.sub(lambda m: api_file_prefix + m.group(1), result)
 
-        # 출력 파일 수집
         def _collect_outputs() -> list[str]:
             if output_dir is not None and output_dir.exists():
                 return [f.name for f in output_dir.iterdir() if f.is_file()]
@@ -354,11 +319,6 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
         if files:
             result += "\n\nOUTPUT_FILES: " + ", ".join(files)
 
-        # Slice E Stage 4 — redact credential values that the script
-        # may have echoed back through stdout/stderr (debug prints,
-        # uncaught exceptions, etc.). The mapped env dict is the
-        # authoritative set of values the runtime injected for this
-        # skill; everything else passes through untouched.
         if injected_env:
             from app.marketplace.redaction import redact_credential_values
 
@@ -386,12 +346,10 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
     if isinstance(tool, RootGoalSkillTool):
         child_ctx = replace(ctx, goal_sandbox_run_id=None)
 
-        # LangGraph reads callable annotations when it builds a ToolNode.
         async def execute_as_child(skill_directory: str, command: str) -> str:
             return await dispatch(child_ctx, skill_directory, command)
 
         tool._child_coroutine = execute_as_child  # noqa: SLF001
-    # Which skill a call means decides whether it asks (``app.approvals.tool_modes``).
     attach_parts(
         tool,
         {

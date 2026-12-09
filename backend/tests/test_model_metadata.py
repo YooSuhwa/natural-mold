@@ -60,7 +60,6 @@ def test_get_anthropic_models_returns_known_ids(generated_catalog: Path) -> None
     models = model_metadata.get_anthropic_models()
     assert isinstance(models, list)
     assert models, "expected at least one Anthropic model in the catalog"
-    # Every entry must round-trip through enrich_model.
     for model_id in models[:5]:
         assert isinstance(model_id, str)
 
@@ -77,9 +76,6 @@ def test_enrich_model_known_model_fills_pricing_and_meta(generated_catalog: Path
     """A model present in the catalog gets pricing + meta from the merged catalog."""
 
     enriched = model_metadata.enrich_model("claude-haiku-4-5")
-    # Display name may be source-supplied (e.g. "Anthropic: Claude Haiku 4.5")
-    # or fall back to the bare model id — either is acceptable so long as
-    # something usable comes back.
     assert isinstance(enriched.get("display_name"), str) and enriched["display_name"]
     assert enriched.get("context_window") == 200000
     assert enriched.get("max_output_tokens") == 64000
@@ -94,7 +90,6 @@ def test_enrich_model_unknown_returns_safe_defaults(generated_catalog: Path) -> 
 
     enriched = model_metadata.enrich_model("totally-fake-model-xyz")
     assert enriched["display_name"] == "totally-fake-model-xyz"
-    # No pricing data leaks for unknown ids.
     assert "cost_per_input_token" not in enriched
     assert "context_window" not in enriched
 
@@ -111,7 +106,6 @@ def test_enrich_model_preserves_existing_base_values(generated_catalog: Path) ->
     assert enriched["display_name"] == "Custom Display"
     assert enriched["context_window"] == 99
     assert enriched["cost_per_input_token"] == 1.0
-    # Fields not in base should still be filled from the catalog.
     assert enriched.get("max_output_tokens") == 64000
 
 

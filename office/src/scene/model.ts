@@ -2,7 +2,6 @@ import * as T from "three";
 import { timberGrain } from "./interior";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 
-/** Geometry and paint belong to one mounted room. Dimensions are in world units. */
 export class ModelKit {
   private grain?: T.CanvasTexture;
   private geometry = new Map<string, T.BufferGeometry>();
@@ -15,7 +14,6 @@ export class ModelKit {
     return group;
   }
 
-  /** Cache geometry and material for the lifetime of this mounted scene. */
   shape(
     parent: T.Object3D,
     key: string,
@@ -124,7 +122,6 @@ export class ModelKit {
     );
   }
 
-  /** Cache a finish and its owned texture maps for this room's lifetime. */
   surface(key: string, create: () => T.MeshStandardMaterial) {
     const id = "surface:" + key;
     let material = this.paint.get(id);

@@ -97,7 +97,6 @@ try {
     if (intercepted || command?.operation !== 'room_delete') return route.fallback()
     intercepted = true
     try {
-      // Commit at the real API. The originating tab never receives these response bytes.
       const upstream = await route.fetch({ maxRetries: 0 })
       firstAck = await acknowledgement(upstream, command)
       await discarded.promise

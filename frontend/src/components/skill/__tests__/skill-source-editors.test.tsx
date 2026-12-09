@@ -6,9 +6,6 @@ import type { SkillDetailTabSlots } from '../skill-detail-tab-shell'
 import { TextSkillEditor } from '../skill-detail-text-editor'
 import { PackageSkillEditor } from '../skill-detail-package-editor'
 
-// 소스 탭 편집·저장 루프 회귀 가드 — 구 다이얼로그 테스트 삭제로 생긴
-// 커버리지 공백을 메운다 (리뷰 R / B3).
-
 function renderTestSlots(slots: SkillDetailTabSlots) {
   return (
     <>
@@ -23,7 +20,6 @@ function renderTestSlots(slots: SkillDetailTabSlots) {
 const mockUpdateContent = vi.fn()
 const mockSetFile = vi.fn()
 const mockDeleteFile = vi.fn()
-// 서버 콘텐츠 변화(롤백 등) 시뮬레이션용 가변 홀더 — 렌더마다 최신 값을 읽는다.
 const textContentHolder = { content: '# 원본 본문' }
 
 vi.mock('@/lib/hooks/use-skills', () => ({
@@ -88,11 +84,9 @@ describe('TextSkillEditor (소스 탭)', () => {
     )
     expect(screen.getByRole('textbox')).toHaveValue('# 원본 본문')
 
-    // 버전 탭 롤백 → content 쿼리 refetch가 새 본문으로 착지.
     textContentHolder.content = '# 롤백된 본문'
     rerender(<TextSkillEditor skillId="skill-1">{renderTestSlots}</TextSkillEditor>)
 
-    // hydrate-once였다면 stale '# 원본 본문'이 잠겨 저장 시 롤백을 되돌린다.
     expect(screen.getByRole('textbox')).toHaveValue('# 롤백된 본문')
   })
 
@@ -125,7 +119,6 @@ describe('PackageSkillEditor (소스 탭)', () => {
     await user.click(screen.getByRole('button', { name: '파일 추가' }))
     const pathInput = screen.getByPlaceholderText('path/to/new-file.md')
 
-    // 중복 경로 거부 — 기존 파일이 빈 내용으로 덮이면 안 된다.
     await user.type(pathInput, 'SKILL.md')
     await user.click(screen.getByRole('button', { name: '생성' }))
     expect(mockSetFile).not.toHaveBeenCalled()
@@ -140,8 +133,6 @@ describe('PackageSkillEditor (소스 탭)', () => {
     const user = userEvent.setup()
     render(<PackageSkillEditor skillId="skill-1">{renderTestSlots}</PackageSkillEditor>)
 
-    // 삭제 버튼은 SKILL.md(보호됨) 외 파일에서만 노출된다. 트리는 leaf 이름만
-    // 표시하므로 run.py로 선택한다.
     await user.click(screen.getByRole('button', { name: /run\.py/ }))
     await user.click(screen.getByRole('button', { name: '파일 삭제' }))
     await user.click(screen.getByRole('button', { name: '삭제 확인' }))
@@ -153,7 +144,6 @@ describe('PackageSkillEditor (소스 탭)', () => {
     const user = userEvent.setup()
     render(<PackageSkillEditor skillId="skill-1">{renderTestSlots}</PackageSkillEditor>)
 
-    // SKILL.md가 기본 선택 — 원본 내용 렌더.
     const textarea = screen.getByRole('textbox')
     expect(textarea).toHaveValue('# SKILL.md 원본')
     const save = screen.getByRole('button', { name: '파일 저장' })

@@ -26,7 +26,6 @@ async def get_member_room(
 
     async def database() -> AsyncIterator[AsyncSession]:
         async with tenant_session(None, maker=sessions) as db:
-            # A successful GET must not finish the grant or create a membership period.
             await db.execute(text("SET TRANSACTION READ ONLY"))
             yield db
 

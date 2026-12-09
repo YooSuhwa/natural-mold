@@ -46,7 +46,7 @@ from tests.test_chat_steer_routes import steer_receipt
 
 pytestmark = pytest.mark.integration
 
-__all__ = ["active_chat"]  # share the authorized PG/HTTP fixture
+__all__ = ["active_chat"]
 
 
 async def wait_until(proc: asyncio.subprocess.Process, boundary: str) -> None:
@@ -156,7 +156,6 @@ async def test_recover_current_graph_after_steer_boundary(
     active_chat: ActiveChat, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mode: str
 ) -> None:
     chat = active_chat
-    # Replace the suite's SQLite unit-session override with this lane's real PG pool.
     monkeypatch.setattr("app.database.async_session", chat.sessions)
     monkeypatch.setattr("app.chat_recovery.fence.async_session", chat.sessions)
     recovery_session = partial(tenant_session, maker=chat.sessions)
@@ -183,15 +182,12 @@ async def test_recover_current_graph_after_steer_boundary(
                 response = await chat.send(uuid4(), instruction)
                 assert response.status_code == 200, response.text
                 ids.append(steer_receipt(response)["id"])
-            # The production receipt feed polls while the first read is in flight.
-            # The next graph update follows this barrier after its refresh interval.
             await asyncio.sleep(1.1)
             assert old.stdin
             old.stdin.write(b"continue\n")
             await old.stdin.drain()
             await wait_until(old, "lookup-second" if mode == "confirmed" else "model")
             async with asyncio.timeout(30):
-                # The process running the graph owns a different event loop.
                 while not {f"{steer}:steer:pending" for steer in ids} <= set(  # noqa: ASYNC110
                     receipt_ids(await journal(chat))
                 ):

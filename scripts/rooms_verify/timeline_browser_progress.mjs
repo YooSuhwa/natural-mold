@@ -14,7 +14,6 @@ for (const origin of [config.app_url, config.api_url, config.second_api_url]) {
 }
 
 async function watch(actor, isRequester) {
-  // Capture every committed DOM mutation, including short-lived exposure between assertions.
   await actor.page.evaluate(({ isRequester, expected, sensitivePart, preview }) => {
     const observations = { versions: [], unsafe: false, wrongScope: false, duplicate: false, invalidPrefix: false }
     let firstId
@@ -25,7 +24,6 @@ async function watch(actor, isRequester) {
       const summaryText = summary?.textContent ?? ''
       const outputOpening = expected.slice(0, 32)
       observations.unsafe ||= (document.body.textContent ?? '').includes(sensitivePart)
-      // Only a complete, published final may appear in either authorized member's timeline.
       observations.wrongScope ||= Boolean(summary?.querySelector(preview)) ||
         (summaryText.includes(outputOpening) && ![...summary.querySelectorAll(
           '[data-moldy-author-kind="agent"][data-room-assignment-id] p',
@@ -130,7 +128,6 @@ try {
   await expect(detail.locator(preview)).toHaveCount(0, timing)
   await requester.page.keyboard.press('Escape')
   await expect(detail).toHaveCount(0, timing)
-  // Reconcile each displayed final with a new snapshot from that same reader's API replica.
   for (const actor of sessions) {
     const finalRows = roomRegion(actor.page).locator(
       '[data-moldy-author-kind="agent"][data-room-assignment-id="' + assignment + '"]',

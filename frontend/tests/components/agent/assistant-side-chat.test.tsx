@@ -192,7 +192,6 @@ describe('AssistantSideChatProvider', () => {
       await user.click(screen.getByRole('button', { name: 'open page dialog' }))
       await user.type(screen.getByRole('textbox', { name: 'page draft' }), 'keep this draft')
 
-      // A same-account session refresh must not replace already interactive page children.
       view.rerender(tree())
       expect(screen.getByRole('dialog', { name: 'page dialog' })).toBeInTheDocument()
       expect(screen.getByRole('textbox', { name: 'page draft' })).toHaveValue('keep this draft')

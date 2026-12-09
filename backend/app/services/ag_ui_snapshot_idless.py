@@ -59,7 +59,6 @@ def match_idless_run_text(
     positions = sorted(resolved)
     accepted = [resolved[position] for position in positions]
     if accepted != sorted(accepted):
-        # A different ordering cannot prove that the same saved turn produced both texts.
         return set(proposed)
     for position, index in resolved.items():
         matches[position] = index

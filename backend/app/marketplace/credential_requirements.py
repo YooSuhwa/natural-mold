@@ -49,10 +49,6 @@ from app.models.credential import Credential
 from app.models.marketplace import SkillCredentialBinding
 from app.models.skill import Skill
 
-# ---------------------------------------------------------------------------
-# Typed requirement view
-# ---------------------------------------------------------------------------
-
 
 @dataclass(frozen=True)
 class ResolvedCredentialEntry:
@@ -84,8 +80,8 @@ class CredentialRequirement:
     label: str
     description: str | None
     fields: tuple[str, ...]
-    injection: str  # 'env' | 'config'
-    scope: str  # 'user' | 'system_dependency' | 'manual'
+    injection: str
+    scope: str
     env_map: dict[str, str] | None
 
     @classmethod
@@ -120,14 +116,8 @@ def parse_requirements(skill: Skill) -> list[CredentialRequirement]:
         try:
             out.append(CredentialRequirement.from_json(entry))
         except (KeyError, TypeError, ValueError):
-            # Malformed entry — skip silently rather than 500.
             continue
     return out
-
-
-# ---------------------------------------------------------------------------
-# Binding CRUD
-# ---------------------------------------------------------------------------
 
 
 async def list_bindings(
@@ -270,11 +260,6 @@ async def delete_binding(
     return True
 
 
-# ---------------------------------------------------------------------------
-# Status helpers (consumed by origin_service)
-# ---------------------------------------------------------------------------
-
-
 async def missing_required_keys(
     db: AsyncSession, *, skill: Skill, context: OrgContext
 ) -> list[str]:
@@ -306,11 +291,6 @@ async def missing_required_keys(
         binding.requirement_key: definitions.get(binding.credential_id) for binding in bindings
     }
     return [r.key for r in user_required if bound_keys.get(r.key) != r.definition_key]
-
-
-# ---------------------------------------------------------------------------
-# Slice E entry point — skeleton, full decrypt path lands later
-# ---------------------------------------------------------------------------
 
 
 async def resolve_credential_bindings(
@@ -470,8 +450,6 @@ async def build_runtime_env(
 
     plan: dict[str, str] = {}
     for rc in resolved.values():
-        # ``env_map`` shape per ADR-017 module-contracts §3.5 + Sat's
-        # Slice E brief: ``{credential_field_name: env_var_name}``.
         for field, env_name in rc.env_map.items():
             value = rc.decrypted.get(field)
             if value is None:
@@ -494,5 +472,4 @@ __all__ = [
 ]
 
 
-# Silence ruff F401 for Iterable when it slips into edits via future hooks.
 _ITERABLE_HINT: Iterable[Any] = ()

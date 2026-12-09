@@ -1,8 +1,3 @@
-// Marketplace domain types — mirror backend `app/marketplace/schemas.py`.
-// Phase 1 (ADR-017) — Skill marketplace only. Agents/MCP entries reserved
-// for Phase 2+ but already typed so the same components can branch by
-// ``resource_type``.
-
 export type MarketplaceResourceType = 'agent' | 'mcp' | 'skill'
 
 export type MarketplaceVisibility = 'private' | 'restricted' | 'public' | 'unlisted' | 'system'
@@ -137,7 +132,6 @@ export interface MarketplaceItem {
   execution_profile?: ExecutionProfile | null
   origin_summary?: ResourceOriginSummary | null
   publication_summary: ResourcePublicationSummary
-  /** owner / super_user 시점에만 채워진다 — ACL revoke UI 용. */
   acl_user_ids?: string[] | null
   installation: InstallationSummary
 }
@@ -150,10 +144,6 @@ export interface MarketplaceItemsPage {
   has_more: boolean
   next_offset?: number | null
 }
-
-// ---------------------------------------------------------------------------
-// Credential requirements (skill side + publish side)
-// ---------------------------------------------------------------------------
 
 export type RequirementInjection = 'env' | 'config'
 export type RequirementScope = 'user' | 'system_dependency' | 'manual'
@@ -181,10 +171,6 @@ export interface SkillCredentialBinding {
   created_at: string
   updated_at: string
 }
-
-// ---------------------------------------------------------------------------
-// Install / update
-// ---------------------------------------------------------------------------
 
 export type InstallMode = 'reuse_or_update' | 'new_copy' | 'overwrite_existing'
 export type InstallMissingCredentialsMode = 'reject' | 'needs_setup'
@@ -224,7 +210,6 @@ export interface AgentBlueprint {
   icon_id?: string | null
   tags?: string[] | null
   categories?: string[] | null
-  /** 목록 응답에서는 생략된다 — 단건 조회(GET /agent-blueprints/{id})에서만 채워짐. */
   spec?: Record<string, unknown> | null
   spec_hash: string
   source_marketplace_item_id?: string | null
@@ -245,10 +230,6 @@ export interface CreateAgentFromBlueprintBody {
   dependency_strategy?: 'reuse_existing' | 'install_missing' | 'always_new'
   dependency_bindings?: Record<string, Record<string, string>>
 }
-
-// ---------------------------------------------------------------------------
-// Publish / manage
-// ---------------------------------------------------------------------------
 
 export interface PublishSkillBody {
   item_id?: string | null
@@ -300,8 +281,6 @@ export interface MarketplaceItemPatchBody {
   tags?: string[] | null
   categories?: string[] | null
   locale?: string | null
-  // ``private | restricted | public | unlisted`` 전환. system 으로는 못 바꿈
-  // (super_user 영역). restricted 전환 시 ACL endpoint 도 함께 호출해야 함.
   visibility?: Exclude<MarketplaceVisibility, 'system'> | null
 }
 
@@ -309,10 +288,6 @@ export interface MarketplaceItemACLBody {
   user_ids: string[]
   permission?: 'view' | 'install' | 'manage'
 }
-
-// ---------------------------------------------------------------------------
-// Catalog filters (query params)
-// ---------------------------------------------------------------------------
 
 export interface MarketplaceListFilters {
   resource_type?: MarketplaceResourceType
@@ -327,10 +302,6 @@ export interface MarketplaceListFilters {
   limit?: number
   offset?: number
 }
-
-// ---------------------------------------------------------------------------
-// k-skill sync status (admin)
-// ---------------------------------------------------------------------------
 
 export interface KSkillSyncStatusItem {
   id: string

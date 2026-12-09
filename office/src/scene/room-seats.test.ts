@@ -34,7 +34,6 @@ describe("room employee seats", () => {
     const seats = new RoomSeats();
     seats.reconcile(members, new Set(members));
     expect(seats.departure).toBeNull();
-    // C starts resting before A. There is no outside work at either update.
     seats.reconcile(members, new Set(["a", "b", "d", "e", "f"]));
     seats.reconcile(members, new Set(["b", "d", "e", "f"]));
     seats.reconcile(members, new Set(["b", "d", "e", "f", "g", "h"]));
@@ -100,7 +99,6 @@ describe("room employee seats", () => {
     seats.suspend();
     expect(seats.slots).toEqual(Array(6).fill(null));
     expect(seats.departure).toBeNull();
-    // A confirmed roster can arrive before the active work query recovers.
     seats.reconcile(roster, null);
     expect(seats.slots).toEqual(first);
     update();

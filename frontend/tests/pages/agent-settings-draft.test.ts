@@ -50,7 +50,6 @@ function makeAgent(overrides: Partial<Agent> = {}): Agent {
   }
 }
 
-/** Params the assistant or the API wrote; the settings editors cannot show them. */
 function storedMiddlewareConfigs(): MiddlewareConfigEntry[] {
   return [
     { type: 'human_in_the_loop', params: { interrupt_on: { web_search: true } } },
@@ -189,7 +188,6 @@ describe('agent settings draft helpers', () => {
     const request = buildAgentUpdateRequest(draft)
 
     expect(request.middleware_configs).toEqual(storedMiddlewareConfigs())
-    // The request is a copy: editing it cannot reach the cached agent.
     expect(request.middleware_configs?.[0].params).not.toBe(agent.middleware_configs[0].params)
   })
 
@@ -278,7 +276,6 @@ describe('agent settings draft helpers', () => {
     expect(request.middleware_configs).toEqual(agent.middleware_configs)
     expect(request.model_params).toEqual(stored)
 
-    // The assistant changes a limit while the page is open; the user only renamed.
     const changedConfigs = storedMiddlewareConfigs()
     changedConfigs[1] = { type: 'model_call_limit', params: { run_limit: 9 } }
     const refetched = buildAgentSettingsDraftFromAgent(
@@ -293,7 +290,6 @@ describe('agent settings draft helpers', () => {
       refetched,
     )
 
-    // Saving the old params would undo the assistant's change.
     expect(isAgentSettingsDraftDirty(baseline, refetched)).toBe(true)
     expect(isAgentSettingsDraftDirty({ ...merged, name: refetched.name }, refetched)).toBe(false)
     expect(buildAgentUpdateRequest(merged).middleware_configs).toEqual(changedConfigs)
@@ -349,7 +345,6 @@ describe('agent settings draft helpers', () => {
 
     expect(buildAgentUpdateRequest(stored).runtime_policy).toEqual(disconnected)
     expect(isAgentSettingsDraftDirty(stored, plain)).toBe(true)
-    // The server stores neither "unset" nor "connected": they are the same policy.
     const connected = {
       ...plain,
       runtimePolicy: { ...base, reference: { past_conversations: true } },
@@ -364,7 +359,6 @@ describe('agent settings draft helpers', () => {
       todo: { enabled: true },
       summarization: { mode: 'auto' as const },
     }
-    // The server stores only what differs from the default, so the other key is absent.
     const sending = { ...base, reference: { conversation_messages: true } }
     const stored = buildAgentSettingsDraftFromAgent(makeAgent({ runtime_policy: sending }))
     const plain = buildAgentSettingsDraftFromAgent(makeAgent({ runtime_policy: base }))
@@ -413,7 +407,6 @@ describe('agent settings draft helpers', () => {
     expect(saved?.async_subagents).not.toBe(policy.async_subagents)
     expect(isAgentSettingsDraftDirty(stored, plain)).toBe(true)
 
-    // Switching one off and on again only reorders the keys.
     const reordered = {
       ...stored,
       runtimePolicy: { ...base, async_subagents: { agents: { 'sub-b': second, 'sub-a': first } } },
@@ -430,7 +423,6 @@ describe('agent settings draft helpers', () => {
     }
     expect(isAgentSettingsDraftDirty(changed, stored)).toBe(true)
 
-    // A section without subagents is the same as no section, and is not sent.
     const empty = { ...plain, runtimePolicy: { ...base, async_subagents: { agents: {} } } }
     expect(isAgentSettingsDraftDirty(empty, plain)).toBe(false)
     expect(buildAgentUpdateRequest(empty).runtime_policy).toEqual(base)

@@ -27,6 +27,5 @@ def docx_attempt_environment(directory: Path, node_binary: str | Path) -> dict[s
 
 
 def docx_attempts(thread_id: str) -> int:
-    # App subprocesses see a clean environment. Only the wrapper embeds the ledger path.
     ledger = Path(os.environ["MOLDY_AGUI_DOCX_ATTEMPTS"])
     return ledger.read_text().splitlines().count(str(UUID(thread_id)))

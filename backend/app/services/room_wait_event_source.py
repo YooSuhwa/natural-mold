@@ -68,8 +68,6 @@ async def append_wait_event(
         return
     if not valid or version is None:
         return
-    # The anchor authenticates the original post, period and assignment. Bind the
-    # recorded card to its physical run without comparing today's status to a past event.
     physical = RoomAssignmentRun
     provenance = select(physical.id).where(
         physical.run_id == origin.scalar_subquery(),

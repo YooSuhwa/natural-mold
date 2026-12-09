@@ -1,11 +1,5 @@
-/**
- * SaaS operator company administration (plan 9.7, S03/S04; B-12, I-07, U-01).
- * Metadata only: the operator never sees a company's agents or conversations.
- */
-
 export type PlatformTenantStatus = 'active' | 'suspended' | 'deletion_scheduled'
 
-/** Backend `TenantLimitSummary`; decimals arrive as strings. `null` = no limit set. */
 export interface PlatformTenantLimits {
   member_limit: number | null
   monthly_spend_limit: string | number | null
@@ -13,7 +7,6 @@ export interface PlatformTenantLimits {
   allow_system_models: boolean
 }
 
-/** Backend `AdminTenantDetail`. */
 export interface PlatformTenant {
   id: string
   name: string
@@ -49,7 +42,6 @@ export interface PlatformTenantCreate {
   allow_system_models: boolean
 }
 
-/** Backend `PlatformTenantMetadataPatch`: only the fields sent are changed. */
 export interface PlatformTenantPatch {
   name?: string
   member_limit?: number | null
@@ -58,7 +50,6 @@ export interface PlatformTenantPatch {
   allow_system_models?: boolean
 }
 
-/** Backend `TenantInvitationCreated`. `token` is a one-time secret: never log or persist it. */
 export interface PlatformTenantInvitation {
   id: string
   email: string
@@ -75,7 +66,6 @@ export interface PlatformTenantCreateResult {
   invitation: PlatformTenantInvitation
 }
 
-/** `GET /api/admin/tenants/{id}/limits` (backend `UsageLimitView`, company scope). */
 export interface PlatformTenantUsage {
   used: string | number
   monthly_spend_limit: string | number | null

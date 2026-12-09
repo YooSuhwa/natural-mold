@@ -31,7 +31,6 @@ async def test_acceptance_cannot_restore_blocked_membership_or_stale_groups(
         "company_member", "company_removed", "org_member", "deleted_group", "old_removed"
     ],
 ) -> None:
-    # Given: a pending link whose membership/group context has changed since issuance.
     invitation = await pending_invitation(db, raw_client, org_fixture)
     expected = 403
     match state:
@@ -79,13 +78,11 @@ async def test_acceptance_cannot_restore_blocked_membership_or_stale_groups(
         case unreachable:
             assert_never(unreachable)
     await db.commit()
-    # When: the old link is presented.
     result = await raw_client.post(
         "/api/invitations/accept",
         json={"token": invitation.token},
         headers=invitation.session.headers(),
     )
-    # Then: no consumption or new grant is persisted.
     assert result.status_code == expected
     row = await db.get(OrgInvitation, invitation.id)
     assert row is not None and row.accepted_at is None

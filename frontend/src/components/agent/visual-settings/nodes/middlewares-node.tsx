@@ -14,7 +14,6 @@ import { useMiddlewares } from '@/lib/hooks/use-middlewares'
 import type { MiddlewareRegistryItem } from '@/lib/types'
 
 export interface MiddlewaresNodeData {
-  /** Undefined until the catalog has loaded, and after its request failed. */
   allMiddlewares?: MiddlewareRegistryItem[]
   selectedTypes: Set<string>
   onToggleMiddleware: (type: string) => void
@@ -24,7 +23,6 @@ export interface MiddlewaresNodeData {
 export function MiddlewaresNode({ data }: { data: MiddlewaresNodeData }) {
   const t = useTranslations('agent.visualSettings')
   const [dialogOpen, setDialogOpen] = useState(false)
-  // The pages pass this query's data down; only the query tells a failed request from a slow one.
   const { isError: catalogFailed, refetch: refetchCatalog } = useMiddlewares()
 
   const { allMiddlewares, selectedTypes, onToggleMiddleware } = data
@@ -52,7 +50,6 @@ export function MiddlewaresNode({ data }: { data: MiddlewaresNodeData }) {
         className="moldy-flow-handle moldy-flow-handle-middlewares"
       />
       <div className="moldy-flow-node nowheel w-56">
-        {/* Header */}
         <div className="flex items-center justify-between border-b px-3 py-2">
           <span className="moldy-ui-micro font-semibold uppercase tracking-wider text-muted-foreground">
             {t('nodes.middlewares')}
@@ -64,7 +61,6 @@ export function MiddlewaresNode({ data }: { data: MiddlewaresNodeData }) {
           </div>
         </div>
 
-        {/* Content */}
         <div className="px-1 py-1">
           {!allMiddlewares ? (
             catalogFailed ? (

@@ -66,7 +66,7 @@ async def test_summary_breakdown_is_the_users_own_usage(db: AsyncSession) -> Non
     """Owners don't see a runner's cost in their ``by_agent``; runners see their share."""
     owned = await seed_agent(owner=TEST_USER_ID)
     shared = await seed_agent(owner=OTHER_USER_ID)
-    await _usage(owned)  # me 3, other caller 40, unattributed 500
+    await _usage(owned)
     await _usage(shared)
     mine = await usage_service.get_usage_summary(db, TEST_USER_ID)
     theirs = await usage_service.get_usage_summary(db, OTHER_USER_ID)

@@ -46,7 +46,6 @@ describe('diffDefinitions', () => {
       'gone:next:done': 'removed',
     })
     expect(diff.counts).toEqual({ added: 1, removed: 1, changed: 1 })
-    // The canvas draws the removed node and connections too.
     expect(diff.merged.nodes.map((node) => node.id)).toEqual(['start', 'new', 'done', 'gone'])
     expect(diff.merged.edges).toHaveLength(4)
   })

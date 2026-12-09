@@ -26,8 +26,6 @@ class IndependentChatJob(Identity, Created, Base):
     __table_args__ = (
         PrimaryKeyConstraint(name="pk_independent_chat_jobs"),
         org_fk("independent_chat_jobs", "CASCADE"),
-        # Bind all three identities to immutable accepted participants. Agent purge
-        # clears the live participant.agent_id while retaining its snapshot.
         ForeignKeyConstraint(
             ["parent_run_id", "parent_agent_id"],
             ["conversation_run_agents.run_id", "conversation_run_agents.agent_id_snapshot"],
@@ -120,17 +118,12 @@ class IndependentChatJob(Identity, Created, Base):
         )
     )
     cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # ``user``: started from the chat screen. ``agent``: started by the parent agent's
-    # ``start_async_task`` call, whose id makes the request id.
     origin: Mapped[str] = mapped_column(String(10), default="user", server_default="user")
     tool_call_id: Mapped[str | None] = mapped_column(String(200))
-    # The parent conversation is given the result; otherwise only a notification is left.
     notify_parent: Mapped[bool] = mapped_column(default=False, server_default=false())
-    # What a follow-up does while the child works: wait for its next model call, or stop it.
     update_strategy: Mapped[str] = mapped_column(
         String(10), default="enqueue", server_default="enqueue"
     )
-    # The parent is still owed the end of the task's current run; the last one it got.
     result_owed: Mapped[bool] = mapped_column(default=False, server_default=false())
     result_delivered_run_id: Mapped[UUID | None] = mapped_column()
     timed_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

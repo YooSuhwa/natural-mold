@@ -5,8 +5,6 @@ import { SkillTabPageClient } from '@/app/skills/[skillId]/_components/skill-tab
 import { ApiError } from '@/lib/api/errors'
 import type { SkillDetailTabRender } from '@/components/skill/skill-detail-tab-shell'
 
-/** Plan 13.9 row 5 — skill studio tabs: readable with can_view, edits with can_edit,
- * delete can_delete, publish can_share; no can_view → shared 403/404 state. */
 const state = vi.hoisted(() => ({
   setDefault: vi.fn(),
   query: {} as Record<string, unknown>,
@@ -43,7 +41,6 @@ vi.mock('@/lib/api/resource-permissions', () => ({
   RESOURCE_PERMISSION_BATCH: 100,
   resourcePermissionsApi: {
     list: vi.fn(async (_type: string, ids: string[]) => ({
-      // `null` = the legacy owner answer the server sends for the caller's own rows.
       items: ids.map((id) => ({ id, my_permissions: state.permissions ?? OWNER_ANSWER })),
     })),
   },

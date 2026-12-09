@@ -1,7 +1,3 @@
-# /// script
-# requires-python = ">=3.12"
-# dependencies = ["pytest"]
-# ///
 # Run through official isolation with dedicated PYTHONPATH and explicit pytest config/plugin.
 """Cross-domain sibling durable writers must revalidate a genuine captured actor."""
 

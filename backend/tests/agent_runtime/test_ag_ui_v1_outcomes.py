@@ -55,7 +55,6 @@ async def test_real_connection_retry_exposes_only_the_answerable_id_and_attempt(
 
     pending = PendingInterrupts()
     for seq, step in enumerate([first, second, first], start=1):
-        # The last delivery is a stale replay received after the new state.
         saved = adapt_stream_mode_chunk(
             ("updates", {"__interrupt__": step["__interrupt__"]}),
             run_id="run",
@@ -98,7 +97,6 @@ def test_checkpoint_replaces_seen_interrupts_without_merging_sibling_owners() ->
         )
         pending.observe(event, subagent_run_id=owner)
 
-    # The checkpointer's actual task input may no longer carry the child namespace.
     def identity(ns: tuple[str, ...]) -> str | None:
         return ns[0] if ns else None
 
@@ -161,7 +159,6 @@ def test_approval_schema_matches_decisions_to_each_tool_and_session_permission()
 def test_ambiguous_child_wire_id_requires_an_authoritative_checkpoint() -> None:
     pending = PendingInterrupts()
     value = {"type": "workflow_wait"}
-    # One resume id cannot distinguish which of the two checkpoint tasks it targets.
     slots = [_interrupt("same", value, owner) for owner in ("child-left", "child-right")]
     pending.replace_current(slots, resolve_owner=lambda ns: ns[0])
     assert pending.public() == []

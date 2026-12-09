@@ -9,8 +9,6 @@ import { Textarea } from '@/components/ui/textarea'
 import { ApiError } from '@/lib/api/client'
 import { useDecideApproval } from '@/lib/hooks/use-approvals'
 
-/** The written answer to a workflow's "ask" step (workflow-nodes-plan N5), in the run's
- * card and in the inbox: the only decision is an answer; the time limit takes "timeout". */
 export function AskAnswerForm({ requestId }: { requestId: string }) {
   const t = useTranslations('workflows.ask')
   const decide = useDecideApproval()

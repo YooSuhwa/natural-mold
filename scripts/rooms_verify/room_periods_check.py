@@ -1,7 +1,5 @@
 """Check effective Room membership intervals against normal HTTP reads and writes."""
 
-# ruff: noqa: S101 -- assertions are the acceptance criteria for this test.
-
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -121,7 +119,6 @@ async def verify_periods(
     await _sources(owner, room_a, user, {"group"})
     await _visible(member, names, {room_a, room_b})
 
-    # The mutation must close the period even if the user never opens the room.
     await _group_membership(owner, fixture, join=False)
     [closed] = _periods(database, room_a, user)
     assert closed.id == first.id

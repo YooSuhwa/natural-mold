@@ -89,8 +89,6 @@ def provision_identities(
         ):
             raise ValueError("text_primary must use the seeded scripted model")
 
-        # Registration selects the new tenant's organization. Log in again independently so
-        # the acceptance fixture proves that this choice survives a normal browser sign-in.
         other_email = f"agui-outsider-{uuid4().hex}@moldy.dev"
         other_password = secrets.token_urlsafe(32)
         created = other.post(
@@ -119,7 +117,6 @@ def provision_identities(
         operator_only = other.get("/api/system-llm-settings")
         if operator_only.status_code != 403:
             raise ValueError("ordinary reader must not have platform operator access")
-        # Exercise the privacy boundary on each API process with the same authenticated jar.
         worker_decisions: list[dict[str, int | str]] = []
         for label, url in (("primary", primary_url), ("secondary", other_url)):
             target = f"{url}/api/me/active-org"

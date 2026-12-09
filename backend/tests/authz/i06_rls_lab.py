@@ -27,9 +27,9 @@ BACKEND = Path(__file__).resolve().parents[2]
 
 @dataclass(frozen=True, slots=True)
 class RlsLab:
-    admin: Engine  # migration role: owner, bypasses RLS
+    admin: Engine
     admin_url: URL
-    app_url: URL  # app role: DML grants only, NOBYPASSRLS
+    app_url: URL
     role: str
     tenant_a: UUID
     tenant_b: UUID
@@ -83,7 +83,6 @@ def rls_lab(*, revision: str = "head") -> Iterator[RlsLab]:
             patch.setattr(settings, "db_rls_enabled", True)
             patch.setattr(settings, "database_url", async_url(app_url))
             patch.setattr(settings, "migration_database_url", async_url(target))
-            # env.py drives asyncio.run; keep it off any running event loop.
             with ThreadPoolExecutor(1) as pool:
                 pool.submit(command.upgrade, config, revision).result()
         lab = RlsLab(admin, target, app_url, role, uuid4(), uuid4())

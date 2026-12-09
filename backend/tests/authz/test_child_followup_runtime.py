@@ -212,8 +212,6 @@ def child_graph(
 
 @pytest.fixture
 def scoped_session(monkeypatch: pytest.MonkeyPatch) -> SessionScope:
-    # The test suite's SQLite StaticPool has only one connection. Serialize its short
-    # transactions; the graph still runs both children and parks both lookup calls together.
     sqlite_session_lock = asyncio.Lock()
 
     @asynccontextmanager
@@ -421,8 +419,6 @@ async def test_approval_holds_instruction_until_exact_child_resumes(
         assert len(child._history["alpha"]) == 1
         assert [m.status for m in result["messages"] if isinstance(m, ToolMessage)] == ["error"]
         if decision == "revoked":
-            # The handler was refused before it could rebind the suspended task.
-            # Finish the *new* parent, then regrant access to read the durable state.
             async with scoped_session(context) as db:
                 denied_resume = await db.get(ConversationRun, resumed.run_id, with_for_update=True)
                 assert denied_resume is not None

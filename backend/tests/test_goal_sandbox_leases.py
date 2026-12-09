@@ -76,8 +76,6 @@ async def test_unknown_writer_never_reenters_sandbox_even_after_it_expires(
     assert not await leases.complete_maintenance(db, recovery, manifest={}, now=START + STEP)
     assert await leases.mark_unresolved(db, recovery, "unconfirmed_writer", now=START + STEP)
     assert await _maintenance(db, scope, 9) is None
-    # D2: the unresolved sandbox is never entered again, but it no longer blocks the
-    # conversation; the next call gets a new sandbox.
     fresh = await leases.acquire(db, scope, ttl=STEP, now=START + 9 * STEP)
     assert fresh and fresh.action == "create" and fresh.workspace_id != expired.workspace_id
     row = await db.get(GoalSandbox, expired.workspace_id)
@@ -253,9 +251,6 @@ async def test_unapproved_or_changed_skill_cannot_attach_to_workspace(
         replace(shared, skill_set=((scope.skill_id, scope.skill_hash), (scope.skill_id, "4" * 64)))
 
 
-# --- D2: conversation workspaces ---------------------------------------------------------
-
-
 async def _ready(db: AsyncSession, scope: leases.SandboxScope, at: datetime) -> leases.SandboxClaim:
     claim = await leases.acquire(db, scope, ttl=STEP, now=at)
     assert claim is not None and claim.action == "create"
@@ -298,7 +293,7 @@ async def test_a_legacy_goal_workspace_keeps_its_stored_fingerprint(
 @pytest.mark.parametrize(
     "change",
     [
-        {"goal_id": None, "goal_version": None},  # the legacy goal workspace → conversation
+        {"goal_id": None, "goal_version": None},
         {"policy_version": 2, "policy_hash": "3" * 64},
         {"skill_hash": "4" * 64},
         {"image": "sha256:456"},
@@ -327,7 +322,7 @@ async def test_a_retired_workspace_waits_for_its_reader(
     assert token is not None
     newer = replace(scope, policy_version=2, policy_hash="3" * 64)
     assert await leases.acquire(db, newer, ttl=STEP * 10, now=START + STEP)
-    assert await _maintenance(db, scope, 2) is None  # the read still holds it
+    assert await _maintenance(db, scope, 2) is None
     assert await leases.release_read(db, scope, token, now=START + 2 * STEP)
     deleting = await _maintenance(db, scope, 2)
     assert deleting and deleting.workspace_id == old.workspace_id

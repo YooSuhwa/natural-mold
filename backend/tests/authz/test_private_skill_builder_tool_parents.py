@@ -1,7 +1,3 @@
-# /// script
-# requires-python = ">=3.12"
-# dependencies = ["pytest"]
-# ///
 # Run via official wrapper, dedicated PYTHONPATH and -c backend/pyproject.toml -p tests.conftest.
 """Independent malformed SkillBuilder source/finalized-edge tool witness."""
 

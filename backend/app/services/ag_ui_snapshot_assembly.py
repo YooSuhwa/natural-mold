@@ -72,7 +72,6 @@ def _merge_assistant(
     merged = dict(row)
     saved_text = saved.get("content") or ""
     text = row.get("content") or ""
-    # _match already verified that the shorter visible text is the prefix.
     if committed_only and (not journal_only or len(saved_text) < len(text)):
         if "content" in saved:
             merged["content"] = saved["content"]
@@ -80,8 +79,6 @@ def _merge_assistant(
             merged.pop("content", None)
     elif not journal_only and len(saved_text) > len(text):
         merged["content"] = saved_text
-    # Only the public journal can fill in tool arguments. Retained checkpoints
-    # can still provide the visible call skeleton after the journal is compacted.
     journal_calls = {call["id"]: call for call in row.get("toolCalls", [])}
     calls = []
     for saved_call in saved.get("toolCalls", []):
@@ -157,8 +154,6 @@ class SnapshotAssembly:
     ) -> ScopedCheckpointCalls:
         owned = self._bound.get(physical, ()) if physical else ()
         turns = {self._turns[i] for i in owned}
-        # A provider call ID can recur in many turns. Only examine old unstamped
-        # calls alongside an actual root message or a checkpoint stamped for this run.
         for message in replay.messages:
             if not message.get("subagentRunId") and isinstance(mid := message.get("id"), str):
                 turns.update(self._turns[i] for i in self._by_id.get(mid, ()))
@@ -171,7 +166,6 @@ class SnapshotAssembly:
         if physical:
             for index, row, link in self._raw_tool_rows.get(physical, ()):
                 if link.run_id is None:
-                    # The supplied public ID was resolved for this exact physical run.
                     link = link.model_copy(update={"run_id": public_id})
                 raw.append((index, row, link))
         raw.sort(key=lambda item: item[0])
@@ -293,8 +287,6 @@ class SnapshotAssembly:
                 (saved.get("content") or "") != (row.get("content") or "")
                 or _call_ids(saved) != _call_ids(row)
             ):
-                # A reused provider ID can prove part of a stream without proving
-                # that the checkpoint is an authorized feedback/edit target.
                 checkpoint_link = AgUiSnapshotMessageLink(message_id=mid)
         entry.message = merged
         update = {"message_id": mid, "run_id": public_id, "physical_run_id": physical_id}
@@ -305,8 +297,6 @@ class SnapshotAssembly:
             if isinstance(value := meta.get(source), str):
                 update[field] = value
         entry.link = checkpoint_link.model_copy(update=update)
-        # A cursor promises that replaying the suffix cannot duplicate or change
-        # any portion of this prefix, including a checkpoint that is further ahead.
         return merged == row
 
     def add_run(
@@ -336,8 +326,6 @@ class SnapshotAssembly:
             self._idless_ids,
         )
         anchors = [index for index in matches if index is not None]
-        # Extras before this run's first known message follow the preceding turn.
-        # Active partial-only and legacy histories without checkpoints append at the tip.
         slot = anchors[0] if anchors else (bound[-1] + 1 if bound else len(self._checkpoint))
         completed_calls = {
             str(row["toolCallId"])
@@ -452,9 +440,6 @@ class SnapshotAssembly:
                         child[key] = prev[key]
             visibility = self._visibility[str(physical)]
             if prev:
-                # The runtime can complete the same task in its resume run. Its
-                # issuer lives in the predecessor; its current grant must still
-                # attest that *same* durable call/namespace/task in this run.
                 origin = self._child_origins.get(cid)
                 if origin and origin.binding in visibility.bindings:
                     child["childTaskId"] = origin.binding[2]
@@ -470,8 +455,6 @@ class SnapshotAssembly:
         return accepted
 
     def _finish_unbound_calls(self) -> None:
-        # A history without run receipts owns no protected task. For regular
-        # tools it still has a thread-scoped identity and a chronological issuer.
         for physical, raw in self._raw_tool_rows.items():
             pending = [item for item in raw if item[0] not in self._projected_calls]
             if not pending:
@@ -481,7 +464,6 @@ class SnapshotAssembly:
             )
             if not scope:
                 self._hidden.update(index for index, _, _ in pending)
-                # Keep public assistant text even without any identity for its tools.
                 for index, row, _ in pending:
                     if row["role"] == "assistant" and row.get("content"):
                         self._hidden.discard(index)

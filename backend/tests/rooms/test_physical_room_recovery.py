@@ -230,7 +230,7 @@ async def test_room_takeover_rechecks_a_genuine_queue_receipt_after_company_poli
 
     context = await room_context_for_run(db, run_id)
     run = await db.get_one(ConversationRun, run_id, populate_existing=True)
-    await recovery._require_room_recovery_admission(db, run, context)  # noqa: SLF001
+    await recovery._require_room_recovery_admission(db, run, context)
     tenant = await db.get_one(Tenant, work.actor.tenant_id)
     tenant.updated_at = tenant.updated_at + timedelta(seconds=1)
     await db.commit()

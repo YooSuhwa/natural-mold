@@ -17,7 +17,6 @@ import { LimitField, parseLimit } from './tenant-limit-field'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-/** S04 회사 만들기: company, first organization and a one-time admin invitation. */
 export function TenantCreateDialog({ onClose }: { onClose: () => void }) {
   const t = useTranslations('appSettings.platformTenants.create')
   const [result, setResult] = useState<PlatformTenantCreateResult | null>(null)
@@ -203,7 +202,6 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-/** The invitation token is a one-time secret: only copied on request, never rendered. */
 function CreatedResult({
   result,
   onClose,

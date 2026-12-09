@@ -36,12 +36,10 @@ from tests.conftest import TEST_USER_ID
 from tests.test_agents import _create_model
 from tests.test_builder_service import _seed_model, _seed_user
 
-# What the runtime installs itself (Deep Agents, or Moldy's own todo/filesystem surface).
 RUNTIME_INSTALLED = ("summarization", "filesystem", "subagent", "todo_list")
 
 
 def test_the_offered_set_is_what_the_settings_picker_shows() -> None:
-    # The picker lists /api/middlewares minus superseded and disabled entries.
     picker = {
         entry["type"]
         for entry in get_middleware_registry(exclude_builtin=True)
@@ -52,7 +50,7 @@ def test_the_offered_set_is_what_the_settings_picker_shows() -> None:
     assert {entry["type"] for entry in _get_middlewares_catalog()} == offered
     for hidden in (*RUNTIME_INSTALLED, "anthropic_prompt_caching"):
         assert not is_offered(hidden), hidden
-    assert is_offered("human_in_the_loop")  # its stored interrupt_on is read at run time
+    assert is_offered("human_in_the_loop")
 
 
 def test_never_runs_is_an_unknown_or_disabled_type() -> None:
@@ -76,12 +74,12 @@ async def test_builder_finalization_keeps_only_offered_types(db: AsyncSession) -
         "tools": [],
         "middlewares": [
             "tool_retry",
-            "summarization",  # the runtime installs its own
+            "summarization",
             "todo_list",
-            "made_up_middleware",  # a name the builder model wrote
+            "made_up_middleware",
             "Tool_Retry",
-            "shell_tool",  # disabled
-            "pii",  # superseded by guardrails
+            "shell_tool",
+            "pii",
             "human_in_the_loop",
         ],
         "model_name": "GPT-4o",
@@ -128,7 +126,7 @@ async def test_update_keeps_a_stored_unknown_entry_and_refuses_a_new_one(
     agent = await db.get(Agent, uuid.UUID(agent_id))
     assert agent is not None
     stored = {"type": "retired_type", "params": {"knob": 1}}
-    agent.middleware_configs = [stored]  # saved before the type left the catalog
+    agent.middleware_configs = [stored]
     await db.commit()
 
     kept = await client.put(
@@ -155,10 +153,10 @@ def test_publishing_leaves_out_every_type_that_never_runs() -> None:
         system_prompt="p",
         identity_mode="per_user",
         middleware_configs=[
-            {"type": "retired_type", "params": {"knob": 1}},  # left the catalog
+            {"type": "retired_type", "params": {"knob": 1}},
             {"type": "tool_retry", "params": {"max_retries": 2}},
-            {"type": "Tool_Retry", "params": {}},  # a spelling the builder once stored
-            {"type": "shell_tool", "params": {}},  # disabled
+            {"type": "Tool_Retry", "params": {}},
+            {"type": "shell_tool", "params": {}},
         ],
     )
     for links in ("tool_links", "skill_links", "mcp_tool_links", "sub_agent_links"):
@@ -167,7 +165,6 @@ def test_publishing_leaves_out_every_type_that_never_runs() -> None:
     package = build_agent_spec_payload(agent)["agent"]
 
     assert package["middleware_configs"] == [{"type": "tool_retry", "params": {"max_retries": 2}}]
-    # What creating an agent from the installed package checks: it no longer refuses.
     installed = _validated_middleware_configs(package)
     assert [(entry.type, entry.params) for entry in installed] == [
         ("tool_retry", {"max_retries": 2})

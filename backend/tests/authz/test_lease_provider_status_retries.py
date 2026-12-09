@@ -393,8 +393,6 @@ async def test_lease_stream_never_retries_across_two_approved_origins(
     try:
         assert isinstance(owned.model, LeaseChatOpenAI) and owned.model.root_async_client
         assert isinstance(owned.model.http_async_client, httpx.AsyncClient)
-        # Move the SDK base after materialization. The alternate endpoint may
-        # reply itself or redirect the POST back to the pinned, approved origin.
         owned.model.root_async_client.base_url = f"{alternate}/v1"
         owned.model.http_async_client.follow_redirects = True
         with pytest.raises(openai.APIError) as caught:

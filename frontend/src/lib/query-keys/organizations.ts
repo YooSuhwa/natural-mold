@@ -28,13 +28,6 @@ export const organizationQueryKeys = {
     ['org-admin', orgId, 'principals', q, types] as const,
 }
 
-/**
- * Query roots kept across an organization switch: the session and the user's
- * own organization list (the switcher needs it while the new org loads).
- * Everything else — resource lists, org administration (keyed by the previous
- * org id) and the company directory (the target org may be in another
- * company) — is cancelled and removed (plan 13.11).
- */
 const RETAINED_ACROSS_ORG_SWITCH: readonly (readonly string[])[] = [
   ['auth'],
   organizationQueryKeys.mine,

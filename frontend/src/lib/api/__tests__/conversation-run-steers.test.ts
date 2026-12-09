@@ -86,7 +86,6 @@ it('loads an older window by sequence for the exact encoded conversation', async
   const signal = new AbortController().signal
 
   const earlier = await conversationRunSteersApi.listBefore('conversation/one', 13, signal)
-  // An older server sends neither field.
   expect(earlier).toEqual([{ ...row, attachment_ids: [], resources: [] }])
   expect(apiFetch).toHaveBeenNthCalledWith(
     1,

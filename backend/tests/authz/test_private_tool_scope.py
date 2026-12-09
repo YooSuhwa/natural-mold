@@ -50,11 +50,8 @@ async def tool_case(raw_client: AsyncClient, org_fixture: OrgFixture) -> ToolCas
 async def test_tool_writer_persists_current_company_and_org(
     db: AsyncSession, tool_case: ToolCase, private_scopes: PrivateScopes
 ) -> None:
-    # Given: an authenticated tool creation in organization A.
-    # When: the persisted ownership and scope are loaded directly.
     tool = await db.get(Tool, tool_case.tool_id)
     assert tool is not None
-    # Then: the exact declared scope is present with its owner.
     assert (tool.org_id, tool.tenant_id, tool.user_id) == (
         private_scopes.first.org_id,
         private_scopes.first.tenant_id,
@@ -66,17 +63,14 @@ async def test_tool_writer_persists_current_company_and_org(
 async def test_tool_in_other_org_cannot_be_read_or_changed_by_same_owner(
     tool_case: ToolCase, operation: Literal["list", "get", "patch", "delete"]
 ) -> None:
-    # Given: the owner has switched from the creation organization to another company.
     client, org = tool_case.client, tool_case.organization
     switched = await client.post(
         "/api/me/active-org", json={"org_id": str(org.second)}, headers=org.session.headers()
     )
     assert switched.status_code == 200
-    # When: the other company uses an ID owned by that same account.
     match operation:
         case "list":
             response = await client.get("/api/tools")
-            # Then: no private tools from the creation org appear.
             assert response.status_code == 200 and response.json() == []
         case "get":
             response = await client.get(f"/api/tools/{tool_case.tool_id}")

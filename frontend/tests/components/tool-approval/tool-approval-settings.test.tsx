@@ -72,7 +72,6 @@ describe('ToolApprovalSettings', () => {
     expect(onChange.mock.calls[1][0].tool_approval.tools).toEqual({
       'tool:t1': { mode: 'never' },
     })
-    // The effective table and the company lock.
     expect(screen.getByRole('list', { name: 'send_mail 실제 적용' })).toHaveTextContent(
       '채팅 · 묻기',
     )
@@ -84,7 +83,6 @@ describe('ToolApprovalSettings', () => {
     state.parts = [
       {
         key: 'skill:k1',
-        // The same name as a tool: the setting must still land on the skill's key.
         name: 'send_mail',
         kind: 'skill',
         level: 'code_execution',
@@ -119,7 +117,6 @@ describe('ToolApprovalSettings', () => {
     const parts = within(screen.getByRole('list', { name: '스킬과 하위 에이전트' }))
     expect(parts.getByText('하위 에이전트')).toBeInTheDocument()
     expect(parts.getByLabelText('send_mail 승인 설정')).toHaveValue('always')
-    // A saved skill key is a known setting, not one that "needs checking".
     expect(screen.queryByRole('list', { name: '확인이 필요한 설정' })).not.toBeInTheDocument()
 
     await userEvent.selectOptions(parts.getByLabelText('Researcher 승인 설정'), 'always')
@@ -228,7 +225,6 @@ describe('ToolApprovalSettings keys', () => {
     }
     render(<ToolApprovalSettings agentId="agent-1" value={value} onValueChange={onChange} />)
     expect(screen.getByLabelText('search (Docs) 승인 설정')).toHaveValue('always')
-    // The name entry cannot say which of the two it means.
     expect(screen.getByLabelText('search (Wiki) 승인 설정')).toHaveValue('default')
     const list = screen.getByRole('list', { name: '확인이 필요한 설정' })
     expect(list).toHaveTextContent('search')
@@ -274,7 +270,6 @@ describe('ConversationGrantButton', () => {
     expect(screen.queryByRole('button')).toBeNull()
     rerender(<ConversationGrantButton tool="send_mail" />)
     await userEvent.click(screen.getByRole('button', { name: '이 대화 동안 이 도구는 묻지 않기' }))
-    // The grant is made under the tool's key, and found there afterwards.
     expect(state.grant.mock.calls[0][0]).toBe('tool:t1')
     state.grants = [{ id: 'g1', tool_name: 'tool:t1', created_at: '' }]
     rerender(<ConversationGrantButton tool="send_mail" />)

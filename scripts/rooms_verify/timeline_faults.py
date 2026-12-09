@@ -1,6 +1,5 @@
 """Read from another replica after missing a wake, a response or the last cursor frame."""
 
-# ruff: noqa: S101 -- the assertions define this acceptance scenario.
 from __future__ import annotations
 
 import asyncio
@@ -43,7 +42,6 @@ def _failure_locations(exc: BaseException) -> list[dict]:
 
     if isinstance(exc, BaseExceptionGroup):
         return [location for child in exc.exceptions for location in _failure_locations(child)]
-    # Record only code locations. A provider's exception may include the room text.
     frames = [
         f"{Path(frame.filename).name}:{frame.lineno}"
         for frame in traceback.extract_tb(exc.__traceback__)
@@ -108,7 +106,6 @@ async def _lost_receipt(
         recipientIds=[],
     )
     async with writer.stream("POST", f"/api/rooms/{fx.room_id}/commands", json=payload) as response:
-        # Close the real socket after successful headers. The client consumes no body or receipt.
         assert response.status_code == 200
     async with fx.db() as db:
         saved = (
@@ -136,10 +133,8 @@ async def _exchange(fx: WorkFixture, stack: TimelineStack) -> dict:
         baseline = await _snapshot(a, room)
         assert not baseline["messages"]
         lost = await _lost_receipt(fx, a, b)
-        # The post falls between the snapshot and this HTTP connection.
         async with observe(a, room, after=baseline["cursor"]) as one:
             applied = await _apply(one, lost)
-            # Terminate the dedicated LISTEN connection while the reader is subscribed.
             disconnected = await stack.observations.interrupt_listener(0)
             silent = await post(b, room, "알림 복구 중 게시")
             applied = await _apply(one, silent)
@@ -159,12 +154,10 @@ async def _exchange(fx: WorkFixture, stack: TimelineStack) -> dict:
             await one.read_until(lambda f: _message(f, half["messageId"]))
             assert one.cursor == applied
             transcripts.append(one.received)
-        # Only the cursor applied before the dropped group is kept by this reader.
         await stack.restart_replica(0)
         async with observe(b, room, after=applied) as two:
             await _apply(two, half)
             transcripts.append(two.received)
-        # A different authorized member cannot use this requester's cursor.
         denial = await checked(
             manager, "GET", f"/api/rooms/{room}/ag-ui", 409, params={"after": applied}
         )

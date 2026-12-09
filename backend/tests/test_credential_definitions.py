@@ -38,7 +38,6 @@ def test_all_8_definitions_registered() -> None:
 
 
 def test_total_definition_count_is_22() -> None:
-    # 13 baseline (ADR-016 era) + MCP Secret + 8 marketplace additions.
     keys = {d.key for d in registry.all()}
     assert len(keys) == 22, sorted(keys)
 
@@ -53,7 +52,6 @@ def test_kipris_plus_api_key_field_is_password() -> None:
     definition = registry.require("kipris_plus_api")
     api_key = next(p for p in definition.properties if p.name == "api_key")
     assert api_key.required is True
-    # Password kind is the renderer hint that masks input.
     assert api_key.kind.value == "password"
 
 

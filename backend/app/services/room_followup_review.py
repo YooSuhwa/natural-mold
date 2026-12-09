@@ -20,8 +20,6 @@ async def mark_followup_review(
     source_run_id: UUID,
     placement: Literal["running", "held"],
 ) -> None:
-    # Run and wait finalizers own a physical lock. A separate Room transaction
-    # projects this durable fact, preserving the normal Room -> run lock order.
     item = RoomSupplement
     await db.execute(
         update(item)

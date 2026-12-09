@@ -92,7 +92,6 @@ def open_verified_object(path: Path, object_key: str) -> Iterator[BinaryIO]:
             fd = os.open(key.name, flags | os.O_NONBLOCK, dir_fd=directory)
             source = resources.enter_context(os.fdopen(fd, "rb"))
         else:
-            # On platforms without openat, recheck the resolved name and opened file identity.
             source = resources.enter_context(path.open("rb"))
             if path.resolve(strict=True) != path or not os.path.samestat(
                 os.fstat(source.fileno()), path.lstat()
@@ -121,9 +120,6 @@ class LocalArtifactStorageBackend:
         object_version_id: uuid.UUID | None = None,
     ) -> StoredArtifactObject:
         """Copy into the company folder ``tenants/<tenant_id>/conversations/...`` (I-08)."""
-        # A disconnected fenced writer may finish copying after its DB transaction
-        # has rolled back. Consecutive owners can allocate the same version number.
-        # Give each attempt its own object so only the committed row exposes bytes.
         object_key = artifact_object_key(
             conversation_id=conversation_id,
             artifact_id=artifact_id,

@@ -83,7 +83,6 @@ async def test_a_guarded_run_stays_on_the_lease_and_blocks_a_secret(
         db, tmp_path, monkeypatch, f"이 키로 호출해: {SECRET}"
     )
 
-    # Probe without the guardrail, final pass with it, for the root and the children.
     assert [kwargs.get("guard") is not None for kwargs in roots] == [False, True]
     assert [kwargs.get("guard") is not None for kwargs in children] == [False, True]
     (material,) = materials
@@ -91,7 +90,7 @@ async def test_a_guarded_run_stays_on_the_lease_and_blocks_a_secret(
     result = await invoke_prepared(handle_for(lease))
     reply = result["messages"][-1]
     assert "비밀값이" in str(reply.content) and "kr-default" in str(reply.content)
-    assert seeded.root_model not in kit.SENDS  # the model was never called
+    assert seeded.root_model not in kit.SENDS
     await get_prepared_run_registry().terminalize(seeded.run_id)
 
 
@@ -146,7 +145,7 @@ async def test_the_company_tool_risk_reaches_the_lease(
     lease, _ = await akit.materialize(seeded, prepare, _scripts(seeded), kit.FakeMcpServer())
 
     root_tools = set(lease.runnable.nodes["tools"].bound.tools_by_name)
-    assert "lookup" not in root_tools  # the MCP tool is an external change
+    assert "lookup" not in root_tools
     assert "ask_user" in root_tools
     await get_prepared_run_registry().terminalize(seeded.run_id)
 
@@ -158,7 +157,7 @@ async def test_a_chat_turn_keeps_the_rules_it_was_pinned_to(
     kit.fresh_registry(monkeypatch)
     akit.patch_keys(monkeypatch)
     seeded = await akit.seed(db)
-    await _set_company(db, seeded, {"mode": "off"})  # changed after the turn was pinned
+    await _set_company(db, seeded, {"mode": "off"})
     run = await db.get(ConversationRun, seeded.run_id)
     assert run is not None
     digest = Mock(wraps=prepared_run_participants.compute_prepared_run_digest)
@@ -249,9 +248,8 @@ async def test_without_guardrails_every_lease_summarizer_reads_refusals_as_place
 
     monkeypatch.setattr(settings, "guardrail_default_template", "")
     stacks: list[list[Any]] = []
-    # The root compiles through Deep Agents' graph, each child through its sub-agent factory.
     for module in (deepagents_graph, deepagents_subagents):
-        original = module.create_agent  # pyright: ignore[reportPrivateImportUsage]
+        original = module.create_agent
 
         def capture(*args: Any, _original: Any = original, **kwargs: Any) -> Any:
             stacks.append(list(kwargs["middleware"]))
@@ -267,7 +265,6 @@ async def test_without_guardrails_every_lease_summarizer_reads_refusals_as_place
         for item in stack
         if getattr(item, "name", None) == SUMMARIZATION_MIDDLEWARE_NAME
     ]
-    # The root and every child (general-purpose and the linked one) compile a summarizer.
     assert len(summarizers) >= 3
     assert all(isinstance(item, RefusalCopySummarizationMiddleware) for item in summarizers)
     await get_prepared_run_registry().terminalize(seeded.run_id)

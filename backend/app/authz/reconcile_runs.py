@@ -57,9 +57,9 @@ async def close_stale(sessions: Sessions) -> None:
 async def _heartbeat(sessions: Sessions, run_id: UUID) -> None:
     while True:
         await asyncio.sleep(HEARTBEAT.total_seconds())
-        try:  # ``_stop`` cancels this task; a cancel never tears a beat mid-statement
+        try:
             await finish_then_cancel(_set(sessions, run_id))
-        except Exception:  # noqa: BLE001 - a missed beat only shortens the margin
+        except Exception:
             logger.warning("authz_reconcile_heartbeat_failed", extra={"run_id": str(run_id)})
 
 
@@ -84,7 +84,7 @@ async def claim_run(
     db.add(run)
     try:
         await db.flush()
-    except IntegrityError:  # another process claimed the slot in between
+    except IntegrityError:
         await db.rollback()
         return None
     return run
@@ -139,12 +139,12 @@ async def execute_run(
         await asyncio.shield(_stop(beat))
         await asyncio.shield(_finish(sessions, run_id, "failed", error="cancelled"))
         raise
-    except Exception as exc:  # noqa: BLE001 - recorded on the run, alert logged
+    except Exception as exc:
         logger.exception("authz_reconcile_failed", extra={"run_id": str(run_id)})
         await _stop(beat)
         await _finish(sessions, run_id, "failed", error=type(exc).__name__)
         return None
-    await _stop(beat)  # the final status is written after the last beat, never beside it
+    await _stop(beat)
     status = "skipped" if report.skipped else "succeeded"
     await _finish(sessions, run_id, status, report=_counts(report, drained=drain))
     return report

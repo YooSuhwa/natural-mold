@@ -22,10 +22,6 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-# Map upstream provider slugs onto the canonical Moldy provider keys defined
-# in ``providers.json``. Anything missing flows through unchanged so we never
-# silently drop data — the merge step will simply skip unknown providers if
-# strict filtering is requested elsewhere.
 _PROVIDER_ALIASES: dict[str, str] = {
     "anthropic": "anthropic",
     "openai": "openai",
@@ -105,11 +101,6 @@ class ModelEntry:
         return (self.provider, self.model_name)
 
 
-# --------------------------------------------------------------------------
-# Per-source normalizers
-# --------------------------------------------------------------------------
-
-
 def _split_litellm_id(model_id: str) -> tuple[str | None, str]:
     """LiteLLM keys are either ``provider/model`` or bare ``model``."""
 
@@ -181,10 +172,6 @@ def normalize_openrouter(raw: Any) -> dict[tuple[str | None, str | None], ModelE
             continue
         owner_raw, model_name = ident.split("/", 1)
 
-        # OpenRouter exposes the upstream owner — surface that as the provider
-        # so the merge step can join with provider-specific rows from other
-        # sources. The ``openrouter`` provider itself owns the route, but the
-        # canonical model lives under its real provider.
         provider = _normalize_provider(owner_raw)
         if not provider or not model_name:
             continue
@@ -264,7 +251,6 @@ def _extract_pydantic_prices(prices: Any) -> tuple[Decimal | None, Decimal | Non
     """
 
     if isinstance(prices, list):
-        # First unconstrained pricing wins; otherwise the first entry.
         chosen: dict[str, Any] | None = None
         for item in prices:
             if not isinstance(item, dict):
@@ -329,32 +315,20 @@ def normalize_pydantic_genai(
                 model_name=model_name,
                 display_name=model.get("name") or model_name,
                 context_window=_safe_int(model.get("context_window")),
-                cost_per_input_token=(
-                    input_mtok / one_m if input_mtok is not None else None
-                ),
-                cost_per_output_token=(
-                    output_mtok / one_m if output_mtok is not None else None
-                ),
+                cost_per_input_token=(input_mtok / one_m if input_mtok is not None else None),
+                cost_per_output_token=(output_mtok / one_m if output_mtok is not None else None),
                 sources=["pydantic_genai"],
             )
             out[entry.key] = entry
     return out
 
 
-# Dispatch table consumed by the merge step.
-# ``ai_model_list`` is defined later in the file; bind via name to avoid
-# forward-ref gymnastics — Python resolves at module import time.
 NORMALIZER_BY_SOURCE = {
     "litellm": normalize_litellm,
     "openrouter": normalize_openrouter,
     "llm_prices": normalize_llm_prices,
     "pydantic_genai": normalize_pydantic_genai,
 }
-
-
-# --------------------------------------------------------------------------
-# Tiny helpers — type coercion that swallows malformed values safely.
-# --------------------------------------------------------------------------
 
 
 def _safe_int(value: Any) -> int | None:
@@ -382,11 +356,6 @@ def _safe_list(value: Any) -> list[str] | None:
     return None
 
 
-# --------------------------------------------------------------------------
-# ai-model-list (ENTERPILOT) — pre-merged registry with rankings
-# --------------------------------------------------------------------------
-
-
 def _extract_rankings(node: Any) -> dict[str, float] | None:
     """Pull our three canonical ranking signals from the ai-model-list shape.
 
@@ -400,16 +369,12 @@ def _extract_rankings(node: Any) -> dict[str, float] | None:
         return None
     out: dict[str, float] = {}
 
-    # LMArena Chatbot Arena overall — int ELO is the headline number.
     arena = node.get("chatbot_arena")
     if isinstance(arena, dict):
         elo = arena.get("elo")
         if isinstance(elo, (int, float)):
             out["lmarena"] = float(elo)
 
-    # LiveBench — published as a 0–100 weighted average. Field naming has
-    # varied across ENTERPILOT builds; accept either ``livebench`` or
-    # ``live_bench`` and either ``score`` or ``global``.
     for key in ("livebench", "live_bench"):
         live = node.get(key)
         if isinstance(live, dict):
@@ -418,7 +383,6 @@ def _extract_rankings(node: Any) -> dict[str, float] | None:
                 out["livebench"] = float(score)
                 break
 
-    # Artificial Analysis Intelligence Index — 0–100, accept several spellings.
     for key in ("artificial_analysis", "aa", "aa_index"):
         aa = node.get(key)
         if isinstance(aa, dict):
@@ -456,9 +420,6 @@ def normalize_ai_model_list(
     for model_name, node in models.items():
         if not isinstance(node, dict):
             continue
-        # The bare key in models.json is provider-agnostic. Aliases enumerate
-        # the provider-prefixed variants we should also tag (so resolve() can
-        # find the same rankings via either spelling).
         bare_key = (None, str(model_name))
         rankings = _extract_rankings(node.get("rankings"))
 
@@ -466,7 +427,6 @@ def normalize_ai_model_list(
         pricing: dict[str, Any] = pricing_raw if isinstance(pricing_raw, dict) else {}
         cost_in = _to_decimal(pricing.get("input_per_mtok"))
         cost_out = _to_decimal(pricing.get("output_per_mtok"))
-        # Catalog stores per-token; ai-model-list publishes per-mtok.
         if cost_in is not None:
             cost_in = cost_in / Decimal(1_000_000)
         if cost_out is not None:
@@ -491,8 +451,6 @@ def normalize_ai_model_list(
         )
         out[bare_key] = entry
 
-        # Mirror under provider-prefixed aliases so resolve() finds rankings
-        # by either ``gpt-4o`` or ``openai/gpt-4o``.
         aliases = node.get("aliases")
         if isinstance(aliases, list):
             for alias in aliases:
@@ -502,7 +460,6 @@ def normalize_ai_model_list(
                 provider = _normalize_provider(provider_raw)
                 if not provider:
                     continue
-                # Reuse the same ranking payload — only the key differs.
                 aliased = ModelEntry(
                     provider=provider,
                     model_name=model_part,
@@ -521,5 +478,4 @@ def normalize_ai_model_list(
     return out
 
 
-# Late binding — register ai-model-list now that the function exists.
 NORMALIZER_BY_SOURCE["ai_model_list"] = normalize_ai_model_list

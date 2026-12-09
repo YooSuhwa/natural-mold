@@ -91,7 +91,6 @@ async def close(db: AsyncSession, row: ApprovalRequest, reason: str) -> None:
             db, assignment_id=row.room_assignment_id, source_run_id=row.run_id, placement="held"
         )
     await db.commit()
-    # Nothing resumes: the schedule or API run waiting on it ends instead of waiting forever.
     await abandon_best_effort(SessionTenant(row.tenant_id), [row.id])
 
 
@@ -184,7 +183,7 @@ async def decide(
     if row.conversation_id is None:
         raise InboxError("approval_not_found", "approval request not found", 404)
     conversation = await load_private_conversation(db, row.conversation_id, context)
-    if conversation is None:  # access revoked, or another organization's request
+    if conversation is None:
         raise InboxError("approval_not_found", "approval request not found", 404)
     await _respond(
         db,
@@ -229,14 +228,14 @@ async def _decide_registration(
             actor_id=user.id,
         )
     except registrations.RegistrationStale as exc:
-        await db.commit()  # the card now shows what changed
+        await db.commit()
         raise InboxError("approval_stale", str(exc)) from exc
     except service.ApprovalStale as exc:
         await db.rollback()
         raise InboxError("approval_stale", f"the approval request is already {exc.status}") from exc
     await db.commit()
     await db.refresh(row)
-    if row.resource_type == "mcp_server":  # its tool versions may have been decided
+    if row.resource_type == "mcp_server":
         from app.agent_runtime.mcp_cache import clear_mcp_tool_cache
 
         await clear_mcp_tool_cache()
@@ -273,9 +272,6 @@ async def _decide_business(
     await db.commit()
     await db.refresh(row)
     return row
-
-
-# --- expiry sweep and the "about to expire" notice ---------------------------------
 
 
 @dataclass(frozen=True, slots=True)
@@ -330,7 +326,7 @@ async def _expire_room(db: AsyncSession, row: ApprovalRequest, context: OrgConte
         await decide_room_approval(db, row, decisions=rejections, actor=context, expiry=True)
     except (InboxError, AppError) as exc:
         if exc.status >= 500:
-            raise  # An unavailable permission or checkpoint service can retry this expiry.
+            raise
         revoked = exc.status in (403, 404)
         await db.rollback()
         refreshed = await db.get(ApprovalRequest, approval_id)
@@ -383,7 +379,7 @@ async def _expire_one(due: _Due) -> None:
             try:
                 if due.conversation_id is not None:
                     conversation = await load_private_conversation(db, due.conversation_id, context)
-            except AppError:  # the subject lost access meanwhile: nothing to resume
+            except AppError:
                 await db.rollback()
         rejections = [{"type": "reject", "message": EXPIRED_MESSAGE} for _ in row.actions]
         resumable = conversation is not None and all(
@@ -391,8 +387,6 @@ async def _expire_one(due: _Due) -> None:
         )
         try:
             if resumable and user is not None and conversation is not None:
-                # The user was not there to decide, so what they wrote while waiting is not
-                # applied either. The agent hears the rejection and finishes its turn.
                 with resuming_without_decision():
                     await _respond(
                         db,
@@ -408,7 +402,7 @@ async def _expire_one(due: _Due) -> None:
             logger.info("expired approval %s not resumed: %s", due.id, exc)
             await db.rollback()
         await db.refresh(row)
-        if row.status == "pending" and row.run_id is not None:  # nothing resumed: end it
+        if row.status == "pending" and row.run_id is not None:
             await service.claim(
                 db,
                 service.Claim(
@@ -418,7 +412,7 @@ async def _expire_one(due: _Due) -> None:
                     None,
                 ),
             )
-        if row.status != "expired":  # another decision won while the resume was being prepared
+        if row.status != "expired":
             return
         await review_held_steers(db, row.run_id, row.interrupt_id)
         await notify(
@@ -447,7 +441,6 @@ async def expire_due() -> int:
 
 
 async def _expiring_requests() -> AsyncIterator[_Due]:
-    # Skipped recipients and transient authorization failures must not hide later requests.
     after = None
     while batch := await _due("notice", after=after):
         for due in batch:
@@ -479,7 +472,6 @@ async def notify_expiring() -> int:
                     continue
                 if not current:
                     if row.source == "room":
-                        # Only the expiry/assignment observer may settle this room wait.
                         continue
                     await close(db, row, "independent_job_unavailable")
                     continue

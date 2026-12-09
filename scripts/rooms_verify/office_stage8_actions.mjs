@@ -147,7 +147,6 @@ try {
       if (kind === 'greenhouse') {
         await expect(canvas).toHaveAttribute('data-office-arrival-phase', 'growing', wait)
         await shot(page, 'greenhouse-emerging')
-        // Capture a second frame after the face and sprout grow above the pot.
         await page.waitForTimeout(410)
         await expect(canvas).toHaveAttribute('data-office-arrival-phase', 'growing', { timeout: 250 })
         await shot(page, 'greenhouse-growing')

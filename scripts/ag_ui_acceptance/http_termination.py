@@ -77,8 +77,6 @@ async def check_termination(gate: Gate) -> dict[str, object]:
 
     broken = f"failure-{uuid4().hex}"
     queue_path = f"/api/conversations/{tid}/run-inputs"
-    # User stop pauses the native queue. Follow the accepted input across the explicit
-    # resume action and require the same POST stream to complete without resubmission.
     async with (
         asyncio.timeout(90),
         gate.owner_a.client.stream(

@@ -1,6 +1,3 @@
-/** Exercise the physical handoff on a mounted Vite scene with deterministic animation steps.
- * Reader authorization, new/replay filtering and identity revocation use the real-room browser journey.
- */
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";

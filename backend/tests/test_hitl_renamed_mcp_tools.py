@@ -64,13 +64,11 @@ from app.tools.risk import attach_tool_risk, mcp_tool_risk, risk_from_tool_confi
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 
-# Both test servers list the same tools.
 ORIGINS = ("https://first.example.test", "https://second.example.test")
 SERVERS = ((f"{ORIGINS[0]}/mcp", "Jira A"), (f"{ORIGINS[1]}/mcp", "Jira B"))
-DELETE, SEARCH = "delete_issue", "search_issues"  # external mutation; read-only (name prefix)
-# Names the run's own tools carry too; ``execute`` is a read-only query (``readOnlyHint``).
+DELETE, SEARCH = "delete_issue", "search_issues"
 EDIT, EXECUTE, ASK = "edit_file", "execute", "ask_user"
-LISTED = (DELETE, SEARCH, EDIT, EXECUTE, ASK)  # what each server lists
+LISTED = (DELETE, SEARCH, EDIT, EXECUTE, ASK)
 ALLOW = {"external_mutation": "allow"}
 
 
@@ -196,10 +194,10 @@ def _cfg(
 
 @dataclass
 class _Run:
-    tools: list[BaseTool]  # what the run's preparation handed ``build_agent``
-    applied_settings: bool  # it also handed it the tool approval plan (``tool_modes.apply``)
-    asked: list[str]  # the calls its approval interrupt holds
-    ran: list[tuple[str, str]]  # the calls that reached a server
+    tools: list[BaseTool]
+    applied_settings: bool
+    asked: list[str]
+    ran: list[tuple[str, str]]
 
 
 async def _run(
@@ -244,7 +242,7 @@ async def _run(
     monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", lambda: saver)
     monkeypatch.setattr("app.agent_runtime.agent_stream_runner.stream_agent_response", run_graph)
     monkeypatch.setattr("app.agent_runtime.runtime.usage_guard.async_session", TestSession)
-    monkeypatch.setattr("app.database.async_session", TestSession)  # auto-allowed call audits
+    monkeypatch.setattr("app.database.async_session", TestSession)
 
     async for _ in execute_agent_stream(cfg, [{"role": "user", "content": "clean up"}]):
         pass
@@ -272,11 +270,11 @@ async def test_a_saved_ask_stops_every_call_of_a_renamed_tool(
 
     run = await _run(monkeypatch, cfg)
 
-    assert not run.applied_settings  # the agent's ask is all that reaches the run
+    assert not run.applied_settings
     names = [tool.name for tool in _mcp(run.tools)]
     assert len(names) == servers
     if servers == 2:
-        assert DELETE not in names  # both were renamed: the saved name matches neither
+        assert DELETE not in names
     assert sorted(run.asked) == sorted(names)
     assert run.ran == []
 
@@ -286,7 +284,7 @@ A_KEY, B_KEY = (
     "mcp:aaaaaaaa-0000-4000-8000-000000000001",
     "mcp:bbbbbbbb-0000-4000-8000-000000000002",
 )
-DEFAULT = {"allowed_decisions": ["approve", "reject"]}  # what an MCP mutation asks on its own
+DEFAULT = {"allowed_decisions": ["approve", "reject"]}
 ONLY_APPROVE = {"allowed_decisions": ["approve"]}
 
 
@@ -304,12 +302,9 @@ def _renamed(name: str, key: str) -> BaseTool:
     [
         ({DELETE: True}, {A_NAME: True, B_NAME: True}),
         ({B_KEY: ONLY_APPROVE}, {A_NAME: DEFAULT, B_NAME: ONLY_APPROVE}),
-        # A ``False`` never drops the ask the tool requires...
         ({DELETE: False}, {A_NAME: DEFAULT, B_NAME: DEFAULT}),
-        # ...nor cancels an ask saved under another of the tool's names.
         ({A_NAME: False, DELETE: True}, {A_NAME: True, B_NAME: True}),
         ({A_KEY: False, DELETE: True}, {A_NAME: True, B_NAME: True}),
-        # The entry under the name the run calls the tool by keeps winning.
         ({A_NAME: ONLY_APPROVE, DELETE: True}, {A_NAME: ONLY_APPROVE, B_NAME: True}),
     ],
     ids=["name", "key", "false", "false-under-run-name", "false-under-key", "run-name-first"],
@@ -328,7 +323,7 @@ def test_the_builder_puts_a_saved_entry_under_the_names_the_run_gave(
 
 
 COMPANIES: dict[str, ToolRiskPolicy | None] = {
-    "default": None,  # read-only runs; every other level asks
+    "default": None,
     "allow": policy_from_actions(ALLOW),
     "relaxable": policy_from_actions(
         {"external_mutation": "approval_relaxable", "read_only": "approval_relaxable"}
@@ -390,11 +385,11 @@ async def test_the_effective_table_says_ask_exactly_where_the_run_asks(
 
     assert run.applied_settings == settings
     by_name = {tool.name: ref_of(tool).key for tool in _mcp(run.tools)}
-    assert len(by_name) == 4 and not {DELETE, SEARCH} & set(by_name)  # all renamed
+    assert len(by_name) == 4 and not {DELETE, SEARCH} & set(by_name)
     assert {by_name[name] for name in run.asked} == {
         k for k, kind in table.items() if kind == "ask"
     }
-    if not run.asked:  # nothing stopped the turn: every tool the company did not hide ran
+    if not run.asked:
         key = {
             (c["mcp_server_url"], c["mcp_tool_name"]): f"mcp:{c['mcp_tool_id']}" for c in configs
         }
@@ -410,7 +405,7 @@ async def _lease(tmp_path: Path, cfg: AgentConfig) -> tuple[list[BaseTool], dict
     removes the default asks where the company allows the level.
     """
     bindings = _runtime_preparation_bindings()
-    require_lease_supported(  # the agent is one a lease runs
+    require_lease_supported(
         cfg,
         builtin_types=bindings.deepagent_builtin_types,
         provider_middleware=bindings.get_provider_middleware(cfg.provider),
@@ -483,12 +478,12 @@ async def test_a_tool_named_like_the_runs_own_asks_only_for_an_ask_saved_for_it(
     tools, policy = await _lease(tmp_path, cfg)
     run = await _run(monkeypatch, cfg)
 
-    assert asks == (set(table) if saved else set())  # both tools, or neither
-    assert len(tools) == 2 and not {tool} & {t.name for t in tools}  # both renamed
+    assert asks == (set(table) if saved else set())
+    assert len(tools) == 2 and not {tool} & {t.name for t in tools}
     assert {ref_of(t).key for t in tools if policy.get(t.name)} == asks
     by_name = {t.name: ref_of(t).key for t in _mcp(run.tools)}
     assert {by_name[name] for name in run.asked} == asks
-    if not saved:  # nothing stopped the turn: both calls reached their servers
+    if not saved:
         assert sorted(run.ran) == sorted((url, tool) for url, _ in SERVERS)
 
 
@@ -503,7 +498,7 @@ async def test_an_unattended_lease_starts_only_where_none_of_its_calls_asks(
     cfg = _cfg(configs, company=None, interrupt_on={EXECUTE: True} if saved else None)
     cfg.unattended_approval = "block"
 
-    if saved:  # the saved ask stops both calls
+    if saved:
         with pytest.raises(PreparedRunUnsupportedError, match="unattended_approval"):
             await _lease(tmp_path, cfg)
     else:

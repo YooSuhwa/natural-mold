@@ -146,8 +146,6 @@ async function mockApi(route: Route) {
     })
     return
   }
-  // Readiness (S21) for the mocked agents: before the agent-detail pattern, which would
-  // otherwise also match `/api/agents/readiness-summary`.
   if (pathname === '/api/agents/readiness-summary') {
     await route.fulfill({ json: {} })
     return
@@ -299,7 +297,6 @@ async function locatorWidth(locator: ReturnType<Page['locator']>): Promise<numbe
 }
 
 async function dragHorizontally(page: Page, locator: ReturnType<Page['locator']>, deltaX: number) {
-  // Raw mouse actions need coordinates sampled after the handle's transition settles.
   await locator.hover()
   const box = await locator.boundingBox()
   if (!box) throw new Error('Expected drag handle to have a bounding box')
@@ -401,21 +398,16 @@ test.describe('Chat navigator consolidation', () => {
   }) => {
     await setupNavigatorPage(page)
 
-    // 에이전트 그룹 헤더 링크의 DOM 순서 (정렬 단언용)
-    // 메인 채팅 헤더 breadcrumb에도 /agents/<id> 링크가 있으므로 사이드바로 스코프를 좁힌다
     const sidebar = page.locator('[data-sidebar="sidebar"]')
     const agentHeaderOrder = () =>
       sidebar
         .locator(`a[href="/agents/${alphaAgentId}"], a[href="/agents/agent-2"]`)
         .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('href')))
 
-    // 기본 상태: 에이전트별 보기 + 최근 사용 정렬(Alpha가 위), 비활성 에이전트 세션은 접혀 있다
     await expect(page.getByText('Alpha kickoff').first()).toBeVisible()
     await expect(page.getByText('Beta recent session')).toHaveCount(0)
     await expect.poll(agentHeaderOrder).toEqual([`/agents/${alphaAgentId}`, '/agents/agent-2'])
 
-    // 트리거는 opacity-0이라 헤딩 hover로 노출시킨 뒤 연다 (Playwright는 opacity-0도 클릭 가능하지만 캡처를 위해)
-    // Base UI 라디오 항목은 closeOnClick=false라 메뉴가 유지되므로, 한 번 열어 연속으로 조작한다
     const menuTrigger = page.getByRole('button', { name: '탐색 옵션' })
     await menuTrigger.hover()
     await menuTrigger.click()
@@ -427,7 +419,6 @@ test.describe('Chat navigator consolidation', () => {
     ).toBeVisible()
     await capturePage(page, 'chat-navigator-options-menu.png')
 
-    // 에이전트 정렬을 생성순으로 바꾸면 Beta(06-02 생성)가 Alpha(06-01 생성) 위로 올라온다
     await page.getByRole('menuitem', { name: '에이전트 정렬' }).hover()
     await expect(page.getByRole('menuitemradio', { name: '최근 사용' })).toHaveAttribute(
       'aria-checked',
@@ -437,7 +428,6 @@ test.describe('Chat navigator consolidation', () => {
     await expect.poll(agentHeaderOrder).toEqual(['/agents/agent-2', `/agents/${alphaAgentId}`])
     await capturePage(page, 'chat-navigator-agent-sort-created.png')
 
-    // 보기 방식 서브메뉴: 세 가지 모드 라디오와 현재 선택(에이전트별)을 확인한다
     await page.getByRole('menuitem', { name: '보기 방식' }).hover()
     await expect(page.getByRole('menuitemradio', { name: '에이전트별' })).toHaveAttribute(
       'aria-checked',
@@ -447,15 +437,12 @@ test.describe('Chat navigator consolidation', () => {
     await expect(page.getByRole('menuitemradio', { name: '최근 대화' })).toBeVisible()
     await capturePage(page, 'chat-navigator-view-modes.png')
 
-    // 최근 대화 모드로 전환: 그룹 헤더가 사라지고 모든 세션이 에이전트 아바타와 함께 평탄화된다
     await page.getByRole('menuitemradio', { name: '최근 대화' }).click()
-    // Escape는 한 레벨씩 닫는다 (서브메뉴 → 루트 메뉴)
     await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
     await expect(page.getByRole('menuitem', { name: '보기 방식' })).toHaveCount(0)
     const betaRow = page.locator('[data-chat-session-href="/agents/agent-2/conversations/conv-3"]')
     await expect(betaRow).toBeVisible()
-    // 에이전트 이름은 아바타 hover 툴팁으로 노출된다
     const betaAgentTrigger = betaRow
       .locator('[data-slot="tooltip-trigger"]')
       .filter({ hasText: 'Beta Agent' })

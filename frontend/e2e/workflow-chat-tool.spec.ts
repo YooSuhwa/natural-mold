@@ -3,11 +3,6 @@ import type { APIRequestContext } from '@playwright/test'
 
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
-// workflow-tool-plan T-d: an agent calls a published workflow as a tool in chat, end to end on
-// the keyless scripted model and the job worker. "E2E_CALL_WORKFLOW" makes the chat model call
-// the workflow tool; "E2E_WORKFLOW_YES" makes the workflow's classifier mark it urgent, so it
-// waits on the runner's approval — decided right in the chat card — and the chat then resumes
-// on its own (the leader's resume sweep) with the workflow's result.
 const API =
   process.env.E2E_API_BASE_URL ?? `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8001'}`
 const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'
@@ -138,7 +133,6 @@ test.describe('workflow as a chat tool', () => {
     page,
     request,
   }) => {
-    // Link it on the agent's settings, as a person would.
     await page.goto(`/agents/${chatAgentId}/settings`)
     const panel = page.getByRole('region', { name: '채팅에서 부를 워크플로' })
     await panel.getByLabel('붙일 워크플로').selectOption(workflowId)
@@ -161,13 +155,11 @@ test.describe('workflow as a chat tool', () => {
     await composer.fill('E2E_CALL_WORKFLOW E2E_WORKFLOW_YES 결제가 두 번 됐어요')
     await composer.press('Enter')
 
-    // The workflow card: waiting on the approval, decided right here.
     const card = page.getByRole('region', { name: /^워크플로 E2E 문의 처리/ })
     await expect(card).toContainText('승인 대기', SLOW)
     await card.getByRole('button', { name: '승인 후 계속' }).click()
     await expect(card).toContainText('완료', SLOW)
 
-    // The chat resumed with the result by itself.
     await expect(
       page.locator('[data-moldy-message-id]').filter({ hasText: '워크플로 결과를 받았어요' }),
     ).toBeVisible(SLOW)

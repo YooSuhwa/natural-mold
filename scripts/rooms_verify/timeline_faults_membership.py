@@ -39,7 +39,6 @@ async def _period(fixture: WorkFixture) -> UUID:
 
 
 def _marker(prefix: str) -> str:
-    # Keep test identifiers out of phone and national ID detector ranges.
     token = uuid4().hex.translate(str.maketrans("0123456789", "ghijklmnop"))
     return f"{prefix} {token}"
 
@@ -151,12 +150,9 @@ async def _lost_period(
             )
             old_cursor = await _applied(affected, applied_marker)
             await observations.wait_blocked(0, tag)
-            # One actual replay group reached the socket. Revoke before the product
-            # can evaluate the next group's send permission on the other replica.
             await remove()
         async with asyncio.TaskGroup() as tasks:
             terminal = tasks.create_task(_watch_close(affected, group=group))
-            # A returning member may read this public post from a fresh snapshot under R23.
             unseen = _marker("부재 중 공개 글")
             await post(writer, room, unseen)
             await _public_barrier(writer, retained)

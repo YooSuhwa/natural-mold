@@ -114,7 +114,6 @@ async def test_a_company_session_sees_only_its_own_jobs(lab: RlsLab, app_maker: 
     async with tenant_session(SessionTenant(lab.tenant_a, None), maker=app_maker) as db:
         assert await db.get(Job, job_a) is not None
         assert await db.get(Job, job_b) is None
-        # Company A's session cannot finish company B's job even with the right claim.
         assert not await service.succeed(db, job_b, "w1", {"x": 1})
     async with tenant_session(SessionTenant(lab.tenant_b, None), maker=app_maker) as db:
         row = await db.get(Job, job_b)

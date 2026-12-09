@@ -63,7 +63,6 @@ class _Delivery:
 @dataclass(frozen=True, slots=True)
 class PreparedRoomFollowup:
     proof: AdmittedRoomText
-    # Compare placement and the actual graph checkpoint again after detached inspection.
     delivery: _Delivery
 
 
@@ -131,7 +130,6 @@ async def _source(
 async def authorize_room_followup(
     db: AsyncSession, actor: OrgContext, authz: AuthzService, room_id: UUID, command: RoomFollowup
 ) -> UUID:
-    # Retained receipts stay available only to the same continuously authorized requester.
     return (
         await _source(db, actor, authz, room_id, command, retained=True)
     ).request.member_period_id

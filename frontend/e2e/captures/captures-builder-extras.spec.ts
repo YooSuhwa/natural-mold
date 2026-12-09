@@ -10,11 +10,6 @@ import {
   settle,
 } from './_capture-helpers'
 
-/**
- * Wave 8 (feedback): sidebar navigator sort/view menu, the opener-question empty
- * chat state, and the conversational builder captured step-by-step (incl. the
- * image-generation phase). Gated by E2E_CAPTURE_TOUR=1.
- */
 
 const WAVE = 'wave8-builder-extras'
 
@@ -56,14 +51,11 @@ test.describe('Wave 8 — builder + extras captures', () => {
     try {
       await nav(page, '/')
       await settle(page, 1_200)
-      // The navigator options live behind the "탐색 옵션" (⋯) button in the
-      // sidebar agent-list header (alongside + and search).
       const trigger = page.getByRole('button', { name: '탐색 옵션' }).first()
       await trigger.click().catch(() => {})
       await page.getByRole('menu').first().waitFor({ state: 'visible', timeout: 8_000 }).catch(() => {})
       await page.waitForTimeout(400)
       await capture(page, WAVE, '01-sidebar-navigator-menu.png')
-      // Open the "보기 방식" submenu to reveal the view modes (에이전트별 / 최근 에이전트 / 최근 대화).
       await page.getByText('보기 방식').first().hover().catch(() => {})
       await page.waitForTimeout(700)
       await capture(page, WAVE, '02-sidebar-view-modes.png')
@@ -90,9 +82,6 @@ test.describe('Wave 8 — builder + extras captures', () => {
     const agentId = isRecord(created) && typeof created.id === 'string' ? created.id : ''
     try {
       const cid = await createConversation(request, csrf, agentId, '새 대화')
-      // 'commit' returns as soon as the navigation commits (avoids the
-      // domcontentloaded/networkidle hang seen on the chat route); then wait for
-      // the empty state's opener questions to render.
       await page
         .goto(`/agents/${agentId}/conversations/${cid}`, { waitUntil: 'commit', timeout: 120_000 })
         .catch(() => {})
@@ -115,9 +104,6 @@ test.describe('Wave 8 — builder + extras captures', () => {
     await page.getByText(/세션 #/).waitFor({ state: 'visible', timeout: 40_000 }).catch(() => {})
     await capture(page, WAVE, '10-builder-welcome.png')
 
-    // Verified via diagnostics: options are <button role="option">; selecting the
-    // LAST one (freshest card if regenerated) enables the EXACT 다음/완료 button.
-    // Must NOT match "재생성" (regenerate) — that loops the card forever.
     let dryRounds = 0
     for (let step = 1; step <= 16 && dryRounds < 3; step += 1) {
       await streamSettle(page, 60_000)
@@ -130,9 +116,6 @@ test.describe('Wave 8 — builder + extras captures', () => {
         await page.waitForTimeout(700)
       }
 
-      // Each phase's advance differs: the intent wizard uses 다음/완료; later
-      // phases (tool/middleware/prompt/image/save/build) use 승인하고 진행. Never
-      // 재생성 / 수정 요청.
       const next = page
         .getByRole('button', { name: /^(다음|완료|제출|확인|승인하고 진행|승인|진행|건너뛰기|시작하기)$/ })
         .last()
@@ -145,7 +128,6 @@ test.describe('Wave 8 — builder + extras captures', () => {
         dryRounds = 0
         await page.waitForTimeout(3_000)
       } else {
-        // No actionable card — the phase is processing (real LLM). Wait and retry.
         dryRounds += 1
         await page.waitForTimeout(4_000)
       }

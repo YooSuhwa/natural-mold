@@ -53,7 +53,6 @@ async def test_old_child_badge_tracks_actual_consumption_selected_branch_and_liv
         ]
 
         with monkeypatch.context() as submit:
-            # The actual .42 route claims the .32 inbox row and resumes the real graph.
             await assert_standard_resume(case, False, submit)
         async with case.db() as db:
             claim = await db.scalar(
@@ -96,7 +95,6 @@ async def test_old_child_badge_tracks_actual_consumption_selected_branch_and_liv
             )
         assert (await _snapshot(client, case.conversation_id))["approvalDecisions"] == [badge]
 
-        # Select a sibling of the original pending checkpoint that never consumed its decision.
         issuing = await saver.aget_tuple(
             {
                 "configurable": {

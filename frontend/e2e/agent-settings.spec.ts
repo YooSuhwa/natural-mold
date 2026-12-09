@@ -3,10 +3,6 @@ import type { APIRequestContext, Locator, Page, TestInfo } from '@playwright/tes
 import { purgeAgent } from './helpers/agent-purge'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
-// Real agent-settings journeys against the live backend (no LLM needed):
-// edit the system prompt and attach a sub-agent, then verify each persisted
-// via the API. The settings page uses a single-save draft model — all edits
-// commit on one top-right "저장" click (PATCH /api/agents/{id}).
 const API =
   process.env.E2E_API_BASE_URL ?? `http://localhost:${process.env.E2E_BACKEND_PORT ?? '8001'}`
 const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright-e2e@moldy.dev'
@@ -149,7 +145,6 @@ test.describe('Agent settings — edit & attach', () => {
     const tool = (await (
       await request.post(`${API}/api/tools`, {
         headers: csrf,
-        // tavily_search needs no per-tool credential (hosted key).
         data: { definition_key: 'tavily_search', name: toolName },
       })
     ).json()) as { id: string }
@@ -157,10 +152,7 @@ test.describe('Agent settings — edit & attach', () => {
   })
 
   test.afterAll(async ({ request }) => {
-    // Log in again: other logins during the suite rotate the CSRF token.
     const csrf = await login(request)
-    // DELETE only archives an agent, which keeps holding its model; purge so the
-    // fixture models (4096 / no context window) can be deleted for later specs.
     for (const id of [agentId, childId]) {
       if (id) await purgeAgent(request, csrf, id)
     }
@@ -358,8 +350,6 @@ test.describe('Agent settings — edit & attach', () => {
 
   test('renders a generic inaccessible-agent state without runtime controls', async ({ page }) => {
     await page.goto('/agents/00000000-0000-4000-8000-000000000000/settings')
-    // AgentSettingsGate (org-authz): the shared not-found state, identical for a missing
-    // agent and one the caller may not see (no enumeration oracle).
     const unavailable = page.getByRole('alert').filter({ hasText: '찾을 수 없어요' })
     await expect(unavailable).toBeVisible()
     await expect(unavailable).toContainText('삭제되었거나 볼 수 없는 항목이에요.')
@@ -377,7 +367,6 @@ test.describe('Agent settings — edit & attach', () => {
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
     await dialog.getByPlaceholder('에이전트 검색...').fill(childName)
-    // Add the child from the "available" column (per-row add action).
     await dialog
       .getByRole('button', { name: new RegExp(`(추가|${childName})`) })
       .first()

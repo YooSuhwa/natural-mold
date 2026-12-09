@@ -161,7 +161,6 @@ class ConversationRun(NullableOrgScope, Base):
     def refusal_retried(self) -> bool:
         return (self.metadata_json or {}).get("refusal_retried") is True
 
-    # F-14 (11.10): user_id is the requester/billed user; these record the rest.
     run_source: Mapped[str | None] = mapped_column(String(20), nullable=True)
     invoker_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
     resource_owner_user_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -224,7 +223,6 @@ class ConversationRunToolReceipt(RequiredOrgScope, Base):
     )
 
 
-# F-14: columns audit writers read back from ``load_only`` run rows (``tenancy.attribution``).
 RUN_ATTRIBUTION_COLUMNS = (
     "org_id",
     "tenant_id",

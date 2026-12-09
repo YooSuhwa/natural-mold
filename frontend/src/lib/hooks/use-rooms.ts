@@ -106,8 +106,6 @@ export function useRoomQuery<T>(
   const focused = useSyncExternalStore(subscribeToFocus, readFocus, initiallyFocused)
   const active =
     enabled && (directoryRead ? scope.enabled : scope.canRead) && (!protectedRead || focused)
-  // Switching away from the active key resets this observer's authorization
-  // check on re-enable, even when another observer retains the same object.
   const mode = protectedRead && !active ? 'inactive' : scope.canCreate ? null : 'retained'
   const queryKey = mode ? [...key, mode] : key
   const query = useQuery({
@@ -123,7 +121,6 @@ export function useRoomQuery<T>(
       }
     },
     enabled: active,
-    // Closing a thread can leave its last request in a server read slot until it drains.
     retry: (failures, error) =>
       workRead &&
       failures < 3 &&
@@ -170,8 +167,6 @@ export function useRoom(roomId: string) {
     (client, { orgId, userId }) => {
       const lists = { queryKey: roomQueryKeys.query(orgId, userId, 'list') }
       for (const [queryKey, page] of client.getQueriesData<RoomPage>(lists)) {
-        // setQueryData marks a query successful. Preserve failed lists until their
-        // own server check succeeds and leave unrelated pages in their original state.
         if (!page || client.getQueryState(queryKey)?.status !== 'success') continue
         if (
           page.pinned?.id !== roomId &&
@@ -227,7 +222,6 @@ export function useRoomWorkItems(
     async (signal) => {
       const read = (group: RoomWorkGroup) =>
         roomsApi.workItems(roomId, group, offsets[group], limit, signal)
-      // A single dialog shares the per-user reader budget with the live timeline.
       return {
         decisions: await read('decisions'),
         waiting: await read('waiting'),
@@ -320,8 +314,6 @@ function waitForRoomProjection(delay: number, signal: AbortSignal) {
 
 async function createWithOwnerConfirmation(requestId: string, signal: AbortSignal) {
   let result = await roomsApi.create(requestId, signal)
-  // A 202 acknowledges a committed creation. Each retry reads the same creation
-  // after the server's one-second Retry-After, without allocating another room.
   for (const delay of [1_000, 2_000, 4_000]) {
     if (result.projection_status !== 'pending') break
     await waitForRoomProjection(delay, signal)
@@ -412,7 +404,6 @@ export function useCreateRoom() {
       }
     }
     syncScope()
-    // A confirmed POST can settle before React renders a changed account, org or setting.
     const unsubscribe = client.getQueryCache().subscribe((event) => {
       if (
         (event.type === 'updated' || event.type === 'removed') &&

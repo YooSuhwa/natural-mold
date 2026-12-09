@@ -60,8 +60,8 @@ async def test_mcp_apps_calls_need_a_per_user_connection(db: AsyncSession) -> No
     server.credential_mode, server.credential_definition_key = "per_user", "http_bearer"
     await db.commit()
     with pytest.raises(McpAppsError) as caught:
-        await mcp_apps_service._auth_for_context(db, _apps_context(server))  # noqa: SLF001
+        await mcp_apps_service._auth_for_context(db, _apps_context(server))
     assert (caught.value.code, caught.value.status_code) == ("credential_binding_required", 409)
     await bind(db, CALLER, "mcp_server", server.id, await secret(db, CALLER, "app-token"))
-    auth = await mcp_apps_service._auth_for_context(db, _apps_context(server))  # noqa: SLF001
+    auth = await mcp_apps_service._auth_for_context(db, _apps_context(server))
     assert auth.credentials is not None and auth.credentials["token"] == "app-token"

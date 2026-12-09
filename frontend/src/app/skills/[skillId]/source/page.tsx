@@ -9,7 +9,6 @@ export default async function SkillSourcePage({
 }) {
   const { skillId } = await params
   const query = await searchParams
-  // `?revision=` — 버전 탭의 "이 버전 소스 보기" read-only 모드 (스펙 AD-6).
   const revision = typeof query.revision === 'string' ? query.revision : null
   return <SkillTabPageClient skillId={skillId} tab="source" revisionId={revision} />
 }

@@ -8,11 +8,6 @@ export interface TerminalCardProps {
   command?: string
 }
 
-/**
- * Phase 2 generative-UI component: renders a typed ``terminal`` payload as a mono
- * output block with an optional command + exit-code header. Output is rendered as
- * text only (R2 security: never raw HTML), mirroring the code-tool-ui CodeBlock.
- */
 export function TerminalCard({ lines, exitCode, command }: TerminalCardProps) {
   const text = Array.isArray(lines) ? lines.join('\n') : lines
   const hasExit = typeof exitCode === 'number'

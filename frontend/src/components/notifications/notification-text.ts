@@ -55,7 +55,6 @@ function field(item: NotificationView, key: string): string | null {
   return typeof value === 'string' ? value : null
 }
 
-/** The S25 line of one notification (14.2 kinds); unknown kinds get a generic line. */
 export function notificationText(item: NotificationView, t: Translate): string {
   if (isRoomEventNotification(item)) return t(ROOM_EVENT_MESSAGES[item.kind])
   if (isRoomApprovalNotification(item)) {
@@ -85,7 +84,6 @@ export function notificationText(item: NotificationView, t: Translate): string {
         ? t('kinds.accessRequestApproved', values)
         : t('kinds.accessRequestDenied', values)
     case 'grant.received':
-      // Fallbacks read as whole sentences (no "누군가 님이", no "을(를)").
       if (!item.target?.accessible) return t('kinds.grantReceivedHidden', values)
       return item.actor?.display_name
         ? t('kinds.grantReceived', values)
@@ -105,7 +103,6 @@ export function notificationText(item: NotificationView, t: Translate): string {
     case 'memory.consolidation_stopped':
       return t('kinds.memoryConsolidationStopped', values)
     case 'workflow.notify':
-      // The workflow's own notify step: its rendered title (workflow-nodes-plan N6).
       return t('kinds.workflowNotify', { ...values, title: field(item, 'title') ?? '' })
     case 'mcp_tool.review_needed':
       return t('kinds.mcpToolReviewNeeded', values)

@@ -80,9 +80,6 @@ def _project_structural_mapping(
         and projection.kind is not OffloadKind.HISTORY
     ):
         projection = None
-    # ``offload_path`` is always authoritative.  A projected summary can be
-    # projected again while it is replayed, but an offload payload without its
-    # path must not turn a caller-supplied ``spill_id`` into trusted state.
     existing = (
         _existing_logical_id(data, path_key=path_key)
         if path_key == "file_path" and raw_path is None
@@ -92,7 +89,6 @@ def _project_structural_mapping(
     for raw_key, item in data.items():
         if raw_key == path_key or raw_key in _RESERVED_OFFLOAD_KEYS:
             continue
-        # Only the checkpoint needs the generated summary to resume the graph.
         if path_key == "file_path" and raw_key == "summary_message":
             continue
         key = _project_value(raw_key, context=context)
@@ -138,8 +134,6 @@ def _project_mapping(data: Mapping[Any, Any], *, context: _ProjectionContext) ->
                 item, roots=context.roots, tool_call_id=content_tool_call_id
             )
         else:
-            # A nested arbitrary mapping is not a tool message merely because
-            # an ancestor happened to carry ``tool_call_id``.
             projected[key] = _project_value(item, context=_ProjectionContext(context.roots))
     return projected
 

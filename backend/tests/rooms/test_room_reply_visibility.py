@@ -217,8 +217,6 @@ async def test_requester_preview_is_never_a_public_reply_target_until_release(
     assert str(row.thread_id) == reply["threadId"]
     await db.commit()
 
-    # The room owner moderates the other member's public response. Its result
-    # target stays public, but this hidden response can no longer be quoted.
     room_ref = f"room:{room_id}"
     moderation = direct_work_authz(
         rows.room,

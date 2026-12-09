@@ -31,8 +31,8 @@ async def test_merge_window_is_fixed_and_never_reopens_a_read_row(db: AsyncSessi
     await db.commit()
     again = await push(db, target=target, level="editor", actor=OTHER_USER_ID)
     [row] = await rows(TEST_USER_ID)
-    assert again.id == first.id and row.read_at is not None  # stays read
-    assert row.created_at.replace(tzinfo=UTC) == created.replace(tzinfo=UTC)  # window anchor
+    assert again.id == first.id and row.read_at is not None
+    assert row.created_at.replace(tzinfo=UTC) == created.replace(tzinfo=UTC)
     assert (row.payload, row.actor_id) == ({"target_name": "t", "level": "editor"}, OTHER_USER_ID)
     await backdate(row.id, datetime.now(UTC) - timedelta(hours=2))
     await push(db, target=target)
@@ -69,12 +69,12 @@ async def test_owner_needed_merges_for_a_day(db: AsyncSession) -> None:
 async def test_old_rows_are_pruned_on_write_and_actor_is_never_notified(
     db: AsyncSession,
 ) -> None:
-    writer._PRUNED.clear()  # noqa: SLF001 - start of a day for this recipient
+    writer._PRUNED.clear()
     old = await push(db, kind="trigger.blocked")
     await backdate(old.id, datetime.now(UTC) - timedelta(days=91))
-    await push(db, kind="grant.received", actor=OTHER_USER_ID)  # pruned at most once a day
+    await push(db, kind="grant.received", actor=OTHER_USER_ID)
     assert len(await rows(TEST_USER_ID)) == 2
-    writer._PRUNED.clear()  # noqa: SLF001 - a day later
+    writer._PRUNED.clear()
     await push(db, kind="delegation.broken")
     assert [row.kind for row in await rows(TEST_USER_ID)] == ["grant.received", "delegation.broken"]
     assert (
@@ -100,7 +100,7 @@ async def test_managers_are_owner_plus_manager_grants_of_active_members(
     for principal_type, principal_id, relation in (
         ("user", TEST_USER_ID, "manager"),
         ("group", group, "manager"),
-        ("user", FOREIGN_USER_ID, "manager"),  # not a member of this organization
+        ("user", FOREIGN_USER_ID, "manager"),
     ):
         db.add(
             ResourceGrant(

@@ -6,7 +6,6 @@ import type { WireChatSnapshot } from './chat-history-types'
 
 export { agUiAttachmentAdapter } from './chat-attachment-adapter'
 
-/** Feedback URLs use the stored public message UUID, even when AG-UI generated a local ID. */
 export function agUiFeedbackAdapter(
   original: FeedbackAdapter | undefined,
   readSnapshot: () => Promise<Pick<WireChatSnapshot, 'messageLinks'>>,

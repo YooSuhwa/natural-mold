@@ -26,7 +26,6 @@ function startMeasurement(contextsIntact: boolean) {
   vi.stubGlobal("document", new EventTarget());
   vi.stubGlobal("window", new EventTarget());
   vi.stubGlobal("navigator", { userAgent: "test" });
-  // One completed render for every two 10 ms browser callbacks.
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) =>
     callback(++tick * 10),
   );

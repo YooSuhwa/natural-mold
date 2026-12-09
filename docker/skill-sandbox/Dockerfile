@@ -1,7 +1,3 @@
-# The image every skill sandbox starts from (SKILL_SANDBOX_IMAGE,
-# docs/design-docs/skill-sandbox-docker.md). Same runtimes as the backend image so
-# a skill behaves the same in the sandbox: Python 3.12, Node 22 and the
-# skill-node packages (docx, pptxgenjs, xlsx), plus curl and git.
 FROM node:22-slim AS skill-node
 
 WORKDIR /app

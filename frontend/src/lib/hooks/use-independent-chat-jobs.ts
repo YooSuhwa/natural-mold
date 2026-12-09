@@ -17,7 +17,6 @@ import { conversationRunKeys } from '@/lib/hooks/use-conversation-runs'
 import { conversationRuntimeStatusAtom } from '@/lib/stores/chat-navigator-store'
 
 const listKey = (id: string | null) => ['conversations', id, 'independent-jobs'] as const
-// The status is in the key: a finished task reads its answer once, without a stale poll.
 const progressKey = (conversationId: string, jobId: string, status: string) =>
   [...listKey(conversationId), 'progress', jobId, status] as const
 
@@ -26,7 +25,6 @@ export function useIndependentChatJobs(
   envelopeRunId: string | null,
 ) {
   const running = useAtomValue(conversationRuntimeStatusAtom)[conversationId ?? ''] === 'running'
-  // A newly submitted run may start before its message envelope refreshes.
   const activeRun = useQuery({
     queryKey: conversationRunKeys.active(conversationId ?? ''),
     queryFn: conversationId ? () => conversationRunsApi.active(conversationId) : skipToken,
@@ -80,7 +78,6 @@ export function useIndependentJobListing(
   return { runId, query, applyJob }
 }
 
-/** Re-reads a conversation's task list, e.g. after one of its approval requests was decided. */
 export function useRefreshIndependentJobs(conversationId: string) {
   const client = useQueryClient()
   return () => void client.invalidateQueries({ queryKey: listKey(conversationId) })
@@ -132,7 +129,6 @@ export function useCancelIndependentJob(
   })
 }
 
-/** An expanded task card's steps and answer, re-read while the task is still open. */
 export function useIndependentJobProgress(job: IndependentChatJob, expanded: boolean) {
   const open = isOpenIndependentJob(job)
   return useQuery({

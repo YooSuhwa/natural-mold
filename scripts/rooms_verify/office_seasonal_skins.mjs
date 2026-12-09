@@ -150,7 +150,6 @@ try {
         headers, data: { role: 'member', is_team_lead: true },
       })).status(), 200)
     }
-    // Mixed saved and default looks on the product's real six seats.
     if (index === 2) {
       const appearance = { tint: '#edb5cb', shape: 'mini', head: 'ribbon', face: 'none', neck: 'none', hand: 'none', top: 'sprout' }
       assert.equal((await context.request.put(roomPath + '/agents/' + employee + '/appearance', {

@@ -14,11 +14,9 @@ class SystemLlmSettingOut(BaseModel):
     role: str
     credential_id: uuid.UUID | None = None
     credential_name: str | None = None
-    # Derived from credential.definition_key (single source of truth).
     provider: str | None = None
     base_url: str | None = None
     model_name: str | None = None
-    # True when both credential and model are selected (slot is usable).
     configured: bool = False
     updated_at: datetime
 

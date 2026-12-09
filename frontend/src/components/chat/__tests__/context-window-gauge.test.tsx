@@ -20,7 +20,6 @@ function usage(over: Partial<TokenUsageBreakdown>): TokenUsageBreakdown {
 
 describe('ContextWindowGauge', () => {
   it('점유량은 prompt_tokens 단독 — cache_*를 더하지 않는다', () => {
-    // prompt 700k + cache 300k. cache를 더하면 100%가 되지만 prompt 단독이라 70%.
     render(
       <ContextWindowGauge
         usage={usage({
@@ -70,13 +69,12 @@ describe('ContextWindowGauge', () => {
       />,
     )
     const trigger = screen.getByRole('button')
-    expect(trigger).toBeInTheDocument() // 숨기지 않음
+    expect(trigger).toBeInTheDocument()
     expect(trigger.textContent).toContain('미설정')
     expect(trigger).toHaveAttribute(
       'aria-label',
       '컨텍스트와 사용 한도 열기 · 컨텍스트 크기 미설정',
     )
-    // 점유율(%) 텍스트는 없다.
     expect(trigger.textContent).not.toContain('%')
   })
 

@@ -64,8 +64,6 @@ async def wake_projected_room_memberships(
         for gid, oid in groups:
             org_users[oid].update(group_users.pop(gid))
         if group_users:
-            # A deleted group's origin is gone. Removing its stale userset can still end
-            # a period whose organization boundary depended on this userset in OpenFGA.
             previously_open = select(RoomMemberPeriod.room_id).where(
                 RoomMemberPeriod.user_id.in_(set.union(*group_users.values())),
                 RoomMemberPeriod.ended_at.is_(None),
@@ -92,8 +90,6 @@ async def wake_projected_room_memberships(
     if not criteria:
         return []
     stamp = now or datetime.now(UTC)
-    # The same room may be reached through many successful tuples in one batch.
-    # Take the row locks in the ordering used by the directory writers.
     affected = list(
         await db.scalars(
             select(Room.id)
@@ -102,7 +98,6 @@ async def wake_projected_room_memberships(
             .with_for_update()
         )
     )
-    # A single group can span more rooms than one PostgreSQL statement can bind.
     for ids in batched(affected, 1000):
         await db.execute(
             update(Room)

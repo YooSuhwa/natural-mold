@@ -64,8 +64,6 @@ def test_proof_is_required_for_the_reviewed_physical_row(owner: str, target: str
     calls = [node for node, edge in proof_invocations(function.body) if edge.function == target]
     assert calls
     for call in calls:
-        # Other guards and the consumer remain present in both mutations. Each
-        # constructor must be independently required at its own call site.
         constructor = call.func
         call.func = ast.Name(id="resolve_private_actor", ctx=ast.Load())
         assert proof_calls(function.body) != sorted(REVIEWED[owner])
@@ -86,7 +84,6 @@ def test_replacing_the_verified_input_to_the_consumer_fails(owner: str, consumer
     uses = matching_uses(function.body, consumer)
     assert uses, f"{owner} no longer forwards its proof to {consumer}"
     for use in uses:
-        # Preserve functions, models, constants and the DB; change one input or closure value.
         callees = {call.func for call in ast.walk(use) if isinstance(call, ast.Call)}
         values = [
             node
@@ -126,8 +123,6 @@ def test_a_held_command_cannot_skip_the_original_message_gate() -> None:
         if isinstance(branch, ast.If) and ast.unparse(branch.test) == (
             "command.status in {'held', 'ready'}"
         ):
-            # The call and all its original arguments remain. Only ready commands
-            # would be checked after this change, so a deferred held retry is uncovered.
             branch.test = ast.parse("command.status == 'ready'", mode="eval").body
             break
     else:

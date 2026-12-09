@@ -60,7 +60,6 @@ describe('org signal across the 401 → refresh → retry', () => {
           : HttpResponse.json({ leaked: true })
       }),
       http.post(`${API_BASE}/api/auth/refresh`, () => {
-        // The organization switches while the refresh is in flight.
         beginOrgSwitch()
         finishOrgSwitch()
         return HttpResponse.json({})

@@ -310,7 +310,6 @@ async def test_upload_caps_and_cancel_signal_win_before_key_open(
 async def test_queued_pin_matches_accepted_run_without_opening_key(
     case: Case, db: AsyncSession, private_scopes: PrivateScopes, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Queue acceptance can precede the creation of its run row.
     run = case.run
     await db.delete(run)
     await db.commit()

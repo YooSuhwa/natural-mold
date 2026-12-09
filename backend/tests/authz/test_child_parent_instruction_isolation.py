@@ -159,7 +159,6 @@ async def test_concurrent_parent_and_child_followups_have_distinct_delivery_proo
     cfg = {
         "configurable": run_configurable(str(conversation_id), child_case.run_id, context.tenant_id)
     }
-    # The two action namespaces can even use the same client-supplied retry ID.
     request_id = uuid4()
     async with research.both_tasks_reading(graph, cfg) as running:
         async with scoped_session(context) as db:

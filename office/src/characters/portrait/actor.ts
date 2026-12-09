@@ -3,7 +3,6 @@ import Moldy from "./reference.js";
 import type { Expression } from "@moldy/room-client/appearance";
 import { defaultLook } from "../moldy/model";
 
-// Offscreen renderers follow the room's visibility and animation clock.
 class OfficePortrait extends Moldy {
   _kick() {}
   _size() {
@@ -54,7 +53,6 @@ export function createPortrait(parent: T.Group, id: string) {
   root.add(posture);
   posture.add(plane);
   parent.add(root);
-  // A restored WebGL context has lost the program and textures created by the portrait.
   const gl = model.gl;
   let lost = false;
   function onContextLost() {

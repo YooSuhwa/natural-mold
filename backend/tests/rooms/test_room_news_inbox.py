@@ -19,7 +19,7 @@ from tests.authz.d04_support import OTHER_USER_ID
 from tests.authz.unit_scope_fixture import unit_context
 from tests.rooms.direct_work_fixture import DirectWork, direct_work_authz
 from tests.rooms.member_period_fixture import seed_confirmed_membership
-from tests.rooms.test_room_held_connection import (  # noqa: PLC2701
+from tests.rooms.test_room_held_connection import (
     NEWS_CALL_ID,
     NEWS_QUERY,
     _start_news_run,

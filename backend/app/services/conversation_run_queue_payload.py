@@ -79,8 +79,6 @@ def _validate_value(value: JsonValue, *, depth: int) -> None:
 
 def _request_mac(row_id: UUID, payload: dict[str, JsonValue], key: bytes) -> str:
     if INTERNAL_RESOURCE_CONTEXT_KEY in payload:
-        # A retry resubmits public references. The frozen private excerpts exist only on
-        # the accepted row and must not be needed to identify the same request again.
         canonical_payload = public_input_payload(payload)
         refs = public_resource_context_from_payload(payload)
         canonical_payload[PUBLIC_RESOURCE_CONTEXT_KEY] = [
@@ -90,7 +88,6 @@ def _request_mac(row_id: UUID, payload: dict[str, JsonValue], key: bytes) -> str
         canonical_payload = dict(payload)
     references = canonical_payload.get(PUBLIC_RESOURCE_CONTEXT_KEY)
     if isinstance(references, list):
-        # The source conversation supplies the display title and role for quotes.
         canonical_payload[PUBLIC_RESOURCE_CONTEXT_KEY] = [
             {k: v for k, v in ref.items() if k not in {"label", "message_role"}}
             if isinstance(ref, dict) and ref.get("quote")

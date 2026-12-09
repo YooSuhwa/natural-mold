@@ -25,16 +25,11 @@ import httpx
 logger = logging.getLogger(__name__)
 
 
-# Runtime-fetched source snapshots. These payloads are written only to the
-# gitignored model_catalog cache, not tracked in the source tree.
 SOURCES: dict[str, str] = {
     "litellm": "https://raw.githubusercontent.com/ENTERPILOT/ai-model-price-list/main/sources/litellm_model_prices.json",
     "openrouter": "https://raw.githubusercontent.com/ENTERPILOT/ai-model-price-list/main/sources/openrouter_models.json",
     "llm_prices": "https://raw.githubusercontent.com/ENTERPILOT/ai-model-price-list/main/sources/llm_prices_current.json",
     "pydantic_genai": "https://raw.githubusercontent.com/ENTERPILOT/ai-model-price-list/main/sources/pydantic_genai_prices.json",
-    # ai-model-list: pre-merged registry with LMArena / LiveBench / AA rankings.
-    # ENTERPILOT publishes this with their own AA API key, so we get rankings
-    # for free without managing keys ourselves.
     "ai_model_list": "https://raw.githubusercontent.com/ENTERPILOT/ai-model-list/main/models.json",
 }
 
@@ -46,7 +41,6 @@ _FILENAMES: dict[str, str] = {
     "ai_model_list": "ai_model_list.json",
 }
 
-# Per-request HTTP timeout. Public mirrors are fast; 30s is a generous ceiling.
 FETCH_TIMEOUT_SEC = 30.0
 
 
@@ -90,7 +84,7 @@ async def fetch_source(
         client = httpx.AsyncClient(timeout=FETCH_TIMEOUT_SEC, follow_redirects=True)
 
     try:
-        response = await client.get(url)  # type: ignore[union-attr]
+        response = await client.get(url)
         response.raise_for_status()
         body = response.content
         try:
@@ -164,9 +158,6 @@ def _atomic_write_json(path: Path, payload: Any) -> None:
     text = json.dumps(payload, ensure_ascii=False, indent=2)
     tmp.write_text(text, encoding="utf-8")
     tmp.replace(path)
-
-
-# ---- Snapshot readers ------------------------------------------------------
 
 
 def load_snapshot(source: str, sources_dir: Path | None = None) -> Any | None:

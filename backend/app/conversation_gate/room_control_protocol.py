@@ -96,7 +96,6 @@ async def check_control_output(
         or source.get("status", "success") not in ("success", "error")
     ):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-    # Native LangGraph omits ToolMessage.status while serializing ordinary rejected calls.
     rejected = (
         name == "current_datetime"
         and is_room_clock_rejection(content, call_id)
@@ -137,7 +136,6 @@ def _connection_payload(
     payload = checked_room_connection_payload(
         policy, value, credential_id=allowed.news_credential_id
     )
-    # Subsequent attempts have their own slot, retaining the guard's original request ID.
     _require((payload["attempt"] == 1) == (payload["auth_request_id"] == slot_id))
 
 
@@ -204,8 +202,6 @@ async def control_requested(
         return await checked_news_approval_protocol(policy, source, namespace=namespace)
     if name == "current_datetime":
         return checked_room_approval_protocol(policy, source, namespace=namespace)
-    # A real pending checkpoint is normalized by _interrupt_to_standard_chunk.
-    # Its full, inspected question stays in the private checkpoint for the requester.
     _require(set(payload) == {"interrupt_id", "action_requests", "review_configs"})
     _require(payload["interrupt_id"] == ident)
     _require(

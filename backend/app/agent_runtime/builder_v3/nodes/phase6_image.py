@@ -42,11 +42,6 @@ def _get_image_prompt_seed(state: BuilderState) -> str:
     )
 
 
-# ---------------------------------------------------------------------------
-# Node: phase6_choice_propose
-# ---------------------------------------------------------------------------
-
-
 async def phase6_choice_propose(state: BuilderState) -> dict:
     """1차: image_choice 카드 emit. provider 없으면 image_skipped=True로 fall-through."""
     if not await is_image_generation_available():
@@ -94,11 +89,6 @@ async def phase6_choice_propose(state: BuilderState) -> dict:
     }
 
 
-# ---------------------------------------------------------------------------
-# Node: phase6_choice_wait
-# ---------------------------------------------------------------------------
-
-
 async def phase6_choice_wait(state: BuilderState) -> dict:
     """interrupt → skip/generate 결정을 state에 반영. 라우팅은 graph가."""
     auto_prompt = _get_image_prompt_seed(state)
@@ -143,11 +133,6 @@ async def phase6_choice_wait(state: BuilderState) -> dict:
         "image_skipped": False,
         "pending_tool_call_id": None,
     }
-
-
-# ---------------------------------------------------------------------------
-# Node: phase6_image_generate (이미지 생성 + image_approval ToolMessage emit)
-# ---------------------------------------------------------------------------
 
 
 async def phase6_image_generate(state: BuilderState) -> dict:
@@ -202,11 +187,6 @@ async def phase6_image_generate(state: BuilderState) -> dict:
     }
 
 
-# ---------------------------------------------------------------------------
-# Node: phase6_image_approval (interrupt + 분기)
-# ---------------------------------------------------------------------------
-
-
 async def phase6_image_approval(state: BuilderState) -> dict:
     """interrupt → 확정/재생성/skip 결정을 state에 반영. 라우팅은 graph가."""
     response = interrupt(
@@ -251,7 +231,6 @@ async def phase6_image_approval(state: BuilderState) -> dict:
             "pending_tool_call_id": None,
         }
 
-    # regenerate — image_url 클리어 + last_revision_message 설정
     close_msgs = close_pending_tool_card(pending_tc_id, "image_approval", "재생성")
     base_prompt: Any = state.get("image_url") and _get_image_prompt_seed(state)
     target_prompt = new_prompt or base_prompt or _get_image_prompt_seed(state)

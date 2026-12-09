@@ -9,9 +9,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-import e2e_test_runner as runner  # noqa: E402
-from e2e_runner_contract import Lane, Project  # noqa: E402
-from e2e_runner_runtime import ProvisioningError  # noqa: E402
+import e2e_test_runner as runner
+from e2e_runner_contract import Lane, Project
+from e2e_runner_runtime import ProvisioningError
 
 
 def test_scripted_capture_project_reaches_resource_provisioning(

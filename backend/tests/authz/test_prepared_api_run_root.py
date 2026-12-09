@@ -60,7 +60,7 @@ async def test_default_run_root_is_outside_the_data_root_and_removed(
     apikit.enable(monkeypatch)
     api = await apikit.seed_api_run(db, tmp_path, monkeypatch)
     apikit.forbid_legacy(monkeypatch)
-    _root_base(monkeypatch, None)  # production default seam
+    _root_base(monkeypatch, None)
 
     assert await runtime_service.execute_owned_wait(api.execution) == "done"
 

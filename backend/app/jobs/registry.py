@@ -22,10 +22,8 @@ Handler = Callable[["JobContext"], Awaitable[dict[str, Any] | None]]
 class JobType:
     name: str
     handler: Handler
-    # How long a claim lasts without a heartbeat before another worker may take the job.
     lease_seconds: int = 120
     max_attempts: int = 3
-    # Persist the recovery reference before a first worker can perform any work.
     first_claim_note: Callable[[UUID], str] | None = None
 
 

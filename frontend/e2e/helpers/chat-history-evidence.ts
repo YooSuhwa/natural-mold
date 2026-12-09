@@ -40,7 +40,6 @@ export async function readOwnedChatMessages(request: APIRequestContext, conversa
   return raw.messages as Record<string, unknown>[]
 }
 
-/** Runtime fixtures compare provider tool IDs from the owned checkpoint transcript. */
 export function resultsForStoredToolCall(messages: Record<string, unknown>[], toolCallId: string) {
   return messages.flatMap((message) =>
     message.role === 'tool' &&
