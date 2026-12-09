@@ -126,7 +126,7 @@ def test_real_next_type_setup_writes_only_inside_frontend_mirror(tmp_path: Path)
         "const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process');"
         "const cwd=process.cwd(),root=fs.realpathSync(process.env.MOLDY_TEST_RUN_ROOT);"
         "if(cwd!==path.join(root,'frontend'))process.exit(42);"
-        "const run=cp.spawnSync('pnpm',['exec','next','typegen'],{cwd,stdio:'inherit'});"
+        "const run=cp.spawnSync('bun',['run','next','typegen'],{cwd,stdio:'inherit'});"
         f"fs.writeFileSync({str(receipt)!r},JSON.stringify({{cwd,code:run.status,tsconfig:fs.existsSync(path.join(cwd,'tsconfig.json'))}}));"
         "process.exit(run.status??70)"
     )

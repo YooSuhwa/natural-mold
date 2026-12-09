@@ -105,7 +105,7 @@ echo
 echo "다음 가이드:"
 echo "  1) backend 실행: cd backend && uv run uvicorn app.main:app --reload --port 8001 --reload-dir app"
 echo "     (--reload-dir app — publish/install 시 data/ 변경이 reload 트리거하는 것 방지)"
-echo "  2) frontend 실행: cd frontend && pnpm dev"
+echo "  2) frontend 실행: cd frontend && bun run dev"
 echo
 echo "참고: ADR-018 — storage_path 는 settings.data_root 기준 상대경로로 저장됩니다."
 echo "       backend/data symlink + 상대경로 컬럼의 이중 방어로 worktree 정리 후에도"

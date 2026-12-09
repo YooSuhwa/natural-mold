@@ -17,7 +17,7 @@
 | 암호화 | Cipher V2 — HKDF-SHA256 + AES-256-GCM, multi-key rotation | ADR-009 |
 | DB | PostgreSQL 16 (docker-compose) | |
 | 스케줄러 | APScheduler 3.x | |
-| 패키지 매니저 | uv (backend), pnpm (frontend) | |
+| 패키지 매니저 | uv (backend), Bun 1.4.5 (frontend) | |
 | 런타임 버전 | Python 3.12 (uv 자동 설치), Node 22 (`.node-version`) | |
 
 ---
@@ -109,7 +109,7 @@ natural-mold/
 ### 사전 요구사항
 
 - [uv](https://docs.astral.sh/uv/) 설치 (Python 3.12 자동 프로비저닝 + backend 의존성)
-- Node.js 22 + [pnpm](https://pnpm.io/) (프론트엔드; `.node-version`에 `22` 핀)
+- Node.js 22 + [Bun 1.4.5](https://bun.com/docs/installation) (프론트엔드; `.node-version`에 `22` 핀)
 - Docker Desktop (PostgreSQL용)
 
 ### git worktree 에서 작업 시
@@ -156,8 +156,8 @@ uv run uvicorn app.main:app --reload --port 8001
 
 ```bash
 cd frontend
-pnpm install
-pnpm dev
+bun install
+bun run dev
 # → http://localhost:3000
 # Backend URL: NEXT_PUBLIC_API_BASE_URL=http://localhost:8001 (.env.local)
 ```
@@ -188,8 +188,8 @@ uv run --with pytest-xdist pytest -q -n 4
 
 ```bash
 cd frontend
-pnpm build                  # 타입 체크 + 빌드
-pnpm lint                   # ESLint
+bun run build                  # 타입 체크 + 빌드
+bun run lint                   # ESLint
 ```
 
 #### E2E 포트/DB 격리 (throwaway 스택)
@@ -211,7 +211,7 @@ E2E_FRONTEND_PORT=3100 E2E_BACKEND_PORT=8101 \
 DATABASE_URL='postgresql+asyncpg://moldy:moldy@localhost:5433/moldy' \
 DATABASE_URL_SYNC='postgresql://moldy:moldy@localhost:5433/moldy' \
 RATE_LIMIT_ENABLED=false E2E_TEST_HELPERS_ENABLED=true \
-pnpm exec playwright test e2e/<spec>.spec.ts
+bun run playwright test e2e/<spec>.spec.ts
 ```
 
 주의:
@@ -424,7 +424,7 @@ ENV에서 자동으로 생성되는 `is_system=True` credentials는 production �
 - UI: shadcn/ui 컴포넌트 우선 사용
 - any 금지 → unknown + 타입 가드
 - barrel export(index.ts) 지양
-- **공유 transport/인터페이스(예: `MoldyAgentServerAdapter`)에 메서드를 추가하면, 그 인터페이스를 `vi.mock`으로 흉내 내는 모든 테스트 mock을 함께 갱신할 것.** 같은 훅을 검증하는 테스트들이 각자 mock을 중복 정의하면 누락 시 일괄 회귀(`X is not a function`)가 난다 → 공유 `createMockTransport()` 헬퍼로 추출하고, 머지 전 `pnpm vitest run` **전체**(개별 파일 아님)가 그린인지 확인한다.
+- **공유 transport/인터페이스(예: `MoldyAgentServerAdapter`)에 메서드를 추가하면, 그 인터페이스를 `vi.mock`으로 흉내 내는 모든 테스트 mock을 함께 갱신할 것.** 같은 훅을 검증하는 테스트들이 각자 mock을 중복 정의하면 누락 시 일괄 회귀(`X is not a function`)가 난다 → 공유 `createMockTransport()` 헬퍼로 추출하고, 머지 전 `bun run vitest run` **전체**(개별 파일 아님)가 그린인지 확인한다.
 - **v3 HITL 인터럽트는 원본 모델 도구호출 pill과 승인 카드를 이중 렌더한다.** `appendInterruptToolCallMessages`가 승인 카드를 별도 메시지로 추가하고 원본 `execute_in_skill` 등은 스트림에 남아, 승인/거부와 모순되는 상태(빨간 ✗ "완료" 등)의 중복 pill이 생긴다 → 승인 카드가 대표하는 raw tool call은 `stripInterruptedRawToolCalls`로 숨긴다(고아 ToolMessage 포함, active+resolved 매칭, `ask_user` 제외, 리로드 시 no-op). args 매칭은 **order-insensitive(정렬) stringify**로 — 인터럽트 이벤트와 메시지 스트림은 직렬화 경로가 달라 키 순서가 갈릴 수 있다. 빈 메시지 판정은 **블록배열 콘텐츠에서 `tool_use`만 있는 메시지를 text-less로 취급**해야 한다(그냥 `length>0`이면 실 Anthropic 콘텐츠에서 빈 버블이 남음).
 - **묶음/compact 카드는 시간 기반 동작(카운트다운·auto-expire)을 컨테이너로 위임한다.** per-card 카운트다운을 숨긴 채 타이머만 살리면 결정 중 조용한 자동거부가 난다. **일괄 액션("모두 승인")은 진행 중(거부/수정 중) 항목을 덮어쓰지 않게** pristine-pending 상태의 카드만 콜백 등록 대상으로 한다(안 그러면 edit 중인 카드가 원본 args로 승인됨). 기존 makeAssistantToolUI 카드를 그룹 안에서 재사용할 땐 context(`MultiApprovalContext`)로 compact 여부·일괄 콜백을 전달하고 standalone 경로는 `grouped` 가드로 완전 보존한다.
 - **`useAuiState` selector는 ① reference-stable 값(원시값/시그니처 문자열)을 반환하고 ② 부분 mock state에 방어적이어야 한다.** 새 배열/객체를 반환하면 useSyncExternalStore(Object.is)가 매번 불일치로 보고 무한 리렌더("Maximum update depth")가 나고(선례: tool-group-container의 출처 집계, W2-7 컴포저 히스토리 — `\u0000` join 시그니처로 안정화), 테스트 mock state에 해당 키가 없으면 크래시한다(`collectUserHistory`는 `Array.isArray` 가드로 방어).

@@ -74,7 +74,7 @@ def test_ci_lanes_are_exact_and_mutually_exclusive() -> None:
     assert live[trigger_start:trigger_end] == "on:\n  workflow_dispatch:\n\n"
 
     steps = _workflow_steps(live)
-    execution = _named_step(steps, "Run the exact four-case live allowlist")
+    execution = _named_step(steps, "Run the configured live allowlist")
     secret_steps = tuple(step for step in steps if SECRET_EXPRESSION.search(step))
     assert secret_steps == (execution,)
     assert {
@@ -88,17 +88,17 @@ def test_ci_lanes_are_exact_and_mutually_exclusive() -> None:
     assert _run_body(execution).splitlines() == [
         'E2E_RUN_MANIFEST="$PWD/.omo/evidence/project-restart-consolidated-roadmap/'
         'ci-live-manual.json" ' + "\\",
-        "  pnpm --dir frontend test:e2e:live -- --project=live-manual --workers=1",
+        "  bun run --cwd frontend test:e2e:live --project=live-manual --workers=1",
     ]
     assert all(not SECRET_EXPRESSION.search(step) for step in steps if step != execution)
-    assert _run_body(_named_step(steps, "Govern skips")) == "pnpm --dir frontend lint:e2e-skips"
+    assert _run_body(_named_step(steps, "Govern skips")) == "bun run --cwd frontend lint:e2e-skips"
 
 
 def test_all_browser_e2e_workflows_install_locked_chromium_before_execution() -> None:
     execution_steps = {
         "ci.yml": "Govern skips and run deterministic PR smoke",
         "nightly-e2e.yml": "Govern skips and run deterministic full suite",
-        "live-e2e.yml": "Run the exact four-case live allowlist",
+        "live-e2e.yml": "Run the configured live allowlist",
     }
     for workflow_name, execution_name in execution_steps.items():
         steps = _workflow_steps(_workflow(workflow_name))
@@ -106,7 +106,7 @@ def test_all_browser_e2e_workflows_install_locked_chromium_before_execution() ->
         execution = _named_step(steps, execution_name)
 
         assert _run_body(install) == (
-            "pnpm --dir frontend exec playwright install --with-deps chromium"
+            "bun run --cwd frontend playwright install --with-deps chromium"
         )
         assert steps.index(install) < steps.index(execution)
 
@@ -187,7 +187,7 @@ def test_frontend_ci_provisions_backend_python_before_script_tests() -> None:
     assert "- uses: astral-sh/setup-uv@v5" in frontend
     assert "cache-dependency-glob: backend/uv.lock" in frontend
     assert backend_sync in frontend
-    assert frontend.index(backend_sync) < frontend.index("- run: pnpm exec vitest run")
+    assert frontend.index(backend_sync) < frontend.index("- run: bun run vitest run")
 
 
 def test_backend_ci_provisions_frontend_dependencies_before_isolated_pytest() -> None:
@@ -195,13 +195,13 @@ def test_backend_ci_provisions_frontend_dependencies_before_isolated_pytest() ->
     backend = workflow[workflow.index("  backend:") : workflow.index("  backend-typecheck:")]
     workspace_install = "\n".join(
         (
-            "      - run: pnpm install --frozen-lockfile",
+            "      - run: bun install --frozen-lockfile",
             "        working-directory: .",
         )
     )
     isolated_pytest = "bash scripts/run-isolated-command.sh --cwd backend -- \\"
 
-    assert "- uses: pnpm/action-setup@v4" in backend
+    assert "- uses: oven-sh/setup-bun@v2" in backend
     assert "- uses: actions/setup-node@v4" in backend
     assert "node-version-file: .node-version" in backend
     assert workspace_install in backend

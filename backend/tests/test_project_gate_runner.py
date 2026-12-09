@@ -89,20 +89,20 @@ def _fake_commands(
     tmp_path: Path,
     *,
     git_mode: str = "ok",
-    pnpm_exit: int = 0,
-    pnpm_expected_argv: list[str] | None = None,
-    pnpm_manifest_mode: str = "valid",
+    bun_exit: int = 0,
+    bun_expected_argv: list[str] | None = None,
+    bun_manifest_mode: str = "valid",
 ) -> tuple[Path, dict[str, str]]:
-    """Create observable git/pnpm process fakes for a single runner invocation."""
+    """Create observable git/bun process fakes for a single runner invocation."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     log_path = tmp_path / "process-log.jsonl"
     log_literal = json.dumps(str(log_path))
     git_mode_literal = json.dumps(git_mode)
     expected_argv_literal = (
-        json.dumps(pnpm_expected_argv) if pnpm_expected_argv is not None else "None"
+        json.dumps(bun_expected_argv) if bun_expected_argv is not None else "None"
     )
-    manifest_mode_literal = json.dumps(pnpm_manifest_mode)
+    manifest_mode_literal = json.dumps(bun_manifest_mode)
     _write_executable(
         bin_dir / "git",
         "#!/usr/bin/env python3\n"
@@ -119,12 +119,12 @@ def _fake_commands(
         "sys.exit(0)\n",
     )
     _write_executable(
-        bin_dir / "pnpm",
+        bin_dir / "bun",
         "#!/usr/bin/env python3\n"
         "import hashlib, json, os, sys\n"
         "from pathlib import Path\n"
         f"with open({log_literal}, 'a', encoding='utf-8') as handle:\n"
-        "    event = {'command': 'pnpm', 'argv': sys.argv[1:]}\n"
+        "    event = {'command': 'bun', 'argv': sys.argv[1:]}\n"
         "    event['manifest'] = os.environ.get('E2E_RUN_MANIFEST')\n"
         "    event['slug'] = os.environ.get('E2E_EXPORT_SLUG')\n"
         "    event['owned_loopback'] = os.environ.get('E2E_EGRESS_ALLOW_OWNED_LOOPBACK')\n"
@@ -133,7 +133,7 @@ def _fake_commands(
         f"expected = {expected_argv_literal}\n"
         "if expected is not None and sys.argv[1:] != expected: sys.exit(89)\n"
         f"manifest_mode = {manifest_mode_literal}\n"
-        f"if {pnpm_exit} == 0 and manifest_mode != 'missing':\n"
+        f"if {bun_exit} == 0 and manifest_mode != 'missing':\n"
         "    manifest_path = Path(os.environ['E2E_RUN_MANIFEST'])\n"
         "    sys.path.insert(0, str(manifest_path.parents[3] / 'scripts'))\n"
         "    from e2e_cleanup_contract import PORTS as lane_ports\n"
@@ -162,7 +162,7 @@ def _fake_commands(
         "            egress = {'enabled': True, 'clean_stop': True, 'records': [{'method': 'POST', 'origin': 'https://api.example.com', 'path_class': 'chat_completions', 'status': 200, 'count': 1}]}\n"  # noqa: E501
         "        payload = {'schema_version': 1, 'runner': 'moldy-isolated-e2e', 'lane': lane, 'project': project, 'workers': 1, 'retries': 0, 'reuse_existing_server': False, 'status': 'passed', 'failure_reason': None, 'child_exit_code': 0, 'self_test': 'normal', 'run_id': 'a' * 24, 'owned_run_root': True, 'owned_database': True, 'owned_backend': True, 'owned_frontend': True, 'owned_proxy': lane == 'live', 'postgres_image': 'postgres:16-alpine', 'server_version_num': '160001', 'alembic_head': 'm70', 'alembic_current': 'm70', 'schema_fingerprint': 'b' * 64, 'second_upgrade_idempotent': True, 'frontend_port': lane_ports[lane][0], 'backend_port': lane_ports[lane][1], 'selected_ids': nodes, 'executed_ids': nodes, 'export': {'schema_version': 1, 'secret_scan_passed': True, 'export_directory': export_relative, 'manifest': manifest_entry, 'files': [manifest_entry, artifact_entry], 'screenshots': []}, 'egress': egress, 'cleanup': {'cleanup_container_removed': True, 'owned_label_absent': True, 'postgres_port_removed': True, 'owned_database_removed': True, 'backend_port_removed': True, 'frontend_port_removed': True, 'proxy_port_removed': True, 'process_group_stopped': True, 'cleanup_run_root_removed': True, 'foreign_containers_preserved': True}}\n"  # noqa: E501
         "        manifest_path.write_text(json.dumps(payload), encoding='utf-8')\n"
-        f"sys.exit({pnpm_exit})\n",
+        f"sys.exit({bun_exit})\n",
     )
     environment = os.environ.copy()
     environment["PATH"] = f"{bin_dir}{os.pathsep}{environment.get('PATH', '')}"
@@ -207,9 +207,9 @@ def _is_string_list(value: object) -> TypeGuard[list[str]]:
     return isinstance(value, list) and all(isinstance(item, str) for item in value)
 
 
-def _fake_pnpm_path(environment: dict[str, str]) -> Path:
+def _fake_bun_path(environment: dict[str, str]) -> Path:
     """Return the test-only lifecycle executable created at the first PATH entry."""
-    return Path(environment["PATH"].split(os.pathsep, 1)[0]) / "pnpm"
+    return Path(environment["PATH"].split(os.pathsep, 1)[0]) / "bun"
 
 
 def _remove_fake_exports(log_path: Path, manifest: Path) -> None:
@@ -232,7 +232,7 @@ def _direct_gate_toolchain(project_gate_runner: ModuleType, *, identity_count: i
     return toolchain_module.TrustedToolchain(
         python=Path("/trusted/python"),
         node=Path("/trusted/node"),
-        pnpm=Path("/trusted/pnpm"),
+        bun=Path("/trusted/bun"),
         uv=Path("/trusted/uv"),
         home=Path("/trusted/home"),
         user="trusted-user",
@@ -283,7 +283,7 @@ def test_public_gate_profile_uses_captured_toolchain_environment(
             return subprocess.CompletedProcess(command, 0, stdout="a" * 40, stderr="")
         if command[:3] == ["/trusted/git", "merge-base", "--is-ancestor"]:
             return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
-        if command[0] != "/trusted/pnpm":
+        if command[0] != "/trusted/bun":
             manifest.write_text("{}", encoding="utf-8")
         return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
 
@@ -326,22 +326,22 @@ def test_public_gate_profile_uses_captured_toolchain_environment(
     ]
     assert calls[0][1] == {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"}
     assert calls[1][1] == calls[0][1]
-    pnpm_command, pnpm_environment = calls[2]
-    assert pnpm_command[0] == "/trusted/pnpm"
-    assert pnpm_environment["PATH"] == "/trusted/runtime:/usr/bin:/bin"
-    assert pnpm_environment["MOLDY_GATE_DOCKER"] == "/usr/local/bin/docker"
-    assert pnpm_environment["MOLDY_GATE_DOCKER_IDENTITY"] != ambient_docker.get(
+    bun_command, bun_environment = calls[2]
+    assert bun_command[0] == "/trusted/bun"
+    assert bun_environment["PATH"] == "/trusted/runtime:/usr/bin:/bin"
+    assert bun_environment["MOLDY_GATE_DOCKER"] == "/usr/local/bin/docker"
+    assert bun_environment["MOLDY_GATE_DOCKER_IDENTITY"] != ambient_docker.get(
         "MOLDY_GATE_DOCKER_IDENTITY"
     )
     assert {"DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_CONTEXT", "OPENAI_API_KEY"}.isdisjoint(
-        pnpm_environment
+        bun_environment
     )
     checker_command, checker_environment = calls[3]
     assert checker_command[-1] == str(manifest)
     assert checker_environment["MOLDY_GATE_DOCKER"] == "/usr/local/bin/docker"
     assert (
         checker_environment["MOLDY_GATE_DOCKER_IDENTITY"]
-        == pnpm_environment["MOLDY_GATE_DOCKER_IDENTITY"]
+        == bun_environment["MOLDY_GATE_DOCKER_IDENTITY"]
     )
 
 
@@ -379,20 +379,20 @@ def test_public_gate_profile_rechecks_toolchain_after_base_resolution(
     project_gate_runner: ModuleType,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Given a captured pnpm changes during base resolution, public smoke starts no child."""
+    """Given a captured bun changes during base resolution, public smoke starts no child."""
     profile = project_gate_runner.GateProfile(
         "scripted", "scripted-smoke", "e2e/smoke.spec.ts", 1, 0
     )
     trusted = _direct_gate_toolchain(project_gate_runner, identity_count=1)
-    captured_pnpm = tmp_path / "pnpm"
-    captured_pnpm.write_text("original", encoding="utf-8")
+    captured_bun = tmp_path / "bun"
+    captured_bun.write_text("original", encoding="utf-8")
 
-    def mutate_pnpm(_base: str, _root: Path, _git: Path) -> str:
-        captured_pnpm.write_text("mutated", encoding="utf-8")
+    def mutate_bun(_base: str, _root: Path, _git: Path) -> str:
+        captured_bun.write_text("mutated", encoding="utf-8")
         return "a" * 40
 
     def verify_after_mutation(_toolchain: object) -> None:
-        if captured_pnpm.read_text(encoding="utf-8") == "mutated":
+        if captured_bun.read_text(encoding="utf-8") == "mutated":
             raise project_gate_runner.ProjectGateError("runtime_changed")
 
     def unexpected_subprocess(
@@ -402,7 +402,7 @@ def test_public_gate_profile_rechecks_toolchain_after_base_resolution(
 
     monkeypatch.setattr(project_gate_runner, "load_profiles", lambda _path: {"smoke": profile})
     monkeypatch.setattr(project_gate_runner, "resolve_toolchain", lambda _root: (trusted, {}))
-    monkeypatch.setattr(project_gate_runner, "_resolve_base_sha", mutate_pnpm)
+    monkeypatch.setattr(project_gate_runner, "_resolve_base_sha", mutate_bun)
     monkeypatch.setattr(
         project_gate_runner, "verify_toolchain", verify_after_mutation, raising=False
     )
@@ -419,7 +419,7 @@ def test_public_gate_profile_rechecks_toolchain_after_base_resolution(
 def test_runner_invokes_exact_smoke_argv_and_runner_owned_environment(
     tmp_path: Path, project_gate_runner: ModuleType
 ) -> None:
-    """Given a valid smoke gate, when run, then pnpm receives fixed argv and safe exports."""
+    """Given a valid smoke gate, when run, then bun receives fixed argv and safe exports."""
     log_path, environment = _fake_commands(tmp_path)
     manifest = _manifest_path()
 
@@ -434,41 +434,41 @@ def test_runner_invokes_exact_smoke_argv_and_runner_owned_environment(
             manifest,
             REPO_ROOT,
             environment,
-            trusted_pnpm=_fake_pnpm_path(environment),
+            trusted_bun=_fake_bun_path(environment),
         )
     finally:
         _remove_fake_exports(log_path, manifest)
 
     assert result == 0
     calls = _read_log(log_path)
-    pnpm = next(call for call in calls if call["command"] == "pnpm")
-    assert pnpm["argv"] == [
-        "--dir",
+    bun = next(call for call in calls if call["command"] == "bun")
+    assert bun["argv"] == [
+        "run",
+        "--cwd",
         "frontend",
         "test:e2e:scripted",
-        "--",
         "--project=scripted-smoke",
         "e2e/smoke.spec.ts",
     ]
-    assert pnpm["manifest"] == str(manifest.resolve())
-    assert isinstance(pnpm["slug"], str)
-    assert re.fullmatch(r"project-gate-smoke-a{12}-[0-9a-f]{16}", pnpm["slug"])
+    assert bun["manifest"] == str(manifest.resolve())
+    assert isinstance(bun["slug"], str)
+    assert re.fullmatch(r"project-gate-smoke-a{12}-[0-9a-f]{16}", bun["slug"])
     assert not manifest.exists()
 
 
 def test_runner_argv_is_accepted_by_lifecycle_boundary(
     tmp_path: Path, project_gate_runner: ModuleType
 ) -> None:
-    """Given the real lifecycle contract, when run, then no rejected overrides cross pnpm."""
+    """Given the real lifecycle contract, when run, then no rejected overrides cross bun."""
     expected_argv = [
-        "--dir",
+        "run",
+        "--cwd",
         "frontend",
         "test:e2e:scripted",
-        "--",
         "--project=scripted-smoke",
         "e2e/smoke.spec.ts",
     ]
-    log_path, environment = _fake_commands(tmp_path, pnpm_expected_argv=expected_argv)
+    log_path, environment = _fake_commands(tmp_path, bun_expected_argv=expected_argv)
 
     manifest = _manifest_path()
     profile = project_gate_runner.GateProfile(
@@ -482,20 +482,20 @@ def test_runner_argv_is_accepted_by_lifecycle_boundary(
             manifest,
             REPO_ROOT,
             environment,
-            trusted_pnpm=_fake_pnpm_path(environment),
+            trusted_bun=_fake_bun_path(environment),
         )
     finally:
         _remove_fake_exports(log_path, manifest)
 
     assert result == 0
-    pnpm = next(call for call in _read_log(log_path) if call["command"] == "pnpm")
-    assert pnpm["argv"] == expected_argv
+    bun = next(call for call in _read_log(log_path) if call["command"] == "bun")
+    assert bun["argv"] == expected_argv
 
 
-def test_runner_sanitizes_scripted_pnpm_environment(
+def test_runner_sanitizes_scripted_bun_environment(
     tmp_path: Path, project_gate_runner: ModuleType
 ) -> None:
-    """Given provider secrets in the caller, when scripted starts, then pnpm sees only safe env."""
+    """Given provider secrets in the caller, when scripted starts, then bun sees only safe env."""
     log_path, environment = _fake_commands(tmp_path)
     environment.update(
         {
@@ -507,7 +507,7 @@ def test_runner_sanitizes_scripted_pnpm_environment(
             "E2E_LLM_BASE_URL": "https://should-not-pass.example.test/v1",
             "E2E_LLM_API_KEY": "should-not-pass",
             "E2E_LLM_MODEL": "should-not-pass",
-            "PNPM_HOME": "/tmp/pnpm-home",
+            "BUN_INSTALL": "/tmp/bun-home",
             "DOCKER_CONTEXT": "sentinel-context",
         }
     )
@@ -524,14 +524,14 @@ def test_runner_sanitizes_scripted_pnpm_environment(
             manifest,
             REPO_ROOT,
             environment,
-            trusted_pnpm=_fake_pnpm_path(environment),
+            trusted_bun=_fake_bun_path(environment),
         )
     finally:
         _remove_fake_exports(log_path, manifest)
 
     assert result == 0
-    pnpm = next(call for call in _read_log(log_path) if call["command"] == "pnpm")
-    raw_environment_keys = pnpm["environment_keys"]
+    bun = next(call for call in _read_log(log_path) if call["command"] == "bun")
+    raw_environment_keys = bun["environment_keys"]
     assert _is_string_list(raw_environment_keys)
     environment_keys = set(raw_environment_keys)
     for name in (
@@ -545,10 +545,10 @@ def test_runner_sanitizes_scripted_pnpm_environment(
         "E2E_LLM_MODEL",
     ):
         assert name not in environment_keys
-    assert {"PATH", "PNPM_HOME"} <= environment_keys
+    assert {"PATH", "BUN_INSTALL"} <= environment_keys
     assert {"DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_CONTEXT"}.isdisjoint(environment_keys)
-    assert pnpm["manifest"] is not None
-    assert pnpm["slug"] is not None
+    assert bun["manifest"] is not None
+    assert bun["slug"] is not None
 
 
 def test_runner_allows_live_llm_environment_and_exact_owned_loopback_opt_in(
@@ -556,14 +556,14 @@ def test_runner_allows_live_llm_environment_and_exact_owned_loopback_opt_in(
 ) -> None:
     """Given a live profile, when it starts, then only the three LLM vars cross the boundary."""
     expected_argv = [
-        "--dir",
+        "run",
+        "--cwd",
         "frontend",
         "test:e2e:live",
-        "--",
         "--project=live-manual",
         "e2e/manual/live.spec.ts",
     ]
-    log_path, environment = _fake_commands(tmp_path, pnpm_expected_argv=expected_argv)
+    log_path, environment = _fake_commands(tmp_path, bun_expected_argv=expected_argv)
     environment.update(
         {
             "OPENAI_API_KEY": "sentinel-openai",
@@ -589,14 +589,14 @@ def test_runner_allows_live_llm_environment_and_exact_owned_loopback_opt_in(
             manifest,
             REPO_ROOT,
             environment,
-            trusted_pnpm=_fake_pnpm_path(environment),
+            trusted_bun=_fake_bun_path(environment),
         )
     finally:
         _remove_fake_exports(log_path, manifest)
 
     assert result == 0
-    pnpm = next(call for call in _read_log(log_path) if call["command"] == "pnpm")
-    raw_environment_keys = pnpm["environment_keys"]
+    bun = next(call for call in _read_log(log_path) if call["command"] == "bun")
+    raw_environment_keys = bun["environment_keys"]
     assert _is_string_list(raw_environment_keys)
     environment_keys = set(raw_environment_keys)
     assert {
@@ -608,9 +608,9 @@ def test_runner_allows_live_llm_environment_and_exact_owned_loopback_opt_in(
     assert {"OPENAI_API_KEY", "TAVILY_API_KEY", "LANGCHAIN_API_KEY", "NODE_OPTIONS"}.isdisjoint(
         environment_keys
     )
-    assert pnpm["manifest"] == str(manifest)
-    assert pnpm["slug"] is not None
-    assert pnpm["owned_loopback"] == "1"
+    assert bun["manifest"] == str(manifest)
+    assert bun["slug"] is not None
+    assert bun["owned_loopback"] == "1"
 
 
 def test_public_live_gate_preserves_only_live_llm_environment(
@@ -633,7 +633,7 @@ def test_public_live_gate_preserves_only_live_llm_environment(
             return subprocess.CompletedProcess(command, 0, stdout="a" * 40, stderr="")
         if command[:3] == ["/trusted/git", "merge-base", "--is-ancestor"]:
             return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
-        if command[0] != "/trusted/pnpm":
+        if command[0] != "/trusted/bun":
             manifest.write_text("{}", encoding="utf-8")
         return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
 
@@ -663,15 +663,15 @@ def test_public_live_gate_preserves_only_live_llm_environment(
         manifest.unlink(missing_ok=True)
 
     assert result == 0
-    pnpm_environment = calls[2][1]
+    bun_environment = calls[2][1]
     assert {
         "E2E_LLM_BASE_URL",
         "E2E_LLM_API_KEY",
         "E2E_LLM_MODEL",
         "E2E_EGRESS_ALLOW_OWNED_LOOPBACK",
-    } <= set(pnpm_environment)
+    } <= set(bun_environment)
     assert {"OPENAI_API_KEY", "TAVILY_API_KEY", "LANGCHAIN_API_KEY", "NODE_OPTIONS"}.isdisjoint(
-        pnpm_environment
+        bun_environment
     )
 
 
@@ -687,7 +687,7 @@ def test_runner_checks_direct_manifest_after_successful_child(
         "TAVILY_API_KEY": "sentinel-tavily",
         "LANGCHAIN_API_KEY": "sentinel-langchain",
         "NODE_OPTIONS": "--require=/tmp/sentinel",
-        "PNPM_HOME": "/tmp/pnpm-home",
+        "BUN_INSTALL": "/tmp/bun-home",
         "DOCKER_HOST": "tcp://127.0.0.1:65535",
         "DOCKER_CONFIG": "/tmp/attacker-docker-config",
         "DOCKER_CONTEXT": "attacker-context",
@@ -700,7 +700,7 @@ def test_runner_checks_direct_manifest_after_successful_child(
         command: list[str], *, env: dict[str, str], **_kwargs: object
     ) -> subprocess.CompletedProcess[str]:
         calls.append((command, env))
-        if command[0] == "/fixed/pnpm":
+        if command[0] == "/fixed/bun":
             return subprocess.CompletedProcess(command, 0)
         manifest.write_text("{}", encoding="utf-8")
         return subprocess.CompletedProcess(command, 0)
@@ -718,32 +718,32 @@ def test_runner_checks_direct_manifest_after_successful_child(
             manifest,
             REPO_ROOT,
             inherited,
-            trusted_pnpm=Path("/fixed/pnpm"),
+            trusted_bun=Path("/fixed/bun"),
         )
     finally:
         manifest.unlink(missing_ok=True)
 
     assert result == 0
     assert len(calls) == 2
-    pnpm_command, pnpm_environment = calls[0]
-    assert pnpm_command == [
-        "/fixed/pnpm",
-        "--dir",
+    bun_command, bun_environment = calls[0]
+    assert bun_command == [
+        "/fixed/bun",
+        "run",
+        "--cwd",
         "frontend",
         "test:e2e:scripted",
-        "--",
         "--project=scripted-smoke",
         "e2e/smoke.spec.ts",
     ]
-    assert pnpm_environment["MOLDY_GATE_DOCKER"] == "/usr/local/bin/docker"
-    assert pnpm_environment["MOLDY_GATE_DOCKER_IDENTITY"] == "a" * 64
-    assert {"DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_CONTEXT"}.isdisjoint(pnpm_environment)
+    assert bun_environment["MOLDY_GATE_DOCKER"] == "/usr/local/bin/docker"
+    assert bun_environment["MOLDY_GATE_DOCKER_IDENTITY"] == "a" * 64
+    assert {"DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_CONTEXT"}.isdisjoint(bun_environment)
     assert {
         "OPENAI_API_KEY",
         "TAVILY_API_KEY",
         "LANGCHAIN_API_KEY",
         "NODE_OPTIONS",
-    }.isdisjoint(pnpm_environment)
+    }.isdisjoint(bun_environment)
     checker_command, checker_environment = calls[1]
     assert checker_command == [
         str(REPO_ROOT / "backend/.venv/bin/python"),
@@ -753,7 +753,7 @@ def test_runner_checks_direct_manifest_after_successful_child(
     assert checker_environment == {
         "PATH": "/usr/bin",
         "HOME": "/tmp/home",
-        "PNPM_HOME": "/tmp/pnpm-home",
+        "BUN_INSTALL": "/tmp/bun-home",
         "MOLDY_GATE_DOCKER": "/usr/local/bin/docker",
         "MOLDY_GATE_DOCKER_IDENTITY": "a" * 64,
     }
@@ -779,7 +779,7 @@ def test_runner_fails_when_cleanup_checker_rejects_manifest(
     ) -> subprocess.CompletedProcess[str]:
         del env
         calls.append(command)
-        if command[0] == "/fixed/pnpm":
+        if command[0] == "/fixed/bun":
             return subprocess.CompletedProcess(command, 0)
         if write_manifest:
             manifest.write_text("{}" if manifest_mode == "forged" else "valid", encoding="utf-8")
@@ -798,7 +798,7 @@ def test_runner_fails_when_cleanup_checker_rejects_manifest(
             manifest,
             REPO_ROOT,
             {"PATH": "/usr/bin"},
-            trusted_pnpm=Path("/fixed/pnpm"),
+            trusted_bun=Path("/fixed/bun"),
         )
     finally:
         manifest.unlink(missing_ok=True)
@@ -830,7 +830,7 @@ def test_runner_skips_cleanup_checker_after_child_failure(
         _manifest_path(),
         REPO_ROOT,
         {"PATH": "/usr/bin"},
-        trusted_pnpm=Path("/fixed/pnpm"),
+        trusted_bun=Path("/fixed/bun"),
     )
 
     assert result == 23
@@ -842,7 +842,7 @@ def test_runner_rejects_missing_or_forged_manifest_with_real_checker(
     tmp_path: Path, project_gate_runner: ModuleType, manifest_mode: str
 ) -> None:
     """A successful fake lifecycle still fails the independent checker boundary."""
-    log_path, environment = _fake_commands(tmp_path, pnpm_manifest_mode=manifest_mode)
+    log_path, environment = _fake_commands(tmp_path, bun_manifest_mode=manifest_mode)
 
     manifest = _manifest_path()
     profile = project_gate_runner.GateProfile(
@@ -856,13 +856,13 @@ def test_runner_rejects_missing_or_forged_manifest_with_real_checker(
             manifest,
             REPO_ROOT,
             environment,
-            trusted_pnpm=_fake_pnpm_path(environment),
+            trusted_bun=_fake_bun_path(environment),
         )
     finally:
         _remove_fake_exports(log_path, manifest)
 
     assert result != 0
-    assert any(call["command"] == "pnpm" for call in _read_log(log_path))
+    assert any(call["command"] == "bun" for call in _read_log(log_path))
 
 
 def test_runner_uses_unique_safe_export_slug_for_reruns(
@@ -884,13 +884,13 @@ def test_runner_uses_unique_safe_export_slug_for_reruns(
                 manifest,
                 REPO_ROOT,
                 environment,
-                trusted_pnpm=_fake_pnpm_path(environment),
+                trusted_bun=_fake_bun_path(environment),
             )
         finally:
             _remove_fake_exports(log_path, manifest)
         assert result == 0
 
-    slugs = [call["slug"] for call in _read_log(log_path) if call["command"] == "pnpm"]
+    slugs = [call["slug"] for call in _read_log(log_path) if call["command"] == "bun"]
     assert len(slugs) == 2
     assert slugs[0] != slugs[1]
     assert all(
@@ -910,7 +910,7 @@ def test_runner_uses_unique_safe_export_slug_for_reruns(
         ("smoke", "a" * 40, "../escape.json", "ok", "unsafe_manifest"),
     ],
 )
-def test_runner_rejects_untrusted_inputs_before_pnpm(
+def test_runner_rejects_untrusted_inputs_before_bun(
     tmp_path: Path,
     profile: str,
     base: str,
@@ -918,7 +918,7 @@ def test_runner_rejects_untrusted_inputs_before_pnpm(
     git_mode: str,
     expected: str,
 ) -> None:
-    """Given invalid user input, when run, then pnpm is never invoked."""
+    """Given invalid user input, when run, then bun is never invoked."""
     log_path, environment = _fake_commands(tmp_path, git_mode=git_mode)
 
     safe_manifest = (
@@ -936,10 +936,10 @@ def test_runner_rejects_untrusted_inputs_before_pnpm(
     assert result.returncode == 64
     assert expected in result.stderr
     calls = _read_log(log_path) if log_path.exists() else []
-    assert all(call["command"] != "pnpm" for call in calls)
+    assert all(call["command"] != "bun" for call in calls)
 
 
-def test_runner_rejects_symlink_and_existing_manifest_before_pnpm(tmp_path: Path) -> None:
+def test_runner_rejects_symlink_and_existing_manifest_before_bun(tmp_path: Path) -> None:
     """Given an existing or linked receipt path, when run, then it refuses overwrite/following."""
     log_path, environment = _fake_commands(tmp_path)
     existing = _manifest_path()
@@ -962,10 +962,10 @@ def test_runner_rejects_symlink_and_existing_manifest_before_pnpm(tmp_path: Path
         linked.unlink(missing_ok=True)
         existing.unlink(missing_ok=True)
     calls = _read_log(log_path) if log_path.exists() else []
-    assert all(call["command"] != "pnpm" for call in calls)
+    assert all(call["command"] != "bun" for call in calls)
 
 
-def test_runner_rejects_nested_manifest_before_pnpm(tmp_path: Path) -> None:
+def test_runner_rejects_nested_manifest_before_bun(tmp_path: Path) -> None:
     """Given a nested manifest path, when selected, then it matches lifecycle boundary rejection."""
     log_path, environment = _fake_commands(tmp_path)
     attempt_dir = EVIDENCE_ROOT / f"test-project-gate-attempt-{uuid4().hex}"
@@ -985,7 +985,7 @@ def test_runner_rejects_nested_manifest_before_pnpm(tmp_path: Path) -> None:
     finally:
         attempt_dir.rmdir()
     calls = _read_log(log_path) if log_path.exists() else []
-    assert all(call["command"] != "pnpm" for call in calls)
+    assert all(call["command"] != "bun" for call in calls)
 
 
 def test_config_parser_rejects_command_injection_value(
@@ -1041,11 +1041,9 @@ def test_config_parser_rejects_noncanonical_execution_counts(
         project_gate_runner.load_profiles(config)
 
 
-def test_runner_propagates_pnpm_exit_status(
-    tmp_path: Path, project_gate_runner: ModuleType
-) -> None:
+def test_runner_propagates_bun_exit_status(tmp_path: Path, project_gate_runner: ModuleType) -> None:
     """Given a failed lane run, when the gate finishes, then its exit code is preserved."""
-    log_path, environment = _fake_commands(tmp_path, pnpm_exit=27)
+    log_path, environment = _fake_commands(tmp_path, bun_exit=27)
     manifest = _manifest_path()
     profile = project_gate_runner.GateProfile(
         "scripted", "scripted-smoke", "e2e/smoke.spec.ts", 1, 0
@@ -1058,7 +1056,7 @@ def test_runner_propagates_pnpm_exit_status(
             manifest,
             REPO_ROOT,
             environment,
-            trusted_pnpm=_fake_pnpm_path(environment),
+            trusted_bun=_fake_bun_path(environment),
         )
     finally:
         _remove_fake_exports(log_path, manifest)

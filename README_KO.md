@@ -226,7 +226,7 @@ TLS를 검사하는 사내망에서는 이미지 빌드가 PyTorch CPU 인덱스
 ## 로컬 개발
 
 필요한 것: [uv](https://docs.astral.sh/uv/)(Python 3.12 자동 설치), Node.js 22
-(`.node-version`)와 [pnpm](https://pnpm.io/), PostgreSQL용 Docker.
+(`.node-version`)와 [Bun 1.4.5](https://bun.com/docs/installation), PostgreSQL용 Docker.
 
 ```bash
 # DB
@@ -242,8 +242,8 @@ uv run uvicorn app.main:app --reload --reload-dir app --port 8001
 # 프론트엔드 (http://localhost:3000), 다른 터미널에서
 cd frontend
 cp .env.example .env.local      # NEXT_PUBLIC_API_BASE_URL=http://localhost:8001
-pnpm install
-pnpm dev
+bun install
+bun run dev
 ```
 
 `backend/.env.example`은 `E2E_SEED_USER_ENABLED`를 켜 두어 기동할 때 로컬 Playwright용
@@ -255,7 +255,7 @@ pnpm dev
 `backend/.env`를 main checkout으로 연결해 모든 worktree가 같은 DB, `ENCRYPTION_KEYS`,
 `JWT_SECRET`을 씁니다. 백엔드를 여러 개 띄울 때는 프론트 포트, 백엔드 포트,
 `CORS_ALLOWED_ORIGINS`, `NEXT_PUBLIC_API_BASE_URL`을 한 쌍으로 맞추고
-`pnpm dev -- --port <port>`로 포트를 고정합니다. 한 DB에 백엔드가 여럿 붙으면 예약
+`bun run dev --port <port>`로 포트를 고정합니다. 한 DB에 백엔드가 여럿 붙으면 예약
 작업이 두 번 돌 수 있습니다.
 
 ## 설정
@@ -321,10 +321,10 @@ flowchart LR
 |---|---|---|
 | 백엔드 단위(SQLite 메모리) | `cd backend && uv run pytest -n 4` (빠른 장비는 `-n 8`까지) | 약 5~7분 |
 | 백엔드 린트 | `cd backend && uv run ruff check .` (Ruff 0.16.5) | 수 초 |
-| 프론트엔드 단위(vitest) | `cd frontend && pnpm test -- --run` | 약 2.5분 |
-| 프론트엔드 점검 | `pnpm lint`, `pnpm exec tsc --noEmit`, `pnpm build` | 수 분 |
+| 프론트엔드 단위(vitest) | `cd frontend && bun run test --run` | 약 2.5분 |
+| 프론트엔드 점검 | `bun run lint`, `bun run tsc --noEmit`, `bun run build` | 수 분 |
 | 네이티브 PostgreSQL 레인(Docker 필요) | `bash scripts/run-isolated-postgres-tests.sh all --manifest <file>.json` | 템플릿 DB 캐시(PR #315)가 있으면 약 6분, 없으면 더 걸림 |
-| E2E(Playwright) | `cd frontend && pnpm test:e2e` | 프로젝트에 따라 다름 |
+| E2E(Playwright) | `cd frontend && bun run test:e2e` | 프로젝트에 따라 다름 |
 
 - PostgreSQL 레인은 일회용 PostgreSQL 16 컨테이너를 띄워 마이그레이션하고 통합
   테스트를 돌린 뒤, 만든 것을 기록해 정리할 수 있게 합니다. 정리 확인:

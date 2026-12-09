@@ -7,7 +7,7 @@ respective licenses.
 
 This notice is not legal advice. For dependency-level details, inspect
 `backend/pyproject.toml`, `backend/uv.lock`, `frontend/package.json`, and
-`frontend/pnpm-lock.yaml`.
+`bun.lock`.
 
 ---
 

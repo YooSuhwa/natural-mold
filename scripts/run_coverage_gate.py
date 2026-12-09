@@ -135,17 +135,17 @@ def run_gate(kind: str, repo_root: Path, *, workers: int | None = None) -> None:
             )
         else:
             report = report_root / "coverage-summary.json"
-            pnpm = shutil.which("pnpm")
-            if pnpm is None:
-                raise RuntimeError("pnpm is required for frontend coverage")
+            bun = shutil.which("bun")
+            if bun is None:
+                raise RuntimeError("bun is required for frontend coverage")
             env = dict(os.environ)
             env[FRONTEND_COVERAGE_DIRECTORY] = str(report_root)
             _run_measurement(
                 [
-                    pnpm,
-                    "--dir",
+                    bun,
+                    "run",
+                    "--cwd",
                     str(repo_root / "frontend"),
-                    "exec",
                     "vitest",
                     "--coverage",
                     "--run",

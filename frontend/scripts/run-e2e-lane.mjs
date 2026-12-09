@@ -94,9 +94,9 @@ function runResourceFreeLiveList(project, forwarded) {
   environment.E2E_LIVE_CASES_JSON = JSON.stringify(LIVE_E2E_CASES)
   environment.E2E_LIVE_TITLE_FILTER = buildExactLiveTitleFilter()
   const result = spawnSync(
-    'pnpm',
+    'bun',
     [
-      'exec',
+      'run',
       'playwright',
       'test',
       `--project=${project}`,

@@ -49,12 +49,13 @@ jobs:
           cache-dependency-glob: backend/uv.lock
       # Backend isolation tests exercise the real prepared frontend mirror and
       # Next type-generation boundary, so the clean runner needs workspace deps.
-      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
         working-directory: .
       # --all-extras: ruff lives in [project.optional-dependencies].dev,
       # not in the default dev dependency-group.
@@ -239,33 +240,33 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
-      # pnpm version comes from the root package.json "packageManager" field.
-      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-          cache: pnpm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
       # Workspace install must run from the repo root (single lockfile).
-      - run: pnpm install --frozen-lockfile
+      - run: bun install --frozen-lockfile
         working-directory: .
       # Script tests invoke backend/.venv/bin/python through the E2E runner.
       - run: uv sync --frozen --all-extras
         working-directory: backend
-      - run: pnpm lint
+      - run: bun run lint
       # Custom guards (docs/lint-hardening-plan.md §A) — only guards whose
       # ENFORCING mode is green are wired. Not wired yet: lint:a11y carries
       # real violations needing component fixes (A-2), and
       # lint:frontend-architecture's non-strict
       # mode always exits 0 (no gate value) while its strict mode is red
       # (7 blocking issues in the current baseline) — wire it once those are fixed.
-      - run: pnpm lint:i18n
-      - run: pnpm lint:design-system
-      - run: pnpm lint:type-safety
-      - run: pnpm lint:e2e-hygiene
-      - run: pnpm exec vitest run
+      - run: bun run lint:i18n
+      - run: bun run lint:design-system
+      - run: bun run lint:type-safety
+      - run: bun run lint:e2e-hygiene
+      - run: bun run vitest run
       - name: Enforce reviewed frontend coverage floor
         run: python3 ../scripts/run_coverage_gate.py frontend
-      - run: pnpm build
+      - run: bun run build
 
   pr-scripted-smoke:
     if: github.event_name == 'pull_request'
@@ -277,21 +278,22 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
-      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-          cache: pnpm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
       - run: uv sync --frozen --all-extras
         working-directory: backend
-      - run: pnpm install --frozen-lockfile
+      - run: bun install --frozen-lockfile
       - name: Install Playwright Chromium
-        run: pnpm --dir frontend exec playwright install --with-deps chromium
+        run: bun run --cwd frontend playwright install --with-deps chromium
       - name: Govern skips and run deterministic PR smoke
         run: |
-          pnpm --dir frontend lint:e2e-skips
+          bun run --cwd frontend lint:e2e-skips
           E2E_RUN_MANIFEST="$PWD/.omo/evidence/project-restart-consolidated-roadmap/ci-pr-smoke.json" \
-            pnpm --dir frontend test:e2e:scripted -- --project=scripted-smoke --workers=1
+            bun run --cwd frontend test:e2e:scripted --project=scripted-smoke --workers=1
       - name: Validate cleanup and redacted artifact contract
         id: pr_smoke_artifact_contract
         if: ${{ always() }}

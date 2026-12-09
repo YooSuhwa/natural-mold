@@ -48,7 +48,7 @@ def test_runtime_preflight_rejects_wrong_python_or_node_major(
     python.parent.mkdir(parents=True)
     python.write_text("", encoding="utf-8")
     python.chmod(0o700)
-    selected = iter((Path("/trusted/node"), Path("/trusted/pnpm"), Path("/trusted/uv")))
+    selected = iter((Path("/trusted/node"), Path("/trusted/bun"), Path("/trusted/uv")))
     monkeypatch.setattr(toolchain, "_first_executable", lambda _candidates: next(selected))
     monkeypatch.setattr(
         toolchain.pwd,
@@ -61,7 +61,7 @@ def test_runtime_preflight_rejects_wrong_python_or_node_major(
         lambda executable, _root, **_kwargs: {
             str(python): python_version,
             "/trusted/node": node_version,
-            "/trusted/pnpm": "10.0.0",
+            "/trusted/bun": "1.4.5",
         }[str(executable)],
     )
 

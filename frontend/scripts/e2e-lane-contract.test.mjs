@@ -83,11 +83,11 @@ describe('E2E lane contract', () => {
     const command = buildFrontendWebServerCommand('langgraph_v3', 'http://localhost:8101', '3100')
 
     // When / Then: both build and server preserve the required startup environment.
-    expect(command).toContain('pnpm prepare:assets')
+    expect(command).toContain('bun run prepare:assets')
     expect(command.match(/NEXT_PUBLIC_CHAT_RUNTIME=langgraph_v3/g)).toHaveLength(2)
     expect(command.match(/NEXT_PUBLIC_API_BASE_URL=http:\/\/localhost:8101/g)).toHaveLength(2)
-    expect(command).toContain('pnpm exec next build --webpack')
-    expect(command).toContain('pnpm exec next start --port 3100')
+    expect(command).toContain('bun run next build --webpack')
+    expect(command).toContain('bun run next start --port 3100')
     expect(command).not.toContain('next dev')
   })
 
@@ -721,7 +721,7 @@ describe('E2E lane contract', () => {
 
     // When / Then: the aggregate command preserves both isolated project-specific runs.
     expect(packageJson.scripts['test:e2e:langgraph-v3']).toBe(
-      'pnpm test:e2e:langgraph-v3:functional && pnpm test:e2e:langgraph-v3:capture',
+      'bun run test:e2e:langgraph-v3:functional && bun run test:e2e:langgraph-v3:capture',
     )
     expect(packageJson.scripts['test:e2e:langgraph-v3:functional']).toBe(
       'NEXT_PUBLIC_CHAT_RUNTIME=langgraph_v3 node scripts/run-e2e-lane.mjs scripted e2e/chat-langgraph-v3.spec.ts e2e/draft-conversation-langgraph-v3.spec.ts e2e/chat-transcript-stability.spec.ts',
@@ -925,7 +925,7 @@ describe('E2E lane contract', () => {
   })
 
   it('removes the package-manager argument separator before invoking Playwright', () => {
-    // Given: pnpm forwarded a Playwright option after its own separator.
+    // Given: bun forwarded a Playwright option after its own separator.
     const forwardedArguments = ['--', '--list']
 
     // When: the lane runner prepares Playwright arguments.

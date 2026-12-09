@@ -19,7 +19,7 @@
 | 암호화 | Cipher V2 — HKDF-SHA256 + AES-256-GCM, multi-key rotation | ADR-009 |
 | DB | PostgreSQL 16 (docker-compose) | |
 | 스케줄러 | APScheduler 3.x | |
-| 패키지 매니저 | uv (backend), pnpm (frontend) | |
+| 패키지 매니저 | uv (backend), Bun 1.4.5 (frontend) | |
 | 런타임 버전 | Python 3.12 (uv 자동 설치), Node 22 (`.node-version`) | |
 | 백엔드 개발 도구 | Ruff `ruff>=0.16.5,<0.17.0` (lock: 0.16.5) | |
 
@@ -112,7 +112,7 @@ natural-mold/
 ### 사전 요구사항
 
 - [uv](https://docs.astral.sh/uv/) 설치 (Python 3.12 자동 프로비저닝 + backend 의존성)
-- Node.js 22 + [pnpm](https://pnpm.io/) (프론트엔드; `.node-version`에 `22` 핀)
+- Node.js 22 + [Bun 1.4.5](https://bun.com/docs/installation) (프론트엔드; `.node-version`에 `22` 핀)
 - Docker Desktop (PostgreSQL용)
 
 ### git worktree 에서 작업 시
@@ -172,7 +172,7 @@ until docker exec moldy-e2e-scripted-pg pg_isready -U moldy -d moldy_e2e_scripte
   DATABASE_URL='postgresql+asyncpg://moldy:moldy@localhost:5433/moldy_e2e_scripted_local' \
   DATABASE_URL_SYNC='postgresql://moldy:moldy@localhost:5433/moldy_e2e_scripted_local' \
   RATE_LIMIT_ENABLED=false E2E_TEST_HELPERS_ENABLED=true \
-  pnpm exec playwright test e2e/<spec>.spec.ts)
+  bun run playwright test e2e/<spec>.spec.ts)
 ```
 
 주의:
@@ -187,7 +187,7 @@ until docker exec moldy-e2e-scripted-pg pg_isready -U moldy -d moldy_e2e_scripte
   DB 이름은 각각 `moldy_e2e_scripted`/`moldy_e2e_scripted_*`,
   `moldy_e2e_live`/`moldy_e2e_live_*` 형식이어야 한다. live는
   `E2E_LLM_BASE_URL`, `E2E_LLM_API_KEY`, `E2E_LLM_MODEL`을 모두 설정한 뒤
-  `pnpm test:e2e:live`로 실행한다.
+  `bun run test:e2e:live`로 실행한다.
 - checkpointer의 psycopg `AsyncConnectionPool`은 `CHECKPOINTER_POOL_MIN_SIZE`
   / `CHECKPOINTER_POOL_MAX_SIZE`로 조정된다(기본 1/10). 슬로우 스트리밍 런이나
   평가 런이 동시에 많이 돌면 백엔드 전체가 직렬화되어 무관한 요청까지 timeout
@@ -239,7 +239,7 @@ uv run uvicorn app.main:app --reload --port 8001 --reload-dir app
 
 # frontend
 cd frontend
-NEXT_PUBLIC_API_BASE_URL=http://localhost:8001 pnpm dev -- --port 3000
+NEXT_PUBLIC_API_BASE_URL=http://localhost:8001 bun run dev --port 3000
 ```
 
 여러 worktree를 동시에 띄워야 하면 각 worktree마다 포트 쌍을 명시한다.
@@ -253,7 +253,7 @@ CORS_ALLOWED_ORIGINS=http://localhost:3010,http://127.0.0.1:3010 \
 
 # frontend
 cd frontend
-NEXT_PUBLIC_API_BASE_URL=http://localhost:8010 pnpm dev -- --port 3010
+NEXT_PUBLIC_API_BASE_URL=http://localhost:8010 bun run dev --port 3010
 ```
 
 에이전트는 worktree에서 dev 서버를 실행하거나 진단할 때 다음을 먼저 확인한다:
@@ -265,7 +265,7 @@ NEXT_PUBLIC_API_BASE_URL=http://localhost:8010 pnpm dev -- --port 3010
 - Deep Research/Tavily 작업이면 main `backend/.env`에 `TAVILY_API_KEY`가 있는지 확인
 - frontend가 실제로 뜬 origin이 backend의 `CORS_ALLOWED_ORIGINS`에 포함되는지 확인
 - frontend의 `NEXT_PUBLIC_API_BASE_URL`이 실제 backend port를 가리키는지 확인
-- Next.js가 포트 충돌로 자동 선택한 임의 포트를 그대로 쓰지 말고 `pnpm dev -- --port <port>`로 고정
+- Next.js가 포트 충돌로 자동 선택한 임의 포트를 그대로 쓰지 말고 `bun run dev --port <port>`로 고정
 - 여러 backend를 같은 DB에 동시에 붙여도 PostgreSQL advisory-lock 리더를
   `SCHEDULER_LEADERSHIP_POLL_SECONDS` 주기로 재검증한다. 리더 연결이 끊기면 기존
   scheduler를 중지하고 다른 backend가 자동 승계하며, 비리더를 통해 변경된 trigger도
@@ -299,8 +299,8 @@ uv run uvicorn app.main:app --reload --port 8001
 
 ```bash
 cd frontend
-pnpm install
-pnpm dev
+bun install
+bun run dev
 # → http://localhost:3000
 # Backend URL: NEXT_PUBLIC_API_BASE_URL=http://localhost:8001 (.env.local)
 ```
@@ -325,9 +325,9 @@ uv run --with pytest-xdist pytest -q -n 4
 
 ```bash
 cd frontend
-pnpm build                  # 타입 체크 + 빌드
-pnpm lint                   # ESLint
-pnpm lint:design-system     # Moldy UI surface/radius/shadow/token 가드
+bun run build                  # 타입 체크 + 빌드
+bun run lint                   # ESLint
+bun run lint:design-system     # Moldy UI surface/radius/shadow/token 가드
 ```
 
 ---
@@ -508,10 +508,10 @@ ENV에서 자동으로 생성되는 `is_system=True` credentials는 production �
 - UI: shadcn/ui 컴포넌트 우선 사용
 - 사용자에게 보이는 모든 정적 텍스트는 `next-intl` 메시지(`frontend/messages/*.json`)를 통해 렌더링하고 TS/TSX에 직접 하드코딩하지 않는다
 - Moldy의 기본 제품 언어는 한국어이므로 새 copy는 `frontend/messages/ko.json`에 먼저 자연스러운 한국어로 추가하고, 같은 key path를 `frontend/messages/en.json`에 적절한 영어로 반드시 함께 추가한다
-- UI copy를 추가/수정한 뒤에는 `cd frontend && pnpm lint:i18n`을 실행한다. 영어/ASCII 정적 텍스트까지 점검해야 하는 경우 `pnpm lint:i18n:strict`가 있으나, 기존 Agent Prism/코드 조각 오탐이 남아 있으므로 실패 시 실제 사용자 노출 문구는 i18n으로 옮기고 가드는 좁게 조정한다
+- UI copy를 추가/수정한 뒤에는 `cd frontend && bun run lint:i18n`을 실행한다. 영어/ASCII 정적 텍스트까지 점검해야 하는 경우 `bun run lint:i18n:strict`가 있으나, 기존 Agent Prism/코드 조각 오탐이 남아 있으므로 실패 시 실제 사용자 노출 문구는 i18n으로 옮기고 가드는 좁게 조정한다
 - any 금지 → unknown + 타입 가드
 - barrel export(index.ts) 지양
-- Moldy 디자인 시스템 가드: 새 UI 작업 후 `cd frontend && pnpm lint:design-system` 실행
+- Moldy 디자인 시스템 가드: 새 UI 작업 후 `cd frontend && bun run lint:design-system` 실행
 - 제품 화면에서 `rounded-xl/2xl/3xl`, `shadow-sm/md/lg/xl/2xl`, `shadow-[...]`, raw hex utility(`bg-[#...]` 등), `text-[...]`, `outline-none`, `transition-all` 직접 사용 금지. `moldy-card`, `moldy-panel`, `moldy-popover`, `moldy-skeleton-card`, `moldy-status-*`, `moldy-muted-panel` 등 공용 class/token으로 이동
 - 임의 `style={...}`는 동적 layout/library API일 때만 허용하고, `frontend/scripts/check-design-system.mjs` allowlist에 이유와 좁은 context regex를 함께 남긴다
 - 현재 허용된 inline style 예외는 tree depth indentation, syntax highlighter theme, usage bar width, resource grid columns, Agent Prism trace/timeline layout, phase progress ratio뿐이다

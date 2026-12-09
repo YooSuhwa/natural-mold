@@ -155,7 +155,7 @@ def validate_f2(
         or aggregate.get("status") != "passed"
         or aggregate.get("failure_reason") is not None
         or not isinstance(runtime, dict)
-        or set(runtime) != {"python", "node", "pnpm"}
+        or set(runtime) not in ({"python", "node", "bun"}, {"python", "node", "pnpm"})
         or not all(isinstance(value, str) and value for value in runtime.values())
         or aggregate.get("expected_node_ids") != expected
         or aggregate.get("executed_node_ids") != expected
