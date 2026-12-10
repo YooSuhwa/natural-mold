@@ -133,6 +133,28 @@
     "description": "Create, chat with, and schedule AI agents."
   },
   "auth": {
+    "recovery": {
+      "title": "Forgot your password?",
+      "email": "Account email",
+      "sent": "If the account can be reset, we’ll send an email. Check your inbox and spam folder.",
+      "unavailable": "Reset email is temporarily unavailable. Try again shortly.",
+      "send": "Send reset link",
+      "login": "Return to sign in",
+      "support": "Contact account recovery support",
+      "supportHint": "Recover work accounts with your company sign-in provider. Do not include passwords or verification codes in support mail.",
+      "newTitle": "Set a new password",
+      "invalid": "This link can’t be used. Request a new one.",
+      "newLink": "Request a new link",
+      "done": "Your password was changed and previous sessions were signed out.",
+      "newLogin": "Sign in with your new password",
+      "loading": "Preparing password reset.",
+      "password": "New password",
+      "show": "Show",
+      "hide": "Hide",
+      "passwordHint": "Use 8 to 128 characters.",
+      "failed": "Could not change your password. Try again shortly.",
+      "save": "Save new password"
+    },
     "signupCode": {
       "mailUnavailable": "Signup email is temporarily unavailable. Try again shortly.",
       "request": "Get a verification code",
@@ -154,8 +176,6 @@
       "subtitle": "Enter your account details.",
       "email": "Email",
       "password": "Password",
-      "rememberMe": "Stay signed in",
-      "rememberMeTooltip": "You currently stay signed in by default.",
       "forgotPassword": "Forgot password",
       "submit": "Log in",
       "submitting": "Logging in...",

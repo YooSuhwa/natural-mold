@@ -1,7 +1,12 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
 const REFRESH_COOKIE = 'moldy_rt'
-const PUBLIC_ROUTES = new Set<string>(['/login', '/register'])
+const PUBLIC_ROUTES = new Set<string>([
+  '/login',
+  '/register',
+  '/forgot-password',
+  '/reset-password',
+])
 const PUBLIC_PREFIXES = ['/shared/', '/invite/'] as const
 const SETTINGS_ALIASES = new Map([
   ['/models', '/settings/models'],

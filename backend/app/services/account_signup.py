@@ -18,7 +18,7 @@ from app.models.account_signup import SignupChallenge
 from app.schemas.auth import RegisterRequest, RegistrationDetails, SignupChallengeResponse
 from app.security import cipher
 from app.security.key_provider import get_active_key, get_keys
-from app.services import account_mail_limits, account_mail_outbox, auth_service, user_service
+from app.services import account_mail_limits, account_mail_outbox, user_service
 from app.services.registration_policy import prepare_registration
 from app.services.registration_service import Registration, complete_registration
 from app.services.sso.discovery import refuse_sso_domain_signup
@@ -60,7 +60,7 @@ async def _issue(
         db,
         purpose="signup-send",
         email=row.email,
-        ip=auth_service.client_ip(request),
+        ip=request.client.host if request.client else None,
         max_email=5,
         max_ip=20,
     )
@@ -155,7 +155,7 @@ async def confirm(
         db,
         purpose="signup-confirm",
         email=row.email,
-        ip=auth_service.client_ip(request),
+        ip=request.client.host if request.client else None,
         max_email=20,
         max_ip=100,
     )

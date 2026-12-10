@@ -2,12 +2,11 @@
 
 import { EyeIcon, EyeOffIcon, Loader2Icon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
+import Link from 'next/link'
 import { useContext, useState, type FormEvent } from 'react'
 
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 import { AuthAlert } from './AuthAlert'
 import { mapAuthError } from './auth-errors'
@@ -77,7 +76,7 @@ export function LoginForm({
             <Input
               id="login-email"
               type="email"
-              autoComplete="email"
+              autoComplete="username"
               inputMode="email"
               autoFocus
               required
@@ -103,15 +102,19 @@ export function LoginForm({
               <label htmlFor="login-password" className="text-sm font-medium">
                 {t('auth.login.password')}
               </label>
-              <button
-                type="button"
-                aria-disabled
-                tabIndex={-1}
-                className="cursor-not-allowed border-0 bg-transparent p-0 text-xs text-primary-strong opacity-60 hover:underline"
-                onClick={(e) => e.preventDefault()}
+              <Link
+                href="/forgot-password"
+                className="text-xs text-primary-strong hover:underline"
+                onClick={() => {
+                  try {
+                    if (email) sessionStorage.setItem('moldy.recovery-email', email)
+                  } catch {
+                    // The recovery form accepts manual input.
+                  }
+                }}
               >
                 {t('auth.login.forgotPassword')}
-              </button>
+              </Link>
             </div>
             <div className="relative">
               <Input
@@ -148,18 +151,6 @@ export function LoginForm({
             ) : null}
           </div>
 
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <label className="flex items-center gap-2 text-muted-foreground cursor-not-allowed select-none text-sm">
-                  <Checkbox checked disabled data-placeholder="true" />
-                  <span>{t('auth.login.rememberMe')}</span>
-                </label>
-              }
-            />
-            <TooltipContent>{t('auth.login.rememberMeTooltip')}</TooltipContent>
-          </Tooltip>
-
           <Button type="submit" className="mt-0.5 w-full gap-2" disabled={isLoading}>
             {isLoading ? (
               <>
@@ -170,6 +161,12 @@ export function LoginForm({
               t('auth.login.submit')
             )}
           </Button>
+          <a
+            href="mailto:support@moldyai.com"
+            className="text-xs text-primary-strong hover:underline"
+          >
+            {t('auth.recovery.support')}
+          </a>
         </div>
       </fieldset>
     </form>

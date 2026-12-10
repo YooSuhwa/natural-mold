@@ -51,6 +51,18 @@ export const authApi = {
       body: JSON.stringify({ challenge_id: challengeId }),
     }),
 
+  requestPasswordReset: (email: string) =>
+    apiFetch<void>('/api/auth/password-reset/request', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
+
+  confirmPasswordReset: (token: string, password: string) =>
+    apiFetch<void>('/api/auth/password-reset/confirm', {
+      method: 'POST',
+      body: JSON.stringify({ token, password }),
+    }),
+
   updateProfile: (payload: ProfileUpdatePayload) =>
     apiFetch<User>('/api/auth/me/profile', {
       method: 'PATCH',
