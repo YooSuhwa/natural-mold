@@ -80,6 +80,11 @@ uv run python -m app.seed.first_operator --email operator@example.com --name "�
 재설정 링크가 같은 HTTPS 사이트로 돌아가는지 확인합니다. `ACCOUNT_MAIL_ISSUANCE_PAUSED=true`는
 새 메일 발급을 멈춥니다. 이미 받은 유효 코드와 링크는 계속 확인할 수 있습니다.
 
+운영에서는 가입 시 이메일 인증을 항상 거칩니다. 개발 환경에서만 `ACCOUNT_MAIL_SIGNUP_ENABLED=false`로
+기존 가입 절차를 사용할 수 있습니다. 개발 환경에서 `ACCOUNT_MAIL_BOOTSTRAP=true`를 켜면
+`RESEND_API_KEY`와 `RESEND_FROM`으로 발송 설정 후보를 만들 수 있습니다. 이 경우에도 관리자 화면에서
+테스트 메일의 확인값을 입력해야 발송이 활성화됩니다.
+
 기존 인스턴스를 전환할 때는 새 인증 API와 프런트가 모두 배포될 때까지 가입을 닫습니다.
 모든 서버가 토큰의 세션 버전을 검증한 뒤 재설정을 엽니다. 이전 버전 서버로 복귀하면
 폐기한 접근 토큰을 다시 받아들일 수 있으므로 발급 중단으로 대응합니다.
