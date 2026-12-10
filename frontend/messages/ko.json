@@ -133,6 +133,21 @@
     "description": "대화로 만드는 AI 에이전트 빌더"
   },
   "auth": {
+    "signupCode": {
+      "mailUnavailable": "현재 가입 메일을 보낼 수 없어요. 잠시 뒤 다시 시도해 주세요.",
+      "request": "인증 코드 받기",
+      "title": "이메일을 확인해 주세요",
+      "sentTo": "{email}으로 받은 6자리 코드를 입력해 주세요.",
+      "instruction": "메일에서 6자리 코드를 확인해 입력해 주세요.",
+      "code": "이메일 인증 코드",
+      "confirm": "인증하고 가입하기",
+      "resend": "다시 보내기",
+      "edit": "이메일 주소 수정",
+      "restart": "처음부터 다시 가입",
+      "wait": "{seconds}초 뒤에 다시 보낼 수 있어요.",
+      "expired": "코드가 만료됐어요. 새 코드를 받아 주세요.",
+      "failed": "요청을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요."
+    },
     "login": {
       "title": "로그인",
       "formTitle": "계정에 로그인",

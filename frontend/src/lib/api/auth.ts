@@ -6,6 +6,12 @@ export interface LoginPayload {
   password: string
 }
 
+export interface SignupChallenge {
+  challenge_id: string
+  expires_at: string
+  resend_after: string
+}
+
 export interface RegisterPayload {
   email: string
   password: string
@@ -28,9 +34,21 @@ export const authApi = {
     }),
 
   register: (payload: RegisterPayload) =>
-    apiFetch<AuthResponse>('/api/auth/register', {
+    apiFetch<SignupChallenge | AuthResponse>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+
+  confirmSignup: (challengeId: string, code: string) =>
+    apiFetch<AuthResponse>('/api/auth/register/confirm', {
+      method: 'POST',
+      body: JSON.stringify({ challenge_id: challengeId, code }),
+    }),
+
+  resendSignup: (challengeId: string) =>
+    apiFetch<SignupChallenge>('/api/auth/register/resend', {
+      method: 'POST',
+      body: JSON.stringify({ challenge_id: challengeId }),
     }),
 
   updateProfile: (payload: ProfileUpdatePayload) =>

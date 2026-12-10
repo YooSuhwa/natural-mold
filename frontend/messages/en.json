@@ -133,6 +133,21 @@
     "description": "Create, chat with, and schedule AI agents."
   },
   "auth": {
+    "signupCode": {
+      "mailUnavailable": "Signup email is temporarily unavailable. Try again shortly.",
+      "request": "Get a verification code",
+      "title": "Verify your email",
+      "sentTo": "Enter the 6-digit code sent to {email}.",
+      "instruction": "Check your inbox and enter the 6-digit code.",
+      "code": "Email verification code",
+      "confirm": "Verify and create account",
+      "resend": "Send again",
+      "edit": "Edit email address",
+      "restart": "Start signup again",
+      "wait": "You can resend in {seconds} seconds.",
+      "expired": "This code expired. Request a new code.",
+      "failed": "Could not complete the request. Try again shortly."
+    },
     "login": {
       "title": "Log in",
       "formTitle": "Log in to your account",

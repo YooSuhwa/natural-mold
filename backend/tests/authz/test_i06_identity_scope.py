@@ -34,7 +34,7 @@ APP = Path(__file__).resolve().parents[2] / "app"
 IDENTITY_SITES = {
     ("dependencies.py", "identity_scope"): 3,
     ("dependencies.py", "bind_identity"): 1,
-    ("routers/auth.py", "get_identity_db"): 1,
+    ("routers/auth.py", "get_identity_db"): 2,
     ("routers/auth_sso.py", "get_identity_db"): 1,
     ("routers/me_orgs.py", "get_identity_db"): 2,
     ("routers/me_settings.py", "get_identity_db"): 3,

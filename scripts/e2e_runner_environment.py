@@ -89,6 +89,7 @@ def build_lane_environment(
             "E2E_FRONTEND_PORT": str(frontend_port),
             "E2E_BACKEND_PORT": str(backend_port),
             "E2E_SEED_USER_ENABLED": "true",
+            "ACCOUNT_MAIL_SIGNUP_ENABLED": "false",
             "E2E_USER_EMAIL": f"e2e-{secrets.token_hex(8)}@moldy.dev",
             "E2E_USER_PASSWORD": secrets.token_urlsafe(24),
             "E2E_USER_NAME": "Isolated E2E User",

@@ -13,6 +13,7 @@ from app.database import platform_sessions
 from app.exceptions import ConflictError, ExternalServiceError
 from app.models.account_mail import AccountMailSetting
 from app.models.account_mail_outbox import AccountMailOutbox
+from app.models.account_signup import AccountMailLimit, SignupChallenge
 from app.security import cipher
 from app.security.key_provider import get_active_key, get_keys
 from app.services import account_mail, account_mail_delivery
@@ -63,6 +64,8 @@ async def cancel_messages(db: AsyncSession, source_id: UUID) -> None:
 async def dispatch_once(sessions: _SessionFactory) -> bool:
     now = datetime.now(UTC)
     async with sessions() as db, db.begin():
+        await db.execute(delete(SignupChallenge).where(SignupChallenge.expires_at <= now))
+        await db.execute(delete(AccountMailLimit).where(AccountMailLimit.expires_at <= now))
         await db.execute(delete(AccountMailOutbox).where(AccountMailOutbox.expires_at <= now))
         row = await db.scalar(
             select(AccountMailOutbox)

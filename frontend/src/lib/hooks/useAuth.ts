@@ -54,14 +54,27 @@ export function useRegister() {
   const router = useRouter()
   const queryClient = useQueryClient()
 
-  return useMutation({
+  function finishSignup(res: AuthResponse) {
+    persistAuth(res, queryClient)
+    resetAuthOneShotFlags()
+    if (!finishOfficeLogin()) router.push('/')
+  }
+
+  const register = useMutation({
     mutationFn: (payload: RegisterPayload) => authApi.register(payload),
+    gcTime: 0,
     onSuccess: (res) => {
-      persistAuth(res, queryClient)
-      resetAuthOneShotFlags()
-      if (!finishOfficeLogin()) router.push('/')
+      if ('user' in res) finishSignup(res)
     },
   })
+  const confirm = useMutation({
+    mutationFn: ({ challengeId, code }: { challengeId: string; code: string }) =>
+      authApi.confirmSignup(challengeId, code),
+    gcTime: 0,
+    onSuccess: finishSignup,
+  })
+  const resend = useMutation({ mutationFn: authApi.resendSignup })
+  return { register, confirm, resend }
 }
 
 export function useLogout() {

@@ -10,7 +10,7 @@ describe('RegisterForm', () => {
     await userEvent.type(screen.getByLabelText('이메일'), 'chester@example.com')
     await userEvent.type(screen.getByLabelText('비밀번호'), 'correct horse')
     await userEvent.click(screen.getByRole('checkbox'))
-    await userEvent.click(screen.getByRole('button', { name: '가입하기' }))
+    await userEvent.click(screen.getByRole('button', { name: '인증 코드 받기' }))
 
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledWith({
