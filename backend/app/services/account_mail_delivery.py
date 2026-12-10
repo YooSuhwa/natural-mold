@@ -6,6 +6,7 @@ from anyio.to_thread import run_sync
 
 from app.config import settings
 from app.exceptions import ExternalServiceError
+from app.outbound.client import outbound_http_client
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,7 +36,7 @@ async def deliver(message: AccountEmail, *, sender: str, api_key: str) -> None:
             await run_sync(send_local)
             return
 
-        async with httpx.AsyncClient(timeout=8, follow_redirects=False) as client:
+        async with outbound_http_client(timeout=8, https_only=True, ssrf_guard=True) as client:
             response = await client.post(
                 "https://api.resend.com/emails",
                 headers={

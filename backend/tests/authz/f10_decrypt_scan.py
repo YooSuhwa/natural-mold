@@ -15,7 +15,18 @@ Flags, outside the storage layer and ``credentials/boundary.py``:
 import ast
 from pathlib import Path
 
-PRIMITIVES = frozenset({"decrypt_with_external", "open_payload", "decrypt_data", "decrypt_tenant"})
+PRIMITIVES = frozenset(
+    {
+        "decrypt_with_external",
+        "open_payload",
+        "decrypt_data",
+        "decrypt_tenant",
+        "open_account_secret",
+    }
+)
+ACCOUNT_SECRET_CALLERS = frozenset(
+    {"services/account_mail.py", "services/account_mail_outbox.py", "services/account_signup.py"}
+)
 CIPHER = "app.security.cipher"
 STORAGE = frozenset(
     {
@@ -84,23 +95,23 @@ def _is_cipher(node: ast.expr, names: set[str]) -> bool:
     return chain in names or chain == CIPHER
 
 
-def _imports(node: ast.ImportFrom) -> list[str]:
+def _imports(node: ast.ImportFrom, blocked: frozenset[str]) -> list[str]:
     found = []
     for alias in node.names:
-        if alias.name in PRIMITIVES or (node.module == CIPHER and alias.name == "decrypt"):
+        if alias.name in blocked or (node.module == CIPHER and alias.name == "decrypt"):
             found.append(f"import {alias.name}")
         if alias.name == "open_values" and alias.asname not in (None, "open_values"):
             found.append("open_values alias")
     return found
 
 
-def _calls(node: ast.Call, rel: str, names: set[str]) -> list[str]:
+def _calls(node: ast.Call, rel: str, names: set[str], blocked: frozenset[str]) -> list[str]:
     func, found = node.func, []
     if isinstance(func, ast.Name) and func.id == "getattr" and len(node.args) >= 2:
         target, attr = node.args[0], node.args[1]
         literal = attr.value if isinstance(attr, ast.Constant) else None
         if isinstance(literal, str) and (
-            literal in PRIMITIVES or (literal == "decrypt" and _is_cipher(target, names))
+            literal in blocked or (literal == "decrypt" and _is_cipher(target, names))
         ):
             found.append(f"getattr {literal}")
     name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
@@ -116,17 +127,18 @@ def _calls(node: ast.Call, rel: str, names: set[str]) -> list[str]:
 def scan_module(rel: str, source: str) -> list[str]:
     tree = ast.parse(source)
     names = _cipher_names(tree)
+    blocked = PRIMITIVES - {"open_account_secret"} if rel in ACCOUNT_SECRET_CALLERS else PRIMITIVES
     found: list[tuple[int, str]] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
-            found += [(node.lineno, item) for item in _imports(node)]
+            found += [(node.lineno, item) for item in _imports(node, blocked)]
         elif isinstance(node, ast.Attribute):
-            if node.attr in PRIMITIVES:
+            if node.attr in blocked:
                 found.append((node.lineno, node.attr))
             elif node.attr == "decrypt" and _is_cipher(node.value, names):
                 found.append((node.lineno, "cipher.decrypt"))
         elif isinstance(node, ast.Call):
-            found += [(node.lineno, item) for item in _calls(node, rel, names)]
+            found += [(node.lineno, item) for item in _calls(node, rel, names, blocked)]
     return [f"{rel}:{line} {item}" for line, item in sorted(found)]
 
 

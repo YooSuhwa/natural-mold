@@ -15,7 +15,8 @@ from app.models.account_mail import AccountMailSetting
 from app.models.account_mail_outbox import AccountMailOutbox
 from app.models.account_signup import AccountMailLimit, SignupChallenge
 from app.security import cipher
-from app.security.key_provider import get_active_key, get_keys
+from app.security.account_secrets import open_account_secret
+from app.security.key_provider import get_active_key
 from app.services import account_mail, account_mail_delivery
 from app.services.account_mail_delivery import AccountEmail
 
@@ -85,8 +86,8 @@ async def dispatch_once(sessions: _SessionFactory) -> bool:
         delivery_id, attempt = row.id, row.attempts + 1
         row.attempts = attempt
         row.due_at = now + _LEASE
-        payload = json.loads(cipher.decrypt(row.encrypted_message, get_keys()))
-        api_key = cipher.decrypt(setting.active, get_keys())
+        payload = json.loads(open_account_secret(row.encrypted_message))
+        api_key = open_account_secret(setting.active)
 
     sent = False
     try:
@@ -115,9 +116,7 @@ async def rotate_outbox(db: AsyncSession, batch_size: int) -> None:
         .with_for_update(skip_locked=True)
     )
     for row in rows:
-        row.encrypted_message = cipher.encrypt(
-            cipher.decrypt(row.encrypted_message, get_keys()), key
-        )
+        row.encrypted_message = cipher.encrypt(open_account_secret(row.encrypted_message), key)
         row.key_id = key.key_id
 
 

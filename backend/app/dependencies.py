@@ -130,7 +130,8 @@ async def stream_session_is_current(request: Request, actor: CurrentUser) -> boo
     token = _extract_access_token(request)
     if token is None:
         return False
-    async with asynccontextmanager(get_db)() as db:
+    session_provider = request.app.dependency_overrides.get(get_db, get_db)
+    async with asynccontextmanager(session_provider)() as db:
         current = await _resolve_user(token, db)
     return (
         current is not None

@@ -14,8 +14,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.exceptions import ConflictError, ValidationError
 from app.models.account_mail import AccountMailSetting
+from app.schemas.account_mail import AccountMailView
 from app.security import cipher
-from app.security.key_provider import get_active_key, get_keys
+from app.security.account_secrets import open_account_secret
+from app.security.key_provider import get_active_key
 from app.services.account_mail_delivery import AccountEmail
 
 _EMAIL = TypeAdapter(EmailStr)
@@ -72,6 +74,20 @@ def test_recipient() -> str:
         ) from None
 
 
+def setting_view(row: AccountMailSetting | None) -> AccountMailView:
+    return AccountMailView(
+        active_from=row.active_from if row else None,
+        candidate_from=row.candidate_from if row else None,
+        status=(row.test_state if row else None) or "unset",
+        tested_at=row.tested_at if row else None,
+        test_recipient=settings.account_mail_test_recipient or None,
+    )
+
+
+async def read_setting(db: AsyncSession) -> AccountMailView:
+    return setting_view(await db.get(AccountMailSetting, 1))
+
+
 async def locked_setting(db: AsyncSession) -> AccountMailSetting:
     await db.execute(
         text("INSERT INTO account_mail_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING")
@@ -115,7 +131,7 @@ def prepare_test(row: AccountMailSetting) -> tuple[AccountEmail, str, str, str]:
         raise ConflictError("account_mail_test_wait", "1분 뒤에 시험 메일을 다시 보낼 수 있습니다.")
     token = token_urlsafe(24)
     digest = sha256(token.encode()).hexdigest()
-    api_key = cipher.decrypt(row.candidate, get_keys())
+    api_key = open_account_secret(row.candidate)
     row.tested_at = now
     row.test_digest = digest
     row.test_state = "sending"
@@ -155,8 +171,8 @@ async def rotate_settings(db: AsyncSession) -> None:
         return
     key = get_active_key()
     if row.candidate and row.candidate_key_id != key.key_id:
-        row.candidate = cipher.encrypt(cipher.decrypt(row.candidate, get_keys()), key)
+        row.candidate = cipher.encrypt(open_account_secret(row.candidate), key)
         row.candidate_key_id = key.key_id
     if row.active and row.active_key_id != key.key_id:
-        row.active = cipher.encrypt(cipher.decrypt(row.active, get_keys()), key)
+        row.active = cipher.encrypt(open_account_secret(row.active), key)
         row.active_key_id = key.key_id

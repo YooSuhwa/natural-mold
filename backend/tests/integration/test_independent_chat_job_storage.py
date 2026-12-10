@@ -42,11 +42,14 @@ class Handoffs:
 
 def _seed(db: Session, tenant: UUID) -> Handoffs:
     org = Organization(tenant_id=tenant, name="Team", slug=uuid4().hex)
-    user = User(name="Tester", email=f"{uuid4().hex}@job.test")
+    user_id = uuid4()
+    db.connection().execute(
+        sa.insert(User).values(id=user_id, name="Tester", email=f"{user_id.hex}@job.test")
+    )
     model = Model(provider="openai", model_name="test", display_name="Test")
-    db.add_all([user, org, model])
+    db.add_all([org, model])
     db.flush()
-    scope = {"tenant_id": tenant, "org_id": org.id, "user_id": user.id}
+    scope = {"tenant_id": tenant, "org_id": org.id, "user_id": user_id}
 
     def seed_agent(name: str) -> sa.Row[tuple[UUID, str]]:
         agent_id = uuid4()
@@ -126,7 +129,7 @@ def _seed(db: Session, tenant: UUID) -> Handoffs:
         child=jobs[0].child_conversation_id,
         first=jobs[0].id,
         second=jobs[1].id,
-        user=user.id,
+        user=user_id,
         first_run=jobs[0].child_run_id,
         second_run=jobs[1].child_run_id,
     )

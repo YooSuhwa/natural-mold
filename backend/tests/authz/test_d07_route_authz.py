@@ -6,6 +6,7 @@ import uuid
 
 import pytest
 from fastapi import FastAPI
+from fastapi.routing import APIRoute
 from httpx import AsyncClient
 
 from app.agent_runtime.builder_v3.nodes import phase8_build
@@ -14,7 +15,17 @@ from app.authz.fake import FakeAuthz
 from app.authz.policies import policy_kind
 from app.authz.service import AuthzService, ShadowSample
 from app.models.builder_session import BuilderSession
-from app.routers import agent_blueprints, audit, auth, builder, templates, usage
+from app.routers import (
+    account_email_verification,
+    account_mail,
+    account_recovery,
+    agent_blueprints,
+    audit,
+    auth,
+    builder,
+    templates,
+    usage,
+)
 from app.schemas.builder import BuilderStatus
 from tests.authz.agent_route_fixture import (
     ME,
@@ -61,13 +72,25 @@ async def _session(*, owner: uuid.UUID = TEST_USER_ID, draft: dict | None = DRAF
 
 
 async def test_every_d07_route_declares_a_non_legacy_policy():
-    routers = (agent_blueprints, audit, auth, builder, templates, usage)
+    modules = (
+        account_email_verification,
+        account_mail,
+        account_recovery,
+        agent_blueprints,
+        audit,
+        auth,
+        builder,
+        templates,
+        usage,
+    )
+    routers = (*(module.router for module in modules), auth.signup_router)
     kinds = {
         f"{sorted(route.methods)[0]} {route.path}": policy_kind(route.endpoint)
-        for module in routers
-        for route in module.router.routes
+        for router in routers
+        for route in router.routes
+        if isinstance(route, APIRoute)
     }
-    assert len(kinds) == 25
+    assert len(kinds) == 36
     assert kinds["GET /api/me/usage/daily"] == "SELF"
     assert kinds["GET /api/builder/{session_id}/room-return"] == "PRIVATE"
     assert {k: kind for k, kind in kinds.items() if kind in (None, "LEGACY")} == {}
@@ -76,6 +99,16 @@ async def test_every_d07_route_declares_a_non_legacy_policy():
     assert kinds["GET /api/agents/{agent_id}/usage"] == "RES"
     assert kinds["GET /api/rooms/{room_id}/usage"] == "RES"
     assert {kinds[f"POST /api/auth/{p}"] for p in ("login", "register", "refresh")} == {"PUBLIC"}
+    assert {kinds[f"POST /api/auth/register/{p}"] for p in ("confirm", "resend")} == {"PUBLIC"}
+    assert {kinds[f"POST /api/auth/password-reset/{p}"] for p in ("request", "confirm")} == {
+        "PUBLIC"
+    }
+    assert {kinds[f"POST /api/auth/me/email-verification/{p}"] for p in ("request", "confirm")} == {
+        "SELF"
+    }
+    assert {kind for route, kind in kinds.items() if "/api/system/account-mail" in route} == {
+        "SUPER"
+    }
 
 
 async def test_enforce_agent_usage_without_a_session_is_401(

@@ -17,6 +17,7 @@ from app.exceptions import AppError, ConflictError
 from app.models.account_signup import SignupChallenge
 from app.schemas.auth import RegisterRequest, RegistrationDetails, SignupChallengeResponse
 from app.security import cipher
+from app.security.account_secrets import open_account_secret
 from app.security.key_provider import get_active_key, get_keys
 from app.services import account_mail_limits, account_mail_outbox, user_service
 from app.services.registration_policy import prepare_registration
@@ -126,7 +127,7 @@ async def _find(db: AsyncSession, challenge_id: UUID) -> SignupChallenge:
 
 
 def _profile(row: SignupChallenge) -> tuple[RegistrationDetails, str]:
-    payload = json.loads(cipher.decrypt(row.encrypted_profile, get_keys()))
+    payload = json.loads(open_account_secret(row.encrypted_profile))
     password_hash = payload.pop("password_hash")
     return RegistrationDetails(email=row.email, **payload), password_hash
 

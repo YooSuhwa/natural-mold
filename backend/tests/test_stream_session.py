@@ -16,11 +16,7 @@ from tests.sqlite_test_engine import TestSession
 _USER = UUID(int=50)
 
 
-async def test_open_user_stream_stops_delivering_after_a_session_change(monkeypatch):
-    def open_test_session(_context):
-        return TestSession()
-
-    monkeypatch.setattr(dependencies, "tenant_session", open_test_session)
+async def test_open_user_stream_stops_delivering_after_a_session_change():
     async with TestSession() as db, db.begin():
         db.add(
             User(id=_USER, email="stream@example.com", name="Moldy", created_at=datetime.now(UTC))

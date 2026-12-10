@@ -24,13 +24,14 @@ from app.auth.cookies import (
 )
 from app.config import settings
 
-_IDENTITY = {"sub", "type", "iat", "exp", "jti"}
+_IDENTITY = {"sub", "type", "iat", "exp", "jti", "session_version"}
 EXPECTED_CLAIMS = {
     "access": _IDENTITY | {"is_super_user"},
     "refresh": _IDENTITY,
     "csrf": _IDENTITY,
 }
-READABLE_CLAIMS = {"sub"}
+READABLE_CLAIMS = frozenset({"sub"})
+SESSION_VERSION_READERS = {"dependencies.py", "services/auth_service.py"}
 APP_ROOT = Path(__file__).resolve().parents[2] / "app"
 
 
@@ -76,7 +77,7 @@ def _is_decode(node: ast.AST, aliases: set[str]) -> bool:
     )
 
 
-def _scope_offences(scope: ast.AST, aliases: set[str]) -> list[str]:
+def _scope_offences(scope: ast.AST, aliases: set[str], readable: frozenset[str]) -> list[str]:
     parents = {
         child: parent for parent in ast.walk(scope) for child in ast.iter_child_nodes(parent)
     }
@@ -92,22 +93,22 @@ def _scope_offences(scope: ast.AST, aliases: set[str]) -> list[str]:
             decoded |= set().union(*(_bound_names(target) for target in targets))
     for node in ast.walk(scope):
         parent = parents.get(node)
-        is_sub = isinstance(parent, ast.Attribute) and parent.attr in READABLE_CLAIMS
-        if _is_decode(node, aliases) and not is_sub:
+        is_readable = isinstance(parent, ast.Attribute) and parent.attr in readable
+        if _is_decode(node, aliases) and not is_readable:
             if isinstance(parent, ast.Attribute | ast.Call):
                 offences.append(f"decode_token(...) used via {type(parent).__name__}")
         elif (
             isinstance(node, ast.Name)
             and isinstance(node.ctx, ast.Load)
             and node.id in decoded
-            and not is_sub
+            and not is_readable
         ):
             offences.append(ast.unparse(parent) if parent is not None else node.id)
     return offences
 
 
-def _claim_reads(source: str) -> list[str]:
-    """Offences: any use of a decoded payload other than ``.sub``, and raw PyJWT use."""
+def _claim_reads(source: str, *, readable: frozenset[str] = READABLE_CLAIMS) -> list[str]:
+    """Flag decoded claims outside the caller's allowed set and raw PyJWT use."""
     tree = ast.parse(source)
     aliases = _decoder_aliases(tree)
     offences: list[str] = []
@@ -117,7 +118,7 @@ def _claim_reads(source: str) -> list[str]:
         elif isinstance(node, ast.ImportFrom) and node.module == "jwt":
             offences.append("from jwt import")
         elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            offences.extend(_scope_offences(node, aliases))
+            offences.extend(_scope_offences(node, aliases, readable))
     module_level = ast.Module(
         body=[
             stmt
@@ -126,7 +127,7 @@ def _claim_reads(source: str) -> list[str]:
         ],
         type_ignores=[],
     )
-    offences.extend(_scope_offences(module_level, aliases))
+    offences.extend(_scope_offences(module_level, aliases, readable))
     return offences
 
 
@@ -134,6 +135,7 @@ def _claim_reads(source: str) -> list[str]:
     "source",
     [
         "def f(t):\n    p = decode_token(t)\n    return p.is_super_user\n",
+        "def f(t):\n    p = decode_token(t)\n    return p.session_version\n",
         "def f(t):\n    p: TokenPayload = decode_token(t)\n    return p.exp\n",
         "def f(t):\n    if (p := decode_token(t)):\n        return p.jti\n",
         "def f(t):\n    p, other = decode_token(t), 1\n    return p.type\n",
@@ -169,7 +171,16 @@ def test_application_reads_only_identity_claims() -> None:
         path.relative_to(APP_ROOT).as_posix(): reads
         for path in sorted(APP_ROOT.rglob("*.py"))
         if path.relative_to(APP_ROOT).as_posix() not in {"auth/jwt.py", _SIGN_ONLY}
-        and (reads := _claim_reads(path.read_text()))
+        and (
+            reads := _claim_reads(
+                path.read_text(),
+                readable=(
+                    READABLE_CLAIMS | {"session_version"}
+                    if path.relative_to(APP_ROOT).as_posix() in SESSION_VERSION_READERS
+                    else READABLE_CLAIMS
+                ),
+            )
+        )
     }
     assert offenders == {}
 

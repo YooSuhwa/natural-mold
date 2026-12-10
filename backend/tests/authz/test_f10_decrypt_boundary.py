@@ -29,6 +29,10 @@ def test_no_decryption_outside_the_boundary() -> None:
         ("from app.credentials.service import decrypt_data", "import decrypt_data"),
         ("from app.security.cipher import decrypt", "import decrypt"),
         ("from app.security.cipher import decrypt as x", "import decrypt"),
+        (
+            "from app.security.account_secrets import open_account_secret",
+            "import open_account_secret",
+        ),
         ("from app.security import cipher as c\nc.decrypt(b, k)", "cipher.decrypt"),
         ("import app.security.cipher as c\nc.decrypt(b, k)", "cipher.decrypt"),
         ("from app.security import cipher\ncipher.decrypt(b, k)", "cipher.decrypt"),
@@ -47,6 +51,7 @@ def test_the_scan_catches_each_route_around_the_boundary(source: str, expected: 
 
 def test_allowed_purposes_and_unrelated_decrypts_pass() -> None:
     assert scan_module("services/model_test_run.py", "await open_values(c, 'probe')") == []
+    assert scan_module("services/account_signup.py", "open_account_secret(ciphertext)") == []
     assert scan_module("services/x.py", "AESGCM(k).decrypt(n, c, a)") == []
 
 

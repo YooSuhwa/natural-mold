@@ -43,7 +43,7 @@ class StreamSessionMiddleware:
                 try:
                     with fail_after(2):
                         current_session = await stream_session_is_current(request, actor)
-                except (SQLAlchemyError, TimeoutError) as error:
+                except (SQLAlchemyError, OSError) as error:
                     logger.warning("Stream session check unavailable: %s", type(error).__name__)
                     current_session = False
                 if not current_session:
