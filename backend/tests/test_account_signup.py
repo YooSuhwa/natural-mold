@@ -119,3 +119,33 @@ async def test_production_signup_cannot_fall_back_when_mail_is_unavailable(raw_c
     async with TestSession() as db:
         assert await db.scalar(select(func.count()).select_from(User)) == 0
         assert await db.scalar(select(func.count()).select_from(SignupChallenge)) == 0
+
+
+async def test_pausing_issuance_preserves_only_unexpired_signup_codes(raw_client, monkeypatch):
+    await _prepare_mail(monkeypatch)
+    monkeypatch.setattr(account_signup, "randbelow", lambda _: 12345)
+    expired = await raw_client.post(_REGISTER, json=_ACCOUNT)
+    active = await raw_client.post(
+        _REGISTER, json={**_ACCOUNT, "email": "another-signup@example.com"}
+    )
+    assert expired.status_code == active.status_code == 202
+    expired_id = expired.json()["challenge_id"]
+    async with TestSession() as db, db.begin():
+        row = await db.get(SignupChallenge, UUID(expired_id))
+        assert row is not None
+        row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+
+    monkeypatch.setattr(settings, "account_mail_issuance_paused", True)
+    blocked = await raw_client.post(_REGISTER, json=_ACCOUNT)
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "account_mail_unavailable"
+    stale = await raw_client.post(
+        f"{_REGISTER}/confirm", json={"challenge_id": expired_id, "code": "012345"}
+    )
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "signup_challenge_expired"
+    current = await raw_client.post(
+        f"{_REGISTER}/confirm",
+        json={"challenge_id": active.json()["challenge_id"], "code": "012345"},
+    )
+    assert current.status_code == 201

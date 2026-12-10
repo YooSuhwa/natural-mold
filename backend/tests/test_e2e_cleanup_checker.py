@@ -802,11 +802,15 @@ def test_validate_payload_rejects_forged_live_set(tmp_path: Path) -> None:
         validate_payload(payload, repository_root=tmp_path)
 
 
-def test_validate_payload_accepts_reconnect_in_scripted_smoke(tmp_path: Path) -> None:
+def test_validate_payload_accepts_reconnect_and_account_mail_in_scripted_smoke(
+    tmp_path: Path,
+) -> None:
     payload = _manifest(tmp_path)
     nodes = [
         "scripted-smoke::e2e/smoke.spec.ts::works",
         "scripted-smoke::e2e/ag-ui-reconnect.spec.ts::reconnects",
+        "scripted-smoke::e2e/account-mail.spec.ts::"
+        "verifies signup and resets the password from the inbox",
     ]
     payload.update(selected_ids=nodes, executed_ids=nodes)
     validate_payload(payload, repository_root=tmp_path)

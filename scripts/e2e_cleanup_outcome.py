@@ -17,6 +17,11 @@ from e2e_cleanup_contract import (
 )
 from postgres_cleanup_checker import ManifestValidationError
 
+_ACCOUNT_MAIL_SMOKE = (
+    "scripted-smoke::e2e/account-mail.spec.ts::"
+    "verifies signup and resets the password from the inbox"
+)
+
 type OutcomeKind = Literal[
     "standard",
     "preexecution",
@@ -103,7 +108,8 @@ def validate_outcome(
     if project == "scripted-smoke":
         require(
             all(
-                node.startswith(
+                node == _ACCOUNT_MAIL_SMOKE
+                or node.startswith(
                     (
                         "scripted-smoke::e2e/smoke.spec.ts::",
                         "scripted-smoke::e2e/ag-ui-reconnect.spec.ts::",
