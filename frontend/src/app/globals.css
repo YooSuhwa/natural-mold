@@ -582,18 +582,37 @@
     pointer-events: none;
   }
 
+  .auth-login-renderer {
+    position: relative;
+  }
+
+  .auth-login-wrap .auth-mascot:has([data-renderer="webgl2"]) {
+    animation: none;
+  }
+
   @media (max-width: 640px) {
-    .auth-shell:has(.auth-office-wrap) .auth-main {
+    .auth-shell:has(.auth-office-wrap, .auth-login-wrap) .auth-main {
       min-width: 0;
       padding-inline: 1rem;
     }
-    .auth-card-column:has(.auth-office-wrap) {
+    .auth-card-column:has(.auth-office-wrap, .auth-login-wrap) {
       width: 100%;
       min-width: 0;
       padding: 7rem 0 2rem;
     }
     .auth-office-sprout {
       width: 6rem;
+    }
+    .auth-login-wrap .auth-mascot {
+      top: -5.5rem;
+      right: 0.5rem;
+      width: 6.5rem;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .auth-login-wrap .auth-mascot {
+      animation: none;
     }
   }
 

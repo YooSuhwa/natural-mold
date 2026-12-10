@@ -154,7 +154,7 @@ function AuthShell({ children }: { children: ReactNode }) {
         </div>
 
         <div className="auth-card-column">
-          <CardFrame officeLogin={isLogin && Boolean(officeReturn)}>
+          <CardFrame login={isLogin} officeLogin={Boolean(officeReturn)}>
             <div className="auth-card">
               {!isRecovery ? (
                 <div data-tab={isLogin ? 'login' : 'register'} role="tablist" className="auth-tabs">
@@ -191,8 +191,16 @@ function AuthShell({ children }: { children: ReactNode }) {
   )
 }
 
-function CardFrame({ officeLogin, children }: { officeLogin: boolean; children: ReactNode }) {
-  if (officeLogin) return <OfficeSproutFrame>{children}</OfficeSproutFrame>
+function CardFrame({
+  login,
+  officeLogin,
+  children,
+}: {
+  login: boolean
+  officeLogin: boolean
+  children: ReactNode
+}) {
+  if (login) return <OfficeSproutFrame officeLogin={officeLogin}>{children}</OfficeSproutFrame>
   return (
     <div className="auth-card-wrap">
       <div aria-hidden className="auth-mascot">

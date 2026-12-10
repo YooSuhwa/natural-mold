@@ -423,6 +423,7 @@ services:
         # client. Override for remote deploys, e.g. https://api.example.com.
         # Changing the URL or MOLDY_BACKEND_PORT needs `up -d --build`.
         NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:${MOLDY_BACKEND_PORT:-8001}}
+        NEXT_PUBLIC_MOLDY_LOGIN_3D: ${NEXT_PUBLIC_MOLDY_LOGIN_3D:-false}
     ports:
       - "${MOLDY_FRONTEND_PORT:-3000}:3000"
     environment:

@@ -7,7 +7,7 @@ const PUBLIC_ROUTES = new Set<string>([
   '/forgot-password',
   '/reset-password',
 ])
-const PUBLIC_PREFIXES = ['/shared/', '/invite/'] as const
+const PUBLIC_PREFIXES = ['/shared/', '/invite/', '/moldy-login-renderer/'] as const
 const SETTINGS_ALIASES = new Map([
   ['/models', '/settings/models'],
   ['/usage', '/settings/usage'],

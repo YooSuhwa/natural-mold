@@ -182,6 +182,7 @@
       "failed": "Could not complete the request. Try again shortly."
     },
     "login": {
+      "mascotTitle": "Moldy login character",
       "title": "Log in",
       "formTitle": "Log in to your account",
       "subtitle": "Enter your account details.",
