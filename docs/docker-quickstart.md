@@ -171,9 +171,17 @@ OAuth 메타데이터 조회가 모두 `mcp-runtime`의 relay(`/relay/...`)를 �
 
 ## 4. 첫 로그인
 
-시드 계정은 없습니다. http://localhost:3000/register 에서 처음 가입한 사용자가 자동으로
-운영자(super_user)가 됩니다(`ALLOW_FIRST_USER_AS_ADMIN=true`, 개발 기본값). 그 뒤 가입하는 사용자는
-일반 사용자입니다. 가입 후 같은 이메일·비밀번호로 http://localhost:3000/login 에서 로그인합니다.
+새 설치에서는 백엔드가 준비된 뒤 아래 명령으로 첫 운영자 계정을 만듭니다. 예시 이메일과 이름을
+바꿔 실행하고, 터미널에서 비밀번호를 두 번 입력합니다.
+
+```bash
+docker compose exec backend uv run --no-sync python -m app.seed.first_operator \
+  --email operator@example.com --name "첫 운영자"
+```
+
+계정을 만들었으면 http://localhost:3000/login 에서 로그인합니다. 일반 사용자의 이메일 가입 인증과
+비밀번호 재설정을 사용하려면 [운영 가이드](operator-setup.md)에 따라 공개 주소와 테스트 수신 주소를
+지정하고 **설정 → 시스템 자격증명 → 계정 메일**에서 Resend 발송을 활성화합니다.
 
 LLM을 쓰려면 운영자로 로그인한 뒤 Credentials 화면에서 API 키를 등록합니다(ADR-013).
 
@@ -206,6 +214,10 @@ API 주소(`NEXT_PUBLIC_API_BASE_URL`)는 빌드할 때 브라우저 번들에 �
 프론트엔드를 다시 빌드해야 합니다. 이 구성은 브라우저에서 `localhost`(또는 `127.0.0.1`)로
 접속한다고 가정합니다. 다른 호스트 이름으로 접속하면 `NEXT_PUBLIC_API_BASE_URL`과
 `CORS_ALLOWED_ORIGINS`를 함께 지정합니다.
+
+3D 로그인 배경을 사용하려면 루트 `.env`에 `NEXT_PUBLIC_MOLDY_LOGIN_3D=true`를 지정한 뒤
+`docker compose up -d --build frontend`로 웹 UI를 다시 빌드합니다. 3D를 표시할 수 없는 환경에서는
+기본 로그인 배경을 씁니다.
 
 ## 6. 설정 우선순위와 `backend/.env`
 
