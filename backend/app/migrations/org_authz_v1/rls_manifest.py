@@ -160,6 +160,7 @@ PLATFORM_ONLY: Final = frozenset(
         "authz_shadow_diffs",
         "guardrail_model_settings",
         "account_mail_settings",
+        "account_mail_outbox",
         "job_workers",
         "_m11_dedup_connection_snapshot",
         "_m11_dedup_tool_remap",

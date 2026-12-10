@@ -60,7 +60,7 @@ from app.seed.default_templates import DEFAULT_TEMPLATES
 from app.seed.e2e_llm import seed_e2e_llm
 from app.seed.e2e_scripted_model import seed_e2e_scripted_model
 from app.seed.e2e_user import seed_e2e_user
-from app.services import account_mail
+from app.services import account_mail, account_mail_outbox
 from app.services.skill_evaluation_worker import skill_evaluation_worker
 from app.services.spend_writer import spend_queue
 
@@ -183,7 +183,7 @@ async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
     start_room_progress()
 
     await close_stale_at_startup()
-    async with scheduler_leadership_runtime():
+    async with scheduler_leadership_runtime(), account_mail_outbox.delivery_runtime():
         yield
 
 

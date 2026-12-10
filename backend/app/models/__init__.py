@@ -1,5 +1,6 @@
 from app.models.access_request import AccessRequest
 from app.models.account_mail import AccountMailSetting
+from app.models.account_mail_outbox import AccountMailOutbox
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.agent import Agent
 from app.models.agent_api import (
@@ -147,6 +148,7 @@ from app.models.workflow import Workflow, WorkflowRun, WorkflowStepRun, Workflow
 from app.models.workflow_start import WorkflowSchedule, WorkflowWebhook
 
 __all__ = [
+    "AccountMailOutbox",
     "AccountMailSetting",
     "GoalSandbox",
     "GoalSandboxRead",
