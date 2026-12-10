@@ -105,6 +105,32 @@ uv run python -m app.seed.support_recovery \
 
 ---
 
+### 스테이징 계정 메일 검수
+
+릴리스 작업이 검수할 커밋으로 HTTPS 스테이징을 띄운다. 이 실행에만 쓰는 DB와 테스트 계정을 사용하고, 계정 메일 설정을 관리자 화면에서 활성화한다. 복구 링크의 `ACCOUNT_PUBLIC_ORIGIN`은 이 스테이징의 프런트 origin으로 설정한다. 릴리스 작업은 테스트 성공·실패·미실행 모두에서 자신이 띄운 인스턴스와 DB를 정리하고 그 결과를 남긴다. Resend 수신함은 서비스의 보관 기간을 따른다.
+
+스테이징 앞단에서 `/.well-known/moldy-account-e2e.json`을 인증 없이 제공한다. 배포 시 생성한 JSON에 체크아웃한 `commit`, 이 검수 인스턴스의 `deploymentId`, HTTPS `apiOrigin`을 넣는다. 이 파일은 검수 인스턴스에만 제공한다. 러너는 체크아웃 및 배포 기록이 일치할 때만 브라우저를 연다.
+
+| 실행 환경 변수 | 값 |
+|---|---|
+| `ACCOUNT_E2E_STAGING_ORIGIN` | 스테이징 프런트의 HTTPS origin |
+| `ACCOUNT_E2E_STAGING_API_ORIGIN` | 별도 HTTPS API origin. 프런트와 같으면 생략 |
+| `ACCOUNT_E2E_COMMIT`, `ACCOUNT_E2E_DEPLOYMENT_ID` | 배포 기록과 같은 40자리 Git SHA, 검수 배포 식별자 |
+| `ACCOUNT_E2E_STAGING_FROM` | 몰디에 등록한 발신 이메일 주소 |
+| `RESEND_E2E_INBOX_DOMAIN` | Resend에서 제공한 기본 테스트 수신 도메인 |
+| `RESEND_E2E_API_KEY` | 신뢰하는 릴리스 러너에 주입하는 수신·사용량 조회 키 |
+| `ACCOUNT_E2E_EMAIL_RESERVE` | 테스트 메일 4건을 제외하고 고객용으로 남겨둘 일·월 최소 건수 |
+| `ACCOUNT_E2E_STATE_DIR` | 같은 Resend 계정의 검수가 꾸준히 공유하는 전용 상태 디렉터리의 절대 경로 |
+
+검수할 커밋에서 의존성과 Playwright Chromium을 설치한 뒤 릴리스 작업에서 한 번 실행한다.
+
+```bash
+cd frontend
+bun --no-env-file e2e/staging/account-mail.mts
+```
+
+러너는 UTC 날짜별로 한 번만 실행한다. 동일 커밋의 성공 기록이 있거나 잔여 한도가 부족하면 `not_run`과 종료 코드 75를 반환한다. 메일 수신 실패, 확인 화면 실패, 세션 폐기 실패는 종료 코드 1로 구분한다. 성공 결과에는 실행 ID·커밋·경과 시간만 포함한다. 출시 판단에는 해당 커밋의 성공 기록과 릴리스 작업의 정리 기록을 함께 사용한다. [메일 검수 기획](exec-plans/active/2026-12-10-account-security-resend-login.md#32-사람이-개입하지-않는-가입복구-e2e)
+
 ## 5. 마이그레이션
 
 ```bash
