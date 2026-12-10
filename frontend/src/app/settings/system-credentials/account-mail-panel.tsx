@@ -77,7 +77,7 @@ export function AccountMailPanel() {
   }
 
   return (
-    <section aria-labelledby="account-mail-title" className="grid gap-4 rounded-xl border p-4">
+    <section aria-labelledby="account-mail-title" className="moldy-card grid gap-4 p-4">
       <div>
         <h2 id="account-mail-title" className="font-semibold">
           {t('title')}

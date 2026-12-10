@@ -57,8 +57,7 @@ export function LoginStudioRenderer({ children, pose }: { children: ReactNode; p
           title={t('mascotTitle')}
           tabIndex={-1}
           aria-hidden
-          className="pointer-events-none absolute inset-0 size-full border-0"
-          style={{ visibility: state === 'ready' ? 'visible' : 'hidden' }}
+          className="auth-login-renderer-frame"
         />
       )}
     </div>

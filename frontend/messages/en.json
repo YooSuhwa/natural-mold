@@ -152,7 +152,7 @@
       "send": "Send reset link",
       "login": "Return to sign in",
       "support": "Contact account recovery support",
-      "supportHint": "Recover work accounts with your company sign-in provider. Do not include passwords or verification codes in support mail.",
+      "supportHint": "Recover work accounts with your company sign-in provider. When contacting support, include your signup email and what went wrong. Do not include passwords or verification codes.",
       "newTitle": "Set a new password",
       "invalid": "This link can’t be used. Request a new one.",
       "newLink": "Request a new link",

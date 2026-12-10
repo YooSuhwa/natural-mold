@@ -241,7 +241,7 @@ class Settings(AuthzSettings):
     account_mail_bootstrap: bool = False
     account_mail_issuance_paused: bool = False
     account_mail_signup_enabled: bool = True
-    account_mail_local_smtp_port: int = Field(0, ge=0, le=65535)
+    account_mail_local_smtp_port: int = Field(default=0, ge=0, le=65535)
     account_mail_test_recipient: str = ""
     account_public_origin: str = ""
     resend_api_key: SecretStr = SecretStr("")
