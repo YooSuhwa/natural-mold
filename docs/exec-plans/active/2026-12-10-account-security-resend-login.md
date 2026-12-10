@@ -168,6 +168,8 @@ PR마다 재발송·만료·오류 처리를 로컬 수신함으로 검수한다
 
 **이번 실측 범위.** 이 개발 장비에서 `api.resend.com`에 자격증명 없이 연결했다. 인증서와 호스트 검증이 성공했고 TLS 1.3, `TLS_AES_256_GCM_SHA384`, 키 교환 `X25519`, 핸드셰이크 서명 `rsa_pss_rsae_sha256`를 관측했다. 같은 클라이언트에서 하이브리드 그룹 `X25519MLKEM768`만 제시한 연결은 협상에 실패했다. 이 결과는 해당 시점·경로에 한정된다. 운영 발송 서버에서는 실제 런타임으로 다시 측정한다. 내부 Docker 검수 범위는 PostgreSQL과 OpenFGA였고, 운영 Vault·IdP·LLM·MCP는 실제 사용처와 종단을 확인한 뒤 목록을 채운다.
 
+**계정 변경 후 재검수.** 격리 Docker 환경의 PostgreSQL 인증서·호스트 검증, 평문 연결 차단, OpenFGA 사설 CA 검증을 다시 실행해 5건 통과했다. 공개 DNS에서 `moldyai.com`의 웹 A·AAAA 레코드가 조회되지 않았고 이 환경에서 `https://moldyai.com/login`에 연결할 수 없었다. 브라우저 → 운영 종단, 이후 홉, 운영 쿠키와 PQC 협상은 배포 후 실제 경로에서 확인한다.
+
 ## 5. 몰디 스튜디오 3D 로그인을 실제 로그인 폼에 적용한다
 
 몰디 스튜디오의 ‘아이디·비밀번호 입력 체험’ 원본은 `/Users/chester/dev/mates-peruser/docs/preview/moldy-studio.html` → `moldy-login.html` → `moldy.js` 및 `wardrobe/login-actor.js`다. 원본은 WebGL2와 평면 대체 표현을 사용한다. 현재 제품의 일반 로그인은 정적 이미지, Office 복귀 로그인은 입력에 반응하는 SVG를 쓴다. [현재 레이아웃](../../../frontend/src/app/(auth)/layout.tsx) · [기존 포즈 연결](../../../frontend/src/components/auth/OfficeSproutFrame.tsx)

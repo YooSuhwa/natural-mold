@@ -18,6 +18,8 @@ ADR-016 §8.4 / HANDOFF #2.
 | `ALLOW_FIRST_USER_AS_ADMIN` | `false` | 운영 배포에서 항상 비활성 |
 | `CORS_ALLOWED_ORIGINS` | 실제 프론트 origin 콤마 구분 | 예: `https://moldy.example.com,https://staging.moldy.example.com` |
 | `ENCRYPTION_KEYS` | 64자 hex 키 (콤마 구분) | `python -c "import secrets; print(secrets.token_hex(32))"` |
+| `ACCOUNT_PUBLIC_ORIGIN` | 운영 `https://moldyai.com`, 스테이징은 별도 HTTPS 주소 | 재설정 링크를 만드는 기준 주소 |
+| `ACCOUNT_MAIL_TEST_RECIPIENT` | 운영자가 접근할 시험 수신 주소 | 관리자 화면 시험 메일의 허용된 수신자 |
 
 내부 구간(Postgres, OpenFGA, OpenBao) TLS 설정은 [7. 내부 구간 TLS와 인증서](#7-내부-구간-tls와-인증서)를
 따릅니다. `APP_ENV=production`에서는 이 설정도 부팅 검증 대상입니다.
@@ -72,6 +74,15 @@ uv run python -m app.seed.first_operator --email operator@example.com --name "�
 명령은 비밀번호를 터미널에서 숨겨 입력받고, 운영자 계정과 기본 회사·조직
 멤버십을 한 트랜잭션에서 생성합니다. 이미 플랫폼 운영자가 있거나 이메일이
 등록돼 있으면 종료합니다. 운영 배포에서 `ALLOW_FIRST_USER_AS_ADMIN=false`를 유지합니다.
+
+운영자로 로그인한 뒤 **설정 → 시스템 자격증명 → 계정 메일**에서 발송 키와 발신 주소를
+후보로 저장합니다. 시험 메일의 확인값을 입력해 활성화하고, 실제 로그인 도메인에서 생성된
+재설정 링크가 같은 HTTPS 사이트로 돌아가는지 확인합니다. `ACCOUNT_MAIL_ISSUANCE_PAUSED=true`는
+새 메일 발급을 멈춥니다. 이미 받은 유효 코드와 링크는 계속 확인할 수 있습니다.
+
+기존 인스턴스를 전환할 때는 새 인증 API와 프런트가 모두 배포될 때까지 가입을 닫습니다.
+모든 서버가 토큰의 세션 버전을 검증한 뒤 재설정을 엽니다. 이전 버전 서버로 복귀하면
+폐기한 접근 토큰을 다시 받아들일 수 있으므로 발급 중단으로 대응합니다.
 
 ---
 
