@@ -35,6 +35,7 @@ PLATFORM_REASONS: dict[str, str] = {
     "auth.email_signup": "Bind the email challenge and account registration in one transaction.",
     "auth.password_reset": "Resolve a reset digest and invalidate the affected account sessions.",
     "auth.verify_existing_email": "Reauthenticate a local account before verifying its email.",
+    "auth.support_recovery": "Issue an audited recovery link after independent proof.",
     "auth.first_operator": "Bootstrap the platform operator and memberships.",
     "scheduler.trigger_reconcile": "8.9 scheduler: leader reads job definitions",
     "rooms.membership_recovery": "R23: leader confirms due local owner membership across tenants",

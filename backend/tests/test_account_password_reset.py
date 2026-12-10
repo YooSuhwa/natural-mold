@@ -82,3 +82,36 @@ async def test_password_reset_rejects_every_old_session_without_revoking_new_ses
     raw_client.cookies.clear()
     raw_client.cookies.update(fresh_cookies)
     assert (await raw_client.post("/api/auth/refresh")).status_code == 200
+
+
+async def test_shell_can_audit_manual_recovery_for_an_unverified_local_account(
+    raw_client, monkeypatch
+):
+    import pytest
+
+    from app.exceptions import AppError
+    from app.services.account_password_reset import issue_support_reset
+
+    monkeypatch.setattr(settings, "account_public_origin", "https://moldy.example.com")
+    await register_session(
+        raw_client, email="operator@example.com", display_name="운영자", super_first=True
+    )
+    await register_session(raw_client, email=_EMAIL, password=_PASSWORD, display_name="몰디 사용자")
+    async with TestSession() as db:
+        with pytest.raises(AppError) as error:
+            await issue_support_reset(
+                db, operator_email=_EMAIL, account_email=_EMAIL, ticket="MOLDY-1"
+            )
+        assert error.value.code == "support_operator_required"
+    async with TestSession() as db:
+        link = await issue_support_reset(
+            db, operator_email="operator@example.com", account_email=_EMAIL, ticket="MOLDY-2"
+        )
+    raw_client.cookies.clear()
+    confirmed = await raw_client.post(
+        _CONFIRM, json={"token": link.split("#", 1)[1], "password": _REPLACEMENT}
+    )
+    assert confirmed.status_code == 204, confirmed.text
+    async with TestSession() as db:
+        user = await db.scalar(select(User).where(User.email == _EMAIL))
+        assert user is not None and user.email_verified_at is None and user.session_version == 1

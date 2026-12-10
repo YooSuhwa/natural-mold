@@ -84,6 +84,25 @@ uv run python -m app.seed.first_operator --email operator@example.com --name "�
 모든 서버가 토큰의 세션 버전을 검증한 뒤 재설정을 엽니다. 이전 버전 서버로 복귀하면
 폐기한 접근 토큰을 다시 받아들일 수 있으므로 발급 중단으로 대응합니다.
 
+### 이메일을 아직 확인하지 않은 계정의 복구
+
+`support@moldyai.com`으로 접수된 요청은 별도로 확인한 기존 연락 수단을
+통해 계정 소유를 확인합니다. 문의 주소나 조직 소속만으로는 승인할 수
+없습니다. 독립적으로 확인하지 못한 요청은 보류합니다.
+
+확인이 끝나면 배포 셸의 비공개 터미널에서 아래 명령을 실행합니다.
+
+```bash
+cd backend
+uv run python -m app.seed.support_recovery \
+  --operator operator@example.com --account member@example.com \
+  --ticket MOLDY-123 --ownership-verified
+```
+
+링크는 30분 동안 한 번만 유효합니다. 확인된 별도 연락 수단으로 전달하고
+문의 티켓에는 링크 원문이나 비밀번호를 남기지 않습니다. 사용자에게는 새
+비밀번호로 로그인한 뒤 계정 설정에서 기존 이메일을 확인하도록 안내합니다.
+
 ---
 
 ## 5. 마이그레이션

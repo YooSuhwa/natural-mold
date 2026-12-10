@@ -25,12 +25,12 @@ def _digest(token: str) -> str:
     return sha256(("moldy/password-reset/v1:" + token).encode()).hexdigest()
 
 
-async def _can_reset(db: AsyncSession, user: User | None) -> bool:
+async def _can_reset(db: AsyncSession, user: User | None, *, require_verified: bool = True) -> bool:
     return (
         user is not None
         and user.is_active
         and user.hashed_password is not None
-        and user.email_verified_at is not None
+        and (not require_verified or user.email_verified_at is not None)
         and not (await evaluate(db, user.id, PASSWORD)).blocked
     )
 
@@ -60,7 +60,7 @@ async def request_reset(db: AsyncSession, email: str, request: Request) -> None:
     if user is not None and await _can_reset(db, user):
         previous = user.password_reset_expires_at
         if previous is None or now - (previous.replace(tzinfo=UTC) - _VALIDITY) >= _INTERVAL:
-            token = token_urlsafe(32)
+            token = "ar_" + token_urlsafe(32)
             user.password_reset_token = _digest(token)
             user.password_reset_expires_at = now + _VALIDITY
             await account_mail_outbox.cancel_messages(db, user.id)
@@ -79,6 +79,44 @@ async def request_reset(db: AsyncSession, email: str, request: Request) -> None:
     await db.commit()
 
 
+async def issue_support_reset(
+    db: AsyncSession, *, operator_email: str, account_email: str, ticket: str
+) -> str:
+    origin = account_mail.public_origin()
+    operator = await get_by_email(db, operator_email)
+    if operator is None or not operator.is_active or not operator.is_super_user:
+        raise AppError("support_operator_required", "활성 플랫폼 운영자가 필요합니다.", 403)
+
+    user = await get_by_email(db, account_email, lock_for_update=True)
+    if (
+        user is None
+        or user.id == operator.id
+        or user.email_verified_at is not None
+        or not await _can_reset(db, user, require_verified=False)
+    ):
+        raise ConflictError(
+            "support_recovery_unavailable", "이 계정에 복구 링크를 발급할 수 없습니다."
+        )
+
+    token = "sr_" + token_urlsafe(32)
+    user.password_reset_token = _digest(token)
+    user.password_reset_expires_at = datetime.now(UTC) + _VALIDITY
+    await account_mail_outbox.cancel_messages(db, user.id)
+    await audit_service.record_event(
+        db,
+        actor_type="user",
+        actor_user_id=operator.id,
+        owner_user_id=user.id,
+        action="auth.support_recovery",
+        target_type="user",
+        target_id=user.id,
+        outcome="success",
+        metadata={"ticket": ticket},
+    )
+    await db.commit()
+    return f"{origin}/reset-password#{token}"
+
+
 async def confirm_reset(db: AsyncSession, token: str, password: str, request: Request) -> None:
     user = await db.scalar(
         select(User)
@@ -91,7 +129,7 @@ async def confirm_reset(db: AsyncSession, token: str, password: str, request: Re
         user is None
         or user.password_reset_expires_at is None
         or user.password_reset_expires_at.replace(tzinfo=UTC) <= now
-        or not await _can_reset(db, user)
+        or not await _can_reset(db, user, require_verified=not token.startswith("sr_"))
     ):
         raise ConflictError(
             "password_reset_invalid", "이 링크를 사용할 수 없어요. 새 링크를 받아 주세요."
