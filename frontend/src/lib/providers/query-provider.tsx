@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslations } from 'next-intl'
 
 import { setSessionExpiredHandler } from '@/lib/api/client'
+import { isPublicAuthPage } from '@/lib/auth/public-pages'
 import { showSessionExpiredToast } from '@/components/auth/session-expired-toast'
 
 export function QueryProvider({ children }: { children: ReactNode }) {
@@ -32,10 +33,9 @@ export function QueryProvider({ children }: { children: ReactNode }) {
         description: t('sessionExpiredDesc'),
       })
       if (typeof window !== 'undefined') {
-        const path = window.location.pathname + window.location.search
-        const isAuthRoute = path.startsWith('/login') || path.startsWith('/register')
-        if (!isAuthRoute) {
-          const callback = encodeURIComponent(path)
+        const { pathname, search } = window.location
+        if (!isPublicAuthPage(pathname)) {
+          const callback = encodeURIComponent(pathname + search)
           window.location.href = `/login?callbackUrl=${callback}`
         }
       }

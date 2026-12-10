@@ -128,6 +128,7 @@ const runtimePolicyCaptureSpecGlobs = [
   '**/chat-recovery-discovery.spec.ts',
 ]
 const scriptedFullIgnore = [
+  '**/account-mail.spec.ts',
   ...(process.env.E2E_CHAT_GOAL_NOTIFICATIONS === '1'
     ? []
     : [
@@ -156,6 +157,7 @@ const projects = [
     testMatch: [
       '**/smoke.spec.ts',
       '**/ag-ui-reconnect.spec.ts',
+      '**/account-mail.spec.ts',
     ],
     use: buildPlaywrightProjectUse(E2E_PROJECTS[0]),
   },

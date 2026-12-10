@@ -2,7 +2,8 @@
 
 The renderer and wardrobe assets come from the Moldy Studio preview at
 `docs/preview/moldy.js` and `docs/preview/wardrobe/` in the original Studio files.
-The copied renderer adds a time-bounded draw mode. The iframe entry point draws
+The source copy lives in `public/vendor/moldy-studio/` and adds a time-bounded draw mode.
+The iframe entry point draws
 the login poses and accepts same-origin messages from its parent. The application
 sends pose and normalized coordinates only.
 

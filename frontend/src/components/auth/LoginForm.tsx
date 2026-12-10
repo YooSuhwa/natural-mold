@@ -109,7 +109,7 @@ export function LoginForm({
                   try {
                     if (email) sessionStorage.setItem('moldy.recovery-email', email)
                   } catch {
-                    // The recovery form accepts manual input.
+                    return
                   }
                 }}
               >

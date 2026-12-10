@@ -20,7 +20,7 @@ export default function ForgotPasswordPage() {
       if (previous) queueMicrotask(() => setEmail((current) => current || previous))
       sessionStorage.removeItem(key)
     } catch {
-      // Users can enter their email when browser storage is unavailable.
+      return
     }
   }, [])
 

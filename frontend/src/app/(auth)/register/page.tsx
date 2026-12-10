@@ -23,7 +23,7 @@ function restoreChallenge(): SignupChallenge | null {
     )
       return stored as SignupChallenge
   } catch {
-    // Storage can be unavailable in private browsing.
+    return null
   }
   return null
 }
@@ -33,7 +33,7 @@ function storeChallenge(challenge: SignupChallenge | null) {
     if (challenge) sessionStorage.setItem(signupState, JSON.stringify(challenge))
     else sessionStorage.removeItem(signupState)
   } catch {
-    // The in-memory form remains usable when storage is unavailable.
+    return
   }
 }
 
