@@ -34,6 +34,10 @@ const eslintConfig = defineConfig([
     plugins: { moldy: { rules: { 'message-key': messageKeyRule } } },
     rules: { 'moldy/message-key': 'error' },
   },
+  {
+    files: ['public/vendor/moldy-studio/moldy.js'],
+    rules: { '@typescript-eslint/no-this-alias': 'off' },
+  },
   globalIgnores([
     '.next/**',
     'out/**',
