@@ -87,7 +87,6 @@ async def test_scoped_role_history_survives_upgrade_and_role_revocation(
         try:
             company = await seed_admin_race(sessions)
             other = await seed_admin_race(sessions)
-            await asyncio.to_thread(command.downgrade, config, "i68_conversation_gate")
             async with maker.begin() as db:
                 db.add_all(
                     TenantMember(tenant_id=lab.tenant_b, user_id=user.id) for user in other.actors
@@ -145,12 +144,14 @@ async def test_scoped_role_history_survives_upgrade_and_role_revocation(
                         )
                     )
                 assert await _visible(auditor, company) == set()
+                await asyncio.to_thread(command.downgrade, config, "i68_conversation_gate")
                 await asyncio.to_thread(command.upgrade, config, "i69_tenant_role_audit_scope")
-                visible = {str(i) for i in expected}
-                assert await _visible(admin, company) == await _visible(auditor, company) == visible
                 _assert_rls(
                     lab, {company.tenant_id: expected, other.tenant_id: {scoped.id}}, all_ids
                 )
+                await asyncio.to_thread(command.upgrade, config, "head")
+                visible = {str(i) for i in expected}
+                assert await _visible(admin, company) == await _visible(auditor, company) == visible
                 async with native_clients(sessions) as (foreign, _):
                     await login(foreign, other.actors[0])
                     assert await _visible(foreign, other) == {str(scoped.id)}
@@ -184,10 +185,11 @@ async def test_scoped_role_history_survives_upgrade_and_role_revocation(
                     (command.upgrade, "i69_tenant_role_audit_scope"),
                 ):
                     await asyncio.to_thread(change, config, target)
-                    assert await _visible(admin, company) >= visible
                     _assert_rls(
                         lab, {company.tenant_id: expected, other.tenant_id: {scoped.id}}, all_ids
                     )
+                await asyncio.to_thread(command.upgrade, config, "head")
+                assert await _visible(admin, company) >= visible
         finally:
             await engine.dispose()
 

@@ -70,7 +70,7 @@ async def authenticate(db: AsyncSession, *, email: str, password: str) -> User:
     * 403 ``account_inactive`` — admin-disabled account.
     """
 
-    user = await user_service.get_by_email(db, email)
+    user = await user_service.get_by_email(db, email, lock_for_update=True)
     if user is None:
         await asyncio.to_thread(verify_password, password, _DUMMY_PASSWORD_HASH)
         raise AppError(
@@ -125,9 +125,13 @@ async def _issue_tokens_with_row(
     wire ``old.replaced_by_id`` for the race-vs-replay disambiguation.
     """
 
-    access = create_access_token(user.id, is_super_user=user.is_super_user)
-    refresh, _jti, refresh_hash = create_refresh_token(user.id)
-    csrf = create_csrf_token(user.id)
+    access = create_access_token(
+        user.id, is_super_user=user.is_super_user, session_version=user.session_version
+    )
+    refresh, _jti, refresh_hash = create_refresh_token(
+        user.id, session_version=user.session_version
+    )
+    csrf = create_csrf_token(user.id, session_version=user.session_version)
 
     expires_at = datetime.now(UTC) + timedelta(days=settings.refresh_token_expire_days)
     row = RefreshToken(
@@ -292,6 +296,10 @@ async def rotate_refresh(
         raise _invalid_refresh() from exc
     await db.execute(_lock_select(select(User.id).where(User.id == user_id), db, read=True))
 
+    user = await _load_active_user_or_401(db, user_id)
+    if user.session_version != payload.session_version:
+        raise _invalid_refresh()
+
     digest = hash_refresh_token(refresh_token)
     locked = (
         await db.execute(
@@ -310,7 +318,6 @@ async def rotate_refresh(
         if locked.revoked_at is None:
             if _aware(locked.expires_at) <= now:
                 raise _invalid_refresh()
-            user = await _load_active_user_or_401(db, user_id)
             access, new_refresh, csrf = await _perform_rotation(db, locked, user, request, now)
             return access, new_refresh, csrf, user
 

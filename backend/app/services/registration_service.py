@@ -1,6 +1,7 @@
 """Account and typed signup scope mutations share the auth transaction."""
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import assert_never
 from uuid import UUID
 
@@ -12,7 +13,7 @@ from app.auth.password import hash_password
 from app.config import settings
 from app.exceptions import AppError
 from app.models.user import User
-from app.schemas.auth import RegisterRequest
+from app.schemas.auth import RegisterRequest, RegistrationDetails
 from app.services import user_service
 from app.services.orgs.info import OrgMutationRequest
 from app.services.orgs.invitation_acceptance import (
@@ -45,21 +46,41 @@ async def register_user(db: AsyncSession, payload: RegisterRequest, request: Req
 
 
 async def register(db: AsyncSession, payload: RegisterRequest, request: Request) -> Registration:
+    return await complete_registration(
+        db,
+        payload,
+        request,
+        password_hash=await run_sync(hash_password, payload.password),
+        email_verified=False,
+    )
+
+
+async def complete_registration(
+    db: AsyncSession,
+    payload: RegistrationDetails,
+    request: Request,
+    *,
+    password_hash: str,
+    email_verified: bool,
+) -> Registration:
     with db.no_autoflush:
-        scope = await prepare_registration(db, payload)
+        allow_bootstrap = not email_verified and settings.allow_first_user_as_admin
+        scope = await prepare_registration(db, payload, allow_bootstrap=allow_bootstrap)
         if await user_service.email_exists(db, payload.email):
             raise AppError(
                 code="email_already_exists", message="이미 가입된 이메일입니다", status=409
             )
-        promote = settings.allow_first_user_as_admin and await user_service.is_first_user(db)
+        promote = allow_bootstrap and await user_service.is_first_user(db)
     user = await user_service.create_user(
         db,
         email=payload.email,
-        password_hash=await run_sync(hash_password, payload.password),
+        password_hash=password_hash,
         name=payload.profile_display_name,
         display_name=payload.profile_display_name,
         is_super_user=promote,
     )
+    if email_verified:
+        user.email_verified_at = datetime.now(UTC)
     mutation = OrgMutationRequest(db=db, request=request, expected_version=None)
     personal_org_id = None
     match scope:

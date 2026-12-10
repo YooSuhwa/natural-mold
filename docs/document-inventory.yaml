@@ -411,6 +411,10 @@ documents:
     lifecycle: active-plan
     status: active
     index: active-plan
+  - path: docs/exec-plans/active/2026-12-10-account-security-resend-login.md
+    lifecycle: active-plan
+    status: active
+    index: active-plan
   - path: docs/exec-plans/active/agents-api-plan.md
     lifecycle: active-plan
     status: active
@@ -573,6 +577,10 @@ documents:
   - path: docs/refactoring-plan-2026-07.md
     lifecycle: active-plan
     status: active
+  - path: docs/references/2026-12-10-post-quantum-research.md
+    lifecycle: reference/spec
+    status: reference
+    index: references
   - path: docs/references/index.md
     lifecycle: canonical-current
     status: current
@@ -637,6 +645,10 @@ documents:
   - path: frontend/README.md
     lifecycle: canonical-current
     status: current
+  - path: frontend/public/moldy-login-renderer/README.md
+    lifecycle: reference/spec
+    status: reference
+    index: references
   - path: office/README.md
     lifecycle: canonical-current
     status: current

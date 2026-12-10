@@ -9,6 +9,7 @@ The active organization authorization program follows the supplied
 
 ## Active
 
+- [몰디 계정 보안·로그인](active/2026-12-10-account-security-resend-login.md) — 이메일 인증·복구, 3D 로그인, 운영 TLS의 구현 기록과 출시 조건.
 - [몰디 3D 오피스](active/moldy-office-3d.html) — 독립 프런트와 꾸미기 편집기의 8단계 개발·검수 기준.
 
 - [Projects·Rooms 개발과 인수](active/projects-rooms.md) — 룸 권한, 실행, 입출력, 읽음과 협업을 단계별로 검증한다.

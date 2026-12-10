@@ -16,12 +16,13 @@ interface Props {
   onSubmit: (data: { email: string; password: string; display_name: string }) => Promise<void>
   isLoading: boolean
   error: unknown
+  initialEmail?: string
 }
 
-export function RegisterForm({ onSubmit, isLoading, error }: Props) {
+export function RegisterForm({ onSubmit, isLoading, error, initialEmail }: Props) {
   const t = useTranslations()
   const [displayName, setDisplayName] = useState('')
-  const [email, setEmail] = useState('')
+  const [email, setEmail] = useState(initialEmail ?? '')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [agreed, setAgreed] = useState(false)
@@ -29,7 +30,7 @@ export function RegisterForm({ onSubmit, isLoading, error }: Props) {
 
   const nameError = touched.display_name && displayName.trim().length === 0
   const emailError = touched.email && !email.includes('@')
-  const passwordTooShort = touched.password && password.length > 0 && password.length < 8
+  const passwordTooShort = touched.password && password.length < 8
   const agreedError = touched.agreed && !agreed
 
   const formInvalid =
@@ -40,7 +41,17 @@ export function RegisterForm({ onSubmit, isLoading, error }: Props) {
   function handleSubmit(e: FormEvent) {
     e.preventDefault()
     setTouched({ display_name: true, email: true, password: true, agreed: true })
-    if (formInvalid) return
+    if (formInvalid) {
+      const id = !displayName.trim()
+        ? 'reg-display-name'
+        : !email.includes('@')
+          ? 'reg-email'
+          : password.length < 8
+            ? 'reg-password'
+            : 'reg-terms'
+      document.getElementById(id)?.focus()
+      return
+    }
     void onSubmit({ display_name: displayName.trim(), email, password }).catch(() => {})
   }
 
@@ -122,6 +133,7 @@ export function RegisterForm({ onSubmit, isLoading, error }: Props) {
                 autoComplete="new-password"
                 required
                 value={password}
+                maxLength={128}
                 onChange={(e) => setPassword(e.target.value)}
                 onBlur={() => setTouched((p) => ({ ...p, password: true }))}
                 aria-invalid={passwordTooShort || undefined}
@@ -148,6 +160,7 @@ export function RegisterForm({ onSubmit, isLoading, error }: Props) {
           <div>
             <label className="flex items-start gap-2.5 text-sm cursor-pointer">
               <Checkbox
+                id="reg-terms"
                 checked={agreed}
                 onCheckedChange={(v) => setAgreed(Boolean(v))}
                 className="mt-0.5 shrink-0"
@@ -164,14 +177,14 @@ export function RegisterForm({ onSubmit, isLoading, error }: Props) {
             ) : null}
           </div>
 
-          <Button type="submit" className="mt-0.5 w-full gap-2" disabled={isLoading || formInvalid}>
+          <Button type="submit" className="mt-0.5 w-full gap-2" disabled={isLoading}>
             {isLoading ? (
               <>
                 <Loader2Icon className="size-4 animate-spin" aria-hidden />
                 {t('auth.register.submitting')}
               </>
             ) : (
-              t('auth.register.submit')
+              t('auth.signupCode.request')
             )}
           </Button>
         </div>

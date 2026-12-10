@@ -335,7 +335,7 @@ describe('prepared E2E lane boundary', () => {
       expect(new Set(nodes.map((node) => node.project))).toEqual(new Set([project]))
     }
     expect(new Set(smoke.map((node) => node.file))).toEqual(
-      new Set(['smoke.spec.ts', 'ag-ui-reconnect.spec.ts']),
+      new Set(['smoke.spec.ts', 'ag-ui-reconnect.spec.ts', 'account-mail.spec.ts']),
     )
     expect(full.some((node) => /(^|\/)(captures|manual)/.test(node.file))).toBe(false)
     expect(full.every((node) => !LIVE_E2E_SPECS.includes(`e2e/${node.file}`))).toBe(true)

@@ -1,10 +1,4 @@
-"""bcrypt password hashing — passlib CryptContext wrapper.
-
-ADR-016 §3.1 — bcrypt is the only configured scheme. ``passlib`` lets us
-add successors later (e.g. ``argon2``) by appending to ``schemes`` and
-flipping ``deprecated="auto"`` so existing hashes auto-upgrade on next
-verify. Keep this module thin: only hash + verify.
-"""
+"""Password hashing, including verification of historic bcrypt hashes."""
 
 from __future__ import annotations
 
@@ -20,14 +14,15 @@ if not hasattr(_bcrypt, "__about__"):
 from passlib.context import CryptContext
 
 _pwd_context = CryptContext(
-    schemes=["bcrypt"],
+    schemes=["bcrypt_sha256", "bcrypt"],
+    bcrypt_sha256__rounds=12,
     deprecated="auto",
     bcrypt__rounds=12,
 )
 
 
 def hash_password(plain: str) -> str:
-    """Return a bcrypt hash for ``plain``. Salt is generated per call."""
+    """Hash the entire password with a fresh salt."""
 
     return _pwd_context.hash(plain)
 

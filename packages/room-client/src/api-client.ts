@@ -27,6 +27,10 @@ const API_BASE = resolveApiBase(CONFIGURED_API_BASE)
 const AUTH_PREAUTH_ENDPOINTS = [
   '/api/auth/login',
   '/api/auth/register',
+  '/api/auth/register/confirm',
+  '/api/auth/register/resend',
+  '/api/auth/password-reset/request',
+  '/api/auth/password-reset/confirm',
   '/api/auth/refresh',
 ] as const
 const CSRF_SKIP_ENDPOINTS = AUTH_PREAUTH_ENDPOINTS

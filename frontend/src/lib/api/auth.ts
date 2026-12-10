@@ -1,5 +1,5 @@
 import { apiFetch, apiUpload } from '@/lib/api/client'
-import type { AuthResponse, RefreshResponse, User } from '@/lib/types/user'
+import type { AuthResponse, RefreshResponse, SignupChallenge, User } from '@/lib/types/user'
 
 export interface LoginPayload {
   email: string
@@ -28,9 +28,48 @@ export const authApi = {
     }),
 
   register: (payload: RegisterPayload) =>
-    apiFetch<AuthResponse>('/api/auth/register', {
+    apiFetch<SignupChallenge | AuthResponse>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+
+  confirmSignup: (challengeId: string, code: string) =>
+    apiFetch<AuthResponse>('/api/auth/register/confirm', {
+      method: 'POST',
+      body: JSON.stringify({ challenge_id: challengeId, code }),
+    }),
+
+  resendSignup: (challengeId: string) =>
+    apiFetch<SignupChallenge>('/api/auth/register/resend', {
+      method: 'POST',
+      body: JSON.stringify({ challenge_id: challengeId }),
+    }),
+
+  requestPasswordReset: (email: string) =>
+    apiFetch<void>('/api/auth/password-reset/request', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
+
+  confirmPasswordReset: (token: string, password: string) =>
+    apiFetch<void>('/api/auth/password-reset/confirm', {
+      method: 'POST',
+      body: JSON.stringify({ token, password }),
+    }),
+
+  requestEmailVerification: (password: string) =>
+    apiFetch<{ expires_at: string; resend_after: string }>(
+      '/api/auth/me/email-verification/request',
+      {
+        method: 'POST',
+        body: JSON.stringify({ password }),
+      },
+    ),
+
+  confirmEmailVerification: (code: string) =>
+    apiFetch<void>('/api/auth/me/email-verification/confirm', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
     }),
 
   updateProfile: (payload: ProfileUpdatePayload) =>

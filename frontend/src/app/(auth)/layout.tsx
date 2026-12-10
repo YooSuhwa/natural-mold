@@ -37,7 +37,8 @@ function AuthShell({ children }: { children: ReactNode }) {
   const pathname = usePathname()
   const router = useRouter()
   const t = useTranslations()
-  const isLogin = !pathname.includes('/register')
+  const isLogin = pathname === '/login'
+  const isRecovery = pathname === '/forgot-password' || pathname === '/reset-password'
   const features = [
     t('auth.hero.features.noCode'),
     t('auth.hero.features.branching'),
@@ -52,8 +53,8 @@ function AuthShell({ children }: { children: ReactNode }) {
   })
 
   useEffect(() => {
-    if (user && !finishOfficeLogin()) router.replace('/')
-  }, [user, router])
+    if (user && !isRecovery && !finishOfficeLogin()) router.replace('/')
+  }, [user, isRecovery, router])
 
   useEffect(() => {
     if (params.get('sso_link') === 'pending') return
@@ -74,7 +75,7 @@ function AuthShell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('pageshow', cancel)
   }, [params, pathname, officeReturn, router])
 
-  if (user) return null
+  if (user && !isRecovery) return null
 
   return (
     <div className="auth-shell">
@@ -153,29 +154,31 @@ function AuthShell({ children }: { children: ReactNode }) {
         </div>
 
         <div className="auth-card-column">
-          <CardFrame officeLogin={isLogin && Boolean(officeReturn)}>
+          <CardFrame login={isLogin} officeLogin={Boolean(officeReturn)}>
             <div className="auth-card">
-              <div data-tab={isLogin ? 'login' : 'register'} role="tablist" className="auth-tabs">
-                <span className="auth-tab-indicator" aria-hidden />
-                <Link
-                  href={'/login' + authTabQuery}
-                  role="tab"
-                  aria-selected={isLogin}
-                  data-active={isLogin}
-                  className="auth-tab focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  {t('auth.login.submit')}
-                </Link>
-                <Link
-                  href={'/register' + authTabQuery}
-                  role="tab"
-                  aria-selected={!isLogin}
-                  data-active={!isLogin}
-                  className="auth-tab focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  {t('auth.register.submit')}
-                </Link>
-              </div>
+              {!isRecovery ? (
+                <div data-tab={isLogin ? 'login' : 'register'} role="tablist" className="auth-tabs">
+                  <span className="auth-tab-indicator" aria-hidden />
+                  <Link
+                    href={'/login' + authTabQuery}
+                    role="tab"
+                    aria-selected={isLogin}
+                    data-active={isLogin}
+                    className="auth-tab focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {t('auth.login.submit')}
+                  </Link>
+                  <Link
+                    href={'/register' + authTabQuery}
+                    role="tab"
+                    aria-selected={!isLogin}
+                    data-active={!isLogin}
+                    className="auth-tab focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {t('auth.register.submit')}
+                  </Link>
+                </div>
+              ) : null}
 
               {children}
             </div>
@@ -188,8 +191,16 @@ function AuthShell({ children }: { children: ReactNode }) {
   )
 }
 
-function CardFrame({ officeLogin, children }: { officeLogin: boolean; children: ReactNode }) {
-  if (officeLogin) return <OfficeSproutFrame>{children}</OfficeSproutFrame>
+function CardFrame({
+  login,
+  officeLogin,
+  children,
+}: {
+  login: boolean
+  officeLogin: boolean
+  children: ReactNode
+}) {
+  if (login) return <OfficeSproutFrame officeLogin={officeLogin}>{children}</OfficeSproutFrame>
   return (
     <div className="auth-card-wrap">
       <div aria-hidden className="auth-mascot">

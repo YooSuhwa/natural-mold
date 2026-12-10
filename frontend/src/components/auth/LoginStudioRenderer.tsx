@@ -1,0 +1,65 @@
+'use client'
+
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useTranslations } from 'next-intl'
+
+import type { SproutPose } from './OfficeSproutPortrait'
+
+export function LoginStudioRenderer({ children, pose }: { children: ReactNode; pose: SproutPose }) {
+  const t = useTranslations('auth.login')
+  const frame = useRef<HTMLIFrameElement>(null)
+  const [state, setState] = useState<'off' | 'loading' | 'ready'>('off')
+
+  useEffect(() => {
+    if (process.env.NEXT_PUBLIC_MOLDY_LOGIN_3D !== 'true') return
+    if (!('WebGL2RenderingContext' in window)) return
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const onPreference = () => setState(preference.matches ? 'off' : 'loading')
+    const schedule = window.requestAnimationFrame(onPreference)
+    preference.addEventListener('change', onPreference)
+    const onMessage = (event: MessageEvent<{ type?: string }>) => {
+      if (event.origin !== window.location.origin || event.source !== frame.current?.contentWindow)
+        return
+      if (event.data?.type === 'moldy-login-ready') setState('ready')
+      if (event.data?.type === 'moldy-login-unavailable') setState('off')
+    }
+    window.addEventListener('message', onMessage)
+    return () => {
+      window.cancelAnimationFrame(schedule)
+      preference.removeEventListener('change', onPreference)
+      window.removeEventListener('message', onMessage)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (state !== 'loading') return
+    const timer = window.setTimeout(() => setState('off'), 8000)
+    return () => window.clearTimeout(timer)
+  }, [state])
+
+  useEffect(() => {
+    if (state !== 'ready') return
+    frame.current?.contentWindow?.postMessage(
+      pose.mode === 'email'
+        ? { type: 'moldy-login-pose', pose: pose.mode, x: pose.x, y: pose.y }
+        : { type: 'moldy-login-pose', pose: pose.mode },
+      window.location.origin,
+    )
+  }, [pose, state])
+
+  return (
+    <div className="auth-login-renderer" data-renderer={state === 'ready' ? 'webgl2' : 'fallback'}>
+      <div className={state === 'ready' ? 'invisible' : undefined}>{children}</div>
+      {state === 'off' ? null : (
+        <iframe
+          ref={frame}
+          src="/moldy-login-renderer/index.html"
+          title={t('mascotTitle')}
+          tabIndex={-1}
+          aria-hidden
+          className="auth-login-renderer-frame"
+        />
+      )}
+    </div>
+  )
+}

@@ -60,6 +60,7 @@ from app.seed.default_templates import DEFAULT_TEMPLATES
 from app.seed.e2e_llm import seed_e2e_llm
 from app.seed.e2e_scripted_model import seed_e2e_scripted_model
 from app.seed.e2e_user import seed_e2e_user
+from app.services import account_mail, account_mail_outbox
 from app.services.skill_evaluation_worker import skill_evaluation_worker
 from app.services.spend_writer import spend_queue
 
@@ -141,6 +142,8 @@ async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
                 await _lock_seed_catalog(db)
                 await bootstrap_system_credentials(db)
                 await db.commit()
+                await account_mail.bootstrap(db)
+                await db.commit()
             except Exception:
                 await db.rollback()
                 logger.exception("bootstrap_system_credentials failed — continuing startup.")
@@ -180,7 +183,7 @@ async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
     start_room_progress()
 
     await close_stale_at_startup()
-    async with scheduler_leadership_runtime():
+    async with scheduler_leadership_runtime(), account_mail_outbox.delivery_runtime():
         yield
 
 
@@ -235,7 +238,9 @@ def create_app() -> FastAPI:
     )
 
     from app.observability.request_context import RequestContextMiddleware
+    from app.security.stream_session import StreamSessionMiddleware
 
+    app.add_middleware(StreamSessionMiddleware)
     app.add_middleware(RequestContextMiddleware)
 
     from app.router_registry import include_app_routers

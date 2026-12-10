@@ -19,6 +19,7 @@ from app.auth.sso.session_gate import login_gate
 from app.authz.membership_apply import apply_for_request
 from app.authz.policies import PUBLIC, SELF, authz_policy
 from app.config import settings
+from app.database import bind_platform
 from app.dependencies import (
     CurrentUser,
     get_current_user,
@@ -30,23 +31,34 @@ from app.exceptions import AppError
 from app.rate_limit import limiter
 from app.schemas.auth import (
     AuthResponse,
+    ConfirmSignupRequest,
     LoginRequest,
     LogoutResponse,
     ProfileUpdateRequest,
     RefreshResponse,
     RegisterRequest,
+    SignupChallengeRequest,
+    SignupChallengeResponse,
     UserResponse,
 )
-from app.services import audit_service, auth_service, user_profile_service, user_service
+from app.services import (
+    account_signup,
+    audit_service,
+    auth_service,
+    user_profile_service,
+    user_service,
+)
 from app.services.registration_personal import fan_out_personal_catalog
+from app.services.registration_service import Registration
 from app.services.sso.discovery import refuse_sso_domain_signup
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"], dependencies=[Depends(get_identity_db)])
+signup_router = APIRouter(prefix="/api/auth/register", tags=["auth"])
 
 
-@router.post("/register", response_model=AuthResponse, status_code=201)
+@signup_router.post("", response_model=AuthResponse | SignupChallengeResponse, status_code=202)
 @authz_policy(PUBLIC)
 @limiter.limit("5/hour")
 async def register_endpoint(
@@ -54,16 +66,45 @@ async def register_endpoint(
     response: Response,
     payload: RegisterRequest,
     db: AsyncSession = Depends(get_db),
-) -> AuthResponse:
-    """Create an account + auto-login (cookies + body CSRF).
+) -> AuthResponse | SignupChallengeResponse:
+    if settings.app_env == "production" or settings.account_mail_signup_enabled:
+        await bind_platform(db, "auth.email_signup")
+        return await account_signup.start(db, payload, request)
 
-    First user signed up becomes ``is_super_user=true`` when
-    ``allow_first_user_as_admin`` is enabled. See ADR-016 §8.4 for
-    operational guidance on disabling this in production.
-    """
-
+    await get_identity_db(db)
     await refuse_sso_domain_signup(db, payload.email)
     registration = await auth_service.register(db, payload, request)
+    response.status_code = 201
+    return await _finish_registration(request, response, db, registration)
+
+
+@signup_router.post("/resend", response_model=SignupChallengeResponse, status_code=202)
+@authz_policy(PUBLIC)
+async def resend_signup(
+    request: Request, payload: SignupChallengeRequest, db: AsyncSession = Depends(get_db)
+) -> SignupChallengeResponse:
+    await bind_platform(db, "auth.email_signup")
+    return await account_signup.resend(db, payload.challenge_id, request)
+
+
+@signup_router.post("/confirm", response_model=AuthResponse, status_code=201)
+@authz_policy(PUBLIC)
+async def confirm_signup(
+    request: Request,
+    response: Response,
+    payload: ConfirmSignupRequest,
+    db: AsyncSession = Depends(get_db),
+) -> AuthResponse:
+    await bind_platform(db, "auth.email_signup")
+    registration = await account_signup.confirm(
+        db, payload.challenge_id, payload.code.get_secret_value(), request
+    )
+    return await _finish_registration(request, response, db, registration)
+
+
+async def _finish_registration(
+    request: Request, response: Response, db: AsyncSession, registration: Registration
+) -> AuthResponse:
     user = registration.user
     access, refresh, csrf = await auth_service.issue_tokens(db, user, request)
     await user_service.record_login_success(db, user, ip=auth_service.client_ip(request))

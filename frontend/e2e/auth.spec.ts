@@ -45,7 +45,7 @@ test.describe('Auth — signup', () => {
     await page.locator('#reg-email').fill(email)
     await page.locator('#reg-password').fill('correct horse battery staple 42')
     await page.getByRole('checkbox').check()
-    await page.getByRole('button', { name: '가입하기', exact: true }).click()
+    await page.getByRole('button', { name: '인증 코드 받기', exact: true }).click()
 
     await page.waitForURL((url) => url.pathname === '/')
     const onboarding = page.getByRole('dialog', { name: 'Moldy에 오신 것을 환영합니다' })

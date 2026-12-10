@@ -24,6 +24,8 @@ COPY backend/skill-node ./backend/skill-node
 # this via build args; the default suits local compose on localhost.
 ARG NEXT_PUBLIC_API_BASE_URL=http://localhost:8001
 ENV NEXT_PUBLIC_API_BASE_URL=$NEXT_PUBLIC_API_BASE_URL
+ARG NEXT_PUBLIC_MOLDY_LOGIN_3D=false
+ENV NEXT_PUBLIC_MOLDY_LOGIN_3D=$NEXT_PUBLIC_MOLDY_LOGIN_3D
 
 WORKDIR /app/frontend
 RUN bun run build

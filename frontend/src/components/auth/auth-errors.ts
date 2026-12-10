@@ -25,6 +25,10 @@ export function mapAuthError(err: unknown, scope: AuthErrorScope): FieldError {
     }
   }
 
+  if (err.code === 'account_mail_unavailable' || err.code === 'account_mail_origin_unset') {
+    return { field: null, messageKey: 'auth.signupCode.mailUnavailable' }
+  }
+
   if (err.code === 'sso_required') {
     return { field: null, messageKey: 'auth.errors.ssoRequired' }
   }

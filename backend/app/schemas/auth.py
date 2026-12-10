@@ -26,11 +26,10 @@ def _strip_controls(value: str) -> str:
     return "".join(ch for ch in value if ch.isprintable()).strip()
 
 
-class RegisterRequest(BaseModel):
-    """POST /api/auth/register payload."""
+class RegistrationDetails(BaseModel):
+    """Identity and invitation fields used when checking signup eligibility."""
 
     email: EmailStr
-    password: str = Field(..., min_length=8, max_length=128)
     invitation_token: SecretStr | None = Field(default=None, min_length=1, max_length=256)
     display_name: str | None = Field(None, min_length=1, max_length=80)
     name: str | None = Field(None, min_length=1, max_length=100)
@@ -44,7 +43,7 @@ class RegisterRequest(BaseModel):
         return cleaned or None
 
     @model_validator(mode="after")
-    def _require_display_name(self) -> RegisterRequest:
+    def _require_display_name(self) -> RegistrationDetails:
         if not self.display_name and not self.name:
             raise ValueError("display_name is required")
         return self
@@ -52,6 +51,23 @@ class RegisterRequest(BaseModel):
     @property
     def profile_display_name(self) -> str:
         return self.display_name or self.name or ""
+
+
+class RegisterRequest(RegistrationDetails):
+    password: str = Field(..., min_length=8, max_length=128)
+
+
+class SignupChallengeRequest(BaseModel):
+    challenge_id: uuid.UUID
+
+
+class ConfirmSignupRequest(SignupChallengeRequest):
+    code: SecretStr = Field(min_length=6, max_length=6)
+
+
+class SignupChallengeResponse(SignupChallengeRequest):
+    expires_at: UtcDatetime
+    resend_after: UtcDatetime
 
 
 class LoginRequest(BaseModel):
@@ -83,6 +99,8 @@ class UserResponse(BaseModel):
     is_active: bool = True
     created_at: UtcDatetime
     last_login_at: UtcDatetime | None = None
+    email_verified_at: UtcDatetime | None = None
+    email_verification_available: bool = False
 
 
 class ProfileUpdateRequest(BaseModel):

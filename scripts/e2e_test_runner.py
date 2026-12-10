@@ -18,6 +18,7 @@ from e2e_runner_environment import assert_pinned_node, build_lane_environment
 from e2e_runner_execution import read_execution_receipt
 from e2e_runner_export import ExportReceipt, export_artifacts
 from e2e_runner_finalization import publish_and_export_artifacts
+from e2e_runner_mail import ACCOUNT_MAIL_SPEC, start_test_inbox
 from e2e_runner_manifest import build_manifest
 from e2e_runner_playwright import (
     PlaywrightOutcome,
@@ -54,6 +55,7 @@ from e2e_runner_scenario import (
     selection_environment,
 )
 from postgres_manifest_io import RunnerInterrupted, defer_cleanup_signals
+from postgres_runner_runtime import OwnedContainer, cleanup_container
 
 
 def _run(
@@ -65,6 +67,7 @@ def _run(
 ) -> tuple[dict[str, object], int]:
     resources: E2eResources | None = None
     proxy = None
+    inbox = None
     selected_ids: tuple[str, ...] = ()
     executed_ids: tuple[str, ...] = ()
     skipped_ids: tuple[str, ...] = ()
@@ -135,6 +138,9 @@ def _run(
             assert_exact_selection(selected, expected)
         selected_ids = tuple(node.node_id for node in selected)
         ensure_results_directory(resources.run_root, project)
+        if any(node.spec == ACCOUNT_MAIL_SPEC for node in selected):
+            inbox = OwnedContainer(resources.owner.owner_token, run_id, f"moldy-inbox-{run_id}")
+            env.update(start_test_inbox(inbox, env["E2E_FRONTEND_PORT"]))
         if self_test == "sigint":
             raise RunnerInterrupted(2)
         if lane == "live":
@@ -229,6 +235,12 @@ def _run(
             egress = read_proxy_receipt(proxy, proxy_stopped)
             process_stopped = process_stopped and proxy_stopped
             if resources is not None:
+                inbox_removed = True
+                if inbox is not None:
+                    try:
+                        inbox_removed = cleanup_container(inbox)
+                    except BaseException:  # noqa: BLE001
+                        inbox_removed = False
                 runner_receipts_published, export = publish_and_export_artifacts(
                     resources,
                     lane,
@@ -239,6 +251,8 @@ def _run(
                 )
                 try:
                     cleanup = cleanup_resources(resources, process_stopped, lane)
+                    if not inbox_removed:
+                        cleanup["cleanup_container_removed"] = False
                 except BaseException:  # noqa: BLE001 - finalizer must emit conservative facts
                     cleanup = dict.fromkeys(empty_cleanup(), False)
         if deferred:

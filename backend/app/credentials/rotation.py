@@ -26,6 +26,8 @@ from app.models.organization import Tenant
 from app.security import tenant_keys
 from app.security.cipher import TenantKeyError
 from app.security.key_provider import get_active_key_id
+from app.services.account_mail import rotate_settings
+from app.services.account_mail_outbox import rotate_outbox
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +55,9 @@ async def rotate_credentials_to_active_key(
 
     active_key_id = get_active_key_id()
     await tenant_keys.rewrap_all_tenants(session_factory)
+    async with session_factory() as db, db.begin():
+        await rotate_settings(db)
+        await rotate_outbox(db, batch_size)
     stale = Credential.key_id != active_key_id
     if settings.tenant_data_keys_enabled:
         stale = or_(stale, and_(Credential.tenant_id.is_not(None), Credential.is_system.is_(False)))

@@ -45,7 +45,8 @@ def test_membership_writer_inventory_covers_current_and_future_seams() -> None:
         ),
         "backend/app/services/registration_policy.py": (
             "locked_registration_scope(",
-            "include_default=settings.allow_first_user_as_admin",
+            "settings.allow_first_user_as_admin if allow_bootstrap is None else allow_bootstrap",
+            "include_default=bootstrap",
         ),
         "backend/app/services/registration_membership.py": (
             "enrollment.scope.tenant",

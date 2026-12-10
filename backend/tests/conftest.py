@@ -46,7 +46,8 @@ from tests.sqlite_test_engine import (  # noqa: E402
 limiter.enabled = False
 
 password_module._pwd_context = CryptContext(
-    schemes=["bcrypt"],
+    schemes=["bcrypt_sha256", "bcrypt"],
+    bcrypt_sha256__rounds=4,
     deprecated="auto",
     bcrypt__rounds=4,
 )
@@ -74,6 +75,11 @@ async def _clear_database() -> None:
     async with engine.begin() as conn:
         for table in reversed(Base.metadata.sorted_tables):
             await conn.execute(table.delete())
+
+
+@pytest.fixture(autouse=True)
+def _development_registration_contract(monkeypatch):
+    monkeypatch.setattr(settings, "account_mail_signup_enabled", False)
 
 
 @pytest.fixture(autouse=True)

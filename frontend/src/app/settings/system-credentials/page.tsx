@@ -19,6 +19,7 @@ import {
   useSystemCredentials,
 } from '@/lib/hooks/use-credentials'
 import { SettingsShell } from '../_components/settings-shell'
+import { AccountMailPanel } from './account-mail-panel'
 
 export default function SystemCredentialsPage() {
   const t = useTranslations('systemCredentials')
@@ -88,6 +89,8 @@ function SystemCredentialsPageInner() {
         </p>
         <p className="moldy-status-muted-text mt-1">{t('operatorOnly.description')}</p>
       </div>
+
+      <AccountMailPanel />
 
       {isLoading ? (
         <p className="text-sm text-muted-foreground">{t('loading')}</p>

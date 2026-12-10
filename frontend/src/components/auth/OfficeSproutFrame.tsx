@@ -1,10 +1,19 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import Image from 'next/image'
+
+import { LoginStudioRenderer } from './LoginStudioRenderer'
 import { OfficeSproutPortrait, type SproutPose } from './OfficeSproutPortrait'
 import { OfficeSproutSignals } from './office-sprout-signals'
 
-export function OfficeSproutFrame({ children }: { children: ReactNode }) {
+export function OfficeSproutFrame({
+  children,
+  officeLogin = true,
+}: {
+  children: ReactNode
+  officeLogin?: boolean
+}) {
   const frame = useRef<HTMLDivElement>(null)
   const mascot = useRef<HTMLDivElement>(null)
   const [pose, setPose] = useState<SproutPose>({ mode: 'idle' })
@@ -70,12 +79,35 @@ export function OfficeSproutFrame({ children }: { children: ReactNode }) {
     <OfficeSproutSignals.Provider value={signals}>
       <div
         ref={frame}
-        className="auth-card-wrap auth-office-wrap"
+        className={
+          officeLogin ? 'auth-card-wrap auth-office-wrap' : 'auth-card-wrap auth-login-wrap'
+        }
         onFocusCapture={(event) => focus(event.target)}
         onBlurCapture={(event) => focus(event.relatedTarget)}
       >
-        <div ref={mascot} className="auth-office-sprout" aria-hidden>
-          <OfficeSproutPortrait pose={pose} />
+        <div
+          ref={mascot}
+          className={officeLogin ? 'auth-office-sprout' : 'auth-mascot'}
+          aria-hidden
+        >
+          <LoginStudioRenderer pose={pose}>
+            {officeLogin ? (
+              <OfficeSproutPortrait pose={pose} />
+            ) : (
+              <>
+                <div className="auth-mascot-halo" />
+                <Image
+                  src="/moldy-mascot.webp"
+                  alt=""
+                  width={170}
+                  height={170}
+                  className="auth-mascot-image"
+                  draggable={false}
+                  priority
+                />
+              </>
+            )}
+          </LoginStudioRenderer>
         </div>
         {children}
       </div>

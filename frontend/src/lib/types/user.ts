@@ -11,6 +11,8 @@ export interface User {
   is_active?: boolean
   created_at: string
   last_login_at?: string | null
+  email_verified_at?: string | null
+  email_verification_available?: boolean
 }
 
 export interface AuthResponse {
@@ -25,4 +27,10 @@ export interface RefreshResponse {
 export interface AuthErrorDetail {
   code: string
   message: string
+}
+
+export interface SignupChallenge {
+  challenge_id: string
+  expires_at: string
+  resend_after: string
 }

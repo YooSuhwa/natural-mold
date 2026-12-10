@@ -13,7 +13,7 @@ import logging
 import secrets
 import uuid
 from collections.abc import AsyncGenerator
-from contextlib import nullcontext
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from typing import Annotated
 
@@ -60,6 +60,7 @@ class CurrentUser:
     avatar_color: str = "mint"
     avatar_image_url: str | None = None
     is_super_user: bool = False
+    session_version: int = 0
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
@@ -109,7 +110,7 @@ async def _resolve_user(token: str, db: AsyncSession) -> CurrentUser | None:
     with db.no_autoflush:
         async with identity_scope(db, user_id):
             user = await user_service.get_by_id(db, user_id)
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or user.session_version != payload.session_version:
         return None
     return CurrentUser(
         id=user.id,
@@ -121,6 +122,21 @@ async def _resolve_user(token: str, db: AsyncSession) -> CurrentUser | None:
         avatar_color=user.avatar_color,
         avatar_image_url=user.avatar_image_url,
         is_super_user=user.is_super_user,
+        session_version=user.session_version,
+    )
+
+
+async def stream_session_is_current(request: Request, actor: CurrentUser) -> bool:
+    token = _extract_access_token(request)
+    if token is None:
+        return False
+    session_provider = request.app.dependency_overrides.get(get_db, get_db)
+    async with asynccontextmanager(session_provider)() as db:
+        current = await _resolve_user(token, db)
+    return (
+        current is not None
+        and current.id == actor.id
+        and current.session_version == actor.session_version
     )
 
 
@@ -309,5 +325,5 @@ async def verify_csrf(
         payload = decode_token(header, expected_type="csrf")
     except InvalidTokenError as exc:
         raise AppError(code="csrf_mismatch", message="CSRF 검증 실패", status=403) from exc
-    if payload.sub != str(user.id):
+    if payload.sub != str(user.id) or payload.session_version != user.session_version:
         raise AppError(code="csrf_mismatch", message="CSRF 검증 실패", status=403)

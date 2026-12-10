@@ -44,6 +44,7 @@ class TokenPayload(BaseModel):
     iat: int
     jti: str
     is_super_user: bool = False
+    session_version: int = Field(default=0, ge=0, strict=True)
 
 
 _warned_about_missing_secret = False
@@ -93,12 +94,15 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def create_access_token(user_id: uuid.UUID, *, is_super_user: bool = False) -> str:
+def create_access_token(
+    user_id: uuid.UUID, *, is_super_user: bool = False, session_version: int = 0
+) -> str:
     now = _now()
     exp = now + timedelta(minutes=settings.access_token_expire_minutes)
     payload: dict[str, object] = {
         "sub": str(user_id),
         "type": "access",
+        "session_version": session_version,
         "is_super_user": is_super_user,
         "iat": int(now.timestamp()),
         "exp": int(exp.timestamp()),
@@ -107,7 +111,7 @@ def create_access_token(user_id: uuid.UUID, *, is_super_user: bool = False) -> s
     return _encode(payload)
 
 
-def create_refresh_token(user_id: uuid.UUID) -> tuple[str, str, str]:
+def create_refresh_token(user_id: uuid.UUID, *, session_version: int = 0) -> tuple[str, str, str]:
     """Mint a refresh token.
 
     Returns ``(token, jti, sha256_hex)`` so the caller can persist the
@@ -120,6 +124,7 @@ def create_refresh_token(user_id: uuid.UUID) -> tuple[str, str, str]:
     payload: dict[str, object] = {
         "sub": str(user_id),
         "type": "refresh",
+        "session_version": session_version,
         "iat": int(now.timestamp()),
         "exp": int(exp.timestamp()),
         "jti": jti,
@@ -129,12 +134,13 @@ def create_refresh_token(user_id: uuid.UUID) -> tuple[str, str, str]:
     return token, jti, digest
 
 
-def create_csrf_token(user_id: uuid.UUID) -> str:
+def create_csrf_token(user_id: uuid.UUID, *, session_version: int = 0) -> str:
     now = _now()
     exp = now + timedelta(minutes=settings.csrf_token_expire_minutes)
     payload: dict[str, object] = {
         "sub": str(user_id),
         "type": "csrf",
+        "session_version": session_version,
         "iat": int(now.timestamp()),
         "exp": int(exp.timestamp()),
         "jti": uuid.uuid4().hex,

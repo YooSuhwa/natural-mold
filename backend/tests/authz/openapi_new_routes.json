@@ -4545,6 +4545,81 @@
         ]
       }
     },
+    "/api/auth/me/email-verification/confirm": {
+      "post": {
+        "operationId": "confirm_verification_api_auth_me_email_verification_confirm_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyConfirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm Verification",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/me/email-verification/request": {
+      "post": {
+        "operationId": "request_verification_api_auth_me_email_verification_request_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Request Verification",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/auth/me/profile": {
       "patch": {
         "operationId": "update_profile_endpoint_api_auth_me_profile_patch",
@@ -4586,6 +4661,74 @@
         ]
       }
     },
+    "/api/auth/password-reset/confirm": {
+      "post": {
+        "operationId": "confirm_password_reset_api_auth_password_reset_confirm_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetConfirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm Password Reset",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/password-reset/request": {
+      "post": {
+        "operationId": "request_password_reset_api_auth_password_reset_request_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Request Password Reset",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/auth/refresh": {
       "post": {
         "description": "Rotate the refresh cookie. No CSRF — cookie alone authorizes.",
@@ -4610,13 +4753,61 @@
     },
     "/api/auth/register": {
       "post": {
-        "description": "Create an account + auto-login (cookies + body CSRF).\n\nFirst user signed up becomes ``is_super_user=true`` when\n``allow_first_user_as_admin`` is enabled. See ADR-016 §8.4 for\noperational guidance on disabling this in production.",
         "operationId": "register_endpoint_api_auth_register_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SignupChallengeResponse"
+                    }
+                  ],
+                  "title": "Response Register Endpoint Api Auth Register Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register Endpoint",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/register/confirm": {
+      "post": {
+        "operationId": "confirm_signup_api_auth_register_confirm_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmSignupRequest"
               }
             }
           },
@@ -4644,7 +4835,48 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Register Endpoint",
+        "summary": "Confirm Signup",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/register/resend": {
+      "post": {
+        "operationId": "resend_signup_api_auth_register_resend_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignupChallengeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignupChallengeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resend Signup",
         "tags": [
           "auth"
         ]
@@ -25987,6 +26219,149 @@
         ]
       }
     },
+    "/api/system/account-mail": {
+      "delete": {
+        "operationId": "disable_api_system_account_mail_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountMailView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Disable",
+        "tags": [
+          "account-mail"
+        ]
+      },
+      "get": {
+        "operationId": "read_setting_api_system_account_mail_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountMailView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Setting",
+        "tags": [
+          "account-mail"
+        ]
+      }
+    },
+    "/api/system/account-mail/activate": {
+      "post": {
+        "operationId": "activate_candidate_api_system_account_mail_activate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmCandidate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountMailView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Activate Candidate",
+        "tags": [
+          "account-mail"
+        ]
+      }
+    },
+    "/api/system/account-mail/candidate": {
+      "put": {
+        "operationId": "save_candidate_api_system_account_mail_candidate_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveCandidate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountMailView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Candidate",
+        "tags": [
+          "account-mail"
+        ]
+      }
+    },
+    "/api/system/account-mail/test": {
+      "post": {
+        "operationId": "send_test_api_system_account_mail_test_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountMailView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Send Test",
+        "tags": [
+          "account-mail"
+        ]
+      }
+    },
     "/api/system/status": {
       "get": {
         "operationId": "get_system_status_api_system_status_get",
@@ -34280,6 +34655,62 @@
       "title": "AccessRequestView",
       "type": "object"
     },
+    "AccountMailView": {
+      "properties": {
+        "active_from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Active From"
+        },
+        "candidate_from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Candidate From"
+        },
+        "status": {
+          "default": "unset",
+          "title": "Status",
+          "type": "string"
+        },
+        "test_recipient": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Test Recipient"
+        },
+        "tested_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tested At"
+        }
+      },
+      "title": "AccountMailView",
+      "type": "object"
+    },
     "ActiveOrganizationRequest": {
       "additionalProperties": false,
       "properties": {
@@ -40957,6 +41388,46 @@
         }
       },
       "title": "Condition",
+      "type": "object"
+    },
+    "ConfirmCandidate": {
+      "properties": {
+        "receipt": {
+          "format": "password",
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Receipt",
+          "type": "string",
+          "writeOnly": true
+        }
+      },
+      "required": [
+        "receipt"
+      ],
+      "title": "ConfirmCandidate",
+      "type": "object"
+    },
+    "ConfirmSignupRequest": {
+      "properties": {
+        "challenge_id": {
+          "format": "uuid",
+          "title": "Challenge Id",
+          "type": "string"
+        },
+        "code": {
+          "format": "password",
+          "maxLength": 6,
+          "minLength": 6,
+          "title": "Code",
+          "type": "string",
+          "writeOnly": true
+        }
+      },
+      "required": [
+        "challenge_id",
+        "code"
+      ],
+      "title": "ConfirmSignupRequest",
       "type": "object"
     },
     "Context": {
@@ -59123,7 +59594,6 @@
       "type": "object"
     },
     "RegisterRequest": {
-      "description": "POST /api/auth/register payload.",
       "properties": {
         "display_name": {
           "anyOf": [
@@ -59555,6 +60025,46 @@
         "updated_at"
       ],
       "title": "ResearchSearchPolicyView",
+      "type": "object"
+    },
+    "ResetConfirm": {
+      "properties": {
+        "password": {
+          "format": "password",
+          "maxLength": 128,
+          "minLength": 8,
+          "title": "Password",
+          "type": "string",
+          "writeOnly": true
+        },
+        "token": {
+          "format": "password",
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Token",
+          "type": "string",
+          "writeOnly": true
+        }
+      },
+      "required": [
+        "token",
+        "password"
+      ],
+      "title": "ResetConfirm",
+      "type": "object"
+    },
+    "ResetRequest": {
+      "properties": {
+        "email": {
+          "format": "email",
+          "title": "Email",
+          "type": "string"
+        }
+      },
+      "required": [
+        "email"
+      ],
+      "title": "ResetRequest",
       "type": "object"
     },
     "ResourceOriginSummaryOut": {
@@ -64073,6 +64583,30 @@
       "title": "RuntimePolicyV1",
       "type": "object"
     },
+    "SaveCandidate": {
+      "properties": {
+        "api_key": {
+          "format": "password",
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Api Key",
+          "type": "string",
+          "writeOnly": true
+        },
+        "sender": {
+          "maxLength": 320,
+          "minLength": 1,
+          "title": "Sender",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sender",
+        "api_key"
+      ],
+      "title": "SaveCandidate",
+      "type": "object"
+    },
     "SaveOfficeAppearance": {
       "additionalProperties": false,
       "properties": {
@@ -64357,6 +64891,46 @@
         "shared_at"
       ],
       "title": "SharedConversationView",
+      "type": "object"
+    },
+    "SignupChallengeRequest": {
+      "properties": {
+        "challenge_id": {
+          "format": "uuid",
+          "title": "Challenge Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "challenge_id"
+      ],
+      "title": "SignupChallengeRequest",
+      "type": "object"
+    },
+    "SignupChallengeResponse": {
+      "properties": {
+        "challenge_id": {
+          "format": "uuid",
+          "title": "Challenge Id",
+          "type": "string"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "title": "Expires At",
+          "type": "string"
+        },
+        "resend_after": {
+          "format": "date-time",
+          "title": "Resend After",
+          "type": "string"
+        }
+      },
+      "required": [
+        "challenge_id",
+        "expires_at",
+        "resend_after"
+      ],
+      "title": "SignupChallengeResponse",
       "type": "object"
     },
     "SkillBrief": {
@@ -74587,6 +75161,23 @@
           "title": "Email",
           "type": "string"
         },
+        "email_verification_available": {
+          "default": false,
+          "title": "Email Verification Available",
+          "type": "boolean"
+        },
+        "email_verified_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Email Verified At"
+        },
         "id": {
           "format": "uuid",
           "title": "Id",
@@ -74666,6 +75257,60 @@
         "type"
       ],
       "title": "ValidationError",
+      "type": "object"
+    },
+    "VerifyConfirm": {
+      "properties": {
+        "code": {
+          "format": "password",
+          "maxLength": 6,
+          "minLength": 6,
+          "title": "Code",
+          "type": "string",
+          "writeOnly": true
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "title": "VerifyConfirm",
+      "type": "object"
+    },
+    "VerifyRequest": {
+      "properties": {
+        "password": {
+          "format": "password",
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Password",
+          "type": "string",
+          "writeOnly": true
+        }
+      },
+      "required": [
+        "password"
+      ],
+      "title": "VerifyRequest",
+      "type": "object"
+    },
+    "VerifyView": {
+      "properties": {
+        "expires_at": {
+          "format": "date-time",
+          "title": "Expires At",
+          "type": "string"
+        },
+        "resend_after": {
+          "format": "date-time",
+          "title": "Resend After",
+          "type": "string"
+        }
+      },
+      "required": [
+        "expires_at",
+        "resend_after"
+      ],
+      "title": "VerifyView",
       "type": "object"
     },
     "VideoPart": {

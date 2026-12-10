@@ -62,7 +62,9 @@ async def get_by_id(db: AsyncSession, user_id: uuid.UUID) -> User | None:
     return (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
 
 
-async def get_by_email(db: AsyncSession, email: str) -> User | None:
+async def get_by_email(
+    db: AsyncSession, email: str, *, lock_for_update: bool = False
+) -> User | None:
     """Case-insensitive email lookup using the existing UNIQUE index.
 
     All writes funnel through ``create_user`` which lowercases — so the
@@ -71,9 +73,10 @@ async def get_by_email(db: AsyncSession, email: str) -> User | None:
     needing a functional/expression index.
     """
 
-    return (
-        await db.execute(select(User).where(User.email == email.strip().lower()))
-    ).scalar_one_or_none()
+    query = select(User).where(User.email == email.strip().lower())
+    if lock_for_update:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    return await db.scalar(query)
 
 
 async def email_exists(db: AsyncSession, email: str) -> bool:

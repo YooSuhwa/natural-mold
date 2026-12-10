@@ -9,6 +9,7 @@ import { QueryProvider } from '@/lib/providers/query-provider'
 import { OrgContextProvider } from '@/lib/providers/org-context-provider'
 import { useSession } from '@/lib/auth/session'
 import { takeOfficeReturn } from '@/lib/auth/office-return'
+import { isPublicAuthPage } from '@/lib/auth/public-pages'
 import { AppSidebar } from '@/components/layout/app-sidebar'
 import { SettingsSidebar } from '@/components/layout/settings-sidebar'
 import { AppHeader } from '@/components/layout/app-header'
@@ -16,7 +17,6 @@ import { OnboardingDialog } from '@/components/auth/OnboardingDialog'
 import { AssistantSideChatProvider } from '@/components/agent/assistant-side-chat-provider'
 
 const BARE_ROUTE_PREFIXES = ['/shared/', '/invite/'] as const
-const BARE_ROUTES = new Set<string>(['/login', '/register'])
 
 function OfficeLoginReturn() {
   const { data: user } = useSession()
@@ -38,7 +38,7 @@ export function AppLayout({
   const pathname = usePathname()
   const t = useTranslations('common.a11y')
   const isBare =
-    (pathname ? BARE_ROUTES.has(pathname) : false) ||
+    (pathname ? isPublicAuthPage(pathname) : false) ||
     BARE_ROUTE_PREFIXES.some((prefix) => pathname?.startsWith(prefix))
   const isSettingsRoute = pathname === '/settings' || pathname?.startsWith('/settings/')
 

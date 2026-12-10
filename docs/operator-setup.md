@@ -15,9 +15,11 @@ ADR-016 §8.4 / HANDOFF #2.
 | `APP_ENV` | `production` | — |
 | `JWT_SECRET` | 32+ 자 랜덤 문자열 | `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
 | `COOKIE_SECURE` | `true` | — (HTTPS 필수) |
-| `ALLOW_FIRST_USER_AS_ADMIN` | `false` | 운영자 계정 생성 후 즉시 |
+| `ALLOW_FIRST_USER_AS_ADMIN` | `false` | 운영 배포에서 항상 비활성 |
 | `CORS_ALLOWED_ORIGINS` | 실제 프론트 origin 콤마 구분 | 예: `https://moldy.example.com,https://staging.moldy.example.com` |
 | `ENCRYPTION_KEYS` | 64자 hex 키 (콤마 구분) | `python -c "import secrets; print(secrets.token_hex(32))"` |
+| `ACCOUNT_PUBLIC_ORIGIN` | 운영 `https://moldyai.com`, 스테이징은 별도 HTTPS 주소 | 재설정 링크를 만드는 기준 주소 |
+| `ACCOUNT_MAIL_TEST_RECIPIENT` | 운영자가 접근할 시험 수신 주소 | 관리자 화면 시험 메일의 허용된 수신자 |
 
 내부 구간(Postgres, OpenFGA, OpenBao) TLS 설정은 [7. 내부 구간 TLS와 인증서](#7-내부-구간-tls와-인증서)를
 따릅니다. `APP_ENV=production`에서는 이 설정도 부팅 검증 대상입니다.
@@ -61,15 +63,73 @@ Fix the above and restart, or set APP_ENV=dev to bypass
 
 ## 4. 첫 운영자 계정 부트스트랩
 
-`ALLOW_FIRST_USER_AS_ADMIN=true`가 켜진 상태로만 자동 승격이 동작합니다.
-운영자 계정 생성 절차:
+운영 DB에 마이그레이션을 적용한 뒤, 배포 관리자만 접근하는 셸에서 실행합니다.
+서버와 같은 DB 설정을 사용하세요.
 
-1. 일시적으로 `ALLOW_FIRST_USER_AS_ADMIN=true` + `APP_ENV=dev`로 부팅
-2. `/api/auth/register`로 운영자 계정 1건 생성 — 자동으로 `is_super_user=true`
-3. 즉시 `ALLOW_FIRST_USER_AS_ADMIN=false` + `APP_ENV=production`으로 재부팅
-4. 이후 등록되는 모든 user는 평민. super_user 부여는 운영자가 DB / 어드민 API로 수동
+```bash
+cd backend
+uv run python -m app.seed.first_operator --email operator@example.com --name "첫 운영자"
+```
+
+명령은 비밀번호를 터미널에서 숨겨 입력받고, 운영자 계정과 기본 회사·조직
+멤버십을 한 트랜잭션에서 생성합니다. 이미 플랫폼 운영자가 있거나 이메일이
+등록돼 있으면 종료합니다. 운영 배포에서 `ALLOW_FIRST_USER_AS_ADMIN=false`를 유지합니다.
+
+운영자로 로그인한 뒤 **설정 → 시스템 자격증명 → 계정 메일**에서 발송 키와 발신 주소를
+후보로 저장합니다. 시험 메일의 확인값을 입력해 활성화하고, 실제 로그인 도메인에서 생성된
+재설정 링크가 같은 HTTPS 사이트로 돌아가는지 확인합니다. `ACCOUNT_MAIL_ISSUANCE_PAUSED=true`는
+새 메일 발급을 멈춥니다. 이미 받은 유효 코드와 링크는 계속 확인할 수 있습니다.
+
+기존 인스턴스를 전환할 때는 새 인증 API와 프런트가 모두 배포될 때까지 가입을 닫습니다.
+모든 서버가 토큰의 세션 버전을 검증한 뒤 재설정을 엽니다. 이전 버전 서버로 복귀하면
+폐기한 접근 토큰을 다시 받아들일 수 있으므로 발급 중단으로 대응합니다.
+
+### 이메일을 아직 확인하지 않은 계정의 복구
+
+`support@moldyai.com`으로 접수된 요청은 별도로 확인한 기존 연락 수단을
+통해 계정 소유를 확인합니다. 문의 주소나 조직 소속만으로는 승인할 수
+없습니다. 독립적으로 확인하지 못한 요청은 보류합니다.
+
+확인이 끝나면 배포 셸의 비공개 터미널에서 아래 명령을 실행합니다.
+
+```bash
+cd backend
+uv run python -m app.seed.support_recovery \
+  --operator operator@example.com --account member@example.com \
+  --ticket MOLDY-123 --ownership-verified
+```
+
+링크는 30분 동안 한 번만 유효합니다. 확인된 별도 연락 수단으로 전달하고
+문의 티켓에는 링크 원문이나 비밀번호를 남기지 않습니다. 사용자에게는 새
+비밀번호로 로그인한 뒤 계정 설정에서 기존 이메일을 확인하도록 안내합니다.
 
 ---
+
+### 스테이징 계정 메일 검수
+
+릴리스 작업이 검수할 커밋으로 HTTPS 스테이징을 띄운다. 이 실행에만 쓰는 DB와 테스트 계정을 사용하고, 계정 메일 설정을 관리자 화면에서 활성화한다. 복구 링크의 `ACCOUNT_PUBLIC_ORIGIN`은 이 스테이징의 프런트 origin으로 설정한다. 릴리스 작업은 테스트 성공·실패·미실행 모두에서 자신이 띄운 인스턴스와 DB를 정리하고 그 결과를 남긴다. Resend 수신함은 서비스의 보관 기간을 따른다.
+
+스테이징 앞단에서 `/.well-known/moldy-account-e2e.json`을 인증 없이 제공한다. 배포 시 생성한 JSON에 체크아웃한 `commit`, 이 검수 인스턴스의 `deploymentId`, HTTPS `apiOrigin`을 넣는다. 이 파일은 검수 인스턴스에만 제공한다. 러너는 체크아웃 및 배포 기록이 일치할 때만 브라우저를 연다.
+
+| 실행 환경 변수 | 값 |
+|---|---|
+| `ACCOUNT_E2E_STAGING_ORIGIN` | 스테이징 프런트의 HTTPS origin |
+| `ACCOUNT_E2E_STAGING_API_ORIGIN` | 별도 HTTPS API origin. 프런트와 같으면 생략 |
+| `ACCOUNT_E2E_COMMIT`, `ACCOUNT_E2E_DEPLOYMENT_ID` | 배포 기록과 같은 40자리 Git SHA, 검수 배포 식별자 |
+| `ACCOUNT_E2E_STAGING_FROM` | 몰디에 등록한 발신 이메일 주소 |
+| `RESEND_E2E_INBOX_DOMAIN` | Resend에서 제공한 기본 테스트 수신 도메인 |
+| `RESEND_E2E_API_KEY` | 신뢰하는 릴리스 러너에 주입하는 수신·사용량 조회 키 |
+| `ACCOUNT_E2E_EMAIL_RESERVE` | 테스트 메일 4건을 제외하고 고객용으로 남겨둘 일·월 최소 건수 |
+| `ACCOUNT_E2E_STATE_DIR` | 같은 Resend 계정의 검수가 꾸준히 공유하는 전용 상태 디렉터리의 절대 경로 |
+
+검수할 커밋에서 의존성과 Playwright Chromium을 설치한 뒤 릴리스 작업에서 한 번 실행한다.
+
+```bash
+cd frontend
+bun --no-env-file e2e/staging/account-mail.mts
+```
+
+러너는 UTC 날짜별로 한 번만 실행한다. 동일 커밋의 성공 기록이 있거나 잔여 한도가 부족하면 `not_run`과 종료 코드 75를 반환한다. 메일 수신 실패, 확인 화면 실패, 세션 폐기 실패는 종료 코드 1로 구분한다. 성공 결과에는 실행 ID·커밋·경과 시간만 포함한다. 출시 판단에는 해당 커밋의 성공 기록과 릴리스 작업의 정리 기록을 함께 사용한다. [메일 검수 기획](exec-plans/active/2026-12-10-account-security-resend-login.md#32-사람이-개입하지-않는-가입복구-e2e)
 
 ## 5. 마이그레이션
 

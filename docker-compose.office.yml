@@ -22,6 +22,7 @@ services:
     build:
       args:
         NEXT_PUBLIC_API_BASE_URL: ${MOLDY_OFFICE_ORIGIN:-http://localhost:${MOLDY_OFFICE_PORT:-8080}}
+        NEXT_PUBLIC_MOLDY_LOGIN_3D: ${NEXT_PUBLIC_MOLDY_LOGIN_3D:-false}
     environment:
       NEXT_PUBLIC_API_BASE_URL: ${MOLDY_OFFICE_ORIGIN:-http://localhost:${MOLDY_OFFICE_PORT:-8080}}
 

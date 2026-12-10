@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Final, Literal
 from uuid import UUID
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.authz.config import AuthzSettings
@@ -237,6 +237,15 @@ class Settings(AuthzSettings):
     cookie_samesite: Literal["lax", "strict", "none"] = "lax"
     cookie_domain: str | None = None
     allow_first_user_as_admin: bool = True
+
+    account_mail_bootstrap: bool = False
+    account_mail_issuance_paused: bool = False
+    account_mail_signup_enabled: bool = True
+    account_mail_local_smtp_port: int = Field(default=0, ge=0, le=65535)
+    account_mail_test_recipient: str = ""
+    account_public_origin: str = ""
+    resend_api_key: SecretStr = SecretStr("")
+    resend_from: str = ""
 
     e2e_seed_user_enabled: bool = False
     e2e_user_email: str = "playwright-e2e@moldy.dev"
