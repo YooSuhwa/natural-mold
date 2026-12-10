@@ -15,7 +15,9 @@ from app.models.user import User
 from app.services import account_password_reset
 
 
-async def test_a_reset_link_can_only_replace_the_password_once(monkeypatch: pytest.MonkeyPatch):
+async def test_a_reset_link_is_consumed_by_only_one_concurrent_request(
+    monkeypatch: pytest.MonkeyPatch,
+):
     engine = create_async_engine(settings.database_url)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     token = "ar_" + uuid4().hex

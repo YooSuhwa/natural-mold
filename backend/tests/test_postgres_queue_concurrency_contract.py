@@ -44,6 +44,7 @@ def test_queue_concurrency_runner_selects_reviewed_queue_and_steering_cases(
             "-q",
             "-p",
             "tests.postgres_execution_plugin",
+            "tests/integration/test_account_reset_concurrency.py",
             "tests/integration/test_builder_finalization_concurrency.py",
             "tests/integration/test_conversation_queue_concurrency.py",
             "tests/integration/test_conversation_job_transaction.py",
