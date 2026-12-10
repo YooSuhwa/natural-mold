@@ -77,6 +77,35 @@ export function useRegister() {
   return { register, confirm, resend }
 }
 
+export function useRequestPasswordReset() {
+  return useMutation({ mutationFn: authApi.requestPasswordReset, gcTime: 0 })
+}
+
+export function useConfirmPasswordReset() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ token, password }: { token: string; password: string }) =>
+      authApi.confirmPasswordReset(token, password),
+    gcTime: 0,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY })
+    },
+  })
+}
+
+export function useAccountEmailVerification() {
+  const queryClient = useQueryClient()
+  const request = useMutation({ mutationFn: authApi.requestEmailVerification, gcTime: 0 })
+  const confirm = useMutation({
+    mutationFn: authApi.confirmEmailVerification,
+    gcTime: 0,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY })
+    },
+  })
+  return { request, confirm }
+}
+
 export function useLogout() {
   const router = useRouter()
   const queryClient = useQueryClient()

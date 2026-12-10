@@ -1,15 +1,9 @@
 import { apiFetch, apiUpload } from '@/lib/api/client'
-import type { AuthResponse, RefreshResponse, User } from '@/lib/types/user'
+import type { AuthResponse, RefreshResponse, SignupChallenge, User } from '@/lib/types/user'
 
 export interface LoginPayload {
   email: string
   password: string
-}
-
-export interface SignupChallenge {
-  challenge_id: string
-  expires_at: string
-  resend_after: string
 }
 
 export interface RegisterPayload {

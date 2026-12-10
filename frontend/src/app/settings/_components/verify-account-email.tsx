@@ -1,18 +1,16 @@
 'use client'
 
 import { useState, type FormEvent } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import { useTranslations } from 'next-intl'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { authApi } from '@/lib/api/auth'
 import { ApiError } from '@/lib/api/client'
-import { SESSION_QUERY_KEY } from '@/lib/auth/session'
+import { useAccountEmailVerification } from '@/lib/hooks/useAuth'
 
 export function VerifyAccountEmail({ verified, email }: { verified: boolean; email: string }) {
   const t = useTranslations('auth.verifyAccount')
-  const query = useQueryClient()
+  const { request, confirm } = useAccountEmailVerification()
   const [stage, setStage] = useState<'closed' | 'password' | 'code'>('closed')
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
@@ -39,17 +37,18 @@ export function VerifyAccountEmail({ verified, email }: { verified: boolean; ema
     setError('')
     try {
       if (stage === 'password') {
-        await authApi.requestEmailVerification(input)
+        await request.mutateAsync(input)
         setStage('code')
       } else {
-        await authApi.confirmEmailVerification(input)
+        await confirm.mutateAsync(input)
         setConfirmed(true)
-        void query.invalidateQueries({ queryKey: SESSION_QUERY_KEY })
       }
       setInput('')
     } catch (failure) {
       setError(failure instanceof ApiError ? failure.message : t('failed'))
     } finally {
+      request.reset()
+      confirm.reset()
       setBusy(false)
     }
   }

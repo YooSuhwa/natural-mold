@@ -7,6 +7,7 @@ import { useContext, useState, type FormEvent } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { rememberRecoveryEmail } from '@/lib/auth/entry-state'
 
 import { AuthAlert } from './AuthAlert'
 import { mapAuthError } from './auth-errors'
@@ -105,13 +106,7 @@ export function LoginForm({
               <Link
                 href="/forgot-password"
                 className="text-xs text-primary-strong hover:underline"
-                onClick={() => {
-                  try {
-                    if (email) sessionStorage.setItem('moldy.recovery-email', email)
-                  } catch {
-                    return
-                  }
-                }}
+                onClick={() => rememberRecoveryEmail(email)}
               >
                 {t('auth.login.forgotPassword')}
               </Link>

@@ -28,3 +28,9 @@ export interface AuthErrorDetail {
   code: string
   message: string
 }
+
+export interface SignupChallenge {
+  challenge_id: string
+  expires_at: string
+  resend_after: string
+}

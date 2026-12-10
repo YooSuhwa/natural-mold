@@ -7,35 +7,10 @@ import { useTranslations } from 'next-intl'
 import { RegisterForm } from '@/components/auth/RegisterForm'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import type { SignupChallenge } from '@/lib/api/auth'
+import type { SignupChallenge } from '@/lib/types/user'
+import { restoreChallenge, storeChallenge } from '@/lib/auth/entry-state'
 import { ApiError } from '@/lib/api/client'
 import { useRegister } from '@/lib/hooks/useAuth'
-
-const signupState = 'moldy.signup-verification'
-function restoreChallenge(): SignupChallenge | null {
-  if (typeof window === 'undefined') return null
-  try {
-    const stored = JSON.parse(sessionStorage.getItem(signupState) ?? 'null')
-    if (
-      typeof stored?.challenge_id === 'string' &&
-      typeof stored.resend_after === 'string' &&
-      typeof stored.expires_at === 'string'
-    )
-      return stored as SignupChallenge
-  } catch {
-    return null
-  }
-  return null
-}
-
-function storeChallenge(challenge: SignupChallenge | null) {
-  try {
-    if (challenge) sessionStorage.setItem(signupState, JSON.stringify(challenge))
-    else sessionStorage.removeItem(signupState)
-  } catch {
-    return
-  }
-}
 
 function RegisterPageInner() {
   const { register, confirm, resend } = useRegister()

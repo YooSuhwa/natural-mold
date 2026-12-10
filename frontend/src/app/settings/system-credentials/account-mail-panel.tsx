@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useTranslations } from 'next-intl'
+import { useFormatter, useTranslations } from 'next-intl'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -43,6 +43,7 @@ function changeSetting(action: MailAction) {
 
 export function AccountMailPanel() {
   const t = useTranslations('systemCredentials.accountMail')
+  const format = useFormatter()
   const queryClient = useQueryClient()
   const { data, isError } = useQuery({
     queryKey,
@@ -96,7 +97,14 @@ export function AccountMailPanel() {
             {data.candidate_from ? <p>{t('candidate', { from: data.candidate_from })}</p> : null}
             <p>{t(`status.${data.status}`)}</p>
             {data.tested_at ? (
-              <p>{t('testedAt', { at: new Date(data.tested_at).toLocaleString() })}</p>
+              <p>
+                {t('testedAt', {
+                  at: format.dateTime(new Date(data.tested_at), {
+                    dateStyle: 'medium',
+                    timeStyle: 'medium',
+                  }),
+                })}
+              </p>
             ) : null}
           </div>
           <form onSubmit={save} className="grid gap-2 max-w-md">
