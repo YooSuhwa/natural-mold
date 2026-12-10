@@ -2,7 +2,6 @@
 
 import { EyeIcon, EyeOffIcon, Loader2Icon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import Link from 'next/link'
 import { useContext, useState, type FormEvent } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -103,13 +102,13 @@ export function LoginForm({
               <label htmlFor="login-password" className="text-sm font-medium">
                 {t('auth.login.password')}
               </label>
-              <Link
+              <a
                 href="/forgot-password"
                 className="text-xs text-primary-strong hover:underline"
                 onClick={() => rememberRecoveryEmail(email)}
               >
                 {t('auth.login.forgotPassword')}
-              </Link>
+              </a>
             </div>
             <div className="relative">
               <Input

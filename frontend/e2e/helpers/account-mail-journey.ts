@@ -187,6 +187,16 @@ export async function verifyAccountMail({
     onStage?.('reset_request')
     const resetPage = await recovery.newPage()
     await resetPage.goto(`${baseURL}/login`)
+    if (checkLocalSignupInput) {
+      await resetPage.locator('#login-email').fill(email)
+      await resetPage.getByRole('link', { name: '비밀번호 찾기' }).click()
+      await expect(resetPage).toHaveURL(/\/forgot-password$/)
+      await expect(resetPage.getByLabel('가입한 이메일')).toHaveValue(email)
+      await resetPage.reload()
+      await expect(resetPage.getByLabel('가입한 이메일')).toHaveValue(email)
+      await resetPage.getByRole('link', { name: '로그인으로 돌아가기' }).click()
+      await expect(resetPage).toHaveURL(/\/login$/)
+    }
     await tabTo(resetPage, resetPage.locator('#login-email'))
     await resetPage.keyboard.type(email)
     await tabTo(resetPage, resetPage.getByRole('link', { name: '비밀번호 찾기' }))

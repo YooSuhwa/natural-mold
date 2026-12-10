@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { takeRecoveryEmail } from '@/lib/auth/entry-state'
+import { readRecoveryEmail, rememberRecoveryEmail } from '@/lib/auth/entry-state'
 import { useRequestPasswordReset } from '@/lib/hooks/useAuth'
 
 export function ForgotPasswordForm() {
@@ -16,7 +16,7 @@ export function ForgotPasswordForm() {
   const [state, setState] = useState<'idle' | 'working' | 'sent' | 'error'>('idle')
 
   useEffect(() => {
-    const previous = takeRecoveryEmail()
+    const previous = readRecoveryEmail()
     if (previous) queueMicrotask(() => setEmail((current) => current || previous))
   }, [])
 
@@ -25,6 +25,7 @@ export function ForgotPasswordForm() {
     setState('working')
     try {
       await requestReset.mutateAsync(email)
+      rememberRecoveryEmail('')
       setState('sent')
     } catch {
       setState('error')
@@ -68,7 +69,11 @@ export function ForgotPasswordForm() {
         </form>
       )}
       <div className="flex flex-wrap items-center gap-4 text-sm">
-        <Link href="/login" className="text-primary-strong hover:underline">
+        <Link
+          href="/login"
+          className="text-primary-strong hover:underline"
+          onClick={() => rememberRecoveryEmail('')}
+        >
           {t('login')}
         </Link>
         <a href="mailto:support@moldyai.com" className="text-primary-strong hover:underline">

@@ -47,16 +47,15 @@ const recoveryEmail = 'moldy.recovery-email'
 export function rememberRecoveryEmail(email: string) {
   try {
     if (email) sessionStorage.setItem(recoveryEmail, email)
+    else sessionStorage.removeItem(recoveryEmail)
   } catch {
     return
   }
 }
 
-export function takeRecoveryEmail(): string | null {
+export function readRecoveryEmail(): string | null {
   try {
-    const email = sessionStorage.getItem(recoveryEmail)
-    sessionStorage.removeItem(recoveryEmail)
-    return email
+    return sessionStorage.getItem(recoveryEmail)
   } catch {
     return null
   }
