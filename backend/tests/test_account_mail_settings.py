@@ -112,9 +112,10 @@ async def test_explicit_local_bootstrap_respects_disable_and_key_rotation(monkey
             await account_mail.rotate_settings(db)
             assert row.candidate_key_id == row.active_key_id != old_id
             active = [key_provider.get_active_key()]
-            assert row.candidate is not None and row.active is not None
-            assert cipher.decrypt(row.candidate, active) == "re_local_key"
-            assert cipher.decrypt(row.active, active) == "re_local_key"
+            candidate, active_key = row.candidate, row.active
+            assert candidate is not None and active_key is not None
+            assert cipher.decrypt(candidate, active) == "re_local_key"
+            assert cipher.decrypt(active_key, active) == "re_local_key"
 
             row.active = None
             account_mail.clear_candidate(row, "disabled")

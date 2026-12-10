@@ -61,8 +61,9 @@ async def request_reset(db: AsyncSession, email: str, request: Request) -> None:
         previous = user.password_reset_expires_at
         if previous is None or now - (previous.replace(tzinfo=UTC) - _VALIDITY) >= _INTERVAL:
             token = "ar_" + token_urlsafe(32)
+            expires_at = now + _VALIDITY
             user.password_reset_token = _digest(token)
-            user.password_reset_expires_at = now + _VALIDITY
+            user.password_reset_expires_at = expires_at
             await account_mail_outbox.cancel_messages(db, user.id)
             link = f"{origin}/reset-password#{token}"
             await account_mail_outbox.queue_message(
@@ -74,7 +75,7 @@ async def request_reset(db: AsyncSession, email: str, request: Request) -> None:
                     "아래 주소를 열어 새 비밀번호를 설정해 주세요. 링크는 30분간 유효합니다.\n\n"
                     f"{link}\n\n재설정을 요청하지 않았다면 이 메일을 무시해 주세요."
                 ),
-                expires_at=user.password_reset_expires_at,
+                expires_at=expires_at,
             )
     await db.commit()
 

@@ -13,7 +13,10 @@ from tests.sqlite_test_engine import TestSession
 
 async def test_first_operator_is_created_with_default_memberships_and_only_once():
     account = RegisterRequest(
-        email="operator@example.com", display_name="첫 운영자", password="test-only-password"
+        email="operator@example.com",
+        display_name="첫 운영자",
+        name=None,
+        password="test-only-password",
     )
     async with TestSession() as db:
         default = await seed_registration_default(db)

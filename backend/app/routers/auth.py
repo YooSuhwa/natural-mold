@@ -71,7 +71,6 @@ async def register_endpoint(
         await bind_platform(db, "auth.email_signup")
         return await account_signup.start(db, payload, request)
 
-    # Existing isolated dev fixtures still exercise immediate membership registration.
     await get_identity_db(db)
     await refuse_sso_domain_signup(db, payload.email)
     registration = await auth_service.register(db, payload, request)

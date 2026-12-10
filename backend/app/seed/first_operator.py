@@ -60,7 +60,9 @@ def main() -> None:
     if password != getpass("비밀번호 확인: "):
         parser.exit(2, "두 비밀번호가 일치하지 않습니다.\n")
     try:
-        account = RegisterRequest(email=args.email, display_name=args.name, password=password)
+        account = RegisterRequest(
+            email=args.email, display_name=args.name, name=None, password=password
+        )
     except ValidationError:
         parser.exit(2, "이메일, 표시 이름, 비밀번호 형식을 확인해 주세요.\n")
     try:

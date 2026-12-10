@@ -1,8 +1,8 @@
 from dataclasses import dataclass
 from email.message import EmailMessage
 
-import anyio
 import httpx
+from anyio.to_thread import run_sync
 
 from app.config import settings
 from app.exceptions import ExternalServiceError
@@ -32,7 +32,7 @@ async def deliver(message: AccountEmail, *, sender: str, api_key: str) -> None:
                 ) as client:
                     client.send_message(mail)
 
-            await anyio.to_thread.run_sync(send_local)
+            await run_sync(send_local)
             return
 
         async with httpx.AsyncClient(timeout=8, follow_redirects=False) as client:
