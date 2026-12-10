@@ -33,7 +33,7 @@ class DefaultEnrollment:
 
 
 async def enroll_default_organization(
-    db: AsyncSession, enrollment: DefaultEnrollment, request: Request
+    db: AsyncSession, enrollment: DefaultEnrollment, request: Request | None
 ) -> None:
     org, company, user = (
         enrollment.scope.organization,

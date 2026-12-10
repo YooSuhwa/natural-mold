@@ -15,7 +15,7 @@ ADR-016 §8.4 / HANDOFF #2.
 | `APP_ENV` | `production` | — |
 | `JWT_SECRET` | 32+ 자 랜덤 문자열 | `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
 | `COOKIE_SECURE` | `true` | — (HTTPS 필수) |
-| `ALLOW_FIRST_USER_AS_ADMIN` | `false` | 운영자 계정 생성 후 즉시 |
+| `ALLOW_FIRST_USER_AS_ADMIN` | `false` | 운영 배포에서 항상 비활성 |
 | `CORS_ALLOWED_ORIGINS` | 실제 프론트 origin 콤마 구분 | 예: `https://moldy.example.com,https://staging.moldy.example.com` |
 | `ENCRYPTION_KEYS` | 64자 hex 키 (콤마 구분) | `python -c "import secrets; print(secrets.token_hex(32))"` |
 
@@ -61,13 +61,17 @@ Fix the above and restart, or set APP_ENV=dev to bypass
 
 ## 4. 첫 운영자 계정 부트스트랩
 
-`ALLOW_FIRST_USER_AS_ADMIN=true`가 켜진 상태로만 자동 승격이 동작합니다.
-운영자 계정 생성 절차:
+운영 DB에 마이그레이션을 적용한 뒤, 배포 관리자만 접근하는 셸에서 실행합니다.
+서버와 같은 DB 설정을 사용하세요.
 
-1. 일시적으로 `ALLOW_FIRST_USER_AS_ADMIN=true` + `APP_ENV=dev`로 부팅
-2. `/api/auth/register`로 운영자 계정 1건 생성 — 자동으로 `is_super_user=true`
-3. 즉시 `ALLOW_FIRST_USER_AS_ADMIN=false` + `APP_ENV=production`으로 재부팅
-4. 이후 등록되는 모든 user는 평민. super_user 부여는 운영자가 DB / 어드민 API로 수동
+```bash
+cd backend
+uv run python -m app.seed.first_operator --email operator@example.com --name "첫 운영자"
+```
+
+명령은 비밀번호를 터미널에서 숨겨 입력받고, 운영자 계정과 기본 회사·조직
+멤버십을 한 트랜잭션에서 생성합니다. 이미 플랫폼 운영자가 있거나 이메일이
+등록돼 있으면 종료합니다. 운영 배포에서 `ALLOW_FIRST_USER_AS_ADMIN=false`를 유지합니다.
 
 ---
 
