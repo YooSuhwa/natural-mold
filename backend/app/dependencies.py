@@ -126,6 +126,19 @@ async def _resolve_user(token: str, db: AsyncSession) -> CurrentUser | None:
     )
 
 
+async def stream_session_is_current(request: Request, actor: CurrentUser) -> bool:
+    token = _extract_access_token(request)
+    if token is None:
+        return False
+    async with tenant_session(None) as db:
+        current = await _resolve_user(token, db)
+    return (
+        current is not None
+        and current.id == actor.id
+        and current.session_version == actor.session_version
+    )
+
+
 async def get_current_user(
     request: Request,
     db: AsyncSession = Depends(get_db),

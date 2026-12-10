@@ -238,7 +238,9 @@ def create_app() -> FastAPI:
     )
 
     from app.observability.request_context import RequestContextMiddleware
+    from app.security.stream_session import StreamSessionMiddleware
 
+    app.add_middleware(StreamSessionMiddleware)
     app.add_middleware(RequestContextMiddleware)
 
     from app.router_registry import include_app_routers
